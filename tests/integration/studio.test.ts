@@ -78,8 +78,10 @@ describe('真实 MySQL / Redis / BullMQ / API 集成（本地 Mock 厂商）',()
     const model=await cloneDeployment('mock-parameter-default',{temperature:.2}),view=await admin.request('GET',`/api/deployments/${model.id}/parameter-settings?operation=chat`);expect(view.statusCode).toBe(200);
     const payload=view.json<{definitions:Array<{key:string;label:string}>;parameterDefinitionVersion:number}>();expect(payload.definitions).toEqual(expect.arrayContaining([expect.objectContaining({key:'temperature',label:'温度'}),expect.objectContaining({key:'top_k',label:'Top-k'})]));
     const settings={temperature:{mode:'provider-default'},top_k:{mode:'custom',value:0}};const saved=await admin.request('PUT',`/api/deployments/${model.id}/parameter-defaults`,{operation:'chat',expectedDefinitionVersion:payload.parameterDefinitionVersion,settings});expect(saved.statusCode).toBe(200);
-    expect((await other.request('GET',`/api/deployments/${model.id}/parameter-settings?operation=chat`)).statusCode).toBe(404);
+    expect((await other.request('GET',`/api/deployments/${model.id}/parameter-settings?operation=chat`)).statusCode).toBe(404);expect((await member.request('GET',`/api/deployments/${model.id}/parameter-settings?operation=chat`)).statusCode).toBe(404);
     const input=submit('个人默认参数快照');input.variants[0].deploymentId=model.id;const [created]=await run(input);expect(created.snapshot.parameters.top_k).toBe(0);expect(created.snapshot.parameters.temperature).toBeUndefined();expect(created.snapshot.omittedParameters).toContain('temperature');expect(created.snapshot.parameterDefinitionVersion).toBe(payload.parameterDefinitionVersion);
+    expect((await admin.request('PUT',`/api/deployments/${model.id}/parameter-defaults`,{operation:'chat',expectedDefinitionVersion:payload.parameterDefinitionVersion,settings:{top_k:{mode:'custom',value:5}}})).statusCode).toBe(200);
+    const next=submit('已有会话不被新个人默认无声改变');next.conversationId=created.conversationId!;next.variants[0].deploymentId=model.id;const [continued]=await run(next);expect(continued.snapshot.parameters.top_k).toBe(0);
   });
   test('[MODEL-01][SEC-02] 公共目录按个人所有权导入且幂等，不调用上游',async()=>{
     const request={connectionName:`DeepSeek 目录连接 ${randomUUID().slice(0,6)}`,profileId:'default',apiKey:'test-only-catalog-secret',idempotencyKey:randomUUID()},before=mock.records.length;
