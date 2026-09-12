@@ -24,15 +24,10 @@
 cd /path/to/AI-Studio
 corepack enable
 pnpm install --frozen-lockfile
-cp config/env/server-test.example .env.server-test
-chmod 600 .env.server-test
+pnpm server:test:configure
 ```
 
-在服务器上编辑 `.env.server-test`，填写实际连接信息。必须为开发和服务器测试分别生成 `CREDENTIAL_ENCRYPTION_KEY`、`SESSION_TOKEN_PEPPER`、`CAPTCHA_HMAC_KEY`，不得复用。可分别执行三次：
-
-```sh
-openssl rand -hex 32
-```
+配置脚本会依次询问浏览器 Origin、MySQL、Redis、MinIO、TLS 和可选初始管理员信息。密码与 Access Key 使用隐藏输入，三个应用认证密钥自动生成，最终原子写入权限为 `0600` 的 `.env.server-test`。脚本发现目标文件已存在会拒绝覆盖，防止重新生成加密密钥导致已有凭据无法解密。
 
 `WEB_ORIGIN` 必须是浏览器实际访问的 Origin。私密配置按实际 TLS 情况设置连接选项；不要因为测试环境模板的默认值而绕过生产 TLS。MinIO 测试写入开关仅在明确授权的测试前缀范围内开启。
 
@@ -84,7 +79,7 @@ pnpm db:catalog:seed
 pnpm dev
 ```
 
-也可在两套文件都不存在时执行 `pnpm test:setup` 创建不含连接信息的私密配置骨架，再分别填写。该命令发现已有文件会拒绝覆盖。
+也可在两套文件都不存在时执行 `pnpm test:setup` 创建不含连接信息的私密配置骨架，再分别填写。该命令发现已有文件会拒绝覆盖。服务器部署优先使用 `pnpm server:test:configure`，无需修改源码或仓库模板。
 
 ## 更新服务器测试版本
 

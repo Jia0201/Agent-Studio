@@ -20,7 +20,7 @@ pnpm dev
 
 开发页面 http://127.0.0.1:5173，API 127.0.0.1:3000，仅本机监听。dev 同时启动 Web、API 和独立 Worker；Ctrl+C 优雅停止子进程，不停止远程服务器。管理员已按用户指定私密配置初始化，使用真实图形验证码登录；密码不在本文展示。首次初始化的新环境才执行 `pnpm admin:init`，已有账号会拒绝覆盖。
 
-已有 `.env.local` 和 `.env.test` 是 0600 私密文件，切勿复制模板覆盖。新环境参照 `config/env/development.example` 或 `config/env/server-test.example` 私密填写；模板不记录真实服务器、端口、账号、库名或 Redis DB。认证主密钥必须分别随机生成并离线安全备份。服务器测试部署顺序见 [服务器部署说明](docs/SERVER-DEPLOYMENT.md)。缺 MinIO 时资产操作明确失败，不以本地文件假装成功。
+已有 `.env.local` 和 `.env.test` 是 0600 私密文件，切勿复制模板覆盖。新环境参照 `config/env/development.example` 或 `config/env/server-test.example`；模板不记录真实服务器、端口、账号、库名或 Redis DB。服务器运行 `pnpm server:test:configure` 可交互写入 MySQL、Redis、MinIO 和认证配置，无需修改源码。服务器测试部署顺序见 [服务器部署说明](docs/SERVER-DEPLOYMENT.md)。缺 MinIO 时资产操作明确失败，不以本地文件假装成功。
 
 登录后在“模型配置”依次添加厂商、API Key 别名、具体模型 ID 和能力参数。不要照抄截图中的模型名。每次调用明确选定凭据，不隐藏轮换或跨厂商回退。未批准真实调用前使用隔离测试站点：
 
