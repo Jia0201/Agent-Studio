@@ -5,6 +5,7 @@ import { deploymentSchema, operationLabels, type Adapter, type DeploymentInput, 
 import { api, errorText, parameterKeys, parameterNames, patch, post, put, supportedOperations, type Actor, type Credential, type Deployment, type Provider } from './api';
 import { ParameterFields } from './workbench';
 import { WorkbenchTopbar, type WorkbenchTopbarProps } from './WorkbenchTopbar';
+import { clientUuid } from './uuid';
 
 type Props = { topbar:WorkbenchTopbarProps;actor:Actor; providers:Provider[]; credentials:Credential[]; deployments:Deployment[]; refresh:()=>Promise<void>; notify:(message:string)=>void };
 type Editor = { kind:'provider'; item?:Provider } | { kind:'credential'; item?:Credential } | { kind:'deployment'; item?:Deployment };
@@ -66,8 +67,8 @@ function ConfigurationEditor({ editor, providers, credentials, actor, close, sav
 
 function CatalogConnectionDialog({provider,open,onOpenChange,saved}:{provider?:CatalogProvider;open:boolean;onOpenChange:(open:boolean)=>void;saved:(message:string)=>Promise<void>}){
   const [section,setSection]=useState<'connection'|'models'|'advanced'>('connection'),[connectionName,setConnectionName]=useState(''),[profileId,setProfileId]=useState('default'),[workspaceId,setWorkspaceId]=useState(''),[apiKey,setApiKey]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[preview,setPreview]=useState<ImportPreview>();
-  const [idempotencyKey,setIdempotencyKey]=useState(()=>crypto.randomUUID());
-  useEffect(()=>{if(open&&provider){setConnectionName(`${provider.name} 默认连接`);setProfileId(provider.connectionProfiles?.[0]?.id??'default');setWorkspaceId('');setApiKey('');setError('');setPreview(undefined);setSection('connection');setIdempotencyKey(crypto.randomUUID());}},[open,provider]);
+  const [idempotencyKey,setIdempotencyKey]=useState(clientUuid);
+  useEffect(()=>{if(open&&provider){setConnectionName(`${provider.name} 默认连接`);setProfileId(provider.connectionProfiles?.[0]?.id??'default');setWorkspaceId('');setApiKey('');setError('');setPreview(undefined);setSection('connection');setIdempotencyKey(clientUuid());}},[open,provider]);
   if(!provider)return null;
   const previewPlan=async()=>{setBusy(true);setError('');try{const result=await post<ImportPreview>(`/provider-catalog/${provider.id}/preview`,{connectionName,profileId,workspaceId:workspaceId||undefined,apiKeyProvided:Boolean(apiKey)});setPreview(result);setSection('models');}catch(error){setError(errorText(error));}finally{setBusy(false);}};
   const save=async()=>{setBusy(true);setError('');try{const result=await post<{deploymentIds:string[];skipped:unknown[];upstreamRequests:number}>(`/provider-catalog/${provider.id}/import`,{connectionName,profileId,workspaceId:workspaceId||undefined,apiKey,idempotencyKey});await saved(`连接已保存，已加载 ${result.deploymentIds.length} 个推荐模型；未发起厂商调用`);onOpenChange(false);}catch(error){setError(errorText(error));}finally{setBusy(false);}};

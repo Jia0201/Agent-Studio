@@ -40,3 +40,4 @@ export function parseEnv(input:Record<string,unknown>): Env {
 }
 export function tlsOptions(mode:string,ca?:string,servername?:string){ return mode==='required'?{rejectUnauthorized:true, ...(ca?{ca:readFileSync(ca)}:{}), ...(servername?{servername}: {})}:undefined; }
 export function redisOptions(e:Env){return {host:e.REDIS_HOST,port:e.REDIS_PORT,username:e.REDIS_USERNAME||undefined,password:e.REDIS_PASSWORD||undefined,db:e.REDIS_DB,tls:tlsOptions(e.REDIS_TLS_MODE,e.REDIS_TLS_CA_FILE,e.REDIS_TLS_SERVERNAME),connectTimeout:5000,maxRetriesPerRequest:1,enableOfflineQueue:false};}
+export function isPotentiallyTrustworthyOrigin(origin:string){const url=new URL(origin);return url.protocol==='https:'||url.hostname==='localhost'||url.hostname==='127.0.0.1'||url.hostname==='::1';}

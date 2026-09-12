@@ -13,7 +13,7 @@ import { Readable } from 'node:stream';
 import { and,asc,count,desc,eq,gt,gte,isNull,lte,or } from 'drizzle-orm';
 import { z,ZodError } from 'zod';
 import * as t from '../../packages/database/index';
-import { redisOptions,type Env } from '../../packages/domain/env';
+import { isPotentiallyTrustworthyOrigin,redisOptions,type Env } from '../../packages/domain/env';
 import { AppError,csvCell,decrypt,encrypt,redact } from '../../packages/domain/security';
 import { aggregateUsage } from '../../packages/domain/usage';
 import { AssetStore } from '../../packages/domain/assets';
@@ -30,7 +30,8 @@ export async function createApp(env:Env){
   const {db,pool}=t.connectDatabase(env),redis=new Redis({...redisOptions(env),lazyConnect:true}),runQueue=new Queue('runs',{connection:redisOptions(env),prefix:env.REDIS_KEY_PREFIX});redis.on('error',()=>{});runQueue.on('error',()=>{});
   await redis.connect();await pool.query('SELECT 1');
   const app=Fastify({bodyLimit:1024*1024,logger:{level:'info',serializers:{req:req=>({method:req.method,id:req.id}),res:res=>({statusCode:res.statusCode})},redact:['req.headers','req.body','res.headers']},disableRequestLogging:true});
-  await app.register(cookie);await app.register(helmet,{contentSecurityPolicy:{directives:{defaultSrc:["'self'"],scriptSrc:["'self'"],styleSrc:["'self'"],imgSrc:["'self'",'data:','blob:'],mediaSrc:["'self'",'blob:'],connectSrc:["'self'"],objectSrc:["'none'"],frameAncestors:["'none'"],upgradeInsecureRequests:null}},hsts:false});await app.register(multipart,{limits:{fileSize:env.ASSET_MAX_BYTES,files:1,fields:0}});
+  const trustworthyOrigin=isPotentiallyTrustworthyOrigin(env.WEB_ORIGIN);
+  await app.register(cookie);await app.register(helmet,{contentSecurityPolicy:{directives:{defaultSrc:["'self'"],scriptSrc:["'self'"],styleSrc:["'self'"],imgSrc:["'self'",'data:','blob:'],mediaSrc:["'self'",'blob:'],connectSrc:["'self'"],objectSrc:["'none'"],frameAncestors:["'none'"],upgradeInsecureRequests:null}},hsts:false,crossOriginOpenerPolicy:trustworthyOrigin?undefined:false,originAgentCluster:trustworthyOrigin?undefined:false});await app.register(multipart,{limits:{fileSize:env.ASSET_MAX_BYTES,files:1,fields:0}});
   app.setErrorHandler((error,request,reply)=>{const err=error as Error&{statusCode?:number;code?:string};const status=error instanceof ZodError?400:err.statusCode&&err.statusCode>=400&&err.statusCode<600?err.statusCode:500;const message=error instanceof ZodError?'请求字段无效：'+error.issues.map(x=>x.path.join('.')).join('、'):error instanceof AppError?error.message:status===413?'文件或请求超出限制':'请求失败，请检查服务连接或稍后重试';app.log.warn({requestId:request.id,status,code:err.code??'REQUEST_FAILED'},'请求未完成');reply.code(status).send({message,code:error instanceof AppError?error.code:'REQUEST_FAILED',requestId:request.id});});
   await registerAuth(app,db,redis,env);const service=new StudioService(db),store=new AssetStore(db,env);
   registerPromptTemplates(app,db);
