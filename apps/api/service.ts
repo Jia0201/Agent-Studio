@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { and,asc,eq,inArray,isNull,or } from 'drizzle-orm';
+import { and,asc,desc,eq,inArray,isNull,or } from 'drizzle-orm';
 import * as t from '../../packages/database/index';
-import { activeStatuses,isActive,type Submit,type Snapshot,type Message,type RunView,type Json,type Status } from '../../packages/contracts/index';
+import { activeStatuses,isActive,type Submit,type Snapshot,type Message,type RunView,type Json,type Status,type ParameterSettings,type ParameterDefinition } from '../../packages/contracts/index';
 import { AppError,sha256 } from '../../packages/domain/security';
+import { customSettings,legacyParameterDefinitions,publicParameterDefinitions,resolveParameterSettings } from '../../packages/domain/parameter-settings';
 import { resolveEndpoint,validateCapabilities } from '../../packages/model-executor/index';
 import type { Actor } from './auth';
 import { freezePromptTemplate } from './prompt-templates';
@@ -15,13 +16,18 @@ export class StudioService{
     const assets=await this.db.select({id:t.artifacts.id,name:t.artifacts.name,mime:t.artifacts.mime,size:t.artifacts.size,sha256:t.artifacts.sha256,status:t.artifacts.status}).from(t.artifacts).where(and(eq(t.artifacts.workspaceId,workspaceId),eq(t.artifacts.attemptId,r.attemptId)));
     return {...r,status:r.status,text:a.text,result:a.result??null,error:a.error,usage:a.usage,createdAt:r.createdAt.toISOString(),attempts:history.map(a=>({...a,request:a.request??null,result:a.result??null,createdAt:a.createdAt.toISOString()})),artifacts:assets};
   }
-  async snapshot(tx:t.Transaction,a:Actor,deploymentId:string,input:Submit,parameters:Snapshot['parameters'],messages:Message[],systemUse?:Submit['variants'][number]['systemPromptTemplate']):Promise<Snapshot>{
+  async snapshot(tx:t.Transaction,a:Actor,deploymentId:string,input:Submit,parameters:Snapshot['parameters'],messages:Message[],systemUse?:Submit['variants'][number]['systemPromptTemplate'],parameterSettings:ParameterSettings={}):Promise<Snapshot>{
     const legacy=a.role==='admin';
     const [deployment]=await tx.select().from(t.deployments).where(and(eq(t.deployments.id,deploymentId),eq(t.deployments.workspaceId,a.workspaceId),legacy?or(eq(t.deployments.ownerUserId,a.userId),isNull(t.deployments.ownerUserId)):eq(t.deployments.ownerUserId,a.userId))).limit(1);if(!deployment)throw new AppError(404,'模型配置不存在');
     const [provider]=await tx.select().from(t.providers).where(and(eq(t.providers.id,deployment.providerId),eq(t.providers.workspaceId,a.workspaceId),legacy?or(eq(t.providers.ownerUserId,a.userId),isNull(t.providers.ownerUserId)):eq(t.providers.ownerUserId,a.userId))).limit(1);
     const [credential]=await tx.select().from(t.credentials).where(and(eq(t.credentials.id,deployment.credentialId),eq(t.credentials.workspaceId,a.workspaceId),legacy?or(eq(t.credentials.ownerUserId,a.userId),isNull(t.credentials.ownerUserId)):eq(t.credentials.ownerUserId,a.userId))).limit(1);
     if(!deployment.enabled||!provider||!provider.enabled||!credential||credential.providerId!==provider.id||!credential.enabled||credential.revoked)throw new AppError(400,'厂商、模型配置或凭据不可用');
-    const result:Snapshot={operation:input.operation,deploymentId,deploymentVersion:deployment.version,providerId:provider.id,credentialId:credential.id,protocol:provider.protocol as Snapshot['protocol'],baseUrl:provider.baseUrl,endpoint:resolveEndpoint(provider,deployment.config,input.operation),model:deployment.config.model,capabilities:deployment.config.capabilities,parameters:{...deployment.config.parameters,...parameters},messages,input:input.input,attachments:input.attachments,documents:input.documents};
+    let definitions:ParameterDefinition[];
+    if(deployment.publicModelVersionId){const [version]=await tx.select().from(t.publicModelVersions).where(eq(t.publicModelVersions.id,deployment.publicModelVersionId)).limit(1);if(!version)throw new AppError(409,'公共模型参数定义版本不存在','PARAMETER_DEFINITION_MISSING');definitions=publicParameterDefinitions(version.parameterContracts,input.operation);}
+    else definitions=legacyParameterDefinitions(deployment.config,input.operation).map(value=>({...value,definitionVersion:deployment.version}));
+    const [personal]=await tx.select().from(t.userModelParameterDefaults).where(and(eq(t.userModelParameterDefaults.workspaceId,a.workspaceId),eq(t.userModelParameterDefaults.userId,a.userId),eq(t.userModelParameterDefaults.deploymentId,deploymentId))).limit(1);
+    const allowed=new Set(definitions.map(item=>item.key)),personalSettings=Object.fromEntries(Object.entries(personal?.settings??{}).filter(([key])=>allowed.has(key as never))),sessionSettings={...customSettings(parameters),...parameterSettings},resolved=resolveParameterSettings(definitions,personalSettings,sessionSettings);
+    const result:Snapshot={operation:input.operation,deploymentId,deploymentVersion:deployment.version,providerId:provider.id,credentialId:credential.id,protocol:provider.protocol as Snapshot['protocol'],baseUrl:provider.baseUrl,endpoint:resolveEndpoint(provider,deployment.config,input.operation),model:deployment.config.model,capabilities:deployment.config.capabilities,parameters:resolved.parameters,parameterSettings:resolved.settings,omittedParameters:resolved.omittedParameters,parameterDefinitionVersion:resolved.definitionVersion,messages,input:input.input,attachments:input.attachments,documents:input.documents};
     Object.assign(result,await freezePromptTemplate(tx,a,input.promptTemplate,input.input,input.operation));
     const systemTemplate=await freezePromptTemplate(tx,a,systemUse,result.parameters.system??'','system');if(systemTemplate)result.systemPromptTemplate=systemTemplate;
     validateCapabilities(result);return result;
@@ -50,8 +56,11 @@ export class StudioService{
       const latestA=allBranches.filter(b=>b.side==='A').at(-1);const sharedSeed=latestA?await history(latestA.id,latestA.seed):[];
       for(const variant of input.variants){
         const branch=allBranches.filter(b=>b.side===variant.side).at(-1);let messages:Message[]=[],branchId:string|null=null;
-        if(conversationId){if(!branch||branch.deploymentId!==variant.deploymentId){const seed=branch?await history(branch.id,branch.seed):sharedSeed;branchId=randomUUID();await tx.insert(t.branches).values({id:branchId,workspaceId:actor.workspaceId,conversationId,side:variant.side,deploymentId:variant.deploymentId,seed});messages=seed;}else{branchId=branch.id;messages=await history(branch.id,branch.seed);}}
-        const snapshot={...(frozen?.[input.variants.indexOf(variant)]??await this.snapshot(tx,actor,variant.deploymentId,input,variant.parameters,[...messages,{role:'user',content:input.input,attachments:input.attachments}],variant.systemPromptTemplate)),assetSessionId};
+        const sameBranch=Boolean(branch&&branch.deploymentId===variant.deploymentId);
+        if(conversationId){if(!sameBranch){const seed=branch?await history(branch.id,branch.seed):sharedSeed;branchId=randomUUID();await tx.insert(t.branches).values({id:branchId,workspaceId:actor.workspaceId,conversationId,side:variant.side,deploymentId:variant.deploymentId,seed});messages=seed;}else{branchId=branch!.id;messages=await history(branch!.id,branch!.seed);}}
+        const [previousRun]=sameBranch?await tx.select({snapshot:t.runs.snapshot}).from(t.runs).where(and(eq(t.runs.branchId,branch!.id),eq(t.runs.side,variant.side))).orderBy(desc(t.runs.createdAt)).limit(1):[];
+        const sessionSettings={...(previousRun?.snapshot.parameterSettings??{}),...(variant.parameterSettings??{})};
+        const snapshot={...(frozen?.[input.variants.indexOf(variant)]??await this.snapshot(tx,actor,variant.deploymentId,input,variant.parameters,[...messages,{role:'user',content:input.input,attachments:input.attachments}],variant.systemPromptTemplate,sessionSettings)),assetSessionId};
         if(frozen){const [credential]=await tx.select().from(t.credentials).where(and(eq(t.credentials.id,snapshot.credentialId),eq(t.credentials.workspaceId,actor.workspaceId),actor.role==='admin'?or(eq(t.credentials.ownerUserId,actor.userId),isNull(t.credentials.ownerUserId)):eq(t.credentials.ownerUserId,actor.userId)));if(!credential?.enabled||credential.revoked)throw new AppError(400,'实验原始凭据已停用');validateCapabilities(snapshot);}
         const id=randomUUID(),attemptId=randomUUID();await tx.insert(t.runs).values({id,workspaceId:actor.workspaceId,userId:actor.userId,conversationId,branchId,turnId,side:variant.side,snapshot,attemptId});
         await tx.insert(t.attempts).values({id:attemptId,workspaceId:actor.workspaceId,runId:id,text:''});await tx.insert(t.outbox).values({id:randomUUID(),workspaceId:actor.workspaceId,attemptId,kind:'execute',availableAt:new Date()});runIds.push(id);

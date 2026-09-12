@@ -17,6 +17,18 @@ test('公共厂商卡片与连接预览不触发保存或厂商请求',async({pa
   await page.screenshot({path:info.outputPath('公共厂商配置预览.png'),fullPage:true});await dialog.getByRole('button',{name:'取消'}).click();
 });
 
+test('参数面板按后端定义展示温度、Top-p、Top-k并保留合法零值',async({page})=>{
+  const response=await page.request.get('/api/deployments'),deployments=await response.json() as Deployment[],source=deployments.find(item=>item.config.capabilities.operations.includes('chat'))!,name=`参数定义 ${randomUUID().slice(0,8)}`;
+  const created=await page.request.post('/api/deployments',{headers:{origin:new URL(response.url()).origin,'x-studio-request':'1'},data:{...source.config,name,capabilities:{...source.config.capabilities,parameters:[...new Set([...source.config.capabilities.parameters,'top_k'])]}}});expect(created.status()).toBe(200);
+  await page.goto('/#chat');await page.getByRole('button',{name:'模型 A'}).click();await page.getByLabel('搜索模型 A').fill(name);await page.getByRole('option',{name:new RegExp(name)}).click();await page.getByRole('button',{name:'调试',exact:true}).click();await page.getByRole('tab',{name:'参数',exact:true}).click();
+  await expect(page.getByText('温度',{exact:true})).toBeVisible();await expect(page.getByText('Temperature',{exact:true})).toHaveCount(0);
+  await page.getByRole('button',{name:'温度来源'}).click();await page.getByRole('option',{name:'自定义',exact:true}).click();
+  const temperature=page.getByLabel('温度数值');await temperature.fill('0');await expect(temperature).toHaveValue('0');
+  await page.getByText('高级参数',{exact:true}).click();await expect(page.getByText('Top-k',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Top-k来源'}).click();await page.getByRole('option',{name:'厂商默认',exact:true}).click();
+  await expect(page.getByRole('button',{name:'保存为我的默认参数'})).toBeVisible();
+});
+
 test('提示词、模型配置、历史与统计的内容工具栏在桌面端保持同一行',async({page},info)=>{
   await page.setViewportSize({width:1440,height:900});
   for(const [route,selector] of [['prompts','.prompt-list-content .content-filterbar'],['models','.configuration-content-toolbar'],['history','.records-page .content-filterbar'],['usage','.records-page .content-filterbar']] as const){

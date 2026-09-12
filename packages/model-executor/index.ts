@@ -57,7 +57,7 @@ export async function* execute(ctx:ExecutionContext):AsyncGenerator<ExecutorEven
       if(p.tools)body.tools=p.tools.map(t=>({name:t.function.name,description:t.function.description,input_schema:t.function.parameters}));
     }else if(adapter==='gemini'){
       path=`/models/${encodeURIComponent(s.model)}:streamGenerateContent?alt=sse`;headers={'x-goog-api-key':ctx.secret};
-      body={contents:await content(s,ctx.loadAsset,'gemini'),generationConfig:{temperature:p.temperature,topP:p.top_p,maxOutputTokens:p.max_tokens},...(s.parameters.system?{systemInstruction:{parts:[{text:s.parameters.system}]}}:{}),...(p.tools?{tools:[{functionDeclarations:p.tools.map(t=>t.function)}]}:{})};
+      body={contents:await content(s,ctx.loadAsset,'gemini'),generationConfig:{temperature:p.temperature,topP:p.top_p,topK:p.top_k,maxOutputTokens:p.max_tokens},...(s.parameters.system?{systemInstruction:{parts:[{text:s.parameters.system}]}}:{}),...(p.tools?{tools:[{functionDeclarations:p.tools.map(t=>t.function)}]}:{})};
     }else{path='/chat/completions';body={model:s.model,...p,stream:true,stream_options:{include_usage:true},messages:[...(s.parameters.system?[{role:'system',content:s.parameters.system}]:[]),...await content(s,ctx.loadAsset,'openai')]};}
   }else if(adapter==='dashscope-image'||adapter==='dashscope-video'){headers={Authorization:`Bearer ${ctx.secret}`,'X-DashScope-Async':'enable'};body=await buildDashScopeBody(s,p,ctx.loadAsset);}
   else if(s.operation==='image'){path='/images/generations';body={model:s.model,prompt:s.input,...p};}

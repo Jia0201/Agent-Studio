@@ -1,7 +1,7 @@
-import { Button, Slider } from '../../../packages/ui/index';
+import { Button, Input, Select, Slider } from '../../../packages/ui/index';
 import { HelpTooltip } from './HelpTooltip';
 
-export function SliderField({ label, help, min, max, step, value, fallback, onChange }: { label:string; help:string; min:number; max:number; step:number; value?:number; fallback?:number; onChange:(value:number|undefined)=>void }) {
-  const effective=value??fallback??min;const explicit=value!==undefined;
-  return <div className="slider-field"><div className="slider-label"><span>{label}</span><HelpTooltip label={label} content={help}/><span className={explicit?'slider-value':'slider-default'}>{explicit?value:'模型默认'}</span>{explicit&&<Button variant="ghost" size="sm" onClick={()=>onChange(undefined)}>恢复默认</Button>}</div><Slider aria-label={label} min={min} max={max} step={step} value={[effective]} onValueChange={values=>onChange(values[0])}/></div>;
+export function SliderField({label,help,min,max,step,value,fallback,mode,onMode,onChange,onReset,disabledReason}:{label:string;help:string;min:number;max:number;step:number;value?:number;fallback?:number;mode:'inherit'|'provider-default'|'custom';disabledReason?:string;onMode:(mode:'inherit'|'provider-default'|'custom')=>void;onChange:(value:number)=>void;onReset:()=>void}){
+  const effective=value??fallback??min,enabled=mode==='custom'&&!disabledReason;
+  return <div className="slider-field"><div className="slider-label"><span>{label}</span><HelpTooltip label={label} content={help}/><span className="spacer"/><Select aria-label={`${label}来源`} value={mode} onChange={event=>onMode(event.target.value as typeof mode)}><option value="inherit">继承</option><option value="provider-default">厂商默认</option><option value="custom">自定义</option></Select></div><div className="slider-input-row"><Slider aria-label={label} disabled={!enabled} min={min} max={max} step={step} value={[effective]} onValueChange={values=>onChange(values[0])}/><Input aria-label={`${label}数值`} disabled={!enabled} type="number" min={min} max={max} step={step} value={enabled?effective:''} onChange={event=>onChange(Number(event.target.value))}/></div>{mode!=='inherit'&&<Button variant="ghost" size="sm" onClick={onReset}>恢复默认</Button>}{disabledReason&&<p className="form-error">{disabledReason}</p>}</div>;
 }

@@ -13,7 +13,7 @@ export type Adapter=z.infer<typeof adapterSchema>;
 export const idSchema = z.uuid();
 export const parametersSchema = z.object({
   system: z.string().max(32000).optional(), temperature: z.number().min(0).max(2).optional(),
-  max_tokens: z.number().int().min(1).max(131072).optional(), top_p: z.number().min(0).max(1).optional(),
+  max_tokens: z.number().int().min(1).max(131072).optional(), top_p: z.number().min(0).max(1).optional(), top_k: z.number().int().min(0).max(1000000).optional(),
   size: z.enum(['1024x1024', '1536x1024', '1024x1536', '1280x720', '720x1280']).optional(),
   n: z.number().int().min(1).max(4).optional(), quality: z.enum(['auto','low','medium','high']).optional(),
   voice: z.string().min(1).max(60).optional(), speed: z.number().min(0.25).max(4).optional(),
@@ -23,6 +23,22 @@ export const parametersSchema = z.object({
   tools: z.array(z.object({ type: z.literal('function'), function: z.object({ name: z.string().regex(/^[a-zA-Z0-9_]{1,64}$/), description: z.string().max(2000).optional(), parameters: z.record(z.string(), z.unknown()) }) })).max(20).optional(),
 }).strict();
 export type Parameters = z.infer<typeof parametersSchema>;
+export const parameterKeySchema=z.enum(Object.keys(parametersSchema.shape) as [keyof Parameters,...(keyof Parameters)[]]);
+export type ParameterKey=z.infer<typeof parameterKeySchema>;
+export const parameterDefinitionSchema=z.object({
+  key:parameterKeySchema,label:z.string().min(1).max(80),support:z.enum(['supported','unsupported','unverified']),type:z.enum(['string','number','integer','boolean','enum','json']),
+  min:z.number().optional(),max:z.number().optional(),step:z.number().positive().optional(),maxLength:z.number().int().positive().optional(),options:z.array(z.string()).optional(),
+  platformDefaultMode:z.enum(['provider-default','custom']).default('provider-default'),platformDefaultValue:z.union([z.string(),z.number(),z.boolean(),z.array(z.unknown()),z.record(z.string(),z.unknown())]).optional(),
+  advanced:z.boolean().default(false),description:z.string().max(500).optional(),disabledReason:z.string().max(200).optional(),definitionVersion:z.number().int().positive(),
+}).strict().superRefine((value,ctx)=>{if(value.platformDefaultMode==='custom'&&value.platformDefaultValue===undefined)ctx.addIssue({code:'custom',message:'显式平台默认值不能为空',path:['platformDefaultValue']});if(value.min!==undefined&&value.max!==undefined&&value.min>value.max)ctx.addIssue({code:'custom',message:'参数最小值不能大于最大值',path:['min']});});
+export type ParameterDefinition=z.infer<typeof parameterDefinitionSchema>;
+export const parameterSettingSchema=z.discriminatedUnion('mode',[
+  z.object({mode:z.literal('inherit')}).strict(),z.object({mode:z.literal('provider-default')}).strict(),
+  z.object({mode:z.literal('custom'),value:z.union([z.string(),z.number(),z.boolean(),z.array(z.unknown()),z.record(z.string(),z.unknown())])}).strict(),
+]);
+export type ParameterSetting=z.infer<typeof parameterSettingSchema>;
+export const parameterSettingsSchema=z.partialRecord(parameterKeySchema,parameterSettingSchema);
+export type ParameterSettings=z.infer<typeof parameterSettingsSchema>;
 export const capabilitiesSchema = z.object({ operations: z.array(operationSchema).min(1), vision: z.boolean().default(false), parameters: z.array(z.enum(Object.keys(parametersSchema.shape) as [keyof Parameters, ...(keyof Parameters)[]])).default([]), cancel: z.boolean().default(false) });
 export type Capabilities = z.infer<typeof capabilitiesSchema>;
 export const providerSchema = z.object({ name: z.string().trim().min(1).max(80), protocol: protocolSchema, baseUrl: z.url().max(500) });
@@ -38,7 +54,7 @@ export const submitSchema = z.object({
   input: z.string().trim().min(1).max(64000), attachments: z.array(idSchema).max(8).default([]),
   documents: z.array(z.string().min(1).max(16000)).min(1).max(100).optional(),
   promptTemplate: promptTemplateUseSchema.optional(),
-  variants: z.array(z.object({ deploymentId: idSchema, side: z.enum(['A','B']), parameters: parametersSchema.default({}), systemPromptTemplate: promptTemplateUseSchema.optional() })).min(1).max(2),
+  variants: z.array(z.object({ deploymentId: idSchema, side: z.enum(['A','B']), parameters: parametersSchema.default({}), parameterSettings:parameterSettingsSchema.optional(), systemPromptTemplate: promptTemplateUseSchema.optional() })).min(1).max(2),
 }).superRefine((v,ctx) => { if(new Set(v.variants.map(x=>x.side)).size!==v.variants.length) ctx.addIssue({code:'custom',message:'分支不可重复',path:['variants']}); });
 export type Submit = z.infer<typeof submitSchema>;
 export const activeStatuses = ['queued','submitting','running','cancel_requested','submitted'] as const;
@@ -49,6 +65,7 @@ export type Snapshot = {
   assetSessionId?:string;
   operation: Operation; deploymentId: string; deploymentVersion: number; providerId: string; credentialId: string;
   protocol: Protocol; baseUrl: string; model: string; capabilities: Capabilities; parameters: Parameters;
+  omittedParameters?:ParameterKey[];parameterDefinitionVersion?:number;parameterSettings?:ParameterSettings;
   endpoint?:EndpointOperation&{requestUrl:string;statusUrlTemplate?:string;cancelUrlTemplate?:string};
   messages: Message[]; input: string; attachments: string[]; documents?: string[];
 };

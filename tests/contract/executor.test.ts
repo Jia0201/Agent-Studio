@@ -38,12 +38,12 @@ describe('HTTP 适配器契约：仅127.0.0.1 Mock，不是 LIVE 厂商验证',(
     expect(await buildDashScopeBody(video,{seconds:'4'},loadAsset)).toMatchObject({input:{prompt:'协议你好',img_url:expect.stringMatching(/^data:image\/png;base64,/)},parameters:{seconds:'4'}});
   });
   it.each(['openai','anthropic','gemini','mock'] as const)('CHAT-01 DEBUG-03 USE-01 %s 流式中文、多字节与最终用量',async protocol=>{
-    const ctx=context({protocol,parameters:{temperature:0.4,max_tokens:80,system:'回答使用中文'}}),result=await collect(ctx);
+    const ctx=context({protocol,parameters:{temperature:0.4,max_tokens:80,top_k:0,system:'回答使用中文'}}),result=await collect(ctx);
     expect(result.error).toBeUndefined();expect(result.text).toContain('协议你好，你好🌍。');expect(result.text).not.toContain('�');
     const records=mock.records.filter(r=>r.model==='mock-text');const request=records.at(-1)!;
     if(protocol==='anthropic'){expect(request.path).toBe('/v1/messages');expect(request.headers['x-api-key']).toBe(ctx.secret);expect(request.body.system).toBe('回答使用中文');}
-    else if(protocol==='gemini'){expect(request.path).toBe('/v1/models/mock-text:streamGenerateContent');expect(request.headers['x-goog-api-key']).toBe(ctx.secret);expect(request.body.generationConfig).toEqual({temperature:0.4,maxOutputTokens:80});}
-    else {expect(request.path).toBe('/v1/chat/completions');expect(request.headers.authorization).toBe(`Bearer ${ctx.secret}`);expect(request.body.stream_options).toEqual({include_usage:true});}
+    else if(protocol==='gemini'){expect(request.path).toBe('/v1/models/mock-text:streamGenerateContent');expect(request.headers['x-goog-api-key']).toBe(ctx.secret);expect(request.body.generationConfig).toEqual({temperature:0.4,topK:0,maxOutputTokens:80});}
+    else {expect(request.path).toBe('/v1/chat/completions');expect(request.headers.authorization).toBe(`Bearer ${ctx.secret}`);expect(request.body.top_k).toBe(0);expect(request.body.stream_options).toEqual({include_usage:true});}
     const events=result.events.filter(e=>e.type==='usage');expect(events.length).toBeGreaterThan(0);
     expect(normalizeUsage(events.at(-1)!.raw,protocol)).toMatchObject({inputTokens:'1000',outputTokens:protocol==='gemini'?'600':'500',totalTokens:protocol==='gemini'?'1600':'1500',cacheTokens:'200'});
     expect(JSON.stringify(result.events.filter(e=>e.type==='request'))).not.toContain(ctx.secret);

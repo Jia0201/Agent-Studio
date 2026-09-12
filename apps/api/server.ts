@@ -25,6 +25,7 @@ import { StudioService } from './service';
 import { registerPromptTemplates } from './prompt-templates';
 import { registerMe } from './me';
 import { registerProviderCatalog } from './provider-catalog';
+import { registerParameterSettings } from './parameter-settings';
 
 export async function createApp(env:Env){
   const {db,pool}=t.connectDatabase(env),redis=new Redis({...redisOptions(env),lazyConnect:true}),runQueue=new Queue('runs',{connection:redisOptions(env),prefix:env.REDIS_KEY_PREFIX});redis.on('error',()=>{});runQueue.on('error',()=>{});
@@ -37,6 +38,7 @@ export async function createApp(env:Env){
   registerPromptTemplates(app,db);
   registerMe(app,db,redis,env,store);
   registerProviderCatalog(app,db,env);
+  registerParameterSettings(app,db);
   app.addHook('preHandler',async request=>{
     if(!request.actor)return;const path=request.routeOptions.url??'',a=request.actor;
     if(path.startsWith('/api/runs/:id')){const id=idSchema.parse((request.params as {id:string}).id);const [row]=await db.select({id:t.runs.id}).from(t.runs).where(and(eq(t.runs.id,id),eq(t.runs.workspaceId,a.workspaceId),eq(t.runs.userId,a.userId)));if(!row)throw new AppError(404,'运行不存在');}

@@ -1,4 +1,4 @@
-import type { Capabilities, DeploymentInput, Json, Operation, Protocol, RunView, Status, Usage } from '../../../packages/contracts/index';
+import type { Capabilities, DeploymentInput, Json, Operation, ParameterDefinition, ParameterKey, ParameterSettings, Parameters, Protocol, RunView, Status, Usage } from '../../../packages/contracts/index';
 
 export type Actor = { userId: string; workspaceId: string; role: 'admin' | 'member'; workspaceName: string; environment: string; mockEnabled: boolean };
 export type Provider = { id: string; name: string; protocol: Protocol; baseUrl: string; origin?:'builtin'|'custom'|'legacy'; catalogProviderId?:string|null; catalogRevision?:string|null; profileId?:string|null; connectionConfig?:Record<string,unknown>|null; enabled?:boolean; revision?:number };
@@ -9,6 +9,7 @@ export type Experiment = { id: string; name: string; snapshot: import('../../../
 export type UsageRecord = { id: string; attemptId: string; model: string; operation: Operation; providerId: string; credentialId: string; status: Status; usage: Usage | null; createdAt: string; latencyMs: number | null };
 export type UsageSummary = { inputTokens: string | null; outputTokens: string | null; totalTokens: string | null; cacheTokens: string | null; reasoningTokens: string | null; images: string | null; audioSeconds: string | null; videoSeconds: string | null; requests: number; successes: number; unknown: number; missingByField: Record<string, number> };
 export type UsageReport = { summary: UsageSummary; series: (UsageSummary & { day: string })[]; records: UsageRecord[]; limit: number };
+export type ParameterSettingsView={deploymentId:string;operation:Operation;definitions:ParameterDefinition[];personalDefaults:ParameterSettings;resolvedParameters:Parameters;omittedParameters:ParameterKey[];parameterDefinitionVersion:number};
 
 export class ApiError extends Error { constructor(message: string, public status: number) { super(message); } }
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
@@ -27,5 +28,5 @@ export const formatUsage = (value: string | null | undefined) => value == null ?
 export const formatDate = (date: string) => new Date(date).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 export const downloadJson = (name: string, value: Json | RunView | unknown) => { const url = URL.createObjectURL(new Blob([pretty(value)], { type: 'application/json;charset=utf-8' })); const anchor = document.createElement('a'); anchor.href = url; anchor.download = name; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); };
 export const supportedOperations: Record<Protocol, Operation[]> = { mock: ['chat','image','image-edit','tts','asr','video','embedding','rerank'], openai: ['chat','image','image-edit','tts','asr','video','embedding'], anthropic: ['chat'], gemini: ['chat'], cohere: ['rerank'] };
-export const parameterNames: Record<keyof import('../../../packages/contracts/index').Parameters, string> = { system: '系统提示词', temperature: 'Temperature', max_tokens: '最大输出 Token', top_p: 'Top P', size: '输出尺寸', n: '图片张数', quality: '图像质量', voice: '音色', speed: '语速', response_format: '音频格式', language: '识别语言', seconds: '视频时长（秒）', dimensions: '向量维度', top_n: '返回条数', tools: '函数定义（仅保留调用结果）' };
+export const parameterNames: Record<keyof import('../../../packages/contracts/index').Parameters, string> = { system: '系统提示词', temperature: '温度', max_tokens: '最大输出 Token', top_p: 'Top-p（核采样）', top_k:'Top-k', size: '输出尺寸', n: '图片张数', quality: '图像质量', voice: '音色', speed: '语速', response_format: '音频格式', language: '识别语言', seconds: '视频时长（秒）', dimensions: '向量维度', top_n: '返回条数', tools: '函数定义（仅保留调用结果）' };
 export const parameterKeys = Object.keys(parameterNames) as Capabilities['parameters'];

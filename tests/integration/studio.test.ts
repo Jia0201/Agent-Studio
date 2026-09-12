@@ -35,6 +35,7 @@ describe('真实 MySQL / Redis / BullMQ / API 集成（本地 Mock 厂商）',()
   let system:Awaited<ReturnType<typeof createApp>>,mock:Awaited<ReturnType<typeof startMockProvider>>,engine:Engine;
   let catalog:Awaited<ReturnType<typeof seedCatalog>>,catalogB:Awaited<ReturnType<typeof seedCatalog>>;
   let admin:SessionClient,other:SessionClient,member:SessionClient;
+  let memberVideoDeploymentId='';
   let account:{userId:string;workspaceId:string},accountB:{userId:string;workspaceId:string};
   const phone=testPhone(),password=testPassword(),otherPhone=testPhone(),otherPassword=testPassword();
   let address:string,first:RunView[]=[];
@@ -72,6 +73,13 @@ describe('真实 MySQL / Redis / BullMQ / API 集成（本地 Mock 厂商）',()
   test('[AUTH-01] 登录创建数据库会话、HttpOnly Cookie 并访问工作空间',async()=>{
     const response=await admin.request('GET','/api/auth/me');expect(response.json().workspaceId).toBe(account.workspaceId);expect(response.json().role).toBe('admin');
     const rows=await system.db.select().from(t.sessions).where(eq(t.sessions.userId,account.userId));expect(rows.length).toBeGreaterThan(0);expect(rows.every(s=>s.tokenHash!==admin.cookies.studio_session)).toBe(true);
+  });
+  test('[MODEL-PARAM-01] 公共定义与个人默认分层，厂商默认省略且合法 0 冻结',async()=>{
+    const model=await cloneDeployment('mock-parameter-default',{temperature:.2}),view=await admin.request('GET',`/api/deployments/${model.id}/parameter-settings?operation=chat`);expect(view.statusCode).toBe(200);
+    const payload=view.json<{definitions:Array<{key:string;label:string}>;parameterDefinitionVersion:number}>();expect(payload.definitions).toEqual(expect.arrayContaining([expect.objectContaining({key:'temperature',label:'温度'}),expect.objectContaining({key:'top_k',label:'Top-k'})]));
+    const settings={temperature:{mode:'provider-default'},top_k:{mode:'custom',value:0}};const saved=await admin.request('PUT',`/api/deployments/${model.id}/parameter-defaults`,{operation:'chat',expectedDefinitionVersion:payload.parameterDefinitionVersion,settings});expect(saved.statusCode).toBe(200);
+    expect((await other.request('GET',`/api/deployments/${model.id}/parameter-settings?operation=chat`)).statusCode).toBe(404);
+    const input=submit('个人默认参数快照');input.variants[0].deploymentId=model.id;const [created]=await run(input);expect(created.snapshot.parameters.top_k).toBe(0);expect(created.snapshot.parameters.temperature).toBeUndefined();expect(created.snapshot.omittedParameters).toContain('temperature');expect(created.snapshot.parameterDefinitionVersion).toBe(payload.parameterDefinitionVersion);
   });
   test('[MODEL-01][SEC-02] 公共目录按个人所有权导入且幂等，不调用上游',async()=>{
     const request={connectionName:`DeepSeek 目录连接 ${randomUUID().slice(0,6)}`,profileId:'default',apiKey:'test-only-catalog-secret',idempotencyKey:randomUUID()},before=mock.records.length;
@@ -135,8 +143,11 @@ describe('真实 MySQL / Redis / BullMQ / API 集成（本地 Mock 厂商）',()
   test('[ACL-01] 未登录 API、SSE、资产均由后端拒绝',async()=>{
     for(const url of ['/api/providers',`/api/runs/${randomUUID()}/events`,`/api/artifacts/${randomUUID()}`])expect((await system.app.inject({url})).statusCode).toBe(401);
   });
-  test('[ACL-03] 普通成员不能写入厂商、Key 或模型配置',async()=>{
-    for(const [method,url] of [['POST','/api/providers'],['POST','/api/credentials'],['PATCH',`/api/credentials/${catalog.credentials[0].id}`],['POST','/api/deployments'],['POST','/api/admin/sessions/revoke']] as const)expect((await member.request(method,url,{})).statusCode).toBe(403);
+  test('[ACL-03] 普通成员可管理本人连接，但不能访问他人配置或管理员接口',async()=>{
+    const provider=await member.request('POST','/api/providers',{name:'成员 Mock',protocol:'mock',baseUrl:mock.baseUrl});expect(provider.statusCode).toBe(200);
+    const credential=await member.request('POST','/api/credentials',{providerId:provider.json().id,alias:'成员凭据',secret:'member-test-secret'});expect(credential.statusCode).toBe(200);
+    const config={...deployment('video').config,name:'成员视频',providerId:provider.json().id,credentialId:credential.json().id};const model=await member.request('POST','/api/deployments',config);expect(model.statusCode).toBe(200);memberVideoDeploymentId=model.json().id;
+    expect((await member.request('PATCH',`/api/credentials/${catalog.credentials[0].id}`,{enabled:false})).statusCode).toBe(404);expect((await member.request('POST','/api/admin/sessions/revoke',{})).statusCode).toBe(403);
   });
   test('[KEY-01][KEY-02][MODEL-01][CHAT-01][CHAT-03][USE-01][USE-03] 双模型经真实队列并发，选定Key与用量准确',async()=>{
     // 并发场景需要上游持续在途，避免几十毫秒Mock响应被远程DB调度抖动完全覆盖；重叠断言保持严格小于。
@@ -238,12 +249,13 @@ describe('真实 MySQL / Redis / BullMQ / API 集成（本地 Mock 厂商）',()
     const configured=await admin.request('POST','/api/deployments',{...deployment('video').config,name:'视频失败用量验证',model:'mock-video-failed'});expect(configured.statusCode).toBe(200);const failedInput=submit('失败任务也记录厂商usage','video');failedInput.variants[0].deploymentId=configured.json().id;const [failed]=await run(failedInput);expect(failed.status).toBe('failed');expect(failed.usage?.videoSeconds).toBe('4');expect(failed.usage?.totalTokens).toBeNull();expect(failed.artifacts).toHaveLength(0);
   },60000);
   test('[VID-02][VID-01] 视频响应丢失标记未知，人工关联只查单且不重发',async()=>{
+    const baseline=submit(`任务归属冲突基线 ${randomUUID()}`,'video');await run(baseline);const previousRequest=mock.records.find(r=>r.path==='/v1/videos'&&JSON.stringify(r.body).includes(baseline.input))!,previous=[...mock.jobs.values()].find(j=>j.requestId===previousRequest.id);expect(previous?.status).toBe('completed');
     const input=submit(`响应丢失 [scenario:video-unknown] ${randomUUID()}`,'video');const [unknown]=await run(input);expect(unknown.status).toBe('submitting_unknown');expect((await admin.request('POST',`/api/runs/${unknown.id}/retry`,{})).statusCode).toBe(409);
     const request=mock.records.find(r=>r.path==='/v1/videos'&&JSON.stringify(r.body).includes(input.input))!;const job=[...mock.jobs.values()].find(j=>j.requestId===request.id)!;expect(job).toBeTruthy();
     const evidence={ownershipConfirmed:true,ownershipEvidence:'本轮本地 Mock 内存请求记录与上游任务 ID 已逐项核对'};
-    const previous=[...mock.jobs.values()].find(j=>j.id!==job.id&&j.status==='completed');expect(previous).toBeTruthy();expect((await admin.request('POST',`/api/runs/${unknown.id}/reconcile`,{providerJobId:previous!.id,...evidence})).statusCode).toBe(409);
+    expect((await admin.request('POST',`/api/runs/${unknown.id}/reconcile`,{providerJobId:previous!.id,...evidence})).statusCode).toBe(409);
     const linked=await admin.request('POST',`/api/runs/${unknown.id}/reconcile`,{providerJobId:job.id,...evidence});expect(linked.statusCode).toBe(200);expect((await terminal(unknown.id,45000)).status).toBe('succeeded');expect(mock.records.filter(r=>r.path==='/v1/videos'&&JSON.stringify(r.body).includes(input.input))).toHaveLength(1);
-    const [memberRun]=await send(submit(`成员核对限制 [scenario:video-unknown] ${randomUUID()}`,'video'),member);await terminal(memberRun.id);expect((await member.request('POST',`/api/runs/${memberRun.id}/reconcile`,{providerJobId:job.id,...evidence})).statusCode).toBe(403);
+    const memberInput=submit(`成员核对限制 [scenario:video-unknown] ${randomUUID()}`,'video');memberInput.variants[0].deploymentId=memberVideoDeploymentId;const [memberRun]=await send(memberInput,member);await terminal(memberRun.id);expect((await member.request('POST',`/api/runs/${memberRun.id}/reconcile`,{providerJobId:job.id,...evidence})).statusCode).toBe(403);
   },60000);
   test('[ASSET-03] 过期结果URL保留归档失败，恢复URL后仅重试保存',async()=>{
     const input=submit(`过期结果 [scenario:expired-asset] ${randomUUID()}`,'image');const [failed]=await run(input);expect(failed.status).toBe('succeeded');expect(failed.usage?.images).toBe('2');const asset=failed.artifacts?.find(a=>a.status==='archive_failed');expect(asset).toBeTruthy();expect((await admin.request('GET',`/api/artifacts/${asset!.id}`)).statusCode).toBe(409);expect((await admin.request('POST',`/api/artifacts/${asset!.id}/retry`,{})).statusCode).toBe(502);
