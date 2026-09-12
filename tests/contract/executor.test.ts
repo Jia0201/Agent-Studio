@@ -37,6 +37,13 @@ describe('HTTP 适配器契约：仅127.0.0.1 Mock，不是 LIVE 厂商验证',(
     const video=snapshot({operation:'video',attachments:['image'],endpoint:{adapter:'dashscope-video',addressMode:'full-url',requestUrl:'https://dashscope.aliyuncs.com/api/v1/services/aigc/video-generation/video-synthesis',statusUrlTemplate:'https://dashscope.aliyuncs.com/api/v1/tasks/{taskId}',timeoutMs:120000}});
     expect(await buildDashScopeBody(video,{seconds:'4'},loadAsset)).toMatchObject({input:{prompt:'协议你好',img_url:expect.stringMatching(/^data:image\/png;base64,/)},parameters:{seconds:'4'}});
   });
+  it('IMG-03 百炼异步图像从 choices.message.content.image 提取终态资产',async()=>{
+    const ctx=context({operation:'image',model:'qwen-image-3.0-pro',endpoint:{adapter:'dashscope-image',addressMode:'full-url',requestUrl:`${mock.baseUrl.replace(/\/v1$/,'')}/api/v1/services/aigc/image-generation/generation`,statusUrlTemplate:`${mock.baseUrl.replace(/\/v1$/,'')}/api/v1/tasks/{taskId}`,timeoutMs:120000}});
+    const result=await collect(ctx);expect(result.error).toBeUndefined();const submitted=result.events.find(event=>event.type==='submitted');expect(submitted?.type).toBe('submitted');
+    const pending=await pollVideo(ctx,(submitted as Extract<ExecutorEvent,{type:'submitted'}>).jobId);expect(pending.status).toBe('running');
+    const completed=await pollVideo(ctx,(submitted as Extract<ExecutorEvent,{type:'submitted'}>).jobId);
+    expect(completed).toMatchObject({status:'succeeded',assetUrls:[`${mock.baseUrl.replace(/\/v1$/,'')}/assets/image.png`],usage:{output_image_count:1}});
+  });
   it.each(['openai','anthropic','gemini','mock'] as const)('CHAT-01 DEBUG-03 USE-01 %s 流式中文、多字节与最终用量',async protocol=>{
     const ctx=context({protocol,parameters:{temperature:0.4,max_tokens:80,top_k:0,system:'回答使用中文'}}),result=await collect(ctx);
     expect(result.error).toBeUndefined();expect(result.text).toContain('协议你好，你好🌍。');expect(result.text).not.toContain('�');

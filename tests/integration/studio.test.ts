@@ -232,6 +232,13 @@ describe('真实 MySQL / Redis / BullMQ / API 集成（本地 Mock 厂商）',()
     for(const a of r.artifacts!){const download=await admin.request('GET',`/api/artifacts/${a.id}?download=1`);expect(download.statusCode).toBe(200);expect(download.headers['content-type']).toContain('image/png');expect((await other.request('GET',`/api/artifacts/${a.id}`)).statusCode).toBe(404);}
     const bad=submit('错误数量','image');bad.variants[0].parameters={n:5};expect((await admin.request('POST','/api/runs',bad)).statusCode).toBe(400);
   },45000);
+  test('[IMG-03] 百炼异步图像成功后按原生终态归档且不误走视频地址',async()=>{
+    const base=deployment('image').config,id=randomUUID(),root=mock.baseUrl.replace(/\/v1$/,''),config:DeploymentInput={...base,name:`百炼图像回归 ${randomUUID().slice(0,6)}`,model:'qwen-image-3.0-pro',endpointConfig:{image:{adapter:'dashscope-image',addressMode:'full-url',requestUrl:`${root}/api/v1/services/aigc/image-generation/generation`,statusUrlTemplate:`${root}/api/v1/tasks/{taskId}`,timeoutMs:120000}}};
+    await system.db.transaction(async tx=>{await tx.insert(t.deployments).values({id,workspaceId:account.workspaceId,ownerUserId:account.userId,providerId:config.providerId,credentialId:config.credentialId,name:config.name,version:1,config,enabled:true});await tx.insert(t.deploymentVersions).values({id:randomUUID(),workspaceId:account.workspaceId,deploymentId:id,version:1,config});});
+    const input=submit(`百炼图像终态 ${randomUUID()}`,'image');input.variants[0].deploymentId=id;input.variants[0].parameters={};const [result]=await run(input);
+    expect(result.status).toBe('succeeded');expect(result.error).toBeNull();expect(result.artifacts).toHaveLength(1);expect(result.artifacts?.[0]).toMatchObject({mime:'image/png',status:'ready'});expect(result.usage).toMatchObject({images:'1',unitSources:{images:'response.output_image_count'},raw:{output_image_count:1}});
+    const request=mock.records.find(record=>record.path.endsWith('/api/v1/services/aigc/image-generation/generation')&&JSON.stringify(record.body).includes(input.input))!,job=[...mock.jobs.values()].find(item=>item.requestId===request.id)!;expect(job.status).toBe('SUCCEEDED');expect(mock.records.some(record=>record.path===`/v1/videos/${job.id}/content`)).toBe(false);
+  },45000);
   test('[AUD-01][AUD-02] TTS资产与ASR转写由真实Worker和文件串联',async()=>{
     const [tts]=await run(submit('语音合成测试','tts'));expect(tts.status).toBe('succeeded');expect(tts.artifacts).toHaveLength(1);expect(tts.artifacts![0].mime).toMatch(/^audio\//);const [asr]=await run(submit('转写此音频','asr',false,{attachments:[tts.artifacts![0].id]}));expect(asr.status).toBe('succeeded');expect(asr.text.length).toBeGreaterThan(0);expect(asr.snapshot.attachments).toEqual([tts.artifacts![0].id]);
   },45000);

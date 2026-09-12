@@ -5,7 +5,7 @@ import { png, wav, mp4 } from './media';
 
 type Data = Record<string, unknown>;
 export type MockRequest = { id: string; method: string; path: string; model: string; body: Data; headers: IncomingMessage['headers']; startedAt: number; finishedAt?: number; aborted: boolean };
-export type MockJob = { id: string; status: string; polls: number; model: string; seconds: string; requestId: string };
+export type MockJob = { id: string; status: string; polls: number; model: string; seconds: string; requestId: string; kind?: 'image' | 'video' };
 export const fixedUsage = { prompt_tokens: 1000, completion_tokens: 500, total_tokens: 1500, prompt_tokens_details: { cached_tokens: 200 }, completion_tokens_details: { reasoning_tokens: 100 } };
 const object = (value: unknown): Data => value && typeof value === 'object' ? value as Data : {};
 const sendJson = (res: ServerResponse, value: unknown, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
@@ -61,6 +61,17 @@ export async function startMockProvider(port = 4319) {
         if (url.pathname.includes('redirect-ok')) { res.writeHead(302, { location: '/assets/image.png' }); res.end(); return; }
         res.writeHead(200, { 'content-type': 'image/png' }); res.end(png); return;
       }
+      const dashScopeTaskMatch = url.pathname.match(/\/api\/v1\/tasks\/([^/]+)$/);
+      if (req.method === 'GET' && dashScopeTaskMatch) {
+        const job = jobs.get(decodeURIComponent(dashScopeTaskMatch[1])); if (!job) return sendJson(res, { error: '测试任务不存在' }, 404);
+        job.polls++; job.status = job.polls >= 2 ? 'SUCCEEDED' : 'RUNNING';
+        return sendJson(res, {
+          output: job.kind === 'image'
+            ? { task_id: job.id, task_status: job.status, choices: job.status === 'SUCCEEDED' ? [{ message: { content: [{ image: `http://127.0.0.1:${port}/assets/image.png` }] } }] : [] }
+            : { task_id: job.id, task_status: job.status, video_url: job.status === 'SUCCEEDED' ? `http://127.0.0.1:${port}/assets/video.mp4` : undefined },
+          usage: job.kind === 'image' ? { output_image_count: 1 } : { duration: job.seconds },
+        });
+      }
       const jobMatch = url.pathname.match(/\/videos\/([^/]+)(\/content)?$/);
       if (req.method === 'GET' && jobMatch) {
         const job = jobs.get(decodeURIComponent(jobMatch[1])); if (!job) return sendJson(res, { error: '测试任务不存在' }, 404);
@@ -108,6 +119,10 @@ export async function startMockProvider(port = 4319) {
         const count = Number(body.n ?? 1);
         if (scenario === 'corrupt-header') return sendJson(res, { data: [{ b64_json: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aRZkAAAAASUVORK5CYII=' }] });
         return sendJson(res, { data: scenario === 'empty' ? [] : Array.from({ length: count }, () => scenario === 'expired-asset' ? { url: `http://127.0.0.1:${port}/assets/expired.png` } : scenario === 'remote-asset' ? { url: `http://127.0.0.1:${port}/assets/image.png` } : { b64_json: (scenario === 'corrupt' ? Buffer.from('并非图像') : png).toString('base64') }) });
+      }
+      if (url.pathname.endsWith('/api/v1/services/aigc/image-generation/generation')) {
+        const id = `mock-dashscope-image-${randomUUID()}`; jobs.set(id, { id, model, polls: 0, status: 'PENDING', seconds: '', requestId: record.id, kind: 'image' });
+        return sendJson(res, { output: { task_id: id, task_status: 'PENDING' }, request_id: record.id });
       }
       if (url.pathname.endsWith('/audio/speech')) { res.writeHead(200, { 'content-type': 'audio/wav' }); res.end(wav); return; }
       if (url.pathname.endsWith('/audio/transcriptions')) return sendJson(res, { text: '这是明确标识的本地 Mock 转写结果。', language: body.language ?? 'zh', usage: { audio_seconds: '120' } });

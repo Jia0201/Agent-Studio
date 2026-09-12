@@ -131,6 +131,20 @@ export async function* execute(ctx:ExecutionContext):AsyncGenerator<ExecutorEven
 export async function pollVideo(ctx:ExecutionContext,jobId:string){
   const adapter=ctx.snapshot.endpoint?.adapter??ctx.snapshot.protocol;
   const url=ctx.snapshot.endpoint?.statusUrlTemplate?.replace('{taskId}',encodeURIComponent(jobId))??ctx.snapshot.baseUrl.replace(/\/$/,'')+'/videos/'+encodeURIComponent(jobId);
-  const {response,close}=await safeFetch(url,{headers:{Authorization:`Bearer ${ctx.secret}`},signal:ctx.signal},adapter==='mock'&&ctx.mockEnabled);
-  try{if(!response.ok)throw new AppError(502,`厂商查单返回 HTTP ${response.status}`);const raw=obj(json.parse((await limitedBody(response)).toString()));if(adapter.startsWith('dashscope-')){const output=obj(raw.output),results=output.results;return {id:jobId,status:String(output.task_status??'UNKNOWN').toLowerCase(),usage:raw.usage as Json,seconds:String(obj(raw.usage).duration??''),assetUrls:Array.isArray(results)?results.map(v=>obj(v).url).filter((v):v is string=>typeof v==='string'):typeof obj(results).video_url==='string'?[obj(results).video_url as string]:[],raw};}return raw as {id:string;status:string;seconds?:string;usage?:Json;error?:unknown};}finally{await close();}
+  const {response,close}=await safeFetch(url,{headers:{Authorization:`Bearer ${ctx.secret}`},signal:ctx.signal},ctx.mockEnabled);
+  try{
+    if(!response.ok)throw new AppError(502,`厂商查单返回 HTTP ${response.status}`);
+    const raw=obj(json.parse((await limitedBody(response)).toString()));
+    if(adapter.startsWith('dashscope-')){
+      const output=obj(raw.output),results=output.results,urls:string[]=[];
+      if(adapter==='dashscope-image'){
+        for(const choice of list(output.choices))for(const item of list(obj(obj(choice).message).content))if(typeof obj(item).image==='string')urls.push(obj(item).image as string);
+      }
+      if(Array.isArray(results))for(const result of results){const item=obj(result),value=item.url??item.image??item.video_url;if(typeof value==='string')urls.push(value);}
+      else{const item=obj(results),value=item.url??item.image??item.video_url;if(typeof value==='string')urls.push(value);}
+      if(adapter==='dashscope-video'&&typeof output.video_url==='string')urls.push(output.video_url);
+      return {id:jobId,status:String(output.task_status??'UNKNOWN').toLowerCase(),usage:raw.usage as Json,seconds:String(obj(raw.usage).duration??''),assetUrls:[...new Set(urls)],raw};
+    }
+    return raw as {id:string;status:string;seconds?:string;usage?:Json;error?:unknown};
+  }finally{await close();}
 }
