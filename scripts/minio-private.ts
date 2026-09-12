@@ -1,0 +1,7 @@
+import { readFile,writeFile } from 'node:fs/promises';
+import { parse } from 'dotenv';
+import { MinioStorage } from '../packages/domain/storage';
+import { parseEnv } from '../packages/domain/env';
+process.stdout.write('输入 MinIO 私密配置 JSON（不回显）：');if(process.stdin.isTTY)process.stdin.setRawMode(true);
+const raw=await new Promise<string>((resolve,reject)=>{let s='';process.stdin.resume();process.stdin.on('data',function receive(b:Buffer){const v=b.toString();if(v.includes('\u0003')){reject(new Error('已取消'));return;}if(/[\r\n]/.test(v)){s+=v.split(/[\r\n]/)[0];process.stdin.off('data',receive);process.stdin.pause();if(process.stdin.isTTY)process.stdin.setRawMode(false);resolve(s);return;}s+=v;});});
+try{const input=JSON.parse(raw) as {endpoint:string;accessKey:string;secretKey:string};for(const file of ['.env.local','.env.test']){const old=parse(await readFile(file));const values={...old,MINIO_ENDPOINT:input.endpoint,MINIO_ACCESS_KEY:input.accessKey,MINIO_SECRET_KEY:input.secretKey,MINIO_BUCKET:'studio',MINIO_REGION:'us-east-1',MINIO_ALLOW_HTTP:'true',MINIO_TEST_WRITE_ENABLED:file==='.env.test'?'true':'false',ASSET_MAX_BYTES:String(256*1024*1024)};const env=parseEnv(values),storage=new MinioStorage(env);try{await storage.ready();}finally{storage.close();}await writeFile(file,Object.entries(values).map(([k,v])=>`${k}=${JSON.stringify(v)}`).join('\n')+'\n',{mode:0o600});}console.log('\nMinIO studio 桶可访问；私密配置已保存，未输出凭据。');}catch{console.error('\nMinIO 配置或桶权限核验失败；未输出凭据。');process.exitCode=1;}

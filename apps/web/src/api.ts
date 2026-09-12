@@ -1,0 +1,31 @@
+import type { Capabilities, DeploymentInput, Json, Operation, Protocol, RunView, Status, Usage } from '../../../packages/contracts/index';
+
+export type Actor = { userId: string; workspaceId: string; role: 'admin' | 'member'; workspaceName: string; environment: string; mockEnabled: boolean };
+export type Provider = { id: string; name: string; protocol: Protocol; baseUrl: string; origin?:'builtin'|'custom'|'legacy'; catalogProviderId?:string|null; catalogRevision?:string|null; profileId?:string|null; connectionConfig?:Record<string,unknown>|null; enabled?:boolean; revision?:number };
+export type Credential = { id: string; providerId: string; alias: string; mask: string; enabled: boolean; revoked: boolean };
+export type Deployment = { id: string; name: string; providerId: string; credentialId: string; version: number; publicModelVersionId?:string|null; config: DeploymentInput };
+export type Conversation = { id: string; title: string; createdAt: string };
+export type Experiment = { id: string; name: string; snapshot: import('../../../packages/contracts/index').Submit; createdAt: string };
+export type UsageRecord = { id: string; attemptId: string; model: string; operation: Operation; providerId: string; credentialId: string; status: Status; usage: Usage | null; createdAt: string; latencyMs: number | null };
+export type UsageSummary = { inputTokens: string | null; outputTokens: string | null; totalTokens: string | null; cacheTokens: string | null; reasoningTokens: string | null; images: string | null; audioSeconds: string | null; videoSeconds: string | null; requests: number; successes: number; unknown: number; missingByField: Record<string, number> };
+export type UsageReport = { summary: UsageSummary; series: (UsageSummary & { day: string })[]; records: UsageRecord[]; limit: number };
+
+export class ApiError extends Error { constructor(message: string, public status: number) { super(message); } }
+export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers = new Headers(init?.headers);
+  if (init?.method && !['GET', 'HEAD'].includes(init.method)) { headers.set('X-Studio-Request', '1'); if (init.body != null && !(init.body instanceof FormData)) headers.set('Content-Type', 'application/json'); }
+  const response = await fetch(`/api${path}`, { ...init, headers, credentials: 'same-origin' });
+  if (!response.ok) { const error = await response.json().catch(() => ({ message: '服务暂时不可用，请稍后重试' })) as { message?: string }; if (response.status === 401 && path !== '/auth/login/password' && path !== '/auth/me') window.dispatchEvent(new Event('studio:session-expired')); throw new ApiError(error.message ?? '请求未完成', response.status); }
+  return response.json() as Promise<T>;
+}
+export const post = <T>(path: string, body: unknown = {}) => api<T>(path, { method: 'POST', body: JSON.stringify(body) });
+export const put = <T>(path: string, body: unknown) => api<T>(path, { method: 'PUT', body: JSON.stringify(body) });
+export const patch = <T>(path: string, body: unknown) => api<T>(path, { method: 'PATCH', body: JSON.stringify(body) });
+export const errorText = (error: unknown) => error instanceof TypeError && /fetch|network|load/i.test(error.message) ? '网络连接失败，请检查服务连接后重试' : error instanceof Error ? error.message : '操作未完成，请重试';
+export const pretty = (value: unknown) => JSON.stringify(value ?? null, null, 2);
+export const formatUsage = (value: string | null | undefined) => value == null ? '未提供' : value;
+export const formatDate = (date: string) => new Date(date).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+export const downloadJson = (name: string, value: Json | RunView | unknown) => { const url = URL.createObjectURL(new Blob([pretty(value)], { type: 'application/json;charset=utf-8' })); const anchor = document.createElement('a'); anchor.href = url; anchor.download = name; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); };
+export const supportedOperations: Record<Protocol, Operation[]> = { mock: ['chat','image','image-edit','tts','asr','video','embedding','rerank'], openai: ['chat','image','image-edit','tts','asr','video','embedding'], anthropic: ['chat'], gemini: ['chat'], cohere: ['rerank'] };
+export const parameterNames: Record<keyof import('../../../packages/contracts/index').Parameters, string> = { system: '系统提示词', temperature: 'Temperature', max_tokens: '最大输出 Token', top_p: 'Top P', size: '输出尺寸', n: '图片张数', quality: '图像质量', voice: '音色', speed: '语速', response_format: '音频格式', language: '识别语言', seconds: '视频时长（秒）', dimensions: '向量维度', top_n: '返回条数', tools: '函数定义（仅保留调用结果）' };
+export const parameterKeys = Object.keys(parameterNames) as Capabilities['parameters'];
