@@ -19,6 +19,7 @@
     "server:test:check": "AI_STUDIO_ENV_FILE=.env.server-test tsx scripts/cli.ts check --test",
     "server:test:migrate": "AI_STUDIO_ENV_FILE=.env.server-test tsx scripts/cli.ts migrate --test",
     "server:test:catalog": "AI_STUDIO_ENV_FILE=.env.server-test tsx scripts/cli.ts catalog-seed --test",
+    "server:test:admin": "AI_STUDIO_ENV_FILE=.env.server-test tsx scripts/cli.ts admin --test",
     "server:test:seed": "AI_STUDIO_ENV_FILE=.env.server-test tsx scripts/cli.ts seed-test --test",
     "server:test:start": "node --env-file=.env.server-test dist/api/main.js",
     "server:test:worker": "node --env-file=.env.server-test dist/worker/main.js",

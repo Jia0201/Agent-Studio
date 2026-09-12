@@ -40,7 +40,13 @@ pnpm server:test:catalog
 pnpm build
 ```
 
-仅首次需要测试账号及本地 Mock 配置时执行：
+配置脚本中填写了初始管理员时，首次执行：
+
+```sh
+pnpm server:test:admin
+```
+
+已有管理员时不要重复初始化。仅明确需要额外测试账号及本地 Mock 配置时执行：
 
 ```sh
 pnpm server:test:seed
