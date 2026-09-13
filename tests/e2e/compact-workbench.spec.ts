@@ -29,6 +29,21 @@ test('参数面板按后端定义展示温度、Top-p、Top-k并保留合法零�
   await expect(page.getByRole('button',{name:'保存为我的默认参数'})).toBeVisible();
 });
 
+test('B 参数从编辑器进入提交载荷、运行快照和实际请求',async({page})=>{
+  await page.goto('/#chat');await page.getByRole('button',{name:'新对话',exact:true}).click();await page.getByRole('button',{name:'双模型',exact:true}).click();await page.getByRole('button',{name:'调试',exact:true}).click();
+  const panel=page.getByRole('complementary',{name:'调试',exact:true});await panel.getByRole('button',{name:'B · 模型',exact:true}).click();await panel.getByRole('tab',{name:'参数',exact:true}).click();
+  await panel.getByRole('button',{name:'系统提示词来源'}).click();await page.getByRole('option',{name:'自定义',exact:true}).click();
+  const systemPrompt='无论用户输入什么，都只回复：参数测试-B-927';await panel.getByLabel('系统提示词',{exact:true}).fill(systemPrompt);
+  await panel.getByRole('button',{name:'温度来源'}).click();await page.getByRole('option',{name:'自定义',exact:true}).click();await panel.getByLabel('温度数值').fill('0');
+  await page.getByTestId('chat-input').fill('任意一句话');const submitted=page.waitForResponse(response=>response.url().endsWith('/api/runs')&&response.request().method()==='POST');await page.getByRole('button',{name:'发送',exact:true}).click();const response=await submitted;
+  const payload=response.request().postDataJSON() as Submit,bVariant=payload.variants.find(variant=>variant.side==='B')!;expect(bVariant.parameters).toMatchObject({system:systemPrompt,temperature:0});expect(payload.variants.find(variant=>variant.side==='A')?.parameters.system).not.toBe(systemPrompt);
+  const created=await response.json() as RunView[],bRun=created.find(run=>run.side==='B')!;let stored:RunView|undefined;
+  await expect.poll(async()=>{stored=await(await page.request.get(`/api/runs/${bRun.id}`)).json() as RunView;return stored.status;},{timeout:45000}).toBe('succeeded');
+  expect(stored!.snapshot.parameters).toMatchObject({system:systemPrompt,temperature:0});const request=stored!.attempts!.at(-1)!.request as {body:{temperature:number;messages:Array<{role:string;content:string}>}};
+  expect(request.body.temperature).toBe(0);expect(request.body.messages.filter(message=>message.role==='system')).toEqual([{role:'system',content:systemPrompt}]);
+  await panel.getByRole('tab',{name:'请求',exact:true}).click();await expect(panel).toContainText(systemPrompt);await expect(panel.getByRole('button',{name:'历史运行'})).toContainText('mock-chat');
+});
+
 test('提示词、模型配置、历史与统计的内容工具栏在桌面端保持同一行',async({page},info)=>{
   await page.setViewportSize({width:1440,height:900});
   for(const [route,selector] of [['prompts','.prompt-list-content .content-filterbar'],['models','.configuration-content-toolbar'],['history','.records-page .content-filterbar'],['usage','.records-page .content-filterbar']] as const){

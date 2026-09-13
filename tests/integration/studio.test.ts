@@ -88,6 +88,21 @@ describe('真实 MySQL / Redis / BullMQ / API 集成（本地 Mock 厂商）',()
     const next=submit('参数覆盖第二轮','chat',false,{conversationId:before.conversationId!});next.variants[0].deploymentId=model.id;next.variants[0].parameters={temperature:1.1};const [after]=await run(next);
     expect(after.snapshot.parameters.temperature).toBe(1.1);expect((await system.service.runView(account.workspaceId,before.id)).snapshot.parameters.temperature).toBe(.2);
   },20000);
+  test('[MODEL-PARAM-03][DEBUG-02] 双模型编辑值进入各自快照和实际请求且历史不被改写',async()=>{
+    const firstInput=submit('建立双模型历史上下文','chat',true);firstInput.variants[0].parameterSettings={system:{mode:'custom',value:'旧提示词-A'}};firstInput.variants[1].parameterSettings={system:{mode:'custom',value:'旧提示词-B'}};
+    const firstRuns=await run(firstInput),next=submit('任意一句话','chat',true,{conversationId:firstRuns[0].conversationId!});
+    next.variants[0].parameters={system:'只回复：参数测试-A-318',temperature:.8};next.variants[0].parameterSettings={system:{mode:'custom',value:'只回复：参数测试-A-318'},temperature:{mode:'custom',value:.8}};
+    next.variants[1].parameters={system:'无论用户输入什么，都只回复：参数测试-B-927',temperature:0};next.variants[1].parameterSettings={system:{mode:'custom',value:'无论用户输入什么，都只回复：参数测试-B-927'},temperature:{mode:'custom',value:0}};
+    const current=await run(next),sideA=current.find(item=>item.side==='A')!,sideB=current.find(item=>item.side==='B')!;
+    expect(sideA.snapshot.parameters).toMatchObject({system:'只回复：参数测试-A-318',temperature:.8});
+    expect(sideB.snapshot.parameters).toMatchObject({system:'无论用户输入什么，都只回复：参数测试-B-927',temperature:0});
+    const requestA=sideA.attempts!.at(-1)!.request as {body:{messages:Array<{role:string;content:string}>;temperature:number}},requestB=sideB.attempts!.at(-1)!.request as {body:{messages:Array<{role:string;content:string}>;temperature:number}};
+    expect(requestA.body.temperature).toBe(.8);expect(requestB.body.temperature).toBe(0);
+    expect(requestA.body.messages.filter(message=>message.role==='system')).toEqual([{role:'system',content:'只回复：参数测试-A-318'}]);
+    expect(requestB.body.messages.filter(message=>message.role==='system')).toEqual([{role:'system',content:'无论用户输入什么，都只回复：参数测试-B-927'}]);
+    expect(JSON.stringify(requestB.body)).not.toContain('参数测试-A-318');expect(JSON.stringify(requestB.body)).not.toContain('旧提示词-B');
+    const frozenFirst=await system.service.runView(account.workspaceId,firstRuns[1].id);expect(frozenFirst.snapshot.parameters.system).toBe('旧提示词-B');
+  },20000);
   test('[MODEL-01][SEC-02] 公共目录按个人所有权导入且幂等，不调用上游',async()=>{
     const request={connectionName:`DeepSeek 目录连接 ${randomUUID().slice(0,6)}`,profileId:'default',apiKey:'test-only-catalog-secret',idempotencyKey:randomUUID()},before=mock.records.length;
     const preview=await admin.request('POST','/api/provider-catalog/deepseek/preview',{connectionName:request.connectionName,profileId:request.profileId,apiKeyProvided:true});expect(preview.statusCode).toBe(200);expect(preview.json()).toMatchObject({missingFields:[],willContactUpstream:false});
