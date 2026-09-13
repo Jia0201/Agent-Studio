@@ -17,6 +17,13 @@ test('公共厂商卡片与连接预览不触发保存或厂商请求',async({pa
   await page.screenshot({path:info.outputPath('公共厂商配置预览.png'),fullPage:true});await dialog.getByRole('button',{name:'取消'}).click();
 });
 
+test('新增自定义厂商时原子保存首个凭据并可立即用于模型配置',async({page})=>{
+  const name=`自定义厂商 ${randomUUID().slice(0,8)}`,alias=`首个凭据 ${randomUUID().slice(0,8)}`;await page.goto('/#models');await page.locator('.chat-topbar:visible').getByRole('button',{name:'添加自定义厂商',exact:true}).click();const editor=page.locator('.configuration-editor');
+  await editor.getByLabel('名称',{exact:true}).fill(name);await editor.getByLabel('协议类型').click();await page.getByRole('option',{name:'本地 Mock（协议与异常测试）',exact:true}).click();await editor.getByLabel('凭据别名').fill(alias);await editor.getByLabel('API Key',{exact:true}).fill('browser-custom-provider-secret');
+  const created=page.waitForResponse(response=>response.url().endsWith('/api/provider-connections/custom')&&response.request().method()==='POST');await editor.getByRole('button',{name:'保存配置',exact:true}).click();expect((await created).status()).toBe(200);await expect(page.getByText(name,{exact:true})).toBeVisible();
+  await page.locator('.configuration-tabs').getByRole('button',{name:'模型配置',exact:true}).click();await page.locator('.chat-topbar:visible').getByRole('button',{name:'新增模型配置',exact:true}).click();const modelEditor=page.locator('.configuration-editor');await modelEditor.getByLabel('厂商',{exact:true}).click();await page.getByRole('option',{name,exact:true}).click();await expect(modelEditor.getByLabel('使用凭据')).toContainText(alias);
+});
+
 test('参数面板按后端定义展示温度、Top-p、Top-k并保留合法零值',async({page})=>{
   const response=await page.request.get('/api/deployments'),deployments=await response.json() as Deployment[],source=deployments.find(item=>item.config.capabilities.operations.includes('chat'))!,name=`参数定义 ${randomUUID().slice(0,8)}`;
   const created=await page.request.post('/api/deployments',{headers:{origin:new URL(response.url()).origin,'x-studio-request':'1'},data:{...source.config,name,capabilities:{...source.config.capabilities,parameters:[...new Set([...source.config.capabilities.parameters,'top_k'])]}}});expect(created.status()).toBe(200);
@@ -42,6 +49,13 @@ test('B 参数从编辑器进入提交载荷、运行快照和实际请求',asyn
   expect(stored!.snapshot.parameters).toMatchObject({system:systemPrompt,temperature:0});const request=stored!.attempts!.at(-1)!.request as {body:{temperature:number;messages:Array<{role:string;content:string}>}};
   expect(request.body.temperature).toBe(0);expect(request.body.messages.filter(message=>message.role==='system')).toEqual([{role:'system',content:systemPrompt}]);
   await panel.getByRole('tab',{name:'请求',exact:true}).click();await expect(panel).toContainText(systemPrompt);await expect(panel.getByRole('button',{name:'历史运行'})).toContainText('mock-chat');
+});
+
+test('从语言模型切换到媒体工作区不会提交遗留的系统提示词',async({page})=>{
+  await page.goto('/#chat');await page.getByRole('button',{name:'调试',exact:true}).click();const panel=page.getByRole('complementary',{name:'调试',exact:true});await panel.getByRole('tab',{name:'参数',exact:true}).click();
+  await panel.getByRole('button',{name:'系统提示词来源'}).click();await page.getByRole('option',{name:'自定义',exact:true}).click();await panel.getByLabel('系统提示词',{exact:true}).fill('仅属于语言模型的系统提示词');
+  await page.getByRole('link',{name:'图像编辑',exact:true}).click();await page.getByTestId('chat-input').fill('生成一张回归测试图');const submitted=page.waitForResponse(response=>response.url().endsWith('/api/runs')&&response.request().method()==='POST');await page.getByRole('button',{name:'运行',exact:true}).click();const response=await submitted,payload=response.request().postDataJSON() as Submit;
+  expect(payload.operation).toBe('image');expect(payload.variants[0].parameters.system).toBeUndefined();expect(payload.variants[0].parameterSettings?.system).toBeUndefined();
 });
 
 test('提示词、模型配置、历史与统计的内容工具栏在桌面端保持同一行',async({page},info)=>{

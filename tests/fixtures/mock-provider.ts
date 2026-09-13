@@ -59,7 +59,8 @@ export async function startMockProvider(port = 4319) {
         if (url.pathname.includes('expired')) return sendJson(res, { error: '测试资产链接已过期' }, 410);
         if (url.pathname.includes('redirect-private')) { res.writeHead(302, { location: 'http://127.0.0.1:80/private' }); res.end(); return; }
         if (url.pathname.includes('redirect-ok')) { res.writeHead(302, { location: '/assets/image.png' }); res.end(); return; }
-        res.writeHead(200, { 'content-type': 'image/png' }); res.end(png); return;
+        const video=url.pathname.endsWith('/video.mp4');
+        res.writeHead(200, { 'content-type': video?'video/mp4':'image/png' }); res.end(video?mp4:png); return;
       }
       const dashScopeTaskMatch = url.pathname.match(/\/api\/v1\/tasks\/([^/]+)$/);
       if (req.method === 'GET' && dashScopeTaskMatch) {
@@ -123,6 +124,10 @@ export async function startMockProvider(port = 4319) {
       if (url.pathname.endsWith('/api/v1/services/aigc/image-generation/generation')) {
         const id = `mock-dashscope-image-${randomUUID()}`; jobs.set(id, { id, model, polls: 0, status: 'PENDING', seconds: '', requestId: record.id, kind: 'image' });
         return sendJson(res, { output: { task_id: id, task_status: 'PENDING' }, request_id: record.id });
+      }
+      if (url.pathname.endsWith('/api/v1/services/aigc/video-generation/video-synthesis')) {
+        const parameters=object(body.parameters),id=`mock-dashscope-video-${randomUUID()}`;jobs.set(id,{id,model,polls:0,status:'PENDING',seconds:String(parameters.duration??parameters.seconds??'4'),requestId:record.id,kind:'video'});
+        return sendJson(res,{output:{task_id:id,task_status:'PENDING'},request_id:record.id});
       }
       if (url.pathname.endsWith('/audio/speech')) { res.writeHead(200, { 'content-type': 'audio/wav' }); res.end(wav); return; }
       if (url.pathname.endsWith('/audio/transcriptions')) return sendJson(res, { text: '这是明确标识的本地 Mock 转写结果。', language: body.language ?? 'zh', usage: { audio_seconds: '120' } });

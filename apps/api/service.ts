@@ -13,7 +13,7 @@ export class StudioService{
   async runView(workspaceId:string,id:string):Promise<RunView>{
     const [r]=await this.db.select().from(t.runs).where(and(eq(t.runs.workspaceId,workspaceId),eq(t.runs.id,id))).limit(1);if(!r)throw new AppError(404,'运行不存在');
     const history=await this.db.select().from(t.attempts).where(and(eq(t.attempts.workspaceId,workspaceId),eq(t.attempts.runId,id))).orderBy(asc(t.attempts.createdAt));const a=history.find(x=>x.id===r.attemptId)!;
-    const assets=await this.db.select({id:t.artifacts.id,name:t.artifacts.name,mime:t.artifacts.mime,size:t.artifacts.size,sha256:t.artifacts.sha256,status:t.artifacts.status}).from(t.artifacts).where(and(eq(t.artifacts.workspaceId,workspaceId),eq(t.artifacts.attemptId,r.attemptId)));
+    const assets=await this.db.select({id:t.artifacts.id,name:t.artifacts.name,mime:t.artifacts.mime,size:t.artifacts.size,sha256:t.artifacts.sha256,status:t.artifacts.status,category:t.artifacts.category}).from(t.artifacts).where(and(eq(t.artifacts.workspaceId,workspaceId),eq(t.artifacts.attemptId,r.attemptId)));
     return {...r,status:r.status,text:a.text,result:a.result??null,error:a.error,usage:a.usage,createdAt:r.createdAt.toISOString(),attempts:history.map(a=>({...a,request:a.request??null,result:a.result??null,createdAt:a.createdAt.toISOString()})),artifacts:assets};
   }
   async snapshot(tx:t.Transaction,a:Actor,deploymentId:string,input:Submit,parameters:Snapshot['parameters'],messages:Message[],systemUse?:Submit['variants'][number]['systemPromptTemplate'],parameterSettings:ParameterSettings={}):Promise<Snapshot>{

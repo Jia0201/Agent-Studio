@@ -16,18 +16,20 @@ export type AssetAccess={accountId:string;workspaceId:string};
 export type AssetOwner=AssetAccess&{sessionId:string;runId?:string;attemptId?:string;source?:'upload'|'generated'|'derived';parentAssetId?:string};
 const allowed=new Set(['image/png','image/jpeg','image/webp','audio/mpeg','audio/wav','audio/x-wav','audio/flac','audio/ogg','audio/aac','video/mp4','video/webm']);
 const aliases:Record<string,string>={'audio/x-wav':'audio/wav','audio/mp3':'audio/mpeg'};
+type RemoteMediaCategory=Extract<AssetCategory,'images'|'videos'|'audio'>;
+const mediaCategory=(mime:string):RemoteMediaCategory=>mime.startsWith('image/')?'images':mime.startsWith('video/')?'videos':'audio';
 export class AssetStore{
   readonly storage:StorageService;
   constructor(private db:Database,private env:Env,storage?:StorageService){this.storage=storage??new MinioStorage(env);}
   async authorizeSession(owner:AssetOwner){const [session]=await this.db.select().from(businessSessions).where(and(eq(businessSessions.id,owner.sessionId),eq(businessSessions.accountId,owner.accountId),eq(businessSessions.workspaceId,owner.workspaceId)));if(!session)throw new AppError(404,'业务会话不存在');}
   async record(access:AssetAccess,id:string){const [row]=await this.db.select().from(artifacts).where(and(eq(artifacts.id,id),eq(artifacts.workspaceId,access.workspaceId),eq(artifacts.accountId,access.accountId),isNull(artifacts.deletedAt)));if(!row||!row.sessionId)throw new AppError(404,'资产不存在');await this.authorizeSession({...access,sessionId:row.sessionId});return row;}
-  async reserveRemote(owner:AssetOwner,name:string,url:string){
+  async reserveRemote(owner:AssetOwner,name:string,url:string,category:RemoteMediaCategory='images'){
     await this.authorizeSession(owner);if(name!==basename(name)||name.includes('\\')||name.length>160||[...name].some(c=>c.charCodeAt(0)<32))throw new AppError(400,'文件名称无效');
     const logicalKey=sha256((owner.attemptId??'')+'|'+name+'|'+(owner.parentAssetId??''));
     const [existing]=await this.db.select().from(artifacts).where(eq(artifacts.logicalKey,logicalKey));if(existing)return this.record(owner,existing.id);
     const id=randomUUID(),environment=({development:'dev',test:'test',production:'prod'} as const)[this.env.APP_ENV];
     // 下载尚未产生可检测的字节时先持久化归档意图；实际类型确认后、第一次对象写入前绑定最终 Key，之后不可更改。
-    try{await this.db.insert(artifacts).values({id,workspaceId:owner.workspaceId,accountId:owner.accountId,sessionId:owner.sessionId,runId:owner.runId??null,attemptId:owner.attemptId??null,environment,bucket:'studio',storageDate:storageDate(),category:'images',name,mime:'application/octet-stream',size:0,sha256:'',status:'pending',source:'generated',logicalKey,storageBackend:'minio',remoteSource:{url:encrypt(url,this.env.CREDENTIAL_ENCRYPTION_KEY),error:null}});}catch(error){const [r]=await this.db.select().from(artifacts).where(eq(artifacts.logicalKey,logicalKey));if(r)return this.record(owner,r.id);throw error;}return this.record(owner,id);
+    try{await this.db.insert(artifacts).values({id,workspaceId:owner.workspaceId,accountId:owner.accountId,sessionId:owner.sessionId,runId:owner.runId??null,attemptId:owner.attemptId??null,environment,bucket:'studio',storageDate:storageDate(),category,name,mime:'application/octet-stream',size:0,sha256:'',status:'pending',source:'generated',logicalKey,storageBackend:'minio',remoteSource:{url:encrypt(url,this.env.CREDENTIAL_ENCRYPTION_KEY),error:null}});}catch(error){const [r]=await this.db.select().from(artifacts).where(eq(artifacts.logicalKey,logicalKey));if(r)return this.record(owner,r.id);throw error;}return this.record(owner,id);
   }
   async archiveFailed(access:AssetAccess,id:string){
     const row=await this.record(access,id);if(row.status==='archive_failed')return;
@@ -53,10 +55,11 @@ export class AssetStore{
     const peek=Buffer.concat(first),detected=await fileTypeFromBuffer(peek);
     if(!detected||!allowed.has(detected.mime)||((aliases[detected.mime]??detected.mime)!==(aliases[mime]??mime)&&mime!=='application/octet-stream')){stream.destroy();throw new AppError(400,'实际文件类型不受支持或与 MIME 声明不一致');}
     let row=retryId?await this.record(owner,retryId):await this.prepare(owner,detected.mime,detected.ext,name,undefined,remoteUrl);
-    if(row.sessionId!==owner.sessionId||(row.remoteSource&&row.category==='images'&&!detected.mime.startsWith('image/'))){stream.destroy();throw new AppError(400,'归档内容或会话与原始资产不匹配');}
+    const detectedCategory=mediaCategory(detected.mime);
+    if(row.sessionId!==owner.sessionId||(row.remoteSource&&row.category!==detectedCategory)){stream.destroy();throw new AppError(400,'归档内容或会话与原始资产不匹配');}
     if(!row.objectKey&&row.remoteSource&&row.storageDate){
-      const key=objectKey({environment:row.environment as 'dev'|'test'|'prod',accountId:owner.accountId,sessionId:owner.sessionId,date:row.storageDate,category:detected.mime.startsWith('image/')?'images':detected.mime.startsWith('video/')?'videos':'audio',assetId:row.id,ext:detected.ext});
-      await this.db.update(artifacts).set({objectKey:key,mime:detected.mime,category:detected.mime.startsWith('image/')?'images':detected.mime.startsWith('video/')?'videos':'audio'}).where(and(eq(artifacts.id,row.id),isNull(artifacts.objectKey)));row=await this.record(owner,row.id);
+      const key=objectKey({environment:row.environment as 'dev'|'test'|'prod',accountId:owner.accountId,sessionId:owner.sessionId,date:row.storageDate,category:detectedCategory,assetId:row.id,ext:detected.ext});
+      await this.db.update(artifacts).set({objectKey:key,mime:detected.mime,category:detectedCategory}).where(and(eq(artifacts.id,row.id),isNull(artifacts.objectKey)));row=await this.record(owner,row.id);
     }
     if(row.storageBackend!=='minio'||!row.objectKey||row.sessionId!==owner.sessionId||row.mime!==detected.mime){stream.destroy();throw new AppError(400,'归档重试与原始资产不匹配');}
     if(row.status==='ready'){stream.destroy();return this.public(row);}

@@ -174,6 +174,11 @@ describe('真实 MySQL / Redis / BullMQ / API 集成（本地 Mock 厂商）',()
     const config={...deployment('video').config,name:'成员视频',providerId:provider.json().id,credentialId:credential.json().id};const model=await member.request('POST','/api/deployments',config);expect(model.statusCode).toBe(200);memberVideoDeploymentId=model.json().id;
     expect((await member.request('PATCH',`/api/credentials/${catalog.credentials[0].id}`,{enabled:false})).statusCode).toBe(404);expect((await member.request('POST','/api/admin/sessions/revoke',{})).statusCode).toBe(403);
   });
+  test('[MODEL-02][KEY-01] 自定义厂商与首个凭据原子创建并立即可用于新增模型',async()=>{
+    const alias=`自定义凭据 ${randomUUID().slice(0,6)}`,response=await admin.request('POST','/api/provider-connections/custom',{name:`自定义连接 ${randomUUID().slice(0,6)}`,protocol:'mock',baseUrl:mock.baseUrl,credentialAlias:alias,apiKey:'custom-provider-test-secret'});
+    expect(response.statusCode).toBe(200);const value=response.json<{providerId:string;credentialId:string}>();expect(value).toMatchObject({providerId:expect.any(String),credentialId:expect.any(String)});expect(response.body).not.toContain('custom-provider-test-secret');
+    const providers=await admin.request('GET','/api/providers'),credentials=await admin.request('GET','/api/credentials');expect(providers.json<{id:string}[]>().some(item=>item.id===value.providerId)).toBe(true);expect(credentials.json<{id:string;providerId:string;alias:string}[]>()).toEqual(expect.arrayContaining([expect.objectContaining({id:value.credentialId,providerId:value.providerId,alias})]));
+  });
   test('[KEY-01][KEY-02][MODEL-01][CHAT-01][CHAT-03][USE-01][USE-03] 双模型经真实队列并发，选定Key与用量准确',async()=>{
     // 并发场景需要上游持续在途，避免几十毫秒Mock响应被远程DB调度抖动完全覆盖；重叠断言保持严格小于。
     first=await run(submit(`第一轮 [scenario:slow] ${randomUUID()}`, 'chat',true));expect(first.map(r=>r.status)).toEqual(['succeeded','succeeded']);
@@ -261,6 +266,12 @@ describe('真实 MySQL / Redis / BullMQ / API 集成（本地 Mock 厂商）',()
     const input=submit(`百炼图像终态 ${randomUUID()}`,'image');input.variants[0].deploymentId=id;input.variants[0].parameters={};const [result]=await run(input);
     expect(result.status).toBe('succeeded');expect(result.error).toBeNull();expect(result.artifacts).toHaveLength(1);expect(result.artifacts?.[0]).toMatchObject({mime:'image/png',status:'ready'});expect(result.usage).toMatchObject({images:'1',unitSources:{images:'response.output_image_count'},raw:{output_image_count:1}});
     const request=mock.records.find(record=>record.path.endsWith('/api/v1/services/aigc/image-generation/generation')&&JSON.stringify(record.body).includes(input.input))!,job=[...mock.jobs.values()].find(item=>item.requestId===request.id)!;expect(job.status).toBe('SUCCEEDED');expect(mock.records.some(record=>record.path===`/v1/videos/${job.id}/content`)).toBe(false);
+  },45000);
+  test('[VID-04] 百炼异步视频结果按视频类型归档到 MinIO',async()=>{
+    const base=deployment('video').config,id=randomUUID(),root=mock.baseUrl.replace(/\/v1$/,''),config:DeploymentInput={...base,name:`百炼视频回归 ${randomUUID().slice(0,6)}`,model:'wan2.7-t2v',endpointConfig:{video:{adapter:'dashscope-video',addressMode:'full-url',requestUrl:`${root}/api/v1/services/aigc/video-generation/video-synthesis`,statusUrlTemplate:`${root}/api/v1/tasks/{taskId}`,timeoutMs:120000}}};
+    await system.db.transaction(async tx=>{await tx.insert(t.deployments).values({id,workspaceId:account.workspaceId,ownerUserId:account.userId,providerId:config.providerId,credentialId:config.credentialId,name:config.name,version:1,config,enabled:true});await tx.insert(t.deploymentVersions).values({id:randomUUID(),workspaceId:account.workspaceId,deploymentId:id,version:1,config});});
+    const input=submit(`百炼视频终态 ${randomUUID()}`,'video');input.variants[0].deploymentId=id;input.variants[0].parameters={seconds:'4'};const [result]=await run(input);
+    expect(result.status).toBe('succeeded');expect(result.error).toBeNull();expect(result.artifacts).toHaveLength(1);expect(result.artifacts?.[0]).toMatchObject({mime:'video/mp4',status:'ready',category:'videos'});
   },45000);
   test('[AUD-01][AUD-02] TTS资产与ASR转写由真实Worker和文件串联',async()=>{
     const [tts]=await run(submit('语音合成测试','tts'));expect(tts.status).toBe('succeeded');expect(tts.artifacts).toHaveLength(1);expect(tts.artifacts![0].mime).toMatch(/^audio\//);const [asr]=await run(submit('转写此音频','asr',false,{attachments:[tts.artifacts![0].id]}));expect(asr.status).toBe('succeeded');expect(asr.text.length).toBeGreaterThan(0);expect(asr.snapshot.attachments).toEqual([tts.artifacts![0].id]);
