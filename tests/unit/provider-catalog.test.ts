@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import Fastify from 'fastify';
 import { getPublicProviderCatalog,planCatalogImport } from '../../packages/provider-catalog/index';
 import { registerProviderCatalog } from '../../apps/api/provider-catalog';
+import { parameterDefinitionSchema } from '../../packages/contracts/index';
 
 describe('public provider catalog', () => {
   it('includes exactly the requested first batch and retains custom protocols', () => {
@@ -88,6 +89,30 @@ describe('public provider catalog', () => {
     first.providers[0]!.models[0]!.routeIds.length = 0;
     expect(getPublicProviderCatalog().providers[0]!.name).toBe('Qwen · 百炼');
     expect(getPublicProviderCatalog().providers[0]!.models[0]!.routeIds.length).toBeGreaterThan(0);
+  });
+
+  it('为全部模型的每项声明操作提供可解析的版本化参数契约',()=>{
+    for(const provider of getPublicProviderCatalog().providers)for(const model of provider.models){
+      const operations=[...new Set(model.routeIds.flatMap(id=>provider.routes.find(route=>route.id===id)!.operations))];
+      expect(Object.keys(model.parameterContracts).sort(),`${provider.id}/${model.id}`).toEqual([...operations].sort());
+      for(const operation of operations){const definitions=(model.parameterContracts[operation] as {definitions:unknown[]}).definitions;
+        expect(definitions.length,`${provider.id}/${model.id}/${operation}`).toBeGreaterThan(0);
+        for(const definition of definitions){const parsed=parameterDefinitionSchema.parse(definition);expect(parsed.definitionVersion).toBeGreaterThanOrEqual(2);expect(parsed.sourceUrl||model.sources[0]).toBeTruthy();}
+        if(operation!=='chat')expect(definitions.map(value=>(value as {key:string}).key)).not.toContain('temperature');
+      }
+    }
+  });
+
+  it('区分不支持、待核实和思考模式条件限制',()=>{
+    const catalog=getPublicProviderCatalog(),definition=(providerId:string,modelId:string,key:string)=>((catalog.providers.find(value=>value.id===providerId)!.models.find(value=>value.id===modelId)!.parameterContracts.chat as {definitions:Array<{key:string;support:string;disabledWhen?:unknown}>}).definitions.find(value=>value.key===key)!);
+    expect(definition('deepseek','deepseek-v4-pro','top_k').support).toBe('unsupported');
+    expect(definition('glm','glm-5.2','top_k').support).toBe('unverified');
+    expect(definition('deepseek','deepseek-v4-pro','temperature').disabledWhen).toBeTruthy();
+    expect(definition('anthropic','claude-opus-5','temperature').support).toBe('unsupported');
+    expect(definition('anthropic','claude-haiku-4-5-20251001','temperature').support).toBe('supported');
+    expect(definition('kimi','kimi-k3','temperature').support).toBe('unsupported');
+    expect(definition('kimi','kimi-k3','reasoning_effort').support).toBe('supported');
+    expect(definition('kimi','kimi-k2.6','thinking_mode').support).toBe('supported');
   });
 
   it('does not silently fall back to static metadata when the database source is unavailable', async () => {

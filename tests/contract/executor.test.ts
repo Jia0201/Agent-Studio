@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fileTypeFromBuffer } from 'file-type';
 import sharp from 'sharp';
-import { buildDashScopeBody, execute, pollVideo, resolveEndpoint, validateCapabilities, type ExecutorEvent, type ExecutionContext } from '../../packages/model-executor/index';
+import { buildDashScopeBody, execute, pollVideo, resolveEndpoint, serializeChatParameters, validateCapabilities, type ExecutorEvent, type ExecutionContext } from '../../packages/model-executor/index';
 import { safeFetch, limitedBody } from '../../packages/model-executor/network';
 import { normalizeUsage } from '../../packages/domain/usage';
 import type { Snapshot } from '../../packages/contracts/index';
@@ -24,6 +24,12 @@ beforeAll(async()=>{mock=await startMockProvider();});
 afterAll(async()=>{await mock.close();});
 
 describe('HTTP 适配器契约：仅127.0.0.1 Mock，不是 LIVE 厂商验证',()=>{
+  it('PARAM-DIALECT-01 按受控方言转换思考参数且保留合法零值',()=>{
+    expect(serializeChatParameters({thinking_mode:'enabled',temperature:0},'deepseek')).toMatchObject({thinking:{type:'enabled'},temperature:0});
+    expect(serializeChatParameters({thinking_mode:'disabled'},'qwen')).toMatchObject({enable_thinking:false});
+    expect(serializeChatParameters({thinking_mode:'disabled'},'kimi')).toMatchObject({thinking:{type:'disabled'}});
+    expect(()=>serializeChatParameters({thinking_mode:'enabled'},'standard')).toThrow('没有实现思考模式参数转换');
+  });
   it('MODEL-URL-01 旧配置沿用默认路径，完整 URL 不重复拼接',()=>{
     expect(resolveEndpoint({protocol:'openai',baseUrl:'https://api.example.com/v1'},{},'chat').requestUrl).toBe('https://api.example.com/v1/chat/completions');
     expect(resolveEndpoint({protocol:'gemini',baseUrl:'https://generativelanguage.googleapis.com/v1beta'},{model:'gemini-test'},'chat').requestUrl).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-test:streamGenerateContent?alt=sse');

@@ -90,6 +90,45 @@ const docs = {
 };
 const cnQwen = 'https://{workspaceId}.cn-beijing.maas.aliyuncs.com';
 const arkBase = 'https://ark.cn-beijing.volces.com/api/v3';
+type ParameterSupport='supported'|'unsupported'|'unverified';
+type ParameterContract={definitions:Array<Record<string,unknown>>};
+const parameter=(key:string,label:string,type:'string'|'number'|'integer'|'enum',support:ParameterSupport,extra:Record<string,unknown>={})=>({key,label,type,support,platformDefaultMode:'provider-default',advanced:key==='top_k'||key==='max_tokens',definitionVersion:2,sourceNote:support==='unverified'?'当前模型、操作和接口组合仍需核实，运行时不会发送。':support==='unsupported'?'官方资料明确不支持或不生效。':'已按当前官方资料建立受控契约。',...extra});
+const chatParameters=(options:{sourceUrl:string;temperature?:ParameterSupport;temperatureMax?:number;temperatureExclusiveMax?:boolean;topP?:ParameterSupport;topPMin?:number;topPExclusiveMin?:boolean;topK?:ParameterSupport;maxTokens?:ParameterSupport;maxOutput?:number;thinking?:ParameterSupport;reasoningEffort?:ParameterSupport;reasoningEffortOptions?:string[];samplingDisabledWhenThinking?:boolean}):ParameterContract=>({definitions:[
+  parameter('system','系统提示词','string','supported',{maxLength:32000,description:'由对应协议适配器转换为系统消息或系统字段。'}),
+  parameter('temperature','温度','number',options.temperature??'supported',{min:0,max:options.temperatureMax??2,exclusiveMax:options.temperatureExclusiveMax??false,step:.1,description:'控制输出随机性；建议不要与 Top-p 同时大幅调整。',...(options.samplingDisabledWhenThinking?{disabledWhen:[{key:'thinking_mode',equals:'enabled',reason:'当前思考模式不支持调整温度'}]}:{})}),
+  parameter('top_p','Top-p（核采样）','number',options.topP??'supported',{min:options.topPMin??0,max:1,exclusiveMin:options.topPExclusiveMin??false,step:.05,description:'控制累计概率候选范围；建议不要与温度同时大幅调整。',...(options.samplingDisabledWhenThinking?{disabledWhen:[{key:'thinking_mode',equals:'enabled',reason:'当前思考模式不支持调整 Top-p'}]}:{})}),
+  parameter('top_k','Top-k','integer',options.topK??'unverified',{min:0,max:1000000,step:1,description:options.topK==='unsupported'?'当前模型或接口明确不接受 Top-k。':'限制每步采样的候选 Token 数量。'}),
+  parameter('max_tokens','最大输出 Token','integer',options.maxTokens??'supported',{min:1,max:options.maxOutput??131072,step:1,description:'限制本次回复的最大输出长度；模型可能提前停止。'}),
+  parameter('thinking_mode','思考模式','enum',options.thinking??'unverified',{options:['enabled','disabled'],description:'控制支持该能力的模型是否启用思考模式。'}),
+  parameter('reasoning_effort','思考强度','enum',options.reasoningEffort??'unverified',{options:options.reasoningEffortOptions??['minimal','low','medium','high','max'],description:'控制支持该能力的模型投入的推理强度。'}),
+].map(definition=>({...definition,sourceUrl:options.sourceUrl}))});
+const imageParameters=(verified:boolean,sourceUrl:string):ParameterContract=>({definitions:[
+  parameter('size','输出尺寸','enum',verified?'supported':'unverified',{options:['1024x1024','1536x1024','1024x1536','1280x720','720x1280'],advanced:false,sourceUrl}),
+  parameter('n','图片张数','integer',verified?'supported':'unverified',{min:1,max:4,step:1,advanced:false,sourceUrl}),
+  parameter('quality','图像质量','enum',verified?'supported':'unverified',{options:['auto','low','medium','high'],advanced:false,sourceUrl}),
+]});
+const videoParameters=(sourceUrl:string):ParameterContract=>({definitions:[
+  parameter('seconds','视频时长（秒）','enum','unverified',{options:['4','8','12'],advanced:false,description:'各模型使用 duration、时长枚举或固定时长，当前统一字段尚未完成逐协议转换。',sourceUrl}),
+  parameter('size','输出尺寸','enum','unverified',{options:['1280x720','720x1280'],advanced:false,description:'视频模型可能分别使用 resolution 与 ratio，不能直接套用图片尺寸。',sourceUrl}),
+]});
+
+function contracts(providerId:string,modelId:string,operations:readonly CatalogOperation[]):CatalogModel['parameterContracts']{
+  if(operations.includes('image')||operations.includes('image-edit')){const verified=providerId==='openai',sourceUrl=({qwen:docs.qwenImage,glm:docs.glmImage,openai:docs.openaiImage,google:docs.googleImage,minimax:docs.minimaxImage,doubao:docs.arkImage} as Record<string,string>)[providerId];return Object.fromEntries(operations.filter(operation=>operation==='image'||operation==='image-edit').map(operation=>[operation,imageParameters(verified,sourceUrl)])) as CatalogModel['parameterContracts'];}
+  if(operations.includes('video'))return {video:videoParameters(({qwen:docs.wan,glm:docs.glmVideo,google:docs.googleVideo,minimax:docs.minimaxVideo,doubao:docs.arkVideo} as Record<string,string>)[providerId])};
+  const byProvider:Record<string,Parameters< typeof chatParameters>[0]>={
+    qwen:{sourceUrl:docs.qwenChat,temperature:'supported',temperatureMax:2,temperatureExclusiveMax:true,topP:'supported',topPMin:0,topPExclusiveMin:true,topK:'supported',maxTokens:'supported',thinking:'supported'},
+    deepseek:{sourceUrl:'https://api-docs.deepseek.com/api/create-chat-completion/',temperature:'supported',topP:'supported',topK:'unsupported',maxTokens:'supported',thinking:'supported',reasoningEffort:'supported',samplingDisabledWhenThinking:true},
+    glm:{sourceUrl:docs.glmModels,temperature:'supported',topP:'supported',topK:'unverified',maxTokens:'supported',thinking:'unverified'},
+    xiaomi:{sourceUrl:docs.mimoReasoning,temperature:'supported',temperatureMax:1.5,topP:'supported',topPMin:.01,topK:'unverified',maxTokens:'supported',thinking:'supported',samplingDisabledWhenThinking:true},
+    openai:{sourceUrl:docs.openai,temperature:'unsupported',topP:'unsupported',topK:'unsupported',maxTokens:'supported',thinking:'unsupported',reasoningEffort:'supported'},
+    google:{sourceUrl:docs.googleModels,temperature:'supported',temperatureMax:2,topP:'supported',topK:'unverified',maxTokens:'supported',reasoningEffort:'unverified'},
+    anthropic:modelId==='claude-haiku-4-5-20251001'?{sourceUrl:docs.anthropicModels,temperature:'supported',temperatureMax:1,topP:'supported',topK:'supported',maxTokens:'supported',maxOutput:64000,thinking:'unverified'}:{sourceUrl:docs.anthropicModels,temperature:'unsupported',topP:'unsupported',topK:'unsupported',maxTokens:'supported',maxOutput:128000,thinking:'unverified'},
+    kimi:modelId==='kimi-k3'?{sourceUrl:'https://platform.kimi.com/docs/api/models-overview',temperature:'unsupported',topP:'unsupported',topK:'unverified',maxTokens:'supported',thinking:'unsupported',reasoningEffort:'supported',reasoningEffortOptions:['low','high','max']}:modelId==='kimi-k2.6'?{sourceUrl:'https://platform.kimi.com/docs/api/models-overview',temperature:'unsupported',topP:'unsupported',topK:'unverified',maxTokens:'supported',thinking:'supported',reasoningEffort:'unsupported'}:{sourceUrl:'https://platform.kimi.com/docs/api/models-overview',temperature:'unsupported',topP:'unsupported',topK:'unverified',maxTokens:'supported',thinking:'unsupported',reasoningEffort:'unsupported'},
+    minimax:{sourceUrl:docs.minimax,temperature:'supported',temperatureMax:1,topP:'supported',topPMin:0,topPExclusiveMin:true,topK:'unverified',maxTokens:'supported',thinking:'unverified'},
+    doubao:{sourceUrl:docs.ark,temperature:'unverified',topP:'unverified',topK:'unverified',maxTokens:'unverified',thinking:'unverified'},
+  };
+  return {chat:chatParameters(byProvider[providerId]??{sourceUrl:'https://example.invalid',temperature:'unverified',topP:'unverified',topK:'unverified',maxTokens:'unverified'})};
+}
 
 function route(id: string, protocol: CatalogProtocol, requestUrl: string, sources: string[],
   extra: Partial<Omit<CatalogRoute, 'id' | 'protocol' | 'requestUrl' | 'sources'>> = {}): CatalogRoute {
@@ -242,15 +281,15 @@ const providers: CatalogProvider[] = [
 
 export const publicProviderCatalog = {
   schemaVersion: 2,
-  revision: '2026-09-12.1',
-  reviewedAt: '2026-09-12',
+  revision: '2026-09-13.4',
+  reviewedAt: '2026-09-13',
   verification: 'official-docs-only',
   liveTested: false,
   regionPreference: 'cn',
   tokenPlan: 'user-managed',
   customProviderProtocols: ['openai', 'anthropic'],
   activationPolicy: 'locally-valid-implemented-models-are-enabled-unverified',
-  providers: providers.map(provider=>({...provider,connectionFields:provider.inputs.map(id=>id==='apiKey'
+  providers: providers.map(provider=>({...provider,models:provider.models.map(model=>({...model,parameterContracts:contracts(provider.id,model.id,[...new Set(model.routeIds.flatMap(id=>provider.routes.find(route=>route.id===id)?.operations??[]))])})),connectionFields:provider.inputs.map(id=>id==='apiKey'
     ?{id,label:'API Key',kind:'secret' as const,required:true,maxLength:8192,placeholder:'保存后不再回显明文'}
     :{id,label:'百炼业务空间 ID',kind:'text' as const,required:true,maxLength:100,pattern:'^[a-zA-Z0-9_-]+$',placeholder:'不要填写 AI Studio 工作空间 ID'}),connectionProfiles:provider.id==='qwen'?
       [{id:'public-cn',name:'中国内地公共地址',requiredInputs:['apiKey'],notes:'使用 dashscope.aliyuncs.com；不改写已有旧连接。'},{id:'business-cn',name:'北京业务空间专属地址',requiredInputs:['apiKey','workspaceId'],notes:'使用百炼业务空间 ID 生成专属域名。'}]:

@@ -10,8 +10,8 @@ function validateValue(definition:ParameterDefinition,value:unknown){
   if(definition.type==='number'||definition.type==='integer'){
     if(typeof value!=='number'||!Number.isFinite(value))throw new AppError(400,`${definition.label} 必须是数值`,'PARAMETER_TYPE');
     if(definition.type==='integer'&&!Number.isInteger(value))throw new AppError(400,`${definition.label} 必须是整数`,'PARAMETER_TYPE');
-    if(definition.min!==undefined&&value<definition.min)throw new AppError(400,`${definition.label} 不能小于最小值 ${definition.min}`,'PARAMETER_RANGE');
-    if(definition.max!==undefined&&value>definition.max)throw new AppError(400,`${definition.label} 不能大于最大值 ${definition.max}`,'PARAMETER_RANGE');
+    if(definition.min!==undefined&&(definition.exclusiveMin?value<=definition.min:value<definition.min))throw new AppError(400,`${definition.label} ${definition.exclusiveMin?'必须大于':'不能低于最小值'} ${definition.min}`,'PARAMETER_RANGE');
+    if(definition.max!==undefined&&(definition.exclusiveMax?value>=definition.max:value>definition.max))throw new AppError(400,`${definition.label} ${definition.exclusiveMax?'必须小于':'不能超过最大值'} ${definition.max}`,'PARAMETER_RANGE');
     if(definition.step!==undefined){const origin=definition.min??0,steps=(value-origin)/definition.step;if(Math.abs(steps-Math.round(steps))>1e-8)throw new AppError(400,`${definition.label} 必须按步长 ${definition.step} 调整`,'PARAMETER_STEP');}
   }
   if(definition.type==='string'){
@@ -31,8 +31,13 @@ export function resolveParameterSettings(definitions:ParameterDefinition[],perso
   for(const definition of definitions){
     let setting:ParameterSetting=definition.platformDefaultMode==='custom'?{mode:'custom',value:definition.platformDefaultValue!}:{mode:'provider-default'};
     setting=nextSetting(setting,personal,definition.key);setting=nextSetting(setting,session,definition.key);settings[definition.key]=setting;
+  }
+  for(const definition of definitions){
+    const setting=settings[definition.key]!;
     if(setting.mode==='provider-default'){omittedParameters.push(definition.key);continue;}
     if(setting.mode==='custom'){
+      const blocked=definition.disabledWhen?.find(condition=>{const dependency=settings[condition.key];return dependency?.mode==='custom'&&dependency.value===condition.equals;});
+      if(blocked)throw new AppError(400,blocked.reason,'PARAMETER_DISABLED');
       validateValue(definition,setting.value);
       if(definition.key==='system'&&setting.value===''){omittedParameters.push(definition.key);continue;}
       parameters[definition.key]=setting.value;
@@ -51,12 +56,12 @@ const metadata:Record<ParameterKey,Omit<ParameterDefinition,'key'|'support'|'pla
   max_tokens:{label:'最大输出 Token',type:'integer',min:1,max:131072,step:1,advanced:true},size:{label:'输出尺寸',type:'enum',options:['1024x1024','1536x1024','1024x1536','1280x720','720x1280'],advanced:false},
   n:{label:'图片张数',type:'integer',min:1,max:4,step:1,advanced:false},quality:{label:'图像质量',type:'enum',options:['auto','low','medium','high'],advanced:false},
   voice:{label:'音色',type:'string',maxLength:60,advanced:false},speed:{label:'语速',type:'number',min:.25,max:4,step:.25,advanced:false},response_format:{label:'音频格式',type:'enum',options:['mp3','wav','aac','flac','opus'],advanced:false},
-  language:{label:'识别语言',type:'string',maxLength:12,advanced:false},seconds:{label:'视频时长（秒）',type:'enum',options:['4','8','12'],advanced:false},dimensions:{label:'向量维度',type:'integer',min:1,max:65536,step:1,advanced:false},top_n:{label:'返回条数',type:'integer',min:1,max:100,step:1,advanced:false},tools:{label:'函数定义',type:'json',advanced:true},
+  language:{label:'识别语言',type:'string',maxLength:12,advanced:false},seconds:{label:'视频时长（秒）',type:'enum',options:['4','8','12'],advanced:false},dimensions:{label:'向量维度',type:'integer',min:1,max:65536,step:1,advanced:false},top_n:{label:'返回条数',type:'integer',min:1,max:100,step:1,advanced:false},tools:{label:'函数定义',type:'json',advanced:true},thinking_mode:{label:'思考模式',type:'enum',options:['enabled','disabled'],advanced:true},reasoning_effort:{label:'思考强度',type:'enum',options:['minimal','low','medium','high','max'],advanced:true},
 };
 
 export function legacyParameterDefinitions(config:DeploymentInput,operation:Operation):ParameterDefinition[]{
   if(!config.capabilities.operations.includes(operation))return [];
-  const byOperation:Record<Operation,ParameterKey[]>={chat:['system','temperature','top_p','top_k','max_tokens','tools'],image:['size','n','quality'],'image-edit':['size','n','quality'],tts:['voice','speed','response_format'],asr:['language'],video:['seconds','size'],embedding:['dimensions'],rerank:['top_n']};
+  const byOperation:Record<Operation,ParameterKey[]>={chat:['system','temperature','top_p','top_k','max_tokens','thinking_mode','reasoning_effort','tools'],image:['size','n','quality'],'image-edit':['size','n','quality'],tts:['voice','speed','response_format'],asr:['language'],video:['seconds','size'],embedding:['dimensions'],rerank:['top_n']};
   return config.capabilities.parameters.filter(key=>byOperation[operation].includes(key)).map(key=>parameterDefinitionSchema.parse({key,support:'supported',platformDefaultMode:config.parameters[key]===undefined?'provider-default':'custom',...(config.parameters[key]===undefined?{}:{platformDefaultValue:config.parameters[key] as Json}),definitionVersion:1,...metadata[key]}));
 }
 

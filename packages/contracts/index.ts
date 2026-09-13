@@ -19,7 +19,7 @@ export const parametersSchema = z.object({
   voice: z.string().min(1).max(60).optional(), speed: z.number().min(0.25).max(4).optional(),
   response_format: z.enum(['mp3','wav','aac','flac','opus']).optional(), language: z.string().max(12).optional(),
   seconds: z.enum(['4','8','12']).optional(), dimensions: z.number().int().min(1).max(65536).optional(),
-  top_n: z.number().int().min(1).max(100).optional(),
+  top_n: z.number().int().min(1).max(100).optional(), thinking_mode:z.enum(['enabled','disabled']).optional(), reasoning_effort:z.enum(['minimal','low','medium','high','max']).optional(),
   tools: z.array(z.object({ type: z.literal('function'), function: z.object({ name: z.string().regex(/^[a-zA-Z0-9_]{1,64}$/), description: z.string().max(2000).optional(), parameters: z.record(z.string(), z.unknown()) }) })).max(20).optional(),
 }).strict();
 export type Parameters = z.infer<typeof parametersSchema>;
@@ -27,9 +27,11 @@ export const parameterKeySchema=z.enum(Object.keys(parametersSchema.shape) as [k
 export type ParameterKey=z.infer<typeof parameterKeySchema>;
 export const parameterDefinitionSchema=z.object({
   key:parameterKeySchema,label:z.string().min(1).max(80),support:z.enum(['supported','unsupported','unverified']),type:z.enum(['string','number','integer','boolean','enum','json']),
-  min:z.number().optional(),max:z.number().optional(),step:z.number().positive().optional(),maxLength:z.number().int().positive().optional(),options:z.array(z.string()).optional(),
+  min:z.number().optional(),max:z.number().optional(),exclusiveMin:z.boolean().optional(),exclusiveMax:z.boolean().optional(),step:z.number().positive().optional(),maxLength:z.number().int().positive().optional(),options:z.array(z.string()).optional(),
   platformDefaultMode:z.enum(['provider-default','custom']).default('provider-default'),platformDefaultValue:z.union([z.string(),z.number(),z.boolean(),z.array(z.unknown()),z.record(z.string(),z.unknown())]).optional(),
   advanced:z.boolean().default(false),description:z.string().max(500).optional(),disabledReason:z.string().max(200).optional(),definitionVersion:z.number().int().positive(),
+  disabledWhen:z.array(z.object({key:z.enum(['thinking_mode','reasoning_effort']),equals:z.string(),reason:z.string().max(200)}).strict()).optional(),
+  sourceUrl:z.url().max(1000).optional(),sourceNote:z.string().max(500).optional(),
 }).strict().superRefine((value,ctx)=>{if(value.platformDefaultMode==='custom'&&value.platformDefaultValue===undefined)ctx.addIssue({code:'custom',message:'显式平台默认值不能为空',path:['platformDefaultValue']});if(value.min!==undefined&&value.max!==undefined&&value.min>value.max)ctx.addIssue({code:'custom',message:'参数最小值不能大于最大值',path:['min']});});
 export type ParameterDefinition=z.infer<typeof parameterDefinitionSchema>;
 export const parameterSettingSchema=z.discriminatedUnion('mode',[
@@ -43,7 +45,7 @@ export const capabilitiesSchema = z.object({ operations: z.array(operationSchema
 export type Capabilities = z.infer<typeof capabilitiesSchema>;
 export const providerSchema = z.object({ name: z.string().trim().min(1).max(80), protocol: protocolSchema, baseUrl: z.url().max(500) });
 export const credentialSchema = z.object({ providerId: idSchema, alias: z.string().trim().min(1).max(80), secret: z.string().min(4).max(8192) });
-const endpointOperationSchema=z.object({adapter:adapterSchema,addressMode:z.enum(['inherit','model-base','full-url']).default('inherit'),baseUrlOverride:z.url().max(1000).optional(),requestUrl:z.url().max(1000).optional(),statusUrlTemplate:z.string().url().max(1000).optional(),cancelUrlTemplate:z.string().url().max(1000).optional(),timeoutMs:z.number().int().min(1000).max(600000).default(120000)}).superRefine((value,ctx)=>{if(value.addressMode==='model-base'&&!value.baseUrlOverride)ctx.addIssue({code:'custom',message:'模型独立基础地址不能为空',path:['baseUrlOverride']});if(value.addressMode==='full-url'&&!value.requestUrl)ctx.addIssue({code:'custom',message:'完整请求 URL 不能为空',path:['requestUrl']});for(const key of ['statusUrlTemplate','cancelUrlTemplate'] as const){const text=value[key];if(text&&((text.match(/\{taskId\}/g)?.length??0)!==1||text.replace('{taskId}','').includes('{')))ctx.addIssue({code:'custom',message:'查单和取消地址只允许一个 {taskId} 占位符',path:[key]});}});
+const endpointOperationSchema=z.object({adapter:adapterSchema,parameterDialect:z.enum(['standard','qwen','deepseek','mimo','kimi','anthropic','gemini']).optional(),addressMode:z.enum(['inherit','model-base','full-url']).default('inherit'),baseUrlOverride:z.url().max(1000).optional(),requestUrl:z.url().max(1000).optional(),statusUrlTemplate:z.string().url().max(1000).optional(),cancelUrlTemplate:z.string().url().max(1000).optional(),timeoutMs:z.number().int().min(1000).max(600000).default(120000)}).superRefine((value,ctx)=>{if(value.addressMode==='model-base'&&!value.baseUrlOverride)ctx.addIssue({code:'custom',message:'模型独立基础地址不能为空',path:['baseUrlOverride']});if(value.addressMode==='full-url'&&!value.requestUrl)ctx.addIssue({code:'custom',message:'完整请求 URL 不能为空',path:['requestUrl']});for(const key of ['statusUrlTemplate','cancelUrlTemplate'] as const){const text=value[key];if(text&&((text.match(/\{taskId\}/g)?.length??0)!==1||text.replace('{taskId}','').includes('{')))ctx.addIssue({code:'custom',message:'查单和取消地址只允许一个 {taskId} 占位符',path:[key]});}});
 export type EndpointOperation=z.infer<typeof endpointOperationSchema>;
 export const deploymentSchema = z.object({ name: z.string().trim().min(1).max(80), providerId: idSchema, credentialId: idSchema, model: z.string().trim().min(1).max(160), capabilities: capabilitiesSchema, parameters: parametersSchema.default({}),endpointConfig:z.partialRecord(operationSchema,endpointOperationSchema).default({}) });
 export type DeploymentInput = z.infer<typeof deploymentSchema>;

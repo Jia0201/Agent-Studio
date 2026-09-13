@@ -47,9 +47,20 @@ export async function buildDashScopeBody(s:Snapshot,parameters:Parameters,load:E
   }
   throw new AppError(400,'当前快照不是百炼原生接口');
 }
+export function serializeChatParameters(parameters:Parameters,dialect:NonNullable<EndpointOperation['parameterDialect']>='standard'){
+  const output={...parameters} as Parameters&Obj;delete output.system;
+  const thinking=output.thinking_mode;delete output.thinking_mode;
+  if(thinking!==undefined){
+    if(dialect==='qwen')output.enable_thinking=thinking==='enabled';
+    else if(dialect==='deepseek'||dialect==='mimo'||dialect==='kimi')output.thinking={type:thinking};
+    else throw new AppError(400,'当前协议没有实现思考模式参数转换','PARAMETER_UNSUPPORTED');
+  }
+  if(output.reasoning_effort!==undefined&&!['deepseek','gemini','standard'].includes(dialect))throw new AppError(400,'当前协议没有实现思考强度参数转换','PARAMETER_UNSUPPORTED');
+  return output;
+}
 export async function* execute(ctx:ExecutionContext):AsyncGenerator<ExecutorEvent>{
   const s=ctx.snapshot;validateCapabilities(s);const adapter=s.endpoint?.adapter??s.protocol,mock=adapter==='mock';if(mock&&!ctx.mockEnabled)throw new AppError(403,'Mock 厂商未启用');
-  const base=s.baseUrl.replace(/\/$/,''),p={...s.parameters};delete p.system;let path='',body:Obj|FormData,headers:Record<string,string>={Authorization:`Bearer ${ctx.secret}`};
+  const base=s.baseUrl.replace(/\/$/,''),p=serializeChatParameters(s.parameters,s.endpoint?.parameterDialect);let path='',body:Obj|FormData,headers:Record<string,string>={Authorization:`Bearer ${ctx.secret}`};
   if(s.operation==='chat'){
     if(adapter==='anthropic'){
       path='/messages';headers={'x-api-key':ctx.secret,'anthropic-version':'2023-06-01'};

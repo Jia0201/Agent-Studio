@@ -31,4 +31,13 @@ describe('个人模型参数解析',()=>{
     expect(legacyParameterDefinitions(config,'chat').map(item=>item.key)).toContain('top_k');
     expect(legacyParameterDefinitions(config,'image').map(item=>item.key)).toEqual(['size','n','quality']);
   });
+  it('执行开区间和思考模式的条件限制',()=>{
+    const conditional:ParameterDefinition[]=[
+      {key:'thinking_mode',label:'思考模式',support:'supported',type:'enum',options:['enabled','disabled'],platformDefaultMode:'provider-default',advanced:true,definitionVersion:4},
+      {key:'temperature',label:'温度',support:'supported',type:'number',min:0,max:2,exclusiveMax:true,step:.1,platformDefaultMode:'provider-default',advanced:false,definitionVersion:4,disabledWhen:[{key:'thinking_mode',equals:'enabled',reason:'思考模式不支持温度'}]},
+    ];
+    expect(()=>resolveParameterSettings(conditional,{}, {temperature:{mode:'custom',value:2}})).toThrow('必须小于');
+    expect(()=>resolveParameterSettings(conditional,{}, {thinking_mode:{mode:'custom',value:'enabled'},temperature:{mode:'custom',value:.5}})).toThrow('思考模式不支持温度');
+    expect(resolveParameterSettings(conditional,{}, {thinking_mode:{mode:'custom',value:'disabled'},temperature:{mode:'custom',value:0}}).parameters.temperature).toBe(0);
+  });
 });

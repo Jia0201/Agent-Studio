@@ -14,7 +14,7 @@ import * as t from '../packages/database/index';
 import { operations, operationLabels, parametersSchema, type DeploymentInput } from '../packages/contracts/index';
 import { parseEnv, redisOptions, type Env } from '../packages/domain/env';
 import { encrypt, normalizePhone, sha256 } from '../packages/domain/security';
-import { seedPublicProviderCatalog } from '../packages/provider-catalog/database';
+import { applyPublicParameterUpgrade,planPublicParameterUpgrade,rollbackPublicParameterUpgrade,seedPublicProviderCatalog } from '../packages/provider-catalog/database';
 
 export function loadEnvironment(test=false): Env {
   const selected=process.env.AI_STUDIO_ENV_FILE?.trim()||(test?'.env.test':'.env.local');
@@ -125,12 +125,15 @@ async function main(){
   if(action==='check')return check(e);
   if(action==='migrate'){await t.migrateDatabase(e);console.log('数据库迁移完成。');return;}
   if(action==='catalog-seed'){const {db,pool}=t.connectDatabase(e);try{const result=await seedPublicProviderCatalog(db);console.log(result.created?`公共目录 ${result.revision} 已写入并发布。`:`公共目录 ${result.revision} 已存在，未覆盖。`);}finally{await pool.end();}return;}
+  if(action==='catalog-upgrade-preview'){const {db,pool}=t.connectDatabase(e);try{const plan=await planPublicParameterUpgrade(db);console.log(JSON.stringify({revision:plan.revision,count:plan.items.length,items:plan.items.map(item=>({deploymentId:item.deploymentId,catalogModelId:item.catalogModelId,fromDeploymentVersion:item.fromDeploymentVersion,toDeploymentVersion:item.toDeploymentVersion,droppedParameters:item.droppedParameters}))},null,2));}finally{await pool.end();}return;}
+  if(action==='catalog-upgrade-apply'){const {db,pool}=t.connectDatabase(e);try{console.log(JSON.stringify(await applyPublicParameterUpgrade(db),null,2));}finally{await pool.end();}return;}
+  if(action==='catalog-upgrade-rollback'){const recordId=process.argv[3];if(!recordId||recordId.startsWith('--'))throw new Error('缺少公共模型升级记录 ID');const {db,pool}=t.connectDatabase(e);try{console.log(JSON.stringify(await rollbackPublicParameterUpgrade(db,recordId),null,2));}finally{await pool.end();}return;}
   if(action==='repair-storage-migration'){await repairStorageMigration(e);console.log('存储迁移恢复与后续迁移完成。');return;}
   if(action==='seed-test'){await seedTestData(e);console.log('专用测试种子初始化完成；没有清理已有数据。');return;}
   if(action==='admin'){if(!e.ADMIN_PHONE||!e.ADMIN_INITIAL_PASSWORD)throw new Error('管理员初始化需要 ADMIN_PHONE、ADMIN_INITIAL_PASSWORD');const {db,pool}=t.connectDatabase(e);try{await initializeAdmin(db,e.ADMIN_PHONE,e.ADMIN_INITIAL_PASSWORD);console.log('管理员初始化完成；手机号尚未短信验证。');}finally{await pool.end();}return;}
   if(action==='dev'||action==='test-stack')return runStack(e,test);
   if(action==='integration'){const directory=resolve('output/integration',new Date().toISOString().replace(/[:.]/g,'-'));mkdirSync(directory,{recursive:true});process.env.STUDIO_TEST_OUTPUT=directory;const child=command('pnpm',['exec','vitest','run','--config','tests/integration/vitest.config.ts'],e);process.exitCode=await new Promise<number>(resolveExit=>child.once('exit',code=>resolveExit(code??1)));return;}
   if(action==='backup'||action==='restore-verify'){const ops=await import('./ops');if(action==='backup')await ops.runBackup(e);else {if(!process.argv[3]||process.argv[3].startsWith('--'))throw new Error('缺少私密备份目录参数');await ops.runRestoreVerify(e,process.argv[3]);}return;}
-  throw new Error('未知命令；支持 check、migrate、catalog-seed、seed-test、admin、dev、test-stack、integration、backup、restore-verify');
+  throw new Error('未知命令；支持 check、migrate、catalog-seed、catalog-upgrade-preview、catalog-upgrade-apply、catalog-upgrade-rollback、seed-test、admin、dev、test-stack、integration、backup、restore-verify');
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url))main().catch(error=>{console.error(error instanceof Error&&/^(缺少私密|环境配置|环境隔离|测试|管理员|未知命令|初始化密码|账号已存在)/.test(error.message)?error.message:'命令失败；请检查配置与服务连接，秘密不会输出。');process.exitCode=1;});

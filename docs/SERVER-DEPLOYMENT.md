@@ -37,6 +37,9 @@ pnpm server:test:configure
 pnpm server:test:check
 pnpm server:test:migrate
 pnpm server:test:catalog
+pnpm server:test:catalog:upgrade:preview
+# 核对预览中的模型、版本和 droppedParameters 后再执行：
+pnpm server:test:catalog:upgrade:apply
 pnpm build
 ```
 
@@ -94,8 +97,14 @@ git pull --ff-only
 pnpm install --frozen-lockfile
 pnpm server:test:check
 pnpm server:test:migrate
+pnpm server:test:catalog
+pnpm server:test:catalog:upgrade:preview
+# 仅在预览结果符合预期时执行：
+pnpm server:test:catalog:upgrade:apply
 pnpm build
 # 随后由进程管理器重启 API 与 Worker
 ```
 
 禁止把 `.env.local`、`.env.server-test` 或任何真实连接信息提交到 Git。测试清理只能操作本次明确创建的数据与 `test/accounts/...` 对象，不能清空共享服务或整个桶。
+
+公共模型参数升级不会自动调用厂商。单条回退使用 `AI_STUDIO_ENV_FILE=.env.server-test pnpm exec tsx scripts/cli.ts catalog-upgrade-rollback <升级记录ID> --test`；如果模型配置在升级后又被修改，命令会拒绝覆盖，需先人工核对。
