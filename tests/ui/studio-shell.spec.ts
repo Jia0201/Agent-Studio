@@ -59,6 +59,82 @@ async function fixture(page:Page){
 }
 test.beforeEach(async({page})=>{await fixture(page);});
 
+for(const status of ['failed','unknown'] as const)for(const mode of ['conversation','mobile-preview'])test(`失败后继续发送：${status} / ${mode}`,async({page})=>{
+  const old={id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',sessionId:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',applicationVersionId:appId,status,input:'原来的消息',result:null,errorCode:status==='unknown'?'DISPATCH_UNKNOWN':'RUNTIME_IMAGE_MISMATCH',safeMessage:'受控失败，不是模型回答',lastSequence:'1',createdAt:'2026-10-15T00:00:00Z'};
+  const runs:Record<string,unknown>[]=[old],submissions:{body:Record<string,unknown>;key:string}[]=[];
+  await page.route(`**/api/agent-applications/${appId}/runs`,route=>route.fulfill({json:{items:runs}}));
+  await page.route('**/api/agent-runs/**',route=>{
+    const path=new URL(route.request().url()).pathname;
+    if(path.endsWith('/stream'))return route.fulfill({status:204});
+    if(path.endsWith('/events'))return route.fulfill({json:{items:[],nextCursor:'1'}});
+    return route.fulfill({json:{run:runs.find(run=>path.endsWith(String(run.id)))}});
+  });
+  await page.route(`**/api/agent-deployments/${appId}/runs`,route=>{
+    const body=route.request().postDataJSON() as Record<string,unknown>;
+    submissions.push({body,key:route.request().headers()['idempotency-key']});
+    const next={...old,id:'cccccccc-cccc-4ccc-8ccc-cccccccccccc',sessionId:body.sessionId??'dddddddd-dddd-4ddd-8ddd-dddddddddddd',input:body.input,status:'failed',createdAt:'2026-10-15T00:01:00Z'};runs.unshift(next);
+    return route.fulfill({json:{run:next},status:202});
+  });
+  if(mode==='mobile-preview')await page.setViewportSize({width:390,height:844});
+  await page.goto(`/#agent?view=${mode}&application=${appId}&deployment=${appId}&run=${old.id}&session=${old.sessionId}`);
+  await expect(page.getByText('受控失败，不是模型回答').first()).toBeVisible();
+  await page.getByLabel('给 Agent 发送消息').fill('这是新问题，不重试上一轮');
+  await expect(page.getByRole('button',{name:'发送消息',exact:true})).toBeEnabled();
+  if(status==='unknown')await expect(page.getByText(/本次发送将开启新会话/)).toBeVisible();
+  await page.getByRole('button',{name:'发送消息',exact:true}).click();
+  await expect(page.getByLabel('给 Agent 发送消息')).toHaveValue('');
+  expect(submissions).toHaveLength(1);expect(submissions[0].key).toBeTruthy();
+  expect(submissions[0].body).toEqual({input:'这是新问题，不重试上一轮',...(status==='failed'?{sessionId:old.sessionId}:{})});
+  await expect(page.locator('.as-conversation')).toHaveAttribute('data-run-id','cccccccc-cccc-4ccc-8ccc-cccccccccccc');
+  await page.getByLabel('给 Agent 发送消息').fill('再问一次');
+  await expect(page.getByRole('button',{name:'发送消息',exact:true})).toBeEnabled();
+  await page.getByRole('button',{name:'发送消息',exact:true}).click();
+  await expect(page.getByLabel('给 Agent 发送消息')).toHaveValue('');
+  expect(submissions).toHaveLength(2);expect(submissions[1].key).not.toBe(submissions[0].key);
+});
+
+test('SSE断开后读到终态就移除重连提示并恢复发送',async({page})=>{
+  const run={id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',sessionId:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',applicationVersionId:appId,status:'running',input:'正在运行的消息',result:null,errorCode:null,safeMessage:null,lastSequence:'0',createdAt:'2026-10-15T00:00:00Z'};
+  await page.route(`**/api/agent-applications/${appId}/runs`,route=>route.fulfill({json:{items:[run]}}));
+  await page.route('**/api/agent-runs/**',route=>{
+    const path=new URL(route.request().url()).pathname;
+    if(path.endsWith('/stream')){run.status='failed';return route.fulfill({status:200,contentType:'text/event-stream',body:': closed\n\n'});}
+    if(path.endsWith('/events'))return route.fulfill({json:{items:[],nextCursor:'0'}});
+    return route.fulfill({json:{run}});
+  });
+  await page.goto(`/#agent?view=conversation&application=${appId}&deployment=${appId}&run=${run.id}&session=${run.sessionId}`);
+  await page.getByLabel('给 Agent 发送消息').fill('失败后继续');
+  await expect(page.getByRole('button',{name:'发送消息',exact:true})).toBeEnabled();
+  await expect(page.getByText('事件连接已断开，正在重新读取持久状态；运行不会因此停止。')).toHaveCount(0);
+});
+
+for(const known of [true,false])test(`发布入口提交失败：${known?'加载拒绝可继续发送':'不明503只核对原提交'}`,async({page})=>{
+  const submissions:{input:string;key:string}[]=[],runs:Record<string,unknown>[]=[];
+  await page.route(`**/api/agent-applications/${appId}/runs`,route=>route.fulfill({json:{items:runs}}));
+  await page.route('**/api/agent-runs/**',route=>{
+    const path=new URL(route.request().url()).pathname;
+    if(path.endsWith('/events'))return route.fulfill({json:{items:[],nextCursor:'0'}});
+    return route.fulfill({json:{run:runs[0]}});
+  });
+  await page.route(`**/api/agent-deployments/${appId}/runs`,route=>{
+    submissions.push({input:route.request().postDataJSON().input,key:route.request().headers()['idempotency-key']});
+    if(submissions.length===1)return route.fulfill({status:503,json:{message:'本次服务加载失败',...(known?{code:'RUNTIME_LOAD_FAILED'}:{})}});
+    const run={id:'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',sessionId:'ffffffff-ffff-4fff-8fff-ffffffffffff',applicationVersionId:appId,status:'succeeded',input:submissions.at(-1)!.input,result:{text:'受控结果'},errorCode:null,safeMessage:null,lastSequence:'1',createdAt:'2026-10-15T00:00:00Z'};
+    runs.push(run);return route.fulfill({status:202,json:{run}});
+  });
+  await page.goto(`/#agent?view=conversation&application=${appId}&deployment=${appId}`);
+  await page.getByLabel('给 Agent 发送消息').fill('保留本条输入');
+  await page.getByRole('button',{name:'发送消息',exact:true}).click();
+  await expect(page.getByRole('alert').first()).toContainText('本次服务加载失败');
+  await expect(page.getByLabel('给 Agent 发送消息')).toHaveValue('保留本条输入');
+  const send=page.getByRole('button',{name:'发送消息',exact:true});
+  if(known){await expect(send).toBeEnabled();await expect(page.getByRole('button',{name:'核对本次提交',exact:true})).toHaveCount(0);await send.click();}
+  else {await expect(send).toBeDisabled();await page.getByRole('button',{name:'核对本次提交',exact:true}).first().click();}
+  await expect(page.getByLabel('给 Agent 发送消息')).toHaveValue('');
+  expect(submissions).toHaveLength(2);expect(submissions[0].input).toBe(submissions[1].input);
+  expect(submissions[0].key===submissions[1].key).toBe(!known);
+});
+
 test('模型配置不读取 Agent 状态，成员无需工具元数据即可选择模型',async({page})=>{
   const writes=await fixture(page),id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',requests:string[]=[];
   page.on('request',request=>{if(request.url().includes('/api/agent-model-options'))requests.push(request.url());});

@@ -122,15 +122,40 @@ export class DrizzleAgentReleaseRepository {
     });
   }
   async invoke(scope:Scope,id:string,input:{input:string;sessionId?:string},key:string,callerTokenId?:string){
-    const pointer=await this.resource(this.db,scope,id),deployment=deploymentSchema.parse(pointer.version.manifest);
-    const releaseId=deployment.releaseId;
+    let pointer=await this.resource(this.db,scope,id);
+    deploymentSchema.parse(pointer.version.manifest);
+    const execution=new DrizzleAgentExecutionRepository(this.db,this.env);
+    // Replays return the original Run before any loading or runtime migration.
+    const [replay]=await this.db.select().from(t.agentRuns).where(and(eq(t.agentRuns.workspaceId,scope.workspaceId),eq(t.agentRuns.ownerUserId,scope.userId),eq(t.agentRuns.idempotencyKey,key))).limit(1);
+    if(replay){
+      if(replay.requestHash!==hash({deploymentId:id,sessionId:input.sessionId,input:input.input})||replay.callerTokenId!==(callerTokenId??null))throw fail(409,'IDEMPOTENCY_CONFLICT','幂等键已用于不同运行请求');
+      return execution.getRun(scope,replay.id);
+    }
     if(input.sessionId){
       // Session identity stays stable; each new Run resolves the current pointer.
       // createRun handles idempotent replay before comparing pointer revisions.
       const [first]=await this.db.select().from(t.agentRuns).where(and(eq(t.agentRuns.sessionId,input.sessionId),eq(t.agentRuns.workspaceId,scope.workspaceId),eq(t.agentRuns.ownerUserId,scope.userId))).orderBy(asc(t.agentRuns.createdAt),asc(t.agentRuns.id)).limit(1);
       if(!first||first.deploymentId!==id||!first.releaseId||first.callerTokenId!==(callerTokenId??null))throw fail(404,'SESSION_NOT_FOUND','当前发布入口下的体验会话不存在');
     }
-    const release=releaseSchema.parse((await this.resource(this.db,scope,releaseId)).version.manifest);
-    return new DrizzleAgentExecutionRepository(this.db,this.env).createRun(scope,{...input,applicationVersionId:release.applicationVersionId},key,{releaseId,deploymentId:id,executionIdentityId:release.executionIdentityId,runtimeDigest:release.runtimeDigest,pointerRevision:pointer.resource.currentRevision,callerTokenId});
+    // A service update changes the execution build, not the user's official
+    // configuration/version. Reuse the existing load -> immutable release ->
+    // CAS activation path; never overwrite a historical release or Run digest.
+    for(let attempt=0;attempt<3;attempt++){
+      const deployment=deploymentSchema.parse(pointer.version.manifest),releaseId=deployment.releaseId;
+      const release=releaseSchema.parse((await this.resource(this.db,scope,releaseId)).version.manifest);
+      try{
+        if(release.runtimeDigest!==this.env.AGENT_RUNTIME_IMAGE_DIGEST){
+          await this.deploy(scope,releaseId,pointer.resource.currentRevision,`runtime-cutover:${hash([id,releaseId,pointer.resource.currentRevision,this.env.AGENT_RUNTIME_IMAGE_DIGEST])}`);
+          pointer=await this.resource(this.db,scope,id);
+          continue;
+        }
+        return await execution.createRun(scope,{...input,applicationVersionId:release.applicationVersionId},key,{releaseId,deploymentId:id,executionIdentityId:release.executionIdentityId,runtimeDigest:release.runtimeDigest,pointerRevision:pointer.resource.currentRevision,callerTokenId});
+      }catch(cause){
+        if(!(cause instanceof AgentApplicationError)||!['REVISION_CONFLICT','DEPLOYMENT_CHANGED'].includes(cause.code))throw cause;
+        // Another caller/publication won CAS: re-read, never restore our stale pointer.
+        pointer=await this.resource(this.db,scope,id);
+      }
+    }
+    throw fail(409,'DEPLOYMENT_CHANGED','发布入口正在切换，请刷新后发送新消息');
   }
 }

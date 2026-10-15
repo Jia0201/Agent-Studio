@@ -19,7 +19,7 @@ from fastapi.responses import JSONResponse
 from . import AGENTSCOPE_VERSION, CONTRACT_VERSION
 from .contracts import AgentRunStart
 from .publication import ApplicationLoad, load_application
-from .runtime import ExecutionConflictError, ManagedRuntime
+from .runtime import ExecutionConflictError, RuntimeImageMismatch, ManagedRuntime
 from .execution_client import ControlPlaneUnavailable, RegistrationConflict
 
 
@@ -132,6 +132,15 @@ def create_app(runtime: ManagedRuntime | None = None) -> FastAPI:
             raise HTTPException(status_code=401, detail="RUN_GRANT_REQUIRED")
         try:
             await configured_runtime().start(request, x_agent_control_token)
+        except RuntimeImageMismatch as error:
+            detail = {"code": "RUNTIME_IMAGE_MISMATCH", "accepted": False,
+                      "runId": str(request.run_id), "runtimeExecutionKey": request.runtime_execution_key}
+            logging.getLogger("uvicorn.error").warning(json.dumps({
+                "event": "runtime.execution.rejected", **detail,
+                "expectedDigest": request.expected_runtime_image_digest,
+                "actualDigest": os.getenv("AGENT_RUNTIME_IMAGE_DIGEST", ""),
+            }))
+            raise HTTPException(status_code=409, detail=detail) from error
         except (ExecutionConflictError, RegistrationConflict) as error:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,

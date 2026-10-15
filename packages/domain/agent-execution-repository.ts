@@ -304,6 +304,13 @@ constructor(private readonly db:Database, private readonly env:Env) {}
   }
   async cancel(scope:Scope,id:string){await this.db.transaction(async tx=>{const run=await this.readRun(tx,id,scope,true);if(terminal.has(run.status)||run.status==='cancel_requested')return;if(run.status==='queued')await this.complete(tx,run,{status:'cancelled'});else await tx.update(t.agentRuns).set({status:'cancel_requested'}).where(eq(t.agentRuns.id,id));});return this.getRun(scope,id);}
   async markDispatchUnknown(id:string,epoch:number){await this.db.transaction(async tx=>{const run=await this.readRun(tx,id,undefined,true);if(run.leaseEpoch===BigInt(epoch)&&run.status==='dispatching')await this.complete(tx,run,{status:'unknown',errorCode:'DISPATCH_UNKNOWN',safeMessage:'运行提交结果未知，未自动重复执行，请检查执行服务'});});}
+  async markDispatchRejected(id:string,epoch:number){await this.db.transaction(async tx=>{
+    const run=await this.readRun(tx,id,undefined,true);
+    // Only an explicit pre-registration refusal may release the session as failed.
+    // A late response must not overwrite another lease or a registered execution.
+    if(run.leaseEpoch===BigInt(epoch)&&run.status==='dispatching'&&!run.actualRuntimeDigest)
+      await this.complete(tx,run,{status:'failed',errorCode:'RUNTIME_IMAGE_MISMATCH',safeMessage:'执行服务版本与本次运行不匹配，请求已在执行前拒绝，未调用模型或工具。可以发送新消息，旧请求不会自动重试。'});
+  });}
   async markDispatchUnavailable(id:string){await this.db.transaction(async tx=>{const run=await this.readRun(tx,id,undefined,true);if(run.status==='queued')await this.complete(tx,run,{status:'failed',errorCode:'AGENT_RUNTIME_UNAVAILABLE',safeMessage:'执行服务不可用，尚未提交模型调用，请检查运行服务配置后新建运行'});});}
   async reconcileExpired(runIds?:string[]){
     if(runIds?.length===0)return 0;

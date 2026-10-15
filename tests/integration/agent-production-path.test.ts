@@ -147,6 +147,39 @@ afterAll(async () => {
 }, 120_000);
 
 describe('AgentScope 正式服务纵向路径', () => {
+  it('底座更新后发布入口自动适配，明确拒绝后原会话可继续发送，不重放旧Run',async()=>{
+    const app=await configuredApplication('runtime-upgrade-regression');
+    const publication=await json<{deployment:{id:string;revision:number}}>(`/api/agent-applications/${app.application.id}/publish`,'POST',{expectedRevision:app.draft.revision,expectedDeploymentRevision:0},{'Idempotency-Key':randomUUID()});
+    const path=`/api/agent-deployments/${publication.deployment.id}/runs`,oldKey=randomUUID(),input={input:'before-runtime-upgrade'};
+    const first=await json<{run:AgentRunView}>(path,'POST',input,{'Idempotency-Key':oldKey});
+    expect((await waitTerminal(first.run.id)).status).toBe('succeeded');
+    const oldDigest=env.AGENT_RUNTIME_IMAGE_DIGEST!;
+    try{
+      await stopRuntime();env.AGENT_RUNTIME_IMAGE_DIGEST=`sha256:${'d'.repeat(64)}`;await startRuntime();
+      const before=model.requests.length;
+      expect((await json<{run:AgentRunView}>(path,'POST',input,{'Idempotency-Key':oldKey})).run.id).toBe(first.run.id);
+      expect(model.requests).toHaveLength(before);
+      const next=await json<{run:AgentRunView}>(path,'POST',{input:'after-runtime-upgrade',sessionId:first.run.sessionId},{'Idempotency-Key':randomUUID()});
+      expect((await waitTerminal(next.run.id)).status).toBe('succeeded');
+      expect(next.run.applicationVersionId).toBe(first.run.applicationVersionId);
+      const current=await json<{deployment:{publishedVersion:number;revision:number}}>(`/api/agent-applications/${app.application.id}/releases`);
+      expect(current.deployment).toMatchObject({publishedVersion:1,revision:publication.deployment.revision+1});
+      const [old]=await db.select().from(t.agentRuns).where(eq(t.agentRuns.id,first.run.id));
+      const [fresh]=await db.select().from(t.agentRuns).where(eq(t.agentRuns.id,next.run.id));
+      expect(old.expectedRuntimeDigest).toBe(oldDigest);expect(fresh.expectedRuntimeDigest).toBe(env.AGENT_RUNTIME_IMAGE_DIGEST);
+      // Deliberately submit a stale fixed debug request to the actual runtime.
+      const count=model.requests.length;
+      env.AGENT_RUNTIME_IMAGE_DIGEST=oldDigest;
+      const refused=await json<{run:AgentRunView}>('/api/agent-runs','POST',{applicationVersionId:first.run.applicationVersionId,input:'must-not-reach-model'},{'Idempotency-Key':randomUUID()});
+      expect(await waitTerminal(refused.run.id)).toMatchObject({status:'failed',errorCode:'RUNTIME_IMAGE_MISMATCH'});
+      expect(model.requests).toHaveLength(count);
+      env.AGENT_RUNTIME_IMAGE_DIGEST=`sha256:${'d'.repeat(64)}`;
+      const continued=await json<{run:AgentRunView}>('/api/agent-runs','POST',{applicationVersionId:first.run.applicationVersionId,input:'continue-after-failed',sessionId:refused.run.sessionId},{'Idempotency-Key':randomUUID()});
+      expect((await waitTerminal(continued.run.id)).status).toBe('succeeded');
+      expect(continued.run.id).not.toBe(refused.run.id);expect(continued.run.sessionId).toBe(refused.run.sessionId);
+      for(const run of [first.run,next.run,refused.run,continued.run])proof.push({runId:run.id,status:(await waitTerminal(run.id)).status,events:[]});
+    }finally{await stopRuntime();env.AGENT_RUNTIME_IMAGE_DIGEST=oldDigest;await startRuntime();}
+  },120000);
   it('正式版本仅成功发布递增，调试和失败不占号，回退保留待发布配置', async () => {
     let app = await configuredApplication('publication-workflow-one');
     const path = `/api/agent-applications/${app.application.id}`;

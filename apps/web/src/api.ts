@@ -11,13 +11,13 @@ export type UsageSummary = { inputTokens: string | null; outputTokens: string | 
 export type UsageReport = { summary: UsageSummary; series: (UsageSummary & { day: string })[]; records: UsageRecord[]; limit: number };
 export type ParameterSettingsView={deploymentId:string;operation:Operation;definitions:ParameterDefinition[];personalDefaults:ParameterSettings;resolvedParameters:Parameters;omittedParameters:ParameterKey[];parameterDefinitionVersion:number};
 
-export class ApiError extends Error { constructor(message: string, public status: number) { super(message); } }
+export class ApiError extends Error { constructor(message: string, public status: number, public code?: string) { super(message); } }
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (init?.method && !['GET', 'HEAD'].includes(init.method)) { headers.set('X-Studio-Request', '1'); if (init.body != null && !(init.body instanceof FormData)) headers.set('Content-Type', 'application/json'); }
   const timeout=AbortSignal.timeout(!init?.method||['GET','HEAD'].includes(init.method)?20000:120000);
   const response = await fetch(`/api${path}`, { ...init, headers, credentials: 'same-origin',signal:init?.signal?AbortSignal.any([init.signal,timeout]):timeout });
-  if (!response.ok) { const error = await response.json().catch(() => ({ message: '服务暂时不可用，请稍后重试' })) as { message?: string }; if (response.status === 401 && path !== '/auth/login/password' && path !== '/auth/me') window.dispatchEvent(new Event('studio:session-expired')); throw new ApiError(error.message ?? '请求未完成', response.status); }
+  if (!response.ok) { const error = await response.json().catch(() => ({ message: '服务暂时不可用，请稍后重试' })) as { message?: string; code?: string }; if (response.status === 401 && path !== '/auth/login/password' && path !== '/auth/me') window.dispatchEvent(new Event('studio:session-expired')); throw new ApiError(error.message ?? '请求未完成', response.status, typeof error.code==='string'?error.code:undefined); }
   return response.json() as Promise<T>;
 }
 export const post = <T>(path: string, body: unknown = {}) => api<T>(path, { method: 'POST', body: JSON.stringify(body) });

@@ -36,7 +36,7 @@ export class AgentEngine {
     }, { connection, prefix: this.env.REDIS_KEY_PREFIX, concurrency: 4 });
     this.worker.on('error',error=>log.error({event:'agent.worker.error',error:safeErrorDetails(error)},'Agent Worker 错误'));
     this.worker.on('active',job=>log.info({event:'agent.job.active',jobId:job.id,runId:job.data.runId},'Agent 任务开始交接'));
-    this.worker.on('completed',job=>log.info({event:'agent.job.completed',jobId:job.id,runId:job.data.runId},'Agent 任务交接完成'));
+    this.worker.on('completed',job=>log.info({event:'agent.job.completed',jobId:job.id,runId:job.data.runId},'Agent 队列任务处理结束，执行结果以 Run 状态为准'));
     this.worker.on('failed', (job,error) => {
       log.error({event:'agent.job.failed',jobId:job?.id,runId:job?.data.runId,error:safeErrorDetails(error)},'Agent 任务交接失败');
       if (job && job.attemptsMade >= (job.opts.attempts ?? 1)) {
@@ -64,7 +64,18 @@ export class AgentEngine {
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.env.AGENT_RUNTIME_AUTH_KEY}`, 'X-Agent-Control-Token': grant },
         body: JSON.stringify(start),
       });
-      if (response.status !== 202) throw new Error('AgentScope 执行交接未确认');
+      if (response.status !== 202) {
+        const body=await response.json().catch(()=>null) as {detail?:{code?:string;accepted?:boolean;runId?:string;runtimeExecutionKey?:string}}|null;
+        const detail=body?.detail;
+        if(response.status===409&&detail?.code==='RUNTIME_IMAGE_MISMATCH'&&detail.accepted===false&&detail.runId===start.runId&&detail.runtimeExecutionKey===start.runtimeExecutionKey){
+          log.warn({event:'agent.dispatch.rejected',runId,httpStatus:response.status,code:detail.code,expectedDigest:start.expectedRuntimeImageDigest},'AgentScope 在执行前拒绝请求');
+          await this.repository.markDispatchRejected(runId,start.leaseEpoch);
+          return;
+        }
+        // Do not log arbitrary upstream bodies: they may contain credentials/prompts.
+        log.warn({event:'agent.dispatch.http_error',runId,httpStatus:response.status},'AgentScope 未确认交接，请核对运行记录');
+        throw new Error('AgentScope 执行交接未确认');
+      }
       const accepted = await response.json() as { runtimeExecutionKey?: string };
       if (accepted.runtimeExecutionKey !== start.runtimeExecutionKey) throw new Error('AgentScope 执行身份不一致');
     } catch (error) {

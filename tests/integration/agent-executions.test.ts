@@ -26,8 +26,10 @@ let applicationId:string,versionId:string,eventRunId:string;
 // The load receipt is a contract fixture; official loading is independently
 // verified by agent-production-path.test.ts against create_app/ChatService.
 const loadService=Fastify({logger:false});
+let rejectLoads=false;
 beforeAll(async()=>{
-  loadService.post('/internal/runtime/applications/load',async request=>{
+  loadService.post('/internal/runtime/applications/load',async (request,reply)=>{
+    if(rejectLoads)return reply.code(503).send({detail:'CONTROLLED_LOAD_FAILURE'});
     const body=request.body as {applicationVersionId:string;contentHash:string;members:unknown[]};
     return {applicationVersionId:body.applicationVersionId,contentHash:body.contentHash,runtimeDigest:env.AGENT_RUNTIME_IMAGE_DIGEST,framework:'agentscope',frameworkVersion:'2.0.8',constructedMembers:body.members.length,modelCallPerformed:false,resourceConnectionsTested:false};
   });
@@ -56,6 +58,37 @@ afterAll(async()=>{
   }finally{await loadService.close();await pool.end();}
 });
 describe('Agent 正式执行仓库：隔离 MySQL 集成',()=>{
+  it('运行底座更新后新请求自动加载同一正式配置，失败保留指针，旧幂等请求不迁移',async()=>{
+    const releases=new DrizzleAgentReleaseRepository(db,env);
+    const created=await applications.create(scope,{name:'底座更新回归',goal:'不调用模型',kind:'single',templateKey:'single'},randomUUID());
+    const saved=await applications.saveDraft(scope,created.application.id,1,{...created.draft.definition,members:created.draft.definition.members.map(member=>({...member,deploymentId}))});
+    const publication=await releases.publishDraft(scope,created.application.id,saved.draft.revision,0,randomUUID());
+    const key=randomUUID(),input={input:'旧运行不应自动重跑'};
+    const old=await releases.invoke(scope,publication.deployment.id,input,key);
+    await repo.cancel(scope,old.id);
+    const digest=env.AGENT_RUNTIME_IMAGE_DIGEST;
+    try{
+      env.AGENT_RUNTIME_IMAGE_DIGEST=`sha256:${'b'.repeat(64)}`;
+      rejectLoads=true;
+      expect((await releases.invoke(scope,publication.deployment.id,input,key)).id).toBe(old.id);
+      await expect(releases.invoke(scope,publication.deployment.id,{input:'加载失败不创建运行'},randomUUID())).rejects.toMatchObject({code:'RUNTIME_LOAD_FAILED'});
+      expect((await releases.list(scope,created.application.id)).deployment).toMatchObject({releaseId:publication.release.id,revision:1});
+      rejectLoads=false;
+      const next=await Promise.all(['新运行一','新运行二'].map(input=>releases.invoke(scope,publication.deployment.id,{input},randomUUID())));
+      for(const run of next){
+        expect(run.applicationVersionId).toBe(old.applicationVersionId);
+        const [stored]=await db.select().from(t.agentRuns).where(eq(t.agentRuns.id,run.id));
+        expect(stored.expectedRuntimeDigest).toBe(env.AGENT_RUNTIME_IMAGE_DIGEST);
+        await repo.cancel(scope,run.id);
+      }
+      const [storedOld]=await db.select().from(t.agentRuns).where(eq(t.agentRuns.id,old.id));
+      expect(storedOld.expectedRuntimeDigest).toBe(digest);
+      const current=(await releases.list(scope,created.application.id)).deployment!;
+      expect(current).toMatchObject({publishedVersion:1,revision:2});
+      expect(current.releaseId).not.toBe(publication.release.id);
+      expect((await releases.invoke(scope,publication.deployment.id,input,key)).id).toBe(old.id);
+    }finally{env.AGENT_RUNTIME_IMAGE_DIGEST=digest;rejectLoads=false;}
+  },45000);
   it('编译不可变且幂等，冻结真实参数和成员提示词，不保存明文密钥',async()=>{
     const result=await repo.compile(scope,applicationId,2);versionId=result.versionId;
     expect(await repo.compile(scope,applicationId,2)).toEqual(result);
@@ -142,6 +175,25 @@ describe('Agent 正式执行仓库：隔离 MySQL 集成',()=>{
     expect(await unrelatedWorker.reconcileExpired([run2.id])).toBe(0);
     await repo.reconcileExpired([run2.id]);expect((await repo.getRun(scope,run2.id)).errorCode).toBe('RUNTIME_LEASE_EXPIRED');
     await expect(repo.finish(run2.id,claim2.leaseEpoch,{status:'succeeded',result:{text:'迟到'}})).rejects.toMatchObject({code:'FINISH_CONFLICT'});
+  });
+  it('明确拒绝释放会话并允许新消息，过期回传不覆盖，未知结果不在原会话重放',async()=>{
+    const input={applicationVersionId:versionId,input:'本次在执行前被拒绝'},key=randomUUID();
+    const failed=await repo.createRun(scope,input,key),claim=(await repo.claim(failed.id))!;
+    await repo.markDispatchRejected(failed.id,claim.leaseEpoch+1);
+    expect((await repo.getRun(scope,failed.id)).status).toBe('dispatching');
+    await repo.markDispatchRejected(failed.id,claim.leaseEpoch);
+    expect(await repo.getRun(scope,failed.id)).toMatchObject({status:'failed',errorCode:'RUNTIME_IMAGE_MISMATCH'});
+    expect((await repo.createRun(scope,input,key)).id).toBe(failed.id);
+    const next=await repo.createRun(scope,{...input,input:'失败后继续',sessionId:failed.sessionId},randomUUID());
+    expect(next.id).not.toBe(failed.id);expect(next.sessionId).toBe(failed.sessionId);
+    const nextClaim=(await repo.claim(next.id))!;
+    await repo.register(next.id,{...nextClaim,runtimeId:'registered',runtimeImageDigest:env.AGENT_RUNTIME_IMAGE_DIGEST});
+    await repo.markDispatchRejected(next.id,nextClaim.leaseEpoch);
+    expect((await repo.getRun(scope,next.id)).status).toBe('running');
+    await repo.finish(next.id,nextClaim.leaseEpoch,{status:'unknown',errorCode:'TOOL_RESULT_UNKNOWN'});
+    await expect(repo.createRun(scope,{...input,sessionId:next.sessionId},randomUUID())).rejects.toMatchObject({code:'SESSION_UNRESOLVED'});
+    const independent=await repo.createRun(scope,{...input,input:'独立新问题'},randomUUID());
+    expect(independent.sessionId).not.toBe(next.sessionId);await repo.cancel(scope,independent.id);
   });
   it('发布资格、固定版本调用、CAS切换及回滚保留原Run快照和幂等结果',async()=>{
     const releases=new DrizzleAgentReleaseRepository(db,env),releaseKey=randomUUID();

@@ -32,6 +32,10 @@ class ExecutionConflictError(RuntimeError):
     """Raised when one stable execution key is reused for another request."""
 
 
+class RuntimeImageMismatch(ExecutionConflictError):
+    """Rejected before registration, Agent execution or any tool side effect."""
+
+
 class ApplicationContextTool(ToolBase):
     name = "application_context"
     description = "读取当前应用冻结的目标与成员配置"
@@ -75,7 +79,7 @@ class ManagedRuntime:
             raise RuntimeError("RUNTIME_STOPPING")
         actual_digest = os.getenv("AGENT_RUNTIME_IMAGE_DIGEST", "")
         if actual_digest != request.expected_runtime_image_digest:
-            raise ExecutionConflictError("RUNTIME_IMAGE_MISMATCH")
+            raise RuntimeImageMismatch("RUNTIME_IMAGE_MISMATCH")
         client = ExecutionClient(self.base_url, request, token)
         try:
             # Database ACK, not in-process dictionary, decides whether to execute.

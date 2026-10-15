@@ -3,7 +3,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { AgentEvent } from '../../../../../packages/contracts/agent';
 import type { AgentRunView } from '../../../../../packages/contracts/agent/executions';
-import { agentRunMessages, isAgentRunActive, mergeAgentEvents } from './useAgentDebug';
+import { agentRunMessages, agentSessionContinuation, isAgentRunActive, isAgentSubmissionUnknown, mergeAgentEvents } from './useAgentDebug';
+import {ApiError} from '../../api';
 import { AgentConversationWorkspace } from './ConversationWorkspace';
 import { ExecutionEvidence } from './ExecutionEvidence';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -31,6 +32,29 @@ describe('AgentScope 真实运行展示契约',()=>{
     expect(isAgentRunActive('unknown')).toBe(false);
     expect(isAgentRunActive('cancel_requested')).toBe(true);
     for(const status of ['succeeded','failed','cancelled','timed_out'] as const)expect(isAgentRunActive(status)).toBe(false);
+  });
+  it('已结束的运行不锁死发送入口，结果未知仍保留警告',()=>{
+    for(const status of ['failed','cancelled','timed_out','unknown'] as const){
+      const html=renderToStaticMarkup(createElement(AgentConversationWorkspace,{state:'ready',messages:[],run:{...run,status,result:null},sessionId:run.sessionId,mode:'mobile',draft:'继续提问',onDraftChange:noop,onModeChange:noop,onSend:noop}));
+      expect(html).not.toContain('aria-label="发送消息" disabled');
+      if(status==='unknown')expect(html).toContain('执行结果未知');
+    }
+  });
+  it('明确失败沿用会话，未知运行隔离到新会话；活跃运行仍阻止并发发送',()=>{
+    expect(agentSessionContinuation([{...run,status:'failed'}])).toEqual({busy:false,newSession:false});
+    expect(agentSessionContinuation([{...run,status:'unknown'}])).toEqual({busy:false,newSession:true});
+    expect(agentSessionContinuation([{...run,status:'unknown'},{...run,id:'other',status:'running'}])).toEqual({busy:true,newSession:true});
+  });
+  it('执行前配置加载失败允许再次发送；丢失响应仍保留幂等核对',()=>{
+    expect(isAgentSubmissionUnknown(new ApiError('加载失败',503,'RUNTIME_LOAD_FAILED'))).toBe(false);
+    expect(isAgentSubmissionUnknown(new ApiError('未知服务错误',503))).toBe(true);
+    expect(isAgentSubmissionUnknown(new TypeError('Failed to fetch'))).toBe(true);
+  });
+  it('失败终态不保留断线重连提示；未确认提交仍不能重复发送',()=>{
+    const props={state:'ready' as const,messages:[],run:{...run,status:'failed' as const},sessionId:run.sessionId,mode:'web' as const,draft:'下一条消息',onDraftChange:noop,onModeChange:noop,onSend:noop};
+    const html=renderToStaticMarkup(createElement(AgentConversationWorkspace,{...props,connectionNotice:'事件连接已断开'}));
+    expect(html).not.toContain('事件连接已断开');
+    expect(renderToStaticMarkup(createElement(AgentConversationWorkspace,{...props,onReconcile:noop}))).toContain('aria-label="发送消息" disabled');
   });
   it('正式流式事件按成员累加，中断保留内容且不拼入其他Run',()=>{
     const messages=agentRunMessages([{...run,status:'timed_out',result:null}],run.id,[event('1',{eventType:'agent.output.delta',payload:{memberKey:'A',delta:'第一'}}),event('2',{eventType:'agent.output.delta',payload:{memberKey:'B',delta:'另一成员'}}),event('3',{eventType:'agent.output.delta',payload:{memberKey:'A',delta:'部分'}}),event('4',{runId:'other',eventType:'agent.output.delta',payload:{memberKey:'A',delta:'越界'}})]);

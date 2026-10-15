@@ -12,7 +12,7 @@ export function AgentConversationWorkspace({ state, messages, run, sessionId, mo
   onModeChange: (mode: 'web' | 'mobile') => void; onDraftChange: (value: string) => void; onSend: () => void; onCancel?: () => void; onRefresh?:()=>void; onNewSession?:()=>void; onReconcile?:()=>void;
 }) {
   const active = run && !['succeeded', 'failed', 'cancelled', 'timed_out', 'unknown'].includes(run.status);
-  const blocked=disabled||submitting||Boolean(active)||run?.status==='unknown';
+  const blocked=disabled||submitting||Boolean(active)||Boolean(onReconcile);
   const viewport=useRef<HTMLElement>(null),textarea=useRef<HTMLTextAreaElement>(null),follow=useRef(true);
   useEffect(()=>{const node=textarea.current;if(node){node.style.height='auto';node.style.height=`${Math.min(144,node.scrollHeight)}px`;}},[draft]);
   useEffect(()=>{const node=viewport.current;if(node&&follow.current&&node.scrollHeight>node.clientHeight)node.scrollTop=node.scrollHeight;},[messages]);
@@ -33,7 +33,7 @@ export function AgentConversationWorkspace({ state, messages, run, sessionId, mo
         {messages.map(message=><article key={message.id} className={`as-message as-message--${message.role}`} data-sequence={message.sequence}><span>{message.role==='assistant'&&<span className="as-message-avatar"><AgentAvatar icon={message.icon}/></span>}{message.role==='user'?'你':message.role==='assistant'?message.memberLabel??'Agent':message.role}</span><div>{message.role==='assistant'?<MarkdownMessage text={message.content}/>:message.content}</div></article>)}
         {active&&<div className="as-run-progress" role="status"><AgentStatusBadge status={run.status}/><span>{run.status==='cancel_requested'?'正在等待执行器确认取消；已发生的操作不会撤销。':run.status==='queued'?'任务已进入队列。':run.status==='dispatching'?'正在连接 AgentScope 执行器。':'正在等待执行器的持久事件与结果。'}</span></div>}
         {run&&(run.error||run.errorCode||run.status==='unknown')&&<div className="as-run-error" role="alert"><strong>{run.status==='unknown'?'执行结果未知，请先核对运行记录':run.error?.code||run.errorCode||'运行未完成'}</strong><p>{run.error?.safeMessage||run.safeMessage||'不能确认上游执行结果，系统不会自动重新提交。'}</p><code>Run {run.id}</code>{run.error?.stage&&<small>阶段：{run.error.stage}</small>}</div>}
-        {connectionNotice&&<p className="as-inline-note" role="status">{connectionNotice}</p>}
+        {active&&connectionNotice&&<p className="as-inline-note" role="status">{connectionNotice}</p>}
       </section>
       <div className="as-composer-area">{disabledReason&&<p className="as-composer-notice">{disabledReason}</p>}{error&&state!=='error'&&<p className="as-composer-notice as-error" role="alert">{error}</p>}{onReconcile&&<div className="as-composer-notice"><button type="button" className="as-button" disabled={submitting} onClick={onReconcile}>核对本次提交</button><span>使用原幂等键查询，不重复生成。</span></div>}<form className="as-agent-composer" onSubmit={submit}>
         <textarea ref={textarea} value={draft} rows={1} placeholder="给 Agent 发送消息" aria-label="给 Agent 发送消息" onKeyDown={keyDown} onChange={event=>onDraftChange(event.target.value)} disabled={submitting}/>
