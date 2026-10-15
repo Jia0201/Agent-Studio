@@ -1,0 +1,1 @@
+ALTER TABLE `agent_outbox` MODIFY COLUMN `run_id` varchar(36);

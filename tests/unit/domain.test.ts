@@ -50,6 +50,11 @@ describe('领域单元边界（不代表数据库和真实厂商验收）', () =
   it('CHAT-04 双模型提交结构禁止重复 A 分支',()=>{const id='10000000-0000-4000-8000-000000000001';expect(submitSchema.safeParse({idempotencyKey:id,input:'测试',variants:[{deploymentId:id,side:'A'},{deploymentId:id,side:'A'}]}).success).toBe(false);});
   it('ENV-01 无外部连接地校验缺失配置，错误只包含变量名',()=>{const result=()=>parseEnv({...validEnv,MYSQL_HOST:undefined});expect(result).toThrow('MYSQL_HOST');try{result();}catch(error){expect(String(error)).not.toContain(validEnv.MYSQL_PASSWORD);}});
   it('ENV-02 已确认专用测试库和前缀可以启动解析',()=>expect(parseEnv(validEnv).MYSQL_DATABASE).toBe('fixture_isolated_test'));
+  it('Agent 默认关闭时模板空项不阻断旧模型服务，启用必须补齐身份',()=>{
+    const empty={...validEnv,AGENT_RUNTIME_ENABLED:'false',AGENT_RUNTIME_URL:'',AGENT_RUNTIME_AUTH_KEY:'',AGENT_CONTROL_PLANE_KEY:'',AGENT_RUNTIME_IMAGE_DIGEST:''};
+    expect(parseEnv(empty).AGENT_RUNTIME_ENABLED).toBe(false);
+    expect(()=>parseEnv({...empty,AGENT_RUNTIME_ENABLED:'true'})).toThrow('AGENT_RUNTIME_CONFIGURATION');
+  });
   it.each([{TEST_DATABASE_CONFIRMED:undefined},{MYSQL_DATABASE:'fixture_other'},{REDIS_KEY_PREFIX:'ai-studio:dev'},{APP_ENV:'development',TEST_CAPTCHA_ENABLED:'false'}])('ENV-02 混用开发测试配置拒绝 %s',overrides=>expect(()=>parseEnv({...validEnv,...overrides})).toThrow());
   it('AUTH-08 ENV-02 production 拒绝测试验证码和 Mock',()=>expect(()=>parseEnv({...validEnv,APP_ENV:'production',MYSQL_DATABASE:'fixture_production',TEST_DATABASE_CONFIRMED:undefined,REDIS_KEY_PREFIX:'ai-studio:prod',WEB_ORIGIN:'https://studio.example'})).toThrow());
   it('ENV-01 远程明文仅在非生产获得明确授权后允许',()=>{const remote={...validEnv,MYSQL_HOST:'database.example',REDIS_HOST:'redis.example'};expect(()=>parseEnv(remote)).toThrow();expect(parseEnv({...remote,ALLOW_REMOTE_PLAINTEXT:'true'}).ALLOW_REMOTE_PLAINTEXT).toBe(true);});

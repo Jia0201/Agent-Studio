@@ -54,7 +54,7 @@ test('B 参数从编辑器进入提交载荷、运行快照和实际请求',asyn
 test('从语言模型切换到媒体工作区不会提交遗留的系统提示词',async({page})=>{
   await page.goto('/#chat');await page.getByRole('button',{name:'调试',exact:true}).click();const panel=page.getByRole('complementary',{name:'调试',exact:true});await panel.getByRole('tab',{name:'参数',exact:true}).click();
   await panel.getByRole('button',{name:'系统提示词来源'}).click();await page.getByRole('option',{name:'自定义',exact:true}).click();await panel.getByLabel('系统提示词',{exact:true}).fill('仅属于语言模型的系统提示词');
-  await page.getByRole('link',{name:'图像编辑',exact:true}).click();await page.getByTestId('chat-input').fill('生成一张回归测试图');const submitted=page.waitForResponse(response=>response.url().endsWith('/api/runs')&&response.request().method()==='POST');await page.getByRole('button',{name:'运行',exact:true}).click();const response=await submitted,payload=response.request().postDataJSON() as Submit;
+  await page.getByRole('button',{name:'模型实验',exact:true}).click();await page.getByRole('link',{name:'图像编辑',exact:true}).click();await page.getByTestId('chat-input').fill('生成一张回归测试图');const submitted=page.waitForResponse(response=>response.url().endsWith('/api/runs')&&response.request().method()==='POST');await page.getByRole('button',{name:'运行',exact:true}).click();const response=await submitted,payload=response.request().postDataJSON() as Submit;
   expect(payload.operation).toBe('image');expect(payload.variants[0].parameters.system).toBeUndefined();expect(payload.variants[0].parameterSettings?.system).toBeUndefined();
 });
 
@@ -125,10 +125,18 @@ test('统一输入框：居中、自适应高度、中文输入法、文本操�
     await expect(page.locator('.workbench-host h1')).toHaveCount(0);
   }
   for (const route of ['models', 'history', 'usage', 'agent']) {
-    await page.goto(`/#${route}`); await expect(page.locator('.page-viewport h1')).toHaveCount(0);
-    await expect(page.locator('.chat-topbar:visible')).toBeVisible();
+    await page.goto(`/#${route}`);
+    // Agent 草稿工作区保留挂载；只检查当前页面。R2 使用紧凑应用头部，不再是旧预览占位页。
+    if (route === 'agent') {
+      await expect(page.locator('.as-header:visible')).toHaveCount(1);
+      await expect(page.locator('.as-header:visible h1')).toHaveCSS('font-size', '18px');
+      await expect(page.locator('.as-workspace h1:visible')).toHaveCount(0);
+    } else {
+      await expect(page.locator('.page-viewport h1:visible')).toHaveCount(0);
+      await expect(page.locator('.chat-topbar:visible')).toBeVisible();
+    }
     if (route === 'models') {
-      await expect(page.locator('.chat-topbar:visible').getByRole('button', { name: '模型配置', exact: true })).toBeVisible();
+      await expect(page.locator('.chat-topbar:visible').getByText('模型配置', { exact: true })).toBeVisible();
       await page.locator('.configuration-layout .tabs').getByRole('button', { name: '模型配置', exact: true }).click();
       await expect(page.locator('.chat-topbar:visible').getByRole('button', { name: '新增模型配置', exact: true })).toBeVisible();
       await page.screenshot({ path: info.outputPath('模型配置.png'), fullPage: true });

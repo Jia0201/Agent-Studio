@@ -1,0 +1,27 @@
+digraph A07 {
+  graph [rankdir=TB, bgcolor="white", pad=.4, nodesep=.5, ranksep=.6, fontname="Arial", label="A07 · Docker / Compose 部署边界（建议）", labelloc=t, fontsize=24];
+  node [shape=box, style="rounded,filled", fillcolor="#f5f5f4", color="#b8b8b6", fontname="Arial", fontsize=14, margin=".2,.15"];
+  edge [color="#666666", fontname="Arial", fontsize=11];
+  browser [label="浏览器 / 业务调用方"];
+  ingress [label="HTTPS 入口 / 静态 Web\n唯一公开入口 / 认证与限流"];
+  subgraph cluster_private {label="私有应用网络：API 与执行服务不直接暴露公网"; color="#999999"; fontname="Arial";
+    api [label="API 容器\n配置 / 查询 / 事件接收"];
+    worker [label="Worker 容器\n任务消费 / 租约 / 对账"];
+    runtime [label="Agent Runtime 容器\nAgentScope / 适配器\n应用版本不等于容器实例"];
+    redis [shape=cylinder,label="Redis\n队列 / 租约"];
+  }
+  subgraph cluster_data {label="持久层：可托管，也可 Compose + 独立卷"; color="#999999"; fontname="Arial";
+    db [shape=cylinder,label="MySQL\n备份 / 连接池预算"];
+    obj [shape=cylinder,label="对象存储\n私有桶 / 生命周期"];
+    mem [shape=cylinder,label="选定记忆后端\n持久化 / 项目隔离"];
+  }
+  sandbox [label="隔离执行池\n受控 Skill 脚本 / 本地 MCP\n非特权 / 限资源 / 限网络"];
+  external [label="模型厂商 / 远端 MCP / 外部 Agent\n出站白名单与超时"];
+  secret [label="Secret 注入 / 密钥引用\n不入前端、配置快照或镜像"];
+  browser -> ingress -> api;
+  api -> redis -> worker -> runtime;
+  api -> db; api -> obj;
+  runtime -> api [label="内部事件"];
+  runtime -> mem; runtime -> sandbox; runtime -> external;
+  secret -> api [style=dashed]; secret -> runtime [style=dashed];
+}

@@ -1,0 +1,31 @@
+digraph A02 {
+  graph [rankdir=TB, bgcolor="white", pad=.35, nodesep=.45, ranksep=.55, fontname="Arial", label="A02 · 服务分层与所有权", labelloc=t, fontsize=24];
+  node [shape=box, style="rounded,filled", fillcolor="#f5f5f4", color="#b8b8b6", fontname="Arial", fontsize=14, margin=".18,.13"];
+  edge [color="#666666", fontname="Arial", fontsize=11];
+  ui [label="React Web\n模型操场 / Agent 工作台 / Trace 检查器"];
+  api [label="Fastify 控制面\n项目权限 · 配置版本 · 发布 · 查询 · SSE"];
+  worker [label="Node Worker\nBullMQ 消费 · 调度 · 对账\n不重复实现 Agent 推理循环"];
+  runtime [label="Python Agent Runtime（建议）\n配置编译 → AgentScope 2.0\n多成员 / Toolkit / Context / Memory"];
+  collector [label="事件接收与归一化模块\n鉴权 · 去重 · 持久化 · 重放\n首版可合并在 API 进程"];
+  transport [label="服务端模型操作适配层\n生成 / 多模态 / 决策协议\n凭据与参数合同校验"];
+  tools [label="受隔离的 Skills / MCP 执行\n受控网络与业务工具"];
+  mysql [shape=cylinder,label="MySQL\n配置 / Run / Span 索引 / Outbox"];
+  redis [shape=cylinder,label="Redis / BullMQ\n任务队列 / 短期租约"];
+  objects [shape=cylinder,label="私有对象存储\n上下文快照 / 大事件 / 资产"];
+  memory [shape=cylinder,label="记忆后端（首版选一种）\n项目命名空间 / 版本与检索"];
+  provider [label="模型厂商 / Jev"];
+  ui -> api [label="HTTPS / SSE"];
+  api -> mysql [label="定义与索引"];
+  api -> redis [label="Outbox 投递"];
+  redis -> worker [label="任务"];
+  worker -> runtime [label="内部 HTTP + run_id 幂等"];
+  runtime -> collector [label="真实执行事件"];
+  collector -> mysql [label="事件索引 / 终态"];
+  collector -> objects [label="大快照引用"];
+  collector -> api [label="持久化后可重放通知",style=dashed];
+  api -> transport [label="模型操场"];
+  runtime -> transport [label="按角色调用"];
+  transport -> provider;
+  runtime -> tools;
+  runtime -> memory;
+}

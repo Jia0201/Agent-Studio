@@ -1,7 +1,8 @@
 /** Public metadata only. Never store credentials or infer account entitlement here. */
+import { agentToolsDefinition } from './agent-tools';
 export type CatalogOperation = 'chat' | 'image' | 'image-edit' | 'video';
 export type CatalogProtocol = 'openai' | 'anthropic' | 'gemini' | 'openai-responses' | 'native';
-export type CatalogAdapter = 'openai' | 'anthropic' | 'gemini' | 'dashscope-image' | 'dashscope-video' | 'unsupported';
+export type CatalogAdapter = 'openai' | 'anthropic' | 'gemini' | 'dashscope-image' | 'dashscope-video' | 'openai-responses' | 'unsupported';
 export interface CatalogConnectionField {
   id: 'apiKey' | 'workspaceId';
   label: string;
@@ -127,7 +128,9 @@ function contracts(providerId:string,modelId:string,operations:readonly CatalogO
     minimax:{sourceUrl:docs.minimax,temperature:'supported',temperatureMax:1,topP:'supported',topPMin:0,topPExclusiveMin:true,topK:'unverified',maxTokens:'supported',thinking:'unverified'},
     doubao:{sourceUrl:docs.ark,temperature:'unverified',topP:'unverified',topK:'unverified',maxTokens:'unverified',thinking:'unverified'},
   };
-  return {chat:chatParameters(byProvider[providerId]??{sourceUrl:'https://example.invalid',temperature:'unverified',topP:'unverified',topK:'unverified',maxTokens:'unverified'})};
+  const chat=chatParameters(byProvider[providerId]??{sourceUrl:'https://example.invalid',temperature:'unverified',topP:'unverified',topK:'unverified',maxTokens:'unverified'});
+  chat.definitions.push(agentToolsDefinition(providerId,modelId));
+  return {chat};
 }
 
 function route(id: string, protocol: CatalogProtocol, requestUrl: string, sources: string[],
@@ -203,7 +206,7 @@ const providers: CatalogProvider[] = [
   {
     id: 'openai', name: 'OpenAI', region: 'global', defaultRouteId: 'responses', inputs: ['apiKey'],
     routes: [route('responses', 'openai-responses', 'https://api.openai.com/v1/responses', [docs.openai],
-      {wireFormat: 'openai-responses', runtimeStatus: 'needs-adapter'}),
+      {wireFormat: 'openai-responses', adapter:'openai-responses', runtimeStatus: 'implemented-unverified'}),
       route('chat', 'openai', 'https://api.openai.com/v1/chat/completions', [docs.openai],
         {notes: ['仅用于已确认支持 Chat Completions 的模型；不可将 Responses 模型自动绑定此路径。']}),
       route('image', 'openai', 'https://api.openai.com/v1/images/generations', [docs.openaiImage],
@@ -281,7 +284,7 @@ const providers: CatalogProvider[] = [
 
 export const publicProviderCatalog = {
   schemaVersion: 2,
-  revision: '2026-09-13.4',
+  revision: '2026-09-27.1',
   reviewedAt: '2026-09-13',
   verification: 'official-docs-only',
   liveTested: false,

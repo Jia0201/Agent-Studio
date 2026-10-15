@@ -1,0 +1,114 @@
+[
+  {
+    "id": "API-01",
+    "domain": "应用目录与草稿",
+    "pages": "P01/P02/P04/P05/P06",
+    "operations": "搜索/创建/读取/保存；成员与委派",
+    "objects": "appId、revision、成员与资源引用",
+    "pending": "权限、并发修订、保存失败、归档范围"
+  },
+  {
+    "id": "API-02",
+    "domain": "对话式创建",
+    "pages": "P00",
+    "operations": "需求、增量修订、生成进度、取消",
+    "objects": "会话、字段patch、变更摘要、生成任务",
+    "pending": "手工编辑保留、幂等、失败重试边界"
+  },
+  {
+    "id": "API-03",
+    "domain": "Skills包",
+    "pages": "P13/P14/P00",
+    "operations": "列表/文件树/内容/导入/导出/版本",
+    "objects": "包ID、版本、路径、编码、hash、字节数",
+    "pending": "路径安全、同名、大小、并发、完整包原子保存"
+  },
+  {
+    "id": "API-04",
+    "domain": "脚本执行（待定范围）",
+    "pages": "P14",
+    "operations": "是否提供运行/测试",
+    "objects": "执行任务、输入输出、错误、日志",
+    "pending": "当前UI未运行；隔离和依赖策略先确认"
+  },
+  {
+    "id": "API-05",
+    "domain": "模型连接与调用",
+    "pages": "P19/P03",
+    "operations": "账户连接、能力目录、参数、对话",
+    "objects": "模型ID、参数合同、stream事件、usage",
+    "pending": "密钥引用、能力差异、部分失败/重试"
+  },
+  {
+    "id": "API-06",
+    "domain": "MCP连接与工具",
+    "pages": "P15/P16/P06",
+    "operations": "连接验证、目录、输入校验、调用",
+    "objects": "目录版本、工具schema、授权范围",
+    "pending": "健康和启用分离；危险工具需单独规则"
+  },
+  {
+    "id": "API-07",
+    "domain": "Agent运行与会话",
+    "pages": "P07/P17",
+    "operations": "会话、新运行、取消、确认",
+    "objects": "固定版本、run/node关系、状态事件",
+    "pending": "重复提交、未知结果、超时、取消语义"
+  },
+  {
+    "id": "API-08",
+    "domain": "测试/发布/回滚",
+    "pages": "P11/P12",
+    "operations": "用例、候选结果、发布确认、回滚",
+    "objects": "版本快照、评测、发布入口、审计",
+    "pending": "本地断言不代替联调；并发发布与旧会话"
+  },
+  {
+    "id": "API-09",
+    "domain": "手机首页与模板",
+    "pages": "P18/P17",
+    "operations": "草稿、自定义模板、发布历史",
+    "objects": "style、layout、homeVersion、snapshot",
+    "pending": "跨应用隔离、模板复制、新会话生效"
+  },
+  {
+    "id": "API-10",
+    "domain": "业务卡片",
+    "pages": "P25/P27/P17",
+    "operations": "字段映射、样式、预览、版本",
+    "objects": "cardId、version、mapping、render type",
+    "pending": "缺失字段、动态动作权限、引用固定"
+  },
+  {
+    "id": "API-11",
+    "domain": "观测与证据",
+    "pages": "P20/P08/P09",
+    "operations": "分类/Agent/会话/运行/调用/日志/统计",
+    "objects": "分页结果、traceId、消息来源、脱敏结构",
+    "pending": "统一筛选/时间/单位/留存/导出；不可补造"
+  },
+  {
+    "id": "API-12",
+    "domain": "记忆",
+    "pages": "P10",
+    "operations": "修订、作用域、注入证据",
+    "objects": "memoryId、revision、scope、证据",
+    "pending": "成员私有、会话检查点和长期记忆分开"
+  },
+  {
+    "id": "API-13",
+    "domain": "外部Agent与知识服务",
+    "pages": "P21/P22",
+    "operations": "连接、调用/检索、边界观测",
+    "objects": "连接合同、结果、来源、健康",
+    "pending": "对方不上报内部链路则标未采集"
+  },
+  {
+    "id": "API-14",
+    "domain": "租户/空间/设置",
+    "pages": "P23/P28/全局",
+    "operations": "空间列表、成员/角色、偏好",
+    "objects": "tenantId、spaceId、role、settings",
+    "pending": "后端强制鉴权、导出权限、设置同步"
+  }
+]

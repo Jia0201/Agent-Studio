@@ -1,3 +1,5 @@
+import { startLocalAgentRuntime } from './local-agent-runtime';
+import {localLogDirectory,pipeProcessLogs} from './process-logs';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID, randomBytes, randomInt } from 'node:crypto';
 import { readFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
@@ -10,10 +12,12 @@ import type { RowDataPacket } from 'mysql2';
 import { Redis } from 'ioredis';
 import { hash, Algorithm } from '@node-rs/argon2';
 import { initializeAdmin } from '../apps/api/auth';
+import { createDefaultTenantAccount } from '../packages/domain/tenant-defaults';
 import * as t from '../packages/database/index';
 import { operations, operationLabels, parametersSchema, type DeploymentInput } from '../packages/contracts/index';
 import { parseEnv, redisOptions, type Env } from '../packages/domain/env';
-import { encrypt, normalizePhone, sha256 } from '../packages/domain/security';
+import { assertTestExecutionTarget } from '../packages/domain/test-environment';
+import { AppError, encrypt, normalizePhone, sha256 } from '../packages/domain/security';
 import { applyPublicParameterUpgrade,planPublicParameterUpgrade,rollbackPublicParameterUpgrade,seedPublicProviderCatalog } from '../packages/provider-catalog/database';
 
 export function loadEnvironment(test=false): Env {
@@ -23,6 +27,7 @@ export function loadEnvironment(test=false): Env {
   const values={...process.env,...parse(readFileSync(path))};
   const e=parseEnv(values);
   if(test&&e.APP_ENV!=='test')throw new Error('测试命令只允许 APP_ENV=test');
+  if(test)assertTestExecutionTarget(e,{explicitFile:process.env.AI_STUDIO_ENV_FILE,remoteConfirmation:values.AI_STUDIO_TEST_REMOTE_CONFIRM,plaintextConfirmation:process.env.AI_STUDIO_TEST_PLAINTEXT_CONFIRM});
   return e;
 }
 export const testPhone=()=>`199${String(randomInt(10000000,100000000))}`;
@@ -92,13 +97,24 @@ async function check(e:Env){
 }
 function command(command:string,args:string[],e:Env|undefined,children?:ChildProcess[]){
   const env=e?{...process.env,...Object.fromEntries(Object.entries(e).filter(([,v])=>v!==undefined).map(([k,v])=>[k,String(v)]))}:process.env;
-  const child=spawn(command,args,{cwd:resolve('.'),env,stdio:'inherit'});children?.push(child);return child;
+  const component=args.includes('apps/api/main.ts')?'api':args.includes('apps/worker/main.ts')?'worker':args.includes('vite')?'web':null;
+  const child=spawn(command,args,{cwd:resolve('.'),env,stdio:component?['inherit','pipe','pipe']:'inherit'});if(component)pipeProcessLogs(child,component);children?.push(child);return child;
 }
 async function runStack(e:Env,test:boolean){
+  localLogDirectory();
   const children:ChildProcess[]=[];let closed=false;let mock:Awaited<ReturnType<typeof import('../tests/fixtures/mock-provider')['startMockProvider']>>|undefined;
   const stop=()=>{if(closed)return;closed=true;for(const child of children)child.kill('SIGTERM');void mock?.close();};
   process.once('SIGINT',stop);process.once('SIGTERM',stop);
   if(test){await t.migrateDatabase(e);await seedTestData(e);mock=await(await import('../tests/fixtures/mock-provider')).startMockProvider(4319);}
+  if(!test)e=startLocalAgentRuntime(e,children);
+  if(process.argv.includes('--official-service-cutover')){
+    if(e.APP_ENV!=='test'||!e.AGENT_RUNTIME_URL)throw new Error('测试切换要求本地官方服务与远程测试配置');
+    const deadline=Date.now()+30000;let ready=false;
+    while(Date.now()<deadline){try{ready=(await fetch(new URL('/health/ready',e.AGENT_RUNTIME_URL),{signal:AbortSignal.timeout(3000)})).ok;}catch{ready=false;}if(ready)break;await new Promise(resolve=>setTimeout(resolve,200));}
+    if(!ready){stop();throw new Error('OFFICIAL_SERVICE_NOT_READY');}
+    const applicationIds=process.argv.filter(argument=>argument.startsWith('--cutover-application=')).map(argument=>argument.slice('--cutover-application='.length));
+    try{await(await import('./cutover-agent-service')).cutoverAgentService(e,applicationIds);}catch(error){stop();throw error;}
+  }
   command('pnpm',['exec','tsx','apps/api/main.ts'],e,children);command('pnpm',['exec','tsx','apps/worker/main.ts'],e,children);
   command('pnpm',['exec','vite','--config','apps/web/vite.config.ts','--host','127.0.0.1','--port',new URL(e.WEB_ORIGIN).port||'5173'],e,children);
   await Promise.all(children.map(child=>new Promise<void>(resolveChild=>{child.once('exit',code=>{if(code&&!closed)process.exitCode=code;stop();resolveChild();});child.once('error',()=>{process.exitCode=1;stop();resolveChild();});})));
@@ -130,10 +146,12 @@ async function main(){
   if(action==='catalog-upgrade-rollback'){const recordId=process.argv[3];if(!recordId||recordId.startsWith('--'))throw new Error('缺少公共模型升级记录 ID');const {db,pool}=t.connectDatabase(e);try{console.log(JSON.stringify(await rollbackPublicParameterUpgrade(db,recordId),null,2));}finally{await pool.end();}return;}
   if(action==='repair-storage-migration'){await repairStorageMigration(e);console.log('存储迁移恢复与后续迁移完成。');return;}
   if(action==='seed-test'){await seedTestData(e);console.log('专用测试种子初始化完成；没有清理已有数据。');return;}
-  if(action==='admin'){if(!e.ADMIN_PHONE||!e.ADMIN_INITIAL_PASSWORD)throw new Error('管理员初始化需要 ADMIN_PHONE、ADMIN_INITIAL_PASSWORD');const {db,pool}=t.connectDatabase(e);try{await initializeAdmin(db,e.ADMIN_PHONE,e.ADMIN_INITIAL_PASSWORD);console.log('管理员初始化完成；手机号尚未短信验证。');}finally{await pool.end();}return;}
+  if(action==='admin'){if(!e.ADMIN_PHONE||!e.ADMIN_INITIAL_PASSWORD)throw new Error('管理员初始化需要 ADMIN_PHONE、ADMIN_INITIAL_PASSWORD');if(e.ADMIN_INITIAL_PASSWORD.length<12||e.ADMIN_INITIAL_PASSWORD.length>128)throw new Error('初始化密码必须为 12–128 个字符');const {db,pool}=t.connectDatabase(e);try{await createDefaultTenantAccount(db,normalizePhone(e.ADMIN_PHONE),await hash(e.ADMIN_INITIAL_PASSWORD,{algorithm:Algorithm.Argon2id,memoryCost:19456,timeCost:2,parallelism:1}),'admin',{initialize:true});console.log('管理员已加入默认租户和默认空间；已有账号不会重置。');}finally{await pool.end();}return;}
+  if(action==='dev-test'){if(e.APP_ENV!=='test')throw new Error('dev-test 只允许远程测试配置');return runStack(e,false);}
+  if(action==='dev-api'||action==='dev-worker'){command('pnpm',['exec','tsx',action==='dev-api'?'apps/api/main.ts':'apps/worker/main.ts'],e);return;}
   if(action==='dev'||action==='test-stack')return runStack(e,test);
   if(action==='integration'){const directory=resolve('output/integration',new Date().toISOString().replace(/[:.]/g,'-'));mkdirSync(directory,{recursive:true});process.env.STUDIO_TEST_OUTPUT=directory;const child=command('pnpm',['exec','vitest','run','--config','tests/integration/vitest.config.ts'],e);process.exitCode=await new Promise<number>(resolveExit=>child.once('exit',code=>resolveExit(code??1)));return;}
   if(action==='backup'||action==='restore-verify'){const ops=await import('./ops');if(action==='backup')await ops.runBackup(e);else {if(!process.argv[3]||process.argv[3].startsWith('--'))throw new Error('缺少私密备份目录参数');await ops.runRestoreVerify(e,process.argv[3]);}return;}
   throw new Error('未知命令；支持 check、migrate、catalog-seed、catalog-upgrade-preview、catalog-upgrade-apply、catalog-upgrade-rollback、seed-test、admin、dev、test-stack、integration、backup、restore-verify');
 }
-if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url))main().catch(error=>{console.error(error instanceof Error&&/^(缺少私密|环境配置|环境隔离|测试|管理员|未知命令|初始化密码|账号已存在)/.test(error.message)?error.message:'命令失败；请检查配置与服务连接，秘密不会输出。');process.exitCode=1;});
+if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url))main().catch(error=>{console.error(error instanceof AppError&&error.code==='BACKUP_COVERAGE_INCOMPLETE'?error.message:error instanceof Error&&/^(缺少私密|环境配置|环境隔离|测试|管理员|未知命令|初始化密码|账号已存在)/.test(error.message)?error.message:'命令失败；请检查配置与服务连接，秘密不会输出。');process.exitCode=1;});

@@ -1,0 +1,1147 @@
+[
+  {
+    "id": "P00",
+    "page": "P00",
+    "title": "首页",
+    "group": "工作台",
+    "file": "03-UI/screenshots/P00.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1,
+    "fullFile": "03-UI/screenshots/P00-full.png"
+  },
+  {
+    "id": "P01",
+    "page": "P01",
+    "title": "Agent 广场",
+    "group": "体验",
+    "file": "03-UI/screenshots/P01.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "P02",
+    "page": "P02",
+    "title": "应用详情",
+    "group": "体验",
+    "file": "03-UI/screenshots/P02.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "P03",
+    "page": "P03",
+    "title": "模型广场",
+    "group": "体验",
+    "file": "03-UI/screenshots/P03.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "P04",
+    "page": "P04",
+    "title": "Agent 操场",
+    "group": "建设",
+    "file": "03-UI/screenshots/P04.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "P05",
+    "page": "P05",
+    "title": "协作关系",
+    "group": "建设",
+    "file": "03-UI/screenshots/P05.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1,
+    "fullFile": "03-UI/screenshots/P05-full.png"
+  },
+  {
+    "id": "P06",
+    "page": "P06",
+    "title": "成员配置",
+    "group": "建设",
+    "file": "03-UI/screenshots/P06.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1,
+    "fullFile": "03-UI/screenshots/P06-full.png"
+  },
+  {
+    "id": "P07",
+    "page": "P07",
+    "title": "调试应用",
+    "group": "建设",
+    "file": "03-UI/screenshots/P07.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "P08",
+    "page": "P08",
+    "title": "调用链路",
+    "group": "观测",
+    "file": "03-UI/screenshots/P08.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "P09",
+    "page": "P09",
+    "title": "上下文检查",
+    "group": "观测",
+    "file": "03-UI/screenshots/P09.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1,
+    "fullFile": "03-UI/screenshots/P09-full.png"
+  },
+  {
+    "id": "P10",
+    "page": "P10",
+    "title": "记忆",
+    "group": "资源",
+    "file": "03-UI/screenshots/P10.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "P11",
+    "page": "P11",
+    "title": "测试与对比",
+    "group": "建设",
+    "file": "03-UI/screenshots/P11.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "P12",
+    "page": "P12",
+    "title": "版本与发布",
+    "group": "建设",
+    "file": "03-UI/screenshots/P12.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "P13",
+    "page": "P13",
+    "title": "Skills",
+    "group": "资源",
+    "file": "03-UI/screenshots/P13.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "P14",
+    "page": "P14",
+    "title": "Skill 编辑",
+    "group": "资源",
+    "file": "03-UI/screenshots/P14.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "P15",
+    "page": "P15",
+    "title": "MCP 管理",
+    "group": "资源",
+    "file": "03-UI/screenshots/P15.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "P16",
+    "page": "P16",
+    "title": "工具测试",
+    "group": "资源",
+    "file": "03-UI/screenshots/P16.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "P17",
+    "page": "P17",
+    "title": "智能体验",
+    "group": "体验",
+    "file": "03-UI/screenshots/P17.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "P18",
+    "page": "P18",
+    "title": "AI 对话首页配置",
+    "group": "建设",
+    "file": "03-UI/screenshots/P18.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "P19",
+    "page": "P19",
+    "title": "模型管理",
+    "group": "资源",
+    "file": "03-UI/screenshots/P19.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "P20",
+    "page": "P20",
+    "title": "观测中心",
+    "group": "观测",
+    "file": "03-UI/screenshots/P20.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "P21",
+    "page": "P21",
+    "title": "外部 Agent",
+    "group": "建设",
+    "file": "03-UI/screenshots/P21.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "P22",
+    "page": "P22",
+    "title": "知识服务",
+    "group": "资源",
+    "file": "03-UI/screenshots/P22.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "P23",
+    "page": "P23",
+    "title": "租户与空间",
+    "group": "管理",
+    "file": "03-UI/screenshots/P23.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "P25",
+    "page": "P25",
+    "title": "卡片配置",
+    "group": "建设",
+    "file": "03-UI/screenshots/P25.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "P26",
+    "page": "P26",
+    "title": "模板中心",
+    "group": "建设",
+    "file": "03-UI/screenshots/P26.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "P27",
+    "page": "P27",
+    "title": "卡片编辑",
+    "group": "建设",
+    "file": "03-UI/screenshots/P27.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "P28",
+    "page": "P28",
+    "title": "系统设置",
+    "group": "管理",
+    "file": "03-UI/screenshots/P28.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-model-dual",
+    "page": "P03",
+    "title": "双模型对比",
+    "group": "子视图",
+    "file": "03-UI/screenshots/V-model-dual.png",
+    "view": "model-dual",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-model-debug",
+    "page": "P03",
+    "title": "双模型与调试侧栏",
+    "group": "子视图",
+    "file": "03-UI/screenshots/V-model-debug.png",
+    "view": "model-debug",
+    "viewport": "1440×900",
+    "scale": 1,
+    "fullFile": "03-UI/screenshots/V-model-debug-full.png"
+  },
+  {
+    "id": "V-model-vision",
+    "page": "P03",
+    "title": "视觉模型未配置",
+    "group": "子视图",
+    "file": "03-UI/screenshots/V-model-vision.png",
+    "view": "model-vision",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-model-image",
+    "page": "P03",
+    "title": "图像模型未配置",
+    "group": "子视图",
+    "file": "03-UI/screenshots/V-model-image.png",
+    "view": "model-image",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-model-audio",
+    "page": "P03",
+    "title": "音频模型未配置",
+    "group": "子视图",
+    "file": "03-UI/screenshots/V-model-audio.png",
+    "view": "model-audio",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-model-video",
+    "page": "P03",
+    "title": "视频模型未配置",
+    "group": "子视图",
+    "file": "03-UI/screenshots/V-model-video.png",
+    "view": "model-video",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-apps-list",
+    "page": "P04",
+    "title": "应用列表视图",
+    "group": "子视图",
+    "file": "03-UI/screenshots/V-apps-list.png",
+    "view": "apps-list",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-members-list",
+    "page": "P05",
+    "title": "协作成员列表",
+    "group": "子视图",
+    "file": "03-UI/screenshots/V-members-list.png",
+    "view": "members-list",
+    "viewport": "1440×900",
+    "scale": 1,
+    "fullFile": "03-UI/screenshots/V-members-list-full.png"
+  },
+  {
+    "id": "V-agent-conversation",
+    "page": "P07",
+    "title": "应用调试对话",
+    "group": "子视图",
+    "file": "03-UI/screenshots/V-agent-conversation.png",
+    "view": "agent-conversation",
+    "viewport": "1440×900",
+    "scale": 1,
+    "fullFile": "03-UI/screenshots/V-agent-conversation-full.png"
+  },
+  {
+    "id": "V-trace-io",
+    "page": "P08",
+    "title": "节点输入与输出",
+    "group": "子视图",
+    "file": "03-UI/screenshots/V-trace-io.png",
+    "view": "trace-io",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-context-sources",
+    "page": "P09",
+    "title": "上下文消息来源",
+    "group": "子视图",
+    "file": "03-UI/screenshots/V-context-sources.png",
+    "view": "context-sources",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-context-compression",
+    "page": "P09",
+    "title": "上下文压缩差异",
+    "group": "子视图",
+    "file": "03-UI/screenshots/V-context-compression.png",
+    "view": "context-compression",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-context-resources",
+    "page": "P09",
+    "title": "资源注入证据",
+    "group": "子视图",
+    "file": "03-UI/screenshots/V-context-resources.png",
+    "view": "context-resources",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-memory-history",
+    "page": "P10",
+    "title": "会话历史入口",
+    "group": "子视图",
+    "file": "03-UI/screenshots/V-memory-history.png",
+    "view": "memory-history",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-memory-checkpoint",
+    "page": "P10",
+    "title": "检查点未采集",
+    "group": "子视图",
+    "file": "03-UI/screenshots/V-memory-checkpoint.png",
+    "view": "memory-checkpoint",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-test-results",
+    "page": "P11",
+    "title": "规则测试结果",
+    "group": "子视图",
+    "file": "03-UI/screenshots/V-test-results.png",
+    "view": "test-results",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-tool-response",
+    "page": "P16",
+    "title": "工具响应示例",
+    "group": "子视图",
+    "file": "03-UI/screenshots/V-tool-response.png",
+    "view": "tool-response",
+    "viewport": "1440×900",
+    "scale": 1,
+    "fullFile": "03-UI/screenshots/V-tool-response-full.png"
+  },
+  {
+    "id": "V-experience-home",
+    "page": "P17",
+    "title": "手机首页",
+    "group": "子视图",
+    "file": "03-UI/screenshots/V-experience-home.png",
+    "view": "experience-home",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-experience-reason",
+    "page": "P17",
+    "title": "执行摘要",
+    "group": "子视图",
+    "file": "03-UI/screenshots/V-experience-reason.png",
+    "view": "experience-reason",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-experience-tools",
+    "page": "P17",
+    "title": "工具调用参数与结果",
+    "group": "子视图",
+    "file": "03-UI/screenshots/V-experience-tools.png",
+    "view": "experience-tools",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-experience-logs",
+    "page": "P17",
+    "title": "体验对话日志",
+    "group": "子视图",
+    "file": "03-UI/screenshots/V-experience-logs.png",
+    "view": "experience-logs",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-homepage-presets",
+    "page": "P18",
+    "title": "手机首页模板库",
+    "group": "子视图",
+    "file": "03-UI/screenshots/V-homepage-presets.png",
+    "view": "homepage-presets",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-homepage-h5",
+    "page": "P18",
+    "title": "H5 页面管理",
+    "group": "子视图",
+    "file": "03-UI/screenshots/V-homepage-h5.png",
+    "view": "homepage-h5",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-models-catalog",
+    "page": "P19",
+    "title": "模型配置目录",
+    "group": "子视图",
+    "file": "03-UI/screenshots/V-models-catalog.png",
+    "view": "models-catalog",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-models-credentials",
+    "page": "P19",
+    "title": "凭据引用",
+    "group": "子视图",
+    "file": "03-UI/screenshots/V-models-credentials.png",
+    "view": "models-credentials",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-knowledge-configured",
+    "page": "P22",
+    "title": "知识服务连接草稿",
+    "group": "子视图",
+    "file": "03-UI/screenshots/V-knowledge-configured.png",
+    "view": "knowledge-configured",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-settings-appearance",
+    "page": "P28",
+    "title": "外观与动效设置",
+    "group": "子视图",
+    "file": "03-UI/screenshots/V-settings-appearance.png",
+    "view": "settings-appearance",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-settings-local",
+    "page": "P28",
+    "title": "本地数据设置",
+    "group": "子视图",
+    "file": "03-UI/screenshots/V-settings-local.png",
+    "view": "settings-local",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-modal-search",
+    "page": "P00",
+    "title": "全局搜索弹窗",
+    "group": "弹窗",
+    "file": "03-UI/screenshots/V-modal-search.png",
+    "view": "modal-search",
+    "viewport": "1440×900",
+    "scale": 1,
+    "fullFile": "03-UI/screenshots/V-modal-search-full.png"
+  },
+  {
+    "id": "V-modal-notifications",
+    "page": "P00",
+    "title": "通知弹窗",
+    "group": "弹窗",
+    "file": "03-UI/screenshots/V-modal-notifications.png",
+    "view": "modal-notifications",
+    "viewport": "1440×900",
+    "scale": 1,
+    "fullFile": "03-UI/screenshots/V-modal-notifications-full.png"
+  },
+  {
+    "id": "V-modal-mcp",
+    "page": "P15",
+    "title": "接入 MCP 弹窗",
+    "group": "弹窗",
+    "file": "03-UI/screenshots/V-modal-mcp.png",
+    "view": "modal-mcp",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-modal-providers",
+    "page": "P19",
+    "title": "模型厂商选择",
+    "group": "弹窗",
+    "file": "03-UI/screenshots/V-modal-providers.png",
+    "view": "modal-providers",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-modal-card-preview",
+    "page": "P25",
+    "title": "结果卡片预览",
+    "group": "弹窗",
+    "file": "03-UI/screenshots/V-modal-card-preview.png",
+    "view": "modal-card-preview",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-modal-card-history",
+    "page": "P25",
+    "title": "卡片版本管理",
+    "group": "弹窗",
+    "file": "03-UI/screenshots/V-modal-card-history.png",
+    "view": "modal-card-history",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-modal-publish",
+    "page": "P12",
+    "title": "应用发布确认",
+    "group": "弹窗",
+    "file": "03-UI/screenshots/V-modal-publish.png",
+    "view": "modal-publish",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-modal-unsaved",
+    "page": "P06",
+    "title": "未保存离开保护",
+    "group": "弹窗",
+    "file": "03-UI/screenshots/V-modal-unsaved.png",
+    "view": "modal-unsaved",
+    "viewport": "1440×900",
+    "scale": 1,
+    "fullFile": "03-UI/screenshots/V-modal-unsaved-full.png"
+  },
+  {
+    "id": "V-state-loading",
+    "page": "P04",
+    "title": "加载中",
+    "group": "状态",
+    "file": "03-UI/screenshots/V-state-loading.png",
+    "view": "state-loading",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-state-empty",
+    "page": "P04",
+    "title": "无数据",
+    "group": "状态",
+    "file": "03-UI/screenshots/V-state-empty.png",
+    "view": "state-empty",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-state-nomatch",
+    "page": "P04",
+    "title": "无匹配结果",
+    "group": "状态",
+    "file": "03-UI/screenshots/V-state-nomatch.png",
+    "view": "state-nomatch",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-state-error",
+    "page": "P04",
+    "title": "加载失败",
+    "group": "状态",
+    "file": "03-UI/screenshots/V-state-error.png",
+    "view": "state-error",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-state-forbidden",
+    "page": "P04",
+    "title": "无权限",
+    "group": "状态",
+    "file": "03-UI/screenshots/V-state-forbidden.png",
+    "view": "state-forbidden",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-state-unknown",
+    "page": "P04",
+    "title": "结果未确认",
+    "group": "状态",
+    "file": "03-UI/screenshots/V-state-unknown.png",
+    "view": "state-unknown",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-state-conflict",
+    "page": "P04",
+    "title": "版本冲突",
+    "group": "状态",
+    "file": "03-UI/screenshots/V-state-conflict.png",
+    "view": "state-conflict",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-state-expired",
+    "page": "P04",
+    "title": "内容过期",
+    "group": "状态",
+    "file": "03-UI/screenshots/V-state-expired.png",
+    "view": "state-expired",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-state-redacted",
+    "page": "P04",
+    "title": "已脱敏",
+    "group": "状态",
+    "file": "03-UI/screenshots/V-state-redacted.png",
+    "view": "state-redacted",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-state-unsupported",
+    "page": "P04",
+    "title": "能力未支持",
+    "group": "状态",
+    "file": "03-UI/screenshots/V-state-unsupported.png",
+    "view": "state-unsupported",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-mobile-style-chatgpt",
+    "page": "P18",
+    "title": "手机首页 · ChatGPT",
+    "group": "子视图",
+    "file": "03-UI/screenshots/V-mobile-style-chatgpt.png",
+    "view": "mobile-style-chatgpt",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-mobile-style-doubao",
+    "page": "P18",
+    "title": "手机首页 · 豆包",
+    "group": "子视图",
+    "file": "03-UI/screenshots/V-mobile-style-doubao.png",
+    "view": "mobile-style-doubao",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-mobile-style-gemini",
+    "page": "P18",
+    "title": "手机首页 · Gemini",
+    "group": "子视图",
+    "file": "03-UI/screenshots/V-mobile-style-gemini.png",
+    "view": "mobile-style-gemini",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-mobile-style-qwen",
+    "page": "P18",
+    "title": "手机首页 · 千问",
+    "group": "子视图",
+    "file": "03-UI/screenshots/V-mobile-style-qwen.png",
+    "view": "mobile-style-qwen",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-mobile-style-deepseek",
+    "page": "P18",
+    "title": "手机首页 · DeepSeek",
+    "group": "子视图",
+    "file": "03-UI/screenshots/V-mobile-style-deepseek.png",
+    "view": "mobile-style-deepseek",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-mobile-version-history",
+    "page": "P18",
+    "title": "手机首页版本记录",
+    "group": "子视图",
+    "file": "03-UI/screenshots/V-mobile-version-history.png",
+    "view": "mobile-version-history",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-modal-mobile-publish",
+    "page": "P18",
+    "title": "手机首页发布确认",
+    "group": "弹窗",
+    "file": "03-UI/screenshots/V-modal-mobile-publish.png",
+    "view": "modal-mobile-publish",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-modal-mobile-template",
+    "page": "P18",
+    "title": "另存手机首页模板",
+    "group": "弹窗",
+    "file": "03-UI/screenshots/V-modal-mobile-template.png",
+    "view": "modal-mobile-template",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-experience-error",
+    "page": "P17",
+    "title": "体验工具失败",
+    "group": "子视图",
+    "file": "03-UI/screenshots/V-experience-error.png",
+    "view": "experience-error",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-experience-running",
+    "page": "P17",
+    "title": "体验运行中",
+    "group": "子视图",
+    "file": "03-UI/screenshots/V-experience-running.png",
+    "view": "experience-running",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "V-observations-logs",
+    "page": "P20",
+    "title": "观测系统日志",
+    "group": "子视图",
+    "file": "03-UI/screenshots/V-observations-logs.png",
+    "view": "observations-logs",
+    "viewport": "1440×900",
+    "scale": 1,
+    "fullFile": "03-UI/screenshots/V-observations-logs-full.png"
+  },
+  {
+    "id": "V-observations-stats",
+    "page": "P20",
+    "title": "观测统计",
+    "group": "子视图",
+    "file": "03-UI/screenshots/V-observations-stats.png",
+    "view": "observations-stats",
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "S01",
+    "page": "P14",
+    "title": "Skill 完整目录",
+    "group": "Skills",
+    "file": "03-UI/screenshots/S01.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "S02",
+    "page": "P14",
+    "title": "Python 脚本编辑",
+    "group": "Skills",
+    "file": "03-UI/screenshots/S02.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "S03",
+    "page": "P14",
+    "title": "新建 Python 脚本",
+    "group": "Skills",
+    "file": "03-UI/screenshots/S03.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "S04",
+    "page": "P14",
+    "title": "Skill 文档预览",
+    "group": "Skills",
+    "file": "03-UI/screenshots/S04.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "S05",
+    "page": "P14",
+    "title": "结构校验结果",
+    "group": "Skills",
+    "file": "03-UI/screenshots/S05.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "S06",
+    "page": "P14",
+    "title": "Skill 元数据",
+    "group": "Skills",
+    "file": "03-UI/screenshots/S06.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "S07",
+    "page": "P14",
+    "title": "文件重命名与移动",
+    "group": "Skills",
+    "file": "03-UI/screenshots/S07.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "S08",
+    "page": "P14",
+    "title": "删除文件确认",
+    "group": "Skills",
+    "file": "03-UI/screenshots/S08.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "S09",
+    "page": "P14",
+    "title": "自定义文件夹",
+    "group": "Skills",
+    "file": "03-UI/screenshots/S09.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "S10",
+    "page": "P14",
+    "title": "导入文件",
+    "group": "Skills",
+    "file": "03-UI/screenshots/S10.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "S11",
+    "page": "P14",
+    "title": "示例库",
+    "group": "Skills",
+    "file": "03-UI/screenshots/S11.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "S12",
+    "page": "P14",
+    "title": "导入示例确认",
+    "group": "Skills",
+    "file": "03-UI/screenshots/S12.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "S13",
+    "page": "P14",
+    "title": "新建 Skill",
+    "group": "Skills",
+    "file": "03-UI/screenshots/S13.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "S14",
+    "page": "P14",
+    "title": "Skill 历史版本",
+    "group": "Skills",
+    "file": "03-UI/screenshots/S14.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "H01",
+    "page": "P00",
+    "title": "首页对话式创建 · Agent 配置",
+    "group": "首页创建",
+    "file": "03-UI/screenshots/H01.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "H02",
+    "page": "P00",
+    "title": "首页创建 · Skills 关联",
+    "group": "首页创建",
+    "file": "03-UI/screenshots/H02.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "H03",
+    "page": "P00",
+    "title": "首页创建 · MCP 关联",
+    "group": "首页创建",
+    "file": "03-UI/screenshots/H03.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "H04",
+    "page": "P00",
+    "title": "选择关联 Skills",
+    "group": "首页创建",
+    "file": "03-UI/screenshots/H04.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "H05",
+    "page": "P00",
+    "title": "当前 Agent 的独立 Skill 包副本",
+    "group": "首页创建",
+    "file": "03-UI/screenshots/H05.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "O01",
+    "page": "P20",
+    "title": "观测 · 客户服务分类与会话",
+    "group": "观测与体验",
+    "file": "03-UI/screenshots/O01.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "O02",
+    "page": "P20",
+    "title": "观测 · 会话消息",
+    "group": "观测与体验",
+    "file": "03-UI/screenshots/O02.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "O03",
+    "page": "P20",
+    "title": "观测 · 模型调用",
+    "group": "观测与体验",
+    "file": "03-UI/screenshots/O03.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1,
+    "fullFile": "03-UI/screenshots/O03-full.png"
+  },
+  {
+    "id": "O04",
+    "page": "P20",
+    "title": "观测 · 实验快照",
+    "group": "观测与体验",
+    "file": "03-UI/screenshots/O04.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1,
+    "fullFile": "03-UI/screenshots/O04-full.png"
+  },
+  {
+    "id": "O05",
+    "page": "P20",
+    "title": "观测 · 请求日志",
+    "group": "观测与体验",
+    "file": "03-UI/screenshots/O05.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1,
+    "fullFile": "03-UI/screenshots/O05-full.png"
+  },
+  {
+    "id": "O06",
+    "page": "P20",
+    "title": "观测 · 按 Agent 统计",
+    "group": "观测与体验",
+    "file": "03-UI/screenshots/O06.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "O07",
+    "page": "P17",
+    "title": "智能体验 · 等待确认",
+    "group": "观测与体验",
+    "file": "03-UI/screenshots/O07.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  },
+  {
+    "id": "O08",
+    "page": "P17",
+    "title": "智能体验 · 已取消",
+    "group": "观测与体验",
+    "file": "03-UI/screenshots/O08.png",
+    "view": null,
+    "viewport": "1440×900",
+    "scale": 1
+  }
+]

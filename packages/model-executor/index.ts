@@ -8,6 +8,7 @@ import type { Json, Snapshot, Parameters, Adapter, Operation, EndpointOperation 
 import { AppError, redact } from '../domain/security';
 import { safeFetch, limitedBody } from './network';
 import { parseSSE } from './sse';
+import { responsesParameters } from './responses';
 
 const json=JSONbig({storeAsString:true,protoAction:'error',constructorAction:'error'});
 type Obj={ [key:string]: unknown };
@@ -18,8 +19,8 @@ export type ExecutorEvent = {type:'request';data:Json}|{type:'delta';text:string
 export interface AssetInput {bytes:Buffer;mime:string;name:string}
 export interface ExecutionContext {snapshot:Snapshot;secret:string;signal:AbortSignal;mockEnabled:boolean;loadAsset:(id:string)=>Promise<AssetInput>}
 export const protocolOperations={openai:['chat','image','image-edit','tts','asr','video','embedding'],anthropic:['chat'],gemini:['chat'],cohere:['rerank'],mock:['chat','image','image-edit','tts','asr','video','embedding','rerank']};
-export const adapterOperations:Record<Adapter,Operation[]>={...protocolOperations,'dashscope-image':['image','image-edit'],'dashscope-video':['video']} as Record<Adapter,Operation[]>;
-const defaultPaths:Record<Adapter,Partial<Record<Operation,string>>>={openai:{chat:'/chat/completions',image:'/images/generations','image-edit':'/images/edits',tts:'/audio/speech',asr:'/audio/transcriptions',video:'/videos',embedding:'/embeddings'},anthropic:{chat:'/messages'},gemini:{},cohere:{rerank:'/rerank'},mock:{chat:'/chat/completions',image:'/images/generations','image-edit':'/images/edits',tts:'/audio/speech',asr:'/audio/transcriptions',video:'/videos',embedding:'/embeddings',rerank:'/rerank'},'dashscope-image':{image:'/api/v1/services/aigc/image-generation/generation','image-edit':'/api/v1/services/aigc/image-generation/generation'},'dashscope-video':{video:'/api/v1/services/aigc/video-generation/video-synthesis'}};
+export const adapterOperations:Record<Adapter,Operation[]>={...protocolOperations,'openai-responses':['chat'],'dashscope-image':['image','image-edit'],'dashscope-video':['video']} as Record<Adapter,Operation[]>;
+const defaultPaths:Record<Adapter,Partial<Record<Operation,string>>>={'openai-responses':{chat:'/responses'},openai:{chat:'/chat/completions',image:'/images/generations','image-edit':'/images/edits',tts:'/audio/speech',asr:'/audio/transcriptions',video:'/videos',embedding:'/embeddings'},anthropic:{chat:'/messages'},gemini:{},cohere:{rerank:'/rerank'},mock:{chat:'/chat/completions',image:'/images/generations','image-edit':'/images/edits',tts:'/audio/speech',asr:'/audio/transcriptions',video:'/videos',embedding:'/embeddings',rerank:'/rerank'},'dashscope-image':{image:'/api/v1/services/aigc/image-generation/generation','image-edit':'/api/v1/services/aigc/image-generation/generation'},'dashscope-video':{video:'/api/v1/services/aigc/video-generation/video-synthesis'}};
 export function resolveEndpoint(provider:{protocol:string;baseUrl:string},config:{model?:string;endpointConfig?:Partial<Record<Operation,EndpointOperation>>},operation:Operation){const configured=config.endpointConfig?.[operation],adapter=(configured?.adapter??provider.protocol) as Adapter,path=adapter==='gemini'&&operation==='chat'&&config.model?`/models/${encodeURIComponent(config.model)}:streamGenerateContent?alt=sse`:defaultPaths[adapter]?.[operation];if(!path&&!(configured?.addressMode==='full-url'&&configured.requestUrl))throw new AppError(400,'协议适配器未实现当前操作');const mode=configured?.addressMode??'inherit',base=(mode==='model-base'?configured?.baseUrlOverride:provider.baseUrl)?.replace(/\/$/,'');const requestUrl=mode==='full-url'?configured!.requestUrl!:base!+path;return {adapter,addressMode:mode,timeoutMs:configured?.timeoutMs??120000,...(configured?.baseUrlOverride?{baseUrlOverride:configured.baseUrlOverride}:{}),requestUrl,...(configured?.statusUrlTemplate?{statusUrlTemplate:configured.statusUrlTemplate}:adapter.startsWith('dashscope-')?{statusUrlTemplate:provider.baseUrl.replace(/\/$/,'')+'/api/v1/tasks/{taskId}'}:{}),...(configured?.cancelUrlTemplate?{cancelUrlTemplate:configured.cancelUrlTemplate}:{})};}
 export function validateCapabilities(s:Snapshot){
   const adapter=s.endpoint?.adapter??s.protocol;if(!s.capabilities.operations.includes(s.operation)||!adapterOperations[adapter].includes(s.operation))throw new AppError(400,'当前协议或模型不支持此操作');
@@ -55,14 +56,18 @@ export function serializeChatParameters(parameters:Parameters,dialect:NonNullabl
     else if(dialect==='deepseek'||dialect==='mimo'||dialect==='kimi')output.thinking={type:thinking};
     else throw new AppError(400,'当前协议没有实现思考模式参数转换','PARAMETER_UNSUPPORTED');
   }
-  if(output.reasoning_effort!==undefined&&!['deepseek','gemini','standard'].includes(dialect))throw new AppError(400,'当前协议没有实现思考强度参数转换','PARAMETER_UNSUPPORTED');
+  if(output.reasoning_effort!==undefined&&!['deepseek','kimi','gemini','standard'].includes(dialect))throw new AppError(400,'当前协议没有实现思考强度参数转换','PARAMETER_UNSUPPORTED');
   return output;
 }
 export async function* execute(ctx:ExecutionContext):AsyncGenerator<ExecutorEvent>{
   const s=ctx.snapshot;validateCapabilities(s);const adapter=s.endpoint?.adapter??s.protocol,mock=adapter==='mock';if(mock&&!ctx.mockEnabled)throw new AppError(403,'Mock 厂商未启用');
   const base=s.baseUrl.replace(/\/$/,''),p=serializeChatParameters(s.parameters,s.endpoint?.parameterDialect);let path='',body:Obj|FormData,headers:Record<string,string>={Authorization:`Bearer ${ctx.secret}`};
   if(s.operation==='chat'){
-    if(adapter==='anthropic'){
+    if(adapter==='openai-responses'){
+      path='/responses';
+      const input=await Promise.all(s.messages.map(async message=>({role:message.role,content:[{type:message.role==='assistant'?'output_text':'input_text',text:message.content},...await Promise.all((message.attachments??[]).map(async id=>{const file=await ctx.loadAsset(id);if(!file.mime.startsWith('image/'))throw new AppError(400,'视觉对话仅支持图片附件');return {type:'input_image',image_url:`data:${file.mime};base64,${file.bytes.toString('base64')}`};}))]})));
+      body={model:s.model,...responsesParameters(p),input,stream:true,store:false,...(s.parameters.system?{instructions:s.parameters.system}:{})};
+    }else if(adapter==='anthropic'){
       path='/messages';headers={'x-api-key':ctx.secret,'anthropic-version':'2023-06-01'};
       body={model:s.model,max_tokens:p.max_tokens??2048,...p,stream:true,messages:await content(s,ctx.loadAsset,'anthropic'),...(s.parameters.system?{system:s.parameters.system}:{})};
       if(p.tools)body.tools=p.tools.map(t=>({name:t.function.name,description:t.function.description,input_schema:t.function.parameters}));
@@ -94,7 +99,14 @@ export async function* execute(ctx:ExecutionContext):AsyncGenerator<ExecutorEven
       if(!response.body)throw new AppError(502,'厂商没有返回流');let revision=0,finished=false,usage:Obj={};const toolCalls:unknown[]=[];
       for await(const e of parseSSE(response.body)){
         if(e.data==='[DONE]'){finished=true;continue;}const r=obj(json.parse(e.data));if(r.error||r.type==='error'){const errorUsage=r.usage??r.usageMetadata;if(errorUsage){revision++;yield {type:'usage',raw:errorUsage as Json,eventId:e.id||`error-usage-${revision}`,revision};}throw new AppError(502,'厂商流返回错误','PROVIDER_STREAM_ERROR');}
-        if(adapter==='anthropic'){
+        if(adapter==='openai-responses'){
+          if(r.type==='response.output_text.delta'&&typeof r.delta==='string')yield {type:'delta',text:r.delta};
+          if(r.type==='response.output_item.done'&&obj(r.item).type==='function_call')toolCalls.push(r.item);
+          const final=obj(r.response);
+          if(final.usage){revision++;yield {type:'usage',raw:final.usage as Json,eventId:e.id||`usage-${revision}`,revision};}
+          if(r.type==='response.completed')finished=true;
+          if(r.type==='response.failed'||r.type==='response.incomplete')throw new AppError(502,'厂商响应失败或达到限制，已保留部分内容',r.type==='response.incomplete'?'PROVIDER_INCOMPLETE':'PROVIDER_RESPONSE_FAILED');
+        }else if(adapter==='anthropic'){
           const delta=obj(r.delta);if(typeof delta.text==='string')yield {type:'delta',text:delta.text};
           if(r.type==='content_block_start'&&obj(r.content_block).type==='tool_use')toolCalls.push(r.content_block);
           if(delta.type==='input_json_delta')toolCalls.push(delta);

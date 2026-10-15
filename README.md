@@ -61,7 +61,7 @@ pnpm start
 ## 配置与数据
 
 - 开发与测试使用私密文件中分别指定的 MySQL 数据库、Redis DB 和独立前缀，禁止复用数据目标或全库清理。
-- 远程 MySQL 的应用连接池默认每个 API／Worker 进程 1 条连接（`MYSQL_CONNECTION_LIMIT` 可配置），避免开发栈与测试栈并行时耗尽共享实例连接。Worker 仅在尚未开始厂商请求前有限重试领取事务，绝不据此重放未知的收费提交。
+- MySQL 使用进程级 mysql2 连接池，按需建立、归还复用，不为每次请求新建连接。`MYSQL_CONNECTION_LIMIT` 通用上限默认 4；`MYSQL_API_CONNECTION_LIMIT`、`MYSQL_WORKER_CONNECTION_LIMIT` 可分别覆盖，留空则继承通用值，合法范围均为 1–20。配置模板采用 API 12／Worker 4，一套服务最多 16 条；多实例需按 `API 实例数 × API 上限 + Worker 实例数 × Worker 上限 + 测试/运维余量` 核对远程库总连接预算。改动需重启相应进程，不修改 MySQL 全局配置。增加连接只减少并发排队，不会消除远程网络往返或接口内部串行查询的耗时。Worker 仅在尚未开始厂商请求前有限重试领取事务，绝不据此重放未知的收费提交。
 - MinIO 正式桶 studio；对象 Key、账号与业务会话隔离、上海创建日期、Range、临时缓存／迁移见 [存储说明](docs/STORAGE.md)。浏览器不接触 S3 凭据、objectKey 或临时签名链接。
 - 数据库迁移在 packages/database/migrations，记录保存于授权数据库。每连接会话 UTC；应用资产 storageDate 另按 Asia/Shanghai 生成。
 - 验收使用 Git 提交、代码清单 SHA-256 和依赖锁定位版本。
@@ -97,6 +97,18 @@ pnpm exec tsx scripts/cli.ts restore-verify data/backups/指定备份目录 --te
 备份包含加密凭据、会话与业务内容，目录及文件不可公开。恢复只在私密配置确认的测试库中新建独立 restore_* 表和本轮新 MinIO 测试前缀核对，不替换业务表、不重放任务，不自动删除历史恢复表。对象清理精确限定本轮清单。旧本地资产先执行只读 inventory，取得用户批准后才迁移。
 
 曾遇到 0003 部分迁移（MySQL DDL 隐式提交）。已按信息架构补齐缺失字段／索引，不 DROP；该专用恢复命令为 `pnpm exec tsx scripts/cli.ts repair-storage-migration`（测试附 --test），只应用经检查的缺失部分。一般情况正常 db:migrate；不要把修复命令当成任意迁移回滚工具。
+
+## 本地诊断日志
+
+`pnpm dev:test` 会同时打印并保存 API、Worker、Vite 代理和 AgentScope 服务日志，位置为启动时打印的 `output/logs/<启动时间>-<进程号>/`，分别为 `api.log`、`worker.log`、`web.log`、`agentscope.log`。每次启动新建目录，不覆盖旧日志；目录不进 Git，文件权限 0600。
+
+API 每条请求记录路径、请求 ID、状态和总耗时，并返回 `X-Request-ID`。鉴权分为 `auth.session.lookup`、`auth.workspace.access`、`auth.session.touch`、`auth.workspace.name`。默认保留错误、慢查询和每 30 秒数据库操作汇总；临时设置 `STUDIO_DB_TRACE=true` 可展开每次连接借还及 SQL 操作的脱敏详情。阶段/数据库等待超过 5 秒、HTTP 未返回响应头超过 10 秒会打印等待日志，不隐藏底层错误。
+
+API/Worker 的连接获取上限为 6 秒，单条查询上限为 10 秒，失联连接销毁但不自动重放 SQL（写入结果可能未知）。连接池 30 秒空闲回收，并对当前连接设置 `wait_timeout=120`，不修改 MySQL 全局设置。默认脚本查询上限为 60 秒。Worker 通过 Redis 通知唤醒，保留 30 秒持久化 Outbox 补偿；已安排的厂商查单使用队列延时，不靠高频扫描。空闲概览不轮询，运行结束后关闭事件查询。
+
+模型管理和成员模型选择不依赖额外的 Agent 执行状态读取。工具、Skills、MCP、成员委派在 Agent 配置中授权；缺失目录工具元数据不阻止基础模型绑定或尝试执行，明确不支持的协议/参数仍返回具体错误。可配置不代表已通过 Live 厂商验证。
+
+直接用 `curl --max-time 15 -i http://127.0.0.1:5173/api/auth/me`，再按返回的 `X-Request-ID` 查看 `api.log`；`web.log` 可确认是否经过 Vite。无 Cookie 的 401 不代表已登录链路通过。日志不会记录 Cookie、Authorization、密码、API Key、SQL 参数、模型提示词或响应正文；保留底层 `ETIMEDOUT` / `ECONNRESET` / MySQL 错误码、errno、SQLSTATE 与代码位置。SDK 原始载荷日志不直接释放，运行服务使用结构化访问日志及既有持久事件。
 
 ## 仍需用户批准的事项
 

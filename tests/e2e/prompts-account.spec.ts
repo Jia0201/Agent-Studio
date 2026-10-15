@@ -52,7 +52,7 @@ test('[ACCOUNT-UI-02] 独立账号真实修改资料、头像、密码与退出�
   const context=await browser.newContext({baseURL:env.WEB_ORIGIN,storageState:await login.storageState(),viewport:{width:1280,height:800}});await login.dispose();
   const page=await context.newPage();let avatarId='';
   try {
-    await page.goto('/#chat');await page.getByRole('link',{name:'历史记录',exact:true}).click();await page.getByRole('link',{name:'语言模型',exact:true}).click();await page.getByRole('button',{name:'用户菜单',exact:true}).click();await page.getByRole('button',{name:'个人设置',exact:true}).click();
+    await page.goto('/#chat');await page.getByRole('link',{name:'历史记录',exact:true}).click();await page.getByRole('button',{name:'模型实验',exact:true}).click();await page.getByRole('link',{name:'语言模型',exact:true}).click();await page.getByRole('button',{name:'用户菜单',exact:true}).click();await page.getByRole('button',{name:'个人设置',exact:true}).click();
     const dialog=page.getByRole('dialog',{name:'个人设置'});await dialog.getByLabel('显示名称',{exact:true}).fill('头像浏览器验收');await dialog.getByRole('button',{name:'保存资料',exact:true}).click();await expect(dialog.getByRole('status')).toHaveText('个人资料已更新');
     const image=await sharp({create:{width:400,height:200,channels:3,background:'#ddd'}}).png().toBuffer();
     await dialog.getByLabel('上传头像文件',{exact:true}).setInputFiles({name:'profile.png',mimeType:'image/png',buffer:image});await expect(dialog.getByRole('status')).toHaveText('头像已更新');
@@ -60,6 +60,6 @@ test('[ACCOUNT-UI-02] 独立账号真实修改资料、头像、密码与退出�
     await dialog.getByRole('button',{name:'删除头像',exact:true}).click();await expect(dialog.getByRole('status')).toHaveText('已恢复文字头像');await expect(dialog.getByAltText('当前头像')).toHaveCount(0);expect((await context.request.get('/api/me/avatar')).status()).toBe(404);
     await dialog.getByRole('button',{name:'账号安全',exact:true}).click();await dialog.getByLabel('当前密码',{exact:true}).fill(password);await dialog.getByLabel('新密码',{exact:true}).fill(nextPassword);await dialog.getByLabel('确认新密码',{exact:true}).fill(nextPassword);await dialog.getByRole('button',{name:'保存密码',exact:true}).click();await expect(dialog.getByRole('status')).toHaveText('密码已更新，其他设备已退出登录');await expect(dialog.getByLabel('当前密码',{exact:true})).toHaveValue('');
     expect((await context.request.delete(`/api/artifacts/${avatarId}`,{headers})).status()).toBe(200);avatarId='';
-    await page.keyboard.press('Escape');await page.getByRole('button',{name:'用户菜单',exact:true}).click();await page.getByRole('button',{name:'退出登录',exact:true}).click();await expect(page.getByRole('heading',{name:'登录 AI Studio'})).toBeVisible();await page.goBack();await expect(page.getByRole('heading',{name:'登录 AI Studio'})).toBeVisible();expect((await context.request.get('/api/me')).status()).toBe(401);
+    await page.keyboard.press('Escape');await page.getByRole('button',{name:'用户菜单',exact:true}).click();await page.getByRole('button',{name:'退出登录',exact:true}).click();await expect(page.getByRole('heading',{name:'登录 AgentStudio'})).toBeVisible();await page.goBack();await expect(page.getByRole('heading',{name:'登录 AgentStudio'})).toBeVisible();expect((await context.request.get('/api/me')).status()).toBe(401);
   } finally {if(avatarId)await context.request.delete(`/api/artifacts/${avatarId}`,{headers});await context.close();}
 });

@@ -1,0 +1,39 @@
+# Linux 服务器：与现有宿主 Node API/Worker 共存，不重建存储服务。
+services:
+  agent-runtime:
+    profiles: [agent-runtime]
+    image: ${AGENT_RUNTIME_IMAGE:-ai-studio-agent-runtime:0.1.0}
+    build:
+      context: ../../apps/agent-runtime
+      dockerfile: Dockerfile
+    environment:
+      AGENT_RUNTIME_AUTH_KEY: ${AGENT_RUNTIME_AUTH_KEY:?必须配置至少32字符的随机内部令牌}
+      AGENT_CONTROL_PLANE_URL: ${AGENT_CONTROL_PLANE_URL:?必须配置当前服务器API的内部地址}
+      AGENT_RUNTIME_IMAGE_DIGEST: ${AGENT_RUNTIME_IMAGE_DIGEST:?必须注入实际镜像构建摘要}
+      # 真实厂商默认不允许HTTP/内网测试目标；只在隔离协议验证时显式设置。
+      AGENT_MODEL_TEST_ORIGINS: ${AGENT_MODEL_TEST_ORIGINS:-}
+    network_mode: host
+    # host网络只在Linux服务器使用；进程仅绑定环回地址，不向公网开放8091。
+    command: [uvicorn, "ai_studio_agent_runtime.app:app", --host, 127.0.0.1, --port, "8091", --workers, "1", --no-access-log]
+    user: "10001:10001"
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 768m
+    cpus: 1
+    restart: unless-stopped
+    stop_grace_period: 30s
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+    labels:
+      ai-studio.component: agentscope-runtime
+      ai-studio.contract: agent-execution-0.1.0

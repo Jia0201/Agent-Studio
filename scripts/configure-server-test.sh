@@ -119,11 +119,14 @@ write_env MYSQL_PORT "$mysql_port"
 write_env MYSQL_USER "$mysql_user"
 write_env MYSQL_PASSWORD "$mysql_password"
 write_env MYSQL_DATABASE "$mysql_database"
-write_env MYSQL_CONNECTION_LIMIT 1
+write_env MYSQL_CONNECTION_LIMIT 4
+write_env MYSQL_API_CONNECTION_LIMIT 12
+write_env MYSQL_WORKER_CONNECTION_LIMIT 4
 write_env MYSQL_TLS_MODE "$mysql_tls"
 write_env MYSQL_TLS_CA_FILE "$mysql_ca"
 write_env MYSQL_TLS_SERVERNAME "$mysql_servername"
 write_env TEST_DATABASE_CONFIRMED "$mysql_database"
+write_env AI_STUDIO_TEST_REMOTE_CONFIRM "$mysql_database"
 write_env REDIS_HOST "$redis_host"
 write_env REDIS_PORT "$redis_port"
 write_env REDIS_USERNAME "$redis_username"

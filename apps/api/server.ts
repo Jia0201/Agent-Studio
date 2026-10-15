@@ -13,11 +13,12 @@ import { Readable } from 'node:stream';
 import { and,asc,count,desc,eq,gt,gte,isNull,lte,or } from 'drizzle-orm';
 import { z,ZodError } from 'zod';
 import * as t from '../../packages/database/index';
+import { assertAuthSchemaReady, databaseSchemaError } from '../../packages/database/readiness';
 import { isPotentiallyTrustworthyOrigin,redisOptions,type Env } from '../../packages/domain/env';
 import { AppError,csvCell,decrypt,encrypt,redact } from '../../packages/domain/security';
 import { aggregateUsage } from '../../packages/domain/usage';
 import { AssetStore } from '../../packages/domain/assets';
-import { credentialSchema,deploymentSchema,providerSchema,submitSchema,idSchema,type Json,type Snapshot,type Operation } from '../../packages/contracts/index';
+import { credentialSchema,deploymentSchema,providerSchema,submitSchema,idSchema,isActive,type Json,type Snapshot,type Operation } from '../../packages/contracts/index';
 import { safeFetch,validateUrl } from '../../packages/model-executor/network';
 import { adapterOperations,resolveEndpoint } from '../../packages/model-executor/index';
 import { admin,registerAuth,type Actor } from './auth';
@@ -26,25 +27,63 @@ import { registerPromptTemplates } from './prompt-templates';
 import { registerMe } from './me';
 import { registerProviderCatalog } from './provider-catalog';
 import { registerParameterSettings } from './parameter-settings';
+import { registerAgentExternal } from './agents/external';
+import { registerAgentIcons } from './agents/icons';
+import { registerAgentApplications } from './agents/applications';
+import { registerAgentResources } from './agents/resources';
+import { registerAgentExecutions } from './agents/executions';
+import { registerAgentReleases } from './agents/releases';
+import { registerAgentStudio } from './agents/studio';
+import { registerAgentTesting } from './agents/testing';
+import { registerDesignDocuments } from './agents/design-documents';
+import { registerAgentSandbox } from './agents/sandbox';
+import { registerMobileHomes } from './agents/mobile-home';
+import { registerTenants } from './tenants';
+import { installRequestDiagnostics, requestLogSerializer } from './observability';
+import { installMysqlDiagnostics, safeErrorDetails } from '../../packages/domain/diagnostics';
+import {notifyWorker} from '../../packages/domain/worker-wakeup';
 
 export async function createApp(env:Env){
-  const {db,pool}=t.connectDatabase(env),redis=new Redis({...redisOptions(env),lazyConnect:true}),runQueue=new Queue('runs',{connection:redisOptions(env),prefix:env.REDIS_KEY_PREFIX});redis.on('error',()=>{});runQueue.on('error',()=>{});
+  const app=Fastify({bodyLimit:1024*1024,logger:{level:'info',serializers:{req:requestLogSerializer,res:res=>({statusCode:res.statusCode})},redact:['req.headers','req.body','res.headers']}});
+  installRequestDiagnostics(app);
+  const stopDatabaseLogs=installMysqlDiagnostics(app.log);app.addHook('onClose',async()=>stopDatabaseLogs());
+  const {db,pool}=t.connectDatabase(env,'api'),redis=new Redis({...redisOptions(env),lazyConnect:true}),runQueue=new Queue('runs',{connection:redisOptions(env),prefix:env.REDIS_KEY_PREFIX});redis.on('error',error=>app.log.error({event:'redis.error',error:safeErrorDetails(error)},'Redis 连接错误'));runQueue.on('error',error=>app.log.error({event:'queue.error',error:safeErrorDetails(error)},'运行队列错误'));
   await redis.connect();await pool.query('SELECT 1');
-  const app=Fastify({bodyLimit:1024*1024,logger:{level:'info',serializers:{req:req=>({method:req.method,id:req.id}),res:res=>({statusCode:res.statusCode})},redact:['req.headers','req.body','res.headers']},disableRequestLogging:true});
+  app.addHook('onResponse',(request,reply,done)=>{
+    // Notify only after successful committed task/configuration writes; GETs never wake workers.
+    const path=request.url.split('?')[0];
+    if(request.method==='POST'&&reply.statusCode<300&&(
+      /^\/api\/(?:runs|agent-runs)(?:\/[^/]+\/(?:cancel|retry|reconcile))?$/.test(path)||
+      /^\/api\/(?:agent-applications|agent-deployments|studio\/mobile-homes)\/[^/]+\/(?:runs|publish|rollback)$/.test(path)||
+      /^\/api\/(?:agent-test-batches|agent-deployments)$/.test(path)))void notifyWorker(redis,env);
+    done();
+  });
   const trustworthyOrigin=isPotentiallyTrustworthyOrigin(env.WEB_ORIGIN);
   await app.register(cookie);await app.register(helmet,{contentSecurityPolicy:{directives:{defaultSrc:["'self'"],scriptSrc:["'self'"],styleSrc:["'self'"],imgSrc:["'self'",'data:','blob:'],mediaSrc:["'self'",'blob:'],connectSrc:["'self'"],objectSrc:["'none'"],frameAncestors:["'none'"],upgradeInsecureRequests:null}},hsts:false,crossOriginOpenerPolicy:trustworthyOrigin?undefined:false,originAgentCluster:trustworthyOrigin?undefined:false});await app.register(multipart,{limits:{fileSize:env.ASSET_MAX_BYTES,files:1,fields:0}});
-  app.setErrorHandler((error,request,reply)=>{const err=error as Error&{statusCode?:number;code?:string};const status=error instanceof ZodError?400:err.statusCode&&err.statusCode>=400&&err.statusCode<600?err.statusCode:500;const message=error instanceof ZodError?'请求字段无效：'+error.issues.map(x=>x.path.join('.')).join('、'):error instanceof AppError?error.message:status===413?'文件或请求超出限制':'请求失败，请检查服务连接或稍后重试';app.log.warn({requestId:request.id,status,code:err.code??'REQUEST_FAILED'},'请求未完成');reply.code(status).send({message,code:error instanceof AppError?error.code:'REQUEST_FAILED',requestId:request.id});});
+  app.setErrorHandler((error,request,reply)=>{const err=(databaseSchemaError(error)??error) as Error&{statusCode?:number;code?:string};const status=err instanceof ZodError?400:err.statusCode&&err.statusCode>=400&&err.statusCode<600?err.statusCode:500;const message=err instanceof ZodError?'请求字段无效：'+err.issues.map(x=>x.path.join('.')).join('、'):err instanceof AppError?err.message:status===413?'文件或请求超出限制':'请求失败，请检查服务连接或稍后重试';request.log[status>=500?'error':'warn']({event:'request.failed',requestId:request.id,path:request.url.split('?')[0],status,code:err.code??'REQUEST_FAILED',error:safeErrorDetails(error)},'请求未完成');reply.code(status).send({message,code:err instanceof AppError?err.code:'REQUEST_FAILED',requestId:request.id});});
   await registerAuth(app,db,redis,env);const service=new StudioService(db),store=new AssetStore(db,env);
   registerPromptTemplates(app,db);
   registerMe(app,db,redis,env,store);
   registerProviderCatalog(app,db,env);
   registerParameterSettings(app,db);
+  registerAgentApplications(app,db);
+  registerAgentIcons(app,db,redis,env,store);
+  registerAgentResources(app,db,env);
+  registerAgentExecutions(app,db,env);
+  registerAgentReleases(app,db,env);
+  registerAgentExternal(app,db,redis,env);
+  registerAgentStudio(app,db,env);
+  registerAgentTesting(app,db,env);
+  registerDesignDocuments(app,db);
+  registerAgentSandbox(app,db,env,store.storage);
+  registerMobileHomes(app,db,env);
+  registerTenants(app,db,env);
   app.addHook('preHandler',async request=>{
     if(!request.actor)return;const path=request.routeOptions.url??'',a=request.actor;
     if(path.startsWith('/api/runs/:id')){const id=idSchema.parse((request.params as {id:string}).id);const [row]=await db.select({id:t.runs.id}).from(t.runs).where(and(eq(t.runs.id,id),eq(t.runs.workspaceId,a.workspaceId),eq(t.runs.userId,a.userId)));if(!row)throw new AppError(404,'运行不存在');}
     if(path==='/api/conversations/:id'){const id=idSchema.parse((request.params as {id:string}).id);const [row]=await db.select({id:t.conversations.id}).from(t.conversations).where(and(eq(t.conversations.id,id),eq(t.conversations.workspaceId,a.workspaceId),eq(t.conversations.userId,a.userId)));if(!row)throw new AppError(404,'对话不存在');}
   });
-  app.get('/api/health',()=>({status:'alive'}));app.get('/api/ready',async(_req,reply)=>{const checks=await Promise.allSettled([pool.query('SELECT 1'),redis.ping(),store.storage.ready()]);const ready=checks.every(x=>x.status==='fulfilled');return reply.code(ready?200:503).send({status:ready?'ready':'unavailable',mysql:checks[0].status==='fulfilled',redis:checks[1].status==='fulfilled',storage:checks[2].status==='fulfilled'});});
+  app.get('/api/health',()=>({status:'alive'}));app.get('/api/ready',async(_req,reply)=>{const checks=await Promise.allSettled([assertAuthSchemaReady(pool),redis.ping(),store.storage.ready()]);const ready=checks.every(x=>x.status==='fulfilled');return reply.code(ready?200:503).send({status:ready?'ready':'unavailable',mysql:checks[0].status==='fulfilled',redis:checks[1].status==='fulfilled',storage:checks[2].status==='fulfilled'});});
   app.get('/api/system/queue',async request=>{admin(request);const [jobs,pending]=await Promise.all([runQueue.getJobCounts('waiting','active','delayed','failed'),db.select({value:count()}).from(t.outbox).where(isNull(t.outbox.deliveredAt))]);return {observedAt:new Date().toISOString(),jobs,undeliveredOutbox:pending[0]?.value??0};});
   const audit=async(workspaceId:string,userId:string,action:string,targetId:string,detail:Json={})=>db.insert(t.auditEvents).values({id:randomUUID(),workspaceId,userId,action,targetId,detail:redact(detail??{})});
   const providerScope=(a:Actor)=>a.role==='admin'?or(eq(t.providers.ownerUserId,a.userId),isNull(t.providers.ownerUserId))!:eq(t.providers.ownerUserId,a.userId);
@@ -72,14 +111,17 @@ export async function createApp(env:Env){
   app.post<{Params:{id:string}}>('/api/runs/:id/retry',request=>service.retry(request.actor!,idSchema.parse(request.params.id)));
   app.post<{Params:{id:string}}>('/api/runs/:id/reconcile',async request=>{const a=admin(request),id=idSchema.parse(request.params.id),{providerJobId,ownershipEvidence}=z.object({providerJobId:z.string().regex(/^[a-zA-Z0-9_-]{1,200}$/),ownershipConfirmed:z.literal(true),ownershipEvidence:z.string().trim().min(10).max(500)}).parse(request.body);await db.transaction(async tx=>{const [r]=await tx.select().from(t.runs).where(and(eq(t.runs.id,id),eq(t.runs.workspaceId,a.workspaceId))).for('update');if(!r||r.snapshot.operation!=='video')throw new AppError(404,'可核对的视频运行不存在');const bound=await tx.select({run:t.runs}).from(t.attempts).innerJoin(t.runs,eq(t.attempts.runId,t.runs.id)).where(eq(t.attempts.providerJobId,providerJobId));if(bound.some(x=>x.run.id!==id&&x.run.snapshot.credentialId===r.snapshot.credentialId))throw new AppError(409,'该上游任务已绑定其他运行，禁止重新归属');if(!['submitting_unknown','interrupted'].includes(r.status))throw new AppError(409,'当前运行不需要手动核对');await tx.update(t.attempts).set({providerJobId,status:'submitted',error:null,completedAt:null,leaseUntil:null}).where(eq(t.attempts.id,r.attemptId));await tx.update(t.runs).set({status:'submitted'}).where(eq(t.runs.id,id));await tx.insert(t.outbox).values({id:randomUUID(),workspaceId:a.workspaceId,attemptId:r.attemptId,kind:'poll',availableAt:new Date()});});await audit(a.workspaceId,a.userId,'video.reconciled',id,{ownershipEvidence});return service.runView(a.workspaceId,id);});
   app.get<{Params:{id:string}}>('/api/runs/:id/events',async(request,reply)=>{
-    const a=request.actor!,id=idSchema.parse(request.params.id);await service.runView(a.workspaceId,id);const q=z.object({after:z.coerce.number().int().min(0).default(0)}).parse(request.query);let cursor=Math.max(q.after,Number(request.headers['last-event-id'])||0),closed=false,lastAuth=0;
+    const a=request.actor!,id=idSchema.parse(request.params.id);const initial=await service.runView(a.workspaceId,id);const q=z.object({after:z.coerce.number().int().min(0).default(0)}).parse(request.query);let cursor=Math.max(q.after,Number(request.headers['last-event-id'])||0),closed=false,lastAuth=0,delay=300;
+    if(!isActive(initial.status)&&cursor>0){const remaining=await db.select({id:t.runEvents.id}).from(t.runEvents).where(and(eq(t.runEvents.workspaceId,a.workspaceId),eq(t.runEvents.runId,id),gt(t.runEvents.id,cursor))).limit(1);if(!remaining.length)return reply.code(204).send();}
     reply.hijack();reply.raw.writeHead(200,{'Content-Type':'text/event-stream; charset=utf-8','Cache-Control':'no-cache, no-transform',Connection:'keep-alive','X-Accel-Buffering':'no'});reply.raw.on('close',()=>{closed=true;});
     while(!closed){try{
       if(Date.now()-lastAuth>10000){const [session]=await db.select().from(t.sessions).where(eq(t.sessions.id,a.sessionId));if(!session||session.revoked||session.expiresAt<new Date()||session.lastSeenAt<new Date(Date.now()-1800000))break;lastAuth=Date.now();}
       const events=await db.select().from(t.runEvents).where(and(eq(t.runEvents.workspaceId,a.workspaceId),eq(t.runEvents.runId,id),gt(t.runEvents.id,cursor))).orderBy(asc(t.runEvents.id)).limit(100);
       for(const event of events){reply.raw.write(`id: ${event.id}\ndata: ${JSON.stringify({id:event.id,runId:id,attemptId:event.attemptId,type:event.type,data:event.data})}\n\n`);cursor=event.id;}
       if(!events.length)reply.raw.write(': 心跳\n\n');
-    }catch{break;}await new Promise(r=>setTimeout(r,300));}reply.raw.end();
+      if(!events.length){const [run]=await db.select({status:t.runs.status}).from(t.runs).where(and(eq(t.runs.workspaceId,a.workspaceId),eq(t.runs.id,id)));if(!run||!isActive(run.status))break;}
+      delay=events.length?300:Math.min(delay*2,2000);
+    }catch{break;}await new Promise(r=>setTimeout(r,delay));}reply.raw.end();
   });
   app.get('/api/conversations',request=>db.select().from(t.conversations).where(and(eq(t.conversations.workspaceId,request.actor!.workspaceId),eq(t.conversations.userId,request.actor!.userId))).orderBy(desc(t.conversations.createdAt)).limit(200));
   app.get<{Params:{id:string}}>('/api/conversations/:id',async request=>{const ws=request.actor!.workspaceId,id=idSchema.parse(request.params.id);const [conversation]=await db.select().from(t.conversations).where(and(eq(t.conversations.workspaceId,ws),eq(t.conversations.id,id)));if(!conversation)throw new AppError(404,'对话不存在');const rows=await db.select({id:t.runs.id}).from(t.runs).where(and(eq(t.runs.workspaceId,ws),eq(t.runs.conversationId,id))).orderBy(asc(t.runs.createdAt));return {conversation,runs:await Promise.all(rows.map(r=>service.runView(ws,r.id)))};});

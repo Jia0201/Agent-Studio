@@ -1,0 +1,22 @@
+digraph A08 {
+  graph [rankdir=LR, bgcolor="white", pad=.4, nodesep=.3, ranksep=.5, fontname="Arial", label="A08 · 三套独立生命周期", labelloc=t, fontsize=24];
+  node [shape=box, style="rounded,filled", fillcolor="#f5f5f4", color="#b8b8b6", fontname="Arial", fontsize=13, margin=".17,.12"];
+  edge [color="#666666", fontname="Arial", fontsize=10];
+  subgraph cluster_version {label="配置版本：编辑不覆盖已发布内容";fontname="Arial";color="#999999";
+    draft [label="Draft"]; validated [label="Validated"]; published [label="Published\n不可变"]; deprecated [label="Deprecated"];
+    draft -> validated [label="校验通过"]; validated -> published [label="发布"]; published -> deprecated;
+    published -> draft [label="复制为新版本",style=dashed];
+  }
+  subgraph cluster_deployment {label="部署：版本存在不等于服务可用";fontname="Arial";color="#999999";
+    pending [label="Pending"]; deploying [label="Deploying"]; active [label="Active"]; degraded [label="Degraded"]; stopped [label="Stopped"]; faileddep [label="Failed"];
+    pending -> deploying -> active; deploying -> faileddep; active -> degraded; degraded -> active; active -> stopped [label="排空后下线"]; degraded -> stopped;
+  }
+  subgraph cluster_run {label="运行：取消请求不等于已取消；失联须对账";fontname="Arial";color="#999999";
+    queued [label="Queued"]; running [label="Running"]; waiting [label="Waiting input / tool confirm"]; cancelling [label="Cancel requested"];
+    success [label="Succeeded"]; failed [label="Failed"]; cancelled [label="Cancelled"]; timedout [label="Timed out"]; unknown [label="Unknown"];
+    queued -> running; running -> waiting; waiting -> running;
+    running -> success; running -> failed; running -> timedout;
+    running -> cancelling -> cancelled [label="运行端确认"];
+    running -> unknown [label="心跳失联"]; unknown -> running [label="对账恢复",style=dashed]; unknown -> failed [label="核实失败",style=dashed];
+  }
+}

@@ -99,6 +99,62 @@
       "when": 1789266029991,
       "tag": "0013_fat_lilith",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "5",
+      "when": 1790041939768,
+      "tag": "0014_pale_thundra",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "5",
+      "when": 1790083804233,
+      "tag": "0015_complex_skin",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "5",
+      "when": 1790488500387,
+      "tag": "0016_tenant_foundation",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "5",
+      "when": 1790490174951,
+      "tag": "0017_agent_sandbox",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "5",
+      "when": 1790501331673,
+      "tag": "0018_model_async_tasks",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "5",
+      "when": 1790505362007,
+      "tag": "0019_tenant_project_defaults",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "5",
+      "when": 1790515523800,
+      "tag": "0020_agent_api_keys",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "5",
+      "when": 1790522529064,
+      "tag": "0021_agent_configuration_notifications",
+      "breakpoints": true
     }
   ]
 }

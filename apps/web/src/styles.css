@@ -133,7 +133,7 @@ h3 {
   cursor:pointer;
 }
 .select-trigger>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.select-trigger>svg{width:14px;height:14px;color:#777;flex-shrink:0}.select-trigger:disabled{background:#f6f6f6;color:#999;cursor:not-allowed}
-.select-content{z-index:100;width:var(--radix-popover-trigger-width);min-width:150px;max-width:min(360px,calc(100vw - 24px));max-height:min(320px,var(--radix-popover-content-available-height));padding:6px;overflow-y:auto}
+.select-content{width:var(--radix-popover-trigger-width);min-width:150px;max-width:min(360px,calc(100vw - 24px));max-height:min(320px,var(--radix-popover-content-available-height));padding:6px;overflow-y:auto}
 .select-content [role=listbox]{display:grid;gap:2px}.select-content [role=option]{height:34px;width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 9px;border:0;border-radius:7px;background:#fff;color:#333;text-align:left;font-size:13px;cursor:pointer}.select-content [role=option]:hover,.select-content [role=option]:focus-visible{outline:0;background:#f2f2f2}.select-content [role=option][aria-selected=true]{color:#111;font-weight:550}.select-content [role=option]:disabled{color:#aaa;cursor:not-allowed}.select-content [role=option]>svg{width:14px;height:14px;flex-shrink:0}
 .textarea {
   border: 1px solid #e2e2e2;
@@ -566,7 +566,8 @@ td small {
   font-size: 11px;
 }
 .popover-content {
-  z-index: 50;
+  /* Portal 下拉必须高于 Dialog 的 81 层；不能被后定义的通用规则压回弹窗后面。 */
+  z-index: 100;
   background: #fff;
   border: 1px solid #dedede;
   border-radius: 9px;
@@ -575,7 +576,7 @@ td small {
   animation: popover-in 140ms ease-out;
 }
 .tooltip-content {
-  z-index: 70;
+  z-index: 120;
   width: max-content;
   max-width: min(240px,calc(100vw - 28px));
   background: #fff;
@@ -595,7 +596,7 @@ td small {
   animation: tooltip-out 120ms ease-in;
 }
 .help-popover {
-  z-index: 70;
+  z-index: 120;
   width: min(250px,calc(100vw - 28px));
   background: #252525;
   color: #fff;
@@ -688,6 +689,41 @@ td small {
   background: #f0f0f0;
   color: #333;
 }
+.sidebar-group {
+  display: grid;
+  gap: 3px;
+}
+.sidebar-group-toggle {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  height: 40px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #333;
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.sidebar-group-toggle:hover { background: #f0f0f0; }
+.sidebar-group-toggle.active { color: #111; font-weight: 550; }
+.sidebar-group-toggle:focus-visible { outline: 2px solid #777; outline-offset: -2px; }
+.sidebar-group-toggle svg { width: 16px; height: 16px; flex: none; color: #555; }
+.sidebar-group-toggle .sidebar-group-chevron {
+  width: 14px;
+  height: 14px;
+  margin-left: auto;
+  transition: transform 200ms ease-out;
+}
+.sidebar-group-toggle .sidebar-group-chevron.open { transform: rotate(180deg); }
+.sidebar-group-links { display: grid; gap: 3px; padding-left: 14px; }
+.sidebar-group-links[hidden] { display: none; }
+.sidebar-group-links a { font-size: 13px; }
 .sidebar-footer {
   display: grid;
   gap: 9px;
@@ -751,6 +787,8 @@ td small {
   padding-right:11px;
 }
 .sidebar-closed .sidebar-brand-row .brand{font-size:0;padding:0;width:40px;justify-content:center}.sidebar-closed .sidebar-brand-row .brand::before{content:'∴';font:24px/1 Georgia,serif;color:#555}.sidebar-closed .sidebar-brand-row .brand span,.sidebar-closed .sidebar-close,.sidebar-closed .sidebar nav a span,.sidebar-closed .user-entry-copy,.sidebar-closed .user-entry-more{display:none}.sidebar-closed .sidebar nav a{width:40px;padding:0;justify-content:center}.sidebar-closed .sidebar-footer{padding:14px 0 0}.sidebar-closed .user-entry{width:40px;height:40px;padding:0;justify-content:center}.sidebar-closed .user-entry .avatar{margin:0}
+.sidebar-closed .sidebar-group-toggle { width: 40px; padding: 0; justify-content: center; }
+.sidebar-closed .sidebar-group-toggle span,.sidebar-closed .sidebar-group-chevron,.sidebar-closed .sidebar-group-links { display: none; }
 .sidebar-brand-row {
   display: flex;
   align-items: center;
@@ -796,6 +834,9 @@ td small {
   padding: 0;
   background: transparent;
   color: #888;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-group-chevron { transition: none; }
 }
 .workarea.panel-open {
   grid-template-columns: minmax(0,1fr) 334px;
@@ -2216,6 +2257,7 @@ table {
 .login-page {
   min-height: 100dvh;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   position: relative;
   padding: 88px 26px;
@@ -2230,6 +2272,10 @@ table {
   left: 37px;
   top: 30px;
   font-size: 18px;
+  white-space: nowrap;
+}
+.login-brand strong {
+  font-weight: 600;
 }
 .login-brand span {
   font-weight: 400;
@@ -2238,8 +2284,9 @@ table {
   font-size: 12px;
 }
 .login-form {
-  max-width: 100%;
-  width: 352px;
+  max-width: 352px;
+  width: 100%;
+  min-width: 0;
   margin-top: -28px;
 }
 .login-form h1 {
@@ -2304,18 +2351,23 @@ table {
 .login-heading {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 20px;
+  gap: 16px;
   margin-bottom: 28px;
 }
-.login-heading>div:first-child {
+.login-heading-copy {
   min-width: 0;
 }
 .login-symbol {
-  font: 32px/1 Georgia,serif;
-  color: #555;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text);
   margin: 0;
   flex-shrink: 0;
+}
+.login-symbol .studio-brand-mark {
+  width: 44px;
+  height: 44px;
 }
 
 /* 动效 */
@@ -2445,9 +2497,6 @@ table {
   }
   .history-row>div:first-child {
     max-width: calc(100% - 100px);
-  }
-  .login-brand span {
-    display: none;
   }
   .session-assets {
     max-height: 160px;

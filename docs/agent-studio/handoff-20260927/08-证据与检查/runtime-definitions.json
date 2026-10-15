@@ -1,0 +1,756 @@
+{
+  "icons": {
+    "search": "<circle cx=\"10.5\" cy=\"10.5\" r=\"6.5\"/><path d=\"m16 16 4.5 4.5\"/>",
+    "menu": "<path d=\"M4 6h16M4 12h16M4 18h16\"/>",
+    "panel": "<rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2\"/><path d=\"M9 4v16\"/>",
+    "grid": "<rect x=\"3.5\" y=\"3.5\" width=\"6.5\" height=\"6.5\" rx=\"1.5\"/><rect x=\"14\" y=\"3.5\" width=\"6.5\" height=\"6.5\" rx=\"1.5\"/><rect x=\"3.5\" y=\"14\" width=\"6.5\" height=\"6.5\" rx=\"1.5\"/><rect x=\"14\" y=\"14\" width=\"6.5\" height=\"6.5\" rx=\"1.5\"/>",
+    "model": "<path d=\"m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z\"/><path d=\"m4 7.5 8 4.5 8-4.5M12 12v9\"/>",
+    "layers": "<path d=\"m12 3 9 5-9 5-9-5 9-5ZM3 12l9 5 9-5M3 16l9 5 9-5\"/>",
+    "network": "<rect x=\"9\" y=\"3\" width=\"6\" height=\"5\" rx=\"1.2\"/><rect x=\"2\" y=\"16\" width=\"6\" height=\"5\" rx=\"1.2\"/><rect x=\"16\" y=\"16\" width=\"6\" height=\"5\" rx=\"1.2\"/><path d=\"M12 8v4M5 16v-4h14v4\"/>",
+    "phone": "<rect x=\"6\" y=\"2\" width=\"12\" height=\"20\" rx=\"2.4\"/><path d=\"M10 5h4M10 19h4\"/>",
+    "skill": "<path d=\"M7 3h8l4 4v14H5V3h2Z\"/><path d=\"M14 3v5h5M8 12h8M8 16h6\"/>",
+    "plug": "<path d=\"m8 3 3 3M3 8l3 3M5 13l8-8 6 6-8 8-6-6ZM15 15l5 5M8 16l-4 4\"/>",
+    "memory": "<path d=\"M4 5h16v14H4V5Z\"/><path d=\"M8 9h8M8 13h5M8 17h8M8 3v2M16 3v2M8 19v2M16 19v2\"/>",
+    "book": "<path d=\"M3 4h6a3 3 0 0 1 3 3v14a4 4 0 0 0-4-2H3V4ZM21 4h-6a3 3 0 0 0-3 3v14a4 4 0 0 1 4-2h5V4Z\"/>",
+    "activity": "<path d=\"M3 12h4l3-8 4 16 3-8h4\"/>",
+    "users": "<circle cx=\"9\" cy=\"8\" r=\"3\"/><path d=\"M3 20v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6M21 20v-2a6 6 0 0 0-4-5.7\"/>",
+    "server": "<rect x=\"3\" y=\"3\" width=\"18\" height=\"7\" rx=\"2\"/><rect x=\"3\" y=\"14\" width=\"18\" height=\"7\" rx=\"2\"/><path d=\"M7 6.5h.01M7 17.5h.01M11 6.5h6M11 17.5h6\"/>",
+    "help": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M9.5 9a2.5 2.5 0 1 1 4 2c-1 .6-1.5 1-1.5 2M12 17h.01\"/>",
+    "plus": "<path d=\"M12 5v14M5 12h14\"/>",
+    "close": "<path d=\"m6 6 12 12M18 6 6 18\"/>",
+    "more": "<circle cx=\"5\" cy=\"12\" r=\"1\"/><circle cx=\"12\" cy=\"12\" r=\"1\"/><circle cx=\"19\" cy=\"12\" r=\"1\"/>",
+    "chevron": "<path d=\"m7 10 5 5 5-5\"/>",
+    "arrow": "<path d=\"M5 12h14m-5-5 5 5-5 5\"/>",
+    "back": "<path d=\"M19 12H5m5-5-5 5 5 5\"/>",
+    "up": "<path d=\"M12 20V4m-6 6 6-6 6 6\"/>",
+    "arrowup": "<path d=\"M7 17 17 7M7 7h10v10\"/>",
+    "check": "<path d=\"m5 12 4 4L19 6\"/>",
+    "circlecheck": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"m8 12 3 3 5-6\"/>",
+    "warning": "<path d=\"m12 3 10 18H2L12 3Z\"/><path d=\"M12 9v5M12 17h.01\"/>",
+    "info": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 11v6M12 7h.01\"/>",
+    "copy": "<rect x=\"8\" y=\"8\" width=\"12\" height=\"13\" rx=\"2\"/><path d=\"M16 8V3H3v13h5\"/>",
+    "chat": "<path d=\"M21 4H3v13h5l4 4v-4h9V4Z\"/><path d=\"M7 8h10M7 12h6\"/>",
+    "debug": "<path d=\"M8 5h8v14H8V5ZM4 9h4M16 9h4M4 15h4M16 15h4M10 5V2M14 5V2M11 9v6M8 12h8\"/>",
+    "paperclip": "<path d=\"m8 12 7-7a4 4 0 0 1 6 6L10 22a6 6 0 0 1-8-8L13 3M5 17l11-11a1.5 1.5 0 0 1 2 2L7 19\" transform=\"translate(1 -1) scale(.9)\"/>",
+    "folder": "<path d=\"M3 5h6l2 2h10v13H3V5Z\"/>",
+    "sliders": "<path d=\"M4 6h4M12 6h8M4 12h10M18 12h2M4 18h3M11 18h9M8 3v6M14 9v6M7 15v6\"/>",
+    "play": "<path d=\"m8 4 12 8-12 8V4Z\"/>",
+    "stop": "<rect x=\"6\" y=\"6\" width=\"12\" height=\"12\" rx=\"1\"/>",
+    "file": "<path d=\"M5 3h9l5 5v13H5V3Z\"/><path d=\"M14 3v6h5M8 13h8M8 17h6\"/>",
+    "checkfile": "<path d=\"M14 3H5v18h14V8l-5-5ZM14 3v6h5M8 15l2 2 5-5\"/>",
+    "package": "<path d=\"m12 3 9 5v9l-9 5-9-5V8l9-5Z\"/><path d=\"m3 8 9 5 9-5M12 13v9M8 5l9 5\"/>",
+    "truck": "<path d=\"M2 5h12v12H2V5ZM14 9h4l4 4v4h-8\"/><circle cx=\"6\" cy=\"18\" r=\"2\"/><circle cx=\"18\" cy=\"18\" r=\"2\"/>",
+    "clock": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 6v6l4 2\"/>",
+    "globe": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M3 12h18M12 3a17 17 0 0 1 0 18 17 17 0 0 1 0-18Z\"/>",
+    "download": "<path d=\"M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5\"/>",
+    "upload": "<path d=\"M12 16V4m-5 5 5-5 5 5M4 16v5h16v-5\"/>",
+    "lock": "<rect x=\"5\" y=\"10\" width=\"14\" height=\"11\" rx=\"2\"/><path d=\"M8 10V6a4 4 0 0 1 8 0v4M12 14v3\"/>",
+    "shield": "<path d=\"M12 3 3 6v6c0 5 9 10 9 10s9-5 9-10V6l-9-3Z\"/><path d=\"m8 12 3 3 5-6\"/>",
+    "refresh": "<path d=\"M20 9a8 8 0 0 0-14-5L3 7m0-5v5h5M4 15a8 8 0 0 0 14 5l3-3m0 5v-5h-5\"/>",
+    "edit": "<path d=\"m15 3 6 6-11 11-7 1 1-7L15 3ZM12 6l6 6\"/>",
+    "trash": "<path d=\"M3 6h18M8 6V3h8v3M5 6l1 15h12l1-15M10 10v7M14 10v7\"/>",
+    "git": "<circle cx=\"6\" cy=\"5\" r=\"2\"/><circle cx=\"6\" cy=\"19\" r=\"2\"/><circle cx=\"18\" cy=\"6\" r=\"2\"/><path d=\"M6 7v10M18 8v3a5 5 0 0 1-5 5H6\"/>",
+    "list": "<path d=\"M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01\"/>",
+    "minus": "<path d=\"M5 12h14\"/>",
+    "expand": "<path d=\"M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5\"/>",
+    "eye": "<path d=\"M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>",
+    "code": "<path d=\"m8 5-6 7 6 7M16 5l6 7-6 7M14 3l-4 18\"/>",
+    "image": "<rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\"/><circle cx=\"8\" cy=\"8\" r=\"1.5\"/><path d=\"m3 17 6-6 4 4 3-3 5 5\"/>",
+    "music": "<path d=\"M9 18V5l12-3v13M9 8l12-3\"/><circle cx=\"6\" cy=\"18\" r=\"3\"/><circle cx=\"18\" cy=\"15\" r=\"3\"/>",
+    "video": "<rect x=\"2\" y=\"5\" width=\"14\" height=\"14\" rx=\"2\"/><path d=\"m16 10 6-4v12l-6-4\"/>",
+    "terminal": "<rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\"/><path d=\"m6 8 4 4-4 4M13 16h5\"/>",
+    "home": "<path d=\"m3 10 9-7 9 7v10H3V10Z\"/><path d=\"M9 20v-7h6v7\"/>",
+    "bell": "<path d=\"M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4\"/>",
+    "settings": "<path d=\"m10 3-.8 2.4-2.5 1.4-2.5-.5L2 10l1.8 1.9v2.8L2 16.6l2.2 3.7 2.5-.5 2.5 1.4L10 23h4l.8-1.8 2.5-1.4 2.5.5 2.2-3.7-1.8-1.9v-2.8L22 10l-2.2-3.7-2.5.5-2.5-1.4L14 3h-4Z\" transform=\"translate(1 0) scale(.91)\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>",
+    "monitor": "<rect x=\"2\" y=\"3\" width=\"20\" height=\"14\" rx=\"2\"/><path d=\"M8 21h8M12 17v4\"/>",
+    "mic": "<rect x=\"9\" y=\"2\" width=\"6\" height=\"13\" rx=\"3\"/><path d=\"M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8\"/>",
+    "spark": "<path d=\"m12 2 2.6 7.4L22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6L12 2Z\"/>",
+    "chart": "<path d=\"M5 20V11M12 20V4M19 20V8\" stroke-width=\"2.6\"/>",
+    "upsmall": "<path d=\"m7 14 5-5 5 5\"/>"
+  },
+  "brand": "<span class=\"brand-mark\" aria-hidden=\"true\"><svg viewBox=\"0 0 28 28\"><g fill=\"currentColor\"><rect x=\"3\" y=\"3\" width=\"12\" height=\"7\" rx=\"3.5\" transform=\"rotate(42 9 6.5)\"/><rect x=\"17\" y=\"3\" width=\"7\" height=\"12\" rx=\"3.5\" transform=\"rotate(42 20.5 9)\"/><rect x=\"13\" y=\"18\" width=\"12\" height=\"7\" rx=\"3.5\" transform=\"rotate(42 19 21.5)\"/><rect x=\"4\" y=\"13\" width=\"7\" height=\"12\" rx=\"3.5\" transform=\"rotate(42 7.5 19)\"/></g></svg></span>",
+  "actions": {
+    "parameter-default": "el=>{const input=el.closest('.parameter-control').querySelector('.parameter-value');input.value='';input.dispatchEvent(new Event('input',{bubbles:true}));}",
+    "go": "el=>navigate(el.dataset.page)",
+    "sidebar": "()=>{const sb=$('#sidebar');sb.classList.add('open');$('.sidebar-scrim').hidden=false;sb.setAttribute('role','dialog');sb.setAttribute('aria-modal','true');$('.mobile-nav').setAttribute('aria-expanded','true');$('.nav-link.active',sb)?.focus();}",
+    "sidebar-close": "function sidebarClose(){$('#sidebar').classList.remove('open');$('.sidebar-scrim').hidden=true;$('#sidebar').removeAttribute('role');$('#sidebar').removeAttribute('aria-modal');$('.mobile-nav')?.setAttribute('aria-expanded','false');}",
+    "collapse": "()=>{document.body.classList.toggle('sidebar-collapsed');$('.desktop-collapse').setAttribute('aria-label',document.body.classList.contains('sidebar-collapsed')?'展开侧栏':'收起侧栏');}",
+    "close-modal": "()=>closeModal()",
+    "modal-keep": "()=>{$('#modal-foot').innerHTML=S.modal.footer;$('#modal-body input, #modal-body textarea')?.focus();}",
+    "modal-discard": "()=>closeModal(true)",
+    "select": "function openChoice(trigger){if(S.activeChoice?.trigger===trigger){closeChoices(true);return;}closeChoices();const pop=document.getElementById(trigger.getAttribute('aria-controls'));if(!pop)return;pop.hidden=false;trigger.setAttribute('aria-expanded','true');const r=trigger.getBoundingClientRect(),min=Math.max(208,r.width),width=Math.min(min,innerWidth-24);pop.style.width=width+'px';pop.style.left=Math.max(12,Math.min(r.left,innerWidth-width-12))+'px';const ph=Math.min(pop.scrollHeight,330);pop.style.top=(r.bottom+ph+8>innerHeight?Math.max(12,r.top-ph-5):r.bottom+5)+'px';S.activeChoice={trigger,pop};($('input',pop)||$('button[aria-selected=true]:not(:disabled)',pop)||$('button:not(:disabled)',pop))?.focus();}",
+    "choose": "el=>{const key=el.dataset.key,value=el.dataset.value,tr=S.activeChoice?.trigger,label=$('.choice-option-copy',el)?.firstChild?.textContent||value;closeChoices();if(tr){tr.innerHTML=`<span>${esc(label)}</span>${icon('chevron')}`;tr.focus();}getChoiceValue(key,value);}",
+    "tab": "el=>{if(el.dataset.key==='record-tab'){S.recordTab=el.dataset.value;S.observe.query='';resetObservePages();render();}else tabBeforeMock(el);}",
+    "segment": "el=>{\n const k=el.dataset.key,v=el.dataset.value;\n const map={'observe-detail-tab':'detailTab','observe-model-tab':'modelTab','observe-stats-tab':'statsTab'};\n if(map[k]){S.observe[map[k]]=v;resetObservePages();render();return;}\n if(k==='mock-detail-tab'){showMockRunDetail(S.mockDetailId,v);return;}\n segmentBeforeMock(el);\n}",
+    "demo-single": "()=>{if(S.modelDraft||S.modelMessages.length){openModal('清空示例对话',note('将清空本地对话与未发送消息，模型配置保留。','warn'),btn('取消','close-modal')+btn('清空并查看单模型','confirm-demo-single',{cls:'primary'}),'confirm');}else ACTIONS['confirm-demo-single']();}",
+    "confirm-demo-single": "()=>{S.dual=false;S.debug=false;S.modelMode='语言';S.page='P03';history.pushState({},'','#P03');resetModelMessages();closeModal(true);}",
+    "demo-dual": "()=>{if(S.modelDraft||S.modelMessages.length){S.pendingExample=false;openModal('载入双模型示例',note('载入会替换当前本地对话，模型配置保留。','warn'),btn('取消','close-modal')+btn('替换为示例','confirm-example',{cls:'primary'}),'confirm');}else loadModelExample();}",
+    "demo-partial": "()=>{if(S.modelDraft||S.modelMessages.length){S.pendingExample=true;openModal('载入部分失败示例',note('载入会替换当前本地对话，模型配置保留。','warn'),btn('取消','close-modal')+btn('替换为示例','confirm-example',{cls:'primary'}),'confirm');}else loadModelExample(true);}",
+    "confirm-example": "()=>loadModelExample(S.pendingExample)",
+    "preview-state": "el=>{S.statePreview=el.dataset.state;closeModal(true);render();$('#main').focus();}",
+    "reset-state": "()=>{S.statePreview='';closeModal(true);render();}",
+    "workspace": "()=>openModal('当前工作空间',facts([['租户','示例租户'],['项目空间','零售服务项目'],['身份','项目建设者 · 演示'],['角色','空间编辑者']])+`<div class=\"rule\"></div>${note('本地原型不切换真实租户，也不验证服务端隔离。')}`,btn('关闭','close-modal')+goBtn('管理租户与空间','P23','primary'),'workspace')",
+    "account": "()=>openModal('当前身份',facts([['显示名称',esc(S.data.uiSettings.name)],['项目空间',esc(S.data.uiSettings.projectName)],['角色','空间编辑者'],['身份来源','本地原型示例']]),btn('关闭','close-modal')+goBtn('打开设置','P28','primary'),'account')",
+    "command": "()=>{\n const sections=[\n  ['页面',Object.entries(pageInfo).map(([id,[name,group]])=>btn(esc(name)+`<span class=\"muted\">${group}</span>`,'go',{icon:id==='P00'?'home':id==='P03'?'chat':'file',data:`data-page=\"${id}\" data-command-row`}))],\n  ['应用',S.data.apps.map(a=>btn(esc(a.name)+`<span class=\"muted\">${esc(a.kind)}</span>`,'edit-app',{icon:a.icon,data:`data-id=\"${a.id}\" data-command-row`}))],\n  ['Skills',S.data.skills.map(sk=>btn(esc(sk.name)+`<span class=\"muted\">v${sk.version}</span>`,'open-skill',{icon:'skill',data:`data-id=\"${sk.id}\" data-command-row`}))],\n  ['MCP 连接',S.data.connections.map(c=>btn(esc(c.name)+`<span class=\"muted\">${esc(c.transport)}</span>`,'open-mcp',{icon:'plug',data:`data-id=\"${c.id}\" data-command-row`}))]\n ];\n openModal('搜索页面与资源',search('搜索 Agent、页面、Skill 或连接…','','command')+`<div class=\"command-results\">${sections.map(([g,items])=>`<div class=\"command-section\"><div class=\"command-section-label\">${g}</div>${items.join('')}</div>`).join('')}</div>`,btn('关闭','close-modal'),'command');\n}",
+    "clear-filter": "()=>{S.query[S.page]='';Object.keys(S.filters).filter(k=>k.startsWith(S.page)).forEach(k=>delete S.filters[k]);render();}",
+    "debug": "()=>{const was=S.debug;S.debug=!was;render();if(!was){if(innerWidth<=1100){$('#debug-panel').setAttribute('role','dialog');$('#debug-panel').setAttribute('aria-modal','true');}$('#debug-panel button')?.focus();}else $('[data-action=\"debug\"]')?.focus();}",
+    "new-model-chat": "()=>{if(S.modelDraft||S.modelMessages.length)openModal('开始新对话',note('将清空当前本地对话与未发送消息。模型选择和参数会保留。','warn'),btn('取消','close-modal')+btn('开始新对话','confirm-new-model-chat',{cls:'primary'}),'confirm');else notify('当前已是空对话。');}",
+    "confirm-new-model-chat": "()=>{closeModal(true);resetModelMessages();}",
+    "retry-branch": "el=>{const m=S.modelMessages[+el.dataset.index];m.answers[el.dataset.side]={text:el.dataset.side==='A'?FIXTURES.modelExample.a:FIXTURES.modelExample.b};render();notify('已重新回放此分支；未重新调用模型。');}",
+    "copy-answer": "el=>copyText(S.modelMessages[+el.dataset.index].answers[el.dataset.side].text)",
+    "inspect-answer": "el=>{S.debug=true;S.debugSide=el.dataset.side;S.snapshot=el.dataset.index;S.debugTab='请求';if(S.debugSide==='B')S.dual=true;if(S.page!=='P03')actualNavigate('P03');else render();$('#debug-panel button')?.focus();}",
+    "assets": "()=>openModal('会话资产',empty('当前没有会话资产','尚无上传文件或生成的媒体资源。文字对话可以另行导出。','','folder'),btn('导出文字会话','export-chat',{disabled:!S.modelMessages.length,icon:'download',title:!S.modelMessages.length?'当前没有可导出的对话':''})+btn('关闭','close-modal'),'assets')",
+    "export-chat": "()=>downloadFile('model-conversation-demo.json',JSON.stringify({demo:true,sent:false,turns:S.modelMessages},null,2),'application/json;charset=utf-8')",
+    "attachment": "()=>openModal('附件不可用',note('当前语言模型示例不支持上传附件。没有文件上传或模型请求被发起。'),btn('关闭','close-modal',{cls:'primary'}),'attachment')",
+    "templates": "()=>{S.templateQuery='';S.form['template-scene']='全部场景';S.form['template-category']='全部分类';S.form['template-sort']='名称排序';const ts=[{name:'业务分析',scene:'业务',cat:'通用',text:'先识别目标、输入条件和风险。区分事实、推断与建议；缺少关键信息时先追问。'},{name:'简洁解释',scene:'对话',cat:'通用',text:'先给出结论，再用容易理解的语言解释关键原因。不要使用宣传式语句。'},{name:'信息核对',scene:'业务',cat:'核验',text:'只使用已提供的可核对证据。对未提供、未采集和无法确认的信息分别说明。'}];S.templates=ts;openModal('提示词模板',`<div class=\"toolbar\">${search('搜索模板…','','template')}${choice('template-scene','全部场景',['全部场景','业务','对话'],{label:'模板场景'})}${choice('template-category','全部分类',['全部分类','通用','核验'],{label:'模板分类'})}${choice('template-sort','名称排序',['名称排序','默认顺序'],{label:'模板排序'})}</div><div data-template-list>${ts.map((t,i)=>`<div class=\"memory-card\" data-template-row data-order=\"${i}\" data-name=\"${t.name}\" data-scene=\"${t.scene}\" data-category=\"${t.cat}\"><h3 style=\"font-size:.875rem\">${t.name}</h3><p class=\"small muted\" style=\"margin:10px 0\">${t.text}</p>${btn('插入系统提示词','insert-template',{cls:'ghost',data:`data-index=\"${i}\"`,icon:'plus'})}</div>`).join('')}</div>`,btn('关闭','close-modal'),'templates',true);filterTemplates();}",
+    "insert-template": "el=>{const t=S.templates[+el.dataset.index];S.params[S.debugSide].system+=(S.params[S.debugSide].system?'\\n\\n':'')+t.text;S.snapshot='next';S.debugTab='参数';closeModal(true);render();notify('已插入下次运行的系统提示词，未自动发送。');}",
+    "open-app": "el=>switchApplication(el.dataset.id,'P02')",
+    "edit-app": "el=>switchApplication(el.dataset.id)",
+    "experience-start": "()=>actualNavigate('P17')",
+    "create-app": "()=>{S.form['new-kind']='自主团队';openModal('创建应用',field('应用名称','new-name','',{required:true,placeholder:'例如：售后服务助手',help:'最多 64 个字符。'})+field('业务目标','new-goal','',{required:true,area:true,placeholder:'描述需要完成的业务任务。'})+fieldHtml('成员结构',choice('new-kind','自主团队',['单 Agent','自主团队'],{label:'成员结构'}))+note('创建只生成本地草稿，不启动模型或自动发布。'),btn('取消','close-modal')+btn('创建草稿','confirm-create-app',{cls:'primary'}),'create-app');}",
+    "confirm-create-app": "()=>{if(!validate([['new-name','应用名称'],['new-goal','业务目标']],[['new-name',v=>v.trim().length<=64,'名称不能超过 64 个字符。']]))return;const id='local-app-'+Date.now().toString(36),a={id,name:val('new-name').trim(),goal:val('new-goal').trim(),kind:S.form['new-kind']||'自主团队',mode:'自主 ReAct',members:1,version:null,draft:1,status:'草稿',icon:'network',updated:'当前本地会话'};S.data.apps.push(a);commit();closeModal(true);switchApplication(id);notify('已创建本地草稿；尚未配置或发布。');}",
+    "select-member": "el=>{S.member=el.dataset.id;render();$(`[data-action=\"select-member\"][data-id=\"${S.member}\"]`)?.focus();}",
+    "save-draft": "()=>saveDraft()",
+    "discard-draft": "()=>{if(!S.dirty)return notify('没有待放弃的修改。');openModal('放弃草稿修改',note('恢复到最近一次本地保存的状态。未保存的字段与资源选择会丢弃。','warn'),btn('继续编辑','close-modal')+btn('放弃修改','confirm-discard',{cls:'danger-button'}),'confirm');}",
+    "confirm-discard": "()=>{discardAll();closeModal(true);render();notify('已恢复到最近保存的本地草稿。');}",
+    "nav-discard": "()=>{const next=S.pendingNav;discardAll();closeModal(true);next.callback();}",
+    "nav-save": "()=>{const next=S.pendingNav;if(!saveDraft(false))return;closeModal(true);next.callback();}",
+    "add-member": "()=>{S.form['new-member-model']=FIXTURES.models[0];openModal('添加成员',field('成员名称','new-member-name','',{required:true,placeholder:'例如：资料查询 Agent'})+field('职责','new-member-role','',{required:true,area:true,rows:3})+fieldHtml('模型',choice('new-member-model',FIXTURES.models[0],FIXTURES.models,{label:'新成员模型'}))+note('添加不会自动授权委派、工具或共享记忆。'),btn('取消','close-modal')+btn('添加到草稿','confirm-add-member',{cls:'primary'}),'add-member');}",
+    "confirm-add-member": "()=>{if(!validate([['new-member-name','成员名称'],['new-member-role','职责']]))return;const id='member-'+Date.now().toString(36);S.data.members.push({id,name:val('new-member-name').trim(),role:val('new-member-role').trim(),goal:'',model:S.form['new-member-model']||FIXTURES.models[0],prompt:'',temperature:'',topP:'',skills:[],tools:[],context:'最小必要上下文',memory:'成员私有',maxTurns:'6',timeout:'30',contract:''});S.member=id;activeApp().members=S.data.members.length;dirty('app');closeModal(true);render();notify('成员已加入草稿，尚未保存。');}",
+    "duplicate-member": "()=>{const m=clone(member());m.id='member-'+Date.now().toString(36);m.name+=' · 副本';S.data.members.push(m);S.member=m.id;dirty('app');render();notify('已复制成员配置；未自动允许委派。');}",
+    "remove-member": "()=>{const m=member();if(m.id==='coordinator')return;openModal('移除成员',facts([['成员',esc(m.name)],['范围','当前应用草稿']])+`<div class=\"rule\"></div>${note('同时移除此成员的允许委派关系。已发布版本和历史运行不变。','warn')}`,btn('取消','close-modal')+btn('移除成员','confirm-remove-member',{cls:'danger-button'}),'confirm');}",
+    "confirm-remove-member": "()=>{const id=S.member;S.data.members=S.data.members.filter(m=>m.id!==id);S.data.allowTargets=S.data.allowTargets.filter(x=>x!==id);S.member='coordinator';activeApp().members=S.data.members.length;dirty('app');closeModal(true);render();}",
+    "edit-relations": "()=>{S.data.members.filter(m=>m.id!=='coordinator').forEach(m=>S.form['allow:'+m.id]=S.data.allowTargets.includes(m.id));openModal('编辑允许委派关系',facts([['源节点',esc(S.data.members.find(m=>m.id==='coordinator')?.name||'协调 Agent')],['关系范围','主 Agent → 直接子成员']])+`<div class=\"rule\"></div><h3 style=\"font-size:.875rem;margin-bottom:8px\">允许调用的目标</h3>${S.data.members.filter(m=>m.id!=='coordinator').map(m=>check(`${esc(m.name)}<small>${esc(m.role)}</small>`,S.data.allowTargets.includes(m.id),'allow:'+m.id)).join('')}<div class=\"rule\"></div>${note('勾选只表示可以委派，不表示每次都执行。不支持任意循环与更深层关系。')}`,btn('取消','close-modal')+btn('应用到草稿','save-relations',{cls:'primary'}),'relations');}",
+    "save-relations": "()=>{S.data.allowTargets=S.data.members.filter(m=>m.id!=='coordinator'&&S.form['allow:'+m.id]).map(m=>m.id);dirty('app');closeModal(true);render();}",
+    "zoom-in": "()=>{S.zoom=Math.min(1.25,+(S.zoom+.1).toFixed(2));render();}",
+    "zoom-out": "()=>{S.zoom=Math.max(.65,+(S.zoom-.1).toFixed(2));render();}",
+    "zoom-reset": "()=>{S.zoom=1;render();}",
+    "agent-example": "el=>sendAgent(el.dataset.input)",
+    "new-agent-chat": "()=>{if(S.agentDraft||S.agentMessages.length)openModal('新建调试会话',note('将清空当前对话与未发送消息；应用配置不变。','warn'),btn('取消','close-modal')+btn('新建会话','confirm-new-agent',{cls:'primary'}),'confirm');else notify('当前已是空会话。');}",
+    "confirm-new-agent": "()=>{S.agentMessages=[];S.agentDraft='';closeModal(true);render();}",
+    "select-trace": "el=>{S.trace=el.dataset.id;render();$(`[data-action=\"select-trace\"][data-id=\"${S.trace}\"]`)?.focus();}",
+    "copy-run": "()=>copyText(S.run.id)",
+    "inspect-run": "el=>{const run=el.dataset.run==='demo-run-08'?FIXTURES.run:S.localRuns?.find(r=>r.id===el.dataset.run);if(!run)return;S.run=clone(run);S.trace=run.nodes.at(-1).id;navigate('P08');}",
+    "copy-code": "el=>{const p=el.closest('.code-panel');copyText($$('.code-line',p).map(l=>l.textContent).join('\\n'));}",
+    "export-context": "()=>downloadFile('context-redacted-example.json',JSON.stringify(FIXTURES.request,null,2),'application/json;charset=utf-8')",
+    "export-draft": "()=>downloadFile('agent-draft-local.json',JSON.stringify({demo:true,app:activeApp().name,revision:S.data.revision,members:S.data.members,allowTargets:S.data.allowTargets},null,2),'application/json;charset=utf-8')",
+    "unknown-result": "()=>openModal('核对未知结果',note('当前结果尚未确认，不应再次提交同一业务操作。','warn')+facts([['运行','demo-run-06'],['确认来源','服务端状态未接入'],['可执行操作','保留原请求，待接入后查询']]),btn('关闭','close-modal',{cls:'primary'}),'unknown')",
+    "failed-run": "()=>openModal('运行错误',facts([['运行','demo-run-07'],['状态','示例工具调用失败'],['原因','未提供可核实的错误详情'],['输入','已保留']])+`<div class=\"rule\"></div>${note('未提供的错误原因不进行推测。')}`,btn('关闭','close-modal',{cls:'primary'}),'error')",
+    "new-memory": "()=>{S.editMemoryId=null;S.form['memory-scope']='成员私有';openModal('新建记忆',field('记忆内容','memory-body','',{required:true,area:true,rows:6})+fieldHtml('作用范围',choice('memory-scope','成员私有',['成员私有','当前用户会话'],{label:'记忆作用范围'}))+note('此处仅创建本地记忆示例，不写入真实长期记忆服务。'),btn('取消','close-modal')+btn('创建本地记忆','save-memory',{cls:'primary'}),'memory');}",
+    "edit-memory": "el=>{const m=S.data.memories.find(x=>x.id===el.dataset.id);S.editMemoryId=m.id;S.form['memory-scope']=m.scope;openModal('编辑记忆 · revision '+m.revision,field('记忆内容','memory-body',m.body,{required:true,area:true,rows:7})+fieldHtml('作用范围',choice('memory-scope',m.scope,['成员私有','当前用户会话'],{label:'记忆作用范围'}))+note('保存为新的本地修订，不覆盖历史运行的注入快照。'),btn('取消','close-modal')+btn('保存新修订','save-memory',{cls:'primary'}),'memory');}",
+    "save-memory": "()=>{if(!validate([['memory-body','记忆内容']]))return;const current=S.data.memories.find(m=>m.id===S.editMemoryId);if(current){current.body=val('memory-body');current.scope=S.form['memory-scope'];current.revision++;current.updated='当前本地会话';}else S.data.memories.push({id:'mem-'+Date.now().toString(36),body:val('memory-body'),scope:S.form['memory-scope'],member:'协调 Agent',revision:1,injected:false,updated:'当前本地会话'});commit();closeModal(true);render();notify('已保存本地记忆修订，不影响真实服务。');}",
+    "run-tests": "()=>{if(S.dirty)return notify('请先保存应用草稿，再验证示例用例。');S.testResults={};for(const c of [...FIXTURES.testCases,...(S.extraCases||[])]){const r=configuredRule(c.input),pass=c.required.every(x=>r.targets.includes(x))&&c.forbidden.every(x=>!r.targets.includes(x));S.testResults[c.id]={pass,actual:r.targets};}render();announce('本地规则断言检查完成，不代表模型与工具联调通过。');}",
+    "case-detail": "el=>{const c=[...FIXTURES.testCases,...(S.extraCases||[])].find(x=>x.id===el.dataset.id),result=S.testResults?.[c.id];openModal(c.name,facts([['输入',esc(c.input)],['期望',esc(c.expected)],['必须调用',esc(c.required.join(', ')||'无')],['禁止调用',esc(c.forbidden.join(', ')||'无')],['本地结果',result?esc(result.actual.join(', ')||'未调用成员'):'未运行']])+`<div class=\"rule\"></div>${note('这里校验的是本地规则分支，不是 AgentScope 或模型的实际行为。')}`,btn('关闭','close-modal',{cls:'primary'}),'case');}",
+    "new-case": "()=>{S.form['case-behavior']='先追问';openModal('新增本地测试用例',field('用例名称','case-name','',{required:true})+field('测试输入','case-input','',{required:true,area:true})+fieldHtml('预期行为',choice('case-behavior','先追问',['先追问','仅订单成员','订单与物流成员'],{label:'预期行为'})),btn('取消','close-modal')+btn('添加用例','save-case',{cls:'primary'}),'case-new');}",
+    "save-case": "()=>{if(!validate([['case-name','用例名称'],['case-input','测试输入']]))return;const b=S.form['case-behavior'],required=b==='先追问'?[]:b==='仅订单成员'?['order']:['order','logistics'];S.extraCases||=[];S.extraCases.push({id:'case-local-'+Date.now(),name:val('case-name'),input:val('case-input'),required,forbidden:['order','logistics'].filter(x=>!required.includes(x)),expected:b});S.testResults=null;closeModal(true);render();}",
+    "publish": "()=>{const passed=S.testResults&&Object.values(S.testResults).every(r=>r.pass),next='v1.'+(Math.max(1,...S.data.releaseHistory.map(r=>Number(r.version.match(/^v1\\.(\\d+)/)?.[1]||0)))+1)+'-demo';S.nextVersion=next;openModal('发布到测试环境 · 演示',facts([['应用',esc(activeApp().name)],['候选版本',esc(next)],['来源草稿','d'+S.data.revision],['目标环境','测试 · 本地演示'],['体验版本','exp-'+S.data.experience.revision],['作用范围','后续新建的演示会话']])+`<div class=\"rule\"></div>${note('只切换此浏览器中的演示入口；不会发布到真实服务，也不会改变现有会话版本。','warn')}<div style=\"margin-top:16px\">${passed?status('本地规则已检查','ok'):status('尚未完成本地规则验证','warn')}<p class=\"small muted\" style=\"margin-top:8px\">模型、工具及服务端发布门禁仍未验证。</p></div>`,btn('取消','close-modal')+(passed?btn('确认演示发布','confirm-publish',{cls:'primary'}):goBtn('前往测试','P11','primary')),'publish');}",
+    "confirm-publish": "()=>{\n const before=S.data.release;publishApplicationBeforeMobile();if(S.data.release===before)return;\n const fixed=S.data.releaseHistory.find(r=>r.version===S.data.release)?.snapshot?.experience;\n if(fixed){const record=mobileReleaseRecord(),id='home-'+S.data.release;record.releases.push({id,snapshot:normalizeMobileHome(fixed),date:timeLocal(),demo:true,applicationRelease:S.data.release});record.current=id;commit();render();}\n}",
+    "rollback": "el=>{S.rollbackVersion=el.dataset.version;openModal('回滚演示发布入口',facts([['应用',esc(activeApp().name)],['当前入口',esc(S.data.release)],['目标版本',esc(S.rollbackVersion)],['环境','测试 · 演示']])+`<div class=\"rule\"></div>${note('仅影响新会话。历史运行、已有会话和真实环境保持不变。','warn')}`,btn('取消','close-modal')+btn('确认演示回滚','confirm-rollback',{cls:'primary'}),'rollback');}",
+    "confirm-rollback": "()=>{rollbackApplicationBeforeMobile();const record=mobileReleaseRecord();record.current=record.releases.find(r=>r.applicationRelease===S.data.release)?.id||null;commit();render();}",
+    "version-diff": "()=>{\n const fixed=S.data.releaseHistory.find(r=>r.version===S.data.release)?.snapshot;\n if(!fixed)return openModal('版本差异',note('当前版本没有可比较的完整快照，不能推测历史字段。'),btn('关闭','close-modal'),'version-diff');\n const rows=[];\n for(const m of S.data.members){const old=fixed.members?.find(x=>x.id===m.id);for(const [key,l] of [['name','名称'],['role','职责'],['prompt','系统提示词'],['model','模型'],['tools','授权工具'],['skills','Skills']]){const before=old?old[key]:'未包含此成员',after=m[key];const a=Array.isArray(before)?before.join('\\n'):String(before??'未提供'),b=Array.isArray(after)?after.join('\\n'):String(after??'未提供');if(a!==b)rows.push([esc(m.name+' · '+l),esc(a),`<span class=\"changed\">${esc(b)}</span>`]);}}\n for(const old of fixed.members||[])if(!S.data.members.some(m=>m.id===old.id))rows.push([esc(old.name),esc('原版本包含此成员'),'成员已移除']);\n for(const [key,l] of [['title','首页标题'],['question','推荐问题'],['template','首页模板'],['card','默认卡片']]){const a=String(fixed.experience?.[key]??'未提供'),b=String(S.data.experience[key]??'未提供');if(a!==b)rows.push([l,esc(a),`<span class=\"changed\">${esc(b)}</span>`]);}\n openModal('版本差异 · '+S.data.release+' → 草稿 d'+S.data.revision,`<div class=\"row\" style=\"margin-bottom:17px\">${badge('历史快照 · 只读')}${badge('当前草稿')}${badge(rows.length+' 处差异',rows.length?'warn':'')}</div>`+(rows.length?table(['配置项','发布快照','当前草稿'],rows):empty('没有检测到字段差异','当前成员配置与首页基础字段和发布快照一致。','','circlecheck')),btn('关闭','close-modal'),'version-diff',true);\n}",
+    "open-skill": "el=>spOpenSkill(el.dataset.id)",
+    "new-skill": "()=>spNew()",
+    "confirm-new-skill": "()=>{if(!validate([['skill-name','Skill 名称'],['skill-desc','用途']],[['skill-name',v=>/^[\\w-]{1,64}$/.test(v),'名称格式不正确。']]))return;if(S.data.skills.some(s=>s.id===val('skill-name'))){fieldError('skill-name','这个名称已存在，请使用其他名称。');return;}const sk={id:val('skill-name'),name:val('skill-name'),desc:val('skill-desc'),version:1,status:'启用',updated:'当前本地会话',text:'# '+val('skill-name')+'\\n\\n## 任务\\n'+val('skill-desc')};S.data.skills.push(sk);S.skill=sk.id;commit();closeModal(true);actualNavigate('P14');}",
+    "save-skill": "()=>spSave()",
+    "export-skill": "()=>spExport()",
+    "skill-history": "()=>spHistory()",
+    "skill-old": "el=>{const sk=S.data.skillHistory[S.skill][+el.dataset.index];openModal('历史版本 v'+sk.version,`<pre class=\"code-plain\">${esc(sk.text)}</pre>`,btn('关闭','close-modal',{cls:'primary'}),'history');}",
+    "skill-test-info": "()=>openModal('Skill 测试',note('未连接受控模型或执行服务，不能运行真实 Skill 测试。Markdown 预览不代表测试通过。')+facts([['可完成','编辑、预览、保存新版本、导出'],['未完成','实际资源加载与模型调用验证']]),btn('关闭','close-modal',{cls:'primary'}),'skill-test')",
+    "import-skill": "()=>{if(S.dirty)guardNavigation('P13',()=>spImportDialog());else spImportDialog();}",
+    "confirm-import": "()=>spImportConfirm()",
+    "open-mcp": "el=>{S.toolConnection=el.dataset.id;S.toolName=null;const c=S.data.connections.find(c=>c.id===S.toolConnection);S.toolInput=c.tools.length?JSON.stringify({[c.tools[0].required]:c.id==='order-api'?'B':'DEMO-B'},null,2):'{}';S.toolValidated=false;S.toolResult=false;S.toolError='';navigate('P16');}",
+    "new-mcp": "()=>openModal('接入 MCP',field('连接名称','mcp-name','',{required:true})+field('服务地址','mcp-url','',{required:true,placeholder:'https://example.invalid/mcp'})+field('凭据引用','mcp-credential','',{help:'使用凭据别名，不输入真实密钥。'})+note('保存本地连接草稿，不拉取真实工具目录；健康保持未验证。'),btn('取消','close-modal')+btn('保存连接草稿','save-mcp',{cls:'primary'}),'mcp')",
+    "save-mcp": "()=>{if(!validate([['mcp-name','连接名称'],['mcp-url','服务地址']],[['mcp-url',urlValid,'请输入有效的 HTTP / HTTPS 地址，不能含用户名或密码。'],['mcp-credential',credentialAliasValid,'只接受短凭据别名，不接受 API Key 或令牌。']]))return;S.data.connections.push({id:'mcp-'+Date.now().toString(36),name:val('mcp-name'),url:val('mcp-url'),credentialAlias:val('mcp-credential'),transport:'Streamable HTTP',version:'未获取',status:'启用',health:'未验证',tools:[]});commit();closeModal(true);render();notify('已保存本地连接草稿；工具目录未获取。');}",
+    "validate-tool": "()=>{S.toolError='';let x;try{x=JSON.parse(S.toolInput);}catch{S.toolError='JSON 格式不正确，输入已保留；没有执行工具。';}const c=S.data.connections.find(x=>x.id===S.toolConnection),required=(c.tools.find(t=>t.name===S.toolName)||c.tools[0])?.required;if(!required){notify('工具目录尚未获取，不能校验。');return;}if(!S.toolError&&(!x||Array.isArray(x)||typeof x!=='object'))S.toolError='参数必须是 JSON 对象。';if(!S.toolError&&(typeof x[required]!=='string'||!x[required].trim()))S.toolError=`字段 ${required} 必须是非空字符串。`;if(!S.toolError&&Object.keys(x).some(k=>k!==required))S.toolError='包含 Schema 中未定义的字段。';S.toolValidated=!S.toolError;S.toolResult=false;render();if(S.toolError){$('[data-bind=\"tool-input\"]').setAttribute('aria-invalid','true');$('[data-bind=\"tool-input\"]').focus();}else notify('本地 JSON 与字段校验通过，尚未执行工具。');}",
+    "tool-example": "()=>{if(S.toolValidated){S.toolResult=true;render();}}",
+    "export-mcp": "()=>{const c=S.data.connections.find(x=>x.id===S.toolConnection);downloadFile(c.name+'-no-secrets.json',JSON.stringify({demo:true,name:c.name,url:c.url,transport:c.transport,credential:'REQUIRES_REBIND',directory_version:c.version},null,2),'application/json;charset=utf-8');}",
+    "phone-example": "el=>{if(S.page!=='P17'){notify('这里只展示编辑预览，不发起对话。');return;}sendPhone(el.dataset.input);}",
+    "new-phone-session": "()=>{if(S.phoneMessages.length||S.phoneDraft)openModal('新建会话',note('将清空当前体验对话，使用所选来源的最新首页配置。','warn'),btn('取消','close-modal')+btn('新建会话','confirm-new-phone',{cls:'primary'}),'new-phone');else{clearMobileSession();render();}}",
+    "confirm-new-phone": "()=>{clearMobileSession();closeModal(true);render();}",
+    "save-experience": "()=>{if(!S.dirtyDomains.has('experience'))return notify('没有待保存的首页修改。');if(!saveDraft(false))return;if($('#modal').open)closeModal(true);render();notify('首页草稿已保存，发布入口保持不变。');}",
+    "save-card-library": "()=>{if(S.dirtyDomains.has('cards'))saveAll();render();notify('本地卡片配置已保存。');}",
+    "preview-home-config": "el=>{const t=S.data.mobileTemplates.find(t=>t.id===el.dataset.id);if(t)ACTIONS['mobile-template-preview'](el);else{const h=S.data.homePresets.find(h=>h.id===el.dataset.id);if(h)ACTIONS['open-home-link'](el);}}",
+    "open-home-link": "el=>{const h=S.data.homePresets.find(x=>x.id===el.dataset.id);S.editH5=h.id;openModal('编辑 H5 连接',field('页面名称','h5-name',h.name,{required:true})+field('地址或路由','h5-url',h.h5==='未连接'?'':h.h5,{required:true,placeholder:'/h5/service-home 或 https://example.invalid/page'})+note('只保存地址，不嵌入或请求远端页面。配置状态与连接健康相互独立。'),btn('取消','close-modal')+btn('保存连接配置','save-home-link',{cls:'primary'}),'h5');}",
+    "copy-home-link": "el=>{const item=HOME_CONFIGS.find(x=>x.id===el.dataset.id)||HOME_CONFIGS[0];copyText(item.h5);notify('已复制示例页面地址。');}",
+    "mark-home-link": "()=>{closeModal(true);notify('已记录 H5 连接意图（演示）。');}",
+    "preview-card-template": "el=>{const c=S.data.cards.find(c=>c.id===el.dataset.id);openModal('卡片预览 · '+c.name,`<div class=\"split-layout\"><section style=\"padding:16px;background:#f7f9fc;border-radius:12px\">${resultCard(c.preview,c.tone,c)}</section><aside>${facts([['卡片类型',esc(c.kind)],['模板版本',esc(c.version)],['状态',badge(c.status,c.status==='已发布'?'ok':'')],['草稿版本','d'+c.draft],['数据来源','本地固定示例']])}<div class=\"rule\"></div><div class=\"template-fields\">${c.fields.map(f=>`<span>${esc(f)}</span>`).join('')}</div></aside></div>`,btn('关闭','close-modal')+btn('编辑卡片','edit-design-card',{data:`data-id=\"${c.id}\"`})+btn('发布卡片','publish-card-template',{cls:'primary',data:`data-id=\"${c.id}\"`}),'card-preview',true);}",
+    "card-version-history": "el=>{const c=S.data.cards.find(c=>c.id===el.dataset.id)||selectedCard();openModal('版本管理 · '+c.name,`<div class=\"row\" style=\"margin-bottom:18px\">${badge('当前 '+c.version,c.status==='已发布'?'ok':'')}<span class=\"small muted\">草稿 d${c.draft}</span></div>`+table(['版本','状态','更新时间'],c.history.length?c.history:[['尚未发布','草稿','当前本地会话']],'small-table')+`<div style=\"margin-top:16px\">${note('原始历史记录为示例。此版本中的新发布会保留本地只读快照。')}</div>`,btn('关闭','close-modal')+btn('发布当前草稿','publish-card-template',{cls:'primary',data:`data-id=\"${c.id}\"`}),'card-history',true);}",
+    "publish-card-template": "el=>{const c=S.data.cards.find(c=>c.id===el.dataset.id)||selectedCard();if(S.dirty)return notify('请先保存草稿修改，再发布卡片。');S.pendingCard=c.id;openModal('发布卡片',facts([['卡片名称',esc(c.name)],['来源草稿','d'+c.draft],['影响范围','后续本地预览与新建配置'],['线上服务','不会改变']])+`<div class=\"rule\"></div>${note('将保存一份本地只读快照，并标记当前卡片为已发布。','warn')}`,btn('取消','close-modal')+btn('确认本地发布','confirm-card-publish',{cls:'primary'}),'publish-card');}",
+    "public-providers": "()=>openModal('公共模型厂商',note('公共目录不包含你的账户凭据。配置连接后才加入当前账户列表。')+`<div class=\"providers-grid\">${FIXTURES.publicProviders.map(n=>btn(`<span class=\"provider-letter\">${esc(n[0])}</span><span class=\"provider-name\">${esc(n)}</span>${icon('plus')}`,'provider-config',{data:`data-provider=\"${esc(n)}\"`,cls:'provider-option'})).join('')}</div>`,btn('关闭','close-modal'),'public-providers',true)",
+    "provider-config": "el=>providerForm(el.dataset.provider)",
+    "custom-provider": "()=>providerForm('自定义厂商')",
+    "edit-provider": "el=>providerForm('',el.dataset.id)",
+    "save-provider": "()=>{if(!validate([['provider-name','连接名称'],['provider-url','服务地址']],[['provider-url',urlValid,'请输入有效 HTTP / HTTPS 地址，不能包含用户名或密码。'],['provider-credential',credentialAliasValid,'只接受短凭据别名，不接受 API Key 或令牌。']]))return;const p=S.data.providers.find(p=>p.id===S.editProviderId),obj={id:p?.id||'provider-'+Date.now().toString(36),name:S.providerName||'自定义厂商',alias:val('provider-name'),url:val('provider-url'),protocol:S.form['provider-protocol']||'待目录适配',credential:val('provider-credential'),models:p?.models||0,status:'未验证'};if(p)Object.assign(p,obj);else S.data.providers.push(obj);commit();closeModal(true);render();notify('已保存本地连接草稿；没有测试连接或提交凭据。');}",
+    "model-info": "()=>openModal('模型能力',note('示例模型不对应真实模型 ID。厂商能力、参数范围与价格必须由正式目录提供，不在原型中猜测。'),btn('关闭','close-modal',{cls:'primary'}),'model-info')",
+    "credential-info": "()=>openModal('凭据授权',note('这里仅保留凭据别名占位，不存储或展示真实密钥。加入项目不会自动共享个人凭据。'),btn('关闭','close-modal',{cls:'primary'}),'credential')",
+    "export-records": "()=>{const rows=[['data_type','run_id','app','version','status','duration_source'],[...['demo',FIXTURES.run.id,FIXTURES.run.app,FIXTURES.run.version,'示例完成','素材包示例']],...(S.localRuns||[]).map(r=>['local-demo',r.id,r.app,r.version,r.status,'未采集'])];downloadFile('agent-runs-demo.csv','\\uFEFF'+rows.map(r=>r.map(csvCell).join(',')).join('\\r\\n'),'text/csv;charset=utf-8');}",
+    "save-external": "()=>{if(!validate([['external-name','连接名称'],['external-url','调用地址']],[['external-url',urlValid,'请输入有效的 HTTP / HTTPS 地址。'],['external-timeout',v=>/^\\d+$/.test(v)&&+v>=1&&+v<=3600,'超时必须是 1–3600 秒的整数。'],['external-credential',credentialAliasValid,'只接受短凭据别名，不接受 API Key 或令牌。']]))return;S.data.external={name:val('external-name'),url:val('external-url'),mode:S.form['external-mode']||'基础调用',credentialAlias:val('external-credential'),timeout:val('external-timeout'),health:'未验证'};commit();notify('外部连接草稿已保存到此浏览器；尚未验证服务。');}",
+    "knowledge-connect": "()=>openModal('接入知识服务',field('连接名称','knowledge-name',S.data.knowledge?.name||'',{required:true})+field('检索服务地址','knowledge-url',S.data.knowledge?.url||'',{required:true,placeholder:'https://example.invalid/retrieval'})+note('知识底座与接口合同尚未确认。此处仅保存连接草稿，不上传、切分或索引文档。'),btn('取消','close-modal')+btn('保存连接草稿','save-knowledge',{cls:'primary'}),'knowledge')",
+    "save-knowledge": "()=>{if(!validate([['knowledge-name','连接名称'],['knowledge-url','检索服务地址']],[['knowledge-url',urlValid,'请输入有效的 HTTP / HTTPS 地址。']]))return;S.data.knowledge={name:val('knowledge-name'),url:val('knowledge-url')};commit();closeModal(true);render();}",
+    "new-space": "()=>openModal('创建空间',field('空间名称','space-name','',{required:true,help:'最多 64 个字符。'})+fieldHtml('所属租户',`<p class=\"small\">示例租户</p>`)+note('仅创建本地空间记录，不执行真实租户授权或共享个人凭据。'),btn('取消','close-modal')+btn('创建本地空间','save-space',{cls:'primary'}),'space')",
+    "save-space": "()=>{if(!validate([['space-name','空间名称']],[['space-name',v=>v.trim().length<=64,'名称不能超过 64 个字符。']]))return;S.data.spaces.push({id:'space-'+Date.now().toString(36),name:val('space-name').trim(),members:1,scope:'个人私有',role:'空间编辑者',status:'本地草稿'});commit();closeModal(true);render();}",
+    "space-members": "el=>{const sp=S.data.spaces.find(s=>s.id===el.dataset.id);openModal('成员与角色 · '+sp.name,table(['成员','角色','敏感链路'],[['项目建设者','空间编辑者','示例可见'],...(sp.members>1?[['使用者 A','空间使用者','不可见'],['观测者 B','观测者','未授予']]:[])] ,'small-table')+`<div style=\"margin-top:20px\">${note('当前不修改真实角色或授权。界面可见性不能替代服务端权限校验。')}</div>`,btn('关闭','close-modal',{cls:'primary'}),'space-members',true);}",
+    "save-checks": "()=>{commit();notify('已保存本地人工检查记录，服务健康状态未改变。');}",
+    "export-delivery": "()=>downloadFile('delivery-checks-local.json',JSON.stringify({demo:true,environment:'测试',onlineChecksCollected:false,manualChecks:S.data.checks.map(i=>['资源边界','模型与MCP联调','部署发布','备份回滚'][i])},null,2),'application/json;charset=utf-8')",
+    "unavailable": "()=>{}",
+    "app-menu": "el=>{const a=S.data.apps.find(x=>x.id===el.dataset.id);openModal(a.name,facts([['类型',esc(a.kind)],['状态',badge(a.status,a.version?'ok':'')],['当前版本',esc(a.version||'未发布')]]),btn('关闭','close-modal')+btn('编辑应用','edit-app',{cls:'primary',icon:'edit',data:`data-id=\"${a.id}\"`})+btn('应用详情','open-app',{data:`data-id=\"${a.id}\"`}),'app-menu');}",
+    "open-quick-options": "()=>openModal('选择开始方式',`<div class=\"stack\">${TEMPLATES.map(t=>`<button class=\"provider-option\" data-action=\"use-design-template\" data-id=\"${t.id}\">${resourceIcon(t.icon,t.tint)}<span class=\"provider-name\">${t.name}<small class=\"muted\" style=\"display:block;font-size:11px\">${t.desc}</small></span>${icon('arrow')}</button>`).join('')}</div>`,btn('关闭','close-modal'),'start')",
+    "use-design-template": "el=>{const t=TEMPLATES.find(t=>t.id===el.dataset.id)||TEMPLATES[3];ACTIONS['create-app']();S.form['new-kind']=t.kind;const name=$('[data-bind=\"new-name\"]'),goal=$('[data-bind=\"new-goal\"]');name.value=t.id==='blank'?'':t.name+' · 副本';goal.value=t.goal;S.form['new-name']=name.value;S.form['new-goal']=goal.value;const trigger=$('[data-key=\"new-kind\"][data-action=\"select\"]');if(trigger)trigger.querySelector('span').textContent=t.kind;S.modal.dirty=false;name.focus();}",
+    "template-details": "el=>{const t=TEMPLATES.find(t=>t.id===el.dataset.id);openModal(t.name,`<div class=\"row\" style=\"margin-bottom:20px\">${resourceIcon(t.icon,t.tint)}<div><h3>${t.name}</h3><p class=\"small muted\">${t.desc}</p></div></div>`+facts([['成员结构',esc(t.kind)],['创建结果','本地应用草稿'],['模型 / 工具','需要另行配置并验证']])+`<div class=\"rule\"></div><p class=\"small muted\">${esc(t.goal||'自行填写明确的业务目标，从空白应用开始。')}</p>`,btn('关闭','close-modal')+btn('使用模板','use-design-template',{cls:'primary',data:`data-id=\"${t.id}\"`}),'template-details');}",
+    "design-switch": "el=>{designSwitchBeforeMobile(el);if(['showQuestions','showShortcuts'].includes(el.dataset.key)){render();$(`[data-action=\"design-switch\"][data-key=\"${el.dataset.key}\"]`)?.focus();}}",
+    "home-background": "el=>{S.data.experience.background=el.dataset.value;dirty('experience');render();}",
+    "move-module": "el=>{const arr=S.data.experience.modules,i=arr.findIndex(m=>m.id===el.dataset.id),j=i+Number(el.dataset.dir);if(j<0||j>=arr.length)return;[arr[i],arr[j]]=[arr[j],arr[i]];dirty('experience');render();$(`[data-action=\"move-module\"][data-id=\"${el.dataset.id}\"][data-dir=\"${el.dataset.dir}\"]`)?.focus();}",
+    "move-section": "el=>{const arr=S.data.experience.sections,i=arr.findIndex(m=>m.id===el.dataset.id);if(i===0)return;[arr[i],arr[i-1]]=[arr[i-1],arr[i]];dirty('experience');render();}",
+    "edit-home-module": "el=>{const m=S.data.experience.modules.find(x=>x.id===el.dataset.id);S.editModule=m.id;openModal('编辑服务入口',field('入口名称','home-module-name',m.name,{required:true})+field('入口说明','home-module-desc',m.desc,{required:true}),btn('取消','close-modal')+btn('应用到草稿','save-home-module',{cls:'primary'}),'home-module');}",
+    "add-home-module": "()=>{if(S.data.experience.modules.length>=6)return notify('当前布局最多显示 6 个快捷入口。');S.editModule=null;openModal('添加服务入口',field('入口名称','home-module-name','',{required:true})+field('入口说明','home-module-desc','',{required:true}),btn('取消','close-modal')+btn('添加到草稿','save-home-module',{cls:'primary'}),'home-module');}",
+    "save-home-module": "()=>{if(!validate([['home-module-name','入口名称'],['home-module-desc','入口说明']]))return;let m=S.data.experience.modules.find(m=>m.id===S.editModule);if(!m){m={id:'local-module-'+Date.now(),icon:'grid',tint:'neutral',enabled:true};S.data.experience.modules.push(m);}m.name=val('home-module-name').trim();m.desc=val('home-module-desc').trim();dirty('experience');closeModal(true);render();}",
+    "full-home-preview": "()=>mobilePreviewDialog('手机首页 · 当前草稿',S.data.experience)",
+    "apply-home-preset": "el=>{const t=S.data.mobileTemplates.find(t=>t.id===el.dataset.id);if(t)useMobileTemplate(t.id);}",
+    "new-home-link": "()=>{S.editH5=null;openModal('新增 H5 页面',field('页面名称','h5-name','',{required:true})+field('地址或路由','h5-url','',{required:true,placeholder:'/h5/service-home 或 https://example.invalid/page'})+note('只保存配置，不向外部页面发送请求。'),btn('取消','close-modal')+btn('保存连接配置','save-home-link',{cls:'primary'}),'h5');}",
+    "save-home-link": "()=>{if(!validate([['h5-name','页面名称'],['h5-url','地址或路由']],[['h5-url',v=>/^\\/(?!\\/)[\\w\\-/.?=&%#]*$/.test(v)||urlValid(v),'请输入项目内路由或有效 HTTP / HTTPS 地址。']]))return;let h=S.data.homePresets.find(h=>h.id===S.editH5);if(!h){h={id:'h5-'+Date.now(),layout:'外部 H5',entry:'连接 H5',title:val('h5-name'),question:'',desc:'用户配置的外部页面入口。'};S.data.homePresets.push(h);}h.name=val('h5-name').trim();h.h5=val('h5-url').trim();h.status='已配置';dirty('experience');closeModal(true);render();notify('H5 地址已写入草稿；请保存首页草稿，连接健康未验证。');}",
+    "edit-design-card": "el=>{S.selectedCard=el.dataset.id;navigate('P27');}",
+    "new-design-card": "()=>openModal('新建卡片模板',field('卡片名称','new-card-name','',{required:true})+field('用途说明','new-card-desc','',{required:true,area:true,rows:3}),btn('取消','close-modal')+btn('创建模板','create-design-card',{cls:'primary'}),'new-card')",
+    "create-design-card": "()=>{if(!validate([['new-card-name','卡片名称'],['new-card-desc','用途说明']]))return;const id='tpl-'+Date.now();S.data.cards.push({id,name:val('new-card-name').trim(),desc:val('new-card-desc').trim(),kind:'查询结果卡',preview:'订单信息卡',tone:'neutral',fields:['订单号','状态'],mappings:[{label:'订单号',path:'order_id'},{label:'状态',path:'status'}],version:'card-v0.1',draft:1,status:'草稿',history:[],snapshots:[]});S.selectedCard=id;commit();closeModal(true);actualNavigate('P27');notify('已创建本地卡片模板。');}",
+    "card-tone": "el=>{selectedCard().tone=el.dataset.value;dirty('cards');render();}",
+    "add-card-field": "()=>{selectedCard().mappings.push({label:'新字段',path:'source'});dirty('cards');render();}",
+    "remove-card-field": "el=>{selectedCard().mappings.splice(Number(el.dataset.index),1);dirty('cards');render();}",
+    "save-design-card": "()=>{const c=selectedCard();if(!c.name.trim()||c.name.length>64)return notify('卡片名称必须为 1–64 个字符。');c.fields=c.mappings.map(m=>m.label);if(!S.dirtyDomains.has('cards'))return notify('没有待保存的卡片修改。');saveAll();render();notify('卡片草稿已保存，已发布快照不变。');}",
+    "confirm-card-publish": "()=>{const c=S.data.cards.find(c=>c.id===S.pendingCard);const snapshot=clone(c);delete snapshot.snapshots;c.snapshots||=[];c.snapshots.push(snapshot);const old=parseInt(c.version.match(/\\.(\\d+)$/)?.[1]||'0',10);const major=c.version.match(/v(\\d+)/)?.[1]||'1';c.version='card-v'+major+'.'+(old+1);c.publishedVersion=c.version;c.status='已发布';c.history.unshift([c.version,'当前发布',timeLocal()]);c.history.slice(1).forEach(h=>{if(h[1]==='当前发布')h[1]='历史版本';});commit();closeModal(true);render();notify('卡片已本地发布，发布快照已保留。');}",
+    "play-experience": "()=>{if(S.experiencePlaying)return;S.experiencePlaying=true;render();S.experienceTimer=setTimeout(()=>{S.experiencePlaying=false;setMockPhoneScenario(S.mockScenario);render();announce('Mock 示例回放完成。');},500);}",
+    "stop-experience": "()=>{clearTimeout(S.experienceTimer);S.experiencePlaying=false;render();notify('回放已停止，原有记录保留。');}",
+    "export-phone-run": "()=>{if(!S.phoneRun)return notify('当前没有体验记录。');downloadFile('experience-run.json',JSON.stringify({demo:true,run:S.phoneRun,homeVersion:S.phoneSession?.homeVersion,homeStyle:S.phoneSession?.home.mobileStyle,messages:S.phoneMessages},null,2),'application/json;charset=utf-8');}",
+    "notifications": "()=>{notificationsBeforeClean();$$('.notification-item').forEach(el=>{if(el.querySelector('strong')?.textContent==='页面设计已统一')el.remove();});}",
+    "settings-tab": "el=>{S.settingsTab=el.dataset.value;render();}",
+    "save-ui-settings": "()=>{if(!S.data.uiSettings.projectName.trim()||!S.data.uiSettings.name.trim())return notify('项目名称和显示名称不能为空。');saveAll();render();notify('工作台显示设置已保存到此浏览器。');}",
+    "white-theme": "()=>notify('当前采用已确认的浅色设计；没有切换全站强调色。')",
+    "export-design-data": "()=>downloadFile('agent-studio-local-config.json',JSON.stringify({demo:true,schema:1,data:S.data},null,2),'application/json;charset=utf-8')",
+    "confirm-reset-design": "()=>openModal('重置本地原型数据',note('将清除本版本在浏览器中的全部草稿、卡片修改与显示设置。不会影响原始 HTML 或线上系统。','warn'),btn('保留数据','close-modal')+btn('确认重置','reset-design-data',{cls:'danger-button'}),'reset-design')",
+    "reset-design-data": "()=>{try{localStorage.removeItem(STORAGE_KEY);}catch{}S.dirty=false;S.modelDraft='';S.agentDraft='';S.phoneDraft='';location.reload();}",
+    "design-states": "()=>openModal('交互状态预览',`<p class=\"small muted\">检查空数据、加载中、访问受限和未确认结果等界面。</p><div class=\"state-picker\">${[['loading','加载中'],['empty','空数据'],['nomatch','无匹配'],['error','加载失败'],['forbidden','没有权限'],['unknown','结果未确认'],['conflict','草稿冲突'],['expired','记录过期'],['redacted','已脱敏'],['unsupported','未支持']].map(([v,l])=>btn(l,'preview-state',{data:`data-state=\"${v}\"`})).join('')}</div>`,btn('关闭','close-modal'),'design-states')",
+    "mobile-template-apply": "el=>useMobileTemplate(el.dataset.id)",
+    "mobile-template-preview": "el=>{const t=S.data.mobileTemplates.find(t=>t.id===el.dataset.id);if(!t)return;mobilePreviewDialog(t.name,templateHome(t),btn('关闭','close-modal')+btn('使用模板','mobile-template-apply',{cls:'primary',data:`data-id=\"${t.id}\"`}));}",
+    "mobile-template-save": "()=>openModal('另存为首页模板',field('模板名称','mobile-template-name','',{required:true,attrs:'maxlength=\"64\"'})+facts([['来源',esc(mobileStyle(S.data.experience.mobileStyle).name)],['包含内容','手机布局、首屏文字与输入区配置']]),btn('取消','close-modal')+btn('保存模板','mobile-template-save-confirm',{cls:'primary'}),'mobile-template-save')",
+    "mobile-template-save-confirm": "()=>{\n  if(!validate([['mobile-template-name','模板名称']],[['mobile-template-name',v=>v.trim().length<=64,'模板名称不能超过 64 个字符。']]))return;\n  const name=val('mobile-template-name').trim();if(S.data.mobileTemplates.some(t=>t.name===name)){fieldError('mobile-template-name','已有同名模板。');return;}\n  const t={id:'mobile-custom-'+Date.now(),name,builtin:false,style:S.data.experience.mobileStyle,config:clone(S.data.experience),pattern:mobileStyle(S.data.experience.mobileStyle).pattern};\n  S.data.mobileTemplates.push(t);S.committed.mobileTemplates=clone(S.data.mobileTemplates);persistMobileTemplates();closeModal(true);S.homeTab='首页模板';render();notify('已另存为首页模板；当前配置的保存状态不变。');\n }",
+    "mobile-template-rename": "el=>{const t=S.data.mobileTemplates.find(t=>t.id===el.dataset.id);if(!t||t.builtin)return;S.editMobileTemplate=t.id;openModal('重命名模板',field('模板名称','mobile-template-name',t.name,{required:true,attrs:'maxlength=\"64\"'}),btn('取消','close-modal')+btn('保存名称','mobile-template-rename-confirm',{cls:'primary'}),'mobile-template-rename');}",
+    "mobile-template-rename-confirm": "()=>{if(!validate([['mobile-template-name','模板名称']],[['mobile-template-name',v=>v.trim().length<=64,'名称不能超过 64 个字符。']]))return;const name=val('mobile-template-name').trim(),t=S.data.mobileTemplates.find(t=>t.id===S.editMobileTemplate);if(S.data.mobileTemplates.some(x=>x.id!==t.id&&x.name===name)){fieldError('mobile-template-name','已有同名模板。');return;}t.name=name;S.committed.mobileTemplates=clone(S.data.mobileTemplates);persistMobileTemplates();closeModal(true);render();}",
+    "mobile-source-confirm": "()=>{clearMobileSession();S.phoneSource=S.pendingMobileSource;closeModal(true);render();}",
+    "mobile-experience-draft": "()=>{\n  const next=()=>{if(S.phoneSession||S.phoneMessages.length||S.phoneDraft){openModal('预览已保存首页',note('将使用已保存草稿开始新会话。当前体验对话会被清空。','warn'),btn('取消','close-modal')+btn('新建草稿体验','mobile-start-draft-confirm',{cls:'primary'}),'mobile-preview-draft');}\n   else ACTIONS['mobile-start-draft-confirm']();};guardNavigation('P17',next);\n }",
+    "mobile-start-draft-confirm": "()=>{clearMobileSession();S.mockPhoneInitialized[S.activeApp]=true;S.phoneSource='draft';closeModal(true);actualNavigate('P17');}",
+    "mobile-home-publish": "()=>{\n  if(S.dirty)return notify('请先保存草稿，再发布首页。');\n  const e=savedMobileHome();if(!e.title.trim())return notify('应用显示名称不能为空。');\n  S.nextMobileVersion='home-v'+(mobileReleaseRecord().releases.length+1);\n  openModal('发布 AI 对话首页',facts([['应用',esc(activeApp().name)],['首页模板',esc(mobileStyle(e.mobileStyle).name)],['来源草稿','exp-'+e.revision],['新版本',S.nextMobileVersion],['生效范围','智能体验中的新会话']])+`<div class=\"rule\"></div>${note('已开始的会话继续使用原首页快照。发布仅更新此原型的本地版本。','warn')}`,btn('取消','close-modal')+btn('确认发布','mobile-home-publish-confirm',{cls:'primary'}),'mobile-home-publish');\n }",
+    "mobile-home-publish-confirm": "()=>{\n  if(S.dirty)return notify('存在未保存修改，请重新保存并确认发布。');const r=mobileReleaseRecord(),e=savedMobileHome();\n  r.releases.push({id:S.nextMobileVersion,snapshot:clone(e),date:timeLocal(),demo:true});r.current=S.nextMobileVersion;commit();closeModal(true);render();notify('对话首页已本地发布，新会话可选择该版本。');\n }",
+    "mobile-version-preview": "el=>{const r=mobileReleaseRecord().releases.find(r=>r.id===el.dataset.id);if(r)mobilePreviewDialog(r.id+' · 只读快照',r.snapshot);}",
+    "mobile-version-rollback": "el=>{S.pendingMobileVersion=el.dataset.id;openModal('回滚对话首页',facts([['当前版本',mobileReleaseRecord().current],['目标版本',S.pendingMobileVersion],['生效范围','后续新建会话']])+`<div class=\"rule\"></div>${note('回滚不覆盖草稿，不改变已有会话。','warn')}`,btn('取消','close-modal')+btn('确认回滚','mobile-version-rollback-confirm',{cls:'primary'}),'mobile-home-rollback');}",
+    "mobile-version-rollback-confirm": "()=>{mobileReleaseRecord().current=S.pendingMobileVersion;commit();closeModal(true);render();notify('已回滚本地首页发布入口。');}",
+    "mobile-bind-h5": "el=>{S.data.experience.h5Id=S.data.experience.h5Id===el.dataset.id?'':el.dataset.id;dirty('experience');render();}",
+    "mobile-open-h5": "el=>{const h=S.data.homePresets.find(h=>h.id===el.dataset.id);if(h)openModal(h.name,facts([['地址',esc(h.h5)],['连接状态','未验证']])+note('当前演示不请求或打开外部页面。'),btn('关闭','close-modal'),'mobile-h5');}",
+    "mobile-history": "()=>openModal('当前会话',S.phoneMessages.length?table(['消息','首页版本'],S.phoneMessages.map(m=>[esc(m.text),esc(S.phoneSession?.homeVersion||'未固定')])):empty('暂无消息','','','chat'),btn('关闭','close-modal'),'mobile-history')",
+    "mobile-attachment": "()=>openModal('附件',note('当前未接入附件服务。'),btn('关闭','close-modal'),'mobile-unavailable')",
+    "mobile-voice": "()=>openModal('语音输入',note('当前未接入语音服务，不申请麦克风权限。'),btn('关闭','close-modal'),'mobile-unavailable')",
+    "demo-details": "()=>openModal('UI Mock 环境',`<div class=\"demo-details\">${facts([['数据来源','预置 Mock + 当前浏览器编辑'],['观测数据','Agent、会话、运行、模型调用与日志'],['外部请求','无'],['首页配置对象','智能体验中的手机 AI 对话首页']])}<p>时间、Token、执行状态均为界面展示用的模拟数据，不代表真实服务调用。手机首页模板及原有草稿、发布、回滚交互保持不变。</p></div>`,btn('交互状态示例','design-states',{cls:'ghost'})+btn('关闭','close-modal'),'demo-details')",
+    "ui-page": "el=>{const p=pagerState(el.dataset.pager);p.page=Math.max(1,Math.min(Number(el.dataset.number)||1,p.totalPages));if(S.page==='P20')render();else applyPagedList();const bar=$(`[data-pager-bar=\"${CSS.escape(el.dataset.pager)}\"]`);const current=$('[aria-current=\"page\"]',bar||document);current?.focus({preventScroll:true});announce('已切换到第 '+p.page+' 页。');}",
+    "ui-page-jump": "el=>{const key=el.dataset.pager,input=$(`[data-page-jump=\"${CSS.escape(key)}\"]`),p=pagerState(key),n=Number(input?.value);if(!Number.isInteger(n)||n<1||n>p.totalPages){input?.setAttribute('aria-invalid','true');const error=$(`[data-pager-error=\"${CSS.escape(key)}\"]`);if(error){error.hidden=false;error.textContent='请输入 1–'+p.totalPages+' 之间的整数页码';}input?.focus();return;}p.page=n;if(S.page==='P20')render();else applyPagedList();announce('已跳转到第 '+n+' 页。');}",
+    "observe-session": "el=>{S.observe.session=el.dataset.id;S.observe.query='';delete S.pagers['observe-runs'];delete S.pagers['observe-messages'];render();}",
+    "observe-reset": "()=>{Object.assign(S.observe,{category:'全部分类',agent:'all',session:'all',sessionQuery:'',query:'',status:'全部状态',range:'全部时间',level:'全部级别',model:'全部模型'});resetObservePages();render();}",
+    "mock-run-detail": "el=>showMockRunDetail(el.dataset.id)",
+    "mock-trace": "el=>{const r=findMockRun(el.dataset.id);if(!r)return;S.run=clone(r);S.trace=r.nodes[1]?.id||r.nodes[0].id;S.traceTab='概览';closeModal(true);navigate('P08');}",
+    "mock-call-detail": "el=>{const c=MOCK_UI.modelCalls.find(c=>c.id===el.dataset.id);if(!c)return;openModal('模型调用详情',`<div class=\"row\">${badge(c.model)}${mockStatus(c.status)}${badge('Mock')}</div><div class=\"rule\"></div>${facts([['调用 ID',`<span class=\"mono\">${c.id}</span>`],['Agent',c.app],['输入 / 输出 Token',mockNumber(c.inputTokens)+' / '+mockNumber(c.outputTokens)],['耗时',mockDuration(c.duration)]])}<div class=\"rule\"></div><span class=\"subtle-label\">请求</span><pre class=\"code-plain\">${esc(JSON.stringify(c.request,null,2))}</pre><div class=\"rule\"></div><span class=\"subtle-label\">响应</span><pre class=\"code-plain\">${esc(JSON.stringify(c.response,null,2))}</pre>`,btn('关闭','close-modal')+btn('关联运行','mock-run-detail',{data:`data-id=\"${c.runId}\"`,cls:'primary'}),'mock-call',true);}",
+    "mock-log-detail": "el=>{const l=MOCK_UI.logs.find(l=>l.id===el.dataset.id);if(!l)return;openModal('日志详情',facts([['时间',l.date],['级别',mockStatus(l.level)],['服务',l.component],['日志',esc(l.message)]])+`<div class=\"rule\"></div><pre class=\"code-plain\">${esc(JSON.stringify(l.detail,null,2))}</pre>`,btn('关闭','close-modal')+btn('关联运行','mock-run-detail',{data:`data-id=\"${l.runId}\"`,cls:'primary'}),'mock-log');}",
+    "mock-state-confirm": "()=>{const state=S.pendingMockState;closeModal(true);setMockPhoneScenario(state);render();}",
+    "mock-open-observe": "()=>{const a=agentDefinition(S.activeApp);Object.assign(S.observe,{category:MOCK_CATEGORIES.includes(a.category)?a.category:'全部分类',agent:MOCK_AGENTS.some(x=>x.id===a.id)?a.id:'all',session:MOCK_UI.sessions.some(s=>s.id===S.phoneRun?.sessionId)?S.phoneRun.sessionId:'all',status:'全部状态',query:'',sessionQuery:''});S.recordTab='Agent 运行';resetObservePages();navigate('P20');}",
+    "export-observe-mock": "()=>{let records;if(S.recordTab==='Agent 运行')records=observeRuns({useSession:true});else if(S.recordTab==='模型调用'||S.recordTab==='统计')records=observedModelCalls();else{const ids=new Set(observeRuns().map(r=>r.id));records=MOCK_UI.logs.filter(l=>ids.has(l.runId)&&(S.observe.level==='全部级别'||l.level===S.observe.level));}downloadFile('agent-studio-observation-mock.json',JSON.stringify({mock:true,dataset:S.recordTab,filters:S.observe,total:records.length,records},null,2),'application/json;charset=utf-8');}",
+    "export-mock-trace": "()=>downloadFile('trace-mock.json',JSON.stringify({mock:true,run:S.run},null,2),'application/json;charset=utf-8')",
+    "export-mock-context": "()=>{const n=S.run.nodes.find(n=>n.id===S.trace);downloadFile('context-mock.json',JSON.stringify({mock:true,run_id:S.run.id,node:n},null,2),'application/json;charset=utf-8');}",
+    "hb-seed": "el=>{const t=HB_HOME_TEMPLATES.find(t=>t.id===el.dataset.seed);if(t)hbStart(t.request);}",
+    "hb-template": "el=>{const t=HB_HOME_TEMPLATES.find(t=>t.id===el.dataset.id);if(t)hbStart(t.request);}",
+    "hb-home": "function hbGoHome(){if(HB.generating){HB.generationToken++;HB.generating=false;HB.visiblePrompt=HB.config.prompt;HB.phase=4;HB.messages=HB.messages.map(m=>m.pending?{role:'assistant',text:'已保留当前配置草稿。',changes:['可继续编辑提示词与资源关联']}:m);}HB.mode='home';hbCache();render();$('.hb-start-form textarea')?.focus({preventScroll:true});}",
+    "hb-resume": "()=>{HB.mode='build';render();hbAnimate(null,'');$('.hb-transcript')?.scrollTo(0,999999);}",
+    "hb-replace-start": "()=>{const text=HB.pendingStart;closeModal(true);hbStart(text,true);}",
+    "hb-new": "()=>{if(HB.dirty)openModal('新建 Agent',note('新建会替换当前对话和未保存配置。','warn'),btn('取消','close-modal')+btn('放弃并新建','hb-reset',{cls:'danger-button'}),'hb-new');else ACTIONS['hb-reset']();}",
+    "hb-reset": "()=>{closeModal(true);HB.generationToken++;Object.assign(HB,{mode:'home',ready:false,generating:false,input:'',chatInput:'',attachments:[],messages:[],dirty:false,savedAppId:null,appRevision:null,stagedSkills:[],lastChange:null});try{localStorage.removeItem(HB_CACHE_KEY);}catch{}render();$('.hb-start-form textarea')?.focus();}",
+    "hb-tab": "el=>{if(HB.generating)return;HB.activeTab=el.dataset.tab;hbRefreshEditor();$(`[data-action=\"hb-tab\"][data-tab=\"${HB.activeTab}\"]`)?.focus({preventScroll:true});}",
+    "hb-pane": "el=>{HB.mobilePane=el.dataset.pane;hbDraw();}",
+    "hb-link-skills": "function hbOpenSkills(){\n HB.picker={type:'skills',selected:new Set(HB.config.skills)};\n const all=[...S.data.skills,...HB.stagedSkills.filter(s=>!S.data.skills.some(x=>x.id===s.id))];\n const body=`<div class=\"hb-picker-search\"><input data-hb-picker-search aria-label=\"搜索 Skills\" placeholder=\"搜索名称或用途…\"><span data-hb-selected-count>已选 ${HB.picker.selected.size} 项</span></div><div class=\"hb-picker-list\">${all.map(sk=>`<label class=\"hb-picker-row\" data-hb-filter-row><input type=\"checkbox\" data-hb-resource=\"skills\" value=\"${esc(sk.id)}\" ${HB.picker.selected.has(sk.id)?'checked':''}><span><strong>${esc(sk.name)}</strong><small>${esc(sk.desc)}</small></span><span class=\"hb-picker-meta\">v${sk.version} · ${sk.hbLocal?'当前草稿':'资源库'}</span></label>`).join('')}</div><div class=\"inline-empty\" data-hb-picker-empty hidden>没有匹配的 Skills</div>`;\n openModal('关联 Skills',body,btn('取消','close-modal')+btn('确认关联','hb-apply-resources',{cls:'primary'}),'hb-picker',true);$('#modal').classList.add('hb-resource-dialog');\n}",
+    "hb-link-mcp": "function hbOpenMcp(){\n HB.picker={type:'mcp',selected:new Set(HB.config.tools)};\n const body=`<div class=\"hb-picker-search\"><input data-hb-picker-search aria-label=\"搜索 MCP 或工具\" placeholder=\"搜索 MCP 服务或工具…\"><span data-hb-selected-count>已选 ${HB.picker.selected.size} 项</span></div><div class=\"hb-picker-list\">${S.data.connections.map(c=>`<section class=\"hb-picker-group\" data-hb-filter-row><div class=\"hb-picker-group-head\">${icon('plug')}<strong>${esc(c.name)}</strong>${badge(c.health||'未验证')}<small>${esc(c.transport)}</small></div>${c.tools.map(t=>`<label class=\"hb-picker-row\"><input type=\"checkbox\" data-hb-resource=\"mcp\" value=\"${esc(c.id+':'+t.name)}\" ${HB.picker.selected.has(c.id+':'+t.name)?'checked':''}><span><strong>${esc(t.name)}</strong><small>${esc(t.desc)}</small></span><span class=\"hb-picker-meta\">${t.readOnly?'只读':'写操作 · 需确认'}</span></label>`).join('')||'<p class=\"small muted\">工具目录尚未获取</p>'}</section>`).join('')}</div><div class=\"inline-empty\" data-hb-picker-empty hidden>没有匹配的 MCP 工具</div>`;\n openModal('关联 MCP 与工具',body,btn('取消','close-modal')+btn('确认关联','hb-apply-resources',{cls:'primary'}),'hb-picker',true);$('#modal').classList.add('hb-resource-dialog');\n}",
+    "hb-apply-resources": "()=>{if(!HB.picker)return;HB.config[HB.picker.type==='skills'?'skills':'tools']=[...HB.picker.selected];HB.picker=null;hbMarkDirty();closeModal(true);hbDraw();hbAnnounce('关联资源已更新。');}",
+    "hb-new-skill": "()=>spNew('builder')",
+    "hb-edit-skill": "el=>spOpenBuilderSkill(el.dataset.id)",
+    "hb-save-skill": "()=>spSave()",
+    "hb-skill-mode": "el=>{const preview=el.dataset.mode==='预览';$('[data-hb-skill-preview]').innerHTML=formatText(val('hb-skill-body'));$('[data-hb-skill-edit]').hidden=preview;$('[data-hb-skill-preview]').hidden=!preview;$$('[data-action=\"hb-skill-mode\"]').forEach(b=>b.className=b===el?'soft-button':'ghost');}",
+    "hb-unlink-skill": "el=>{HB.config.skills=HB.config.skills.filter(id=>id!==el.dataset.id);hbMarkDirty();hbDraw();}",
+    "hb-unlink-mcp": "el=>{HB.config.tools=HB.config.tools.filter(k=>!k.startsWith(el.dataset.id+':'));hbMarkDirty();hbDraw();}",
+    "hb-copy-prompt": "()=>copyText(HB.config.prompt)",
+    "hb-save": "()=>hbSave()",
+    "hb-save-copy": "()=>{closeModal(true);hbSave({newCopy:true});}",
+    "hb-open-agent": "()=>{if(!hbSave({silent:true}))return;switchApplication(HB.savedAppId,'P06');}",
+    "hb-export": "()=>downloadFile('agent-creation-draft.json',JSON.stringify({schema:1,mock:true,application_id:HB.savedAppId,revision:HB.appRevision,agent:HB.config,skills:hbSelectedSkills(),mcp:hbConnections().map(c=>({id:c.id,name:c.name,url:c.url,tools:c.selectedTools.map(t=>t.name),health:c.health})),conversation:HB.messages.filter(m=>!m.pending),published:false},null,2),'application/json;charset=utf-8')",
+    "hb-undo": "()=>{if(!HB.lastChange)return;const x=HB.lastChange;HB.config=clone(x.config);HB.stagedSkills=clone(x.stagedSkills);HB.lastChange=null;HB.dirty=true;HB.messages.push({role:'assistant',text:'已撤销上一轮自动配置修改，恢复到补充要求前的草稿。'});hbDraw({scroll:true});hbCache();}",
+    "hb-nav-keep": "()=>{const p=HB.pendingNav;HB.pendingNav=null;closeModal(true);hbCache();hbOldGuard(p.target,p.callback);}",
+    "hb-nav-save": "()=>{const p=HB.pendingNav;closeModal(true);if(hbSave({silent:true})){HB.pendingNav=null;hbOldGuard(p.target,p.callback);}}",
+    "hb-observe-all": "()=>{S.recordTab='Agent 运行';Object.assign(S.observe,{category:'全部分类',agent:'all',session:'all',query:'',sessionQuery:'',status:'全部状态',range:'全部时间'});resetObservePages();navigate('P20');}",
+    "hb-attach": "()=>{let input=$('#hb-attachment-input');if(!input){input=document.createElement('input');input.type='file';input.id='hb-attachment-input';input.accept='.txt,.md,.json';input.hidden=true;document.body.append(input);input.addEventListener('change',async()=>{const file=input.files?.[0];if(!file)return;if(file.size>131072){notify('需求文档最大为 128 KB。');input.value='';return;}const text=await file.text();HB.attachments.push({name:file.name,text});input.value='';hbCache();render();notify('文档已加入本地需求上下文，未上传。');});}input.click();}",
+    "hb-remove-attachment": "el=>{HB.attachments.splice(Number(el.dataset.index),1);hbCache();render();}",
+    "sp-examples": "()=>{if(S.dirty&&S.page!=='P14')guardNavigation('P13',spExamples);else spExamples();}",
+    "sp-create-confirm": "el=>spCreateConfirm(el.dataset.context)",
+    "sp-file-select": "el=>spSelect(el.dataset.path)",
+    "sp-folder-toggle": "el=>{const se=SP.session,path=el.dataset.path;se.closed.has(path)?se.closed.delete(path):se.closed.add(path);spDraw();}",
+    "sp-file-close": "el=>{const se=SP.session;se.open=se.open.filter(p=>p!==el.dataset.path);if(!se.open.length)se.open=['SKILL.md'];if(se.selected===el.dataset.path)se.selected=se.open.at(-1);spDraw();}",
+    "sp-editor-mode": "el=>{SP.session.mode=el.dataset.mode;spDraw();}",
+    "sp-new-file": "()=>spNewFile()",
+    "sp-new-python": "()=>spNewFile('python')",
+    "sp-new-folder": "()=>spNewFile('folder')",
+    "sp-file-confirm": "el=>spCreateFile(el.dataset.type)",
+    "sp-file-menu": "el=>spMenu(el.dataset.path)",
+    "sp-folder-menu": "el=>spMenu(el.dataset.path,true)",
+    "sp-menu-add": "el=>spNewFile('file',el.dataset.path)",
+    "sp-menu-folder": "el=>spNewFile('folder',el.dataset.path)",
+    "sp-menu-download": "el=>spDownloadFile(el.dataset.path)",
+    "sp-download-file": "()=>spDownloadFile()",
+    "sp-rename": "el=>spRename(el.dataset.path,el.dataset.dir==='true')",
+    "sp-rename-confirm": "el=>spRenameConfirm(el.dataset.path,el.dataset.dir==='true')",
+    "sp-delete": "el=>spDelete(el.dataset.path,el.dataset.dir==='true')",
+    "sp-delete-confirm": "el=>spDeleteConfirm(el.dataset.path,el.dataset.dir==='true')",
+    "sp-metadata": "function spMetadata(){const pkg=spCurrent(),m=spBaseMetadata(pkg.files.find(f=>f.path==='SKILL.md')?.content||'');spAux('Skill 元数据',field('目录名称 / name','sp-meta-name',pkg.name,{required:true})+field('description','sp-meta-desc',m.values.description||pkg.desc,{required:true,area:true,rows:3})+field('compatibility（可选）','sp-meta-compat',m.values.compatibility||'',{placeholder:'例如：Requires Python 3.10+; no network access.'})+'<p class=\"sp-inline-help\">只更新以上字段，其他 frontmatter 和指令正文保留。</p>',btn('取消','sp-aux-close')+btn('应用到草稿','sp-metadata-confirm',{cls:'primary'}),'metadata');}",
+    "sp-metadata-confirm": "function spMetadataConfirm(){const name=val('sp-meta-name').trim(),desc=val('sp-meta-desc').trim(),compat=val('sp-meta-compat').trim(),pkg=spCurrent();if(!spNameValid(name))return spAuxError('目录名称格式不正确。');if(!desc||desc.length>1024)return spAuxError('description 需要 1–1024 个字符。');if(compat.length>500)return spAuxError('compatibility 最多 500 个字符。');if([...S.data.skills,...HB.stagedSkills].some(s=>s.name===name&&s.id!==pkg.id))return spAuxError('同名 Skill 已存在。');const f=pkg.files.find(f=>f.path==='SKILL.md');if(!f)return spAuxError('需要先提供 SKILL.md。');const updates={name,description:desc};if(compat)updates.compatibility=compat;f.content=spSetHeader(f.content,updates);if(!compat)f.content=f.content.replace(/^compatibility:[^\\n]*(?:\\n[ \\t]+[^\\n]*)*\\n/m,'');f.size=spSize(f.content);pkg.name=name;pkg.desc=desc;pkg.text=f.content;spMark('SKILL.md');spAuxClose(true);spDraw();}",
+    "sp-validate": "function spValidate(){const se=SP.session;se.checks=spChecks(se.working);se.checksShown=true;spDraw();return !se.checks.some(x=>x.kind==='error');}",
+    "sp-save": "()=>spSave()",
+    "sp-check-close": "()=>{SP.session.checksShown=false;spDraw();}",
+    "sp-aux-close": "()=>spAuxClose()",
+    "sp-aux-discard": "()=>spAuxClose(true)",
+    "sp-aux-keep": "()=>{$('#sp-dialog-foot').innerHTML=SP.aux.footer;}",
+    "sp-editor-close": "()=>spEditorClose()",
+    "sp-editor-discard": "()=>{spAuxClose(true);spEditorClose(true);}",
+    "sp-nav-save": "()=>{const next=SP.pendingNav;if(spSave({silent:true})){SP.pendingNav=null;spAuxClose(true);next.callback();}else spAuxError('请修正结构检查中的错误，当前修改已保留。');}",
+    "sp-nav-discard": "()=>{const next=SP.pendingNav;SP.pendingNav=null;spDiscard();spAuxClose(true);next.callback();}",
+    "sp-import-files": "()=>spImportDialog('files')",
+    "sp-pick-zip": "()=>$('#sp-zip-input').click()",
+    "sp-pick-directory": "()=>$('#sp-directory-input').click()",
+    "sp-pick-files": "()=>$('#sp-files-input').click()",
+    "sp-import-confirm": "function spImportConfirm(){\n try{if(!SP.pendingImport)throw Error('请先选择文件。');if(SP.importScope==='package'){\n  const pkg=clone(SP.pendingImport),name=val('sp-import-name').trim();if(!spNameValid(name))throw Error('目录名称格式不正确。');if(S.data.skills.some(s=>s.name===name))throw Error('同名 Skill 已存在，请更换目录名称。');\n  pkg.name=name;const f=pkg.files.find(f=>f.path==='SKILL.md');f.content=spSetHeader(f.content,{name});f.size=spSize(f.content);pkg.text=f.content;pkg.id=hbUid('skill');pkg.updated=timeLocal();\n  const checks=spChecks(pkg);if(checks.some(x=>x.kind==='error'))throw Error(checks.filter(x=>x.kind==='error').map(x=>x.title).join('\\n'));\n  S.data.skills.push(pkg);commit();S.query.P13='';S.filters['P13-status']='全部状态';spAuxClose(true);spOpenSkill(pkg.id);notify('Skill 包已导入，脚本未执行。');\n }else{\n  const base=val('sp-import-base').trim();if(base)spPath(base,true);const overwrite=$('#sp-import-overwrite')?.checked,pkg=clone(spCurrent());\n  for(const entry of SP.pendingImport){const path=spPath((base?base+'/':'')+entry.path,!!entry.directory);\n   if(entry.directory){if(!pkg.directories.includes(path)){spCheckAvailable(pkg,path,true);pkg.directories.push(path);}continue;}\n   const old=pkg.files.find(f=>f.path.toLowerCase()===path.toLowerCase());if(old&&!overwrite)throw Error('已有文件：'+path+'。请更换目标目录或明确允许替换。');\n   if(old&&old.path!==path)throw Error('存在仅大小写不同的文件：'+path);\n   if(!old)spCheckAvailable(pkg,path);const f={...entry,path};if(old)pkg.files[pkg.files.indexOf(old)]=f;else pkg.files.push(f);spAddParents(pkg,path);\n  }\n  const normalized=spNormalize(pkg);if(normalized.files.length>SP_LIMITS.files||normalized.files.reduce((n,f)=>n+f.size,0)>SP_LIMITS.packageBytes)throw Error('导入后超过 200 个文件或合计 8 MB 限制。');\n  SP.session.working=normalized;const added=SP.pendingImport.filter(x=>!x.directory);added.forEach(x=>SP.session.changed.add((base?base+'/':'')+x.path));if(added[0]){SP.session.selected=(base?base+'/':'')+added[0].path;SP.session.open.push(SP.session.selected);}spMark();spAuxClose(true);spDraw();notify('文件已加入当前草稿，请保存新版本。');\n }}catch(e){spAuxError(e.message);}\n}",
+    "sp-example-import": "el=>spExampleImport(el.dataset.id)",
+    "sp-example-download": "el=>spExampleDownload(el.dataset.id)",
+    "sp-export": "()=>spExport()",
+    "sp-export-row": "el=>spExport(spNormalize(S.data.skills.find(s=>s.id===el.dataset.id)))",
+    "sp-history": "function spHistory(){const pkg=spCurrent(),versions=[spNormalize(S.data.skills.find(x=>x.id===pkg.id)||pkg),...(S.data.skillHistory[pkg.id]||[]).slice().reverse().map(spNormalize)];SP.historyVersions=versions;spAux('版本与引用',`<div class=\"sp-history\">${versions.map((v,i)=>`<div class=\"sp-history-row\">${icon('package')}<div><strong>v${v.version}${i===0?' · 当前保存版本':''}</strong><small>${v.files.length} 个文件 · ${esc(v.updated||'')}${v.legacy?' · 历史记录':''}</small></div>${btn('查看文件','sp-history-open',{cls:'ghost',data:`data-index=\"${i}\"`})}${btn('导出 ZIP','sp-history-export',{cls:'ghost',icon:'download',data:`data-index=\"${i}\"`})}</div>`).join('')}</div><div class=\"sp-inline-help\">当前应用引用：${esc(S.data.members.filter(m=>m.skills.includes(pkg.id)).map(m=>m.name).join('、')||'无')}。查看历史不会替换当前草稿。</div>`,btn('关闭','sp-aux-close'),'history',true);}",
+    "sp-history-open": "el=>{const pkg=SP.historyVersions[+el.dataset.index],saved=SP.session;spAuxClose(true);SP.session=spSession(pkg,'history',{readonly:true,returnSession:saved});spEditorModal();}",
+    "sp-history-export": "el=>spExport(SP.historyVersions[+el.dataset.index])",
+    "sp-open-ref": "el=>{let ref=el.dataset.ref.split('#')[0];try{ref=decodeURIComponent(ref);}catch{}const parts=el.dataset.from.split('/').slice(0,-1);for(const p of ref.split('/')){if(p==='..')parts.pop();else if(p&&p!=='.')parts.push(p);}const path=parts.join('/');if(spCurrent().files.some(f=>f.path===path))spSelect(path);else notify('当前包中没有这个引用文件：'+path);}"
+  },
+  "views": {
+    "P01": "()=>cleanWorkbenchMarkup(original(),key)",
+    "P02": "()=>cleanWorkbenchMarkup(original(),key)",
+    "P03": "()=>cleanWorkbenchMarkup(original(),key)",
+    "P04": "()=>cleanWorkbenchMarkup(original(),key)",
+    "P05": "()=>cleanWorkbenchMarkup(original(),key)",
+    "P06": "()=>cleanWorkbenchMarkup(original(),key)",
+    "P07": "()=>cleanWorkbenchMarkup(original(),key)",
+    "P08": "function(){\n const r=S.run;if(!r?.mock)return originalTraceViewMock();const n=r.nodes.find(n=>n.id===S.trace)||r.nodes[1]||r.nodes[0];S.trace=n.id;\n const max=Math.max(r.duration,...r.nodes.map(n=>n.start+n.duration),.1),axis=Array.from({length:5},(_,i)=>`<span>${(max*i/4).toFixed(1)} s</span>`).join('');\n return `<div class=\"toolbar\">${goBtn('返回观测中心','P20','ghost','back')}<span class=\"mono\">${esc(r.id)}</span>${badge(r.app)}${mockStatus(r.status)}${badge('Mock')}<span class=\"grow\"></span>${goBtn('上下文检查','P09','','code')}${btn('导出链路','export-mock-trace',{icon:'download'})}</div>${mockNodeSummary(r)}<div class=\"trace-layout\"><section><div class=\"trace-table\"><div class=\"trace-table-head\"><div>调用实例</div><div class=\"time-axis\">${axis}</div></div>${r.nodes.map(x=>`<button class=\"trace-row ${n.id===x.id?'selected':''}\" data-action=\"select-trace\" data-id=\"${x.id}\" aria-pressed=\"${n.id===x.id}\"><span class=\"trace-tree-label\" style=\"--depth:${x.depth}\">${icon(x.type==='工具调用'?'plug':x.type==='模型调用'?'model':'network')}<span><strong>${esc(x.name)}</strong><small>${esc(x.type)} · ${x.status}</small></span></span><span class=\"trace-time-cell\"><span class=\"trace-bar-track\"><span class=\"trace-bar ${x.type==='工具调用'?'tool':''} ${x.status==='失败'?'failed-bar':''}\" style=\"--start:${Math.min(x.start/max*100,99)}%;--duration:${Math.max(.3,x.duration/max*100)}%\"></span></span></span></button>`).join('')}</div><div class=\"trace-bottom\"><h3>本轮输入</h3><p>${esc(r.input)}</p></div><div class=\"trace-bottom\"><h3>答复</h3><p>${esc(r.output)}</p></div></section><aside class=\"trace-detail\"><div class=\"detail-type\">${esc(n.type)}</div><h3>${esc(n.name)}</h3>${tabs(['概览','输入 / 输出'],S.traceTab,'trace-tab','slim')}${S.traceTab==='概览'?facts([['状态',mockStatus(n.status)],['耗时',mockDuration(n.duration)],['模型',esc(n.model||'—')],['Token',n.tokens?mockNumber(n.tokens.input+n.tokens.output):'—'],['数据来源','UI Mock']])+`<div class=\"rule\"></div><p class=\"small\">${esc(n.summary)}</p>`:`<span class=\"subtle-label\">输入</span><pre class=\"code-plain\">${esc(JSON.stringify(n.input||{message:r.input},null,2))}</pre><div class=\"rule\"></div><span class=\"subtle-label\">输出</span><pre class=\"code-plain\">${esc(JSON.stringify(n.output||{status:n.status},null,2))}</pre>`}<div class=\"evidence-actions\">${goBtn('检查上下文','P09','','code')}</div></aside></div>`;\n}",
+    "P09": "function(){\n const r=S.run;if(!r?.mock)return originalContextViewMock();const options=r.nodes.filter(n=>n.type==='模型调用');let n=options.find(n=>n.id===S.trace)||options[0];if(!n)return originalContextViewMock();S.trace=n.id;\n const request={mock:true,run_id:r.id,session_id:r.sessionId,invocation_id:n.id,model:n.model,parameters:{temperature:.2},messages:[{role:'system',content:'根据授权数据回答，保留来源；没有结果时说明状态。'},{role:'user',content:r.input}],context:n.input};\n let body;if(S.contextTab==='消息来源')body=table(['顺序','来源','作用范围','内容'],[['1','系统提示词','Agent','运行版本中的配置'],['2','用户输入','当前会话',esc(r.input)],['3','工具结果','当前运行',esc(r.nodes.filter(n=>n.type==='工具调用').map(n=>n.name).join('、'))]]);\n else if(S.contextTab==='压缩差异')body=panel('上下文状态',facts([['是否压缩','本条 Mock 未发生压缩'],['输入 Token',mockNumber(n.tokens?.input)],['原始消息条数','2'] ]));\n else if(S.contextTab==='资源注入')body=table(['资源','类型','固定版本','本次状态'],r.nodes.filter(n=>n.type==='工具调用').map(n=>[esc(n.name),'工具','v1',mockStatus(n.status)]));\n else body=`<div class=\"evidence-layout\">${codeBlock(request,'request.mock.json')}${panel('调用信息',facts([['模型',esc(n.model)],['输入 Token',mockNumber(n.tokens?.input)],['输出 Token',mockNumber(n.tokens?.output)],['固定版本',esc(r.version)],['状态',mockStatus(n.status)],['来源','UI Mock']]))}</div>`;\n return `<div class=\"toolbar\">${goBtn('返回调用链路','P08','ghost','back')}${choice('context-call',n.id,options.map(n=>({value:n.id,label:n.name})),{label:'模型调用实例'})}<span class=\"mono muted\">${r.id}</span><span class=\"grow\"></span>${badge('Mock')}${btn('导出请求','export-mock-context',{icon:'download'})}</div>${tabs(['最终请求','消息来源','压缩差异','资源注入'],S.contextTab,'context-tab')}${body}`;\n}",
+    "P10": "()=>cleanWorkbenchMarkup(original(),key)",
+    "P11": "()=>cleanWorkbenchMarkup(original(),key)",
+    "P12": "()=>cleanWorkbenchMarkup(original(),key)",
+    "P13": "()=>`<div class=\"sp-toolbar\">${search('搜索 Skill 名称、用途或文件…',S.query.P13||'')}${choice('filter-status',S.filters['P13-status']||'全部状态',['全部状态','启用','草稿','归档'],{label:'Skill 状态'})}${choice('filter-packagekind',S.filters['P13-packagekind']||'全部内容',['全部内容','含脚本','仅文档'],{label:'Skill 内容'})}<span class=\"grow\"></span>${btn('示例库','sp-examples',{cls:'ghost',icon:'layers'})}${btn('导入 Skill','import-skill',{icon:'upload'})}${btn('新建 Skill','new-skill',{cls:'primary',icon:'plus'})}</div>${table(['Skill','内容','文件 / 脚本','版本','状态','最近更新','操作'],S.data.skills.map(sk=>{const pkg=spNormalize(sk),scripts=pkg.files.filter(f=>/\\.(py|sh|js|mjs)$/i.test(f.path)).length;return {attrs:`data-status=\"${esc(sk.status)}\" data-packagekind=\"${scripts?'含脚本':'仅文档'}\"`,cells:[nameCell(sk.name,sk.desc,'skill','open-skill',`data-id=\"${esc(sk.id)}\"`)+`<span hidden aria-hidden=\"true\">${esc(pkg.files.map(f=>f.path).join(' '))}</span>`,`<span class=\"sp-kind\">${icon(scripts?'code':'book')}${scripts?'指令 + 脚本':'文档指令'}</span>`,`${pkg.files.length} 个文件<span class=\"subtext\">${scripts} 个脚本</span>`,'v'+sk.version,badge(sk.status,sk.status==='启用'?'ok':''),esc(sk.updated),`<div class=\"sp-table-actions\">${btn('编辑','open-skill',{cls:'text-button',data:`data-id=\"${esc(sk.id)}\"`})}${ib('download','sp-export-row','导出 '+sk.name,`data-id=\"${esc(sk.id)}\"`)}</div>`]};}))}${listFooter(S.data.skills.length)}`",
+    "P14": "()=>{if(!SP.session||SP.session.context!=='library'||SP.session.working.id!==S.skill)SP.session=spSession(activeSkill());return spToolbar(SP.session)+spWorkspace(SP.session);}",
+    "P15": "()=>cleanWorkbenchMarkup(original(),key)",
+    "P16": "()=>cleanWorkbenchMarkup(original(),key)",
+    "P17": "function(){\n if(!S.mockPhoneInitialized[S.activeApp]&&!S.phoneMessages.length){S.mockPhoneInitialized[S.activeApp]=true;setMockPhoneScenario('已完成');}\n const src=mobileHomeSource();return `<div class=\"experience-controls\"><div class=\"experience-selection\"><span class=\"scope-label\">应用</span>${choice('design-experience-app',S.activeApp,S.data.apps.map(a=>({value:a.id,label:a.name})),{label:'选择体验应用'})}<span class=\"scope-label\">首页版本</span>${choice('mobile-phone-source',src?.source||S.phoneSource,[{value:'draft',label:'已保存草稿'},{value:'published',label:'已发布首页'}],{label:'手机首页配置来源'})}${badge(src?.version||'未发布')}</div><div class=\"experience-actions\">${goBtn('AI 对话首页','P18','ghost','panel')}${goBtn('卡片配置','P25','ghost','grid')}${btn('观测记录','mock-open-observe',{cls:'ghost',icon:'activity'})}</div></div><div class=\"experience-secondary\"><span class=\"scope-label\">场景</span>${choice('mock-phone-state',S.mockScenario,[{value:'已完成',label:'查询完成'},{value:'运行中',label:'运行中'},{value:'失败',label:'工具调用失败'},{value:'等待确认',label:'等待人工确认'},{value:'已取消',label:'运行已取消'}],{label:'Mock 场景'})}${badge('Mock 数据')}<span class=\"source-pill\">${esc(mobileStyle(src?.home.mobileStyle).name)}</span><span class=\"grow\"></span>${btn(S.experiencePlaying?'停止回放':'重新回放',S.experiencePlaying?'stop-experience':'play-experience',{icon:S.experiencePlaying?'stop':'play'})}${btn('新建会话','new-phone-session',{cls:'ghost',icon:'plus'})}</div><div class=\"experience-runtime\"><section class=\"experience-phone-stage\"><div class=\"device-label\"><strong>手机体验</strong>${segment(['首页','对话'],S.experienceTab,'experience-tab')}</div><div class=\"phone-shell iphone17-shell\">${phoneScreenContent()}</div></section><section class=\"inspector-panel\"><header class=\"inspector-tabs\">${tabs(['执行链路','思考过程','调用工具','对话日志'],S.inspectorTab,'design-inspector-tab')}${ib('download','export-phone-run','导出当前 Mock 记录')}</header><div class=\"inspector-body\">${S.experiencePlaying?'<div class=\"run-processing\" role=\"status\"><span class=\"spinner\"></span>正在回放 Mock…</div>':''}${inspectorContent()}</div></section></div>`;\n}",
+    "P18": "()=>cleanWorkbenchMarkup(original(),key)",
+    "P25": "()=>cleanWorkbenchMarkup(original(),key)",
+    "P19": "()=>cleanWorkbenchMarkup(original(),key)",
+    "P20": "function(){return `<div class=\"observe-header\">${tabs(['Agent 运行','模型调用','系统日志','统计'],S.recordTab,'record-tab','inline')}<span class=\"grow\"></span>${badge('Mock 数据')}${btn('导出筛选结果','export-observe-mock',{icon:'download'})}</div>${observeFilters()}${S.recordTab==='Agent 运行'?`<div class=\"observe-workspace\">${observeSessionList()}${sessionDetail()}</div>`:S.recordTab==='模型调用'?observationModelView():S.recordTab==='系统日志'?observationLogView():observationStatsView()}`;}",
+    "P21": "()=>cleanWorkbenchMarkup(original(),key)",
+    "P22": "()=>cleanWorkbenchMarkup(original(),key)",
+    "P23": "()=>cleanWorkbenchMarkup(original(),key)",
+    "P00": "()=>HB.mode==='build'&&HB.ready?hbWorkspace():hbHome()",
+    "P26": "()=>cleanWorkbenchMarkup(original(),key)",
+    "P27": "()=>cleanWorkbenchMarkup(original(),key)",
+    "P28": "()=>cleanWorkbenchMarkup(original(),key)"
+  },
+  "designViews": {
+    "model-dual": "()=>{loadModelExample();S.debug=false;}",
+    "model-debug": "()=>{loadModelExample();}",
+    "model-vision": "()=>{S.modelMode='视觉';}",
+    "model-image": "()=>{S.modelMode='图像';}",
+    "model-audio": "()=>{S.modelMode='音频';}",
+    "model-video": "()=>{S.modelMode='视频';}",
+    "apps-list": "()=>{S.view='table';}",
+    "members-list": "()=>{S.graphMode='list';}",
+    "agent-conversation": "()=>{sendAgent(FIXTURES.run.input);}",
+    "trace-io": "()=>{S.traceTab='输入 / 输出';}",
+    "context-sources": "()=>{S.contextTab='消息来源';}",
+    "context-compression": "()=>{S.contextTab='压缩差异';}",
+    "context-resources": "()=>{S.contextTab='资源注入';}",
+    "memory-history": "()=>{S.memoryTab='会话历史';}",
+    "memory-checkpoint": "()=>{S.memoryTab='Agent 检查点';}",
+    "test-results": "()=>{ACTIONS['run-tests']();}",
+    "skill-preview": "()=>{S.skillMode='预览';}",
+    "tool-response": "()=>{S.toolValidated=true;S.toolResult=true;}",
+    "experience-home": "()=>{S.experienceTab='首页';}",
+    "experience-reason": "()=>{setMockPhoneScenario('已完成');S.inspectorTab='思考过程';}",
+    "experience-tools": "()=>{setMockPhoneScenario('已完成');S.inspectorTab='调用工具';}",
+    "experience-logs": "()=>{setMockPhoneScenario('已完成');S.inspectorTab='对话日志';}",
+    "homepage-presets": "()=>{S.homeTab='首页模板';}",
+    "homepage-h5": "()=>{S.homeTab='H5 页面';}",
+    "homepage-mobile": "()=>{S.homeTab='页面布局';}",
+    "models-catalog": "()=>{S.modelManageTab='模型配置';}",
+    "models-credentials": "()=>{S.modelManageTab='凭据';}",
+    "observations-models": "()=>{S.recordTab='模型调用';}",
+    "observations-system": "()=>{S.recordTab='系统日志';}",
+    "observations-statistics": "()=>{S.recordTab='统计';}",
+    "knowledge-configured": "()=>{S.data.knowledge ||= {name:'知识检索服务 · 配置示例',url:'https://example.invalid/retrieval'};}",
+    "settings-appearance": "()=>{S.settingsTab='显示与动效';}",
+    "settings-local": "()=>{S.settingsTab='本地数据';}",
+    "modal-create-app": "()=>ACTIONS['create-app']()",
+    "modal-search": "()=>ACTIONS.command()",
+    "modal-notifications": "()=>ACTIONS.notifications()",
+    "modal-mcp": "()=>ACTIONS['new-mcp']()",
+    "modal-providers": "()=>ACTIONS['public-providers']()",
+    "modal-skill": "()=>ACTIONS['new-skill']()",
+    "modal-card-preview": "()=>ACTIONS['preview-card-template']({dataset:{id:'tpl-logistics'}})",
+    "modal-card-history": "()=>ACTIONS['card-version-history']({dataset:{id:'tpl-logistics'}})",
+    "modal-publish": "()=>{ACTIONS['run-tests']();ACTIONS.publish();}",
+    "modal-unsaved": "()=>{S.data.members[1].role+=' · 本地修改';dirty('app');navigate('P13');}",
+    "state-loading": "()=>{S.statePreview=state;}",
+    "state-empty": "()=>{S.statePreview=state;}",
+    "state-nomatch": "()=>{S.statePreview=state;}",
+    "state-error": "()=>{S.statePreview=state;}",
+    "state-forbidden": "()=>{S.statePreview=state;}",
+    "state-unknown": "()=>{S.statePreview=state;}",
+    "state-conflict": "()=>{S.statePreview=state;}",
+    "state-expired": "()=>{S.statePreview=state;}",
+    "state-redacted": "()=>{S.statePreview=state;}",
+    "state-unsupported": "()=>{S.statePreview=state;}",
+    "mobile-style-chatgpt": "()=>{S.data.experience=templateHome(S.data.mobileTemplates.find(t=>t.id==='mobile-'+s.id));S.homeTab='页面布局';dirty('experience');}",
+    "mobile-style-doubao": "()=>{S.data.experience=templateHome(S.data.mobileTemplates.find(t=>t.id==='mobile-'+s.id));S.homeTab='页面布局';dirty('experience');}",
+    "mobile-style-gemini": "()=>{S.data.experience=templateHome(S.data.mobileTemplates.find(t=>t.id==='mobile-'+s.id));S.homeTab='页面布局';dirty('experience');}",
+    "mobile-style-qwen": "()=>{S.data.experience=templateHome(S.data.mobileTemplates.find(t=>t.id==='mobile-'+s.id));S.homeTab='页面布局';dirty('experience');}",
+    "mobile-style-deepseek": "()=>{S.data.experience=templateHome(S.data.mobileTemplates.find(t=>t.id==='mobile-'+s.id));S.homeTab='页面布局';dirty('experience');}",
+    "experience-run": "()=>setMockPhoneScenario('已完成')",
+    "mobile-version-history": "()=>{S.homeTab='版本记录';}",
+    "modal-mobile-publish": "()=>ACTIONS['mobile-home-publish']()",
+    "modal-mobile-template": "()=>ACTIONS['mobile-template-save']()",
+    "experience-error": "()=>setMockPhoneScenario('失败')",
+    "experience-running": "()=>setMockPhoneScenario('运行中')",
+    "observations-logs": "()=>{S.recordTab='系统日志';}",
+    "observations-stats": "()=>{S.recordTab='统计';}"
+  },
+  "homeTemplates": [
+    {
+      "id": "customer",
+      "name": "智能客服助手",
+      "desc": "关联业务知识与查询工具，处理客户咨询。",
+      "icon": "chat",
+      "tint": "green",
+      "tags": [
+        "客服",
+        "知识问答"
+      ],
+      "request": "创建一个智能客服助手，查询订单和物流，依据业务资料解答客户问题。"
+    },
+    {
+      "id": "writing",
+      "name": "内容创作助手",
+      "desc": "根据内容要求生成文案，保持品牌表达一致。",
+      "icon": "file",
+      "tint": "purple",
+      "tags": [
+        "内容",
+        "营销"
+      ],
+      "request": "创建一个内容创作助手，根据产品资料生成营销文案，不能编造产品信息。"
+    },
+    {
+      "id": "analysis",
+      "name": "数据分析助手",
+      "desc": "查询授权业务数据，整理分析结果与来源。",
+      "icon": "chart",
+      "tint": "orange",
+      "tags": [
+        "数据",
+        "分析"
+      ],
+      "request": "创建一个数据分析助手，查询授权业务数据，整理分析结果并标注数据来源。"
+    },
+    {
+      "id": "developer",
+      "name": "开发助手",
+      "desc": "解释代码和错误，按项目规范提供修改建议。",
+      "icon": "code",
+      "tint": "blue",
+      "tags": [
+        "开发",
+        "效率"
+      ],
+      "request": "创建一个开发助手，解释代码和错误，按照项目规范给出修改建议。"
+    }
+  ],
+  "mobileStyles": [
+    {
+      "id": "chatgpt",
+      "name": "ChatGPT 风格",
+      "pattern": "极简对话",
+      "avatar": false,
+      "questions": false,
+      "tools": false
+    },
+    {
+      "id": "doubao",
+      "name": "豆包风格",
+      "pattern": "头像与快捷提问",
+      "avatar": true,
+      "questions": true,
+      "tools": false
+    },
+    {
+      "id": "gemini",
+      "name": "Gemini 风格",
+      "pattern": "留白与轻量输入",
+      "avatar": true,
+      "questions": false,
+      "tools": false
+    },
+    {
+      "id": "qwen",
+      "name": "千问风格",
+      "pattern": "快捷能力与对话",
+      "avatar": true,
+      "questions": true,
+      "tools": true
+    },
+    {
+      "id": "deepseek",
+      "name": "DeepSeek 风格",
+      "pattern": "聚焦提问",
+      "avatar": true,
+      "questions": false,
+      "tools": true
+    }
+  ],
+  "nav": [
+    [
+      "",
+      [
+        [
+          "P00",
+          "home",
+          "首页"
+        ]
+      ]
+    ],
+    [
+      "体验",
+      [
+        [
+          "P01",
+          "grid",
+          "Agent 广场"
+        ],
+        [
+          "P03",
+          "chat",
+          "模型广场"
+        ],
+        [
+          "P17",
+          "phone",
+          "智能体验"
+        ]
+      ]
+    ],
+    [
+      "建设",
+      [
+        [
+          "P04",
+          "network",
+          "Agent 操场"
+        ],
+        [
+          "P26",
+          "layers",
+          "模板中心"
+        ],
+        [
+          "P18",
+          "panel",
+          "AI 对话首页"
+        ],
+        [
+          "P25",
+          "grid",
+          "卡片配置"
+        ]
+      ]
+    ],
+    [
+      "资源",
+      [
+        [
+          "P13",
+          "skill",
+          "Skills"
+        ],
+        [
+          "P15",
+          "plug",
+          "MCP 管理"
+        ],
+        [
+          "P19",
+          "model",
+          "模型管理"
+        ],
+        [
+          "P10",
+          "memory",
+          "记忆"
+        ],
+        [
+          "P22",
+          "book",
+          "知识服务"
+        ]
+      ]
+    ],
+    [
+      "观测与管理",
+      [
+        [
+          "P20",
+          "activity",
+          "观测中心"
+        ],
+        [
+          "P23",
+          "users",
+          "租户与空间"
+        ],
+        [
+          "P28",
+          "settings",
+          "系统设置"
+        ]
+      ]
+    ]
+  ],
+  "pageInfo": {
+    "P01": [
+      "Agent 广场",
+      "体验"
+    ],
+    "P02": [
+      "应用详情",
+      "体验"
+    ],
+    "P03": [
+      "模型广场",
+      "体验"
+    ],
+    "P04": [
+      "Agent 操场",
+      "建设"
+    ],
+    "P05": [
+      "协作关系",
+      "建设"
+    ],
+    "P06": [
+      "成员配置",
+      "建设"
+    ],
+    "P07": [
+      "调试应用",
+      "建设"
+    ],
+    "P08": [
+      "调用链路",
+      "观测"
+    ],
+    "P09": [
+      "上下文检查",
+      "观测"
+    ],
+    "P10": [
+      "记忆",
+      "资源"
+    ],
+    "P11": [
+      "测试与对比",
+      "建设"
+    ],
+    "P12": [
+      "版本与发布",
+      "建设"
+    ],
+    "P13": [
+      "Skills",
+      "资源"
+    ],
+    "P14": [
+      "Skill 编辑",
+      "资源"
+    ],
+    "P15": [
+      "MCP 管理",
+      "资源"
+    ],
+    "P16": [
+      "工具测试",
+      "资源"
+    ],
+    "P17": [
+      "智能体验",
+      "体验"
+    ],
+    "P18": [
+      "AI 对话首页配置",
+      "建设"
+    ],
+    "P19": [
+      "模型管理",
+      "资源"
+    ],
+    "P20": [
+      "观测中心",
+      "观测"
+    ],
+    "P21": [
+      "外部 Agent",
+      "建设"
+    ],
+    "P22": [
+      "知识服务",
+      "资源"
+    ],
+    "P23": [
+      "租户与空间",
+      "管理"
+    ],
+    "P25": [
+      "卡片配置",
+      "建设"
+    ],
+    "P00": [
+      "首页",
+      "工作台"
+    ],
+    "P26": [
+      "模板中心",
+      "建设"
+    ],
+    "P27": [
+      "卡片编辑",
+      "建设"
+    ],
+    "P28": [
+      "系统设置",
+      "管理"
+    ]
+  },
+  "limits": {
+    "files": 200,
+    "fileBytes": 2097152,
+    "packageBytes": 8388608,
+    "zipBytes": 8388608,
+    "pathLength": 240
+  }
+}

@@ -1,0 +1,96 @@
+{
+  "contractVersion": "agent-execution/0.1.0",
+  "storedSnapshot": {
+    "schemaVersion": "agent-execution/0.1.0",
+    "runId": "00000000-0000-4000-8000-000000000001",
+    "applicationVersionId": "00000000-0000-4000-8000-000000000002",
+    "sessionId": "00000000-0000-4000-8000-000000000003",
+    "goal": "跨语言冻结快照合同回归",
+    "input": {
+      "text": "只读验证"
+    },
+    "templateKey": "single",
+    "members": [
+      {
+        "key": "main",
+        "name": "主助手",
+        "systemPrompt": "使用受支持参数，不能更改历史快照。",
+        "model": {
+          "bindingId": "00000000-0000-4000-8000-000000000004",
+          "adapter": "openai_chat",
+          "model": "controlled-contract-model",
+          "requestUrl": "http://127.0.0.1:4319/v1/chat/completions",
+          "parameters": {
+            "temperature": 0
+          },
+          "timeoutMs": 30000,
+          "credentialId": "00000000-0000-4000-8000-000000000005",
+          "deploymentId": "00000000-0000-4000-8000-000000000006",
+          "deploymentVersion": 2,
+          "credentialHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "parameterDefinitionVersion": 3,
+          "mock": true
+        },
+        "tools": [],
+        "skillVersionIds": [],
+        "mcpConnectionIds": [],
+        "memoryResourceIds": [],
+        "memoryWrite": "off"
+      }
+    ]
+  },
+  "authorizedSnapshot": {
+    "schemaVersion": "agent-execution/0.1.0",
+    "runId": "00000000-0000-4000-8000-000000000001",
+    "applicationVersionId": "00000000-0000-4000-8000-000000000002",
+    "sessionId": "00000000-0000-4000-8000-000000000003",
+    "goal": "跨语言冻结快照合同回归",
+    "input": {
+      "text": "只读验证"
+    },
+    "templateKey": "single",
+    "members": [
+      {
+        "key": "main",
+        "name": "主助手",
+        "systemPrompt": "使用受支持参数，不能更改历史快照。",
+        "model": {
+          "bindingId": "00000000-0000-4000-8000-000000000004",
+          "adapter": "openai_chat",
+          "model": "controlled-contract-model",
+          "requestUrl": "http://127.0.0.1:4319/v1/chat/completions",
+          "parameters": {
+            "temperature": 0
+          },
+          "timeoutMs": 30000,
+          "credentialId": "00000000-0000-4000-8000-000000000005",
+          "deploymentId": "00000000-0000-4000-8000-000000000006",
+          "deploymentVersion": 2,
+          "credentialHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "parameterDefinitionVersion": 3,
+          "mock": true,
+          "apiKey": "fixture-only-not-a-provider-key"
+        },
+        "tools": [],
+        "skillVersionIds": [],
+        "mcpConnectionIds": [],
+        "memoryResourceIds": [],
+        "memoryWrite": "off"
+      }
+    ],
+    "snapshotHash": "760944922b4378a8eb828314505a6a9ae5accb99d92edbfdee0e85efb9285279"
+  },
+  "register": {
+    "runtimeExecutionKey": "fixture-runtime-key",
+    "dispatchRevision": 1,
+    "leaseEpoch": 1,
+    "runtimeId": "fixture-runtime",
+    "runtimeImageDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+  },
+  "finish": {
+    "status": "succeeded",
+    "result": {
+      "text": "fixture-only"
+    }
+  }
+}

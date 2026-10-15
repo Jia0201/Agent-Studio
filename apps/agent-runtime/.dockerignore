@@ -1,0 +1,12 @@
+# 使用 Runtime 子目录作为唯一 build context；默认拒绝所有文件。
+**
+!Dockerfile
+!.dockerignore
+!pyproject.toml
+!uv.lock
+!README.md
+!src/
+!src/**
+src/**/__pycache__/
+src/**/*.py[cod]
+src/**/.env*

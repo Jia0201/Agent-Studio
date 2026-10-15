@@ -1,26 +1,29 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Eye, EyeOff, RefreshCw } from 'lucide-react';
 import { useForm } from 'react-hook-form';
-import { Button, ErrorMessage, Field, Input } from '../../../packages/ui/index';
+import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, ErrorMessage, Field, Input } from '../../../packages/ui/index';
 import { api, errorText, post, type Actor, type Credential, type Deployment, type Provider } from './api';
 import { Workbench } from './workbench';
 import { UserMenu } from './UserMenu';
 import { PromptTemplates } from './PromptTemplates';
-import { Sidebar } from './Sidebar';
+import { AgentSidebar, StudioBrandMark } from './AgentSidebar';
 import { Configuration } from './configuration';
 import { Records } from './records';
 import { useRuns } from './use-runs';
 import type { Operation, RunView, Submit } from '../../../packages/contracts/index';
 import './styles.css';
 import { ENABLE_VECTOR } from './features';
-import { WorkbenchTopbar } from './WorkbenchTopbar';
-import type { Route } from './routes';
+import { AgentStudioRoute } from './features/agents';
+import type { AgentView } from './features/agents/types';
+import { HOME_HREF, agentHref, modelHref, readStudioLocation, studioPages, studioHref, commitStudioLocation, STUDIO_LOCATION_CHANGE, type Route, type StudioPageId } from './routes';
+import { StudioHeader, useNarrowViewport } from './features/studio/StudioHeader';
+import { StudioPages } from './features/studio/StudioPages';
+import { readAppearancePreferences, type AppearancePreferences } from './features/studio/StudioSettings';
+import './features/studio/studio.css';
 
-const allRoutes: { id: Route; label: string }[] = [{ id:'chat',label:'语言模型' },{ id:'text',label:'视觉模型' },{ id:'image',label:'图像编辑' },{ id:'audio',label:'音频编辑' },{ id:'video',label:'视频编辑' },{ id:'prompts',label:'提示词' },{ id:'models',label:'模型配置' },{ id:'history',label:'历史记录' },{ id:'usage',label:'统计' },{ id:'agent',label:'Agent Studio' },{ id:'vector',label:'向量' }];
-const routes = allRoutes.filter(route => ENABLE_VECTOR || route.id !== 'vector');
-const initialRoute = (): Route => routes.find(route => route.id === (location.hash.slice(1).replace(/^\//,'') || location.pathname.slice(1)))?.id ?? 'chat';
+const initialLocation = () => readStudioLocation(location.hash,location.pathname,ENABLE_VECTOR);
 const operationRoute = (operation: Operation): Route => operation === 'chat' ? 'chat' : operation === 'tts' || operation === 'asr' ? 'audio' : operation === 'embedding' || operation === 'rerank' ? 'vector' : operation === 'video' ? 'video' : 'image';
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false, staleTime: 10000 } } });
 
@@ -30,21 +33,30 @@ function Login({ onLogin }: { onLogin: () => void }) {
   const [error, setError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const { register, handleSubmit, setValue, formState: { isSubmitting } } = useForm<{ phone: string; password: string; captcha: string }>();
-  const refresh = useCallback(async () => { setRefreshing(true); setChallenge(undefined); setValue('captcha', ''); try { setChallenge(await api('/auth/captcha')); } catch (err) { setError(errorText(err)); } finally { setRefreshing(false); } }, [setValue]);
-  useEffect(() => { void refresh(); }, [refresh]);
-  return <main className="login-page"><a className="login-brand" href="#chat">AI Studio<span>模型实验工作台</span></a><form className="login-form" onSubmit={handleSubmit(async values => { setError(''); try { await post('/auth/login/password', { ...values, challengeId: challenge?.challengeId }); setValue('password', ''); onLogin(); } catch (err) { setError(errorText(err)); await refresh(); } })}>
-    <div className="login-heading"><div><h1>登录 AI Studio</h1><p className="subtitle">连接模型，验证想法。</p></div><div className="login-symbol" aria-hidden="true">∴</div></div>
+  const refresh = useCallback(async ({ preserveError = false } = {}) => { if (!preserveError) setError(''); setRefreshing(true); setChallenge(undefined); setValue('captcha', ''); try { setChallenge(await api('/auth/captcha')); } catch (err) { setError(errorText(err)); } finally { setRefreshing(false); } }, [setValue]);
+  useEffect(() => { document.title='AgentStudio · 智能体工作台'; void refresh(); }, [refresh]);
+  return <main className="login-page"><a className="login-brand" href={HOME_HREF}><StudioBrandMark /><strong>AgentStudio</strong><span>智能体工作台</span></a><form className="login-form" onSubmit={handleSubmit(async values => { setError(''); try { await post('/auth/login/password', { ...values, challengeId: challenge?.challengeId }); setValue('password', ''); onLogin(); } catch (err) { setError(errorText(err)); await refresh({ preserveError: true }); } })}>
+    <div className="login-heading"><div className="login-symbol" aria-hidden="true"><StudioBrandMark /></div><div className="login-heading-copy"><h1>登录 AgentStudio</h1><p className="subtitle">构建智能体，验证想法。</p></div></div>
     <div className="stack"><Field label="手机号"><div className="phone-input"><span>+86</span><Input aria-label="手机号" type="tel" inputMode="tel" autoComplete="username" placeholder="请输入手机号" required pattern="1[0-9]{10}" {...register('phone')} /></div></Field>
     <Field label="密码"><div className="password-input"><Input aria-label="密码" type={visible ? 'text' : 'password'} autoComplete="current-password" placeholder="请输入密码" required {...register('password')} /><Button variant="ghost" size="icon" aria-label={visible ? '隐藏密码' : '显示密码'} onClick={() => setVisible(value => !value)}>{visible ? <EyeOff /> : <Eye />}</Button></div></Field>
     <Field label="图形验证码" hint="不区分大小写，有效期 2 分钟。"><div className="captcha-row"><Input aria-label="图形验证码" autoComplete="off" placeholder="输入验证码" maxLength={8} required {...register('captcha')} /><button type="button" className="captcha" aria-label="刷新验证码" disabled={refreshing} onClick={() => void refresh()}>{challenge ? <img src={challenge.image} alt="图形验证码图片" /> : <RefreshCw className={refreshing ? 'spin' : ''} />}</button></div></Field>
-    <Button variant="ghost" className="refresh-link" disabled={refreshing} onClick={() => void refresh()}>看不清，换一张</Button><ErrorMessage message={error} /><Button variant="default" type="submit" disabled={isSubmitting || !challenge}>{isSubmitting ? '正在登录…' : '登录'}</Button><p className="hint center">仅限已开通的工作空间成员使用</p></div>
-  </form><p className="login-footer">AI Studio V1 · 厂商 API 模型实验平台</p></main>;
+    <Button variant="ghost" className="refresh-link" disabled={refreshing} onClick={() => void refresh()}>看不清，换一张</Button><ErrorMessage message={error} /><Button variant="default" type="submit" disabled={isSubmitting || !challenge}>{isSubmitting ? '正在登录…' : '登录'}</Button></div>
+  </form><p className="login-footer">AgentStudio · 智能体工作台</p></main>;
 }
 
 function Studio({ actor, logout }: { actor: Actor; logout: () => void }) {
   const client = useQueryClient();
-  const [route, setRoute] = useState<Route>(initialRoute);
-  const [sidebarOpen,setSidebarOpen]=useState(()=>{const saved=localStorage.getItem('studio:sidebar-open');return saved===null?!matchMedia('(max-width:840px)').matches:saved==='true';});
+  const [routeLocation, setRouteLocation] = useState(initialLocation);
+  const {route,page,navigationPage}=routeLocation;
+  const agentView=routeLocation.agentView as AgentView;
+  const [currentApplication, setCurrentApplication] = useState<{name:string;id:string}|null>(null);
+  const onApplicationChange=useCallback((name:string,id:string)=>setCurrentApplication({name,id}),[]);
+  const agentNavigation = useRef<((view:AgentView)=>void)|null>(null);
+  const registerAgentNavigation = useCallback((handler:((view:AgentView)=>void)|null) => { agentNavigation.current=handler; }, []);
+  const narrow=useNarrowViewport();
+  const [sidebarOpen,setSidebarOpen]=useState(()=>{const saved=localStorage.getItem('studio:sidebar-open');return saved===null?!matchMedia('(max-width:820px)').matches:saved==='true'&&!matchMedia('(max-width:820px)').matches;});
+  const [preferences,setPreferences]=useState(readAppearancePreferences);
+  const changePreferences=(value:AppearancePreferences)=>{setPreferences(value);localStorage.setItem('studio:appearance',JSON.stringify(value));};
   const [notice, setNotice] = useState('');
   const [restore, setRestore] = useState<{ conversationId: string; runs: RunView[]; nonce: number }>();
   const [replay, setReplay] = useState<{ snapshot: Submit; nonce: number }>();
@@ -53,32 +65,61 @@ function Studio({ actor, logout }: { actor: Actor; logout: () => void }) {
   const providers = useQuery({ queryKey: ['providers'], queryFn: () => api<Provider[]>('/providers') });
   const credentials = useQuery({ queryKey: ['credentials'], queryFn: () => api<Credential[]>('/credentials') });
   const deployments = useQuery({ queryKey: ['deployments'], queryFn: () => api<Deployment[]>('/deployments') });
-  const navigate = useCallback((next: Route) => { if(next==='vector'&&!ENABLE_VECTOR)next='chat'; location.hash = next; setRoute(next); if(matchMedia('(max-width:840px)').matches)setSidebarOpen(false); }, []);
-  useEffect(() => { const listener = () => setRoute(initialRoute()); window.addEventListener('hashchange', listener); return () => window.removeEventListener('hashchange', listener); }, []);
-  useEffect(() => { if (!ENABLE_VECTOR && location.hash.replace(/^#\/?/, '') === 'vector') history.replaceState(null, '', '/#chat'); }, []);
-  useEffect(()=>{localStorage.setItem('studio:sidebar-open',String(sidebarOpen));},[sidebarOpen]);
+  const navigateHref = useCallback((href:string) => {
+    const proceed=()=>{const next=readStudioLocation(href,location.pathname,ENABLE_VECTOR);
+      commitStudioLocation(next.href);setRouteLocation(next);
+      if(matchMedia('(max-width:820px)').matches)setSidebarOpen(false);
+    };
+    const event=new CustomEvent('studio:before-navigate',{cancelable:true,detail:{href,proceed}});
+    if(window.dispatchEvent(event))proceed();
+  },[]);
+  const navigate = useCallback((next: Route) => navigateHref(modelHref(next==='vector'&&!ENABLE_VECTOR?'chat':next)),[navigateHref]);
+  const navigateAgent = useCallback((view:AgentView,params?:URLSearchParams,owner?:StudioPageId) => {
+    navigateHref(agentHref(view,params,owner));
+  },[navigateHref]);
+  const navigatePage=useCallback((target:StudioPageId)=>{
+    const item=studioPages.find(candidate=>candidate.id===target);
+    if(!item)return;
+    const next=readStudioLocation(item.href,'/',ENABLE_VECTOR);
+    if(next.route==='agent'&&agentNavigation.current){agentNavigation.current(next.agentView as AgentView);return;}
+    navigateHref(item.href);
+  },[navigateHref]);
+  useEffect(() => {
+    const listener=()=>{const next=initialLocation();if(next.canonicalHash)history.replaceState(null,'',next.canonicalHash);setRouteLocation(next);};
+    listener();window.addEventListener('hashchange',listener);window.addEventListener(STUDIO_LOCATION_CHANGE,listener);return()=>{window.removeEventListener('hashchange',listener);window.removeEventListener(STUDIO_LOCATION_CHANGE,listener);};
+  }, []);
+  useEffect(()=>{document.title=`${routeLocation.label} · AgentStudio`;},[routeLocation.label]);
+  useEffect(()=>{if(!narrow)localStorage.setItem('studio:sidebar-open',String(sidebarOpen));},[sidebarOpen,narrow]);
+  useEffect(()=>{if(narrow)setSidebarOpen(false);},[narrow]);
   useEffect(() => { if (!notice) return; const timeout = setTimeout(() => setNotice(''), 5000); return () => clearTimeout(timeout); }, [notice]);
   const refresh = async () => { await Promise.all(['providers','credentials','deployments'].map(key => client.invalidateQueries({ queryKey:[key] }))); };
   const working = ['chat','text','image','audio','video','vector'].includes(route);
+  const lastModelRoute=useRef<Route>('chat');if(working)lastModelRoute.current=route as Route;
   const environment=actor.environment==='test'?'测试环境':actor.environment==='production'?'正式环境':'开发环境';
-  const topbar={sidebarOpen,openSidebar:()=>setSidebarOpen(true),environment,mockEnabled:actor.mockEnabled};
-  return <div className={`shell ${sidebarOpen?'sidebar-open':'sidebar-closed'}`}><Sidebar route={route} routes={routes} navigate={navigate} close={()=>setSidebarOpen(false)} userMenu={<UserMenu compact logout={logout}/>}/>
-    <div className="workspace"><div className="page-viewport"><div className="workbench-host" hidden={!working}><Workbench route={working ? route : 'chat'} visible={working} isAdmin={actor.role==='admin'} sidebarOpen={sidebarOpen} onOpenSidebar={()=>setSidebarOpen(true)} environment={environment} role={actor.role==='admin'?'管理员':'成员'} mockEnabled={actor.mockEnabled} deployments={deployments.data ?? []} credentials={credentials.data ?? []} providers={providers.data ?? []} runs={runs} upsert={upsert} reconnecting={reconnecting} notify={setNotice} restore={restore} replay={replay} inspect={inspect} onConfigure={() => navigate('models')} /></div>
-    {route === 'prompts' && <PromptTemplates actor={actor} topbar={topbar}/>}
-    {route === 'models' && <Configuration topbar={topbar} actor={actor} providers={providers.data ?? []} credentials={credentials.data ?? []} deployments={deployments.data ?? []} refresh={refresh} notify={setNotice} />}
-    {(route === 'history' || route === 'usage') && <Records topbar={topbar} route={route} providers={providers.data ?? []} credentials={credentials.data ?? []} deployments={deployments.data ?? []} notify={setNotice} onRestore={(id, loaded) => { upsert(loaded); setRestore({ conversationId:id, runs:loaded, nonce:Date.now() }); navigate('chat'); }} onReplay={snapshot => { setReplay({ snapshot, nonce:Date.now() }); navigate(snapshot.operation === 'chat' ? 'text' : snapshot.operation === 'tts' || snapshot.operation === 'asr' ? 'audio' : snapshot.operation === 'embedding' || snapshot.operation === 'rerank' ? 'vector' : snapshot.operation === 'video' ? 'video' : 'image'); }} onInspect={(run, attemptId) => { upsert([run]); setInspect({ run, attemptId, nonce:Date.now() }); navigate(ENABLE_VECTOR||!['embedding','rerank'].includes(run.snapshot.operation)?operationRoute(run.snapshot.operation):'text'); }} />}
-    {route === 'agent' && <section className="simple-page"><WorkbenchTopbar {...topbar} modes={<div className="topbar-label">Agent Studio <span className="badge">预览</span></div>}/><div className="empty-state"><p>Agent Studio 将在后续版本开放。</p></div></section>}
-    </div>{(providers.error || credentials.error || deployments.error) && <div className="connection-error" role="alert">配置加载失败：{errorText(providers.error ?? credentials.error ?? deployments.error)} <Button variant="ghost" onClick={() => void refresh()}>重新加载</Button></div>}</div>{notice && <div className="toast" role="status">{notice}</div>}</div>;
+  // 统一顶栏只显示空间和账户；隐藏环境徽标不改变服务端执行模式。
+  const topbar={sidebarOpen:true,openSidebar:()=>setSidebarOpen(true),environment:'',mockEnabled:false};
+  const sidebar=<AgentSidebar page={navigationPage} onNavigate={navigatePage} close={()=>setSidebarOpen(false)} expanded={sidebarOpen} userMenu={<UserMenu compact logout={logout}/>} applicationName={currentApplication?.name} applicationHref={currentApplication?studioHref('P05',{application:currentApplication.id}):undefined} onCurrentApplication={()=>agentNavigation.current?.('orchestration')}/>;
+  return <div className={`studio-shell ${sidebarOpen?'studio-sidebar-open':'studio-sidebar-collapsed'} studio-density-${preferences.density} ${preferences.motion?'':'studio-reduced-motion'}`}>
+    {narrow?<Dialog open={sidebarOpen} onOpenChange={setSidebarOpen}><DialogContent className="studio-mobile-sidebar" onOpenAutoFocus={event=>{event.preventDefault();document.querySelector<HTMLAnchorElement>('.studio-mobile-sidebar .studio-sidebar-brand>a')?.focus();}}><DialogTitle className="sr-only">工作台导航</DialogTitle><DialogDescription className="sr-only">选择页面后关闭侧边栏；不会停止正在运行的任务。</DialogDescription>{sidebar}</DialogContent></Dialog>:sidebar}
+    <div className="studio-workspace"><StudioHeader actor={actor} page={page} routeLocation={routeLocation} sidebarOpen={sidebarOpen} toggleSidebar={()=>setSidebarOpen(value=>!value)} logout={logout} onNavigate={navigatePage} onHref={navigateHref}/>
+      <div className="studio-page-viewport">
+        <div className="studio-model-host" hidden={!working}><nav className="studio-modality-tabs" aria-label="模型实验类型">{([['chat','语言'],['text','视觉'],['image','图像'],['audio','音频'],['video','视频']] as const).map(([id,label])=><button type="button" key={id} aria-current={route===id?'page':undefined} onClick={()=>navigate(id)}>{label}</button>)}</nav><div className="workbench-host"><Workbench route={lastModelRoute.current} visible={working} isAdmin={actor.role==='admin'} sidebarOpen environment="" onOpenSidebar={()=>setSidebarOpen(true)} role={actor.role==='admin'?'管理员':'成员'} mockEnabled={false} deployments={deployments.data ?? []} credentials={credentials.data ?? []} providers={providers.data ?? []} runs={runs} upsert={upsert} reconnecting={reconnecting} notify={setNotice} restore={restore} replay={replay} inspect={inspect} onConfigure={() => navigate('models')} /></div></div>
+        {(route === 'prompts'||route==='models') && <section className="studio-legacy-resource-host"><div>{route==='prompts'?<PromptTemplates actor={actor} topbar={topbar}/>:<Configuration topbar={topbar} actor={actor} providers={providers.data ?? []} credentials={credentials.data ?? []} deployments={deployments.data ?? []} refresh={refresh} notify={setNotice} />}</div></section>}
+        {(route === 'history' || route === 'usage') && <Records topbar={topbar} route={route} providers={providers.data ?? []} credentials={credentials.data ?? []} deployments={deployments.data ?? []} notify={setNotice} onRestore={(id, loaded) => { upsert(loaded); setRestore({ conversationId:id, runs:loaded, nonce:Date.now() }); navigate('chat'); }} onReplay={snapshot => { setReplay({ snapshot, nonce:Date.now() }); navigate(snapshot.operation === 'chat' ? 'text' : snapshot.operation === 'tts' || snapshot.operation === 'asr' ? 'audio' : snapshot.operation === 'embedding' || snapshot.operation === 'rerank' ? 'vector' : snapshot.operation === 'video' ? 'video' : 'image'); }} onInspect={(run, attemptId) => { upsert([run]); setInspect({ run, attemptId, nonce:Date.now() }); navigate(ENABLE_VECTOR||!['embedding','rerank'].includes(run.snapshot.operation)?operationRoute(run.snapshot.operation):'text'); }} />}
+        <StudioPages page={page} active={route==='studio'} deployments={deployments.data??[]} onNavigate={navigatePage} onHref={navigateHref} preferences={preferences} onPreferences={changePreferences}/>
+        <div className="agent-workbench-host" hidden={route !== 'agent'}><AgentStudioRoute sidebarOpen openSidebar={() => setSidebarOpen(true)} view={agentView} navigationPage={navigationPage} onBackToModule={()=>navigateHref(studioHref(navigationPage))} onViewChange={navigateAgent} workspaceName={actor.workspaceName} environment={environment} onApplicationChange={onApplicationChange} registerNavigation={registerAgentNavigation}/></div>
+      </div>{(providers.error || credentials.error || deployments.error) && <div className="connection-error" role="alert">配置加载失败：{errorText(providers.error ?? credentials.error ?? deployments.error)} <Button variant="ghost" onClick={() => void refresh()}>重新加载</Button></div>}
+    </div>{notice && <div className="toast" role="status">{notice}</div>}
+  </div>;
 }
-
 function App() {
   const actor = useQuery({ queryKey:['actor'], queryFn:() => api<Actor>('/auth/me') });
   const client = useQueryClient();
-  const endSession = useCallback(() => { void client.cancelQueries(); client.setQueryData(['actor'], null); history.replaceState(null,'','/#chat'); client.removeQueries({ predicate: query => query.queryKey[0] !== 'actor' }); }, [client]);
+  const endSession = useCallback(() => { void client.cancelQueries(); client.setQueryData(['actor'], null); history.replaceState(null,'',HOME_HREF); client.removeQueries({ predicate: query => query.queryKey[0] !== 'actor' }); }, [client]);
   useEffect(() => { window.addEventListener('studio:session-expired', endSession); return () => window.removeEventListener('studio:session-expired', endSession); }, [endSession]);
   if (actor.isPending) return <div className="boot-state" role="status">正在连接工作空间…</div>;
-  if (!actor.data) return <Login onLogin={() => { void client.invalidateQueries({ queryKey:['actor'] }); }} />;
-  return <Studio actor={actor.data} logout={endSession} />;
+  if (!actor.data) return <Login onLogin={() => { history.replaceState(null,'',HOME_HREF); void client.invalidateQueries({ queryKey:['actor'] }); }} />;
+  return <Studio key={`${actor.data.userId}:${actor.data.workspaceId}`} actor={actor.data} logout={endSession} />;
 }
 
 declare global { interface Window { __aiStudioRoot?:Root } }

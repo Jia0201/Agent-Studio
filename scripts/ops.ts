@@ -10,14 +10,23 @@ import { connectDatabase } from '../packages/database/index';
 import type { Env } from '../packages/domain/env';
 import { AppError,decrypt,sha256 } from '../packages/domain/security';
 import { MinioStorage,objectKey,storageDate } from '../packages/domain/storage';
+import { assertCurrentBackupCoverage,assertLegacyBackupCoverage,legacyBackupTables } from './backup-coverage';
 
-const tables=['users','workspaces','memberships','sessions','providers','credentials','deployments','deployment_versions','conversations','business_sessions','conversation_branches','comparison_turns','experiments','runs','attempts','run_events','usage_events','outbox_events','artifacts','audit_events'] as const;
+const tables=legacyBackupTables;
 type Backup={schemaVersion:1;createdAt:string;keyFingerprint:string;tables:Record<string,RowDataPacket[]>;assets:{id:string;hash:string}[]};
+async function verifyDatabaseCoverage(query:(sql:string)=>Promise<[RowDataPacket[],unknown]>) {
+  // 不能只信任编译时白名单；任何新增表（包括迁移记录）都不能被静默漏掉。
+  const [found]=await query('SELECT TABLE_NAME AS table_name FROM information_schema.tables WHERE TABLE_SCHEMA=DATABASE()');
+  const [objects]=await query("SELECT DISTINCT TABLE_NAME AS table_name FROM information_schema.columns WHERE TABLE_SCHEMA=DATABASE() AND COLUMN_NAME IN ('object_key','storage_key')");
+  if(found.some(row=>typeof row.table_name!=='string')||objects.some(row=>typeof row.table_name!=='string'))throw new AppError(503,'无法确认备份覆盖范围，未生成成功报告','BACKUP_INVENTORY_UNAVAILABLE');
+  assertLegacyBackupCoverage({tables:found.map(row=>row.table_name as string),objectStorageTables:objects.map(row=>row.table_name as string)});
+}
 export async function runBackup(env:Env){
+  assertCurrentBackupCoverage();
   const directory=resolve('data/backups',new Date().toISOString().replace(/[:.]/g,'-')),assetsDir=resolve(directory,'assets');await mkdir(assetsDir,{recursive:true,mode:0o700});
   const {pool}=connectDatabase(env),conn=await pool.getConnection(),storage=new MinioStorage(env);
   const backup:Backup={schemaVersion:1,createdAt:new Date().toISOString(),keyFingerprint:sha256(env.CREDENTIAL_ENCRYPTION_KEY),tables:{},assets:[]};
-  try{await conn.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');await conn.query('START TRANSACTION WITH CONSISTENT SNAPSHOT');for(const name of tables){const [rows]=await conn.query<RowDataPacket[]>('SELECT * FROM `'+name+'`');backup.tables[name]=rows;}
+  try{await verifyDatabaseCoverage(sql=>conn.query<RowDataPacket[]>(sql));await conn.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');await conn.query('START TRANSACTION WITH CONSISTENT SNAPSHOT');for(const name of tables){const [rows]=await conn.query<RowDataPacket[]>('SELECT * FROM `'+name+'`');backup.tables[name]=rows;}
     for(const a of backup.tables.artifacts.filter(a=>a.status==='ready'&&!a.deleted_at)){
       if(!/^[a-f0-9-]{36}$/.test(String(a.id)))throw new AppError(500,'备份资产标识无效');
       const source=a.storage_backend==='minio'?(await storage.read(a.object_key)).body:createReadStream(resolve(env.ASSET_DIRECTORY,a.id)),hash=createHash('sha256');
@@ -30,6 +39,7 @@ export async function runBackup(env:Env){
   }catch(error){await conn.rollback();throw error;}finally{storage.close();conn.release();await pool.end();}
 }
 export async function runRestoreVerify(env:Env,directory:string){
+  assertCurrentBackupCoverage();
   if(env.APP_ENV!=='test'||env.MYSQL_DATABASE!==env.TEST_DATABASE_CONFIRMED)throw new AppError(400,'恢复演练仅允许已确认测试库');
   const root=resolve(directory);if(!root.startsWith(resolve('data/backups')+'/'))throw new AppError(400,'恢复输入必须来自本项目备份目录');
   const backup=JSON.parse(await readFile(resolve(root,'backup.json'),'utf8')) as Backup;
@@ -38,6 +48,8 @@ export async function runRestoreVerify(env:Env,directory:string){
   const prefix='restore_'+randomBytes(5).toString('hex')+'_',restoredAssets=resolve('data/restores',prefix,'assets');await mkdir(restoredAssets,{recursive:true,mode:0o700});const {pool}=connectDatabase(env),storage=new MinioStorage(env);let keyCount=0;const restoreAccountId=randomUUID(),restoreSessionId=randomUUID(),createdKeys:string[]=[];let verified:Record<string,unknown>|undefined,verificationError:unknown;
   async function fileHash(path:string){const h=createHash('sha256');for await(const b of createReadStream(path))h.update(b);return h.digest('hex');}
   try{
+    await verifyDatabaseCoverage(sql=>pool.query<RowDataPacket[]>(sql));
+    assertLegacyBackupCoverage({tables:Object.keys(backup.tables),objectStorageTables:['artifacts']});
     for(const name of tables){const destination=prefix+name;await pool.query('CREATE TABLE `'+destination+'` LIKE `'+name+'`');
       const [columns]=await pool.query<RowDataPacket[]>('SHOW COLUMNS FROM `'+name+'`');const types=new Map(columns.map(c=>[String(c.Field),String(c.Type)]));
       for(const row of backup.tables[name]){const entries=Object.entries(row);if(entries.some(([k])=>!types.has(k)))throw new AppError(400,'备份包含未知列');const values=entries.map(([k,v])=>types.get(k)==='json'&&v!==null?JSON.stringify(v):types.get(k)?.startsWith('timestamp')&&v?new Date(String(v)):v);await pool.execute('INSERT INTO `'+destination+'` ('+entries.map(([k])=>'`'+k+'`').join(',')+') VALUES ('+values.map(()=>'?').join(',')+')',values);}

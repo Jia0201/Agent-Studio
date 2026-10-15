@@ -15,14 +15,15 @@ export class ApiError extends Error { constructor(message: string, public status
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (init?.method && !['GET', 'HEAD'].includes(init.method)) { headers.set('X-Studio-Request', '1'); if (init.body != null && !(init.body instanceof FormData)) headers.set('Content-Type', 'application/json'); }
-  const response = await fetch(`/api${path}`, { ...init, headers, credentials: 'same-origin' });
+  const timeout=AbortSignal.timeout(!init?.method||['GET','HEAD'].includes(init.method)?20000:120000);
+  const response = await fetch(`/api${path}`, { ...init, headers, credentials: 'same-origin',signal:init?.signal?AbortSignal.any([init.signal,timeout]):timeout });
   if (!response.ok) { const error = await response.json().catch(() => ({ message: '服务暂时不可用，请稍后重试' })) as { message?: string }; if (response.status === 401 && path !== '/auth/login/password' && path !== '/auth/me') window.dispatchEvent(new Event('studio:session-expired')); throw new ApiError(error.message ?? '请求未完成', response.status); }
   return response.json() as Promise<T>;
 }
 export const post = <T>(path: string, body: unknown = {}) => api<T>(path, { method: 'POST', body: JSON.stringify(body) });
 export const put = <T>(path: string, body: unknown) => api<T>(path, { method: 'PUT', body: JSON.stringify(body) });
 export const patch = <T>(path: string, body: unknown) => api<T>(path, { method: 'PATCH', body: JSON.stringify(body) });
-export const errorText = (error: unknown) => error instanceof TypeError && /fetch|network|load/i.test(error.message) ? '网络连接失败，请检查服务连接后重试' : error instanceof Error ? error.message : '操作未完成，请重试';
+export const errorText = (error: unknown) => error instanceof Error&&error.name==='TimeoutError'?'请求超时，请重试；如刚提交操作，请先确认结果，避免重复提交':error instanceof TypeError && /fetch|network|load/i.test(error.message) ? '网络连接失败，请检查服务连接后重试' : error instanceof Error ? error.message : '操作未完成，请重试';
 export const pretty = (value: unknown) => JSON.stringify(value ?? null, null, 2);
 export const formatUsage = (value: string | null | undefined) => value == null ? '未提供' : value;
 export const formatDate = (date: string) => new Date(date).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });

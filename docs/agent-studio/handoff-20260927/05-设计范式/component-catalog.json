@@ -1,0 +1,281 @@
+[
+  {
+    "id": "C-01",
+    "name": "ApplicationShell",
+    "scope": "全局",
+    "selectors": "sidebar / topbar / shell",
+    "parts": "品牌、导航、面包屑、空间与内容区",
+    "states": "展开/折叠/窄屏抽屉",
+    "rules": "侧栏宽度和顶栏高度用有效变量；全局空间不跟侧栏一起消失"
+  },
+  {
+    "id": "C-02",
+    "name": "NavigationItem",
+    "scope": "全局",
+    "selectors": ".nav-link",
+    "parts": "图标、名称、当前状态",
+    "states": "默认/悬停/当前/键盘焦点",
+    "rules": "路由映射遵循嵌套页所属分组；不新增已移除P24"
+  },
+  {
+    "id": "C-03",
+    "name": "Breadcrumb",
+    "scope": "全局",
+    "selectors": ".breadcrumbs",
+    "parts": "分组、页面、必要时当前对象",
+    "states": "长文本省略/窄屏简化",
+    "rules": "承担定位信息，不再另加工具页大标题"
+  },
+  {
+    "id": "C-04",
+    "name": "WorkspaceSelector",
+    "scope": "全局",
+    "selectors": ".workspace-switch",
+    "parts": "项目/租户/身份",
+    "states": "打开信息弹窗",
+    "rules": "当前不构成真实跨租户切换服务"
+  },
+  {
+    "id": "C-05",
+    "name": "CommandSearch",
+    "scope": "全局",
+    "selectors": "command / .command-results",
+    "parts": "关键词、匹配页面、快捷键",
+    "states": "关闭/搜索/无匹配/选中",
+    "rules": "Ctrl/Cmd+K；选择后走导航保护"
+  },
+  {
+    "id": "C-06",
+    "name": "ActionToolbar",
+    "scope": "列表及配置页",
+    "selectors": ".toolbar / .builder-toolbar",
+    "parts": "搜索、筛选、主要操作、状态",
+    "states": "换行/筛选/禁用",
+    "rules": "同类操作合并；不通过缩小全部字和热区挤入"
+  },
+  {
+    "id": "C-07",
+    "name": "Button",
+    "scope": "全局",
+    "selectors": ".primary / .ghost / .text-button / .icon-button",
+    "parts": "图标、文案、可访问名称",
+    "states": "默认/悬停/按下/禁用/焦点",
+    "rules": "主按钮深灰；图标型保留名称；危险动作明确确认"
+  },
+  {
+    "id": "C-08",
+    "name": "Field",
+    "scope": "配置/弹窗",
+    "selectors": ".field / .field-error",
+    "parts": "标签、输入、帮助、错误",
+    "states": "空/有值/只读/错误/禁用",
+    "rules": "必填、错误、权限和未保存反馈不可删除"
+  },
+  {
+    "id": "C-09",
+    "name": "ChoiceMenu",
+    "scope": "筛选和配置",
+    "selectors": "choice / .choice-pop",
+    "parts": "触发值、选项、可选搜索",
+    "states": "打开/选中/无匹配/禁用",
+    "rules": "靠近触发器并避让视口；选择器打开不改值"
+  },
+  {
+    "id": "C-10",
+    "name": "Tabs",
+    "scope": "多视图页面",
+    "selectors": ".tabs",
+    "parts": "页签文案、当前标记",
+    "states": "默认/悬停/当前/焦点",
+    "rules": "按页面隔离状态；方向键可切换已实现的tablist"
+  },
+  {
+    "id": "C-11",
+    "name": "SegmentedControl",
+    "scope": "视图/设备/来源切换",
+    "selectors": ".segment",
+    "parts": "互斥选项",
+    "states": "普通/选中/窄屏",
+    "rules": "与内容级tab语义分开，不能把切换视图当做业务提交"
+  },
+  {
+    "id": "C-12",
+    "name": "Switch",
+    "scope": "手机配置/设置",
+    "selectors": ".switch",
+    "parts": "开关、可访问标签",
+    "states": "开启/关闭",
+    "rules": "改变配置草稿；不自动发布"
+  },
+  {
+    "id": "C-13",
+    "name": "ParameterSlider",
+    "scope": "P03/P06",
+    "selectors": ".parameter-control",
+    "parts": "数值框、滑轨、默认恢复",
+    "states": "继承/明确值/无效值/焦点",
+    "rules": "滑轨尺度是原型值，不等同厂商真实范围"
+  },
+  {
+    "id": "C-14",
+    "name": "DataTable",
+    "scope": "列表/观测/历史",
+    "selectors": ".table-wrap",
+    "parts": "表头、行、操作、空态",
+    "states": "默认/悬停/筛选/局部滚动",
+    "rules": "数值、状态、动作分列；响应内容对应当前对象"
+  },
+  {
+    "id": "C-15",
+    "name": "Pagination",
+    "scope": "各可分页列表",
+    "selectors": ".pagination",
+    "parts": "总数、范围、页码、条数、跳转",
+    "states": "首页/末页/无数据/跳转错误",
+    "rules": "筛选后回第一页；会话和运行独立分页"
+  },
+  {
+    "id": "C-16",
+    "name": "StatusBadge",
+    "scope": "全局",
+    "selectors": ".badge / mockStatus",
+    "parts": "文字、必要图标/点",
+    "states": "成功/警告/失败/中性/运行",
+    "rules": "语义稳定；不只用颜色；不把健康和发布共用一枚状态"
+  },
+  {
+    "id": "C-17",
+    "name": "ModalDialog",
+    "scope": "预览/编辑/确认",
+    "selectors": "dialog / .modal-head / .modal-foot",
+    "parts": "标题、内容、确认取消、关闭",
+    "states": "打开/未保存/错误/关闭",
+    "rules": "背景遮罩、焦点范围、Escape、恢复触发位置"
+  },
+  {
+    "id": "C-18",
+    "name": "ToastFeedback",
+    "scope": "全局",
+    "selectors": "#toast",
+    "parts": "简短动作反馈",
+    "states": "显示/消失",
+    "rules": "只表达发生的结果；失败/关键字段错误不能仅依赖短暂Toast"
+  },
+  {
+    "id": "C-19",
+    "name": "ChatComposer",
+    "scope": "P00/P03/P07/P17",
+    "selectors": "composer / .mobile-composer",
+    "parts": "输入、附件/能力入口、发送",
+    "states": "空/输入/发送中/禁用",
+    "rules": "Enter发送，Shift+Enter换行；输入法组合期不误发"
+  },
+  {
+    "id": "C-20",
+    "name": "ConversationTurn",
+    "scope": "模型/Agent/手机/观测",
+    "selectors": ".message-turn / .conversation-turn",
+    "parts": "用户输入、答复、结果卡、运行链接",
+    "states": "完成/部分失败/进行中",
+    "rules": "历史轮次与快照保持对应；不改旧消息解释当前参数"
+  },
+  {
+    "id": "C-21",
+    "name": "HomeBuilder",
+    "scope": "P00",
+    "selectors": "hbHome / hbDraw / hbOverview",
+    "parts": "需求沟通、配置、Skills、MCP、保存",
+    "states": "首页/展开/生成/可编辑/已保存",
+    "rules": "是同页工作区变换；740ms形变不是服务端任务时长"
+  },
+  {
+    "id": "C-22",
+    "name": "AgentGraph",
+    "scope": "P05",
+    "selectors": ".graph-stage / .agent-node",
+    "parts": "成员节点、允许委派线、详情",
+    "states": "选中/缩放/列表替代",
+    "rules": "虚线不是执行顺序；不要私自扩成未设计的工作流引擎"
+  },
+  {
+    "id": "C-23",
+    "name": "TraceInspector",
+    "scope": "P08/P17",
+    "selectors": ".trace-table / .mock-timeline",
+    "parts": "调用树、时间轴、节点、输入输出",
+    "states": "选中/展开/无证据/错误",
+    "rules": "必须带run与node身份；只展示已记录的动作摘要"
+  },
+  {
+    "id": "C-24",
+    "name": "PhonePreview",
+    "scope": "P17/P18",
+    "selectors": "renderMobileHome / .phone-shell",
+    "parts": "手机外壳、首页或对话、输入",
+    "states": "模板/草稿/发布快照/运行",
+    "rules": "P18配置与P17体验复用同一渲染；不是后台首页预览"
+  },
+  {
+    "id": "C-25",
+    "name": "ResultCard",
+    "scope": "P25/P27/P17",
+    "selectors": "resultCard",
+    "parts": "结构类型、字段映射、状态、来源",
+    "states": "预览/缺失值/局部配色",
+    "rules": "色彩仅影响卡片；缺失值不编造，高风险动作另行授权"
+  },
+  {
+    "id": "C-26",
+    "name": "SessionBrowser",
+    "scope": "P20",
+    "selectors": ".session-browser",
+    "parts": "会话搜索、列表、状态与分页",
+    "states": "全部/当前/无匹配",
+    "rules": "分类与Agent改变时校正会话选择，右侧记录对应同一会话"
+  },
+  {
+    "id": "C-27",
+    "name": "FileExplorer",
+    "scope": "P14与首页Skill弹窗",
+    "selectors": ".sp-explorer / .sp-tree",
+    "parts": "目录、文件名、类型、操作、脏点",
+    "states": "展开/折叠/选中/重名/未保存",
+    "rules": "根SKILL.md不能删除或移动；任意附加目录可保留"
+  },
+  {
+    "id": "C-28",
+    "name": "MultiFileEditor",
+    "scope": "P14与首页Skill弹窗",
+    "selectors": ".sp-edit-zone / .sp-code-stack",
+    "parts": "文件标签、路径、代码/预览、行列状态",
+    "states": "代码/Markdown/二进制/只读历史",
+    "rules": "切换不丢编辑；保存完整包；只修改.py也要记录"
+  },
+  {
+    "id": "C-29",
+    "name": "PackageImport",
+    "scope": "P13/P14",
+    "selectors": "#sp-dialog / .sp-import-list",
+    "parts": "文件选择、目标目录、清单、冲突策略",
+    "states": "待选择/校验中/无效/待确认/已导入",
+    "rules": "ZIP或目录导入先预览；同路径替换明确选择；导入不执行脚本"
+  },
+  {
+    "id": "C-30",
+    "name": "VersionHistory",
+    "scope": "应用/手机/卡片/Skills",
+    "selectors": "releaseHistory / mobileHomeByApp / skillHistory",
+    "parts": "版本、时间、当前入口、操作",
+    "states": "草稿/当前/历史只读/回滚确认",
+    "rules": "对象各自版本独立；现有会话与历史快照不被覆盖"
+  },
+  {
+    "id": "C-31",
+    "name": "EmptyAndErrorState",
+    "scope": "全局",
+    "selectors": "statePreview / .empty-state",
+    "parts": "简短状态、必要恢复入口",
+    "states": "加载/空/无匹配/失败/权限/未知/过期",
+    "rules": "状态样例是UI状态，不代表生产后端错误已联调"
+  }
+]

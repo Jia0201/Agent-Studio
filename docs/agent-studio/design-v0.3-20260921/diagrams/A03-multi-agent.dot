@@ -1,0 +1,24 @@
+digraph A03 {
+  graph [rankdir=TB, bgcolor="white", pad=.4, nodesep=.5, ranksep=.6, fontname="Arial", label="A03 · 多 Agent 组装与执行", labelloc=t, fontsize=24];
+  node [shape=box, style="rounded,filled", fillcolor="#f5f5f4", color="#b8b8b6", fontname="Arial", fontsize=14, margin=".2,.15"];
+  edge [color="#666666", fontname="Arial", fontsize=11];
+  config [label="ApplicationVersion\n成员 / 协作模板 / 模型角色 / 资源版本"];
+  frozen [label="Run 启动快照\n解析引用 · 合同校验 · 内容哈希\n固定版本，不复制明文凭据"];
+  decision [label="可选决策节点\nJev / 其他已适配决策接口\n低置信度 → 澄清或回退"];
+  coord [label="协调 Agent\n模型 A + 提示词 vN\n委派规则 / 最大轮数 / 总预算"];
+  subgraph cluster_team {label="一次运行内的成员实例（各自状态与资源）";fontname="Arial";color="#999999";
+    order [label="订单 Agent\n模型 B / Skills 集合\n订单 MCP · 独立上下文与记忆范围"];
+    knowledge [label="知识 Agent\n模型 C / Skills 集合\n检索 MCP · 独立上下文与记忆范围"];
+  }
+  join [label="汇总节点 / 协调 Agent\n保留子结果来源与部分失败\n可独立绑定汇总模型 D"];
+  final [label="业务结果 + Run 终态\n结果资产 / 用量 / 失败归因"];
+  trace [label="统一 Trace\n父子委派 / 并行链接 / 模型与工具事件"];
+  config -> frozen -> decision -> coord;
+  frozen -> coord [label="未配置决策节点",style=dashed];
+  coord -> order [label="委派 / 独立实例"];
+  coord -> knowledge [label="并行或顺序由模板决定"];
+  order -> join; knowledge -> join;
+  join -> final;
+  coord -> trace [style=dashed,label="真实事件"];
+  order -> trace [style=dashed]; knowledge -> trace [style=dashed]; join -> trace [style=dashed];
+}

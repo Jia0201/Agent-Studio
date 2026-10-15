@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const promptOperations = ['chat', 'text', 'image', 'image-edit', 'video', 'tts', 'system'] as const;
+export const promptOperations = ['chat', 'text', 'image', 'image-edit', 'video', 'tts', 'system', 'agent', 'skill'] as const;
 export const promptVariableSchema = z.object({
   name: z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_]*$/).max(120),
   displayName: z.string().max(120).default(''), description: z.string().max(500).default(''),
@@ -11,7 +11,7 @@ export const promptTemplateSchema = z.object({
   name: z.string().trim().min(1).max(120), description: z.string().max(500).default(''),
   content: z.string().min(1).refine(value => new TextEncoder().encode(value).length <= 50 * 1024, '模板内容不能超过 50KB'),
   category: z.string().trim().min(1).max(50).default('通用'),
-  supportedOperations: z.array(z.enum(promptOperations)).min(1).max(7),
+  supportedOperations: z.array(z.enum(promptOperations)).min(1).max(promptOperations.length),
   variables: z.array(promptVariableSchema).max(100).default([]), tags: z.array(z.string().trim().min(1).max(40)).max(20).default([]),
 }).strict();
 export const promptTemplateUseSchema = z.object({templateId: z.uuid(), templateVersion: z.number().int().positive(), variables: z.record(z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_]*$/), z.string().max(50000)).default({})}).strict();

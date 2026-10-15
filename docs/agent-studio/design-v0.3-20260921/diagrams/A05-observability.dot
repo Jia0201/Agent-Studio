@@ -1,0 +1,18 @@
+digraph A05 {
+  graph [rankdir=LR, bgcolor="white", pad=.4, nodesep=.4, ranksep=.65, fontname="Arial", label="A05 · 真实链路、事件与重放", labelloc=t, fontsize=24];
+  node [shape=box, style="rounded,filled", fillcolor="#f5f5f4", color="#b8b8b6", fontname="Arial", fontsize=14, margin=".2,.15"];
+  edge [color="#666666", fontname="Arial", fontsize=11];
+  as [label="AgentScope 原生事件\nReply / Model / Tool / Interrupt"];
+  extra [label="平台补充采集点\n最终请求 / 压缩调用\nSkill 加载 / 记忆操作 / 委派"];
+  ext [label="外部 Agent\n基础：请求、响应、耗时\n增强：按接入合同上报"];
+  normalize [label="事件网关\n连接凭据鉴权 / project 绑定\nschema 校验 / event_id 去重"];
+  persist [label="持久化事件 + 大对象引用\nsource_seq 与 ingest_seq 分开\n先持久化，再推送"];
+  projection [label="查询投影\nRun / Span / 因果链接\n失败、用量、数据完整性"];
+  inspector [label="V07 / V08 / V09\n时间线 · 调用快照 · 记忆差异\n未提供字段显示“不可观测”"];
+  stream [label="SSE 订阅\nLast-Event-ID 断线重放\n前端去重，不驱动执行状态"];
+  otel [label="OTel 导出（可选）\n通用性能与跨服务关联\n不是完整快照数据库"];
+  as -> normalize; extra -> normalize; ext -> normalize;
+  normalize -> persist -> projection -> inspector;
+  persist -> stream -> inspector;
+  normalize -> otel [style=dashed];
+}

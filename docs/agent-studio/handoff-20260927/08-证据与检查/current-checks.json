@@ -1,0 +1,159 @@
+{
+  "method": "Chromium set_content,1440x900,DPR1; no production network",
+  "main_pages": 28,
+  "screen_states": 113,
+  "javascript_errors": 0,
+  "overflow": [
+    {
+      "id": "V-model-debug",
+      "page": "P03",
+      "errors": [],
+      "width": 1444,
+      "viewport": [
+        1440,
+        900
+      ],
+      "height": 1011,
+      "h1": [],
+      "firstContent": []
+    }
+  ],
+  "syntax_checks": [
+    {
+      "file": "03-UI/source/scripts/05-home-builder.js",
+      "pass": true,
+      "output": ""
+    },
+    {
+      "file": "03-UI/source/scripts/01-base-workbench.js",
+      "pass": true,
+      "output": ""
+    },
+    {
+      "file": "03-UI/source/scripts/09-skill-packages.js",
+      "pass": true,
+      "output": ""
+    },
+    {
+      "file": "03-UI/source/scripts/08-skill-examples.js",
+      "pass": true,
+      "output": ""
+    },
+    {
+      "file": "03-UI/source/scripts/00-fixtures.js",
+      "pass": true,
+      "output": ""
+    },
+    {
+      "file": "03-UI/source/scripts/06-jszip.js",
+      "pass": true,
+      "output": ""
+    },
+    {
+      "file": "03-UI/source/scripts/04-mock-observation.js",
+      "pass": true,
+      "output": ""
+    },
+    {
+      "file": "03-UI/source/scripts/03-mobile-home.js",
+      "pass": true,
+      "output": ""
+    },
+    {
+      "file": "03-UI/source/scripts/07-prism.js",
+      "pass": true,
+      "output": ""
+    },
+    {
+      "file": "03-UI/source/scripts/02-refined-design.js",
+      "pass": true,
+      "output": ""
+    }
+  ],
+  "rerun_interaction_tests": [
+    {
+      "test": "t_list",
+      "passed": true
+    },
+    {
+      "test": "t_minimal",
+      "passed": true
+    },
+    {
+      "test": "t_new_python",
+      "passed": true
+    },
+    {
+      "test": "t_switch_files",
+      "passed": true
+    },
+    {
+      "test": "t_rename_delete",
+      "passed": true
+    },
+    {
+      "test": "t_metadata",
+      "passed": true
+    },
+    {
+      "test": "t_preview",
+      "passed": true
+    },
+    {
+      "test": "t_zip_import",
+      "passed": true
+    },
+    {
+      "test": "t_directory_import",
+      "passed": true
+    },
+    {
+      "test": "t_file_import",
+      "passed": true
+    },
+    {
+      "test": "t_binary",
+      "passed": true
+    },
+    {
+      "test": "t_zip_roundtrip",
+      "passed": true
+    },
+    {
+      "test": "t_zip_reject",
+      "passed": true
+    },
+    {
+      "test": "t_history",
+      "passed": true
+    },
+    {
+      "test": "t_navigation",
+      "passed": true
+    },
+    {
+      "test": "t_builder",
+      "passed": true
+    },
+    {
+      "test": "t_example",
+      "passed": true
+    },
+    {
+      "test": "t_injection",
+      "passed": true
+    },
+    {
+      "test": "t_pagination",
+      "passed": true
+    }
+  ],
+  "asset_missing": [],
+  "baseline_sha256": "f9918224d32b3afda0c3916136188e7eaa22e704abbae626bba2017290269749",
+  "limits": [
+    "file://禁止，未绕过，原生文件导航未验证",
+    "未验证刷新/跨浏览器/生产存储",
+    "不等于完整WCAG/安全/性能验收",
+    "MP4/GIF为之前首页交付的动效参考，不是本轮新录制"
+  ]
+}

@@ -1,0 +1,85 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { agentEventSchema, type AgentEvent } from '../../../../../packages/contracts/agent';
+import type { AgentCompileResult, AgentRunView } from '../../../../../packages/contracts/agent/executions';
+import { api, ApiError, errorText } from '../../api';
+import { clientUuid } from '../../uuid';
+import { agentHref, readStudioLocation, commitStudioLocation, STUDIO_LOCATION_CHANGE } from '../../routes';
+import type { AgentMessageView } from './types';
+
+export const isAgentRunActive=(status:AgentRunView['status'])=>!['succeeded','failed','cancelled','timed_out','unknown'].includes(status);
+export function mergeAgentEvents(existing:AgentEvent[],incoming:AgentEvent[],runId:string):AgentEvent[] {
+  const bySequence=new Map<string,AgentEvent>();
+  for(const event of [...existing,...incoming])if(event.runId===runId&&event.eventSequence)bySequence.set(event.eventSequence,event);
+  return [...bySequence.values()].sort((a,b)=>BigInt(a.eventSequence!)<BigInt(b.eventSequence!)?-1:1);
+}
+export function agentRunMessages(runs:AgentRunView[],selectedRunId:string|undefined,events:AgentEvent[]):AgentMessageView[] {
+  return [...runs].sort((a,b)=>a.createdAt.localeCompare(b.createdAt)).flatMap(run=>{
+    const messages:AgentMessageView[]=[{id:`${run.id}:input`,sequence:'0',role:'user',content:run.input,runId:run.id,createdAt:run.createdAt}];
+    const current=run.id===selectedRunId?mergeAgentEvents([],events,run.id):[];
+    const text=run.result?.text;
+    if(text!==undefined)messages.push({id:`${run.id}:output`,sequence:run.lastSequence,role:'assistant',content:text,memberLabel:run.presentation?.name,icon:run.presentation?.icon,runId:run.id,createdAt:run.createdAt});
+    else {
+      // 增量仅来自已持久化的真实流式事件，按成员分开；中断后仍展示已经生成的内容。
+      const partials=new Map<string,{text:string;sequence:string;member:string}>();
+      for(const event of current){
+        const framework=event.payload.frameworkEvent as Record<string,unknown>|undefined;
+        const delta=framework?.delta??event.payload.delta;
+        if(event.eventType==='agent.instance.completed'&&typeof event.payload.output==='string'){
+          const member=typeof event.payload.memberKey==='string'?event.payload.memberKey:'agent';
+          const key=`${event.instanceId??member}:${String(framework?.reply_id??'reply')}:${event.spanId??'uncollected'}`;
+          partials.set(key,{text:event.payload.output,sequence:event.eventSequence??'0',member});continue;
+        }
+        if(event.eventType!=='agent.output.delta'||typeof delta!=='string')continue;
+        const member=typeof event.payload.memberKey==='string'?event.payload.memberKey:'agent';
+        const key=typeof event.payload.outputGroup==='string'?event.payload.outputGroup:`${event.instanceId??member}:${String(framework?.reply_id??'reply')}:${event.spanId??'uncollected'}`;
+        const previous=partials.get(key);
+        partials.set(key,{text:(previous?.text??'')+delta,sequence:event.eventSequence??'0',member});
+      }
+      for(const [key,partial]of partials){const member=run.members?.find(m=>m.key===partial.member);messages.push({id:`${run.id}:partial:${key}`,sequence:partial.sequence,role:'assistant',content:partial.text,memberLabel:member?.name??partial.member,icon:member?.icon,runId:run.id,createdAt:run.createdAt});}
+    }
+    return messages;
+  });
+}
+
+type PendingSubmission={applicationId:string;key:string;url?:string;body:{applicationVersionId?:string;sessionId?:string;input:string}};
+type Selection={deploymentId?:string|null;applicationId:string|null;sessionId:string|null|undefined;runId:string|null};
+const selectionFromUrl=(applicationId:string|null):Selection=>{const params=new URLSearchParams(typeof window==='undefined'?'':window.location.hash.split('?')[1]??'');return {applicationId,deploymentId:params.get('deployment'),sessionId:params.get('session')??undefined,runId:params.get('run')};};
+
+export function useAgentDebug(applicationId:string|null,revision:number,deploymentId?:string|null) {
+  const client=useQueryClient();
+  const currentApplication=useRef(applicationId);currentApplication.current=applicationId;
+  const [selection,setSelection]=useState<Selection>(()=>selectionFromUrl(applicationId));
+  const selected=selection.applicationId===applicationId&&(selection.deploymentId??null)===(deploymentId??null)?selection:{applicationId,deploymentId,sessionId:undefined,runId:null};
+  const [submitting,setSubmitting]=useState(false),[cancelPending,setCancelPending]=useState(false),[error,setError]=useState(''),[reconnecting,setReconnecting]=useState(false),[submissionUnknown,setSubmissionUnknown]=useState(false);
+  const pending=useRef<PendingSubmission|null>(null),submittingRef=useRef(false);
+  const runsQuery=useQuery({queryKey:['agent-runs',applicationId],queryFn:async()=> (await api<{items:AgentRunView[]}>(`/agent-applications/${applicationId}/runs`)).items,enabled:!!applicationId,retry:false,refetchInterval:query=>query.state.data?.some(run=>isAgentRunActive(run.status))?5000:false});
+  const orderedRuns=useMemo(()=>[...(runsQuery.data??[])].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)),[runsQuery.data]);
+  const requestedRun=orderedRuns.find(item=>item.id===selected.runId);
+  const sessionId=selected.sessionId===undefined?(requestedRun?.sessionId??(deploymentId?undefined:orderedRuns[0]?.sessionId)):null===selected.sessionId?undefined:selected.sessionId;
+  // 先由应用列表确认归属；不能让任意 hash 中的 Run 绕过当前应用范围。
+  const selectedRunId=selected.runId?requestedRun?.id:orderedRuns.find(run=>run.sessionId===sessionId)?.id;
+  const runQuery=useQuery({queryKey:['agent-run',selectedRunId],queryFn:async()=> (await api<{run:AgentRunView}>(`/agent-runs/${selectedRunId}`)).run,enabled:!!selectedRunId,retry:false,refetchInterval:query=>query.state.data&&isAgentRunActive(query.state.data.status)?5000:false});
+  const run=runQuery.data??orderedRuns.find(item=>item.id===selectedRunId);
+  const active=Boolean(run&&isAgentRunActive(run.status));
+  const eventsQuery=useQuery({queryKey:['agent-events',selectedRunId],queryFn:async()=>{let cursor='0';let result:AgentEvent[]=[];for(let page=0;page<100;page++){const response=await api<{items:AgentEvent[];nextCursor:string|null}>(`/agent-runs/${selectedRunId}/events?after=${cursor}`);result=mergeAgentEvents(result,response.items,selectedRunId!);if(!response.items.length||!response.nextCursor||response.nextCursor===cursor)return mergeAgentEvents(client.getQueryData<AgentEvent[]>(['agent-events',selectedRunId])??[],result,selectedRunId!);cursor=response.nextCursor;}throw new Error('运行事件超过本次读取上限，请分段查看服务端运行记录。');},enabled:!!selectedRunId,retry:false,refetchInterval:active?5000:false});
+  const events=eventsQuery.data??[];
+  const refresh=useCallback(()=>{if(applicationId)void client.invalidateQueries({queryKey:['agent-runs',applicationId]});if(selectedRunId){void client.invalidateQueries({queryKey:['agent-run',selectedRunId]});void client.invalidateQueries({queryKey:['agent-events',selectedRunId]});}},[applicationId,selectedRunId,client]);
+  useEffect(()=>{if(!selectedRunId||!active||typeof EventSource==='undefined')return;let closed=false;const known=client.getQueryData<AgentEvent[]>(['agent-events',selectedRunId])??[];const cursor=known.at(-1)?.eventSequence??'0';const source=new EventSource(`/api/agent-runs/${selectedRunId}/stream?after=${cursor}`);
+    const eventHandler=(message:MessageEvent<string>)=>{try{const parsed=agentEventSchema.safeParse(JSON.parse(message.data));if(!parsed.success||parsed.data.runId!==selectedRunId||!parsed.data.eventSequence)return;client.setQueryData<AgentEvent[]>(['agent-events',selectedRunId],current=>mergeAgentEvents(current??[],[parsed.data],selectedRunId));setReconnecting(false);if(parsed.data.eventType.startsWith('run.')){void client.invalidateQueries({queryKey:['agent-run',selectedRunId]});void client.invalidateQueries({queryKey:['agent-runs',applicationId]});}}catch{refresh();}};
+    source.addEventListener('agent.event',eventHandler as EventListener);source.onopen=()=>{if(!closed){setReconnecting(false);refresh();}};source.onerror=()=>{if(!closed){setReconnecting(true);refresh();}};
+    return()=>{closed=true;source.close();}; // 关闭观察连接不等于取消模型运行。
+  },[selectedRunId,active,applicationId,client,refresh]);
+  useEffect(()=>{const sync=()=>{if(readStudioLocation(window.location.hash).route!=='agent')return;const params=new URLSearchParams(window.location.hash.split('?')[1]??'');if(params.get('application')===applicationId)setSelection({applicationId,deploymentId:params.get('deployment'),sessionId:params.get('session')??undefined,runId:params.get('run')});};window.addEventListener('hashchange',sync);window.addEventListener(STUDIO_LOCATION_CHANGE,sync);sync();return()=>{window.removeEventListener('hashchange',sync);window.removeEventListener(STUDIO_LOCATION_CHANGE,sync);};},[applicationId]);
+  const setRunSelection=(next:AgentRunView)=>{setSelection({applicationId,deploymentId,sessionId:next.sessionId,runId:next.id});const params=new URLSearchParams(window.location.hash.split('?')[1]??'');params.set('application',applicationId!);params.set('session',next.sessionId);params.set('run',next.id);commitStudioLocation(agentHref(readStudioLocation(window.location.hash).agentView,params,readStudioLocation(window.location.hash).navigationPage),true);};
+  const acceptRun=(next:AgentRunView)=>{client.setQueryData(['agent-run',next.id],next);client.setQueryData<AgentRunView[]>(['agent-runs',applicationId],current=>[next,...(current??[]).filter(item=>item.id!==next.id)]);if(currentApplication.current===applicationId)setRunSelection(next);pending.current=null;setSubmissionUnknown(false);};
+  const postPending=async(request:PendingSubmission)=>{try{const response=await api<{run:AgentRunView}>(request.url??'/agent-runs',{method:'POST',headers:{'Idempotency-Key':request.key},body:JSON.stringify(request.body)});acceptRun(response.run);return true;}catch(cause){const unknown=!(cause instanceof ApiError)||cause.status>=500;setSubmissionUnknown(unknown);setError(`${errorText(cause)}${unknown?' 提交结果尚未确认，请核对本次提交。':''}`);if(!unknown)pending.current=null;return false;}};
+  const send=async(input:string)=>{if(!applicationId||submittingRef.current||!input.trim())return false;if(pending.current){setError(`应用 ${pending.current.applicationId} 仍有未确认的提交，请先返回该应用核对。`);return false;}submittingRef.current=true;setSubmitting(true);setError('');try{const version=deploymentId?undefined:await api<AgentCompileResult>(`/agent-applications/${applicationId}/compile`,{method:'POST',body:JSON.stringify({expectedRevision:revision})});const request:PendingSubmission={applicationId,key:clientUuid(),url:deploymentId?`/agent-deployments/${deploymentId}/runs`:'/agent-runs',body:{...(version?{applicationVersionId:version.versionId}:{}),...(sessionId?{sessionId}:{}),input}};pending.current=request;return await postPending(request);}catch(cause){setError(errorText(cause));return false;}finally{submittingRef.current=false;setSubmitting(false);}};
+  const reconcileSubmission=async()=>{if(!pending.current||pending.current.applicationId!==applicationId||submittingRef.current)return false;submittingRef.current=true;setSubmitting(true);setError('');try{return await postPending(pending.current);}finally{submittingRef.current=false;setSubmitting(false);}};
+  const cancel=async()=>{if(!run||cancelPending||!isAgentRunActive(run.status)||run.status==='cancel_requested')return;setCancelPending(true);setError('');try{await api(`/agent-runs/${run.id}/cancel`,{method:'POST',body:'{}'});refresh();}catch(cause){setError(`Run ${run.id}：${errorText(cause)}`);}finally{setCancelPending(false);}};
+  const newSession=()=>{if(submitting||submissionUnknown)return;setSelection({applicationId,deploymentId,sessionId:null,runId:null});setError('');setReconnecting(false);const params=new URLSearchParams(window.location.hash.split('?')[1]??'');params.delete('run');params.delete('session');commitStudioLocation(agentHref(readStudioLocation(window.location.hash).agentView,params,readStudioLocation(window.location.hash).navigationPage),true);};
+  const sessionRuns=orderedRuns.filter(item=>item.sessionId===sessionId).map(item=>item.id===run?.id?run:item);if(run&&run.sessionId===sessionId&&!sessionRuns.some(item=>item.id===run.id))sessionRuns.push(run);
+  const sessionBusy=sessionRuns.some(item=>isAgentRunActive(item.status)||item.status==='unknown');
+  const outsideApplication=selected.runId&&runsQuery.isSuccess&&!requestedRun?new Error('当前应用的最近运行中不存在此 Run，请重新选择运行记录。'):null;
+  return {run,runs:orderedRuns,sessionId,events,messages:agentRunMessages(sessionRuns,run?.id,events),submitting,cancelPending,submissionUnknown:submissionUnknown&&pending.current?.applicationId===applicationId,sessionBusy,error,loadError:runsQuery.error||runQuery.error||outsideApplication,eventsError:eventsQuery.error,loading:runsQuery.isPending,eventsLoading:eventsQuery.isPending&&!!selectedRunId,reconnecting,send,cancel,refresh,newSession,selectRun:setRunSelection,reconcileSubmission};
+}

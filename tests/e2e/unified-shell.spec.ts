@@ -3,13 +3,16 @@ import { test, expect, env } from './fixtures';
 
 test('[SHELL-01][SELECT-01] 菜单顺序、统一头部、账户位置与自定义下拉',async({page})=>{
   await page.setViewportSize({width:1440,height:900});await page.goto('/#chat');
-  const menuLinks=page.locator('.sidebar nav a');await expect(menuLinks).toHaveCount(10);
-  expect((await menuLinks.allTextContents()).map(value=>value.replace(/\s+/g,''))).toEqual(['语言模型','视觉模型','图像编辑','音频编辑','视频编辑','提示词','模型配置','历史记录','统计','AgentStudio预览']);
+  const group=page.getByRole('button',{name:'模型实验',exact:true}),menuLinks=page.locator('.sidebar nav a');await expect(group).toHaveAttribute('aria-expanded','false');
+  expect((await menuLinks.filter({visible:true}).allTextContents()).map(value=>value.replace(/\s+/g,''))).toEqual(['提示词','模型配置','历史记录','统计','AgentStudio预览']);
+  const draft=page.getByTestId('chat-input');await draft.fill('菜单展开不应清除草稿');await group.click();await expect(group).toHaveAttribute('aria-expanded','true');
+  expect((await menuLinks.filter({visible:true}).allTextContents()).map(value=>value.replace(/\s+/g,''))).toEqual(['语言模型','视觉模型','图像编辑','音频编辑','视频编辑','提示词','模型配置','历史记录','统计','AgentStudio预览']);
+  await expect(draft).toHaveValue('菜单展开不应清除草稿');await page.getByRole('link',{name:'视觉模型',exact:true}).click();await expect(page).toHaveURL(/#text$/);await expect(page.getByRole('link',{name:'视觉模型',exact:true})).toHaveAttribute('aria-current','page');await group.click();await expect(group).toHaveAttribute('aria-expanded','false');
   await expect(page.getByText('提示词模板',{exact:true})).toHaveCount(0);await expect(page.getByRole('link',{name:'向量',exact:true})).toHaveCount(0);
   await expect(page.locator('.chat-topbar').getByRole('button',{name:'用户菜单'})).toHaveCount(0);await expect(page.locator('.sidebar-footer').getByRole('button',{name:'用户菜单'})).toBeVisible();
   for(const route of ['chat','text','image','audio','video','prompts','models','history','usage','agent']){await page.goto(`/#${route}`);const bar=page.locator('.chat-topbar:visible');await expect(bar).toHaveCount(1);expect(Math.round((await bar.boundingBox())!.height)).toBe(56);await expect(page.locator('select')).toHaveCount(0);expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);}
   await page.goto('/#prompts');const scene=page.getByRole('button',{name:'提示词场景筛选'});await scene.click();await expect(page.getByRole('listbox',{name:'提示词场景筛选选项'})).toBeVisible();await page.keyboard.press('ArrowDown');await page.keyboard.press('Escape');await expect(scene).toBeFocused();
-  await page.getByRole('button',{name:'关闭侧边栏'}).click();await expect(page.locator('.sidebar-footer').getByRole('button',{name:'用户菜单'})).toBeVisible();expect(Math.round((await page.locator('.sidebar').boundingBox())!.width)).toBe(64);
+  await page.getByRole('button',{name:'关闭侧边栏'}).click();await expect(page.locator('.sidebar-footer').getByRole('button',{name:'用户菜单'})).toBeVisible();expect(Math.round((await page.locator('.sidebar').boundingBox())!.width)).toBe(64);await group.click();await expect(page.locator('.shell')).toHaveClass(/sidebar-open/);await expect(group).toHaveAttribute('aria-expanded','true');
 });
 
 test('[PROMPT-SELECT-01] 空结果中新建真实提示词并插入正确输入框',async({page})=>{

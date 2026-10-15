@@ -1,0 +1,8 @@
+Python order-status-parser example
+Command: python -m unittest discover -s tests
+Cases: test_valid_record, test_missing_source, test_reject_list
+Result: 3 tests passed.
+CLI sample: python scripts/parse_order.py --input assets/order.example.json
+Exit status: 0
+Output: MOCK-1001 / 运输中 / 订单服务 · Mock / mock=true
+No network requests or business writes.

@@ -1,11 +1,15 @@
 import { mysqlTable, varchar, text, mediumtext, json, int, boolean, timestamp, uniqueIndex, index } from 'drizzle-orm/mysql-core';
 import type { Json, Snapshot, Status, Usage, DeploymentInput, Submit, ParameterSettings } from '../contracts/index';
 export * from './prompt-schema';
+export * from './agent-schema';
+export * from './tenant-schema';
+export * from './agent-sandbox-schema';
+export * from './model-task-schema';
 const id=()=>varchar('id',{length:36}).primaryKey();
 const ws=()=>varchar('workspace_id',{length:36}).notNull();
 const created=()=>timestamp('created_at',{fsp:3}).defaultNow().notNull();
 export const users=mysqlTable('users',{id:id(),phone:varchar('phone',{length:24}).notNull().unique(),passwordHash:text('password_hash').notNull(),displayName:varchar('display_name',{length:120}),avatarAssetId:varchar('avatar_asset_id',{length:36}),profileSessionId:varchar('profile_session_id',{length:36}),passwordChangedAt:timestamp('password_changed_at',{fsp:3}),updatedAt:timestamp('updated_at',{fsp:3}).defaultNow().notNull().$onUpdateFn(()=>new Date()),verifiedAt:timestamp('verified_at'),disabled:boolean('disabled').notNull().default(false),createdAt:created()});
-export const workspaces=mysqlTable('workspaces',{id:id(),name:varchar('name',{length:80}).notNull(),createdAt:created()});
+export const workspaces=mysqlTable('workspaces',{id:id(),tenantId:varchar('tenant_id',{length:36}),name:varchar('name',{length:80}).notNull(),createdAt:created()},t=>[index('workspace_tenant').on(t.tenantId)]);
 export const businessSessions=mysqlTable('business_sessions',{id:id(),workspaceId:ws(),accountId:varchar('account_id',{length:36}).notNull(),kind:varchar('kind',{length:16}).$type<'conversation'|'experiment'|'profile'>().notNull(),createdAt:created()},t=>[index('business_session_owner').on(t.accountId,t.workspaceId)]);
 export const memberships=mysqlTable('memberships',{id:id(),workspaceId:ws(),userId:varchar('user_id',{length:36}).notNull(),role:varchar('role',{length:12}).$type<'admin'|'member'>().notNull()},t=>[uniqueIndex('membership_unique').on(t.workspaceId,t.userId)]);
 export const sessions=mysqlTable('sessions',{id:id(),tokenHash:varchar('token_hash',{length:64}).notNull().unique(),userId:varchar('user_id',{length:36}).notNull(),workspaceId:ws(),createdAt:created(),lastSeenAt:timestamp('last_seen_at',{fsp:3}).notNull(),expiresAt:timestamp('expires_at',{fsp:3}).notNull(),revoked:boolean('revoked').default(false).notNull()});
@@ -38,3 +42,5 @@ export const artifacts=mysqlTable('artifacts',{
   remoteSource:json('remote_source').$type<{url:string;error:string|null}>(),createdAt:created(),updatedAt:timestamp('updated_at',{fsp:3}).defaultNow().notNull().$onUpdateFn(()=>new Date()),deletedAt:timestamp('deleted_at',{fsp:3})
 },t=>[uniqueIndex('asset_object_key').on(t.bucket,t.objectKey),uniqueIndex('asset_logical_key').on(t.logicalKey),index('asset_owner_session_date').on(t.accountId,t.sessionId,t.storageDate),index('asset_attempt').on(t.attemptId)]);
 export const auditEvents=mysqlTable('audit_events',{id:id(),workspaceId:ws(),userId:varchar('user_id',{length:36}).notNull(),action:varchar('action',{length:80}).notNull(),targetId:varchar('target_id',{length:36}).notNull(),detail:json('detail').$type<Json>().notNull(),createdAt:created()});
+
+export * from './agent-api-key-schema';
