@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:agent-studio:contracts:mcp-binding:1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "tenantId", "workspaceId", "applicationId", "connectionId", "revision", "endpoint", "credentialRef", "catalogHash", "catalog", "approvedReadOnlyTools", "timeoutMs"],
+  "properties": {
+    "schemaVersion": {"const": "mcp-binding/1"},
+    "tenantId": {"$ref": "#/$defs/id"},
+    "workspaceId": {"$ref": "#/$defs/id"},
+    "applicationId": {"$ref": "#/$defs/id"},
+    "connectionId": {"$ref": "#/$defs/id"},
+    "revision": {"type": "string", "pattern": "^[1-9][0-9]{0,19}$"},
+    "endpoint": {"type": "string", "pattern": "^https?://", "maxLength": 2048},
+    "credentialRef": {"type": "string", "pattern": "^[A-Z][A-Z0-9_]{0,63}$"},
+    "catalogHash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "timeoutMs": {"type": "integer", "minimum": 100, "maximum": 30000},
+    "catalog": {"type": "array", "minItems": 1, "maxItems": 128, "items": {"type": "object", "required": ["name", "inputSchema"], "properties": {"name": {"$ref": "#/$defs/toolName"}, "inputSchema": {"type": "object"}}}},
+    "approvedReadOnlyTools": {"type": "array", "minItems": 1, "maxItems": 128, "uniqueItems": true, "items": {"$ref": "#/$defs/toolName"}}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$"},
+    "toolName": {"type": "string", "pattern": "^[A-Za-z0-9_.-]{1,64}$"}
+  }
+}

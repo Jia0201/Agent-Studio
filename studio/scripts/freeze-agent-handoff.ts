@@ -3,7 +3,7 @@ import { cp, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import { resolve, relative, join } from 'node:path';
 
 // 仅复制明确指定的交接包，不读取环境变量文件或用户业务资产。
-const source = resolve(process.argv[2] ?? '../UI物料/Agent-Studio-Dev-Handoff-20260927');
+const source = resolve(process.argv[2] ?? '../../UI物料/Agent-Studio-Dev-Handoff-20260927');
 const target = resolve('docs/agent-studio/handoff-20260927');
 const expectedPrototype = 'f9918224d32b3afda0c3916136188e7eaa22e704abbae626bba2017290269749';
 const digest = (data: Buffer) => createHash('sha256').update(data).digest('hex');

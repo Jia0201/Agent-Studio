@@ -1,18 +1,33 @@
+# Local toolchains, reversible Git metadata backups and editor state
+/.local/
+.DS_Store
+.idea/
+*.iml
+
+# Dependencies and build/test/runtime products in every project
 node_modules/
-.env
-.env.*
-!.env.example
+target/
 dist/
-data/
+build/
+coverage/
 output/
+data/
+runtime-data/
 test-results/
 playwright-report/
 .playwright-cli/
-coverage/
-.DS_Store
-.idea/
+.venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
 .ruff_cache/
-.venv/
+*.tgz
+
+# Private configuration and key material; only explicit examples are source
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx

@@ -1,0 +1,26 @@
+{
+  "base": {
+    "schemaVersion": "mcp-binding/1",
+    "tenantId": "00000000-0000-4000-8000-000000000001",
+    "workspaceId": "00000000-0000-4000-8000-000000000002",
+    "applicationId": "00000000-0000-4000-8000-000000000003",
+    "connectionId": "00000000-0000-4000-8000-000000000004",
+    "revision": "9007199254740993",
+    "endpoint": "https://mcp.example.invalid/mcp",
+    "credentialRef": "ORDER_MCP_TOKEN",
+    "catalogHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "catalog": [{"name": "lookup_order", "description": "只读订单查询／中文", "inputSchema": {"type": "object", "properties": {"offset": {"type": "integer", "default": 0}}}}],
+    "approvedReadOnlyTools": ["lookup_order"],
+    "timeoutMs": 1000
+  },
+  "cases": [
+    {"name": "large revision stays a string", "patch": {}, "valid": true},
+    {"name": "zero timeout is invalid", "patch": {"timeoutMs": 0}, "valid": false},
+    {"name": "missing identity is invalid", "patch": {"tenantId": null}, "valid": false},
+    {"name": "numeric revision is invalid", "patch": {"revision": 1}, "valid": false},
+    {"name": "plain credential forbidden", "patch": {"apiKey": "synthetic-test-value"}, "valid": false},
+    {"name": "stdio not admitted", "patch": {"endpoint": "stdio://command"}, "valid": false},
+    {"name": "empty authorization denied", "patch": {"approvedReadOnlyTools": []}, "valid": false},
+    {"name": "duplicate authorization denied", "patch": {"approvedReadOnlyTools": ["lookup_order", "lookup_order"]}, "valid": false}
+  ]
+}
