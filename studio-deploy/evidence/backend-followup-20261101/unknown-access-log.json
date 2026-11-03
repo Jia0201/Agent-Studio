@@ -1,0 +1,8 @@
+{
+  "profile": "same-unknown-submission-access-log",
+  "timeZone": "Asia/Shanghai",
+  "matchingLines": [
+    "[GIN] 2026/11/01 - 22:48:08 | 503 |   51.93s |       127.0.0.1 | POST     \"/api/v1/chats/4f37722f-502b-4032-baa4-ae9dc73c95ee/turns\""
+  ],
+  "interpretation": "Same turn route returned 503 after 51.93s; error body and individual lock/DB/DP wake timings were not retained. Do not equate this with earlier agent-registration request."
+}

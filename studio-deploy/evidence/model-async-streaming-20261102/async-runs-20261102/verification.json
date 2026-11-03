@@ -1,0 +1,66 @@
+{
+  "completedAt": "2026-11-01T20:05:01.060702+00:00",
+  "result": "passed",
+  "totalTests": 51,
+  "failures": 0,
+  "errors": 0,
+  "suites": [
+    {
+      "name": "io.agentstudio.platform.ModelAsyncRunsTest",
+      "tests": "16",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "32.403"
+    },
+    {
+      "name": "io.agentstudio.platform.ModelConversationsTest",
+      "tests": "10",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "12.759"
+    },
+    {
+      "name": "io.agentstudio.platform.ModelGenerationFinalizationTest",
+      "tests": "3",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "7.162"
+    },
+    {
+      "name": "io.agentstudio.platform.ModelMediaExecutionTest",
+      "tests": "14",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "15.275"
+    },
+    {
+      "name": "io.agentstudio.platform.ModelSpeechExecutionTest",
+      "tests": "8",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "10.604"
+    }
+  ],
+  "log": "test-final.log",
+  "scope": "Real loopback HTTP/H2/file assets; no Live vendor, no remote DB, no shared service restart, no browser validation",
+  "ownedManifestSha256": "940366a07facbb15368ded49083475f8d965c29b8750693f8462ef2266e73c9e",
+  "compiledSnapshotManifestSha256": "ba070916903c45b5b2c8afab1efeb512889c0214d5ee64c245a80d0e3d9d9061",
+  "preservedFailures": [
+    "test.log: fixture generic assertion compilation",
+    "test-round2.log: unsupported fixture seed parameter",
+    "test-round3.log: missing exact controlled endpoint allowlist",
+    "test-round4.log: copied MP4 fixture wrong path",
+    "test-round5.log: legacy UTF8 encrypted spool assertion"
+  ],
+  "observedChecks": [
+    "No prepared SQL or provider requests while no task exists (150ms with25ms injected poll)",
+    "No prepared SQL or provider requests after terminal/task removal (150ms)",
+    "Production5s/15s timing uses injected25ms test interval except actualHTTP SSE test (~5s)",
+    "16 async run tests include actual authenticated MP4/archive, cancellation/restart/unknown/epoch, HTTP terminal SSE and reconnect conflict"
+  ]
+}

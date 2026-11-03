@@ -1,0 +1,118 @@
+diff --git a/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/SessionTurnRunner.java b/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/SessionTurnRunner.java
+--- a/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/SessionTurnRunner.java
++++ b/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/SessionTurnRunner.java
+@@ -617,7 +617,7 @@
+             appendTurnEvent(
+                     session.id(),
+                     SessionEventTypes.SESSION_RUN_STARTED,
+-                    Map.of("run_id", run.runId()),
++                    runStartedPayload(run.runId(), executionScope),
+                     null,
+                     executionScope);
+             run.stream().subscribe(subscription);
+@@ -833,6 +833,24 @@
+         }
+     }
+ 
++    /** Diagnostic correlation from the admitted turn, never from a later session resolve. */
++    static Map<String, Object> runStartedPayload(String runId, ManagedExecutionScope scope) {
++        Map<String, Object> payload = new LinkedHashMap<>();
++        payload.put("run_id", runId);
++        if (scope != null && capturedIdentifier(scope.attemptId())) {
++            payload.put("attempt_id", scope.attemptId());
++            if (capturedIdentifier(scope.turnId())) payload.put("turn_id", scope.turnId());
++            // The scope parser defaults absent generation to zero; do not report that as captured.
++            if (scope.dispatchGeneration() > 0) payload.put("dispatch_generation", scope.dispatchGeneration());
++            if (capturedIdentifier(scope.agentTaskId())) payload.put("agent_task_id", scope.agentTaskId());
++        }
++        return Map.copyOf(payload);
++    }
++
++    private static boolean capturedIdentifier(String value) {
++        return value != null && !value.isBlank() && !value.equals("null");
++    }
++
+     private SessionEventDto appendTurnEvent(
+             String sessionId,
+             String type,
+diff --git a/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/managed/SessionTurnRunnerEvidenceTest.java b/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/managed/SessionTurnRunnerEvidenceTest.java
+new file mode 100644
+--- /dev/null
++++ b/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/managed/SessionTurnRunnerEvidenceTest.java
+@@ -0,0 +1,76 @@
++package io.agentscope.builder.web.managed;
++
++import io.agentscope.builder.control.ControlPlaneClient;
++import io.agentscope.builder.control.ControlPlaneClient.ManagedExecutionScope;
++import io.agentscope.builder.web.catalog.HarnessAgentBuildService;
++import io.agentscope.builder.web.coord.CoordinationStore;
++import io.agentscope.builder.web.coord.TurnLeaseService;
++import io.agentscope.builder.web.managed.service.DeletedSessionRegistry;
++import io.agentscope.builder.web.managed.service.SessionEventLog;
++import io.agentscope.builder.web.toolbus.ToolConfirmationCoordinator;
++import io.agentscope.core.agent.AgentRun;
++import io.agentscope.core.agent.RuntimeContext;
++import io.agentscope.core.event.AgentEvent;
++import io.agentscope.core.message.Msg;
++import io.agentscope.harness.agent.HarnessAgent;
++import java.util.*;
++import java.util.concurrent.*;
++import java.util.concurrent.atomic.AtomicReference;
++import org.junit.jupiter.api.Test;
++import reactor.core.publisher.Flux;
++import static org.junit.jupiter.api.Assertions.*;
++import static org.mockito.ArgumentMatchers.*;
++import static org.mockito.Mockito.*;
++
++class SessionTurnRunnerEvidenceTest {
++    @Test void onlyActualCapturedIdentifiersAreReported() {
++        var scope=new ManagedExecutionScope("private-tenant","task-actual","attempt-actual",7,"turn-actual");
++        var payload=SessionTurnRunner.runStartedPayload("run-actual",scope);
++        assertEquals(Map.of("run_id","run-actual","attempt_id","attempt-actual","turn_id","turn-actual","dispatch_generation",7L,"agent_task_id","task-actual"),payload);
++        assertFalse(payload.containsKey("tenant"));assertThrows(UnsupportedOperationException.class,()->payload.put("attempt_id","changed"));
++    }
++    @Test void missingManagedIdentityNeverInventsAttemptOrParserDefaults() {
++        assertEquals(Map.of("run_id","actual"),SessionTurnRunner.runStartedPayload("actual",null));
++        assertEquals(Map.of("run_id","actual"),SessionTurnRunner.runStartedPayload("actual",new ManagedExecutionScope(null,null," ",0,null)));
++        assertEquals(Map.of("run_id","actual","attempt_id","attempt"),SessionTurnRunner.runStartedPayload("actual",new ManagedExecutionScope(null," ","attempt",0,"null")));
++    }
++    @Test void persistedStartAndMirrorRetainAdmittedAttemptAfterCurrentScopeChanges() throws Exception {
++        runActualRunner(true);
++    }
++    @Test void ordinaryNonManagedTurnPersistsRealRunWithoutAttempt() throws Exception {
++        runActualRunner(false);
++    }
++    private void runActualRunner(boolean managed) throws Exception {
++        var admitted=new ManagedExecutionScope("tenant","task","attempt-old",2,"turn-old");
++        var replacement=new ManagedExecutionScope("tenant","task","attempt-new",3,"turn-new");
++        var current=new AtomicReference<>(managed?admitted:null);
++        var cp=mock(ControlPlaneClient.class);when(cp.beginManagedExecution("session")).thenAnswer(i->current.get());
++        when(cp.managedExecutionScope("session")).thenAnswer(i->current.get());
++        var leases=mock(TurnLeaseService.class);var lease=mock(TurnLeaseService.TurnLease.class);when(lease.coordinationId()).thenReturn("lease");
++        when(leases.acquireOrConflictFenced(anyString(),anyString(),any())).thenReturn(lease);
++        var closed=new CountDownLatch(1);doAnswer(i->{closed.countDown();return null;}).when(lease).close();
++        var entered=new CountDownLatch(1);var proceed=new CountDownLatch(1);
++        var builds=mock(HarnessAgentBuildService.class);var agent=mock(HarnessAgent.class);
++        when(builds.getOrBuildAgent(any(),any())).thenAnswer(i->{entered.countDown();if(!proceed.await(3,TimeUnit.SECONDS))throw new IllegalStateException("controlled build timeout");return agent;});
++        AgentRun<AgentEvent> run=AgentRun.create("actual-agent",()->Flux.empty());
++        when(agent.prepareRun(org.mockito.ArgumentMatchers.<List<Msg>>any(),any(RuntimeContext.class))).thenReturn(run);
++        var hands=mock(HandsLeaseService.class);when(hands.acquire(any(),any(),anyString())).thenReturn(Optional.empty());
++        var logs=mock(SessionEventLog.class);var stored=new AtomicReference<SessionEventDto>();
++        org.mockito.stubbing.Answer<SessionEventDto> append=i->{
++            var event=new SessionEventDto("event",i.getArgument(0),1,i.getArgument(1),i.getArgument(2),null,1);
++            if(event.type().equals(SessionEventTypes.SESSION_RUN_STARTED)) stored.set(event);
++            return event;
++        };
++        when(logs.append(anyString(),anyString(),anyMap(),nullable(String.class))).thenAnswer(append);
++        when(logs.appendLocal(anyString(),anyString(),anyMap(),nullable(String.class))).thenAnswer(append);
++        var runner=new SessionTurnRunner(builds,mock(DataSessionService.class),logs,new SessionEventMapper(new com.fasterxml.jackson.databind.ObjectMapper()),mock(SessionEventPreviewBus.class),mock(DataEnvironmentService.class),hands,leases,mock(CoordinationStore.class),new DeletedSessionRegistry(),cp,mock(ToolConfirmationCoordinator.class),new AgentRunRegistry());
++        var session=new ManagedSessionDto("session","owner","agent","owner",1,null,null,null,null,List.of(),List.of(),List.of(),"idle",Map.of(),0L,0L,null);
++        try {
++            runner.runTurnAsync(session,"controlled input",()->{});assertTrue(entered.await(3,TimeUnit.SECONDS));
++            if(managed)current.set(replacement);proceed.countDown();assertTrue(closed.await(5,TimeUnit.SECONDS));
++            var event=stored.get();assertNotNull(event);assertEquals(run.runId(),event.payload().get("run_id"));
++            if(managed){assertEquals("attempt-old",event.payload().get("attempt_id"));assertEquals("turn-old",event.payload().get("turn_id"));assertEquals(2L,event.payload().get("dispatch_generation"));verify(cp).appendSessionEvent(event,admitted);verify(logs,never()).append(anyString(),eq(SessionEventTypes.SESSION_RUN_STARTED),anyMap(),nullable(String.class));}
++            else {assertEquals(Map.of("run_id",run.runId()),event.payload());verify(cp,never()).appendSessionEvent(any(),any());}
++        } finally {proceed.countDown();if(!closed.await(1,TimeUnit.SECONDS)){runner.interruptRun("owner","session",run.runId());assertTrue(closed.await(5,TimeUnit.SECONDS));}}
++    }
++}

@@ -1,0 +1,48 @@
+{
+  "scope": "local-controlled-unit-and-official-dp-build",
+  "tests": [
+    {
+      "name": "io.agentstudio.agent.ModelEvidenceMiddlewareTest",
+      "tests": "3",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    },
+    {
+      "name": "io.agentstudio.agent.PinnedModelTransportTest",
+      "tests": "3",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    },
+    {
+      "name": "io.agentstudio.agent.PinnedModelProviderTest",
+      "tests": "2",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    },
+    {
+      "name": "io.agentscope.builder.web.managed.SessionEventMapperTest",
+      "tests": "10",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    }
+  ],
+  "artifacts": [
+    {
+      "path": ".local/upstream/agentscope-java-v2.0.4/agentscope-service/service-dataplane/target/service-dataplane-2.0.4.jar",
+      "sha256": "88d14fd63a795af25fba18fbcfd39cce7b244d3cecf4993f82adcdec27462ea9"
+    },
+    {
+      "path": "studio-agent-java/target/studio-agent-java-0.1.0.jar",
+      "sha256": "10466cda4729ef3d795e38d2e1b68590667fafca6291e67e14a3a56ec12e25a1"
+    }
+  ],
+  "runtimeRestartVerified": false,
+  "liveVendorVerified": false,
+  "runCorrelation": [
+    "private boolean handleAgentEvent(java.lang.String, io.agentscope.core.event.AgentEvent, io.agentscope.builder.control.ControlPlaneClient$ManagedExecutionScope, java.lang.String);"
+  ]
+}

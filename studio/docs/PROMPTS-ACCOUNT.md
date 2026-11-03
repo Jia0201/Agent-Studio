@@ -9,7 +9,7 @@
 迁移 `0007` 已在私密配置指定的授权测试库和独立开发库应用。新增模板表及用户兼容字段，不删除旧表、旧用户、向量运行或既有资产；没有执行生产迁移。实际库名不进入仓库。新环境按正常迁移流程启动，不要手动重复执行单段 SQL：
 
 ```sh
-cd /Users/ahs/project/Agents/AI-Studio/studio
+cd /Users/ahs/project/Agents/AI-Studio/project/studio
 pnpm install --frozen-lockfile
 pnpm env:check
 pnpm db:migrate

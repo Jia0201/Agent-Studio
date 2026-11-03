@@ -1,0 +1,568 @@
+{
+  "recordedAt": "2026-11-03T16:51:30.588524+00:00",
+  "artifacts": {
+    "platformCandidate": {
+      "path": ".local/verification/model-media-complete-final-20261104/platform/studio-platform-java-0.1.0.jar",
+      "exists": true,
+      "sha256": "2223b9461cb1ea0e224150f17ff99580ad087f4abdf1117569e40264b2687ba4",
+      "mtimeUtc": "2026-11-03T16:35:59.035774+00:00",
+      "schemasCompared": 36,
+      "schemaMismatch": [],
+      "schemaMissing": [],
+      "mavenVersionProperties": {
+        "META-INF/maven/io.agentstudio/studio-contracts/pom.properties": "artifactId=studio-contracts\ngroupId=io.agentstudio\nversion=0.1.0"
+      }
+    },
+    "platformStarted": {
+      "path": "studio-platform-java/target/studio-platform-java-0.1.0.jar",
+      "exists": true,
+      "sha256": "9a46a1dfaf5a9613320364a77d2b04940e110660f4561e61c9542d57d0f8521b",
+      "mtimeUtc": "2026-11-01T20:05:49.133856+00:00",
+      "schemasCompared": 36,
+      "schemaMismatch": [],
+      "schemaMissing": [],
+      "mavenVersionProperties": {
+        "META-INF/maven/io.agentstudio/studio-contracts/pom.properties": "artifactId=studio-contracts\ngroupId=io.agentstudio\nversion=0.1.0"
+      }
+    },
+    "mcp": {
+      "path": "studio-mcp/target/studio-mcp-0.1.0.jar",
+      "exists": true,
+      "sha256": "d0c95e49204e34017193df866b42cae3b34f4baf85a97fa32e85b39743f533f7",
+      "mtimeUtc": "2026-11-01T16:13:45.616284+00:00",
+      "schemasCompared": 0,
+      "schemaMismatch": [],
+      "schemaMissing": "not a contracts-bearing jar",
+      "mavenVersionProperties": {}
+    },
+    "contractsTarget": {
+      "path": "studio-contracts/target/studio-contracts-0.1.0.jar",
+      "exists": true,
+      "sha256": "287c23084b0812ca86b76f1819c100d069d07cf4e94b912e6aad752e6537f094",
+      "mtimeUtc": "2026-11-01T16:25:07.613804+00:00",
+      "schemasCompared": 34,
+      "schemaMismatch": [
+        "fixed-team.v1.schema.json",
+        "agent-definition.v1.schema.json"
+      ],
+      "schemaMissing": [
+        "memory-snapshot.v1.schema.json",
+        "fixed-memory.v1.schema.json"
+      ],
+      "mavenVersionProperties": {
+        "META-INF/maven/io.agentstudio/studio-contracts/pom.properties": "artifactId=studio-contracts\ngroupId=io.agentstudio\nversion=0.1.0"
+      }
+    },
+    "contractsResolved": {
+      "path": ".local/toolchains/mcp-java/repository/io/agentstudio/studio-contracts/0.1.0/studio-contracts-0.1.0.jar",
+      "exists": true,
+      "sha256": "49039fe23adfb8172f5d1447106aedb6e2a2b61d5ce3764e4340ad3eadb2f6c1",
+      "mtimeUtc": "2026-11-01T18:05:36.286000+00:00",
+      "schemasCompared": 36,
+      "schemaMismatch": [],
+      "schemaMissing": [],
+      "mavenVersionProperties": {
+        "META-INF/maven/io.agentstudio/studio-contracts/pom.properties": "artifactId=studio-contracts\ngroupId=io.agentstudio\nversion=0.1.0"
+      }
+    },
+    "agentPlugin": {
+      "path": "studio-agent-java/target/studio-agent-java-0.1.0.jar",
+      "exists": true,
+      "sha256": "10466cda4729ef3d795e38d2e1b68590667fafca6291e67e14a3a56ec12e25a1",
+      "mtimeUtc": "2026-11-01T13:17:45.933599+00:00",
+      "schemasCompared": 0,
+      "schemaMismatch": [],
+      "schemaMissing": "not a contracts-bearing jar",
+      "mavenVersionProperties": {}
+    },
+    "officialDpStartup": {
+      "path": ".local/upstream/agentscope-java-v2.0.4/agentscope-service/service-dataplane/target/service-dataplane-2.0.4.jar",
+      "exists": true,
+      "sha256": "e69ec002993b56074bb5ea538e8d7e80222b4f4e2aca2269afad7d954fc9ca53",
+      "mtimeUtc": "2026-11-01T15:22:21.027936+00:00",
+      "schemasCompared": 0,
+      "schemaMismatch": [],
+      "schemaMissing": "not a contracts-bearing jar",
+      "mavenVersionProperties": {}
+    }
+  },
+  "startupRegistrationOnly": [
+    {
+      "name": "platform",
+      "pid": 4631,
+      "port": 18100,
+      "marker": "/Users/ahs/project/Agents/AI-Studio/project/.local/v2-runtime/launch-artifacts/9a46a1dfaf5a9613320364a77d2b04940e110660f4561e61c9542d57d0f8521b-studio-platform-java-0.1.0.jar",
+      "registeredJarSha256": "9a46a1dfaf5a9613320364a77d2b04940e110660f4561e61c9542d57d0f8521b"
+    },
+    {
+      "name": "fixtures",
+      "pid": 4649,
+      "port": 18106,
+      "marker": "/Users/ahs/project/Agents/AI-Studio/project/studio-deploy/controlled_services.py",
+      "registeredJarSha256": null
+    },
+    {
+      "name": "mcp",
+      "pid": 4654,
+      "port": 18105,
+      "marker": "/Users/ahs/project/Agents/AI-Studio/project/.local/v2-runtime/launch-artifacts/d0c95e49204e34017193df866b42cae3b34f4baf85a97fa32e85b39743f533f7-studio-mcp-0.1.0.jar",
+      "registeredJarSha256": "d0c95e49204e34017193df866b42cae3b34f4baf85a97fa32e85b39743f533f7"
+    },
+    {
+      "name": "control",
+      "pid": 4659,
+      "port": 18101,
+      "marker": "/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/go-1.26.10/aistiod",
+      "registeredJarSha256": null
+    },
+    {
+      "name": "web",
+      "pid": 4685,
+      "port": 5180,
+      "marker": "/Users/ahs/project/Agents/AI-Studio/project/studio-web/vite.config.ts",
+      "registeredJarSha256": null
+    },
+    {
+      "name": "mobile",
+      "pid": 4690,
+      "port": 5181,
+      "marker": "/Users/ahs/project/Agents/AI-Studio/project/studio-mobile/vite.config.ts",
+      "registeredJarSha256": null
+    },
+    {
+      "name": "data",
+      "pid": 4695,
+      "port": 18102,
+      "marker": "/Users/ahs/project/Agents/AI-Studio/project/.local/v2-runtime/launch-artifacts/e69ec002993b56074bb5ea538e8d7e80222b4f4e2aca2269afad7d954fc9ca53-service-dataplane-2.0.4.jar",
+      "registeredJarSha256": "e69ec002993b56074bb5ea538e8d7e80222b4f4e2aca2269afad7d954fc9ca53"
+    },
+    {
+      "name": "scheduler",
+      "pid": 4813,
+      "port": 18103,
+      "marker": "/Users/ahs/project/Agents/AI-Studio/project/.local/v2-runtime/launch-artifacts/1211cdc07ad45b322ca7eca6fef46153dfb32ba6c2027e753af70eedff0c681a-service-scheduler-2.0.4.jar",
+      "registeredJarSha256": "1211cdc07ad45b322ca7eca6fef46153dfb32ba6c2027e753af70eedff0c681a"
+    },
+    {
+      "name": "gateway",
+      "pid": 4887,
+      "port": 18104,
+      "marker": "/Users/ahs/project/Agents/AI-Studio/project/.local/v2-runtime/launch-artifacts/0ae5425c9d1febac81f4261944eb548ba2a86e42c0d5676c9bdc61d2d22a3cb2-service-gateway-2.0.4.jar",
+      "registeredJarSha256": "0ae5425c9d1febac81f4261944eb548ba2a86e42c0d5676c9bdc61d2d22a3cb2"
+    }
+  ],
+  "patches": [
+    {
+      "path": "studio-agent-java/patches/0001-empty-skills-no-loader.patch",
+      "sha256": "fde037694a21079981dc61d93f0eed90dd8ca9587728e5e2777c1bbc54fb91ea"
+    },
+    {
+      "path": "studio-agent-java/patches/0002-managed-wake-timeout.patch",
+      "sha256": "50e2e77e82e0ff330cd86e4fd40b0261deffb52259af6e0d266fc9ad5d6d0eb7"
+    },
+    {
+      "path": "studio-agent-java/patches/0003-managed-wake-tests.patch",
+      "sha256": "3454bb9ff45e30a5d021ac46399396bb5304ba8c2892dbc45e90f3d295621989"
+    },
+    {
+      "path": "studio-agent-java/patches/0004-model-evidence.patch",
+      "sha256": "d30ad4589ba597bd7afa814ae5827bda2b8cf880346cfb4da395e53bb3f7fd2f"
+    },
+    {
+      "path": "studio-agent-java/patches/0005-fixed-supervisor-teams.patch",
+      "sha256": "e3483b7efcca0a83373f2dc9740195864cbd774966a654399e7212c87376c43e"
+    },
+    {
+      "path": "studio-agent-java/patches/0006-fixed-skill-resources.patch",
+      "sha256": "698ed7212ab1c5d8546c614dfe163f752abc04fe3ad3aff60708db4a2b920bee"
+    },
+    {
+      "path": "studio-agent-java/patches/0007-fixed-readonly-memory.patch",
+      "sha256": "7370e10403809c61c853b6b28da3c69cfe4a6b396e041c2763a01701bb481a3d"
+    },
+    {
+      "path": "studio-agent-java/patches/0008-run-attempt-correlation.patch",
+      "sha256": "91ec899075be748aad1bfef44862a71c6db6e961b3fee0c8feda6e0027557019"
+    }
+  ],
+  "historicalOfficialEvidence": [
+    {
+      "path": "studio-agent-java/verification/debug-correlation-build-20261102.json",
+      "record": {
+        "scope": "isolated-official-run-attempt-correlation",
+        "command": "JAVA_HOME=/usr/local/opt/openjdk@23/libexec/openjdk.jdk/Contents/Home .local/toolchains/mcp-java/apache-maven-3.9.11/bin/mvn -o -s .local/toolchains/mcp-java/settings.xml -Dmaven.repo.local=\"$PWD/.local/toolchains/mcp-java/repository\" -f .local/verification/debug-correlation-20261102/upstream/pom.xml -pl agentscope-service/service-dataplane -am -Dtest=SessionTurnRunnerEvidenceTest,ControlPlaneClientExecutionScopeTest,SessionTurnAdmissionTest,DataSessionServiceStatusFenceTest,SessionEventMapperTest -Dsurefire.failIfNoSpecifiedTests=false -Dspotless.skip=true -Dmaven.javadoc.skip=true package",
+        "exitCode": 0,
+        "finishedAt": "2026-11-02T01:58:23+08:00",
+        "tests": [
+          {
+            "name": "io.agentscope.builder.control.ControlPlaneClientExecutionScopeTest",
+            "tests": "1",
+            "failures": "0",
+            "errors": "0",
+            "skipped": "0"
+          },
+          {
+            "name": "io.agentscope.builder.web.managed.DataSessionServiceStatusFenceTest",
+            "tests": "1",
+            "failures": "0",
+            "errors": "0",
+            "skipped": "0"
+          },
+          {
+            "name": "io.agentscope.builder.web.managed.SessionEventMapperTest",
+            "tests": "12",
+            "failures": "0",
+            "errors": "0",
+            "skipped": "0"
+          },
+          {
+            "name": "io.agentscope.builder.web.managed.SessionTurnAdmissionTest",
+            "tests": "7",
+            "failures": "0",
+            "errors": "0",
+            "skipped": "0"
+          },
+          {
+            "name": "io.agentscope.builder.web.managed.SessionTurnRunnerEvidenceTest",
+            "tests": "4",
+            "failures": "0",
+            "errors": "0",
+            "skipped": "0"
+          }
+        ],
+        "patch": {
+          "path": "studio-agent-java/patches/0008-run-attempt-correlation.patch",
+          "sha256": "91ec899075be748aad1bfef44862a71c6db6e961b3fee0c8feda6e0027557019",
+          "base": "0001 through 0007",
+          "replay": "git apply --check and apply; both files byte-identical to isolated build source"
+        },
+        "artifact": {
+          "path": ".local/verification/debug-correlation-20261102/upstream/agentscope-service/service-dataplane/target/service-dataplane-2.0.4.jar",
+          "sha256": "07b90d65ac0d6023e88fca73900b5704a944e5f59d991bdae35350b427a22032"
+        },
+        "assertions": [
+          "Actual SessionTurnRunner persists real AgentRun ID with captured admitted attempt/turn/generation/task",
+          "Replacing the client current scope during delayed agent build cannot relabel the old turn; local payload and CP mirror use the same admitted scope",
+          "Ordinary nonmanaged executions only publish actual run ID; no synthesized attempt and no parser-default generation or literal-null identifiers",
+          "Existing admission, state fencing, event mapping and CP scope regressions all pass"
+        ],
+        "limitations": [
+          "Only session.run_started receives additive diagnostic fields; no new Run state machine or query endpoint",
+          "Raw absent metadata remains absent; historical events are not rewritten",
+          "No service started, shared source/targets/JAR unchanged; 0007 frozen artifacts preserved",
+          "No remote CP, Live model or browser validation"
+        ],
+        "initialFailure": {
+          "exitCode": 1,
+          "reason": "New test Mockito any() was ambiguous between String and Duration overloads of HandsLeaseService.acquire; changed fixture matcher to anyString(). Production source compiled.",
+          "log": "debug-correlation-initial-20261102.log"
+        }
+      }
+    },
+    {
+      "path": "studio-agent-java/verification/fixed-memory-build-20261102.json",
+      "record": {
+        "scope": "isolated-official-reactor-controlled-memory-tests",
+        "command": "JAVA_HOME=/usr/local/opt/openjdk@23/libexec/openjdk.jdk/Contents/Home .local/toolchains/mcp-java/apache-maven-3.9.11/bin/mvn -o -s .local/toolchains/mcp-java/settings.xml -Dmaven.repo.local=\"$PWD/.local/toolchains/mcp-java/repository\" -f .local/verification/fixed-memory-20261102/upstream/pom.xml -pl agentscope-service/service-dataplane -am -Dtest=FixedMemoryMountsTest,ManagedMemoryAccessTest -Dsurefire.failIfNoSpecifiedTests=false -Dspotless.skip=true -Dmaven.javadoc.skip=true package",
+        "exitCode": 0,
+        "finishedAt": "2026-11-02T01:43:10+08:00",
+        "tests": [
+          {
+            "name": "io.agentscope.builder.web.catalog.FixedMemoryMountsTest",
+            "tests": "6",
+            "failures": "0",
+            "errors": "0",
+            "skipped": "0"
+          },
+          {
+            "name": "io.agentscope.builder.web.managed.ManagedMemoryAccessTest",
+            "tests": "2",
+            "failures": "0",
+            "errors": "0",
+            "skipped": "0"
+          }
+        ],
+        "patch": {
+          "path": "studio-agent-java/patches/0007-fixed-readonly-memory.patch",
+          "sha256": "7370e10403809c61c853b6b28da3c69cfe4a6b396e041c2763a01701bb481a3d",
+          "base": "0001 through 0006",
+          "replay": "git apply --check then apply against 0006 baseline; all five changed files byte-identical to compiled isolated source"
+        },
+        "artifact": {
+          "path": ".local/verification/fixed-memory-20261102/upstream/agentscope-service/service-dataplane/target/service-dataplane-2.0.4.jar",
+          "sha256": "326fcb96a59974f61b2bbd95fef3c5f9c804a2eba997c782658faf0e07fe8fff"
+        },
+        "sharedFixtures": {
+          "path": "studio-contracts/fixtures/fixed-memory.json",
+          "sha256": "9c4b126b579a9673144e559426b4e018f2d66b12b523ace61d01449b1e3bf01c",
+          "identicalAtVerification": true
+        },
+        "boundaries": {
+          "sharedUpstreamChanged": false,
+          "sharedRuntimeJarReplaced": false,
+          "serviceRestarted": false,
+          "remoteControlPlaneVerified": false,
+          "liveVendorVerified": false,
+          "memoryWriteEnabled": false,
+          "multipleMembersSupported": false
+        },
+        "assertions": [
+          "Official ReAct selects memory_store_read and receives UTF-8 hash-checked pinned content",
+          "Official ManagedMemoryTools read/list only traverse explicit document pins; no upstream listing",
+          "Version/hash/store/path drift fails every read and list; Toolkit failure contains no changed body and invokes delegate once",
+          "Writes, edits and direct put/delete are denied; old no-manifest definitions retain upstream behavior",
+          "defaultMemoryStoreIds and resolved mount sets must exactly match the manifest; fixed-team definitions fail closed"
+        ],
+        "notes": [
+          "Initial build passed seven tests; final build adds an eighth Toolkit-level drift/error-body test.",
+          "Initial patch export omitted new-file mode headers and failed git apply check; corrected export replay passed before recording this hash."
+        ]
+      }
+    },
+    {
+      "path": "studio-agent-java/verification/fixed-team-build-20261101.json",
+      "record": {
+        "scope": "local official DP/Harness integration with deterministic models and actual temporary HTTP read-only MCP",
+        "testCount": 28,
+        "tests": [
+          {
+            "name": "io.agentscope.harness.agent.FixedSubagentsTest",
+            "tests": "4",
+            "failures": "0",
+            "errors": "0",
+            "skipped": "0"
+          },
+          {
+            "name": "io.agentscope.harness.agent.tool.AgentSpawnToolForceSyncTest",
+            "tests": "3",
+            "failures": "0",
+            "errors": "0",
+            "skipped": "0"
+          },
+          {
+            "name": "io.agentscope.harness.agent.tool.AgentSpawnToolPermissionTest",
+            "tests": "4",
+            "failures": "0",
+            "errors": "0",
+            "skipped": "0"
+          },
+          {
+            "name": "io.agentscope.harness.agent.tool.AgentSpawnToolCancelEndEventTest",
+            "tests": "2",
+            "failures": "0",
+            "errors": "0",
+            "skipped": "0"
+          },
+          {
+            "name": "io.agentscope.builder.web.managed.SessionEventMapperTest",
+            "tests": "12",
+            "failures": "0",
+            "errors": "0",
+            "skipped": "0"
+          },
+          {
+            "name": "io.agentscope.builder.web.catalog.ManagedTeamAssemblerTest",
+            "tests": "3",
+            "failures": "0",
+            "errors": "0",
+            "skipped": "0"
+          }
+        ],
+        "artifacts": [
+          {
+            "path": ".local/upstream/agentscope-java-v2.0.4/agentscope-harness/target/agentscope-harness-2.0.4.jar",
+            "sha256": "88b88e618851472c99502f1ddcf1f002cf31d328e90b4708632ea909ac059c7b"
+          },
+          {
+            "path": ".local/upstream/agentscope-java-v2.0.4/agentscope-service/service-dataplane/target/service-dataplane-2.0.4.jar",
+            "sha256": "e69ec002993b56074bb5ea538e8d7e80222b4f4e2aca2269afad7d954fc9ca53"
+          }
+        ],
+        "packagedClasses": {
+          "managedTeamAssembler": "ec80b0110779fea8c9960c5a50f51a3e95a102762e48dfdd4261ec639fc4fb2f",
+          "fixedDeadline": "9abdecd0cf6e04c4333e5f045989770ceef6243fd9673ec450065b816ce14f18"
+        },
+        "patchReplayVerified": true,
+        "patchReplayFileCount": 10,
+        "sharedServiceRestarted": false,
+        "remoteOfficialRunVerified": false,
+        "liveVendorVerified": false,
+        "browserVerified": false,
+        "capabilityGate": "STUDIO_FIXED_TEAM_ENABLED defaults false; require rebuilt official DP before enabling",
+        "covered": [
+          "0 selected workers does not invoke any worker",
+          "selected worker only; unused peer model count zero",
+          "same worker spawned twice has different actual child sessions/source",
+          "default general-purpose and workspace-discovered workers rejected",
+          "worker own instruction Skill loaded successfully",
+          "actual HTTP MCP initialize/tools/list/tools/call; one controlled lookup",
+          "worker private model/prompt; parent prompt does not leak into worker",
+          "root final output separate from child output",
+          "absolute deadline cancels real blocked model subscription",
+          "official force-sync and parent cancellation boundaries",
+          "fixed model refs/path/topology validation"
+        ],
+        "remaining": [
+          "shared official Service switch and real remote DB queue Run acceptance",
+          "Live model vendors",
+          "browser multi-member Debug rendering",
+          "direct parent tool-call ID to child-start correlation not collected",
+          "nested delegation and sequential/parallel templates",
+          "nonlocal sandbox environment teams"
+        ],
+        "command": "JAVA_HOME=/usr/local/opt/openjdk@23/libexec/openjdk.jdk/Contents/Home .local/toolchains/mcp-java/apache-maven-3.9.11/bin/mvn -o -s .local/toolchains/mcp-java/settings.xml -Dmaven.repo.local=\"$PWD/.local/toolchains/mcp-java/repository\" -f .local/upstream/agentscope-java-v2.0.4/pom.xml -pl agentscope-service/service-dataplane -am -Dtest=ManagedTeamAssemblerTest,FixedSubagentsTest,SessionEventMapperTest,AgentSpawnToolForceSyncTest,AgentSpawnToolPermissionTest,AgentSpawnToolCancelEndEventTest -Dsurefire.failIfNoSpecifiedTests=false -Dspotless.skip=true package",
+        "workingDirectory": "/Users/ahs/project/Agents/AI-Studio/project",
+        "exitCode": 0,
+        "finishedAt": "2026-11-01T23:22:21+08:00",
+        "patch": {
+          "file": "patches/0005-fixed-supervisor-teams.patch",
+          "sha256": "e3483b7efcca0a83373f2dc9740195864cbd774966a654399e7212c87376c43e"
+        }
+      }
+    },
+    {
+      "path": "studio-agent-java/verification/model-evidence-build-20261101.json",
+      "record": {
+        "scope": "local-controlled-unit-and-official-dp-build",
+        "tests": [
+          {
+            "name": "io.agentstudio.agent.ModelEvidenceMiddlewareTest",
+            "tests": "3",
+            "failures": "0",
+            "errors": "0",
+            "skipped": "0"
+          },
+          {
+            "name": "io.agentstudio.agent.PinnedModelTransportTest",
+            "tests": "3",
+            "failures": "0",
+            "errors": "0",
+            "skipped": "0"
+          },
+          {
+            "name": "io.agentstudio.agent.PinnedModelProviderTest",
+            "tests": "2",
+            "failures": "0",
+            "errors": "0",
+            "skipped": "0"
+          },
+          {
+            "name": "io.agentscope.builder.web.managed.SessionEventMapperTest",
+            "tests": "10",
+            "failures": "0",
+            "errors": "0",
+            "skipped": "0"
+          }
+        ],
+        "artifacts": [
+          {
+            "path": ".local/upstream/agentscope-java-v2.0.4/agentscope-service/service-dataplane/target/service-dataplane-2.0.4.jar",
+            "sha256": "88d14fd63a795af25fba18fbcfd39cce7b244d3cecf4993f82adcdec27462ea9"
+          },
+          {
+            "path": "studio-agent-java/target/studio-agent-java-0.1.0.jar",
+            "sha256": "10466cda4729ef3d795e38d2e1b68590667fafca6291e67e14a3a56ec12e25a1"
+          }
+        ],
+        "runtimeRestartVerified": false,
+        "liveVendorVerified": false,
+        "runCorrelation": [
+          "private boolean handleAgentEvent(java.lang.String, io.agentscope.core.event.AgentEvent, io.agentscope.builder.control.ControlPlaneClient$ManagedExecutionScope, java.lang.String);"
+        ]
+      }
+    },
+    {
+      "path": "studio-agent-java/verification/skill-package-build-20261102.json",
+      "record": {
+        "scope": "isolated official Java 2.0.4 reactor; deterministic models and temporary loopback HTTP MCP/control-plane fixtures",
+        "command": "JAVA_HOME=/usr/local/opt/openjdk@23/libexec/openjdk.jdk/Contents/Home .local/toolchains/mcp-java/apache-maven-3.9.11/bin/mvn -o -s .local/toolchains/mcp-java/settings.xml -Dmaven.repo.local=\"$PWD/.local/toolchains/mcp-java/repository\" -f .local/verification/skill-package-20261102/upstream/pom.xml -pl agentscope-service/service-dataplane -am -Dtest=FixedDefinitionSkillRepositoryTest,ManagedTeamAssemblerTest,FixedSkillResourcesTest,SkillResolvePayloadTest -Dsurefire.failIfNoSpecifiedTests=false -Dspotless.skip=true -Dmaven.javadoc.skip=true package",
+        "workingDirectory": "/Users/ahs/project/Agents/AI-Studio/project",
+        "exitCode": 0,
+        "finishedAt": "2026-11-02T01:20:11+08:00",
+        "tests": [
+          {
+            "name": "io.agentscope.harness.agent.skill.runtime.FixedSkillResourcesTest",
+            "tests": "2",
+            "failures": "0",
+            "errors": "0",
+            "skipped": "0"
+          },
+          {
+            "name": "io.agentscope.builder.web.catalog.ManagedTeamAssemblerTest",
+            "tests": "3",
+            "failures": "0",
+            "errors": "0",
+            "skipped": "0"
+          },
+          {
+            "name": "io.agentscope.builder.web.catalog.FixedDefinitionSkillRepositoryTest",
+            "tests": "2",
+            "failures": "0",
+            "errors": "0",
+            "skipped": "0"
+          },
+          {
+            "name": "io.agentscope.builder.control.SkillResolvePayloadTest",
+            "tests": "3",
+            "failures": "0",
+            "errors": "0",
+            "skipped": "0"
+          }
+        ],
+        "testCount": 10,
+        "patch": {
+          "file": "patches/0006-fixed-skill-resources.patch",
+          "sha256": "698ed7212ab1c5d8546c614dfe163f752abc04fe3ad3aff60708db4a2b920bee"
+        },
+        "patchReplayFileCount": 7,
+        "patchReplayExact": true,
+        "artifact": {
+          "path": ".local/verification/skill-package-20261102/upstream/agentscope-service/service-dataplane/target/service-dataplane-2.0.4.jar",
+          "sha256": "d9a741e0573c1ced38dd46183c046cfb0541bea4ca9c7bf872907e5dad51fd9a"
+        },
+        "sharedUpstreamModified": false,
+        "sharedServiceRestarted": false,
+        "runningArtifactReplaced": false,
+        "remoteServiceVerified": false,
+        "liveVendorVerified": false,
+        "browserVerified": false,
+        "covered": [
+          "Official ReAct root selects one fixed worker; unselected worker has zero model calls",
+          "Worker loads SKILL.md, fixed reference and base64 example then calls actual HTTP read-only MCP",
+          "Root output remains separate; actual deadline cancellation regression passes",
+          "Read-only repository has no originDir and rejects unauthorized Skill/path or write operations",
+          "Same official SkillLoadTool isolates per-call versioned catalogs under concurrent calls",
+          "Source code example is returned as text and never executed",
+          "Default WebClient rejects a legal encoded 1MiB resource; scoped 16MiB resolve client preserves it",
+          "Resolve larger than16MiB fails explicitly502 without partial success"
+        ],
+        "initialFailures": [
+          {
+            "log": "skill-package-adapter-dependency-20261102.log",
+            "reason": "Standalone adapter harness dependency absent offline; tests moved to actual official reactor, no shared dependency replacement"
+          },
+          {
+            "log": "skill-package-initial-20261102.log",
+            "reason": "Controlled fixture hardcoded a Skill ID; fixed to use actual available_skills ID"
+          },
+          {
+            "log": "skill-package-baseline-20261102.log",
+            "reason": "Original resolve throws for large payload but official HTTP mapper discards codec cause; baseline cause assertion failed. Final tests use real default codec comparison and verify fixed resolve."
+          }
+        ],
+        "limits": {
+          "resolveResponseBytes": 16777216,
+          "platformAggregateDefinitionFilesBytes": 8388608,
+          "perFileDecodedBytes": 1048576,
+          "perSkillPackageDecodedBytes": 2097152
+        },
+        "limitations": [
+          "Shared Service has not loaded patch0006; team gate remains disabled",
+          "Binary resource result is encoded text, not automatic image/document model parsing",
+          "Scripts execution and arbitrary host filesystem/shell remain disabled",
+          "Remote PostgreSQL full Service queue chain was not exercised by these tests"
+        ]
+      }
+    }
+  ]
+}

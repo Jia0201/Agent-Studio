@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import Ajv2020 from 'ajv/dist/2020.js';
+test('a configuration can preserve an incomplete member without inventing a model', () => {
+  const schema = JSON.parse(readFileSync(new URL('../schemas/agent-definition.v1.schema.json', import.meta.url)));
+  const ajv = new Ajv2020({strict: true});
+  ajv.addFormat('uuid', /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+  const validate = ajv.compile(schema);
+  assert.equal(validate({schemaVersion:'agent-definition/1',name:'售后助手',entryMemberKey:'main',members:[{key:'main',name:'客服',model:null,systemPrompt:'',parameters:{temperature:0},skills:[],mcpBindings:[],allowTargets:[]}],limits:{maxIterations:8,timeoutMs:30000}}),true);
+});

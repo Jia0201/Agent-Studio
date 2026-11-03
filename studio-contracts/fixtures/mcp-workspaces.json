@@ -1,0 +1,694 @@
+{
+  "cases": [
+    {
+      "name": "incomplete HTTP draft is savable",
+      "schema": "configuration",
+      "input": {
+        "name": "Controlled HTTP",
+        "sourceType": "http",
+        "tools": [
+          {
+            "name": "lookup",
+            "enabled": true
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "name": "remote catalog starts empty",
+      "schema": "configuration",
+      "input": {
+        "name": "Controlled remote",
+        "sourceType": "remote_mcp",
+        "tools": []
+      },
+      "valid": true
+    },
+    {
+      "name": "draft detail",
+      "schema": "detail",
+      "input": {
+        "workspace": {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "name": "Controlled HTTP",
+          "sourceType": "http",
+          "status": "draft",
+          "toolsEnabled": 1,
+          "publishedVersion": null,
+          "updatedAt": "2026-11-02T00:00:00Z",
+          "connection": {
+            "status": "not_checked",
+            "configurationDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "outdated": false
+          }
+        },
+        "draft": {
+          "revision": "1",
+          "configuration": {
+            "name": "Controlled HTTP",
+            "sourceType": "http",
+            "tools": [
+              {
+                "name": "lookup",
+                "enabled": true
+              }
+            ]
+          },
+          "configurationDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "catalog": null,
+        "publication": null,
+        "capabilities": {
+          "create": true,
+          "edit": true,
+          "discover": true,
+          "test": true,
+          "publish": true,
+          "saveExample": true,
+          "generateOutput": true,
+          "applyOutput": true
+        },
+        "limits": {
+          "maxTools": 32,
+          "maxMappings": 100,
+          "maxArgumentsBytes": 32768,
+          "maxExampleBytes": 32768
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "bounded real list",
+      "schema": "page",
+      "input": {
+        "items": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "name": "Controlled HTTP",
+            "sourceType": "http",
+            "status": "draft",
+            "toolsEnabled": 1,
+            "publishedVersion": null,
+            "updatedAt": "2026-11-02T00:00:00Z",
+            "connection": {
+              "status": "not_checked",
+              "configurationDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "outdated": false
+            }
+          }
+        ],
+        "total": 1,
+        "page": 1,
+        "pageSize": 20,
+        "capabilities": {
+          "create": true,
+          "edit": true,
+          "discover": true,
+          "test": true,
+          "publish": true,
+          "saveExample": true,
+          "generateOutput": true,
+          "applyOutput": true
+        },
+        "limits": {
+          "maxTools": 32,
+          "maxMappings": 100,
+          "maxArgumentsBytes": 32768,
+          "maxExampleBytes": 32768
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "unknown is unresolved not result",
+      "schema": "test-receipt",
+      "input": {
+        "operationId": "controlled-op",
+        "state": "unknown",
+        "tool": "lookup",
+        "configurationDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "configurationRevision": "1",
+        "outdated": false
+      },
+      "valid": true
+    },
+    {
+      "name": "root JSONPointer and explicit business assertion",
+      "schema": "configuration",
+      "input": {
+        "name": "Controlled HTTP",
+        "sourceType": "http",
+        "tools": [
+          {
+            "name": "lookup",
+            "enabled": true,
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "count": {
+                  "type": "integer"
+                }
+              }
+            },
+            "request": {
+              "method": "POST",
+              "url": "https://controlled.example/lookup",
+              "timeoutMs": 100
+            },
+            "mappings": [
+              {
+                "from": "",
+                "in": "body",
+                "target": ""
+              }
+            ],
+            "response": {
+              "fields": [
+                {
+                  "name": "data",
+                  "from": ""
+                }
+              ],
+              "success": {
+                "statusCodes": [
+                  200
+                ],
+                "assertions": [
+                  {
+                    "from": "/ok",
+                    "operator": "equals",
+                    "value": true
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "name": "numeric revision rejected",
+      "schema": "detail",
+      "input": {
+        "workspace": {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "name": "Controlled HTTP",
+          "sourceType": "http",
+          "status": "draft",
+          "toolsEnabled": 1,
+          "publishedVersion": null,
+          "updatedAt": "2026-11-02T00:00:00Z",
+          "connection": {
+            "status": "not_checked",
+            "configurationDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "outdated": false
+          }
+        },
+        "draft": {
+          "revision": 1,
+          "configuration": {
+            "name": "Controlled HTTP",
+            "sourceType": "http",
+            "tools": [
+              {
+                "name": "lookup",
+                "enabled": true
+              }
+            ]
+          },
+          "configurationDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "catalog": null,
+        "publication": null,
+        "capabilities": {
+          "create": true,
+          "edit": true,
+          "discover": true,
+          "test": true,
+          "publish": true,
+          "saveExample": true,
+          "generateOutput": true,
+          "applyOutput": true
+        },
+        "limits": {
+          "maxTools": 32,
+          "maxMappings": 100,
+          "maxArgumentsBytes": 32768,
+          "maxExampleBytes": 32768
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "more than 32 tools rejected",
+      "schema": "configuration",
+      "input": {
+        "name": "Controlled HTTP",
+        "sourceType": "http",
+        "tools": [
+          {
+            "name": "lookup",
+            "enabled": true
+          },
+          {
+            "name": "lookup",
+            "enabled": true
+          },
+          {
+            "name": "lookup",
+            "enabled": true
+          },
+          {
+            "name": "lookup",
+            "enabled": true
+          },
+          {
+            "name": "lookup",
+            "enabled": true
+          },
+          {
+            "name": "lookup",
+            "enabled": true
+          },
+          {
+            "name": "lookup",
+            "enabled": true
+          },
+          {
+            "name": "lookup",
+            "enabled": true
+          },
+          {
+            "name": "lookup",
+            "enabled": true
+          },
+          {
+            "name": "lookup",
+            "enabled": true
+          },
+          {
+            "name": "lookup",
+            "enabled": true
+          },
+          {
+            "name": "lookup",
+            "enabled": true
+          },
+          {
+            "name": "lookup",
+            "enabled": true
+          },
+          {
+            "name": "lookup",
+            "enabled": true
+          },
+          {
+            "name": "lookup",
+            "enabled": true
+          },
+          {
+            "name": "lookup",
+            "enabled": true
+          },
+          {
+            "name": "lookup",
+            "enabled": true
+          },
+          {
+            "name": "lookup",
+            "enabled": true
+          },
+          {
+            "name": "lookup",
+            "enabled": true
+          },
+          {
+            "name": "lookup",
+            "enabled": true
+          },
+          {
+            "name": "lookup",
+            "enabled": true
+          },
+          {
+            "name": "lookup",
+            "enabled": true
+          },
+          {
+            "name": "lookup",
+            "enabled": true
+          },
+          {
+            "name": "lookup",
+            "enabled": true
+          },
+          {
+            "name": "lookup",
+            "enabled": true
+          },
+          {
+            "name": "lookup",
+            "enabled": true
+          },
+          {
+            "name": "lookup",
+            "enabled": true
+          },
+          {
+            "name": "lookup",
+            "enabled": true
+          },
+          {
+            "name": "lookup",
+            "enabled": true
+          },
+          {
+            "name": "lookup",
+            "enabled": true
+          },
+          {
+            "name": "lookup",
+            "enabled": true
+          },
+          {
+            "name": "lookup",
+            "enabled": true
+          },
+          {
+            "name": "lookup",
+            "enabled": true
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "name": "plaintext authentication rejected",
+      "schema": "configuration",
+      "input": {
+        "name": "Controlled HTTP",
+        "sourceType": "http",
+        "tools": [
+          {
+            "name": "lookup",
+            "enabled": true
+          }
+        ],
+        "authentication": {
+          "type": "bearer",
+          "secret": "private"
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "HTTP200 alone insufficient",
+      "schema": "configuration",
+      "input": {
+        "name": "Controlled HTTP",
+        "sourceType": "http",
+        "tools": [
+          {
+            "name": "lookup",
+            "enabled": true,
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "count": {
+                  "type": "integer"
+                }
+              }
+            },
+            "request": {
+              "method": "POST",
+              "url": "https://controlled.example/lookup",
+              "timeoutMs": 100
+            },
+            "mappings": [
+              {
+                "from": "",
+                "in": "body",
+                "target": ""
+              }
+            ],
+            "response": {
+              "fields": [
+                {
+                  "name": "data",
+                  "from": ""
+                }
+              ],
+              "success": {
+                "statusCodes": [
+                  200
+                ],
+                "assertions": []
+              }
+            }
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "name": "invalid pointer escape",
+      "schema": "configuration",
+      "input": {
+        "name": "Controlled HTTP",
+        "sourceType": "http",
+        "tools": [
+          {
+            "name": "lookup",
+            "enabled": true,
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "count": {
+                  "type": "integer"
+                }
+              }
+            },
+            "request": {
+              "method": "POST",
+              "url": "https://controlled.example/lookup",
+              "timeoutMs": 100
+            },
+            "mappings": [
+              {
+                "from": "/a~2",
+                "in": "body",
+                "target": ""
+              }
+            ],
+            "response": {
+              "fields": [
+                {
+                  "name": "data",
+                  "from": ""
+                }
+              ],
+              "success": {
+                "statusCodes": [
+                  200
+                ],
+                "assertions": [
+                  {
+                    "from": "/ok",
+                    "operator": "equals",
+                    "value": true
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "name": "unknown cannot fabricate result",
+      "schema": "test-receipt",
+      "input": {
+        "operationId": "controlled-op",
+        "state": "unknown",
+        "tool": "lookup",
+        "configurationDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "configurationRevision": "1",
+        "outdated": false,
+        "result": {
+          "isError": false
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "unknown cannot claim not dispatched",
+      "schema": "test-receipt",
+      "input": {
+        "operationId": "controlled-op",
+        "state": "unknown",
+        "tool": "lookup",
+        "configurationDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "configurationRevision": "1",
+        "outdated": false,
+        "dispatchStatus": "not_dispatched"
+      },
+      "valid": false
+    },
+    {
+      "name": "proven preflight failure",
+      "schema": "test-receipt",
+      "input": {
+        "operationId": "controlled-op",
+        "state": "failed",
+        "tool": "lookup",
+        "configurationDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "configurationRevision": "1",
+        "outdated": false,
+        "dispatchStatus": "not_dispatched",
+        "errorCode": "HTTP_TOOL_APPROVAL_REQUIRED"
+      },
+      "valid": true
+    },
+    {
+      "name": "list count numeric",
+      "schema": "page",
+      "input": {
+        "items": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "name": "Controlled HTTP",
+            "sourceType": "http",
+            "status": "draft",
+            "toolsEnabled": 1,
+            "publishedVersion": null,
+            "updatedAt": "2026-11-02T00:00:00Z",
+            "connection": {
+              "status": "not_checked",
+              "configurationDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "outdated": false
+            }
+          }
+        ],
+        "total": "1",
+        "page": 1,
+        "pageSize": 20,
+        "capabilities": {
+          "create": true,
+          "edit": true,
+          "discover": true,
+          "test": true,
+          "publish": true,
+          "saveExample": true,
+          "generateOutput": true,
+          "applyOutput": true
+        },
+        "limits": {
+          "maxTools": 32,
+          "maxMappings": 100,
+          "maxArgumentsBytes": 32768,
+          "maxExampleBytes": 32768
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "upstream schema and extensions retained",
+      "schema": "detail",
+      "input": {
+        "workspace": {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "name": "Controlled HTTP",
+          "sourceType": "http",
+          "status": "draft",
+          "toolsEnabled": 1,
+          "publishedVersion": null,
+          "updatedAt": "2026-11-02T00:00:00Z",
+          "connection": {
+            "status": "not_checked",
+            "configurationDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "outdated": false
+          }
+        },
+        "draft": {
+          "revision": "1",
+          "configuration": {
+            "name": "Controlled HTTP",
+            "sourceType": "http",
+            "tools": [
+              {
+                "name": "lookup",
+                "enabled": true
+              }
+            ]
+          },
+          "configurationDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "catalog": {
+          "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "configurationDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "tools": [
+            {
+              "name": "lookup",
+              "inputSchema": {},
+              "outputSchema": {
+                "type": "object"
+              },
+              "annotations": {
+                "readOnlyHint": true
+              }
+            }
+          ]
+        },
+        "publication": null,
+        "capabilities": {
+          "create": true,
+          "edit": true,
+          "discover": true,
+          "test": true,
+          "publish": true,
+          "saveExample": true,
+          "generateOutput": true,
+          "applyOutput": true
+        },
+        "limits": {
+          "maxTools": 32,
+          "maxMappings": 100,
+          "maxArgumentsBytes": 32768,
+          "maxExampleBytes": 32768
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "HTTP unknown receipt carries error discriminator",
+      "schema": "test-receipt",
+      "input": {
+        "operationId": "controlled-op",
+        "state": "unknown",
+        "tool": "lookup",
+        "configurationDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "configurationRevision": "1",
+        "outdated": false,
+        "error": "TOOL_RESULT_UNKNOWN"
+      },
+      "valid": true
+    },
+    {
+      "name": "completed cannot carry unknown error",
+      "schema": "test-receipt",
+      "input": {
+        "operationId": "controlled-op",
+        "state": "completed",
+        "tool": "lookup",
+        "configurationDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "configurationRevision": "1",
+        "outdated": false,
+        "error": "TOOL_RESULT_UNKNOWN"
+      },
+      "valid": false
+    }
+  ]
+}

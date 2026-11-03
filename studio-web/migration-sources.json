@@ -1,0 +1,462 @@
+{
+  "sourceHead": "96f2796c9bffedc1fa669af6f4a885058a790097",
+  "scope": "frontend sources; no backend implementation copied",
+  "excludedTests": [
+    {
+      "path": "studio/apps/web/src/features/studio/SkillPackage.test.tsx",
+      "reason": "Imports legacy Node sandbox implementation; original test retained in studio."
+    }
+  ],
+  "files": [
+    {
+      "source": "studio/apps/web/src/prompts.css",
+      "target": "studio-web/src/workbench/prompts.css",
+      "sourceSha256": "015c681ce640844cc75a25cb85810d4dba31a72a0a0501c18979684c9004c643"
+    },
+    {
+      "source": "studio/apps/web/src/routes.ts",
+      "target": "studio-web/src/workbench/routes.ts",
+      "sourceSha256": "13d333eec69afc68384ec8048d17a8a1c543e4972bae6e8ba30f7475a79573ba"
+    },
+    {
+      "source": "studio/apps/web/src/uuid.ts",
+      "target": "studio-web/src/workbench/uuid.ts",
+      "sourceSha256": "8c3247358f58f1da8abeaa5943b27b17f2ea11096c61afd728d9a5828b8a48d4"
+    },
+    {
+      "source": "studio/apps/web/src/records.tsx",
+      "target": "studio-web/src/workbench/records.tsx",
+      "sourceSha256": "25159de3d487e1a3d5b7f9f78ae0b8faf183f961be0f7b6022787eef9b21efae"
+    },
+    {
+      "source": "studio/apps/web/src/main.tsx",
+      "target": "studio-web/src/workbench/main.tsx",
+      "sourceSha256": "44895220cdef42c4ea86c95592c7f0fb30d83af053e4d631455faec643e769a3"
+    },
+    {
+      "source": "studio/apps/web/src/ParameterControls.test.tsx",
+      "target": "studio-web/src/workbench/ParameterControls.test.tsx",
+      "sourceSha256": "0e276053281bfb6f05f0f99ddfefaf1d9ceeb267ac63df4daca30bb35498988d"
+    },
+    {
+      "source": "studio/apps/web/src/PromptTemplatePickerDialog.tsx",
+      "target": "studio-web/src/workbench/PromptTemplatePickerDialog.tsx",
+      "sourceSha256": "74d1aca180bf707bf5f817d202094c1e878ea858420dedc40a28f5a3b861ef64"
+    },
+    {
+      "source": "studio/apps/web/src/styles.css",
+      "target": "studio-web/src/workbench/styles.css",
+      "sourceSha256": "392cc84c958cad3e546d138a7a9d71e733602ea704840f1e82ae408168fdeed1"
+    },
+    {
+      "source": "studio/apps/web/src/prompt-types.ts",
+      "target": "studio-web/src/workbench/prompt-types.ts",
+      "sourceSha256": "da045c9a669faf554959b021d248679ff0019ee6b8b763e516a648fecb0623d5"
+    },
+    {
+      "source": "studio/apps/web/src/UserMenu.tsx",
+      "target": "studio-web/src/workbench/UserMenu.tsx",
+      "sourceSha256": "cdb6c3677dd845c5df35eace665594dff7c07cc2d16ecac38270b12cf091681c"
+    },
+    {
+      "source": "studio/apps/web/src/routes.test.tsx",
+      "target": "studio-web/src/workbench/routes.test.tsx",
+      "sourceSha256": "cd9b7dc15a132416977751dce6a00e31c59f98a9624446ddace12c36862eb588"
+    },
+    {
+      "source": "studio/apps/web/src/PromptFieldButton.tsx",
+      "target": "studio-web/src/workbench/PromptFieldButton.tsx",
+      "sourceSha256": "61c6358fd248572bfa282454626d47057d92129ea23aa519a9a6d60c20eab277"
+    },
+    {
+      "source": "studio/apps/web/src/markdown.css",
+      "target": "studio-web/src/workbench/markdown.css",
+      "sourceSha256": "f3c2e85ca4f81ab422986763f37529784a82c725d7044b7d51c42264e40310da"
+    },
+    {
+      "source": "studio/apps/web/src/ParameterControls.tsx",
+      "target": "studio-web/src/workbench/ParameterControls.tsx",
+      "sourceSha256": "b7a23f0716e6b0cfd52a8cd8194a8ebf5d74334c809dc73c9f5329aae523f702"
+    },
+    {
+      "source": "studio/apps/web/src/configuration.tsx",
+      "target": "studio-web/src/workbench/configuration.tsx",
+      "sourceSha256": "15665a92478ec9790f7698c525d5365fe30a94c88d86958fb48c58ae743dd9bc"
+    },
+    {
+      "source": "studio/apps/web/src/settings.css",
+      "target": "studio-web/src/workbench/settings.css",
+      "sourceSha256": "f878c94932027addcda7208b5706467367ae4489448cf107a3298f9efced74b8"
+    },
+    {
+      "source": "studio/apps/web/src/ModelPicker.tsx",
+      "target": "studio-web/src/workbench/ModelPicker.tsx",
+      "sourceSha256": "ab6600b2aa761b943a45026e61d78a9e585a2c1b32a4531d2b639d47bb9973b1"
+    },
+    {
+      "source": "studio/apps/web/src/api.ts",
+      "target": "studio-web/src/workbench/api.ts",
+      "sourceSha256": "9998efbcb87347f7056183d166c9fcc2f94ed50433eacadfa766ef2e56b3b1a9"
+    },
+    {
+      "source": "studio/apps/web/src/MarkdownMessage.tsx",
+      "target": "studio-web/src/workbench/MarkdownMessage.tsx",
+      "sourceSha256": "b00316581462484842d99f6b78202c83844d32e9e3a63ccb980e6ac03e1397e5"
+    },
+    {
+      "source": "studio/apps/web/src/PromptTemplates.tsx",
+      "target": "studio-web/src/workbench/PromptTemplates.tsx",
+      "sourceSha256": "97e5f3906e214f53fac17b42fac8b3ccad7d001f0bfbc07b8b0a16e78b764f14"
+    },
+    {
+      "source": "studio/apps/web/src/DebugPanel.tsx",
+      "target": "studio-web/src/workbench/DebugPanel.tsx",
+      "sourceSha256": "5ef05c5ac0a12108c33b59ee8ae6b4611b6916eb198b542ec42685253231944c"
+    },
+    {
+      "source": "studio/apps/web/src/HelpTooltip.tsx",
+      "target": "studio-web/src/workbench/HelpTooltip.tsx",
+      "sourceSha256": "0cb845c1b89532ea3f7e04eff0043232b22a14c10c8b12da0b0734926a8c227b"
+    },
+    {
+      "source": "studio/apps/web/src/AgentSidebar.tsx",
+      "target": "studio-web/src/workbench/AgentSidebar.tsx",
+      "sourceSha256": "50736aae44acbc99a2eb0fb6a5f1020ba93df843fd4439f0ca21193128e4e042"
+    },
+    {
+      "source": "studio/apps/web/src/features.ts",
+      "target": "studio-web/src/workbench/features.ts",
+      "sourceSha256": "2a8097aa08b263f748c920b36e6421069a3d38383337c449599db43c9f1dc398"
+    },
+    {
+      "source": "studio/apps/web/src/WorkbenchTopbar.tsx",
+      "target": "studio-web/src/workbench/WorkbenchTopbar.tsx",
+      "sourceSha256": "9e56d114de5f204579aea06e4d5fdb8f2d1a0eb3091611ac01f138a34e43e5e2"
+    },
+    {
+      "source": "studio/apps/web/src/workbench.tsx",
+      "target": "studio-web/src/workbench/workbench.tsx",
+      "sourceSha256": "4ca4b9184d9ed659a7948f6a98604ed721cdb01e7d1fc37fee53695c01afae4c"
+    },
+    {
+      "source": "studio/apps/web/src/SliderField.tsx",
+      "target": "studio-web/src/workbench/SliderField.tsx",
+      "sourceSha256": "4ed8ca843541d1f2ef2f0e452ce4632f43986f7096afac250ebddde552c5c522"
+    },
+    {
+      "source": "studio/apps/web/src/DualConversation.tsx",
+      "target": "studio-web/src/workbench/DualConversation.tsx",
+      "sourceSha256": "641a89d41a1f2cbeadf6e020af6fd58d7fc6c660fcf5c4dbb34d6e60bb3deb83"
+    },
+    {
+      "source": "studio/apps/web/src/PromptTemplateEditorDialog.tsx",
+      "target": "studio-web/src/workbench/PromptTemplateEditorDialog.tsx",
+      "sourceSha256": "290cc8ff45e4857b2a650e8d57b3aee8381dfd207f376d28fdb47e0858d6763c"
+    },
+    {
+      "source": "studio/apps/web/src/FloatingComposer.tsx",
+      "target": "studio-web/src/workbench/FloatingComposer.tsx",
+      "sourceSha256": "d0f2f69fc8f68186f42ca4a8e1cfbbb6549e43d68966200e6b691e59e9c256da"
+    },
+    {
+      "source": "studio/apps/web/src/Sidebar.tsx",
+      "target": "studio-web/src/workbench/Sidebar.tsx",
+      "sourceSha256": "bae93ea5e3edc05852b2a2ad852aa51f6373234baf72527e4402591d6bd39b5c"
+    },
+    {
+      "source": "studio/apps/web/src/ChatTopbar.tsx",
+      "target": "studio-web/src/workbench/ChatTopbar.tsx",
+      "sourceSha256": "38c145f5caa0eb5fa0343411af979827ce25834db9799a0aeba37bb9e13dc671"
+    },
+    {
+      "source": "studio/apps/web/src/RunAttemptPicker.tsx",
+      "target": "studio-web/src/workbench/RunAttemptPicker.tsx",
+      "sourceSha256": "c90cfb9e6dbd381b380863526ae97ee7febfc4f8a6d2a4a87b05618965978473"
+    },
+    {
+      "source": "studio/apps/web/src/use-runs.ts",
+      "target": "studio-web/src/workbench/use-runs.ts",
+      "sourceSha256": "f612e988e8d6b99fb9aa34eb73999a3c770cee14835bf34da4ecb41c99ed214d"
+    },
+    {
+      "source": "studio/apps/web/src/features/studio/AgentApiKeys.tsx",
+      "target": "studio-web/src/workbench/features/studio/AgentApiKeys.tsx",
+      "sourceSha256": "de1d8c2a664eb31faa9c06b087d7f38c39f9378f322ca2b88c9e7fdcf2b47572"
+    },
+    {
+      "source": "studio/apps/web/src/features/studio/TemplatesPage.tsx",
+      "target": "studio-web/src/workbench/features/studio/TemplatesPage.tsx",
+      "sourceSha256": "cc5a29249695c1ada8dd9141faaa907be19651a826286cceabe2748544eaa692"
+    },
+    {
+      "source": "studio/apps/web/src/features/studio/MobileHomePage.test.tsx",
+      "target": "studio-web/src/workbench/features/studio/MobileHomePage.test.tsx",
+      "sourceSha256": "ddebf9ebf00a05627957747483b7bb90f3f518be4af74fe6f1758b84750b5318"
+    },
+    {
+      "source": "studio/apps/web/src/features/studio/studio.css",
+      "target": "studio-web/src/workbench/features/studio/studio.css",
+      "sourceSha256": "f724cc521c568afc7795104030ba4de63fc451510becdcc1295c1bbfaea249cc"
+    },
+    {
+      "source": "studio/apps/web/src/features/studio/skillPackage.ts",
+      "target": "studio-web/src/workbench/features/studio/skillPackage.ts",
+      "sourceSha256": "f6d7d1963004721191204a75520937e06ce2229ab2b82460d3e954aa216be456"
+    },
+    {
+      "source": "studio/apps/web/src/features/studio/useNavigationGuard.tsx",
+      "target": "studio-web/src/workbench/features/studio/useNavigationGuard.tsx",
+      "sourceSha256": "504d6463f97a0cf96c7dbbadf0c9402be997ca52392353d580ac49ec803255a9"
+    },
+    {
+      "source": "studio/apps/web/src/features/studio/contracts.ts",
+      "target": "studio-web/src/workbench/features/studio/contracts.ts",
+      "sourceSha256": "3e6a9c498401bdb726f8120015fd6050c035c53c11fd4619c26058a58ee05dbd"
+    },
+    {
+      "source": "studio/apps/web/src/features/studio/TenantWorkspace.tsx",
+      "target": "studio-web/src/workbench/features/studio/TenantWorkspace.tsx",
+      "sourceSha256": "31e14281995c9c30e3546cad5bdd696a25bb76d15b8c74abbe9e841eea6d0f06"
+    },
+    {
+      "source": "studio/apps/web/src/features/studio/HomeOverview.tsx",
+      "target": "studio-web/src/workbench/features/studio/HomeOverview.tsx",
+      "sourceSha256": "2f7f5868482d2b655502b640e8e800c20aec1117592249703a7d2529670d8463"
+    },
+    {
+      "source": "studio/apps/web/src/features/studio/StudioShell.test.tsx",
+      "target": "studio-web/src/workbench/features/studio/StudioShell.test.tsx",
+      "sourceSha256": "1811a1097864eb34e5fbc1125b142fd823f3485a47edc4af9593d1c248ba888b"
+    },
+    {
+      "source": "studio/apps/web/src/features/studio/MobileHomePage.tsx",
+      "target": "studio-web/src/workbench/features/studio/MobileHomePage.tsx",
+      "sourceSha256": "dcd786c480afad37a91cef95edece89aa521a3d4d0820eeae4ed10f813a07a1c"
+    },
+    {
+      "source": "studio/apps/web/src/features/studio/StudioPages.tsx",
+      "target": "studio-web/src/workbench/features/studio/StudioPages.tsx",
+      "sourceSha256": "5f9021fa1ae2693212bd65c976eaa082b21f4201f80b8db7d597499bdedb423b"
+    },
+    {
+      "source": "studio/apps/web/src/features/studio/StudioDirectory.tsx",
+      "target": "studio-web/src/workbench/features/studio/StudioDirectory.tsx",
+      "sourceSha256": "d45d41f625d5c24a083fa42ee1986e05840fc1d6bf5e83c783f4eb4ec46db905"
+    },
+    {
+      "source": "studio/apps/web/src/features/studio/TemplateUseDialog.tsx",
+      "target": "studio-web/src/workbench/features/studio/TemplateUseDialog.tsx",
+      "sourceSha256": "e93ff6b91135b03bf2ea52fd3f79235117ad394959b998b2bc2572586905b827"
+    },
+    {
+      "source": "studio/apps/web/src/features/studio/mobile-home.css",
+      "target": "studio-web/src/workbench/features/studio/mobile-home.css",
+      "sourceSha256": "03b6d6aa949fd68a25960f3495efb0562556e873b77ae057cd754d37df6a09ee"
+    },
+    {
+      "source": "studio/apps/web/src/features/studio/skills.css",
+      "target": "studio-web/src/workbench/features/studio/skills.css",
+      "sourceSha256": "c54c300a1433272932febbf697ef5865c8db5708ee2be9f9a7045aa678eb1c05"
+    },
+    {
+      "source": "studio/apps/web/src/features/studio/StudioHome.tsx",
+      "target": "studio-web/src/workbench/features/studio/StudioHome.tsx",
+      "sourceSha256": "0c8da5664f39045a4bbda61693239053ce726aecbe627072d5c11dd1a48ab0d9"
+    },
+    {
+      "source": "studio/apps/web/src/features/studio/useMobileExperience.ts",
+      "target": "studio-web/src/workbench/features/studio/useMobileExperience.ts",
+      "sourceSha256": "a9b83a8bb3e184b5e3af6452bf7c28c9b22fa7cba84f0ac235cfec3f81c42230"
+    },
+    {
+      "source": "studio/apps/web/src/features/studio/cards.css",
+      "target": "studio-web/src/workbench/features/studio/cards.css",
+      "sourceSha256": "f06dbc8b693383f191e00009a73183be34a18681925b9e2bacff7344f9be3345"
+    },
+    {
+      "source": "studio/apps/web/src/features/studio/ExperienceCards.tsx",
+      "target": "studio-web/src/workbench/features/studio/ExperienceCards.tsx",
+      "sourceSha256": "038081e516b845fc4b350014bf312edba6fd783b1e1a4ad59e7fcd2a2530f0a7"
+    },
+    {
+      "source": "studio/apps/web/src/features/studio/StudioSettings.tsx",
+      "target": "studio-web/src/workbench/features/studio/StudioSettings.tsx",
+      "sourceSha256": "cecbe211510a478e30a1a99eb6f64a9a4660d16d978cdbe901973431887b943b"
+    },
+    {
+      "source": "studio/apps/web/src/features/studio/StudioHeader.tsx",
+      "target": "studio-web/src/workbench/features/studio/StudioHeader.tsx",
+      "sourceSha256": "3710360308a4e74af9ff617b6501a95df4a6f82ed5f90c6c172a34fcc63a468b"
+    },
+    {
+      "source": "studio/apps/web/src/features/studio/SkillPackageManager.tsx",
+      "target": "studio-web/src/workbench/features/studio/SkillPackageManager.tsx",
+      "sourceSha256": "53d1d4ee572dd46f933b7403f92e785f1529916f17110abd9aaf066c6439dcaf"
+    },
+    {
+      "source": "studio/apps/web/src/features/studio/CardsPage.tsx",
+      "target": "studio-web/src/workbench/features/studio/CardsPage.tsx",
+      "sourceSha256": "7fde24a4147dde8c698b989b4f9de1f12c66527e07c76acb4e0a48b63e40d38a"
+    },
+    {
+      "source": "studio/apps/web/src/features/agents/AgentStudioRoute.tsx",
+      "target": "studio-web/src/workbench/features/agents/AgentStudioRoute.tsx",
+      "sourceSha256": "cb7e00a4bf236d9beb7ebe2389c13d3ee947b3fd4aa53068678f8139ddf3de35"
+    },
+    {
+      "source": "studio/apps/web/src/features/agents/ResourceWorkspace.tsx",
+      "target": "studio-web/src/workbench/features/agents/ResourceWorkspace.tsx",
+      "sourceSha256": "9e63bed3e6f11ccd9bde1a267d640121b1495b74164800a06392ee3c2614d438"
+    },
+    {
+      "source": "studio/apps/web/src/features/agents/ReleaseWorkspace.tsx",
+      "target": "studio-web/src/workbench/features/agents/ReleaseWorkspace.tsx",
+      "sourceSha256": "8876422e504839b062dc72b2db3a93ec8c140232208188b1823c93a40f54a413"
+    },
+    {
+      "source": "studio/apps/web/src/features/agents/trace-projection.ts",
+      "target": "studio-web/src/workbench/features/agents/trace-projection.ts",
+      "sourceSha256": "7ed0a12126ae74a6d472687175307e2cdf9c6c7406ccaf668b7cbe4e98c4c72b"
+    },
+    {
+      "source": "studio/apps/web/src/features/agents/ApplicationCreate.tsx",
+      "target": "studio-web/src/workbench/features/agents/ApplicationCreate.tsx",
+      "sourceSha256": "957995d60b36d21c28b1ff4eb027a20dff3fa1b7a213386e0cf461460eb4a375"
+    },
+    {
+      "source": "studio/apps/web/src/features/agents/OrchestrationWorkspace.tsx",
+      "target": "studio-web/src/workbench/features/agents/OrchestrationWorkspace.tsx",
+      "sourceSha256": "887b1e3eedd9bad58d3bd1da4c2b56c161d40e53b42888b219eaa95a41ffcfbd"
+    },
+    {
+      "source": "studio/apps/web/src/features/agents/RuntimeResources.tsx",
+      "target": "studio-web/src/workbench/features/agents/RuntimeResources.tsx",
+      "sourceSha256": "3c58f06aad5ef8157386499edd214efb4d505403045b84e63280c9b017211052"
+    },
+    {
+      "source": "studio/apps/web/src/features/agents/agents.css",
+      "target": "studio-web/src/workbench/features/agents/agents.css",
+      "sourceSha256": "e4cad10827738c98b2927a1da35b17e95d2e94fa4e1c113cd7a662d88688ad34"
+    },
+    {
+      "source": "studio/apps/web/src/features/agents/ConfigurationJson.tsx",
+      "target": "studio-web/src/workbench/features/agents/ConfigurationJson.tsx",
+      "sourceSha256": "5379cace09854a3db4a2803353a2ca53a0547af900c4deba3933dd4a9642b753"
+    },
+    {
+      "source": "studio/apps/web/src/features/agents/SupportingWorkspace.tsx",
+      "target": "studio-web/src/workbench/features/agents/SupportingWorkspace.tsx",
+      "sourceSha256": "2d09aa52aec2ddebd13ad658090e3251977762d9675a8b34a334abd0a3d4e202"
+    },
+    {
+      "source": "studio/apps/web/src/features/agents/state-matrix.ts",
+      "target": "studio-web/src/workbench/features/agents/state-matrix.ts",
+      "sourceSha256": "295f7bf4f48d9cc229aacdad469ac37de35796d67139336b5154a8e61d342344"
+    },
+    {
+      "source": "studio/apps/web/src/features/agents/CallTrace.tsx",
+      "target": "studio-web/src/workbench/features/agents/CallTrace.tsx",
+      "sourceSha256": "2e66a40f491010fd6313bbe0e1fce6fcfbcd3e6c56dc80bb01f62b50639f56d8"
+    },
+    {
+      "source": "studio/apps/web/src/features/agents/ResourceBinding.tsx",
+      "target": "studio-web/src/workbench/features/agents/ResourceBinding.tsx",
+      "sourceSha256": "7c5216a340e9513a719ff8794ce90b34b30b4e217adbe168520aa2016b542719"
+    },
+    {
+      "source": "studio/apps/web/src/features/agents/AgentState.tsx",
+      "target": "studio-web/src/workbench/features/agents/AgentState.tsx",
+      "sourceSha256": "26f3ad86a9a7ce39e2fad872b344c3a0a0e33129401ca5b2c036f4dddeddc5cf"
+    },
+    {
+      "source": "studio/apps/web/src/features/agents/LifecycleWorkspace.tsx",
+      "target": "studio-web/src/workbench/features/agents/LifecycleWorkspace.tsx",
+      "sourceSha256": "6b974acd9c239b0af73628ed0c5654de4e71010744ad818b13797fb4c6e25828"
+    },
+    {
+      "source": "studio/apps/web/src/features/agents/TestWorkspace.tsx",
+      "target": "studio-web/src/workbench/features/agents/TestWorkspace.tsx",
+      "sourceSha256": "3da360954b5f173ba6ae8f9bb49cd1aa1caec113ad9b763414a1b474f997c845"
+    },
+    {
+      "source": "studio/apps/web/src/features/agents/AgentDebug.test.tsx",
+      "target": "studio-web/src/workbench/features/agents/AgentDebug.test.tsx",
+      "sourceSha256": "b84869ef842ce1ab40162241e1593a0b332327d62ab30fe6d20e59ae634dd79e"
+    },
+    {
+      "source": "studio/apps/web/src/features/agents/types.ts",
+      "target": "studio-web/src/workbench/features/agents/types.ts",
+      "sourceSha256": "36046a4c451ee8496740cff6b45de5f4e59077028ee477ea7192deafca180b8a"
+    },
+    {
+      "source": "studio/apps/web/src/features/agents/AgentWorkspaceShell.tsx",
+      "target": "studio-web/src/workbench/features/agents/AgentWorkspaceShell.tsx",
+      "sourceSha256": "4ac7a0d6c753383cbdbb78bd3fdbb080bf0074b73fbec2a2681abb131d025e1d"
+    },
+    {
+      "source": "studio/apps/web/src/features/agents/ConversationWorkspace.tsx",
+      "target": "studio-web/src/workbench/features/agents/ConversationWorkspace.tsx",
+      "sourceSha256": "aa9ac9c7034798d1d521973ce3815b954397f8a86dde64eedde87bb9cef6c5a6"
+    },
+    {
+      "source": "studio/apps/web/src/features/agents/useAgentDebug.ts",
+      "target": "studio-web/src/workbench/features/agents/useAgentDebug.ts",
+      "sourceSha256": "ad69e747ec16ce9519b0fce99f020e408c1374e280430dd58e56a4231cb634c8"
+    },
+    {
+      "source": "studio/apps/web/src/features/agents/AgentStudioFeature.tsx",
+      "target": "studio-web/src/workbench/features/agents/AgentStudioFeature.tsx",
+      "sourceSha256": "8ef04126211111c0396f9bab83de218b0f192854c22696dabbb5382365ab0238"
+    },
+    {
+      "source": "studio/apps/web/src/features/agents/index.ts",
+      "target": "studio-web/src/workbench/features/agents/index.ts",
+      "sourceSha256": "335d6cb2639fbc7ec884b8e435a12ebeb6b59aca335324a1bc2cf5358874dde1"
+    },
+    {
+      "source": "studio/apps/web/src/features/agents/MemberParameters.tsx",
+      "target": "studio-web/src/workbench/features/agents/MemberParameters.tsx",
+      "sourceSha256": "a47fbfc873eb99884fcd9e32a91311c3b434e8fd6a856f5b0604114376726ac5"
+    },
+    {
+      "source": "studio/apps/web/src/features/agents/call-trace.css",
+      "target": "studio-web/src/workbench/features/agents/call-trace.css",
+      "sourceSha256": "beeff729577d05f8869fb8e287d5e156c0716616401b888a3ac10ad5b9769325"
+    },
+    {
+      "source": "studio/apps/web/src/features/agents/ExecutionEvidence.tsx",
+      "target": "studio-web/src/workbench/features/agents/ExecutionEvidence.tsx",
+      "sourceSha256": "b7b3ad405748615e14e8e42dcf3aca4f8eb2f3e97a59f6793babc19d1e1c9298"
+    },
+    {
+      "source": "studio/apps/web/src/features/agents/AgentStudioFeature.test.tsx",
+      "target": "studio-web/src/workbench/features/agents/AgentStudioFeature.test.tsx",
+      "sourceSha256": "1cfcf48dff26344f9cba673130b52769f182c586d35c9ab1f29dbc5ef779d110"
+    },
+    {
+      "source": "studio/apps/web/src/features/agents/orchestrationLayout.ts",
+      "target": "studio-web/src/workbench/features/agents/orchestrationLayout.ts",
+      "sourceSha256": "c43c6325bcae40528bcfd4321cd4fb6e431981bd3180d87a6c9e21b528c71958"
+    },
+    {
+      "source": "studio/apps/web/src/features/agents/ApplicationList.tsx",
+      "target": "studio-web/src/workbench/features/agents/ApplicationList.tsx",
+      "sourceSha256": "4007e5522e1e08a89550aa57b304706cc3c35348102282dfaab7cd6254b6bda7"
+    },
+    {
+      "source": "studio/apps/web/src/features/agents/TraceWorkspace.tsx",
+      "target": "studio-web/src/workbench/features/agents/TraceWorkspace.tsx",
+      "sourceSha256": "62dea223ed2290d12963c16b0f155ce3b322cbf460c0b57558322df34b7e57d0"
+    },
+    {
+      "source": "studio/apps/web/src/features/agents/AgentIconPicker.tsx",
+      "target": "studio-web/src/workbench/features/agents/AgentIconPicker.tsx",
+      "sourceSha256": "30579ff67ca2a21954822afb7627504e4673616f874ef4a02c90a454355b057f"
+    },
+    {
+      "source": "studio/apps/web/src/features/agents/MemberConfiguration.tsx",
+      "target": "studio-web/src/workbench/features/agents/MemberConfiguration.tsx",
+      "sourceSha256": "89f9690a329c41f8bc39eac85351b78caa3392b73b2787fb6574b970316d806d"
+    }
+  ]
+}

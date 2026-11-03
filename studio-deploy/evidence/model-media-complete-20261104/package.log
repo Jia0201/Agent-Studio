@@ -1,0 +1,162 @@
+[INFO] Scanning for projects...
+[INFO] 
+[INFO] ----------------< io.agentstudio:studio-platform-java >-----------------
+[INFO] Building studio-platform-java 0.1.0
+[INFO]   from pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- resources:3.3.1:resources (default-resources) @ studio-platform-java ---
+[INFO] Copying 7 resources from src/main/resources to ../platform/classes
+[INFO] 
+[INFO] --- compiler:3.14.1:compile (default-compile) @ studio-platform-java ---
+[INFO] Recompiling the module because of changed source code.
+[INFO] Compiling 78 source files with javac [debug release 17] to ../platform/classes
+[INFO] 
+[INFO] --- resources:3.3.1:testResources (default-testResources) @ studio-platform-java ---
+[INFO] Copying 1 resource from src/test/resources to ../platform/test-classes
+[INFO] 
+[INFO] --- compiler:3.14.1:testCompile (default-testCompile) @ studio-platform-java ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 57 source files with javac [debug release 17] to ../platform/test-classes
+[INFO] 
+[INFO] --- surefire:3.5.4:test (default-test) @ studio-platform-java ---
+[INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+[INFO] 
+[INFO] -------------------------------------------------------
+[INFO]  T E S T S
+[INFO] -------------------------------------------------------
+[INFO] Running io.agentstudio.platform.ModelAssetsTest
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 7.500 s -- in io.agentstudio.platform.ModelAssetsTest
+[INFO] Running io.agentstudio.platform.ModelUsageTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.842 s -- in io.agentstudio.platform.ModelUsageTest
+[INFO] Running io.agentstudio.platform.ModelStructuredExecutionTest
+[INFO] Tests run: 10, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 4.682 s -- in io.agentstudio.platform.ModelStructuredExecutionTest
+[INFO] Running io.agentstudio.platform.ArtifactApiTest
+platform_request requestId=d29520ba-b79e-462c-921d-7e6ed70aa1d1 path=/api/artifacts method=POST status=201 durationMs=51
+platform_request requestId=eac77158-70e7-48c6-bdf5-023c40cc6df5 path=/api/artifacts/d799fd79-3e47-46ef-aa8f-3a486dc8b08b method=GET status=206 durationMs=24
+platform_request requestId=1a48be99-87b9-41eb-9dae-98ebd251e281 path=/api/artifacts/d799fd79-3e47-46ef-aa8f-3a486dc8b08b method=GET status=401 durationMs=1
+platform_request requestId=c5eb5006-c6ce-480b-b581-a70c38658440 path=/api/artifacts/d799fd79-3e47-46ef-aa8f-3a486dc8b08b/thumbnail method=POST status=400 durationMs=13
+platform_request requestId=9395d374-fd69-4502-bcd8-551a453f2191 path=/api/artifacts method=POST status=201 durationMs=26
+platform_request requestId=6c5263c8-9821-4d3b-b949-ecdf415e9b49 path=/api/asset-sessions/ba457f12-66f7-4956-84b3-996f9a8ebf47/assets method=GET status=200 durationMs=10
+platform_request requestId=f5ea25f9-3cc8-4918-a174-72c2fb3f5c8b path=/api/artifacts/4c39b7e1-a9d2-4f77-95e2-af5bba2b4257 method=GET status=401 durationMs=0
+platform_request requestId=ac597ac7-a152-47de-bb11-6dcdedb9040d path=/api/artifacts/4c39b7e1-a9d2-4f77-95e2-af5bba2b4257 method=GET status=206 durationMs=12
+platform_request requestId=8254a4bd-c5b7-42cd-b8eb-1d1d4abd6f19 path=/api/artifacts/4c39b7e1-a9d2-4f77-95e2-af5bba2b4257/thumbnail method=POST status=200 durationMs=35
+platform_request requestId=c0c039e6-eef9-4168-9f89-61d1d064a83e path=/api/artifacts/4c39b7e1-a9d2-4f77-95e2-af5bba2b4257 method=DELETE status=200 durationMs=16
+platform_request requestId=dac05360-cae3-4908-81f1-943600e50208 path=/api/artifacts/4c39b7e1-a9d2-4f77-95e2-af5bba2b4257 method=GET status=404 durationMs=11
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.994 s -- in io.agentstudio.platform.ArtifactApiTest
+[INFO] Running io.agentstudio.platform.ModelGenerationFinalizationTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.054 s -- in io.agentstudio.platform.ModelGenerationFinalizationTest
+[INFO] Running io.agentstudio.platform.ModelGeneratedSpoolTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.748 s -- in io.agentstudio.platform.ModelGeneratedSpoolTest
+[INFO] Running io.agentstudio.platform.ModelImageExecutionTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.624 s -- in io.agentstudio.platform.ModelImageExecutionTest
+[INFO] Running io.agentstudio.platform.ModelAsyncMediaProviderTest
+[INFO] Tests run: 11, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.254 s -- in io.agentstudio.platform.ModelAsyncMediaProviderTest
+[INFO] Running io.agentstudio.platform.ModelMediaApiTest
+platform_request requestId=12c84ef4-8a0b-4ef3-aa53-4ab6606f92b3 path=/api/runs method=POST status=202 durationMs=15
+platform_request requestId=b0705305-6e26-43c4-8117-ab888bc68398 path=/api/runs/28dea6db-c80d-43b8-b15e-9117a600e9b4/events method=GET status=200 durationMs=83
+platform_request requestId=e7786179-dffa-45bc-a5dd-b1b2df62eb93 path=/api/artifacts/b160b86a-daa7-4c06-955a-b074702a504c/retry method=POST status=200 durationMs=32
+platform_request requestId=06497a44-2c37-4955-9ed8-4fe2655561e5 path=/api/artifacts/b160b86a-daa7-4c06-955a-b074702a504c method=GET status=401 durationMs=0
+platform_request requestId=4f5af731-80a4-432a-a6f1-506666318bfd path=/api/runs method=POST status=202 durationMs=16
+platform_request requestId=33aefaf2-3931-4087-8cfa-3ce8d95eb019 path=/api/runs/a6440f21-7712-41d6-a1a6-0e475024ce0a/events method=GET status=200 durationMs=87
+platform_request requestId=361ea82f-3995-467e-8599-f95541ae5979 path=/api/runs/a6440f21-7712-41d6-a1a6-0e475024ce0a method=GET status=200 durationMs=9
+platform_request requestId=6df08a77-f991-403c-8d01-aaac9f76e9dd path=/api/artifacts/cfc30b41-4499-4e94-a577-bbe612542ec9 method=GET status=200 durationMs=14
+platform_request requestId=5c3b506f-5636-47af-a68d-0110654389e8 path=/api/runs/a6440f21-7712-41d6-a1a6-0e475024ce0a/events method=GET status=200 durationMs=20
+platform_request requestId=55d477b4-63ff-454c-bf95-c5b367d38723 path=/api/runs method=POST status=202 durationMs=12
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.771 s -- in io.agentstudio.platform.ModelMediaApiTest
+[INFO] Running io.agentstudio.platform.ModelMediaStreamingTest
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 6.635 s -- in io.agentstudio.platform.ModelMediaStreamingTest
+[INFO] Running io.agentstudio.platform.ModelGeneratedAsyncAssetsTest
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.562 s -- in io.agentstudio.platform.ModelGeneratedAsyncAssetsTest
+[INFO] Running io.agentstudio.platform.ModelSpeechProviderTest
+[INFO] Tests run: 16, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.443 s -- in io.agentstudio.platform.ModelSpeechProviderTest
+[INFO] Running io.agentstudio.platform.ModelLargeMediaApiTest
+platform_request requestId=32a210fb-f0d7-4062-8985-2057bf559dd2 path=/api/auth/captcha method=GET status=200 durationMs=1811
+platform_request requestId=6a50329e-f501-4f61-9aac-9934f6eaad96 path=/api/auth/login/password method=POST status=200 durationMs=93
+platform_request requestId=b56991fc-b046-4bbf-ac11-887237f55845 path=/api/auth/captcha method=GET status=200 durationMs=7
+platform_request requestId=0c986e85-c512-4e0d-882f-646aa5c3bf8d path=/api/auth/login/password method=POST status=200 durationMs=91
+platform_request requestId=e03ebf54-b345-43dc-b2f3-9b67ef1592e6 path=/api/artifacts method=POST status=201 durationMs=44
+platform_request requestId=ac2aa30d-fbd6-4dd1-85d7-5beb59d3d4d6 path=/api/artifacts/e13dab2f-add3-4a29-8cbf-78aecfde31c0 method=GET status=401 durationMs=0
+platform_request requestId=5d580e04-8b01-43ef-a6b7-e1bf4bb16e44 path=/api/me/context method=POST status=200 durationMs=19
+platform_request requestId=3185a6d7-ff6f-40d0-b6b7-9d7d21194ab1 path=/api/artifacts/e13dab2f-add3-4a29-8cbf-78aecfde31c0 method=GET status=404 durationMs=20
+platform_request requestId=ef01dc4b-f789-4455-810d-5e8568dfaf58 path=/api/artifacts method=POST status=404 durationMs=15
+platform_request requestId=5af182ce-636e-4136-8e2a-6642febf762b path=/api/auth/captcha method=GET status=200 durationMs=7
+platform_request requestId=c9774e64-2688-4abf-bf9b-9fa033b5b0b5 path=/api/auth/login/password method=POST status=200 durationMs=101
+LARGE_MEDIA_DISK_PREFLIGHT usableBytes=40074199040 expectedPeakBytes=503316480 requiredWithMargin=805306368
+platform_request requestId=fef23153-ba83-46eb-9414-e1eeed6bfcb8 path=/api/artifacts method=POST status=201 durationMs=8517
+platform_request requestId=3bcfae50-c3f3-4297-b964-a6a3f171b490 path=/api/artifacts/4673ac64-3ff1-4dd0-9c46-35c4dd979576 method=GET status=200 durationMs=676
+platform_request requestId=7b38c152-7cfc-4265-b250-f0dbcdb4ee90 path=/api/artifacts/4673ac64-3ff1-4dd0-9c46-35c4dd979576 method=GET status=206 durationMs=13
+platform_request requestId=9006c1e3-094e-4243-9ad9-74f1349b1efb path=/api/artifacts/4673ac64-3ff1-4dd0-9c46-35c4dd979576 method=GET status=206 durationMs=12
+platform_request requestId=20463101-08bc-4c63-bf4f-e474f8b87e82 path=/api/artifacts/4673ac64-3ff1-4dd0-9c46-35c4dd979576 method=GET status=416 durationMs=12
+LARGE_MEDIA_EVIDENCE bytes=100663296 maxHeap=134217728 sampledPeakHeap=113871088 byteArrayBlobCalls=0 hash=ea50ad37ee6b232b1303e13f7e41ce3d409154edf2404e95076c7ffcfbba50a6
+platform_request requestId=85a8e9b7-e17a-429a-850c-d8d2f8ff9625 path=/api/auth/captcha method=GET status=200 durationMs=5
+platform_request requestId=2b65ca0d-457e-40ca-9a0c-e8795161a76f path=/api/auth/login/password method=POST status=200 durationMs=73
+platform_request requestId=66636e30-894f-46bd-86ff-73203d0f6dfb path=/api/auth/captcha method=GET status=200 durationMs=5
+platform_request requestId=24553620-4d49-4e40-a41d-fa2f137fc119 path=/api/auth/login/password method=POST status=200 durationMs=109
+platform_request requestId=0c7b993a-e7a6-4b73-84e4-53ed22edc3b7 path=/api/artifacts method=POST status=503 durationMs=2450
+platform_request requestId=a63dd6d6-e02c-490e-ad0c-1935804bdbeb path=/api/artifacts/52b8ed85-be34-4341-aeb7-c0835f3b04c7/reconcile method=POST status=200 durationMs=472
+platform_request requestId=0c9a8c99-c137-4ff3-b9a6-b88e6c156ecc path=/api/artifacts method=POST status=201 durationMs=2690
+platform_request requestId=51d16047-d913-4f0e-8813-172a98df3fdd path=/api/artifacts method=POST status=409 durationMs=2366
+platform_request requestId=9b355d1e-3ca6-4d77-89e7-5ce527f41d79 path=/api/auth/captcha method=GET status=200 durationMs=6
+platform_request requestId=db6dea0e-3b62-47f0-bc76-d6292501de59 path=/api/auth/login/password method=POST status=200 durationMs=92
+platform_request requestId=86e63c51-e5e7-4341-a638-1fb90fbcb100 path=/api/artifacts method=POST status=413 durationMs=13
+platform_request requestId=60db1549-9035-444c-ad73-b79e6a009699 path=/api/artifacts method=POST status=413 durationMs=2465
+platform_request requestId=b8b4850b-1684-4238-86fa-f05ea126b01e path=/api/auth/captcha method=GET status=200 durationMs=4
+platform_request requestId=673858b9-aa20-4fb5-8af1-35624cdf9740 path=/api/auth/login/password method=POST status=200 durationMs=123
+[INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 25.86 s -- in io.agentstudio.platform.ModelLargeMediaApiTest
+[INFO] Running io.agentstudio.platform.ModelMediaExecutionTest
+[INFO] Tests run: 14, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 5.878 s -- in io.agentstudio.platform.ModelMediaExecutionTest
+[INFO] Running io.agentstudio.platform.ModelConversationsTest
+[INFO] Tests run: 10, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 3.636 s -- in io.agentstudio.platform.ModelConversationsTest
+[INFO] Running io.agentstudio.platform.ModelAudioAssetsTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.938 s -- in io.agentstudio.platform.ModelAudioAssetsTest
+[INFO] Running io.agentstudio.platform.ModelSpeechExecutionTest
+platform_request requestId=0ea5407d-74fb-46be-b4c8-c71f27282958 path=/api/runs method=POST status=202 durationMs=23
+platform_request requestId=66261b1e-3fcc-45a1-bcef-ebefe61b3e7c path=/api/runs/590809b7-8a81-4f04-97a0-869db6e82487/events method=GET status=200 durationMs=56
+platform_request requestId=2bf4e34d-ad8c-42a1-b6b8-84bcac41a272 path=/api/artifacts/33143f67-796c-4a43-9e9a-a4cc0edd7bc5 method=GET status=200 durationMs=19
+platform_request requestId=f5a016ec-4071-4d70-b59d-b9018bbd33bc path=/api/artifacts/33143f67-796c-4a43-9e9a-a4cc0edd7bc5 method=GET status=401 durationMs=0
+[INFO] Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 3.359 s -- in io.agentstudio.platform.ModelSpeechExecutionTest
+[INFO] Running io.agentstudio.platform.ModelAsyncRunsTest
+platform_request requestId=11cf5f0d-bebe-4916-a435-5b9f4aa72a5b path=/api/runs method=POST status=202 durationMs=21
+platform_request requestId=5049e0b8-cf45-4c8e-92f5-e7a9cb4c6375 path=/api/runs/b4a14600-0fe9-47d3-97e2-b51949597f34/events method=GET status=200 durationMs=5093
+platform_request requestId=f079ef93-5e7d-4697-9830-4aa2cb99ad95 path=/api/runs/b4a14600-0fe9-47d3-97e2-b51949597f34/events method=GET status=200 durationMs=15
+platform_request requestId=44ef928d-f34e-4c78-bde9-0cdfbc381995 path=/api/runs/b4a14600-0fe9-47d3-97e2-b51949597f34/reconcile method=POST status=409 durationMs=8
+[INFO] Tests run: 16, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 12.93 s -- in io.agentstudio.platform.ModelAsyncRunsTest
+[INFO] 
+[INFO] Results:
+[INFO] 
+[INFO] Tests run: 125, Failures: 0, Errors: 0, Skipped: 0
+[INFO] 
+[INFO] 
+[INFO] --- jar:3.4.2:jar (default-jar) @ studio-platform-java ---
+[INFO] Building jar: /Users/ahs/project/Agents/AI-Studio/project/.local/verification/model-media-complete-final-20261104/platform/studio-platform-java-0.1.0.jar
+[INFO] 
+[INFO] --- shade:3.6.1:shade (default) @ studio-platform-java ---
+[WARNING] guava-33.3.1-jre.jar, jackson-annotations-2.18.0.jar, jackson-core-2.18.0.jar, jackson-databind-2.18.0.jar, jackson-dataformat-yaml-2.18.4.jar define 1 overlapping resource: 
+[WARNING]   - META-INF/LICENSE
+[WARNING] jackson-annotations-2.18.0.jar, jackson-core-2.18.0.jar, jackson-databind-2.18.0.jar, jackson-dataformat-yaml-2.18.4.jar define 1 overlapping resource: 
+[WARNING]   - META-INF/NOTICE
+[WARNING] commons-codec-1.17.1.jar, commons-compress-1.27.1.jar, commons-io-2.16.1.jar, commons-lang3-3.16.0.jar define 1 overlapping resource: 
+[WARNING]   - META-INF/NOTICE.txt
+[WARNING] okio-3.6.0.jar, okio-jvm-3.6.0.jar define 1 overlapping resource: 
+[WARNING]   - META-INF/okio.kotlin_module
+[WARNING] bcprov-jdk18on-1.81.1.jar, commons-codec-1.17.1.jar, commons-compress-1.27.1.jar, commons-io-2.16.1.jar, commons-lang3-3.16.0.jar, error_prone_annotations-2.28.0.jar, itu-1.14.0.jar, j2objc-annotations-3.0.0.jar, jackson-core-2.18.0.jar, jackson-databind-2.18.0.jar, jackson-dataformat-yaml-2.18.4.jar, json-schema-validator-2.0.4.jar, kotlin-stdlib-1.8.21.jar, kotlin-stdlib-jdk7-1.8.21.jar, kotlin-stdlib-jdk8-1.8.21.jar, slf4j-api-2.0.17.jar, slf4j-nop-2.0.16.jar, snakeyaml-2.3.jar define 1 overlapping classes: 
+[WARNING]   - META-INF.versions.9.module-info
+[WARNING] checker-qual-3.43.0.jar, commons-codec-1.17.1.jar, commons-compress-1.27.1.jar, commons-io-2.16.1.jar, commons-lang3-3.16.0.jar, slf4j-api-2.0.17.jar, slf4j-nop-2.0.16.jar define 1 overlapping resource: 
+[WARNING]   - META-INF/LICENSE.txt
+[WARNING] HikariCP-6.3.3.jar, annotations-13.0.jar, bcprov-jdk18on-1.81.1.jar, checker-qual-3.43.0.jar, common-image-3.12.0.jar, common-io-3.12.0.jar, common-lang-3.12.0.jar, commons-codec-1.17.1.jar, commons-compress-1.27.1.jar, commons-io-2.16.1.jar, commons-lang3-3.16.0.jar, error_prone_annotations-2.28.0.jar, failureaccess-1.0.2.jar, guava-33.3.1-jre.jar, imageio-core-3.12.0.jar, imageio-metadata-3.12.0.jar, imageio-webp-3.12.0.jar, itu-1.14.0.jar, j2objc-annotations-3.0.0.jar, jackson-annotations-2.18.0.jar, jackson-core-2.18.0.jar, jackson-databind-2.18.0.jar, jackson-dataformat-yaml-2.18.4.jar, json-schema-validator-2.0.4.jar, jsr305-3.0.2.jar, kotlin-stdlib-1.8.21.jar, kotlin-stdlib-common-1.9.10.jar, kotlin-stdlib-jdk7-1.8.21.jar, kotlin-stdlib-jdk8-1.8.21.jar, listenablefuture-9999.0-empty-to-avoid-conflict-with-guava.jar, minio-8.5.17.jar, mysql-connector-j-9.3.0.jar, okhttp-4.12.0.jar, okio-3.6.0.jar, okio-jvm-3.6.0.jar, protobuf-java-4.29.0.jar, simple-xml-safe-2.7.1.jar, slf4j-api-2.0.17.jar, slf4j-nop-2.0.16.jar, snakeyaml-2.3.jar, snappy-java-1.1.10.7.jar, studio-contracts-0.1.0.jar, studio-platform-java-0.1.0.jar define 1 overlapping resource: 
+[WARNING]   - META-INF/MANIFEST.MF
+[WARNING] maven-shade-plugin has detected that some files are
+[WARNING] present in two or more JARs. When this happens, only one
+[WARNING] single version of the file is copied to the uber jar.
+[WARNING] Usually this is not harmful and you can skip these warnings,
+[WARNING] otherwise try to manually exclude artifacts based on
+[WARNING] mvn dependency:tree -Ddetail=true and the above output.
+[WARNING] See https://maven.apache.org/plugins/maven-shade-plugin/
+[INFO] Replacing original artifact with shaded artifact.
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD SUCCESS
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  01:46 min
+[INFO] Finished at: 2026-11-04T00:35:59+08:00
+[INFO] ------------------------------------------------------------------------

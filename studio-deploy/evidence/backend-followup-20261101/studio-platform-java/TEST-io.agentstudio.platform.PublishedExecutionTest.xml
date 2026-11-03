@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://maven.apache.org/surefire/maven-surefire-plugin/xsd/surefire-test-report.xsd" version="3.0.2" name="io.agentstudio.platform.PublishedExecutionTest" time="1.174" tests="7" errors="0" skipped="0" failures="0">
+  <properties>
+    <property name="socksProxyHost" value="127.0.0.1"/>
+    <property name="http.proxyHost" value="127.0.0.1"/>
+    <property name="java.specification.version" value="23"/>
+    <property name="sun.jnu.encoding" value="UTF-8"/>
+    <property name="java.class.path" value="/Users/ahs/project/Agents/AI-Studio/project/studio-platform-java/target/test-classes:/Users/ahs/project/Agents/AI-Studio/project/studio-platform-java/target/classes:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/io/minio/minio/8.5.17/minio-8.5.17.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/carrotsearch/thirdparty/simple-xml-safe/2.7.1/simple-xml-safe-2.7.1.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/guava/guava/33.3.1-jre/guava-33.3.1-jre.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/guava/failureaccess/1.0.2/failureaccess-1.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/guava/listenablefuture/9999.0-empty-to-avoid-conflict-with-guava/listenablefuture-9999.0-empty-to-avoid-conflict-with-guava.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/code/findbugs/jsr305/3.0.2/jsr305-3.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/checkerframework/checker-qual/3.43.0/checker-qual-3.43.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/errorprone/error_prone_annotations/2.28.0/error_prone_annotations-2.28.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/j2objc/j2objc-annotations/3.0.0/j2objc-annotations-3.0.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/squareup/okhttp3/okhttp/4.12.0/okhttp-4.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/squareup/okio/okio/3.6.0/okio-3.6.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/squareup/okio/okio-jvm/3.6.0/okio-jvm-3.6.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jetbrains/kotlin/kotlin-stdlib-common/1.9.10/kotlin-stdlib-common-1.9.10.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jetbrains/kotlin/kotlin-stdlib-jdk8/1.8.21/kotlin-stdlib-jdk8-1.8.21.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jetbrains/kotlin/kotlin-stdlib/1.8.21/kotlin-stdlib-1.8.21.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jetbrains/annotations/13.0/annotations-13.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jetbrains/kotlin/kotlin-stdlib-jdk7/1.8.21/kotlin-stdlib-jdk7-1.8.21.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/fasterxml/jackson/core/jackson-annotations/2.18.0/jackson-annotations-2.18.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/fasterxml/jackson/core/jackson-core/2.18.0/jackson-core-2.18.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/fasterxml/jackson/core/jackson-databind/2.18.0/jackson-databind-2.18.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/apache/commons/commons-compress/1.27.1/commons-compress-1.27.1.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/commons-io/commons-io/2.16.1/commons-io-2.16.1.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/apache/commons/commons-lang3/3.16.0/commons-lang3-3.16.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/commons-codec/commons-codec/1.17.1/commons-codec-1.17.1.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/xerial/snappy/snappy-java/1.1.10.7/snappy-java-1.1.10.7.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/twelvemonkeys/imageio/imageio-webp/3.12.0/imageio-webp-3.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/twelvemonkeys/imageio/imageio-core/3.12.0/imageio-core-3.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/twelvemonkeys/imageio/imageio-metadata/3.12.0/imageio-metadata-3.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/twelvemonkeys/common/common-lang/3.12.0/common-lang-3.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/twelvemonkeys/common/common-io/3.12.0/common-io-3.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/twelvemonkeys/common/common-image/3.12.0/common-image-3.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/bouncycastle/bcprov-jdk18on/1.81.1/bcprov-jdk18on-1.81.1.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/io/agentstudio/studio-contracts/0.1.0/studio-contracts-0.1.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/networknt/json-schema-validator/2.0.4/json-schema-validator-2.0.4.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/ethlo/time/itu/1.14.0/itu-1.14.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/fasterxml/jackson/dataformat/jackson-dataformat-yaml/2.18.4/jackson-dataformat-yaml-2.18.4.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/yaml/snakeyaml/2.3/snakeyaml-2.3.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/slf4j/slf4j-nop/2.0.16/slf4j-nop-2.0.16.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/zaxxer/HikariCP/6.3.3/HikariCP-6.3.3.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/slf4j/slf4j-api/2.0.17/slf4j-api-2.0.17.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/mysql/mysql-connector-j/9.3.0/mysql-connector-j-9.3.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/protobuf/protobuf-java/4.29.0/protobuf-java-4.29.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/h2database/h2/2.3.232/h2-2.3.232.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/junit/jupiter/junit-jupiter/6.0.2/junit-jupiter-6.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/junit/jupiter/junit-jupiter-api/6.0.2/junit-jupiter-api-6.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/opentest4j/opentest4j/1.3.0/opentest4j-1.3.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/junit/platform/junit-platform-commons/6.0.2/junit-platform-commons-6.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/apiguardian/apiguardian-api/1.1.2/apiguardian-api-1.1.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jspecify/jspecify/1.0.0/jspecify-1.0.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/junit/jupiter/junit-jupiter-params/6.0.2/junit-jupiter-params-6.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/junit/jupiter/junit-jupiter-engine/6.0.2/junit-jupiter-engine-6.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/junit/platform/junit-platform-engine/6.0.2/junit-platform-engine-6.0.2.jar:"/>
+    <property name="sun.awt.enableExtraMouseButtons" value="true"/>
+    <property name="https.proxyPort" value="7897"/>
+    <property name="java.vm.vendor" value="Homebrew"/>
+    <property name="sun.arch.data.model" value="64"/>
+    <property name="java.vendor.url" value="https://github.com/Homebrew/homebrew-core/issues"/>
+    <property name="user.timezone" value="Asia/Shanghai"/>
+    <property name="os.name" value="Mac OS X"/>
+    <property name="java.vm.specification.version" value="23"/>
+    <property name="sun.java.launcher" value="SUN_STANDARD"/>
+    <property name="user.country" value="CN"/>
+    <property name="sun.boot.library.path" value="/usr/local/Cellar/openjdk/23.0.2/libexec/openjdk.jdk/Contents/Home/lib"/>
+    <property name="sun.java.command" value="/Users/ahs/project/Agents/AI-Studio/project/studio-platform-java/target/surefire/surefirebooter-20261101231300300_3.jar /Users/ahs/project/Agents/AI-Studio/project/studio-platform-java/target/surefire 2026-11-01T23-13-00_130-jvmRun1 surefire-20261101231300300_1tmp surefire_0-20261101231300300_2tmp"/>
+    <property name="http.nonProxyHosts" value="127.0.0.1|192.168.0.0/16|*.192.168.0.0/16|10.0.0.0/8|*.10.0.0.0/8|172.16.0.0/12|*.172.16.0.0/12|localhost|*.localhost|local|*.local|crashlytics.com|*.crashlytics.com|&lt;local&gt;|*.&lt;local&gt;"/>
+    <property name="jdk.debug" value="release"/>
+    <property name="surefire.test.class.path" value="/Users/ahs/project/Agents/AI-Studio/project/studio-platform-java/target/test-classes:/Users/ahs/project/Agents/AI-Studio/project/studio-platform-java/target/classes:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/io/minio/minio/8.5.17/minio-8.5.17.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/carrotsearch/thirdparty/simple-xml-safe/2.7.1/simple-xml-safe-2.7.1.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/guava/guava/33.3.1-jre/guava-33.3.1-jre.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/guava/failureaccess/1.0.2/failureaccess-1.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/guava/listenablefuture/9999.0-empty-to-avoid-conflict-with-guava/listenablefuture-9999.0-empty-to-avoid-conflict-with-guava.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/code/findbugs/jsr305/3.0.2/jsr305-3.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/checkerframework/checker-qual/3.43.0/checker-qual-3.43.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/errorprone/error_prone_annotations/2.28.0/error_prone_annotations-2.28.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/j2objc/j2objc-annotations/3.0.0/j2objc-annotations-3.0.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/squareup/okhttp3/okhttp/4.12.0/okhttp-4.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/squareup/okio/okio/3.6.0/okio-3.6.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/squareup/okio/okio-jvm/3.6.0/okio-jvm-3.6.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jetbrains/kotlin/kotlin-stdlib-common/1.9.10/kotlin-stdlib-common-1.9.10.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jetbrains/kotlin/kotlin-stdlib-jdk8/1.8.21/kotlin-stdlib-jdk8-1.8.21.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jetbrains/kotlin/kotlin-stdlib/1.8.21/kotlin-stdlib-1.8.21.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jetbrains/annotations/13.0/annotations-13.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jetbrains/kotlin/kotlin-stdlib-jdk7/1.8.21/kotlin-stdlib-jdk7-1.8.21.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/fasterxml/jackson/core/jackson-annotations/2.18.0/jackson-annotations-2.18.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/fasterxml/jackson/core/jackson-core/2.18.0/jackson-core-2.18.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/fasterxml/jackson/core/jackson-databind/2.18.0/jackson-databind-2.18.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/apache/commons/commons-compress/1.27.1/commons-compress-1.27.1.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/commons-io/commons-io/2.16.1/commons-io-2.16.1.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/apache/commons/commons-lang3/3.16.0/commons-lang3-3.16.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/commons-codec/commons-codec/1.17.1/commons-codec-1.17.1.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/xerial/snappy/snappy-java/1.1.10.7/snappy-java-1.1.10.7.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/twelvemonkeys/imageio/imageio-webp/3.12.0/imageio-webp-3.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/twelvemonkeys/imageio/imageio-core/3.12.0/imageio-core-3.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/twelvemonkeys/imageio/imageio-metadata/3.12.0/imageio-metadata-3.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/twelvemonkeys/common/common-lang/3.12.0/common-lang-3.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/twelvemonkeys/common/common-io/3.12.0/common-io-3.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/twelvemonkeys/common/common-image/3.12.0/common-image-3.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/bouncycastle/bcprov-jdk18on/1.81.1/bcprov-jdk18on-1.81.1.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/io/agentstudio/studio-contracts/0.1.0/studio-contracts-0.1.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/networknt/json-schema-validator/2.0.4/json-schema-validator-2.0.4.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/ethlo/time/itu/1.14.0/itu-1.14.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/fasterxml/jackson/dataformat/jackson-dataformat-yaml/2.18.4/jackson-dataformat-yaml-2.18.4.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/yaml/snakeyaml/2.3/snakeyaml-2.3.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/slf4j/slf4j-nop/2.0.16/slf4j-nop-2.0.16.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/zaxxer/HikariCP/6.3.3/HikariCP-6.3.3.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/slf4j/slf4j-api/2.0.17/slf4j-api-2.0.17.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/mysql/mysql-connector-j/9.3.0/mysql-connector-j-9.3.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/protobuf/protobuf-java/4.29.0/protobuf-java-4.29.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/h2database/h2/2.3.232/h2-2.3.232.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/junit/jupiter/junit-jupiter/6.0.2/junit-jupiter-6.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/junit/jupiter/junit-jupiter-api/6.0.2/junit-jupiter-api-6.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/opentest4j/opentest4j/1.3.0/opentest4j-1.3.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/junit/platform/junit-platform-commons/6.0.2/junit-platform-commons-6.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/apiguardian/apiguardian-api/1.1.2/apiguardian-api-1.1.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jspecify/jspecify/1.0.0/jspecify-1.0.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/junit/jupiter/junit-jupiter-params/6.0.2/junit-jupiter-params-6.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/junit/jupiter/junit-jupiter-engine/6.0.2/junit-jupiter-engine-6.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/junit/platform/junit-platform-engine/6.0.2/junit-platform-engine-6.0.2.jar:"/>
+    <property name="sun.cpu.endian" value="little"/>
+    <property name="user.home" value="/Users/ahs"/>
+    <property name="user.language" value="zh"/>
+    <property name="java.specification.vendor" value="Oracle Corporation"/>
+    <property name="java.version.date" value="2025-01-21"/>
+    <property name="java.home" value="/usr/local/Cellar/openjdk/23.0.2/libexec/openjdk.jdk/Contents/Home"/>
+    <property name="file.separator" value="/"/>
+    <property name="https.proxyHost" value="127.0.0.1"/>
+    <property name="basedir" value="/Users/ahs/project/Agents/AI-Studio/project/studio-platform-java"/>
+    <property name="java.vm.compressedOopsMode" value="Zero based"/>
+    <property name="line.separator" value="&#10;"/>
+    <property name="java.vm.specification.vendor" value="Oracle Corporation"/>
+    <property name="java.specification.name" value="Java Platform API Specification"/>
+    <property name="apple.awt.application.name" value="ForkedBooter"/>
+    <property name="surefire.real.class.path" value="/Users/ahs/project/Agents/AI-Studio/project/studio-platform-java/target/surefire/surefirebooter-20261101231300300_3.jar"/>
+    <property name="user.script" value="Hans"/>
+    <property name="sun.management.compiler" value="HotSpot 64-Bit Tiered Compilers"/>
+    <property name="ftp.nonProxyHosts" value="127.0.0.1|192.168.0.0/16|*.192.168.0.0/16|10.0.0.0/8|*.10.0.0.0/8|172.16.0.0/12|*.172.16.0.0/12|localhost|*.localhost|local|*.local|crashlytics.com|*.crashlytics.com|&lt;local&gt;|*.&lt;local&gt;"/>
+    <property name="java.runtime.version" value="23.0.2"/>
+    <property name="user.name" value="ahs"/>
+    <property name="stdout.encoding" value="UTF-8"/>
+    <property name="path.separator" value=":"/>
+    <property name="os.version" value="15.4.1"/>
+    <property name="java.runtime.name" value="OpenJDK Runtime Environment"/>
+    <property name="file.encoding" value="UTF-8"/>
+    <property name="java.vm.name" value="OpenJDK 64-Bit Server VM"/>
+    <property name="java.vendor.version" value="Homebrew"/>
+    <property name="localRepository" value="/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository"/>
+    <property name="java.vendor.url.bug" value="https://github.com/Homebrew/homebrew-core/issues"/>
+    <property name="java.io.tmpdir" value="/var/folders/vs/fs44708j7130xqc77_cjp5vh0000gp/T/"/>
+    <property name="com.zaxxer.hikari.pool_number" value="1"/>
+    <property name="java.version" value="23.0.2"/>
+    <property name="user.dir" value="/Users/ahs/project/Agents/AI-Studio/project/studio-platform-java"/>
+    <property name="os.arch" value="x86_64"/>
+    <property name="socksProxyPort" value="7897"/>
+    <property name="java.vm.specification.name" value="Java Virtual Machine Specification"/>
+    <property name="native.encoding" value="UTF-8"/>
+    <property name="java.library.path" value="/Users/ahs/Library/Java/Extensions:/Library/Java/Extensions:/Network/Library/Java/Extensions:/System/Library/Java/Extensions:/usr/lib/java:."/>
+    <property name="java.vm.info" value="mixed mode, sharing"/>
+    <property name="stderr.encoding" value="UTF-8"/>
+    <property name="java.vendor" value="Homebrew"/>
+    <property name="java.vm.version" value="23.0.2"/>
+    <property name="sun.io.unicode.encoding" value="UnicodeBig"/>
+    <property name="maven.repo.local" value="/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository"/>
+    <property name="socksNonProxyHosts" value="127.0.0.1|192.168.0.0/16|*.192.168.0.0/16|10.0.0.0/8|*.10.0.0.0/8|172.16.0.0/12|*.172.16.0.0/12|localhost|*.localhost|local|*.local|crashlytics.com|*.crashlytics.com|&lt;local&gt;|*.&lt;local&gt;"/>
+    <property name="java.class.version" value="67.0"/>
+    <property name="http.proxyPort" value="7897"/>
+  </properties>
+  <testcase name="unknownDispatchDoesNotAutomaticallyReplayAndObservationFailureKeepsAcknowledgement" classname="io.agentstudio.platform.PublishedExecutionTest" time="0.145">
+    <system-out><![CDATA[official_request component=control method=GET path=/api/v1/agents/43c80e85-516e-3ec1-9219-3da8178bb8ff status=404 durationMs=2
+official_request component=control method=POST path=/api/v1/agents status=200 durationMs=1
+official_request component=control method=POST path=/api/v1/chats status=200 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/830dcb1b-33bf-4262-beaf-86c71a856014/events status=200 durationMs=1
+official_request component=control method=POST path=/api/v1/chats/830dcb1b-33bf-4262-beaf-86c71a856014/turns status=0 durationMs=1
+official_request component=control method=GET path=/api/v1/agents/43c80e85-516e-3ec1-9219-3da8178bb8ff status=200 durationMs=2
+official_request component=control method=POST path=/api/v1/chats status=200 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/bbece68f-c592-41d5-8a02-d8047a3f5c98/events status=200 durationMs=1
+official_request component=control method=POST path=/api/v1/chats/bbece68f-c592-41d5-8a02-d8047a3f5c98/turns status=202 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/bbece68f-c592-41d5-8a02-d8047a3f5c98/events status=200 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/bbece68f-c592-41d5-8a02-d8047a3f5c98/events status=503 durationMs=1
+]]></system-out>
+  </testcase>
+  <testcase name="mobileTicketSnapshotCannotSilentlyStartAgainstRepublishedHome" classname="io.agentstudio.platform.PublishedExecutionTest" time="0.151">
+    <system-out><![CDATA[official_request component=control method=GET path=/api/v1/agents/a5bb16a2-753f-3bf5-a8ac-8bcd9359f559 status=404 durationMs=2
+official_request component=control method=POST path=/api/v1/agents status=200 durationMs=1
+official_request component=control method=POST path=/api/v1/chats status=200 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/6b2e0f73-4ac6-46fa-8fcd-57f613de2fca/events status=200 durationMs=1
+official_request component=control method=POST path=/api/v1/chats/6b2e0f73-4ac6-46fa-8fcd-57f613de2fca/turns status=202 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/6b2e0f73-4ac6-46fa-8fcd-57f613de2fca/events status=200 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/6b2e0f73-4ac6-46fa-8fcd-57f613de2fca/events status=200 durationMs=1
+]]></system-out>
+  </testcase>
+  <testcase name="onlyFormalPointerExecutesAndRetriesKeepOriginalVersionAfterNewPublication" classname="io.agentstudio.platform.PublishedExecutionTest" time="0.167">
+    <system-out><![CDATA[official_request component=control method=GET path=/api/v1/agents/6aaaf738-54d3-3bd6-9fff-901be145a487 status=404 durationMs=2
+official_request component=control method=POST path=/api/v1/agents status=200 durationMs=1
+official_request component=control method=POST path=/api/v1/chats status=200 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/fa3bd2a6-42a8-44fb-97a4-39ae34d6821d/events status=200 durationMs=1
+official_request component=control method=POST path=/api/v1/chats/fa3bd2a6-42a8-44fb-97a4-39ae34d6821d/turns status=202 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/fa3bd2a6-42a8-44fb-97a4-39ae34d6821d/events status=200 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/fa3bd2a6-42a8-44fb-97a4-39ae34d6821d/events status=200 durationMs=1
+official_request component=control method=GET path=/api/v1/agents/24dcac8e-5560-3076-8127-3d0505e250d0 status=404 durationMs=2
+official_request component=control method=POST path=/api/v1/agents status=200 durationMs=1
+official_request component=control method=POST path=/api/v1/chats status=200 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/a3910bb9-daee-40e4-9157-a1254813f349/events status=200 durationMs=1
+official_request component=control method=POST path=/api/v1/chats/a3910bb9-daee-40e4-9157-a1254813f349/turns status=202 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/a3910bb9-daee-40e4-9157-a1254813f349/events status=200 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/fa3bd2a6-42a8-44fb-97a4-39ae34d6821d/events status=200 durationMs=1
+official_request component=control method=POST path=/api/v1/chats/fa3bd2a6-42a8-44fb-97a4-39ae34d6821d/turns status=202 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/fa3bd2a6-42a8-44fb-97a4-39ae34d6821d/events status=200 durationMs=1
+]]></system-out>
+  </testcase>
+  <testcase name="independentMobileHistoryReadsOnlyItsBoundSessionAndSafeRunFields" classname="io.agentstudio.platform.PublishedExecutionTest" time="0.232">
+    <system-out><![CDATA[official_request component=control method=GET path=/api/v1/agents/3d08fe54-530f-3477-88fe-d75ee8205d50 status=404 durationMs=2
+official_request component=control method=POST path=/api/v1/agents status=200 durationMs=1
+official_request component=control method=POST path=/api/v1/chats status=200 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/a952b234-68f5-41f8-bab8-26dc56902823/events status=200 durationMs=1
+official_request component=control method=POST path=/api/v1/chats/a952b234-68f5-41f8-bab8-26dc56902823/turns status=202 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/a952b234-68f5-41f8-bab8-26dc56902823/events status=200 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/a952b234-68f5-41f8-bab8-26dc56902823/events status=200 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/a952b234-68f5-41f8-bab8-26dc56902823/events status=200 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/a952b234-68f5-41f8-bab8-26dc56902823/events status=200 durationMs=1
+]]></system-out>
+  </testcase>
+  <testcase name="mobileEventsExposeOnlyUserOutputAndRealStatusWithoutDebugPayloads" classname="io.agentstudio.platform.PublishedExecutionTest" time="0.172">
+    <system-out><![CDATA[official_request component=control method=GET path=/api/v1/agents/b77f0f96-4e85-3b52-81dd-fc698f15846c status=404 durationMs=2
+official_request component=control method=POST path=/api/v1/agents status=200 durationMs=1
+official_request component=control method=POST path=/api/v1/chats status=200 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/2e782835-7757-41ec-a313-5aedb3f05780/events status=200 durationMs=1
+official_request component=control method=POST path=/api/v1/chats/2e782835-7757-41ec-a313-5aedb3f05780/turns status=202 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/2e782835-7757-41ec-a313-5aedb3f05780/events status=200 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/2e782835-7757-41ec-a313-5aedb3f05780/events status=200 durationMs=2
+official_request component=runtime method=GET path=/api/sessions/2e782835-7757-41ec-a313-5aedb3f05780/events status=200 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/2e782835-7757-41ec-a313-5aedb3f05780/events status=200 durationMs=1
+]]></system-out>
+  </testcase>
+  <testcase name="anUnpublishedDebugSessionCannotBypassThePublicationBoundary" classname="io.agentstudio.platform.PublishedExecutionTest" time="0.149">
+    <system-out><![CDATA[official_request component=control method=GET path=/api/v1/agents/56b9e0ba-514b-33fa-a913-85e844271333 status=404 durationMs=2
+official_request component=control method=POST path=/api/v1/agents status=200 durationMs=1
+official_request component=control method=POST path=/api/v1/chats status=200 durationMs=1
+]]></system-out>
+  </testcase>
+  <testcase name="scopeAndRunOwnershipAreEnforcedBeforeDispatchOrCancellation" classname="io.agentstudio.platform.PublishedExecutionTest" time="0.153">
+    <system-out><![CDATA[official_request component=control method=GET path=/api/v1/agents/006f5a17-0e57-3b22-9780-6bae8832ce63 status=404 durationMs=2
+official_request component=control method=POST path=/api/v1/agents status=200 durationMs=1
+official_request component=control method=POST path=/api/v1/chats status=200 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/84cdb9af-ec2d-45e3-8b00-9aaca489c18f/events status=200 durationMs=1
+official_request component=control method=POST path=/api/v1/chats/84cdb9af-ec2d-45e3-8b00-9aaca489c18f/turns status=202 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/84cdb9af-ec2d-45e3-8b00-9aaca489c18f/events status=200 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/84cdb9af-ec2d-45e3-8b00-9aaca489c18f/events status=200 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/84cdb9af-ec2d-45e3-8b00-9aaca489c18f/events status=200 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/84cdb9af-ec2d-45e3-8b00-9aaca489c18f/events status=200 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/84cdb9af-ec2d-45e3-8b00-9aaca489c18f/events status=200 durationMs=1
+official_request component=runtime method=POST path=/api/sessions/84cdb9af-ec2d-45e3-8b00-9aaca489c18f/events status=200 durationMs=1
+]]></system-out>
+  </testcase>
+</testsuite>

@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "published",
+              "offline"
+            ]
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "homeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "applicationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "publishedVersion": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[1-9][0-9]{0,18}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hasUnpublishedChanges": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "status",
+          "updatedAt",
+          "homeId",
+          "applicationId",
+          "publishedVersion",
+          "hasUnpublishedChanges"
+        ]
+      }
+    },
+    "total": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "page": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "pageSize": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+    },
+    "capabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "create": {
+          "type": "boolean"
+        },
+        "preview": {
+          "type": "boolean"
+        },
+        "publish": {
+          "type": "boolean"
+        },
+        "publicVisitor": {
+          "type": "boolean"
+        },
+        "customerIdentity": {
+          "type": "boolean"
+        },
+        "floating": {
+          "const": false
+        }
+      },
+      "required": [
+        "create",
+        "preview",
+        "publish",
+        "publicVisitor",
+        "customerIdentity",
+        "floating"
+      ]
+    }
+  },
+  "required": [
+    "items",
+    "total",
+    "page",
+    "pageSize",
+    "capabilities"
+  ]
+}

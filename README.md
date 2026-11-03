@@ -9,21 +9,25 @@ project/
 ├── .git/                   原 studio 的完整 Git 历史及远程配置
 ├── studio/                 现有平台，保留源码和本机环境
 ├── studio-contracts/       G1 合同初稿、JSON Schema、样例与测试
-├── studio-mcp/             Java MCP 工程，当前为依赖准备阶段
-├── deploy-ai-studio.sh     历史部署脚本，未在本轮执行
+├── studio-mcp/             Java MCP 网关、管理接口与受控调用实现
+├── studio-platform-java/   Java 平台配置版本与官方对象映射（业务模块尚未全部迁移）
+├── studio-agent-java/      官方完整 Service 集成、模型 SPI 与显式补丁
+├── studio-web/             独立 React 完整工作台前端及独立 Java 验证入口
+├── studio-deploy/          本地隔离启动、验证及旧部署保护
+├── deploy-ai-studio.sh     已禁用的历史部署入口，执行即退出
 └── .local/toolchains/      本机验证工具，不提交 Git
 ```
 
-后续按阶段在这里建立 `studio-platform-java`、`studio-agent-java`、`studio-web`、
-`studio-mobile`、`studio-sandbox`、`studio-knowledge`、`studio-deploy`。
-这些尚未建立的项目不是已实现功能，不用空目录作交付。
+`studio-mobile`、`studio-sandbox`、`studio-knowledge` 的独立承接尚未完成。
+目录存在、构建通过和业务验收是不同状态；各工程仍需按阶段验收。
 
 ## 工作入口
 
 - 现有平台：进入 `studio/`，遵循其已有 README；当前目录迁移不等于重启或部署。
 - 合同：进入 `studio-contracts/`，`npm ci --ignore-scripts` 后 `npm test`。
-- Java MCP：进入 `studio-mcp/`，已有锁定依赖的 `pom.xml`；尚无服务入口，不能把 Maven 空构建成功当运行验收。
-- 历史部署脚本：`deploy-ai-studio.sh` 仍面向原 main 根布局，尚未适配本分支，不作为 v2 启动或部署入口。
+- Java MCP：进入 `studio-mcp/`，已有 Java 服务源码；受控测试工具不代表真实业务 MCP 已联调。
+- 独立工作台：见 `studio-web/README.md`。默认入口保留原页面；Java 验证入口为 `/java.html`，不能当完整平台替代品。
+- 历史部署脚本：`deploy-ai-studio.sh` 已增加退出保护；原脚本归档于 `studio-deploy/legacy/`，不执行远程迁移。
 - 多项目编辑：打开外层 `../agent-studio.code-workspace`。
 - 本轮方案：`../design/agent-studio-split-20261101/`。
 - UI 基准：`../UI物料/Agent-Studio-Dev-Handoff-20260927/`。
@@ -36,8 +40,9 @@ project/
 此决定不授权清库、重建 schema 或对既有数据执行未审查迁移；数据库变更仍先提供备份、
 验证及回退步骤，生产执行仍须明确授权。
 
-当前目录尚无 `studio-agent-java` 官方完整 Service 的可启动实现；旧 Python 运行服务
-不是该 Java Service，不能通过修改其数据库连接冒充完成接入。账户选择确认不代表启动成功。
+官方完整 Service 已在独立测试 PostgreSQL 上本地启动，Java 平台使用另行获准的独立
+MySQL 测试库；原 Python 运行服务仍保留。受控模型与只读工具链路通过不代表 Live
+厂商、生产部署、全部平台模块或 H5 完成。当前不启动旧平台，不切换其数据和会话。
 
 ## 迁移边界
 

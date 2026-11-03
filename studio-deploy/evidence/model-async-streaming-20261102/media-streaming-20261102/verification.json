@@ -1,0 +1,72 @@
+{
+  "scope": "Controlled local HTTP, H2, file-backed blob storage; no Live vendors, remote DB, MinIO benchmark, service restart, or deployment",
+  "batches": [
+    {
+      "log": "small-first.log",
+      "exitCode": 1,
+      "finishedAt": "2026-11-02T03:53:09+08:00",
+      "scope": "initial regression, two representation assumptions failed",
+      "tests": {
+        "run": 64,
+        "failures": 1,
+        "errors": 1,
+        "skipped": 0
+      }
+    },
+    {
+      "log": "small-final.log",
+      "exitCode": 0,
+      "finishedAt": "2026-11-02T03:59:08+08:00",
+      "scope": "65 small-media regressions before final cancel/usage hardening",
+      "tests": {
+        "run": 65,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      }
+    },
+    {
+      "log": "large-first.log",
+      "exitCode": 0,
+      "finishedAt": "2026-11-02T03:55:28+08:00",
+      "scope": "5 file-streaming tests, including 96MiB TTS and AEAD under Xmx128m",
+      "tests": {
+        "run": 5,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      }
+    },
+    {
+      "log": "final-boundaries.log",
+      "exitCode": 0,
+      "finishedAt": "2026-11-02T04:01:16+08:00",
+      "scope": "final-source 16 async protocol and durable archive boundary tests under Xmx128m",
+      "tests": {
+        "run": 16,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      }
+    }
+  ],
+  "sourceSha256": {
+    "studio-platform-java/src/main/java/io/agentstudio/platform/ModelAssets.java": "84cb57f7640a1a860a4c412345a12704fa13b396f648db893b8490450372e232",
+    "studio-platform-java/src/main/java/io/agentstudio/platform/ModelGeneratedAssets.java": "b93984133cf32034ec6554cb3514b1fd66de90955e2299706078b93bed5083eb",
+    "studio-platform-java/src/main/java/io/agentstudio/platform/ModelSpeechProvider.java": "3ac3a3bca3fe36f3e161de6e3ecd8bf03c9cc386c54c17ceb2de2dfcd9e29ba8",
+    "studio-platform-java/src/main/java/io/agentstudio/platform/ModelAsyncMediaProvider.java": "124bf9987bb5f28d8e9f20322302ec967b887d75ed343cc383b7eef9568652e8",
+    "studio-platform-java/src/main/java/io/agentstudio/platform/ModelMediaFiles.java": "6f9b2e5cf267d3a193a33ecdbee0e6ce4733db9d7fc2a3c344a5ab0d1efd1213",
+    "studio-platform-java/src/main/java/io/agentstudio/platform/ModelMediaSpool.java": "13e7b1ec4e934338219b8caaf00257049a2d137d7f2444243ebb13df4aaf85a6"
+  },
+  "commands": {
+    "base": "JAVA_HOME=/usr/local/opt/openjdk@23/libexec/openjdk.jdk/Contents/Home .local/toolchains/mcp-java/apache-maven-3.9.11/bin/mvn -o -s .local/toolchains/mcp-java/settings.xml -Dmaven.repo.local=\"$PWD/.local/toolchains/mcp-java/repository\" -f studio-platform-java/pom.xml -Dstudio.build.directory=\"$PWD/.local/verification/media-streaming-20261102/build\"",
+    "large": "-Dtest=ModelMediaStreamingTest -DargLine=-Xmx128m test",
+    "final": "-Dtest=ModelAsyncMediaProviderTest,ModelGeneratedAsyncAssetsTest -DargLine=-Xmx128m test"
+  },
+  "limitations": [
+    "Audio/video checks validate container structure and format, not full codec decoding.",
+    "Range validates authorized immutable metadata and object size; it does not download the entire object again to recompute its hash.",
+    "In-memory byte[] methods remain only for compatibility and bounded model/image inputs. Production large media paths use files and streams.",
+    "Parent performs exact-source combined package and HTTP/API lifecycle acceptance."
+  ]
+}

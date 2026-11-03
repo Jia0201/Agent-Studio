@@ -1,0 +1,746 @@
+{
+  "base": {
+    "schemaVersion": "studio-fixed-team/1",
+    "entryMemberKey": "main",
+    "timeoutMs": 10000,
+    "members": [
+      {
+        "key": "main",
+        "allowTargets": [
+          "worker"
+        ],
+        "definition": {
+          "name": "Controlled",
+          "system": "Instructions",
+          "model": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "maxIters": 4,
+          "tools": [
+            {
+              "type": "agent_toolset",
+              "defaultConfig": {
+                "enabled": false,
+                "permissionPolicy": {
+                  "type": "deny"
+                }
+              },
+              "configs": []
+            }
+          ],
+          "skills": [],
+          "mcpServers": [],
+          "definitionFiles": {}
+        }
+      },
+      {
+        "key": "worker",
+        "allowTargets": [],
+        "definition": {
+          "name": "Controlled",
+          "system": "Instructions",
+          "model": "studio:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "maxIters": 4,
+          "tools": [
+            {
+              "type": "agent_toolset",
+              "defaultConfig": {
+                "enabled": false,
+                "permissionPolicy": {
+                  "type": "deny"
+                }
+              },
+              "configs": []
+            }
+          ],
+          "skills": [],
+          "mcpServers": [],
+          "definitionFiles": {}
+        }
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "valid pinned supervisor",
+      "patch": {},
+      "valid": true
+    },
+    {
+      "name": "unsupported format",
+      "patch": {
+        "schemaVersion": "other"
+      },
+      "valid": false
+    },
+    {
+      "name": "timeout zero",
+      "patch": {
+        "timeoutMs": 0
+      },
+      "valid": false
+    },
+    {
+      "name": "unknown field",
+      "patch": {
+        "secret": "not-allowed"
+      },
+      "valid": false
+    },
+    {
+      "name": "only one member",
+      "patch": {
+        "members": [
+          {
+            "key": "main",
+            "allowTargets": [
+              "worker"
+            ],
+            "definition": {
+              "name": "Controlled",
+              "system": "Instructions",
+              "model": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "maxIters": 4,
+              "tools": [
+                {
+                  "type": "agent_toolset",
+                  "defaultConfig": {
+                    "enabled": false,
+                    "permissionPolicy": {
+                      "type": "deny"
+                    }
+                  },
+                  "configs": []
+                }
+              ],
+              "skills": [],
+              "mcpServers": [],
+              "definitionFiles": {}
+            }
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "name": "fixed Skill text and binary references",
+      "patch": {
+        "members": [
+          {
+            "key": "main",
+            "allowTargets": [
+              "worker"
+            ],
+            "definition": {
+              "name": "Controlled",
+              "system": "Instructions",
+              "model": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "maxIters": 4,
+              "tools": [
+                {
+                  "type": "agent_toolset",
+                  "defaultConfig": {
+                    "enabled": false,
+                    "permissionPolicy": {
+                      "type": "deny"
+                    }
+                  },
+                  "configs": []
+                }
+              ],
+              "skills": [],
+              "mcpServers": [],
+              "definitionFiles": {
+                "skills/order/SKILL.md": "Instructions",
+                "skills/order/examples/input.json": "{\"amount\":0}",
+                "skills/order/images/demo.png": "base64:/w=="
+              }
+            }
+          },
+          {
+            "key": "worker",
+            "allowTargets": [],
+            "definition": {
+              "name": "Controlled",
+              "system": "Instructions",
+              "model": "studio:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "maxIters": 4,
+              "tools": [
+                {
+                  "type": "agent_toolset",
+                  "defaultConfig": {
+                    "enabled": false,
+                    "permissionPolicy": {
+                      "type": "deny"
+                    }
+                  },
+                  "configs": []
+                }
+              ],
+              "skills": [],
+              "mcpServers": [],
+              "definitionFiles": {}
+            }
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "name": "reject parent traversal",
+      "patch": {
+        "members": [
+          {
+            "key": "main",
+            "allowTargets": [
+              "worker"
+            ],
+            "definition": {
+              "name": "Controlled",
+              "system": "Instructions",
+              "model": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "maxIters": 4,
+              "tools": [
+                {
+                  "type": "agent_toolset",
+                  "defaultConfig": {
+                    "enabled": false,
+                    "permissionPolicy": {
+                      "type": "deny"
+                    }
+                  },
+                  "configs": []
+                }
+              ],
+              "skills": [],
+              "mcpServers": [],
+              "definitionFiles": {
+                "skills/order/../secret": "x"
+              }
+            }
+          },
+          {
+            "key": "worker",
+            "allowTargets": [],
+            "definition": {
+              "name": "Controlled",
+              "system": "Instructions",
+              "model": "studio:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "maxIters": 4,
+              "tools": [
+                {
+                  "type": "agent_toolset",
+                  "defaultConfig": {
+                    "enabled": false,
+                    "permissionPolicy": {
+                      "type": "deny"
+                    }
+                  },
+                  "configs": []
+                }
+              ],
+              "skills": [],
+              "mcpServers": [],
+              "definitionFiles": {}
+            }
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "name": "reject double dot",
+      "patch": {
+        "members": [
+          {
+            "key": "main",
+            "allowTargets": [
+              "worker"
+            ],
+            "definition": {
+              "name": "Controlled",
+              "system": "Instructions",
+              "model": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "maxIters": 4,
+              "tools": [
+                {
+                  "type": "agent_toolset",
+                  "defaultConfig": {
+                    "enabled": false,
+                    "permissionPolicy": {
+                      "type": "deny"
+                    }
+                  },
+                  "configs": []
+                }
+              ],
+              "skills": [],
+              "mcpServers": [],
+              "definitionFiles": {
+                "skills/order/a..b": "x"
+              }
+            }
+          },
+          {
+            "key": "worker",
+            "allowTargets": [],
+            "definition": {
+              "name": "Controlled",
+              "system": "Instructions",
+              "model": "studio:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "maxIters": 4,
+              "tools": [
+                {
+                  "type": "agent_toolset",
+                  "defaultConfig": {
+                    "enabled": false,
+                    "permissionPolicy": {
+                      "type": "deny"
+                    }
+                  },
+                  "configs": []
+                }
+              ],
+              "skills": [],
+              "mcpServers": [],
+              "definitionFiles": {}
+            }
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "name": "reject reserved directory",
+      "patch": {
+        "members": [
+          {
+            "key": "main",
+            "allowTargets": [
+              "worker"
+            ],
+            "definition": {
+              "name": "Controlled",
+              "system": "Instructions",
+              "model": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "maxIters": 4,
+              "tools": [
+                {
+                  "type": "agent_toolset",
+                  "defaultConfig": {
+                    "enabled": false,
+                    "permissionPolicy": {
+                      "type": "deny"
+                    }
+                  },
+                  "configs": []
+                }
+              ],
+              "skills": [],
+              "mcpServers": [],
+              "definitionFiles": {
+                "skills/order/examples/Inputs/a.json": "x"
+              }
+            }
+          },
+          {
+            "key": "worker",
+            "allowTargets": [],
+            "definition": {
+              "name": "Controlled",
+              "system": "Instructions",
+              "model": "studio:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "maxIters": 4,
+              "tools": [
+                {
+                  "type": "agent_toolset",
+                  "defaultConfig": {
+                    "enabled": false,
+                    "permissionPolicy": {
+                      "type": "deny"
+                    }
+                  },
+                  "configs": []
+                }
+              ],
+              "skills": [],
+              "mcpServers": [],
+              "definitionFiles": {}
+            }
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "name": "reject reserved skill name",
+      "patch": {
+        "members": [
+          {
+            "key": "main",
+            "allowTargets": [
+              "worker"
+            ],
+            "definition": {
+              "name": "Controlled",
+              "system": "Instructions",
+              "model": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "maxIters": 4,
+              "tools": [
+                {
+                  "type": "agent_toolset",
+                  "defaultConfig": {
+                    "enabled": false,
+                    "permissionPolicy": {
+                      "type": "deny"
+                    }
+                  },
+                  "configs": []
+                }
+              ],
+              "skills": [],
+              "mcpServers": [],
+              "definitionFiles": {
+                "skills/Memory/SKILL.md": "x"
+              }
+            }
+          },
+          {
+            "key": "worker",
+            "allowTargets": [],
+            "definition": {
+              "name": "Controlled",
+              "system": "Instructions",
+              "model": "studio:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "maxIters": 4,
+              "tools": [
+                {
+                  "type": "agent_toolset",
+                  "defaultConfig": {
+                    "enabled": false,
+                    "permissionPolicy": {
+                      "type": "deny"
+                    }
+                  },
+                  "configs": []
+                }
+              ],
+              "skills": [],
+              "mcpServers": [],
+              "definitionFiles": {}
+            }
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "name": "reject reserved log suffix",
+      "patch": {
+        "members": [
+          {
+            "key": "main",
+            "allowTargets": [
+              "worker"
+            ],
+            "definition": {
+              "name": "Controlled",
+              "system": "Instructions",
+              "model": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "maxIters": 4,
+              "tools": [
+                {
+                  "type": "agent_toolset",
+                  "defaultConfig": {
+                    "enabled": false,
+                    "permissionPolicy": {
+                      "type": "deny"
+                    }
+                  },
+                  "configs": []
+                }
+              ],
+              "skills": [],
+              "mcpServers": [],
+              "definitionFiles": {
+                "skills/order/data.LOG.JSONL": "x"
+              }
+            }
+          },
+          {
+            "key": "worker",
+            "allowTargets": [],
+            "definition": {
+              "name": "Controlled",
+              "system": "Instructions",
+              "model": "studio:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "maxIters": 4,
+              "tools": [
+                {
+                  "type": "agent_toolset",
+                  "defaultConfig": {
+                    "enabled": false,
+                    "permissionPolicy": {
+                      "type": "deny"
+                    }
+                  },
+                  "configs": []
+                }
+              ],
+              "skills": [],
+              "mcpServers": [],
+              "definitionFiles": {}
+            }
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "name": "reject absolute path",
+      "patch": {
+        "members": [
+          {
+            "key": "main",
+            "allowTargets": [
+              "worker"
+            ],
+            "definition": {
+              "name": "Controlled",
+              "system": "Instructions",
+              "model": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "maxIters": 4,
+              "tools": [
+                {
+                  "type": "agent_toolset",
+                  "defaultConfig": {
+                    "enabled": false,
+                    "permissionPolicy": {
+                      "type": "deny"
+                    }
+                  },
+                  "configs": []
+                }
+              ],
+              "skills": [],
+              "mcpServers": [],
+              "definitionFiles": {
+                "/skills/order/a.txt": "x"
+              }
+            }
+          },
+          {
+            "key": "worker",
+            "allowTargets": [],
+            "definition": {
+              "name": "Controlled",
+              "system": "Instructions",
+              "model": "studio:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "maxIters": 4,
+              "tools": [
+                {
+                  "type": "agent_toolset",
+                  "defaultConfig": {
+                    "enabled": false,
+                    "permissionPolicy": {
+                      "type": "deny"
+                    }
+                  },
+                  "configs": []
+                }
+              ],
+              "skills": [],
+              "mcpServers": [],
+              "definitionFiles": {}
+            }
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "name": "reject other root",
+      "patch": {
+        "members": [
+          {
+            "key": "main",
+            "allowTargets": [
+              "worker"
+            ],
+            "definition": {
+              "name": "Controlled",
+              "system": "Instructions",
+              "model": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "maxIters": 4,
+              "tools": [
+                {
+                  "type": "agent_toolset",
+                  "defaultConfig": {
+                    "enabled": false,
+                    "permissionPolicy": {
+                      "type": "deny"
+                    }
+                  },
+                  "configs": []
+                }
+              ],
+              "skills": [],
+              "mcpServers": [],
+              "definitionFiles": {
+                "uploads/order/a.txt": "x"
+              }
+            }
+          },
+          {
+            "key": "worker",
+            "allowTargets": [],
+            "definition": {
+              "name": "Controlled",
+              "system": "Instructions",
+              "model": "studio:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "maxIters": 4,
+              "tools": [
+                {
+                  "type": "agent_toolset",
+                  "defaultConfig": {
+                    "enabled": false,
+                    "permissionPolicy": {
+                      "type": "deny"
+                    }
+                  },
+                  "configs": []
+                }
+              ],
+              "skills": [],
+              "mcpServers": [],
+              "definitionFiles": {}
+            }
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "name": "reject non-text resource",
+      "patch": {
+        "members": [
+          {
+            "key": "main",
+            "allowTargets": [
+              "worker"
+            ],
+            "definition": {
+              "name": "Controlled",
+              "system": "Instructions",
+              "model": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "maxIters": 4,
+              "tools": [
+                {
+                  "type": "agent_toolset",
+                  "defaultConfig": {
+                    "enabled": false,
+                    "permissionPolicy": {
+                      "type": "deny"
+                    }
+                  },
+                  "configs": []
+                }
+              ],
+              "skills": [],
+              "mcpServers": [],
+              "definitionFiles": {
+                "skills/order/a.txt": {}
+              }
+            }
+          },
+          {
+            "key": "worker",
+            "allowTargets": [],
+            "definition": {
+              "name": "Controlled",
+              "system": "Instructions",
+              "model": "studio:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "maxIters": 4,
+              "tools": [
+                {
+                  "type": "agent_toolset",
+                  "defaultConfig": {
+                    "enabled": false,
+                    "permissionPolicy": {
+                      "type": "deny"
+                    }
+                  },
+                  "configs": []
+                }
+              ],
+              "skills": [],
+              "mcpServers": [],
+              "definitionFiles": {}
+            }
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "name": "reject hidden segment",
+      "patch": {
+        "members": [
+          {
+            "key": "main",
+            "allowTargets": [
+              "worker"
+            ],
+            "definition": {
+              "name": "Controlled",
+              "system": "Instructions",
+              "model": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "maxIters": 4,
+              "tools": [
+                {
+                  "type": "agent_toolset",
+                  "defaultConfig": {
+                    "enabled": false,
+                    "permissionPolicy": {
+                      "type": "deny"
+                    }
+                  },
+                  "configs": []
+                }
+              ],
+              "skills": [],
+              "mcpServers": [],
+              "definitionFiles": {
+                "skills/order/.private/a.txt": "x"
+              }
+            }
+          },
+          {
+            "key": "worker",
+            "allowTargets": [],
+            "definition": {
+              "name": "Controlled",
+              "system": "Instructions",
+              "model": "studio:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "maxIters": 4,
+              "tools": [
+                {
+                  "type": "agent_toolset",
+                  "defaultConfig": {
+                    "enabled": false,
+                    "permissionPolicy": {
+                      "type": "deny"
+                    }
+                  },
+                  "configs": []
+                }
+              ],
+              "skills": [],
+              "mcpServers": [],
+              "definitionFiles": {}
+            }
+          }
+        ]
+      },
+      "valid": false
+    }
+  ]
+}

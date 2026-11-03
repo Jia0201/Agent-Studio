@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "description": {
+      "default": "",
+      "type": "string",
+      "maxLength": 500
+    },
+    "content": {
+      "type": "string",
+      "minLength": 1
+    },
+    "category": {
+      "default": "通用",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 50
+    },
+    "supportedOperations": {
+      "minItems": 1,
+      "maxItems": 9,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "chat",
+          "text",
+          "image",
+          "image-edit",
+          "video",
+          "tts",
+          "system",
+          "agent",
+          "skill"
+        ]
+      }
+    },
+    "variables": {
+      "default": [],
+      "maxItems": 100,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 120,
+            "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*$"
+          },
+          "displayName": {
+            "default": "",
+            "type": "string",
+            "maxLength": 120
+          },
+          "description": {
+            "default": "",
+            "type": "string",
+            "maxLength": 500
+          },
+          "required": {
+            "default": true,
+            "type": "boolean"
+          },
+          "defaultValue": {
+            "default": "",
+            "type": "string",
+            "maxLength": 16000
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "tags": {
+      "default": [],
+      "maxItems": 20,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 40
+      }
+    }
+  },
+  "required": [
+    "name",
+    "content",
+    "supportedOperations"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,303 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "experience": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "name": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "draft",
+            "published",
+            "offline"
+          ]
+        },
+        "updatedAt": {
+          "type": "string"
+        },
+        "homeId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "applicationId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "publishedVersion": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "hasUnpublishedChanges": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "status",
+        "updatedAt",
+        "homeId",
+        "applicationId",
+        "publishedVersion",
+        "hasUnpublishedChanges"
+      ]
+    },
+    "draft": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "\\S"
+        },
+        "homeId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+        },
+        "applicationId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,18}$"
+        }
+      },
+      "required": [
+        "name",
+        "homeId",
+        "applicationId",
+        "revision"
+      ]
+    },
+    "publication": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,18}$"
+        },
+        "publicId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^https?://"
+        },
+        "homeId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "homeVersionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "applicationId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "applicationVersionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "configurationRevision": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,18}$"
+        },
+        "configurationSha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "releaseId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "draftHash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "accessMode": {
+          "enum": [
+            "public",
+            "customer"
+          ]
+        },
+        "embedOrigins": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "publishedAt": {
+          "type": "string"
+        },
+        "presentation": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "homeId": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "versionId": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "revision": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$"
+            },
+            "applicationId": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "deploymentId": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "document": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "mobile_home"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "pattern": "\\S"
+                },
+                "applicationId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "style": {
+                  "enum": [
+                    "chatgpt",
+                    "doubao",
+                    "gemini",
+                    "qwen",
+                    "deepseek"
+                  ]
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "description": {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                "inputPlaceholder": {
+                  "type": "string",
+                  "maxLength": 80
+                },
+                "questions": {
+                  "type": "array",
+                  "maxItems": 6,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "pattern": "\\S"
+                  }
+                },
+                "showHistory": {
+                  "type": "boolean"
+                },
+                "showAttachments": {
+                  "const": false
+                },
+                "showVoice": {
+                  "const": false
+                },
+                "cardVersionIds": {
+                  "type": "array",
+                  "maxItems": 8,
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              },
+              "required": [
+                "kind",
+                "name",
+                "applicationId",
+                "style",
+                "title",
+                "description",
+                "inputPlaceholder",
+                "questions",
+                "showHistory",
+                "showAttachments",
+                "showVoice",
+                "cardVersionIds"
+              ]
+            },
+            "cards": {
+              "type": "array",
+              "maxItems": 0
+            }
+          },
+          "required": [
+            "homeId",
+            "versionId",
+            "revision",
+            "applicationId",
+            "deploymentId",
+            "document",
+            "cards"
+          ]
+        }
+      },
+      "required": [
+        "version",
+        "publicId",
+        "url",
+        "homeId",
+        "homeVersionId",
+        "applicationId",
+        "applicationVersionId",
+        "configurationRevision",
+        "configurationSha256",
+        "releaseId",
+        "draftHash",
+        "accessMode",
+        "embedOrigins",
+        "publishedAt",
+        "presentation"
+      ]
+    }
+  },
+  "required": [
+    "experience",
+    "draft"
+  ]
+}

@@ -1,0 +1,293 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:agent-studio:contracts:fixed-team:1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "entryMemberKey",
+    "timeoutMs",
+    "members"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "studio-fixed-team/1"
+    },
+    "entryMemberKey": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+    },
+    "timeoutMs": {
+      "type": "integer",
+      "minimum": 1000,
+      "maximum": 300000
+    },
+    "members": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "key",
+          "allowTargets",
+          "definition"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+          },
+          "allowTargets": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+            },
+            "uniqueItems": true
+          },
+          "definition": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "system",
+              "model",
+              "maxIters",
+              "tools",
+              "skills",
+              "mcpServers",
+              "definitionFiles"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "system": {
+                "type": "string",
+                "minLength": 1
+              },
+              "model": {
+                "type": "string",
+                "pattern": "^studio:[a-f0-9]{64}$"
+              },
+              "maxIters": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 32
+              },
+              "defaultEnvironmentId": {
+                "type": "string"
+              },
+              "defaultVaultIds": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "tools": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "type",
+                    "defaultConfig",
+                    "configs"
+                  ],
+                  "properties": {
+                    "type": {
+                      "enum": [
+                        "agent_toolset",
+                        "mcp_toolset"
+                      ]
+                    },
+                    "defaultConfig": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "enabled",
+                        "permissionPolicy"
+                      ],
+                      "properties": {
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "permissionPolicy": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "type"
+                          ],
+                          "properties": {
+                            "type": {
+                              "enum": [
+                                "deny",
+                                "always_allow"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "configs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "enabled",
+                          "permissionPolicy"
+                        ],
+                        "properties": {
+                          "name": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "permissionPolicy": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "type"
+                            ],
+                            "properties": {
+                              "type": {
+                                "enum": [
+                                  "deny",
+                                  "always_allow"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "mcpServerName": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "skills": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "type",
+                    "name",
+                    "id",
+                    "version"
+                  ],
+                  "properties": {
+                    "type": {
+                      "const": "workspace"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "mcpServers": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "name",
+                    "transport",
+                    "type",
+                    "url",
+                    "required",
+                    "timeout",
+                    "enableTools"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "transport": {
+                      "const": "http"
+                    },
+                    "type": {
+                      "const": "http"
+                    },
+                    "url": {
+                      "type": "string"
+                    },
+                    "required": {
+                      "const": true
+                    },
+                    "timeout": {
+                      "type": "string"
+                    },
+                    "enableTools": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "uniqueItems": true
+                    },
+                    "headers": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              },
+              "definitionFiles": {
+                "type": "object",
+                "patternProperties": {
+                  "^skills/[A-Za-z][A-Za-z0-9_-]{0,79}/(?=.{1,240}$)(?![.])[^/\\\\:\\u0000-\\u001F\\u007F]+(?:/(?![.])[^/\\\\:\\u0000-\\u001F\\u007F]+)*$": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false,
+                "propertyNames": {
+                  "allOf": [
+                    {
+                      "maxLength": 328
+                    },
+                    {
+                      "not": {
+                        "pattern": "\\.\\."
+                      }
+                    },
+                    {
+                      "not": {
+                        "pattern": "(^|/)([sS][eE][sS][sS][iI][oO][nN][sS]|[mM][eE][mM][oO][rR][yY]|[lL][oO][gG][sS]|[aA][rR][tT][iI][fF][aA][cC][tT][sS]|[iI][nN][pP][uU][tT][sS]|[oO][uU][tT][pP][uU][tT][sS]|\\.[gG][iI][tT])(/|$)"
+                      }
+                    },
+                    {
+                      "not": {
+                        "pattern": "\\.[lL][oO][gG]\\.[jJ][sS][oO][nN][lL]$"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

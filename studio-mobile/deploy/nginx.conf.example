@@ -1,0 +1,16 @@
+# Run `pnpm build && pnpm start` behind this listener. The H5 server computes
+# frame-ancestors from each published experience; a global static header is wrong.
+server {
+    listen 80;
+    server_name mobile.example.com;
+    # Do not add X-Frame-Options SAMEORIGIN or COOP same-origin: authorized
+    # iframe/popup bootstrap intentionally spans the workbench and H5 origins.
+    location / {
+        proxy_pass http://127.0.0.1:5181;
+        proxy_set_header Host $host;
+        proxy_set_header Origin $http_origin;
+        proxy_set_header Authorization $http_authorization;
+        proxy_set_header Cookie "";
+        proxy_read_timeout 130s;
+    }
+}

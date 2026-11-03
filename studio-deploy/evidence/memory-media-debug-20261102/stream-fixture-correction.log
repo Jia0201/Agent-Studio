@@ -1,0 +1,77 @@
+[INFO] Scanning for projects...
+[INFO] 
+[INFO] ----------------< io.agentstudio:studio-platform-java >-----------------
+[INFO] Building studio-platform-java 0.1.0
+[INFO]   from pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- resources:3.3.1:resources (default-resources) @ studio-platform-java ---
+[INFO] Copying 7 resources from src/main/resources to target/classes
+[INFO] 
+[INFO] --- compiler:3.14.1:compile (default-compile) @ studio-platform-java ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- resources:3.3.1:testResources (default-testResources) @ studio-platform-java ---
+[INFO] skip non existing resourceDirectory /Users/ahs/project/Agents/AI-Studio/project/.local/verification/fixed-memory-platform-20261102/project/src/test/resources
+[INFO] 
+[INFO] --- compiler:3.14.1:testCompile (default-testCompile) @ studio-platform-java ---
+[INFO] Recompiling the module because of changed source code.
+[INFO] Compiling 44 source files with javac [debug release 17] to target/test-classes
+[INFO] 
+[INFO] --- surefire:3.5.4:test (default-test) @ studio-platform-java ---
+[INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+[INFO] 
+[INFO] -------------------------------------------------------
+[INFO]  T E S T S
+[INFO] -------------------------------------------------------
+[INFO] Running io.agentstudio.platform.AuthorizedStreamRelayTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.142 s -- in io.agentstudio.platform.AuthorizedStreamRelayTest
+[INFO] Running io.agentstudio.platform.ArtifactApiTest
+platform_request requestId=5b3fd2eb-a365-49c5-8d8e-57fe388857a6 path=/api/artifacts method=POST status=201 durationMs=147
+platform_request requestId=a6f5a24e-d18d-49dd-9002-bf422b12aadd path=/api/asset-sessions/de219cc9-62d9-4ea3-ba90-90c4ed47e435/assets method=GET status=200 durationMs=34
+platform_request requestId=cde116c0-4c32-48ea-8989-960ee6be6a3e path=/api/artifacts/77cf8ca6-c7b0-45ff-b24b-72efdd6d5d9f method=GET status=401 durationMs=0
+platform_request requestId=b1b5b5d6-2513-40c9-b331-9b61a94bb717 path=/api/artifacts/77cf8ca6-c7b0-45ff-b24b-72efdd6d5d9f method=GET status=206 durationMs=30
+platform_request requestId=0a38b470-e0a5-41ac-9ae1-4bfe04457744 path=/api/artifacts/77cf8ca6-c7b0-45ff-b24b-72efdd6d5d9f/thumbnail method=POST status=200 durationMs=594
+platform_request requestId=0c95bad4-d74f-4189-a633-29caab832301 path=/api/artifacts/77cf8ca6-c7b0-45ff-b24b-72efdd6d5d9f method=DELETE status=200 durationMs=24
+platform_request requestId=d231d90a-101a-4e93-9333-51ba2978fa54 path=/api/artifacts/77cf8ca6-c7b0-45ff-b24b-72efdd6d5d9f method=GET status=404 durationMs=15
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 3.275 s -- in io.agentstudio.platform.ArtifactApiTest
+[INFO] Running io.agentstudio.platform.ExecutionApiTest
+official_request component=control method=GET path=/api/v1/agents/243a917a-d067-30fb-bbb0-b893f2ddee79 status=404 durationMs=5
+official_request component=control method=POST path=/api/v1/agents status=200 durationMs=5
+official_request component=control method=GET path=/api/v1/agents/243a917a-d067-30fb-bbb0-b893f2ddee79 status=200 durationMs=3
+official_request component=control method=POST path=/api/v1/chats status=200 durationMs=2
+platform_request requestId=c3fe7552-7f23-4380-92b2-784a57d6de89 path=/v2/sessions method=POST status=201 durationMs=18
+platform_request requestId=ddf95192-c796-4008-a74d-0c381c846bc5 path=/v2/sessions method=POST status=201 durationMs=2
+platform_request requestId=64438bb9-acad-44e7-8be4-e873ac70f586 path=/v2/sessions/7f696509-1142-31a4-8975-08921e97e240/events method=GET status=404 durationMs=1
+platform_request requestId=eec1b893-37ad-4353-a10a-e065c95cc6c5 path=/v2/sessions/7f696509-1142-31a4-8975-08921e97e240/events method=GET status=404 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/sess_runtime/events status=200 durationMs=2
+official_request component=control method=POST path=/api/v1/chats/official-chat/turns status=202 durationMs=2
+platform_request requestId=204b099e-925a-4a62-ae90-f92d59350600 path=/v2/sessions/7f696509-1142-31a4-8975-08921e97e240/messages method=POST status=202 durationMs=11
+platform_request requestId=88f9f7c7-c670-4576-a68f-f2f97daf8bd8 path=/v2/sessions/7f696509-1142-31a4-8975-08921e97e240/messages method=POST status=202 durationMs=4
+platform_request requestId=4c0e8a09-6725-48f8-a71e-19fac3eff674 path=/v2/sessions/7f696509-1142-31a4-8975-08921e97e240/messages method=POST status=409 durationMs=2
+official_request component=runtime method=GET path=/api/sessions/sess_runtime/events status=200 durationMs=2
+official_request component=control method=POST path=/api/v1/chats/official-chat/turns status=0 durationMs=2
+platform_request requestId=6e3055f9-061d-4ca4-a660-6fcb0adaabd1 path=/v2/sessions/7f696509-1142-31a4-8975-08921e97e240/messages method=POST status=409 durationMs=9
+platform_request requestId=953302a7-305f-43ba-9212-ac1206df8001 path=/v2/sessions/7f696509-1142-31a4-8975-08921e97e240/messages method=POST status=409 durationMs=3
+official_request component=control method=GET path=/api/v1/sessions/official-session/events status=200 durationMs=2
+platform_request requestId=16d8791e-7750-4ca7-bcdf-a6a7a2eff1ea path=/v2/sessions/7f696509-1142-31a4-8975-08921e97e240/events method=GET status=200 durationMs=4
+platform_request requestId=23196116-2110-42a1-94a5-e76e43974397 path=/v2/sessions/7f696509-1142-31a4-8975-08921e97e240/events/stream method=GET status=200 durationMs=6
+platform_request requestId=24f8018b-ba29-420c-a9af-0ea2a84bda28 path=/v2/sessions/7f696509-1142-31a4-8975-08921e97e240/events/stream method=GET status=400 durationMs=0
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.286 s -- in io.agentstudio.platform.ExecutionApiTest
+[INFO] Running io.agentstudio.platform.PlatformStreamAuthorizationTest
+platform_request requestId=d94be91c-0bb1-4b5d-a4ce-c88044382ec6 path=/api/auth/captcha method=GET status=200 durationMs=1023
+platform_request requestId=637bede7-c381-440a-8f62-631716e7a680 path=/api/auth/login/password method=POST status=200 durationMs=65
+platform_request requestId=044b1129-a705-406f-bc2b-6207c5703314 path=/api/auth/logout method=POST status=200 durationMs=17
+platform_request requestId=13663061-14b9-4dfd-b166-62771a1bb340 path=/v2/sessions/dc2aa945-929c-44c7-bfc2-6d6440af8c6f/events/stream method=GET status=200 durationMs=15056
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 16.52 s -- in io.agentstudio.platform.PlatformStreamAuthorizationTest
+[INFO] 
+[INFO] Results:
+[INFO] 
+[INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0
+[INFO] 
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD SUCCESS
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  30.182 s
+[INFO] Finished at: 2026-11-02T02:02:53+08:00
+[INFO] ------------------------------------------------------------------------

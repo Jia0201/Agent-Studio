@@ -1,0 +1,216 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://maven.apache.org/surefire/maven-surefire-plugin/xsd/surefire-test-report.xsd" version="3.0.2" name="io.agentstudio.platform.AccountsApiTest" time="5.112" tests="12" errors="0" skipped="0" failures="0">
+  <properties>
+    <property name="socksProxyHost" value="127.0.0.1"/>
+    <property name="http.proxyHost" value="127.0.0.1"/>
+    <property name="java.specification.version" value="23"/>
+    <property name="sun.jnu.encoding" value="UTF-8"/>
+    <property name="java.class.path" value="/Users/ahs/project/Agents/AI-Studio/project/studio-platform-java/target/test-classes:/Users/ahs/project/Agents/AI-Studio/project/studio-platform-java/target/classes:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/io/minio/minio/8.5.17/minio-8.5.17.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/carrotsearch/thirdparty/simple-xml-safe/2.7.1/simple-xml-safe-2.7.1.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/guava/guava/33.3.1-jre/guava-33.3.1-jre.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/guava/failureaccess/1.0.2/failureaccess-1.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/guava/listenablefuture/9999.0-empty-to-avoid-conflict-with-guava/listenablefuture-9999.0-empty-to-avoid-conflict-with-guava.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/code/findbugs/jsr305/3.0.2/jsr305-3.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/checkerframework/checker-qual/3.43.0/checker-qual-3.43.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/errorprone/error_prone_annotations/2.28.0/error_prone_annotations-2.28.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/j2objc/j2objc-annotations/3.0.0/j2objc-annotations-3.0.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/squareup/okhttp3/okhttp/4.12.0/okhttp-4.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/squareup/okio/okio/3.6.0/okio-3.6.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/squareup/okio/okio-jvm/3.6.0/okio-jvm-3.6.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jetbrains/kotlin/kotlin-stdlib-common/1.9.10/kotlin-stdlib-common-1.9.10.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jetbrains/kotlin/kotlin-stdlib-jdk8/1.8.21/kotlin-stdlib-jdk8-1.8.21.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jetbrains/kotlin/kotlin-stdlib/1.8.21/kotlin-stdlib-1.8.21.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jetbrains/annotations/13.0/annotations-13.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jetbrains/kotlin/kotlin-stdlib-jdk7/1.8.21/kotlin-stdlib-jdk7-1.8.21.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/fasterxml/jackson/core/jackson-annotations/2.18.0/jackson-annotations-2.18.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/fasterxml/jackson/core/jackson-core/2.18.0/jackson-core-2.18.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/fasterxml/jackson/core/jackson-databind/2.18.0/jackson-databind-2.18.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/apache/commons/commons-compress/1.27.1/commons-compress-1.27.1.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/commons-io/commons-io/2.16.1/commons-io-2.16.1.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/apache/commons/commons-lang3/3.16.0/commons-lang3-3.16.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/commons-codec/commons-codec/1.17.1/commons-codec-1.17.1.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/xerial/snappy/snappy-java/1.1.10.7/snappy-java-1.1.10.7.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/twelvemonkeys/imageio/imageio-webp/3.12.0/imageio-webp-3.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/twelvemonkeys/imageio/imageio-core/3.12.0/imageio-core-3.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/twelvemonkeys/imageio/imageio-metadata/3.12.0/imageio-metadata-3.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/twelvemonkeys/common/common-lang/3.12.0/common-lang-3.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/twelvemonkeys/common/common-io/3.12.0/common-io-3.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/twelvemonkeys/common/common-image/3.12.0/common-image-3.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/bouncycastle/bcprov-jdk18on/1.81.1/bcprov-jdk18on-1.81.1.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/io/agentstudio/studio-contracts/0.1.0/studio-contracts-0.1.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/networknt/json-schema-validator/2.0.4/json-schema-validator-2.0.4.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/ethlo/time/itu/1.14.0/itu-1.14.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/fasterxml/jackson/dataformat/jackson-dataformat-yaml/2.18.4/jackson-dataformat-yaml-2.18.4.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/yaml/snakeyaml/2.3/snakeyaml-2.3.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/slf4j/slf4j-nop/2.0.16/slf4j-nop-2.0.16.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/zaxxer/HikariCP/6.3.3/HikariCP-6.3.3.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/slf4j/slf4j-api/2.0.17/slf4j-api-2.0.17.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/mysql/mysql-connector-j/9.3.0/mysql-connector-j-9.3.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/protobuf/protobuf-java/4.29.0/protobuf-java-4.29.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/h2database/h2/2.3.232/h2-2.3.232.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/junit/jupiter/junit-jupiter/6.0.2/junit-jupiter-6.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/junit/jupiter/junit-jupiter-api/6.0.2/junit-jupiter-api-6.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/opentest4j/opentest4j/1.3.0/opentest4j-1.3.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/junit/platform/junit-platform-commons/6.0.2/junit-platform-commons-6.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/apiguardian/apiguardian-api/1.1.2/apiguardian-api-1.1.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jspecify/jspecify/1.0.0/jspecify-1.0.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/junit/jupiter/junit-jupiter-params/6.0.2/junit-jupiter-params-6.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/junit/jupiter/junit-jupiter-engine/6.0.2/junit-jupiter-engine-6.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/junit/platform/junit-platform-engine/6.0.2/junit-platform-engine-6.0.2.jar:"/>
+    <property name="sun.awt.enableExtraMouseButtons" value="true"/>
+    <property name="https.proxyPort" value="7897"/>
+    <property name="java.vm.vendor" value="Homebrew"/>
+    <property name="sun.arch.data.model" value="64"/>
+    <property name="java.vendor.url" value="https://github.com/Homebrew/homebrew-core/issues"/>
+    <property name="user.timezone" value="Asia/Shanghai"/>
+    <property name="os.name" value="Mac OS X"/>
+    <property name="java.vm.specification.version" value="23"/>
+    <property name="sun.java.launcher" value="SUN_STANDARD"/>
+    <property name="user.country" value="CN"/>
+    <property name="sun.boot.library.path" value="/usr/local/Cellar/openjdk/23.0.2/libexec/openjdk.jdk/Contents/Home/lib"/>
+    <property name="sun.java.command" value="/Users/ahs/project/Agents/AI-Studio/project/studio-platform-java/target/surefire/surefirebooter-20261101231300300_3.jar /Users/ahs/project/Agents/AI-Studio/project/studio-platform-java/target/surefire 2026-11-01T23-13-00_130-jvmRun1 surefire-20261101231300300_1tmp surefire_0-20261101231300300_2tmp"/>
+    <property name="http.nonProxyHosts" value="127.0.0.1|192.168.0.0/16|*.192.168.0.0/16|10.0.0.0/8|*.10.0.0.0/8|172.16.0.0/12|*.172.16.0.0/12|localhost|*.localhost|local|*.local|crashlytics.com|*.crashlytics.com|&lt;local&gt;|*.&lt;local&gt;"/>
+    <property name="jdk.debug" value="release"/>
+    <property name="surefire.test.class.path" value="/Users/ahs/project/Agents/AI-Studio/project/studio-platform-java/target/test-classes:/Users/ahs/project/Agents/AI-Studio/project/studio-platform-java/target/classes:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/io/minio/minio/8.5.17/minio-8.5.17.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/carrotsearch/thirdparty/simple-xml-safe/2.7.1/simple-xml-safe-2.7.1.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/guava/guava/33.3.1-jre/guava-33.3.1-jre.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/guava/failureaccess/1.0.2/failureaccess-1.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/guava/listenablefuture/9999.0-empty-to-avoid-conflict-with-guava/listenablefuture-9999.0-empty-to-avoid-conflict-with-guava.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/code/findbugs/jsr305/3.0.2/jsr305-3.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/checkerframework/checker-qual/3.43.0/checker-qual-3.43.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/errorprone/error_prone_annotations/2.28.0/error_prone_annotations-2.28.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/j2objc/j2objc-annotations/3.0.0/j2objc-annotations-3.0.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/squareup/okhttp3/okhttp/4.12.0/okhttp-4.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/squareup/okio/okio/3.6.0/okio-3.6.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/squareup/okio/okio-jvm/3.6.0/okio-jvm-3.6.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jetbrains/kotlin/kotlin-stdlib-common/1.9.10/kotlin-stdlib-common-1.9.10.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jetbrains/kotlin/kotlin-stdlib-jdk8/1.8.21/kotlin-stdlib-jdk8-1.8.21.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jetbrains/kotlin/kotlin-stdlib/1.8.21/kotlin-stdlib-1.8.21.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jetbrains/annotations/13.0/annotations-13.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jetbrains/kotlin/kotlin-stdlib-jdk7/1.8.21/kotlin-stdlib-jdk7-1.8.21.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/fasterxml/jackson/core/jackson-annotations/2.18.0/jackson-annotations-2.18.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/fasterxml/jackson/core/jackson-core/2.18.0/jackson-core-2.18.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/fasterxml/jackson/core/jackson-databind/2.18.0/jackson-databind-2.18.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/apache/commons/commons-compress/1.27.1/commons-compress-1.27.1.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/commons-io/commons-io/2.16.1/commons-io-2.16.1.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/apache/commons/commons-lang3/3.16.0/commons-lang3-3.16.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/commons-codec/commons-codec/1.17.1/commons-codec-1.17.1.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/xerial/snappy/snappy-java/1.1.10.7/snappy-java-1.1.10.7.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/twelvemonkeys/imageio/imageio-webp/3.12.0/imageio-webp-3.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/twelvemonkeys/imageio/imageio-core/3.12.0/imageio-core-3.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/twelvemonkeys/imageio/imageio-metadata/3.12.0/imageio-metadata-3.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/twelvemonkeys/common/common-lang/3.12.0/common-lang-3.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/twelvemonkeys/common/common-io/3.12.0/common-io-3.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/twelvemonkeys/common/common-image/3.12.0/common-image-3.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/bouncycastle/bcprov-jdk18on/1.81.1/bcprov-jdk18on-1.81.1.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/io/agentstudio/studio-contracts/0.1.0/studio-contracts-0.1.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/networknt/json-schema-validator/2.0.4/json-schema-validator-2.0.4.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/ethlo/time/itu/1.14.0/itu-1.14.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/fasterxml/jackson/dataformat/jackson-dataformat-yaml/2.18.4/jackson-dataformat-yaml-2.18.4.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/yaml/snakeyaml/2.3/snakeyaml-2.3.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/slf4j/slf4j-nop/2.0.16/slf4j-nop-2.0.16.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/zaxxer/HikariCP/6.3.3/HikariCP-6.3.3.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/slf4j/slf4j-api/2.0.17/slf4j-api-2.0.17.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/mysql/mysql-connector-j/9.3.0/mysql-connector-j-9.3.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/protobuf/protobuf-java/4.29.0/protobuf-java-4.29.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/h2database/h2/2.3.232/h2-2.3.232.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/junit/jupiter/junit-jupiter/6.0.2/junit-jupiter-6.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/junit/jupiter/junit-jupiter-api/6.0.2/junit-jupiter-api-6.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/opentest4j/opentest4j/1.3.0/opentest4j-1.3.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/junit/platform/junit-platform-commons/6.0.2/junit-platform-commons-6.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/apiguardian/apiguardian-api/1.1.2/apiguardian-api-1.1.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jspecify/jspecify/1.0.0/jspecify-1.0.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/junit/jupiter/junit-jupiter-params/6.0.2/junit-jupiter-params-6.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/junit/jupiter/junit-jupiter-engine/6.0.2/junit-jupiter-engine-6.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/junit/platform/junit-platform-engine/6.0.2/junit-platform-engine-6.0.2.jar:"/>
+    <property name="sun.cpu.endian" value="little"/>
+    <property name="user.home" value="/Users/ahs"/>
+    <property name="user.language" value="zh"/>
+    <property name="java.specification.vendor" value="Oracle Corporation"/>
+    <property name="java.version.date" value="2025-01-21"/>
+    <property name="java.home" value="/usr/local/Cellar/openjdk/23.0.2/libexec/openjdk.jdk/Contents/Home"/>
+    <property name="file.separator" value="/"/>
+    <property name="https.proxyHost" value="127.0.0.1"/>
+    <property name="basedir" value="/Users/ahs/project/Agents/AI-Studio/project/studio-platform-java"/>
+    <property name="java.vm.compressedOopsMode" value="Zero based"/>
+    <property name="line.separator" value="&#10;"/>
+    <property name="java.vm.specification.vendor" value="Oracle Corporation"/>
+    <property name="java.specification.name" value="Java Platform API Specification"/>
+    <property name="apple.awt.application.name" value="ForkedBooter"/>
+    <property name="surefire.real.class.path" value="/Users/ahs/project/Agents/AI-Studio/project/studio-platform-java/target/surefire/surefirebooter-20261101231300300_3.jar"/>
+    <property name="user.script" value="Hans"/>
+    <property name="sun.management.compiler" value="HotSpot 64-Bit Tiered Compilers"/>
+    <property name="ftp.nonProxyHosts" value="127.0.0.1|192.168.0.0/16|*.192.168.0.0/16|10.0.0.0/8|*.10.0.0.0/8|172.16.0.0/12|*.172.16.0.0/12|localhost|*.localhost|local|*.local|crashlytics.com|*.crashlytics.com|&lt;local&gt;|*.&lt;local&gt;"/>
+    <property name="java.runtime.version" value="23.0.2"/>
+    <property name="user.name" value="ahs"/>
+    <property name="stdout.encoding" value="UTF-8"/>
+    <property name="path.separator" value=":"/>
+    <property name="os.version" value="15.4.1"/>
+    <property name="java.runtime.name" value="OpenJDK Runtime Environment"/>
+    <property name="file.encoding" value="UTF-8"/>
+    <property name="java.vm.name" value="OpenJDK 64-Bit Server VM"/>
+    <property name="java.vendor.version" value="Homebrew"/>
+    <property name="localRepository" value="/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository"/>
+    <property name="java.vendor.url.bug" value="https://github.com/Homebrew/homebrew-core/issues"/>
+    <property name="java.io.tmpdir" value="/var/folders/vs/fs44708j7130xqc77_cjp5vh0000gp/T/"/>
+    <property name="com.zaxxer.hikari.pool_number" value="1"/>
+    <property name="java.version" value="23.0.2"/>
+    <property name="user.dir" value="/Users/ahs/project/Agents/AI-Studio/project/studio-platform-java"/>
+    <property name="os.arch" value="x86_64"/>
+    <property name="socksProxyPort" value="7897"/>
+    <property name="java.vm.specification.name" value="Java Virtual Machine Specification"/>
+    <property name="native.encoding" value="UTF-8"/>
+    <property name="java.library.path" value="/Users/ahs/Library/Java/Extensions:/Library/Java/Extensions:/Network/Library/Java/Extensions:/System/Library/Java/Extensions:/usr/lib/java:."/>
+    <property name="java.vm.info" value="mixed mode, sharing"/>
+    <property name="stderr.encoding" value="UTF-8"/>
+    <property name="java.vendor" value="Homebrew"/>
+    <property name="java.vm.version" value="23.0.2"/>
+    <property name="sun.io.unicode.encoding" value="UnicodeBig"/>
+    <property name="maven.repo.local" value="/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository"/>
+    <property name="socksNonProxyHosts" value="127.0.0.1|192.168.0.0/16|*.192.168.0.0/16|10.0.0.0/8|*.10.0.0.0/8|172.16.0.0/12|*.172.16.0.0/12|localhost|*.localhost|local|*.local|crashlytics.com|*.crashlytics.com|&lt;local&gt;|*.&lt;local&gt;"/>
+    <property name="java.class.version" value="67.0"/>
+    <property name="http.proxyPort" value="7897"/>
+  </properties>
+  <testcase name="expiredSessionsAndRemovedRolesCannotWriteWithStaleActor" classname="io.agentstudio.platform.AccountsApiTest" time="1.756">
+    <system-out><![CDATA[platform_request requestId=81a4165e-f553-4cf6-83c6-6fad072954fe path=/api/auth/captcha method=GET status=200 durationMs=1340
+platform_request requestId=99000dc0-345b-4bf2-86f5-03788843450b path=/api/auth/login/password method=POST status=200 durationMs=49
+platform_request requestId=d79053b0-f8c3-404f-8c06-cac87fc7f519 path=/api/admin/members method=POST status=200 durationMs=109
+platform_request requestId=21cebe23-fc6f-4956-96f2-d552888c205f path=/api/auth/captcha method=GET status=200 durationMs=6
+platform_request requestId=c1be7dfd-4338-4fba-a844-214d198c2929 path=/api/auth/login/password method=POST status=200 durationMs=96
+platform_request requestId=c81fe4a8-01e1-4141-b9dd-1a9ed11113da path=/api/prompt-templates method=POST status=201 durationMs=14
+platform_request requestId=4d12490e-aef0-4233-9c51-202a0903f077 path=/api/auth/me method=GET status=401 durationMs=10
+]]></system-out>
+  </testcase>
+  <testcase name="captchaIsBrowserBoundSingleUseAndCsrfRejectsMutation" classname="io.agentstudio.platform.AccountsApiTest" time="0.261">
+    <system-out><![CDATA[platform_request requestId=dca5e561-b08c-4d18-a91a-ede6493b9e76 path=/api/auth/captcha method=GET status=200 durationMs=6
+platform_request requestId=d66be018-fe4c-4793-8808-373cea1788fb path=/api/auth/login/password method=POST status=200 durationMs=60
+platform_request requestId=3a55fbe5-67e1-4fe8-a3d9-d2e03b148ad8 path=/api/me/profile method=PATCH status=403 durationMs=0
+platform_request requestId=bcf17621-5361-4e64-9e26-2686b72cb135 path=/api/auth/captcha method=GET status=200 durationMs=5
+platform_request requestId=1ee03fef-5692-4111-a71d-fbec58c2f9b2 path=/api/auth/login/password method=POST status=400 durationMs=1
+platform_request requestId=07ea8572-795b-4920-91f5-65ab39aa2b94 path=/api/auth/login/password method=POST status=400 durationMs=1
+platform_request requestId=4c40ee69-c258-479e-b345-ef647026ca14 path=/api/auth/me method=GET status=401 durationMs=0
+]]></system-out>
+  </testcase>
+  <testcase name="avatarIsDecodedBoundToAccountAndDeletedWithoutDeletingOtherObjects" classname="io.agentstudio.platform.AccountsApiTest" time="0.282">
+    <system-out><![CDATA[platform_request requestId=5b737e0c-aa2f-4862-a70c-93db93877607 path=/api/auth/captcha method=GET status=200 durationMs=5
+platform_request requestId=2d38c215-cb6d-4525-8acf-2851ade62b9e path=/api/auth/login/password method=POST status=200 durationMs=55
+platform_request requestId=9eb3da01-3ad7-41cc-9f5e-dcdbc9e474f2 path=/api/me/avatar method=POST status=200 durationMs=44
+platform_request requestId=093ab15b-3233-490e-bb2c-3a6e1b3a2491 path=/api/me/avatar method=GET status=200 durationMs=9
+platform_request requestId=cc222275-336c-4dbc-a746-64a66ffa83e1 path=/api/me/avatar method=DELETE status=200 durationMs=10
+platform_request requestId=d29b76d4-b4f8-4b58-aa1f-b6559f37b294 path=/api/me/avatar method=GET status=404 durationMs=9
+]]></system-out>
+  </testcase>
+  <testcase name="spaceCreationIsIdempotentAndSwitchRotatesSession" classname="io.agentstudio.platform.AccountsApiTest" time="0.22">
+    <system-out><![CDATA[platform_request requestId=cad3aa3d-9536-4cb0-9db7-9934a8e72e20 path=/api/auth/captcha method=GET status=200 durationMs=3
+platform_request requestId=8632416a-3351-422d-baf1-b261f4756115 path=/api/auth/login/password method=POST status=200 durationMs=40
+platform_request requestId=afe2bc42-7a07-4c17-adf3-1e6cb4425764 path=/api/tenants/52b50a3f-f0ef-4a4f-af4a-948d44729c7b/workspaces method=POST status=201 durationMs=10
+platform_request requestId=3e381bde-08a9-4f98-9098-2cf0d1223442 path=/api/tenants/52b50a3f-f0ef-4a4f-af4a-948d44729c7b/workspaces method=POST status=201 durationMs=6
+platform_request requestId=ae1fca9b-c02d-4f81-989b-2d65ea8d4899 path=/api/tenants/52b50a3f-f0ef-4a4f-af4a-948d44729c7b/workspaces method=POST status=409 durationMs=6
+platform_request requestId=fad232df-1be2-45d2-a5f6-f2a3becd3d06 path=/api/me/context method=POST status=200 durationMs=13
+platform_request requestId=8f08b9b0-4a34-4336-ac58-f0decd8f4718 path=/api/auth/me method=GET status=200 durationMs=15
+platform_request requestId=45ac4588-964c-4316-b5f6-71e3e299d169 path=/api/me/context method=POST status=403 durationMs=9
+]]></system-out>
+  </testcase>
+  <testcase name="apiKeysAreHashedScopedRevocableAndDoNotGrantAdministration" classname="io.agentstudio.platform.AccountsApiTest" time="0.337">
+    <system-out><![CDATA[platform_request requestId=37c06cd8-37ff-40d6-8139-f6c8ab02faf6 path=/api/auth/captcha method=GET status=200 durationMs=5
+platform_request requestId=437a02e8-4996-4534-8a89-f4666a4a9ff7 path=/api/auth/login/password method=POST status=200 durationMs=49
+platform_request requestId=91a5599d-51e3-4110-b283-21617048690c path=/api/agent-api-keys/options method=GET status=200 durationMs=5
+platform_request requestId=a9011641-4588-4cfb-a2d6-c6bb8397c603 path=/api/agent-api-keys method=POST status=201 durationMs=7
+platform_request requestId=bed26937-4bf6-4f3d-8bef-7ea0532d8ef8 path=/api/agent-api-keys method=GET status=200 durationMs=8
+platform_request requestId=5a85ebad-bd66-4aab-8e6d-df4212806688 path=/api/admin/members method=POST status=200 durationMs=46
+platform_request requestId=319d21f6-0c98-4489-b9ad-f474b016901f path=/api/auth/captcha method=GET status=200 durationMs=3
+platform_request requestId=88dde9b8-9810-4985-b028-9ce1c7bcd70c path=/api/auth/login/password method=POST status=200 durationMs=43
+platform_request requestId=91fc6946-f72d-4cf9-9aad-124bd8425f49 path=/api/agent-api-keys method=GET status=200 durationMs=5
+platform_request requestId=dde44744-0d30-4fce-a976-8f86334f3392 path=/api/agent-api-keys/0973be56-ea7c-4d06-aa2d-3f7d9701f842 method=DELETE status=404 durationMs=7
+platform_request requestId=493cc9b3-1c27-44ee-858a-6ce224e84f64 path=/api/agent-api-keys method=POST status=404 durationMs=6
+platform_request requestId=44131b14-4cc3-4995-a80f-1128dcdc9ddb path=/api/agent-api-keys/0973be56-ea7c-4d06-aa2d-3f7d9701f842 method=DELETE status=200 durationMs=8
+]]></system-out>
+  </testcase>
+  <testcase name="resourceCredentialsArePrivateEncryptedAndImmutableVersionsRemain" classname="io.agentstudio.platform.AccountsApiTest" time="0.353">
+    <system-out><![CDATA[platform_request requestId=11b92d77-717a-485a-b84b-a561af4165a2 path=/api/auth/captcha method=GET status=200 durationMs=2
+platform_request requestId=32938a09-ff52-4661-a97b-698990ba6586 path=/api/auth/login/password method=POST status=200 durationMs=44
+platform_request requestId=01f5e508-41c0-4655-82fe-bd76f5554bf3 path=/api/provider-connections/custom method=POST status=201 durationMs=11
+platform_request requestId=3ff33e06-f3b2-4f94-869d-54eac0f95c20 path=/api/credentials method=GET status=200 durationMs=14
+platform_request requestId=f0950059-fa2f-4ea8-b162-63953cde1f54 path=/api/credentials/85d5782b-4cc4-40ed-8270-583801eb1f42 method=PATCH status=200 durationMs=9
+platform_request requestId=dd530372-c996-47a2-bc5c-9bd9a94c0d74 path=/api/deployments method=POST status=201 durationMs=8
+platform_request requestId=412a1632-8b59-4d57-a83d-049445c63b92 path=/api/deployments method=GET status=200 durationMs=7
+platform_request requestId=70d87ca0-9fe8-4405-81c7-e5d2f415fe76 path=/api/admin/members method=POST status=200 durationMs=52
+platform_request requestId=066fe285-c306-457d-b25c-f24623ea51d7 path=/api/auth/captcha method=GET status=200 durationMs=2
+platform_request requestId=a252998a-940a-4cd2-9b18-860bf2d55f50 path=/api/auth/login/password method=POST status=200 durationMs=48
+platform_request requestId=5d6f3bc9-a126-4db1-badb-933e2fa1086e path=/api/credentials method=GET status=200 durationMs=6
+platform_request requestId=c52f9e9c-d508-4bac-a291-c6c35ffb472f path=/api/deployments method=GET status=200 durationMs=6
+platform_request requestId=bdda671d-14e6-417b-b6bd-155f2a691cfe path=/api/deployments/f684e4ce-640e-4576-aff8-cca01efeb2d9/parameter-settings method=GET status=404 durationMs=9
+platform_request requestId=e5c7bee6-c46b-4021-912d-044f6f1c170c path=/api/credentials method=POST status=404 durationMs=9
+]]></system-out>
+  </testcase>
+  <testcase name="tenantMemberCannotEscalateAndRevocationTakesEffectImmediately" classname="io.agentstudio.platform.AccountsApiTest" time="0.343">
+    <system-out><![CDATA[platform_request requestId=c7370a16-80ae-4587-8dc2-79dfa8671454 path=/api/auth/captcha method=GET status=200 durationMs=3
+platform_request requestId=b613a55e-cfae-49c3-97d3-dc8e34e1a4ef path=/api/auth/login/password method=POST status=200 durationMs=50
+platform_request requestId=67b01d7d-9605-4af4-b171-c7d9fac841da path=/api/admin/members method=POST status=200 durationMs=58
+platform_request requestId=b13b321e-5f79-4dfd-a56b-601e57edec3d path=/api/auth/captcha method=GET status=200 durationMs=3
+platform_request requestId=a4eaaa57-a7db-465a-9db8-8f4f41ae136f path=/api/auth/login/password method=POST status=200 durationMs=54
+platform_request requestId=812a2212-213f-4541-8849-e7e424d1591d path=/api/tenants/12a303f5-53c4-49b5-9752-6e5cca7dfad2/members method=GET status=403 durationMs=9
+platform_request requestId=30a7dd30-32a0-4843-b9b7-ca76dd064705 path=/api/platform/tenants method=POST status=403 durationMs=6
+platform_request requestId=34a44d9d-02e6-4034-94bf-023832884221 path=/api/tenants/12a303f5-53c4-49b5-9752-6e5cca7dfad2/workspaces/bb124e6f-6495-4447-9dce-077984ba335d/members/94f5b940-955c-4967-83b7-830327930842 method=PUT status=200 durationMs=12
+platform_request requestId=36b2775c-7363-4647-8430-780bccd1e688 path=/api/tenants/12a303f5-53c4-49b5-9752-6e5cca7dfad2/members/8ea0c898-412c-45de-8e1e-82fba3cab057 method=PUT status=409 durationMs=9
+]]></system-out>
+  </testcase>
+  <testcase name="promptPagesAreBoundedFilteredAndCursorTiedToSpace" classname="io.agentstudio.platform.AccountsApiTest" time="0.303">
+    <system-out><![CDATA[platform_request requestId=5ae097b0-5045-4646-b37e-c0dc7dd6eb33 path=/api/auth/captcha method=GET status=200 durationMs=3
+platform_request requestId=fccd0764-d144-4b71-b231-3fa155a23089 path=/api/auth/login/password method=POST status=200 durationMs=55
+platform_request requestId=ea9d85a0-0628-4dac-83fd-721f1a097be0 path=/api/prompt-templates method=POST status=201 durationMs=13
+platform_request requestId=1cd80d7b-864a-460c-b476-db33ad0477ec path=/api/prompt-templates method=POST status=201 durationMs=13
+platform_request requestId=b9033309-873d-4ee8-8630-1c618c848e2a path=/api/prompt-templates method=POST status=201 durationMs=13
+platform_request requestId=30419fca-213b-43a9-9a9c-a174aafad0a1 path=/api/prompt-templates method=GET status=200 durationMs=17
+platform_request requestId=aa1405ed-5efa-428a-8d87-08e2b479c104 path=/api/prompt-templates method=GET status=200 durationMs=11
+platform_request requestId=2adc3cf0-3a44-4998-abc5-ff19f50c63f8 path=/api/prompt-templates method=GET status=400 durationMs=14
+platform_request requestId=81060b95-7e77-4663-b936-17d85d5be480 path=/api/prompt-templates method=GET status=400 durationMs=11
+platform_request requestId=51abc689-a21f-4ed2-b2ab-e592fc968e9b path=/api/prompt-templates method=GET status=200 durationMs=13
+]]></system-out>
+  </testcase>
+  <testcase name="argon2MatchesActualLegacyNodeHashAndRejectsMalformedParameters" classname="io.agentstudio.platform.AccountsApiTest" time="0.198">
+    <system-out><![CDATA[platform_request requestId=c21f4df2-ed49-4e36-ae94-0607e037674f path=/api/auth/captcha method=GET status=200 durationMs=2
+platform_request requestId=c5de5b06-be6f-4c59-9145-04ef1567918c path=/api/auth/login/password method=POST status=200 durationMs=47
+]]></system-out>
+  </testcase>
+  <testcase name="catalogImportIsAtomicIdempotentAndParametersKeepZero" classname="io.agentstudio.platform.AccountsApiTest" time="0.233">
+    <system-out><![CDATA[platform_request requestId=ade0bf5f-cace-469b-b447-92bfc23be8aa path=/api/auth/captcha method=GET status=200 durationMs=2
+platform_request requestId=632a1e25-6d4f-44e8-95e2-8f39b09aab45 path=/api/auth/login/password method=POST status=200 durationMs=52
+platform_request requestId=26925da9-5865-457e-bc20-2b14a638fbbf path=/api/provider-catalog/qwen/import method=POST status=201 durationMs=26
+platform_request requestId=9334fb66-c756-4c64-868b-57a795e3e4aa path=/api/provider-catalog/qwen/import method=POST status=201 durationMs=6
+platform_request requestId=b8fdb304-f8a2-407e-b839-69384bc0ecbf path=/api/deployments/0e005c16-c002-4f2a-bf62-5d7bccc9bff1/parameter-settings method=GET status=200 durationMs=6
+platform_request requestId=853b269f-4ddd-4489-a8fc-02dd099bb282 path=/api/deployments/0e005c16-c002-4f2a-bf62-5d7bccc9bff1/parameter-defaults method=PUT status=200 durationMs=10
+platform_request requestId=7bea82ac-33b4-4e64-8636-88f9efccd8f2 path=/api/deployments/0e005c16-c002-4f2a-bf62-5d7bccc9bff1/parameter-settings method=GET status=200 durationMs=5
+platform_request requestId=fe6db9fb-deed-4392-b398-22475fd24118 path=/api/deployments/0e005c16-c002-4f2a-bf62-5d7bccc9bff1/parameter-defaults method=PUT status=400 durationMs=7
+platform_request requestId=2dab4ada-cf64-4556-b3c1-e8a2b63c472c path=/api/deployments/0e005c16-c002-4f2a-bf62-5d7bccc9bff1/parameter-defaults method=PUT status=409 durationMs=7
+]]></system-out>
+  </testcase>
+  <testcase name="sharedPromptsEnforceWriterVersionAndSpaceBoundary" classname="io.agentstudio.platform.AccountsApiTest" time="0.379">
+    <system-out><![CDATA[platform_request requestId=c766cc89-4650-47b1-98cb-47a6d7ad47e0 path=/api/auth/captcha method=GET status=200 durationMs=2
+platform_request requestId=07ab8322-a696-4d32-99b6-c75469e14c2d path=/api/auth/login/password method=POST status=200 durationMs=46
+platform_request requestId=df5ce605-a72b-4192-b863-840ff54a2a2d path=/api/prompt-templates method=POST status=201 durationMs=8
+platform_request requestId=e61906ac-c907-4932-93f3-6e6d21f75d06 path=/api/prompt-templates/5318977e-25ee-444d-a70a-a534002e0e91 method=PATCH status=200 durationMs=8
+platform_request requestId=78d4aaa9-a79e-4034-83be-1bf61cd8c604 path=/api/prompt-templates/5318977e-25ee-444d-a70a-a534002e0e91 method=PATCH status=409 durationMs=9
+platform_request requestId=9f016093-792d-4465-b63f-07cdd523970a path=/api/prompt-templates/5318977e-25ee-444d-a70a-a534002e0e91/versions method=GET status=200 durationMs=10
+platform_request requestId=5cf430c7-ec81-4f1f-88fc-a0a09e3a0f7e path=/api/admin/members method=POST status=200 durationMs=62
+platform_request requestId=aab8fcba-2a0e-4ab4-8195-53f607b088df path=/api/auth/captcha method=GET status=200 durationMs=3
+platform_request requestId=bf386b48-00f6-406b-9972-736b73a23ee4 path=/api/auth/login/password method=POST status=200 durationMs=62
+platform_request requestId=2f5b8e12-c18b-4cd9-9d5a-d5a325ebe050 path=/api/prompt-templates/5318977e-25ee-444d-a70a-a534002e0e91 method=GET status=200 durationMs=9
+platform_request requestId=2a21f17f-ad37-4ff3-8e96-6c5e575ad819 path=/api/prompt-templates/5318977e-25ee-444d-a70a-a534002e0e91 method=DELETE status=403 durationMs=6
+platform_request requestId=b1f05a10-2b54-4f86-9492-9d062f0909a3 path=/api/tenants/d1424043-bf33-4bca-bddc-8541552673e0/workspaces method=POST status=201 durationMs=6
+platform_request requestId=3ce2bf63-4cce-46f0-80c3-b46c9989b96d path=/api/me/context method=POST status=200 durationMs=9
+platform_request requestId=85959adf-21f5-43a8-82ca-593b605def99 path=/api/prompt-templates/5318977e-25ee-444d-a70a-a534002e0e91 method=GET status=404 durationMs=7
+]]></system-out>
+  </testcase>
+  <testcase name="passwordChangeRevokesOtherSessionsAndProfilePersists" classname="io.agentstudio.platform.AccountsApiTest" time="0.442">
+    <system-out><![CDATA[platform_request requestId=35656a6d-2c8a-49b6-b13d-b4f46d869272 path=/api/auth/captcha method=GET status=200 durationMs=3
+platform_request requestId=ed8b9562-fc4e-4763-8aff-b682dc77e28c path=/api/auth/login/password method=POST status=200 durationMs=53
+platform_request requestId=f55d8094-84cc-4066-9277-898314f90969 path=/api/auth/captcha method=GET status=200 durationMs=2
+platform_request requestId=969cc8b0-83bc-4410-8116-68577601394c path=/api/auth/login/password method=POST status=200 durationMs=45
+platform_request requestId=7ed1375d-fa78-4246-ac8d-9dc2e8092916 path=/api/me/profile method=PATCH status=200 durationMs=6
+platform_request requestId=0d5041b8-b77f-4660-8a9b-ca033c513ab7 path=/api/me method=GET status=200 durationMs=6
+platform_request requestId=5e461dbd-9f9f-4447-b6fa-ef51dc32b273 path=/api/me/password method=POST status=200 durationMs=112
+platform_request requestId=cf102c26-0797-4ccf-ac3c-af476adc3c90 path=/api/auth/captcha method=GET status=200 durationMs=3
+platform_request requestId=33f8c51f-6d2e-47fb-a815-ae8107bd3557 path=/api/auth/login/password method=POST status=200 durationMs=52
+platform_request requestId=fadb7e26-2954-4033-8e43-3b6ad2952c8f path=/api/me method=GET status=200 durationMs=5
+]]></system-out>
+  </testcase>
+</testsuite>

@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:agent-studio:experience-consumer:customer-ticket:1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "externalUserId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "\\S"
+    },
+    "nonce": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{16,128}$"
+    },
+    "audienceOrigin": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500,
+      "pattern": "^https?://[^/?#@]+$"
+    }
+  },
+  "required": [
+    "externalUserId",
+    "nonce",
+    "audienceOrigin"
+  ]
+}

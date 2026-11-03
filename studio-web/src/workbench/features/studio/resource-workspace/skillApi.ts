@@ -1,0 +1,17 @@
+import type {SkillDocument,SkillWorkspaceDetail,SkillWorkspacePage,SkillDraftSaved,SkillValidation,SkillFormatCandidate,SkillImportSource,SkillImportPreview,SkillImportApply,SkillPublication} from '@agent-studio/contracts/skill-workspace';
+import {api} from '../../../api';
+const base='/skill-workspaces',at=(id:string)=>`${base}/${encodeURIComponent(id)}`;
+const write=(body:unknown,key:string):RequestInit=>({method:'POST',headers:{'Idempotency-Key':key},body:JSON.stringify(body)});
+export const listSkills=(search:string,type:string,page:number,pageSize:number)=>api<SkillWorkspacePage>(base+'?'+new URLSearchParams({search,type,page:String(page),pageSize:String(pageSize)}));
+export const getSkill=(id:string)=>api<SkillWorkspaceDetail>(at(id));
+export const saveSkill=(id:string,document:SkillDocument,revision:string,key:string,basePublishedRevision?:string)=>api<SkillDraftSaved>(id?at(id):base,{...write({...document,...(id?{expectedRevision:revision,...(revision==='0'&&basePublishedRevision?{basePublishedRevision}:{})}:{})},key),method:id?'PUT':'POST'});
+export const validateSkill=(id:string,digest:string)=>api<SkillValidation>(at(id)+'/validate',{method:'POST',body:JSON.stringify({contentDigest:digest})});
+export const formatSkill=(id:string,digest:string,path:string)=>api<SkillFormatCandidate>(at(id)+'/format',{method:'POST',body:JSON.stringify({contentDigest:digest,path})});
+export const previewImport=(id:string,source:SkillImportSource)=>api<SkillImportPreview>(at(id)+'/import-preview',{method:'POST',body:JSON.stringify(source)});
+export const applyImport=(id:string,body:SkillImportApply,key:string)=>api<SkillDraftSaved>(at(id)+'/import-apply',write(body,key));
+export const publishSkill=(id:string,revision:string,digest:string,key:string)=>api<SkillPublication>(at(id)+'/publish',write({expectedRevision:revision,contentDigest:digest},key));
+export type SkillHistory={id:string;version:string|number;versionId:string;createdAt:string};
+export type HistoricalSkill=SkillDocument&{id:string;version:string;versionId:string;readOnly:true;contentDigest:string};
+export const skillHistory=(id:string)=>api<{items:SkillHistory[]}>(at(id)+'/versions');
+export const skillVersion=(id:string,revision:string)=>api<HistoricalSkill>(at(id)+'/versions/'+encodeURIComponent(revision));
+export const exportSkill=(id:string,revision?:string)=>api<unknown>(at(id)+(revision?'/versions/'+encodeURIComponent(revision):'')+'/export');

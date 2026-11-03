@@ -1,0 +1,38 @@
+diff --git a/agentscope-service/aistio/internal/product/handlers_internal.go b/agentscope-service/aistio/internal/product/handlers_internal.go
+index 0f497d0..0c530ed 100644
+--- a/agentscope-service/aistio/internal/product/handlers_internal.go
++++ b/agentscope-service/aistio/internal/product/handlers_internal.go
+@@ -24,6 +24,7 @@ import (
+ 	"log"
+ 	"net/http"
+ 	"net/url"
++	"os"
+ 	"strconv"
+ 	"strings"
+ 	"time"
+@@ -35,6 +36,16 @@ import (
+ 
+ var errManagedSessionBusy = errors.New("managed session is busy")
+ 
++// Agent Studio integration: allow the acknowledgement budget to cover remote
++// persistence latency. An ambiguous timeout is still returned without retry.
++func managedWakeTimeout() time.Duration {
++	value, err := time.ParseDuration(os.Getenv("STUDIO_MANAGED_WAKE_TIMEOUT"))
++	if err != nil || value < time.Millisecond || value > 2*time.Minute {
++		return 15 * time.Second
++	}
++	return value
++}
++
+ func (s *Server) registerInternal(r gin.IRouter) {
+ 	r.GET("/api/internal/sessions", s.internalListSessions)
+ 	r.GET("/api/internal/sessions/:id/resolve", s.internalResolveSession)
+@@ -477,7 +488,7 @@ func (s *Server) postSessionWakePayload(ctx context.Context, sessionID, ownerID
+ 		return err
+ 	}
+ 	url := strings.TrimRight(s.cfg.DataURL, "/") + "/api/sessions/" + sessionID + "/events"
+-	client := &http.Client{Timeout: 15 * time.Second}
++	client := &http.Client{Timeout: managedWakeTimeout()}
+ 	for attempt := 0; attempt < 20; attempt++ {
+ 		req, requestErr := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(b))
+ 		if requestErr != nil {

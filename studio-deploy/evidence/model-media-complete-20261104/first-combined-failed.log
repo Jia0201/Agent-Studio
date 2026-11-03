@@ -1,0 +1,204 @@
+[INFO] Scanning for projects...
+[INFO] 
+[INFO] ----------------< io.agentstudio:studio-platform-java >-----------------
+[INFO] Building studio-platform-java 0.1.0
+[INFO]   from pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- resources:3.3.1:resources (default-resources) @ studio-platform-java ---
+[INFO] Copying 7 resources from src/main/resources to ../platform/classes
+[INFO] 
+[INFO] --- compiler:3.14.1:compile (default-compile) @ studio-platform-java ---
+[INFO] Recompiling the module because of changed source code.
+[INFO] Compiling 78 source files with javac [debug release 17] to ../platform/classes
+[INFO] 
+[INFO] --- resources:3.3.1:testResources (default-testResources) @ studio-platform-java ---
+[INFO] Copying 1 resource from src/test/resources to ../platform/test-classes
+[INFO] 
+[INFO] --- compiler:3.14.1:testCompile (default-testCompile) @ studio-platform-java ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 57 source files with javac [debug release 17] to ../platform/test-classes
+[INFO] 
+[INFO] --- surefire:3.5.4:test (default-test) @ studio-platform-java ---
+[INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+[INFO] 
+[INFO] -------------------------------------------------------
+[INFO]  T E S T S
+[INFO] -------------------------------------------------------
+[INFO] Running io.agentstudio.platform.ModelAssetsTest
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 6.354 s -- in io.agentstudio.platform.ModelAssetsTest
+[INFO] Running io.agentstudio.platform.ModelUsageTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.132 s -- in io.agentstudio.platform.ModelUsageTest
+[INFO] Running io.agentstudio.platform.ModelStructuredExecutionTest
+[INFO] Tests run: 10, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 26.00 s -- in io.agentstudio.platform.ModelStructuredExecutionTest
+[INFO] Running io.agentstudio.platform.ArtifactApiTest
+platform_request requestId=8fa74e2e-0d40-4500-9f0f-399625f67337 path=/api/artifacts method=POST status=201 durationMs=48
+platform_request requestId=5ad5b6d3-6c9d-411d-aa0c-a5b61c3a847a path=/api/artifacts/5e9d4701-b10b-4519-a483-f6b81046735d method=GET status=206 durationMs=20
+platform_request requestId=2e507177-0d96-4990-b017-546bad584143 path=/api/artifacts/5e9d4701-b10b-4519-a483-f6b81046735d method=GET status=401 durationMs=0
+platform_request requestId=3dc417a9-5bf3-4321-9c94-9a76a53e1c62 path=/api/artifacts/5e9d4701-b10b-4519-a483-f6b81046735d/thumbnail method=POST status=400 durationMs=19
+platform_request requestId=3d3e6330-bab6-495d-b1ff-e6b4420cf8de path=/api/artifacts method=POST status=201 durationMs=39
+platform_request requestId=a39ece3e-36a4-4006-921b-00039631f6ac path=/api/asset-sessions/d6bc4c0f-50bf-4d5e-b54f-cfda8b983cb4/assets method=GET status=200 durationMs=13
+platform_request requestId=a0b34295-d7c4-406c-a145-9c94f58faf72 path=/api/artifacts/9b0f8a66-c2c9-4b50-a613-8b6ea8091bac method=GET status=401 durationMs=0
+platform_request requestId=b122e860-753e-4bde-8b6f-8b017dedd186 path=/api/artifacts/9b0f8a66-c2c9-4b50-a613-8b6ea8091bac method=GET status=206 durationMs=20
+platform_request requestId=d4aeb8da-3e6e-45ec-beec-91450e67c730 path=/api/artifacts/9b0f8a66-c2c9-4b50-a613-8b6ea8091bac/thumbnail method=POST status=200 durationMs=44
+platform_request requestId=c64211c6-2dc1-487b-9eb0-0181aabcc500 path=/api/artifacts/9b0f8a66-c2c9-4b50-a613-8b6ea8091bac method=DELETE status=200 durationMs=18
+platform_request requestId=6e2cdab6-a48c-4f76-9a26-079370a3ccca path=/api/artifacts/9b0f8a66-c2c9-4b50-a613-8b6ea8091bac method=GET status=404 durationMs=15
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.615 s -- in io.agentstudio.platform.ArtifactApiTest
+[INFO] Running io.agentstudio.platform.ModelGenerationFinalizationTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.887 s -- in io.agentstudio.platform.ModelGenerationFinalizationTest
+[INFO] Running io.agentstudio.platform.ModelGeneratedSpoolTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.113 s -- in io.agentstudio.platform.ModelGeneratedSpoolTest
+[INFO] Running io.agentstudio.platform.ModelImageExecutionTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.059 s -- in io.agentstudio.platform.ModelImageExecutionTest
+[INFO] Running io.agentstudio.platform.ModelAsyncMediaProviderTest
+[INFO] Tests run: 11, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.923 s -- in io.agentstudio.platform.ModelAsyncMediaProviderTest
+[INFO] Running io.agentstudio.platform.ModelMediaApiTest
+platform_request requestId=08201a61-f44a-4134-9a03-6f7225f6f91d path=/api/runs method=POST status=202 durationMs=16
+platform_request requestId=9bc85aa0-30d8-4466-9af2-1be9e3a2bf4a path=/api/runs/be9b26cb-7f38-48e4-ba6c-894396929e95/events method=GET status=200 durationMs=67
+platform_request requestId=50863f62-eca8-4238-a017-ac3030195a68 path=/api/artifacts/78d35e99-b6a0-49d9-a2d3-f253e555ef63/retry method=POST status=200 durationMs=37
+platform_request requestId=fc9aaaa4-e5b8-4f69-a1d0-947a684d2081 path=/api/artifacts/78d35e99-b6a0-49d9-a2d3-f253e555ef63 method=GET status=401 durationMs=0
+platform_request requestId=a84379f4-1e0a-4c3e-921b-3eaa172181db path=/api/runs method=POST status=202 durationMs=17
+platform_request requestId=4090001f-52a0-4c12-a749-3a0372947328 path=/api/runs/b8d2b267-cb4c-4472-9344-fcbaef048aa5/events method=GET status=200 durationMs=82
+platform_request requestId=346022f8-3172-4022-855c-59f4b68d4399 path=/api/runs/b8d2b267-cb4c-4472-9344-fcbaef048aa5 method=GET status=200 durationMs=12
+platform_request requestId=3cb60cc6-d321-4168-9411-931410650d64 path=/api/artifacts/79723e06-ae57-4957-a516-cdba522cdfd9 method=GET status=200 durationMs=12
+platform_request requestId=04cc75a0-7945-4cdd-bb42-7020c9a6e683 path=/api/runs/b8d2b267-cb4c-4472-9344-fcbaef048aa5/events method=GET status=200 durationMs=23
+platform_request requestId=a1f0c8f3-d85b-4ea6-a764-eaf3307cc109 path=/api/runs method=POST status=202 durationMs=14
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 3.960 s -- in io.agentstudio.platform.ModelMediaApiTest
+[INFO] Running io.agentstudio.platform.ModelMediaStreamingTest
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 9.939 s -- in io.agentstudio.platform.ModelMediaStreamingTest
+[INFO] Running io.agentstudio.platform.ModelGeneratedAsyncAssetsTest
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 3.053 s -- in io.agentstudio.platform.ModelGeneratedAsyncAssetsTest
+[INFO] Running io.agentstudio.platform.ModelSpeechProviderTest
+Exception in thread "pool-133-thread-1" java.lang.OutOfMemoryError: Java heap space
+	at java.base/java.nio.HeapByteBuffer.<init>(HeapByteBuffer.java:71)
+	at java.base/java.nio.ByteBuffer.allocate(ByteBuffer.java:394)
+	at jdk.httpserver/sun.net.httpserver.Request$WriteStream.write(Request.java:415)
+	at java.base/java.io.BufferedOutputStream.implWrite(BufferedOutputStream.java:217)
+	at java.base/java.io.BufferedOutputStream.write(BufferedOutputStream.java:200)
+	at jdk.httpserver/sun.net.httpserver.FixedLengthOutputStream.write(FixedLengthOutputStream.java:81)
+	at java.base/java.io.FilterOutputStream.write(FilterOutputStream.java:110)
+	at jdk.httpserver/sun.net.httpserver.PlaceholderOutputStream.write(ExchangeImpl.java:462)
+	at io.agentstudio.platform.ModelSpeechProviderTest.lambda$setup$0(ModelSpeechProviderTest.java:25)
+	at io.agentstudio.platform.ModelSpeechProviderTest$$Lambda/0x000000012c423c60.handle(Unknown Source)
+	at jdk.httpserver/com.sun.net.httpserver.Filter$Chain.doFilter(Filter.java:98)
+	at jdk.httpserver/sun.net.httpserver.AuthFilter.doFilter(AuthFilter.java:82)
+	at jdk.httpserver/com.sun.net.httpserver.Filter$Chain.doFilter(Filter.java:101)
+	at jdk.httpserver/sun.net.httpserver.ServerImpl$Exchange$LinkHandler.handle(ServerImpl.java:873)
+	at jdk.httpserver/com.sun.net.httpserver.Filter$Chain.doFilter(Filter.java:98)
+	at jdk.httpserver/sun.net.httpserver.ServerImpl$Exchange.run(ServerImpl.java:849)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1144)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:642)
+	at java.base/java.lang.Thread.runWith(Thread.java:1588)
+	at java.base/java.lang.Thread.run(Thread.java:1575)
+[INFO] Tests run: 16, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.320 s -- in io.agentstudio.platform.ModelSpeechProviderTest
+[INFO] Running io.agentstudio.platform.ModelLargeMediaApiTest
+platform_request requestId=298b1f28-e7ed-4e0b-8ed1-fa3504cb40b7 path=/api/auth/captcha method=GET status=200 durationMs=902
+platform_request requestId=939ce639-78d7-4038-b5e0-1e5331907bcf path=/api/auth/login/password method=POST status=200 durationMs=130
+platform_request requestId=1fc9a2cc-80f5-489b-8740-f64977c5bf5b path=/api/auth/captcha method=GET status=200 durationMs=4
+platform_request requestId=9258ec43-11f6-4335-9683-678f702bc651 path=/api/auth/login/password method=POST status=200 durationMs=117
+platform_request requestId=3720f8df-db02-49b9-ac1f-44de20df1f6b path=/api/artifacts method=POST status=201 durationMs=18
+platform_request requestId=818af9d5-ca9a-440e-aa61-3aa013011440 path=/api/artifacts/5d1e8398-9a34-4ae5-81a4-e66a81a94eb7 method=GET status=401 durationMs=0
+platform_request requestId=fa1b00bb-aaf4-4001-a9b3-488042ef0de9 path=/api/me/context method=POST status=200 durationMs=8
+platform_request requestId=dc563812-355d-444d-bb66-1f0eaf73f97e path=/api/artifacts/5d1e8398-9a34-4ae5-81a4-e66a81a94eb7 method=GET status=404 durationMs=5
+platform_request requestId=c95afac0-e362-441f-9734-5d53f1004fbd path=/api/artifacts method=POST status=404 durationMs=9
+platform_request requestId=5d9b771f-c257-4426-bf86-03ecfe4f8ddd path=/api/auth/captcha method=GET status=200 durationMs=6
+platform_request requestId=a6b5803c-8629-49e6-bce4-c1c44819add9 path=/api/auth/login/password method=POST status=200 durationMs=119
+LARGE_MEDIA_DISK_PREFLIGHT usableBytes=20058902528 expectedPeakBytes=503316480 requiredWithMargin=805306368
+platform_request requestId=4f14c333-52a9-4b0d-a7e2-1a923a067134 path=/api/artifacts method=POST status=201 durationMs=6363
+platform_request requestId=21dee50e-3172-46ab-9c9e-6b047ca0e278 path=/api/artifacts/4420e498-814d-443a-bafa-d470f42b3a28 method=GET status=200 durationMs=489
+platform_request requestId=f6e4f7bb-09ec-4763-8032-506eee3794b4 path=/api/artifacts/4420e498-814d-443a-bafa-d470f42b3a28 method=GET status=206 durationMs=9
+platform_request requestId=967ec2b4-0167-4a71-95e3-45fff0c32ec9 path=/api/artifacts/4420e498-814d-443a-bafa-d470f42b3a28 method=GET status=206 durationMs=8
+platform_request requestId=8396fd7b-2604-43d1-b763-5a3b48ef66b7 path=/api/artifacts/4420e498-814d-443a-bafa-d470f42b3a28 method=GET status=416 durationMs=8
+LARGE_MEDIA_EVIDENCE bytes=100663296 maxHeap=134217728 sampledPeakHeap=102274976 byteArrayBlobCalls=0 hash=ea50ad37ee6b232b1303e13f7e41ce3d409154edf2404e95076c7ffcfbba50a6
+platform_request requestId=7cc7d902-f7ec-4884-ac62-4fba5accc56b path=/api/auth/captcha method=GET status=200 durationMs=3
+platform_request requestId=f2dd7a59-d375-48d2-9f47-73adcc9c3969 path=/api/auth/login/password method=POST status=200 durationMs=112
+platform_request requestId=c9b6efe9-3716-4942-a527-fc421fb6a8e1 path=/api/auth/captcha method=GET status=200 durationMs=4
+platform_request requestId=b2cf3fef-6942-4f0d-83b8-0544b399b996 path=/api/auth/login/password method=POST status=200 durationMs=121
+platform_request requestId=fdd61052-91b3-4c49-8f82-28e0eaefbffc path=/api/artifacts method=POST status=503 durationMs=2162
+platform_request requestId=6e6efdd9-f286-4b11-9007-27fa44c9c127 path=/api/artifacts/0037c5ae-1a24-470a-9d29-17529594baf4/reconcile method=POST status=200 durationMs=449
+platform_request requestId=d47f37f5-3cf3-4a70-ac19-b68cf3f5bf12 path=/api/artifacts method=POST status=201 durationMs=2352
+platform_request requestId=2f02f2a5-87a1-4ddc-a9f7-f70e11228d3f path=/api/artifacts method=POST status=409 durationMs=2416
+platform_request requestId=25254e21-52f9-43ae-aa9a-18512254a18f path=/api/auth/captcha method=GET status=200 durationMs=5
+platform_request requestId=0a9305d1-d419-4477-852b-76e476f338f2 path=/api/auth/login/password method=POST status=200 durationMs=437
+platform_request requestId=6c00683b-a931-42c4-b524-e62e2c1d188e path=/api/artifacts method=POST status=413 durationMs=13
+platform_request requestId=0331a9f6-ebf4-4256-ba96-cf5951fb986a path=/api/auth/captcha method=GET status=200 durationMs=6
+platform_request requestId=b2f8d1c1-1069-4023-86fb-c6d926aeb96e path=/api/auth/login/password method=POST status=200 durationMs=316
+[ERROR] Tests run: 7, Failures: 0, Errors: 1, Skipped: 0, Time elapsed: 20.96 s <<< FAILURE! -- in io.agentstudio.platform.ModelLargeMediaApiTest
+[ERROR] io.agentstudio.platform.ModelLargeMediaApiTest.overLimitAndQuotaFailuresDoNotWriteObjects -- Time elapsed: 1.290 s <<< ERROR!
+java.io.IOException: HTTP/1.1 header parser received no bytes
+	at java.net.http/jdk.internal.net.http.HttpClientImpl.send(HttpClientImpl.java:971)
+	at java.net.http/jdk.internal.net.http.HttpClientFacade.send(HttpClientFacade.java:133)
+	at io.agentstudio.platform.ModelLargeMediaApiTest.upload(ModelLargeMediaApiTest.java:60)
+	at io.agentstudio.platform.ModelLargeMediaApiTest.overLimitAndQuotaFailuresDoNotWriteObjects(ModelLargeMediaApiTest.java:86)
+Caused by: java.io.IOException: HTTP/1.1 header parser received no bytes
+	at java.net.http/jdk.internal.net.http.common.Utils.wrapWithExtraDetail(Utils.java:440)
+	at java.net.http/jdk.internal.net.http.Http1Response$HeadersReader.onReadError(Http1Response.java:590)
+	at java.net.http/jdk.internal.net.http.Http1AsyncReceiver.checkForErrors(Http1AsyncReceiver.java:302)
+	at java.net.http/jdk.internal.net.http.Http1AsyncReceiver.flush(Http1AsyncReceiver.java:268)
+	at java.net.http/jdk.internal.net.http.common.SequentialScheduler$LockingRestartableTask.run(SequentialScheduler.java:182)
+	at java.net.http/jdk.internal.net.http.common.SequentialScheduler$CompleteRestartableTask.run(SequentialScheduler.java:149)
+	at java.net.http/jdk.internal.net.http.common.SequentialScheduler$SchedulableTask.run(SequentialScheduler.java:207)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1144)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:642)
+	at java.base/java.lang.Thread.run(Thread.java:1575)
+Caused by: java.io.IOException: Broken pipe
+	at java.base/sun.nio.ch.SocketDispatcher.writev0(Native Method)
+	at java.base/sun.nio.ch.SocketDispatcher.writev(SocketDispatcher.java:66)
+	at java.base/sun.nio.ch.IOUtil.write(IOUtil.java:227)
+	at java.base/sun.nio.ch.IOUtil.write(IOUtil.java:158)
+	at java.base/sun.nio.ch.SocketChannelImpl.implWrite(SocketChannelImpl.java:597)
+	at java.base/sun.nio.ch.SocketChannelImpl.write(SocketChannelImpl.java:631)
+	at java.base/java.nio.channels.SocketChannel.write(SocketChannel.java:660)
+	at java.net.http/jdk.internal.net.http.SocketTube.writeAvailable(SocketTube.java:1244)
+	at java.net.http/jdk.internal.net.http.SocketTube$InternalWriteSubscriber.tryFlushCurrent(SocketTube.java:354)
+	at java.net.http/jdk.internal.net.http.SocketTube$InternalWriteSubscriber.signalWritable(SocketTube.java:431)
+	at java.net.http/jdk.internal.net.http.SocketTube$InternalWriteSubscriber$WriteEvent.signalEvent(SocketTube.java:458)
+	at java.net.http/jdk.internal.net.http.SocketTube$SocketFlowEvent.handle(SocketTube.java:253)
+	at java.net.http/jdk.internal.net.http.HttpClientImpl$SelectorManager.handleEvent(HttpClientImpl.java:1478)
+	at java.net.http/jdk.internal.net.http.HttpClientImpl$SelectorManager.lambda$run$3(HttpClientImpl.java:1423)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1597)
+	at java.net.http/jdk.internal.net.http.HttpClientImpl$SelectorManager.run(HttpClientImpl.java:1423)
+
+[INFO] Running io.agentstudio.platform.ModelMediaExecutionTest
+[INFO] Tests run: 14, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 19.04 s -- in io.agentstudio.platform.ModelMediaExecutionTest
+[INFO] Running io.agentstudio.platform.ModelConversationsTest
+[INFO] Tests run: 10, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 18.64 s -- in io.agentstudio.platform.ModelConversationsTest
+[INFO] Running io.agentstudio.platform.ModelAudioAssetsTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.162 s -- in io.agentstudio.platform.ModelAudioAssetsTest
+[INFO] Running io.agentstudio.platform.ModelSpeechExecutionTest
+platform_request requestId=e1951531-313a-45dc-8023-2273c5070419 path=/api/runs method=POST status=202 durationMs=17
+platform_request requestId=fec6a2e4-dd82-47c0-b361-91fbe0a574f2 path=/api/runs/3c1c3027-794d-4335-998b-f3526a1e73c0/events method=GET status=200 durationMs=33
+platform_request requestId=748c1388-c951-4620-88e8-597805c30485 path=/api/artifacts/20568476-4cfb-4e1b-a20c-661d9436baf2 method=GET status=200 durationMs=12
+platform_request requestId=6292faf6-bf2a-4f6b-aacf-d67018983bbb path=/api/artifacts/20568476-4cfb-4e1b-a20c-661d9436baf2 method=GET status=401 durationMs=0
+[INFO] Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 8.196 s -- in io.agentstudio.platform.ModelSpeechExecutionTest
+[INFO] Running io.agentstudio.platform.ModelAsyncRunsTest
+platform_request requestId=60bfc0e1-3e17-408e-8727-b7ccc460c637 path=/api/runs method=POST status=202 durationMs=10
+platform_request requestId=c6dc34b3-6952-4ae8-9b11-0e3d9f1bb37a path=/api/runs/cfa192c2-f1ae-46dc-9d21-b0570061ba69/events method=GET status=200 durationMs=5091
+platform_request requestId=e25feeb6-de34-4e4e-ad25-19cd69bcecc6 path=/api/runs/cfa192c2-f1ae-46dc-9d21-b0570061ba69/events method=GET status=200 durationMs=11
+platform_request requestId=0300efc9-8c76-4359-a0c4-378dab8e4e18 path=/api/runs/cfa192c2-f1ae-46dc-9d21-b0570061ba69/reconcile method=POST status=409 durationMs=4
+[INFO] Tests run: 16, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 16.75 s -- in io.agentstudio.platform.ModelAsyncRunsTest
+[INFO] 
+[INFO] Results:
+[INFO] 
+[ERROR] Errors: 
+[ERROR]   ModelLargeMediaApiTest.overLimitAndQuotaFailuresDoNotWriteObjects:86->upload:60 » IO HTTP/1.1 header parser received no bytes
+[INFO] 
+[ERROR] Tests run: 125, Failures: 0, Errors: 1, Skipped: 0
+[INFO] 
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD FAILURE
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  02:46 min
+[INFO] Finished at: 2026-11-04T00:32:26+08:00
+[INFO] ------------------------------------------------------------------------
+[ERROR] Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin:3.5.4:test (default-test) on project studio-platform-java: 
+[ERROR] 
+[ERROR] See /Users/ahs/project/Agents/AI-Studio/project/.local/verification/model-media-complete-20261104/platform/surefire-reports for the individual test results.
+[ERROR] See dump files (if any exist) [date].dump, [date]-jvmRun[N].dump and [date].dumpstream.
+[ERROR] -> [Help 1]
+[ERROR] 
+[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+[ERROR] Re-run Maven using the -X switch to enable full debug logging.
+[ERROR] 
+[ERROR] For more information about the errors and possible solutions, please read the following articles:
+[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException

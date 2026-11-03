@@ -1,0 +1,257 @@
+[INFO] Scanning for projects...
+[INFO] 
+[INFO] ----------------< io.agentstudio:studio-platform-java >-----------------
+[INFO] Building studio-platform-java 0.1.0
+[INFO]   from pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- resources:3.3.1:resources (default-resources) @ studio-platform-java ---
+[INFO] Copying 7 resources from src/main/resources to target/classes
+[INFO] 
+[INFO] --- compiler:3.14.1:compile (default-compile) @ studio-platform-java ---
+[INFO] Recompiling the module because of changed source code.
+[INFO] Compiling 70 source files with javac [debug release 17] to target/classes
+[INFO] 
+[INFO] --- resources:3.3.1:testResources (default-testResources) @ studio-platform-java ---
+[INFO] skip non existing resourceDirectory /Users/ahs/project/Agents/AI-Studio/project/.local/verification/fixed-memory-platform-20261102/project/src/test/resources
+[INFO] 
+[INFO] --- compiler:3.14.1:testCompile (default-testCompile) @ studio-platform-java ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 43 source files with javac [debug release 17] to target/test-classes
+[INFO] 
+[INFO] --- surefire:3.5.4:test (default-test) @ studio-platform-java ---
+[INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+[INFO] 
+[INFO] -------------------------------------------------------
+[INFO]  T E S T S
+[INFO] -------------------------------------------------------
+[INFO] Running io.agentstudio.platform.OfficialMemoryProjectionTest
+official_request component=control method=POST path=/api/memory-stores status=200 durationMs=131
+official_request component=control method=GET path=/api/memory-stores/ms_1 status=200 durationMs=4
+official_request component=control method=PUT path=/api/memory-stores/ms_1/memories/seed_txt status=200 durationMs=5
+official_request component=control method=GET path=/api/memory-stores/ms_1/memories/seed_txt status=200 durationMs=3
+official_request component=control method=GET path=/api/memory-stores/ms_1 status=200 durationMs=2
+official_request component=control method=GET path=/api/memory-stores/ms_1/memories/seed_txt status=200 durationMs=2
+official_request component=control method=POST path=/api/memory-stores status=503 durationMs=4
+official_request component=control method=GET path=/api/memory-stores status=200 durationMs=4
+official_request component=control method=POST path=/api/memory-stores status=200 durationMs=3
+official_request component=control method=POST path=/api/memory-stores status=503 durationMs=3
+official_request component=control method=GET path=/api/memory-stores status=200 durationMs=2
+official_request component=control method=GET path=/api/memory-stores/ms_1 status=200 durationMs=2
+official_request component=control method=PUT path=/api/memory-stores/ms_1/memories/seed_txt status=200 durationMs=2
+official_request component=control method=GET path=/api/memory-stores/ms_1/memories/seed_txt status=200 durationMs=2
+official_request component=control method=POST path=/api/memory-stores status=503 durationMs=2
+official_request component=control method=GET path=/api/memory-stores status=200 durationMs=3
+official_request component=control method=POST path=/api/memory-stores status=200 durationMs=4
+official_request component=control method=GET path=/api/memory-stores/ms_1 status=200 durationMs=2
+official_request component=control method=PUT path=/api/memory-stores/ms_1/memories/seed_txt status=200 durationMs=2
+official_request component=control method=GET path=/api/memory-stores/ms_1/memories/seed_txt status=200 durationMs=2
+official_request component=control method=POST path=/api/memory-stores status=200 durationMs=2
+official_request component=control method=GET path=/api/memory-stores/ms_2 status=200 durationMs=2
+official_request component=control method=PUT path=/api/memory-stores/ms_2/memories/seed_txt status=200 durationMs=2
+official_request component=control method=GET path=/api/memory-stores/ms_2/memories/seed_txt status=200 durationMs=2
+official_request component=control method=GET path=/api/memory-stores/ms_1 status=200 durationMs=3
+official_request component=control method=GET path=/api/memory-stores/ms_1/memories/seed_txt status=200 durationMs=2
+official_request component=control method=POST path=/api/memory-stores status=200 durationMs=7
+official_request component=control method=GET path=/api/memory-stores/ms_1 status=200 durationMs=2
+official_request component=control method=PUT path=/api/memory-stores/ms_1/memories/seed_txt status=200 durationMs=2
+official_request component=control method=GET path=/api/memory-stores/ms_1/memories/seed_txt status=200 durationMs=2
+official_request component=control method=GET path=/api/memory-stores/ms_1 status=200 durationMs=2
+official_request component=control method=GET path=/api/memory-stores/ms_1/memories/seed_txt status=200 durationMs=2
+official_request component=control method=POST path=/api/memory-stores status=200 durationMs=3
+official_request component=control method=GET path=/api/memory-stores/ms_2 status=200 durationMs=2
+official_request component=control method=PUT path=/api/memory-stores/ms_2/memories/seed_txt status=200 durationMs=2
+official_request component=control method=GET path=/api/memory-stores/ms_2/memories/seed_txt status=200 durationMs=2
+official_request component=control method=POST path=/api/memory-stores status=200 durationMs=3
+official_request component=control method=GET path=/api/memory-stores/ms_1 status=200 durationMs=3
+official_request component=control method=PUT path=/api/memory-stores/ms_1/memories/seed_txt status=200 durationMs=2
+official_request component=control method=GET path=/api/memory-stores/ms_1/memories/seed_txt status=200 durationMs=2
+official_request component=control method=POST path=/api/workspaces status=200 durationMs=2
+official_request component=control method=PUT path=/api/workspaces/ws_fixed/file status=200 durationMs=2
+official_request component=control method=PUT path=/api/workspaces/ws_fixed/file status=200 durationMs=2
+official_request component=control method=POST path=/api/workspaces/ws_fixed/publish status=200 durationMs=2
+official_request component=control method=POST path=/api/v1/agents status=200 durationMs=3
+official_request component=control method=POST path=/api/memory-stores status=200 durationMs=5
+official_request component=control method=GET path=/api/memory-stores/ms_1 status=200 durationMs=5
+official_request component=control method=PUT path=/api/memory-stores/ms_1/memories/seed_txt status=503 durationMs=4
+official_request component=control method=GET path=/api/memory-stores/ms_1 status=200 durationMs=2
+official_request component=control method=GET path=/api/memory-stores/ms_1/memories/seed_txt status=200 durationMs=2
+official_request component=control method=GET path=/api/memory-stores/ms_1 status=200 durationMs=2
+official_request component=control method=GET path=/api/memory-stores/ms_1/memories/seed_txt status=200 durationMs=2
+official_request component=control method=GET path=/api/memory-stores/ms_1 status=200 durationMs=2
+official_request component=control method=GET path=/api/memory-stores/ms_1/memories/seed_txt status=200 durationMs=3
+official_request component=control method=POST path=/api/memory-stores status=200 durationMs=3
+official_request component=control method=GET path=/api/memory-stores/ms_2 status=200 durationMs=2
+official_request component=control method=PUT path=/api/memory-stores/ms_2/memories/seed_txt status=503 durationMs=3
+official_request component=control method=GET path=/api/memory-stores/ms_2 status=200 durationMs=2
+official_request component=control method=GET path=/api/memory-stores/ms_2/memories/seed_txt status=404 durationMs=2
+official_request component=control method=POST path=/api/memory-stores status=200 durationMs=4
+official_request component=control method=POST path=/api/memory-stores status=200 durationMs=3
+official_request component=control method=POST path=/api/memory-stores status=200 durationMs=3
+official_request component=control method=POST path=/api/memory-stores status=200 durationMs=4
+[INFO] Tests run: 9, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.925 s -- in io.agentstudio.platform.OfficialMemoryProjectionTest
+[INFO] Running io.agentstudio.platform.ModelAssetsTest
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 4.095 s -- in io.agentstudio.platform.ModelAssetsTest
+[INFO] Running io.agentstudio.platform.AuthorizedStreamRelayTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.070 s -- in io.agentstudio.platform.AuthorizedStreamRelayTest
+[INFO] Running io.agentstudio.platform.ExecutionApiTest
+official_request component=control method=GET path=/api/v1/agents/8e6736fe-cac1-3aae-b440-c796d7ea76fe status=404 durationMs=7
+official_request component=control method=POST path=/api/v1/agents status=200 durationMs=5
+official_request component=control method=GET path=/api/v1/agents/8e6736fe-cac1-3aae-b440-c796d7ea76fe status=200 durationMs=2
+official_request component=control method=POST path=/api/v1/chats status=200 durationMs=2
+platform_request requestId=024093c7-b824-4af4-8653-acfcb29cd466 path=/v2/sessions method=POST status=201 durationMs=14
+platform_request requestId=5bf72481-29c4-4c16-8456-bbdb6a63fd6d path=/v2/sessions method=POST status=201 durationMs=2
+platform_request requestId=78ab7eff-9191-408f-a1e3-87034afc5c9c path=/v2/sessions/7f696509-1142-31a4-8975-08921e97e240/events method=GET status=404 durationMs=1
+platform_request requestId=184328b1-fd1d-49d4-9f9f-4ae91eb8efee path=/v2/sessions/7f696509-1142-31a4-8975-08921e97e240/events method=GET status=404 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/sess_runtime/events status=200 durationMs=2
+official_request component=control method=POST path=/api/v1/chats/official-chat/turns status=202 durationMs=2
+platform_request requestId=43b786d3-02f1-477e-82cf-18523d59bbd3 path=/v2/sessions/7f696509-1142-31a4-8975-08921e97e240/messages method=POST status=202 durationMs=9
+platform_request requestId=d63995f2-194e-45c7-ae3b-f315a8689ca3 path=/v2/sessions/7f696509-1142-31a4-8975-08921e97e240/messages method=POST status=202 durationMs=2
+platform_request requestId=311ff441-9d43-43f4-97d2-e220d376b241 path=/v2/sessions/7f696509-1142-31a4-8975-08921e97e240/messages method=POST status=409 durationMs=2
+official_request component=runtime method=GET path=/api/sessions/sess_runtime/events status=200 durationMs=2
+official_request component=control method=POST path=/api/v1/chats/official-chat/turns status=0 durationMs=3
+platform_request requestId=5693f2a3-aee5-4c9a-b870-39cc04895995 path=/v2/sessions/7f696509-1142-31a4-8975-08921e97e240/messages method=POST status=409 durationMs=9
+platform_request requestId=d01fcd52-0c2f-4826-b187-de69a0c1bbb1 path=/v2/sessions/7f696509-1142-31a4-8975-08921e97e240/messages method=POST status=409 durationMs=2
+official_request component=control method=GET path=/api/v1/sessions/official-session/events status=200 durationMs=2
+platform_request requestId=f7634bb3-2ffc-4d39-b707-ade6fb5661d4 path=/v2/sessions/7f696509-1142-31a4-8975-08921e97e240/events method=GET status=200 durationMs=4
+platform_request requestId=78623433-68c4-4fd7-809c-f177a4e87048 path=/v2/sessions/7f696509-1142-31a4-8975-08921e97e240/events/stream method=GET status=200 durationMs=8
+platform_request requestId=698e35c3-f16b-4243-a3e7-67b0f26a8078 path=/v2/sessions/7f696509-1142-31a4-8975-08921e97e240/events/stream method=GET status=400 durationMs=0
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.260 s -- in io.agentstudio.platform.ExecutionApiTest
+[INFO] Running io.agentstudio.platform.ModelImageExecutionTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.869 s -- in io.agentstudio.platform.ModelImageExecutionTest
+[INFO] Running io.agentstudio.platform.ModelMediaApiTest
+platform_request requestId=30dc9cb8-a936-4bef-879a-1f8259e79675 path=/api/runs method=POST status=202 durationMs=32
+platform_request requestId=e76df9e6-395d-4d06-ab02-f6084fd6fa4c path=/api/runs/764dbb38-c82b-4297-aa83-2bb85ec0fd54/events method=GET status=200 durationMs=103
+platform_request requestId=c869727f-7007-46b8-9804-1d51278e1ebc path=/api/artifacts/189af33d-03a3-45e4-9570-cee0882e1125/retry method=POST status=200 durationMs=47
+platform_request requestId=3664702c-eb0e-4667-95a5-03063ac6dc51 path=/api/artifacts/189af33d-03a3-45e4-9570-cee0882e1125 method=GET status=401 durationMs=0
+platform_request requestId=1019078b-9889-489c-b9bb-a2b086a5f56a path=/api/runs method=POST status=202 durationMs=17
+platform_request requestId=c2ba0ed5-8bef-4242-94a7-7d6158b4cbfd path=/api/runs/37cac654-432b-47e4-a268-7a6cb266574d/events method=GET status=200 durationMs=71
+platform_request requestId=347c9239-0065-412e-95c1-c4dd42d79164 path=/api/runs/37cac654-432b-47e4-a268-7a6cb266574d method=GET status=200 durationMs=12
+platform_request requestId=5e7496e5-71f2-45ee-9ec7-a0a81565b811 path=/api/artifacts/9845f220-f17d-4f93-a7ce-1fb9cf691f06 method=GET status=200 durationMs=13
+platform_request requestId=2b85f22b-df23-4a5c-91f1-f9dd36f88fb0 path=/api/runs/37cac654-432b-47e4-a268-7a6cb266574d/events method=GET status=200 durationMs=29
+platform_request requestId=1e281d95-4dc5-48cf-91d4-2dbe483c7a2d path=/api/runs method=POST status=202 durationMs=15
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.812 s -- in io.agentstudio.platform.ModelMediaApiTest
+[INFO] Running io.agentstudio.platform.MemoryPolicyBoundaryTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.040 s -- in io.agentstudio.platform.MemoryPolicyBoundaryTest
+[INFO] Running io.agentstudio.platform.CompiledTeamDefinitionTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.057 s -- in io.agentstudio.platform.CompiledTeamDefinitionTest
+[INFO] Running io.agentstudio.platform.ModelMediaExecutionTest
+[INFO] Tests run: 14, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 4.630 s -- in io.agentstudio.platform.ModelMediaExecutionTest
+[INFO] Running io.agentstudio.platform.ModelConversationsTest
+[INFO] Tests run: 10, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.995 s -- in io.agentstudio.platform.ModelConversationsTest
+[INFO] Running io.agentstudio.platform.WorkspaceHttpApiTest
+platform_request requestId=60556b82-fc1f-471f-badc-08297d97f58f path=/api/auth/captcha method=GET status=200 durationMs=1072
+platform_request requestId=41ce9cca-c6fd-4f8f-8456-fd1199a94d3b path=/api/auth/login/password method=POST status=200 durationMs=52
+platform_request requestId=4a298318-2277-49b7-9fc2-9dcd93b72b2f path=/api/studio/mcp-workspaces method=GET status=401 durationMs=0
+platform_request requestId=34d1a134-fc5b-4bf1-805d-00c09418cb9a path=/api/studio/mcp-workspaces method=POST status=403 durationMs=0
+platform_request requestId=c426c4fb-f371-4348-b9d5-7e9f0c767a27 path=/api/skill-workspaces method=GET status=401 durationMs=0
+platform_request requestId=ae4fb394-c78f-4a41-8852-9a4a2acd0ca0 path=/api/skill-workspaces method=POST status=403 durationMs=0
+platform_request requestId=90689d2e-ef93-49a4-b8be-de3b01864a6b path=/api/studio/mcp-credentials method=GET status=401 durationMs=0
+platform_request requestId=4ba64618-aba7-4a73-8cc0-0ccd4892c159 path=/api/studio/mcp-credentials method=POST status=403 durationMs=0
+platform_request requestId=8c3ac2c3-2de9-4e86-96d3-e13b79c7430b path=/api/studio/mcp-credentials method=POST status=201 durationMs=16
+platform_request requestId=c302d817-5f54-4bed-8dec-5d0bedf4bdb4 path=/api/studio/mcp-credentials method=GET status=200 durationMs=11
+platform_request requestId=9fccc892-9287-4a5e-9c38-e274d75ec202 path=/api/studio/mcp-workspaces method=POST status=201 durationMs=17
+platform_request requestId=1166fd59-75ae-45db-9643-e8316b9b03e1 path=/api/studio/mcp-workspaces/f556b82a-1151-4d39-82de-6c7310566647 method=PATCH status=428 durationMs=8
+platform_request requestId=4836450e-d9bb-4e4f-93c7-a3e0d9ed3a81 path=/api/studio/mcp-workspaces/f556b82a-1151-4d39-82de-6c7310566647 method=PATCH status=200 durationMs=14
+platform_request requestId=e768f614-c620-4410-94ee-2efda5df3a54 path=/api/studio/mcp-workspaces/f556b82a-1151-4d39-82de-6c7310566647 method=PATCH status=409 durationMs=12
+platform_request requestId=5974842a-5a2a-43d3-a2e9-362a2b314eb5 path=/api/studio/mcp-workspaces method=GET status=200 durationMs=17
+platform_request requestId=b08ca451-94d5-475d-b510-e9b4f0702f2e path=/api/studio/mcp-workspaces method=GET status=400 durationMs=8
+platform_request requestId=e80ed8d0-1e4a-4f45-b8b0-a5a98bf41b7b path=/api/auth/captcha method=GET status=200 durationMs=6
+platform_request requestId=b4f321c4-5985-4140-8e26-847ff9747ee8 path=/api/auth/login/password method=POST status=200 durationMs=63
+platform_request requestId=b962e180-c246-4c66-b7b0-ac319b04f01e path=/api/skill-workspaces method=POST status=201 durationMs=19
+platform_request requestId=610427c1-1641-47bb-9263-b5e0d3be6c70 path=/api/skill-workspaces/d904f668-56c1-3ead-b980-9cb6196973e8/versions method=GET status=200 durationMs=9
+platform_request requestId=dd05a84d-6c1a-421b-a3bb-4c5672fc3b3e path=/api/skill-workspaces/d904f668-56c1-3ead-b980-9cb6196973e8 method=GET status=200 durationMs=8
+platform_request requestId=2b2c395c-3180-403f-b40b-a4494f07ee19 path=/api/skill-workspaces/d904f668-56c1-3ead-b980-9cb6196973e8 method=PUT status=200 durationMs=15
+platform_request requestId=0bb43d15-1286-4af3-b43a-ef03241c3c14 path=/api/skill-workspaces/d904f668-56c1-3ead-b980-9cb6196973e8 method=PUT status=409 durationMs=13
+platform_request requestId=2a9b9126-fc78-4c65-8603-c97501982335 path=/api/skill-workspaces/d904f668-56c1-3ead-b980-9cb6196973e8 method=GET status=200 durationMs=8
+platform_request requestId=9450d6bf-4e25-4c59-a382-40830162b8ca path=/api/skill-workspaces/d904f668-56c1-3ead-b980-9cb6196973e8/publish method=POST status=200 durationMs=20
+platform_request requestId=7b96b518-8162-467e-a62c-3d07f73455b1 path=/api/skill-workspaces/d904f668-56c1-3ead-b980-9cb6196973e8/publish method=POST status=200 durationMs=9
+platform_request requestId=9a63df60-fd31-4e36-9087-ebe0a19b81e8 path=/api/skill-workspaces/d904f668-56c1-3ead-b980-9cb6196973e8/versions method=GET status=200 durationMs=10
+platform_request requestId=0b7c6618-38a3-4bd7-9e36-9cc00484bfe6 path=/api/skill-workspaces method=GET status=200 durationMs=16
+platform_request requestId=362e2315-e0c9-4497-b1a7-684ba2018dd3 path=/api/auth/captcha method=GET status=200 durationMs=6
+platform_request requestId=30cf6ef7-d581-4e6b-8566-4af57399f751 path=/api/auth/login/password method=POST status=200 durationMs=51
+platform_request requestId=0a2bed06-b621-4605-980a-7c9d0ceb6cca path=/v2/agents method=POST status=201 durationMs=8
+platform_request requestId=ccfb95bd-89f7-4f36-85b2-91165198ac33 path=/api/agent-resources method=POST status=201 durationMs=11
+platform_request requestId=446efb8f-bb64-4568-9118-1fe6a8c785cb path=/api/agent-resources/d4a71c6b-480e-4f4f-a1d7-011e658cacca method=GET status=401 durationMs=0
+platform_request requestId=1cf803da-808d-44b4-a742-7e2974f9a4b5 path=/api/agent-resources/d4a71c6b-480e-4f4f-a1d7-011e658cacca method=PATCH status=403 durationMs=0
+platform_request requestId=e752f2eb-87fd-4f1d-8335-8ca721d70cfa path=/api/agent-resources/d4a71c6b-480e-4f4f-a1d7-011e658cacca method=PATCH status=200 durationMs=11
+platform_request requestId=8c15e1c7-0de5-4999-9f37-1c32c3a8456e path=/api/agent-resources/d4a71c6b-480e-4f4f-a1d7-011e658cacca method=GET status=200 durationMs=8
+platform_request requestId=277a3770-9cf8-47e2-9a05-82fd35fa3695 path=/api/agent-resources/d4a71c6b-480e-4f4f-a1d7-011e658cacca/versions/1 method=GET status=200 durationMs=7
+platform_request requestId=21ab3672-61ee-46b5-84f1-2b20473dba3c path=/api/agent-resources/d4a71c6b-480e-4f4f-a1d7-011e658cacca method=PATCH status=409 durationMs=10
+platform_request requestId=6ec8ea08-c9d6-48ad-a082-7dcffd0655bb path=/api/agent-resources/d4a71c6b-480e-4f4f-a1d7-011e658cacca method=PATCH status=409 durationMs=9
+platform_request requestId=51ef4e0b-2342-4e4a-b7b7-254f396c011f path=/api/agent-resources/d4a71c6b-480e-4f4f-a1d7-011e658cacca method=GET status=404 durationMs=8
+platform_request requestId=8a86197b-6695-47f9-8fd5-4cc5a68ac9da path=/api/agent-resources/d4a71c6b-480e-4f4f-a1d7-011e658cacca method=PATCH status=404 durationMs=9
+platform_request requestId=32c6678a-3c46-4530-a5c4-09fda28f585a path=/api/auth/captcha method=GET status=200 durationMs=3
+platform_request requestId=ab0f24f5-d2d6-40d4-be1f-6e6bb58ba078 path=/api/auth/login/password method=POST status=200 durationMs=65
+platform_request requestId=e48d62b2-2432-4fd4-97f5-2861c316ed8f path=/api/studio/mcp-workspaces method=POST status=201 durationMs=11
+platform_request requestId=ea5fa87c-5698-43bf-939a-299de704a674 path=/api/studio/mcp-workspaces/a98ada21-21bb-40d2-b65d-25ea78c823f3/discover method=POST status=200 durationMs=18
+platform_request requestId=22557cb7-21ef-49a0-88ec-889fe614da77 path=/api/studio/mcp-workspaces/a98ada21-21bb-40d2-b65d-25ea78c823f3/test-calls method=POST status=409 durationMs=16
+platform_request requestId=b9b87488-6364-4981-9a28-6ebe2bdf625f path=/api/studio/mcp-workspaces/a98ada21-21bb-40d2-b65d-25ea78c823f3/test-calls method=GET status=200 durationMs=14
+platform_request requestId=3f1510a0-8999-4b3c-8ab1-258b47f05f05 path=/api/studio/mcp-workspaces/a98ada21-21bb-40d2-b65d-25ea78c823f3/test-calls/9c8d3502-c2bd-3afd-aec5-cf230c5aea29 method=GET status=200 durationMs=14
+platform_request requestId=158dd8a1-4870-4a21-b7db-04b0ba94fa5c path=/api/studio/mcp-workspaces/a98ada21-21bb-40d2-b65d-25ea78c823f3/test-calls method=POST status=409 durationMs=11
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.638 s -- in io.agentstudio.platform.WorkspaceHttpApiTest
+[INFO] Running io.agentstudio.platform.FixedMemoryDefinitionTest
+official_request component=control method=GET path=/api/v1/namespaces/studio-f5550bc9b9a1cc1b774dec2e439c515b714ba49365fcbfab status=200 durationMs=2
+official_request component=control method=POST path=/api/memory-stores status=200 durationMs=1
+official_request component=control method=GET path=/api/memory-stores/ms_1 status=200 durationMs=1
+official_request component=control method=PUT path=/api/memory-stores/ms_1/memories/seed_txt status=200 durationMs=2
+official_request component=control method=GET path=/api/memory-stores/ms_1/memories/seed_txt status=200 durationMs=2
+official_request component=control method=GET path=/api/v1/agents/c41b1997-25a6-3f45-9b73-006031dd7dc0 status=404 durationMs=1
+official_request component=control method=POST path=/api/workspaces status=200 durationMs=4
+official_request component=control method=PUT path=/api/workspaces/ws_fixed/file status=200 durationMs=1
+official_request component=control method=PUT path=/api/workspaces/ws_fixed/file status=200 durationMs=1
+official_request component=control method=POST path=/api/workspaces/ws_fixed/publish status=200 durationMs=1
+official_request component=control method=POST path=/api/v1/agents status=200 durationMs=2
+official_request component=control method=GET path=/api/v1/namespaces/studio-d918d1616f5bf00d9cece7df695be06c694f783cf3cbb44c status=200 durationMs=1
+official_request component=control method=POST path=/api/memory-stores status=200 durationMs=1
+official_request component=control method=GET path=/api/memory-stores/ms_2 status=200 durationMs=1
+official_request component=control method=PUT path=/api/memory-stores/ms_2/memories/seed_txt status=200 durationMs=2
+official_request component=control method=GET path=/api/memory-stores/ms_2/memories/seed_txt status=200 durationMs=1
+official_request component=control method=GET path=/api/v1/agents/611100c4-1035-3dfb-b5a6-0bb969e93e0b status=404 durationMs=1
+official_request component=control method=POST path=/api/workspaces status=200 durationMs=1
+official_request component=control method=PUT path=/api/workspaces/ws_fixed/file status=200 durationMs=1
+official_request component=control method=PUT path=/api/workspaces/ws_fixed/file status=200 durationMs=1
+official_request component=control method=POST path=/api/workspaces/ws_fixed/publish status=200 durationMs=2
+official_request component=control method=POST path=/api/v1/agents status=200 durationMs=2
+official_request component=control method=GET path=/api/memory-stores/ms_1 status=200 durationMs=1
+official_request component=control method=GET path=/api/memory-stores/ms_1/memories/seed_txt status=200 durationMs=1
+official_request component=control method=GET path=/api/v1/agents/c41b1997-25a6-3f45-9b73-006031dd7dc0 status=200 durationMs=1
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.764 s -- in io.agentstudio.platform.FixedMemoryDefinitionTest
+[INFO] 
+[INFO] Results:
+[INFO] 
+[INFO] Tests run: 61, Failures: 0, Errors: 0, Skipped: 0
+[INFO] 
+[INFO] 
+[INFO] --- jar:3.4.2:jar (default-jar) @ studio-platform-java ---
+[INFO] Building jar: /Users/ahs/project/Agents/AI-Studio/project/.local/verification/fixed-memory-platform-20261102/project/target/studio-platform-java-0.1.0.jar
+[INFO] 
+[INFO] --- shade:3.6.1:shade (default) @ studio-platform-java ---
+[WARNING] guava-33.3.1-jre.jar, jackson-annotations-2.18.0.jar, jackson-core-2.18.0.jar, jackson-databind-2.18.0.jar, jackson-dataformat-yaml-2.18.4.jar define 1 overlapping resource: 
+[WARNING]   - META-INF/LICENSE
+[WARNING] jackson-annotations-2.18.0.jar, jackson-core-2.18.0.jar, jackson-databind-2.18.0.jar, jackson-dataformat-yaml-2.18.4.jar define 1 overlapping resource: 
+[WARNING]   - META-INF/NOTICE
+[WARNING] HikariCP-6.3.3.jar, annotations-13.0.jar, bcprov-jdk18on-1.81.1.jar, checker-qual-3.43.0.jar, common-image-3.12.0.jar, common-io-3.12.0.jar, common-lang-3.12.0.jar, commons-codec-1.17.1.jar, commons-compress-1.27.1.jar, commons-io-2.16.1.jar, commons-lang3-3.16.0.jar, error_prone_annotations-2.28.0.jar, failureaccess-1.0.2.jar, guava-33.3.1-jre.jar, imageio-core-3.12.0.jar, imageio-metadata-3.12.0.jar, imageio-webp-3.12.0.jar, itu-1.14.0.jar, j2objc-annotations-3.0.0.jar, jackson-annotations-2.18.0.jar, jackson-core-2.18.0.jar, jackson-databind-2.18.0.jar, jackson-dataformat-yaml-2.18.4.jar, json-schema-validator-2.0.4.jar, jsr305-3.0.2.jar, kotlin-stdlib-1.8.21.jar, kotlin-stdlib-common-1.9.10.jar, kotlin-stdlib-jdk7-1.8.21.jar, kotlin-stdlib-jdk8-1.8.21.jar, listenablefuture-9999.0-empty-to-avoid-conflict-with-guava.jar, minio-8.5.17.jar, mysql-connector-j-9.3.0.jar, okhttp-4.12.0.jar, okio-3.6.0.jar, okio-jvm-3.6.0.jar, protobuf-java-4.29.0.jar, simple-xml-safe-2.7.1.jar, slf4j-api-2.0.17.jar, slf4j-nop-2.0.16.jar, snakeyaml-2.3.jar, snappy-java-1.1.10.7.jar, studio-contracts-0.1.0.jar, studio-platform-java-0.1.0.jar define 1 overlapping resource: 
+[WARNING]   - META-INF/MANIFEST.MF
+[WARNING] commons-codec-1.17.1.jar, commons-compress-1.27.1.jar, commons-io-2.16.1.jar, commons-lang3-3.16.0.jar define 1 overlapping resource: 
+[WARNING]   - META-INF/NOTICE.txt
+[WARNING] okio-3.6.0.jar, okio-jvm-3.6.0.jar define 1 overlapping resource: 
+[WARNING]   - META-INF/okio.kotlin_module
+[WARNING] bcprov-jdk18on-1.81.1.jar, commons-codec-1.17.1.jar, commons-compress-1.27.1.jar, commons-io-2.16.1.jar, commons-lang3-3.16.0.jar, error_prone_annotations-2.28.0.jar, itu-1.14.0.jar, j2objc-annotations-3.0.0.jar, jackson-core-2.18.0.jar, jackson-databind-2.18.0.jar, jackson-dataformat-yaml-2.18.4.jar, json-schema-validator-2.0.4.jar, kotlin-stdlib-1.8.21.jar, kotlin-stdlib-jdk7-1.8.21.jar, kotlin-stdlib-jdk8-1.8.21.jar, slf4j-api-2.0.17.jar, slf4j-nop-2.0.16.jar, snakeyaml-2.3.jar define 1 overlapping classes: 
+[WARNING]   - META-INF.versions.9.module-info
+[WARNING] checker-qual-3.43.0.jar, commons-codec-1.17.1.jar, commons-compress-1.27.1.jar, commons-io-2.16.1.jar, commons-lang3-3.16.0.jar, slf4j-api-2.0.17.jar, slf4j-nop-2.0.16.jar define 1 overlapping resource: 
+[WARNING]   - META-INF/LICENSE.txt
+[WARNING] maven-shade-plugin has detected that some files are
+[WARNING] present in two or more JARs. When this happens, only one
+[WARNING] single version of the file is copied to the uber jar.
+[WARNING] Usually this is not harmful and you can skip these warnings,
+[WARNING] otherwise try to manually exclude artifacts based on
+[WARNING] mvn dependency:tree -Ddetail=true and the above output.
+[WARNING] See https://maven.apache.org/plugins/maven-shade-plugin/
+[INFO] Replacing original artifact with shaded artifact.
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD SUCCESS
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  43.980 s
+[INFO] Finished at: 2026-11-02T01:59:16+08:00
+[INFO] ------------------------------------------------------------------------

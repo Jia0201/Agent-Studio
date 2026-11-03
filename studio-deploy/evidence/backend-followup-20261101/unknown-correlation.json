@@ -1,0 +1,75 @@
+{
+  "at": "2026-11-01T15:16:48.049061+00:00",
+  "profile": "read-only-session-correlation",
+  "platformSessionId": "681c4486-9558-32db-a11d-0da56ce59c9e",
+  "requests": [
+    {
+      "path": "/v2/sessions/681c4486-9558-32db-a11d-0da56ce59c9e",
+      "status": 200,
+      "durationMs": 343
+    },
+    {
+      "path": "/api/v1/chats/4f37722f-502b-4032-baa4-ae9dc73c95ee",
+      "status": 200,
+      "durationMs": 1587
+    },
+    {
+      "path": "/api/v1/sessions/0b40a18f-dba5-4347-b99a-3a745347c293",
+      "status": 200,
+      "durationMs": 3094
+    }
+  ],
+  "correlation": {
+    "officialSessionId": "0b40a18f-dba5-4347-b99a-3a745347c293",
+    "officialRuntimeSessionId": "sess_c3f09fcb3867",
+    "officialChatId": "4f37722f-502b-4032-baa4-ae9dc73c95ee",
+    "officialAgentId": "ef4f26c3-2ff7-3f89-b8a2-cb0ad413cf40",
+    "agentId": "0d0db5b6-9750-4fff-b1d2-a996bc0bc1b3",
+    "configurationRevision": "7",
+    "createdAt": "2026-11-01T14:46:11.571693Z"
+  },
+  "officialChat": {
+    "id": "4f37722f-502b-4032-baa4-ae9dc73c95ee",
+    "sessionId": "0b40a18f-dba5-4347-b99a-3a745347c293",
+    "runtimeSessionId": "sess_c3f09fcb3867",
+    "agentId": "ef4f26c3-2ff7-3f89-b8a2-cb0ad413cf40",
+    "status": "active",
+    "createdAt": "2026-11-01T22:46:56.019851+08:00",
+    "updatedAt": "2026-11-01T22:46:56.019851+08:00"
+  },
+  "officialSessionKeys": [
+    "runtime",
+    "id",
+    "tenant",
+    "sessionId",
+    "agentId",
+    "bindingId",
+    "agentInstanceId",
+    "agentName",
+    "namespace",
+    "framework",
+    "phase",
+    "originType",
+    "originRef",
+    "taskContext",
+    "startedAt",
+    "lastActiveAt",
+    "createdAt",
+    "updatedAt"
+  ],
+  "officialSession": {
+    "id": "0b40a18f-dba5-4347-b99a-3a745347c293",
+    "sessionId": "sess_c3f09fcb3867",
+    "phase": "active",
+    "status": null,
+    "busy": null,
+    "instanceHealthy": null,
+    "instanceRef": null,
+    "createdAt": "2026-11-01T22:46:53.414484+08:00",
+    "updatedAt": "2026-11-01T22:46:53.414484+08:00",
+    "lastActivityAt": null
+  },
+  "runtime": {
+    "kind": "managed"
+  }
+}

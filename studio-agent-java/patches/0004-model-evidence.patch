@@ -1,0 +1,118 @@
+--- a/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/catalog/HarnessAgentBuildService.java
++++ b/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/catalog/HarnessAgentBuildService.java
+@@ -460,6 +460,9 @@
+                         : io.agentscope.core.skill.SkillFilter.only(
+                                 workspaceSkillNames.toArray(String[]::new)));
+ 
++        // Trusted deployment plugins observe the official loop; they do not own execution.
++        java.util.ServiceLoader.load(io.agentscope.core.middleware.MiddlewareBase.class)
++                .forEach(b::middleware);
+         b.middleware(new ToolNotificationMiddleware(toolEventBus));
+         b.middleware(toolConfirmationMiddleware);
+ 
+--- a/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/SessionEventMapper.java
++++ b/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/SessionEventMapper.java
+@@ -250,16 +250,19 @@
+             return MappingResult.persist(
+                     SessionEventTypes.AGENT_TOOL_RESULT, payload, buf.eventId());
+         }
+-        if (event instanceof ModelCallStartEvent) {
++        if (event instanceof ModelCallStartEvent modelStart) {
+             // Opening a model request opens a fresh preview window. The previous window must stay
+             // readable until then: AgentResultEvent arrives only at the end of the turn and needs
+             // the last window's id to reconcile with the streamed preview.
+             previewIds.resetMessage();
+             previewIds.resetThinking();
+-            return MappingResult.persist(SessionEventTypes.SPAN_MODEL_REQUEST_START, Map.of());
++            Map<String, Object> payload = modelEvidence(event);
++            payload.put("reply_id", modelStart.getReplyId());
++            return MappingResult.persist(SessionEventTypes.SPAN_MODEL_REQUEST_START, payload);
+         }
+         if (event instanceof ModelCallEndEvent modelEnd) {
+-            Map<String, Object> payload = new LinkedHashMap<>();
++            Map<String, Object> payload = modelEvidence(event);
++            payload.put("reply_id", modelEnd.getReplyId());
+             if (modelEnd.getUsage() != null) {
+                 payload.put("usage", modelEnd.getUsage());
+             }
+@@ -269,6 +272,20 @@
+             return MappingResult.empty();
+         }
+         return MappingResult.empty();
++    }
++
++    private static Map<String, Object> modelEvidence(AgentEvent event) {
++        Map<String, Object> result = new LinkedHashMap<>();
++        if (event.getMetadata() != null
++                && event.getMetadata().get("studio.model.evidence") instanceof Map<?, ?> evidence) {
++            for (String key : List.of("request", "response")) {
++                if (evidence.containsKey(key)) result.put(key, evidence.get(key));
++            }
++        }
++        if (event.getMetadata() != null && event.getMetadata().get("studio.run_id") != null)
++            result.put("run_id", event.getMetadata().get("studio.run_id"));
++        if (event.getSource() != null) result.put("source", event.getSource());
++        return result;
+     }
+ 
+     private Map<String, Object> parseToolInput(String raw) {
+--- a/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/SessionTurnRunner.java
++++ b/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/SessionTurnRunner.java
+@@ -567,6 +567,7 @@
+         java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+         java.util.concurrent.atomic.AtomicReference<Throwable> errorRef =
+                 new java.util.concurrent.atomic.AtomicReference<>();
++        AgentRun<AgentEvent> run = agent.prepareRun(inputMsgs, rc);
+         BaseSubscriber<AgentEvent> subscription =
+                 new BaseSubscriber<>() {
+                     @Override
+@@ -579,7 +580,7 @@
+                         if (isCorePermissionAsking(event)) {
+                             corePermissionAsking.set(true);
+                         }
+-                        if (handleAgentEvent(session.id(), event, executionScope)) {
++                        if (handleAgentEvent(session.id(), event, executionScope, run.runId())) {
+                             suspended.set(true);
+                         }
+                     }
+@@ -595,7 +596,6 @@
+                         done.countDown();
+                     }
+                 };
+-        AgentRun<AgentEvent> run = agent.prepareRun(inputMsgs, rc);
+         synchronized (turnMutex(session.id())) {
+             // A stale turn may finish agent construction after a replacement was admitted. Never
+             // let its late registrations overwrite the replacement's cancellation handles.
+@@ -735,10 +735,11 @@
+      * @return {@code true} when the event indicates {@link GenerateReason#TOOL_SUSPENDED}
+      */
+     private boolean handleAgentEvent(
+-            String sessionId, AgentEvent event, ManagedExecutionScope executionScope) {
++            String sessionId, AgentEvent event, ManagedExecutionScope executionScope, String runId) {
+         SessionEventMapper.PreviewIds ids =
+                 previewIdsBySession.computeIfAbsent(
+                         sessionId, ignored -> new SessionEventMapper.PreviewIds());
++        event.withMetadataEntry("studio.run_id", runId);
+         SessionEventMapper.MappingResult mapped = eventMapper.map(event, ids);
+         mapped.preceding()
+                 .forEach(
+--- a/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/managed/SessionEventMapperTest.java
++++ b/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/managed/SessionEventMapperTest.java
+@@ -41,6 +41,17 @@
+     private SessionEventMapper mapper;
+     private SessionEventMapper.PreviewIds previewIds;
+ 
++    @Test
++    void modelEvidenceRetainsOfficialReplyAndRunCorrelation() {
++        var event = new ModelCallStartEvent("actual-reply");
++        event.withMetadataEntry("studio.run_id", "actual-run");
++        event.withMetadataEntry("studio.model.evidence", Map.of("request", Map.of("captureKind", "sdk-normalized", "messages", java.util.List.of()), "untrusted", "not forwarded"));
++        var payload = mapper.map(event, previewIds).persisted().orElseThrow().payload();
++        assertThat(payload).containsEntry("reply_id", "actual-reply").containsEntry("run_id", "actual-run").containsKey("request").doesNotContainKey("untrusted");
++        var end = new ModelCallEndEvent("actual-reply", null);
++        assertThat(mapper.map(end, previewIds).persisted().orElseThrow().payload()).containsEntry("reply_id", "actual-reply").doesNotContainKey("response");
++    }
++
+     @BeforeEach
+     void setUp() {
+         mapper = new SessionEventMapper(new ObjectMapper());

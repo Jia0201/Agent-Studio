@@ -1,0 +1,306 @@
+{
+  "chat": [
+    {
+      "key": "system",
+      "label": "系统提示词",
+      "support": "supported",
+      "type": "string",
+      "maxLength": 32000,
+      "platformDefaultMode": "provider-default",
+      "advanced": false,
+      "description": "作为本次对话的系统级指令。",
+      "definitionVersion": 1
+    },
+    {
+      "key": "temperature",
+      "label": "温度",
+      "support": "supported",
+      "type": "number",
+      "min": 0,
+      "max": 2,
+      "step": 0.1,
+      "platformDefaultMode": "provider-default",
+      "advanced": false,
+      "description": "控制输出随机性，越低通常越稳定。",
+      "definitionVersion": 1
+    },
+    {
+      "key": "top_p",
+      "label": "Top-p（核采样）",
+      "support": "supported",
+      "type": "number",
+      "min": 0,
+      "max": 1,
+      "step": 0.05,
+      "platformDefaultMode": "provider-default",
+      "advanced": false,
+      "description": "控制累计概率候选范围。",
+      "definitionVersion": 1
+    },
+    {
+      "key": "top_k",
+      "label": "Top-k",
+      "support": "supported",
+      "type": "integer",
+      "min": 0,
+      "max": 1000000,
+      "step": 1,
+      "platformDefaultMode": "provider-default",
+      "advanced": true,
+      "description": "限制每步采样的候选 Token 数量。",
+      "definitionVersion": 1
+    },
+    {
+      "key": "max_tokens",
+      "label": "最大输出 Token",
+      "support": "supported",
+      "type": "integer",
+      "min": 1,
+      "max": 131072,
+      "step": 1,
+      "platformDefaultMode": "provider-default",
+      "advanced": true,
+      "definitionVersion": 1
+    },
+    {
+      "key": "thinking_mode",
+      "label": "思考模式",
+      "support": "supported",
+      "type": "enum",
+      "options": [
+        "enabled",
+        "disabled"
+      ],
+      "platformDefaultMode": "provider-default",
+      "advanced": true,
+      "definitionVersion": 1
+    },
+    {
+      "key": "reasoning_effort",
+      "label": "思考强度",
+      "support": "supported",
+      "type": "enum",
+      "options": [
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "max"
+      ],
+      "platformDefaultMode": "provider-default",
+      "advanced": true,
+      "definitionVersion": 1
+    },
+    {
+      "key": "tools",
+      "label": "函数定义",
+      "support": "supported",
+      "type": "json",
+      "platformDefaultMode": "provider-default",
+      "advanced": true,
+      "definitionVersion": 1
+    }
+  ],
+  "image": [
+    {
+      "key": "size",
+      "label": "输出尺寸",
+      "support": "supported",
+      "type": "enum",
+      "options": [
+        "1024x1024",
+        "1536x1024",
+        "1024x1536",
+        "1280x720",
+        "720x1280"
+      ],
+      "platformDefaultMode": "provider-default",
+      "advanced": false,
+      "definitionVersion": 1
+    },
+    {
+      "key": "n",
+      "label": "图片张数",
+      "support": "supported",
+      "type": "integer",
+      "min": 1,
+      "max": 4,
+      "step": 1,
+      "platformDefaultMode": "provider-default",
+      "advanced": false,
+      "definitionVersion": 1
+    },
+    {
+      "key": "quality",
+      "label": "图像质量",
+      "support": "supported",
+      "type": "enum",
+      "options": [
+        "auto",
+        "low",
+        "medium",
+        "high"
+      ],
+      "platformDefaultMode": "provider-default",
+      "advanced": false,
+      "definitionVersion": 1
+    }
+  ],
+  "image-edit": [
+    {
+      "key": "size",
+      "label": "输出尺寸",
+      "support": "supported",
+      "type": "enum",
+      "options": [
+        "1024x1024",
+        "1536x1024",
+        "1024x1536",
+        "1280x720",
+        "720x1280"
+      ],
+      "platformDefaultMode": "provider-default",
+      "advanced": false,
+      "definitionVersion": 1
+    },
+    {
+      "key": "n",
+      "label": "图片张数",
+      "support": "supported",
+      "type": "integer",
+      "min": 1,
+      "max": 4,
+      "step": 1,
+      "platformDefaultMode": "provider-default",
+      "advanced": false,
+      "definitionVersion": 1
+    },
+    {
+      "key": "quality",
+      "label": "图像质量",
+      "support": "supported",
+      "type": "enum",
+      "options": [
+        "auto",
+        "low",
+        "medium",
+        "high"
+      ],
+      "platformDefaultMode": "provider-default",
+      "advanced": false,
+      "definitionVersion": 1
+    }
+  ],
+  "tts": [
+    {
+      "key": "voice",
+      "label": "音色",
+      "support": "supported",
+      "type": "string",
+      "maxLength": 60,
+      "platformDefaultMode": "provider-default",
+      "advanced": false,
+      "definitionVersion": 1
+    },
+    {
+      "key": "speed",
+      "label": "语速",
+      "support": "supported",
+      "type": "number",
+      "min": 0.25,
+      "max": 4,
+      "step": 0.25,
+      "platformDefaultMode": "provider-default",
+      "advanced": false,
+      "definitionVersion": 1
+    },
+    {
+      "key": "response_format",
+      "label": "音频格式",
+      "support": "supported",
+      "type": "enum",
+      "options": [
+        "mp3",
+        "wav",
+        "aac",
+        "flac",
+        "opus"
+      ],
+      "platformDefaultMode": "provider-default",
+      "advanced": false,
+      "definitionVersion": 1
+    }
+  ],
+  "asr": [
+    {
+      "key": "language",
+      "label": "识别语言",
+      "support": "supported",
+      "type": "string",
+      "maxLength": 12,
+      "platformDefaultMode": "provider-default",
+      "advanced": false,
+      "definitionVersion": 1
+    }
+  ],
+  "video": [
+    {
+      "key": "size",
+      "label": "输出尺寸",
+      "support": "supported",
+      "type": "enum",
+      "options": [
+        "1024x1024",
+        "1536x1024",
+        "1024x1536",
+        "1280x720",
+        "720x1280"
+      ],
+      "platformDefaultMode": "provider-default",
+      "advanced": false,
+      "definitionVersion": 1
+    },
+    {
+      "key": "seconds",
+      "label": "视频时长（秒）",
+      "support": "supported",
+      "type": "enum",
+      "options": [
+        "4",
+        "8",
+        "12"
+      ],
+      "platformDefaultMode": "provider-default",
+      "advanced": false,
+      "definitionVersion": 1
+    }
+  ],
+  "embedding": [
+    {
+      "key": "dimensions",
+      "label": "向量维度",
+      "support": "supported",
+      "type": "integer",
+      "min": 1,
+      "max": 65536,
+      "step": 1,
+      "platformDefaultMode": "provider-default",
+      "advanced": false,
+      "definitionVersion": 1
+    }
+  ],
+  "rerank": [
+    {
+      "key": "top_n",
+      "label": "返回条数",
+      "support": "supported",
+      "type": "integer",
+      "min": 1,
+      "max": 100,
+      "step": 1,
+      "platformDefaultMode": "provider-default",
+      "advanced": false,
+      "definitionVersion": 1
+    }
+  ]
+}

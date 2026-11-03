@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-studio.local/schemas/mcp-workspace-test-receipt.schema.json",
+  "type": "object",
+  "properties": {
+    "operationId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "state": {
+      "enum": [
+        "completed",
+        "failed",
+        "unknown"
+      ]
+    },
+    "errorCode": {
+      "type": "string"
+    },
+    "dispatchStatus": {
+      "const": "not_dispatched"
+    },
+    "tool": {
+      "type": "string"
+    },
+    "configurationDigest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "configurationRevision": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]{0,18}$"
+    },
+    "catalogHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "outdated": {
+      "type": "boolean"
+    },
+    "startedAt": {
+      "type": "string"
+    },
+    "completedAt": {
+      "type": "string"
+    },
+    "arguments": {
+      "type": "object"
+    },
+    "result": {
+      "type": "object"
+    },
+    "error": {
+      "const": "TOOL_RESULT_UNKNOWN"
+    }
+  },
+  "required": [
+    "operationId",
+    "state",
+    "tool",
+    "configurationDigest",
+    "configurationRevision",
+    "outdated"
+  ],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "state": {
+            "const": "unknown"
+          }
+        }
+      },
+      "then": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "result"
+              ]
+            },
+            {
+              "required": [
+                "completedAt"
+              ]
+            },
+            {
+              "required": [
+                "dispatchStatus"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "dispatchStatus"
+        ]
+      },
+      "then": {
+        "properties": {
+          "state": {
+            "const": "failed"
+          }
+        },
+        "required": [
+          "errorCode"
+        ]
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "error"
+        ]
+      },
+      "then": {
+        "properties": {
+          "state": {
+            "const": "unknown"
+          }
+        }
+      }
+    }
+  ]
+}

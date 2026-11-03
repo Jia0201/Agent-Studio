@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "kind": {
+      "const": "mobile_home"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "\\S"
+    },
+    "applicationId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "style": {
+      "enum": [
+        "chatgpt",
+        "doubao",
+        "gemini",
+        "qwen",
+        "deepseek"
+      ]
+    },
+    "title": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 120
+    },
+    "inputPlaceholder": {
+      "type": "string",
+      "maxLength": 80
+    },
+    "questions": {
+      "type": "array",
+      "maxItems": 6,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200,
+        "pattern": "\\S"
+      }
+    },
+    "showHistory": {
+      "type": "boolean"
+    },
+    "showAttachments": {
+      "const": false
+    },
+    "showVoice": {
+      "const": false
+    },
+    "cardVersionIds": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "string",
+        "format": "uuid"
+      }
+    }
+  },
+  "required": [
+    "kind",
+    "name",
+    "applicationId",
+    "style",
+    "title",
+    "description",
+    "inputPlaceholder",
+    "questions",
+    "showHistory",
+    "showAttachments",
+    "showVoice",
+    "cardVersionIds"
+  ]
+}

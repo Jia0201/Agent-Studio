@@ -1,0 +1,65 @@
+import {forwardRef,useEffect,useImperativeHandle,useRef,useState} from 'react';
+import {RefreshCw} from 'lucide-react';
+import {Button} from '../../../../workbench-ui';
+import type {H5Command,H5Notice} from '@agent-studio/contracts/h5-control';
+import {isH5Command} from '@agent-studio/contracts/h5-control';
+import {errorText} from '../../../api';
+import '../h5-experience.css';
+
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export function isH5Notice(value:unknown):value is H5Notice{
+ if(!value||typeof value!=='object'||Array.isArray(value))return false;const v=value as Record<string,unknown>;
+ if(v.protocolVersion!==1||typeof v.nonce!=='string'||!/^[A-Za-z0-9_-]{16,128}$/.test(v.nonce))return false;
+ const keys=['type','protocolVersion','nonce'];
+ if(v.type==='agent-studio.h5.ack'){keys.push('requestId','status','code');if(typeof v.requestId!=='string'||!/^[A-Za-z0-9_-]{1,64}$/.test(v.requestId)||!['ok','rejected'].includes(String(v.status))||v.code!==undefined&&typeof v.code!=='string')return false;}
+ else if(v.type==='agent-studio.h5.session-changed'){keys.push('sessionId');if(v.sessionId!==null&&(typeof v.sessionId!=='string'||!uuid.test(v.sessionId)))return false;}
+ else if(v.type==='agent-studio.h5.run-changed'){keys.push('sessionId','runId','status');if(typeof v.sessionId!=='string'||!uuid.test(v.sessionId)||v.runId!==null&&(typeof v.runId!=='string'||v.runId.length<1||v.runId.length>128)||v.status!==undefined&&(typeof v.status!=='string'||v.status.length>64))return false;}
+ else if(v.type==='agent-studio.h5.authorization-expired'){keys.push('code');if(typeof v.code!=='string'||v.code.length>128)return false;}
+ else return false;
+ return Object.keys(v).every(key=>keys.includes(key));
+}
+export function previewUrl(raw:string,id:string,parentOrigin:string){
+ const url=new URL(raw);if(!['http:','https:'].includes(url.protocol)||url.username||url.password||url.search||url.hash||!uuid.test(id))throw new Error('H5 连接配置无效');
+ url.pathname=url.pathname.replace(/\/?$/,'/')+'preview/'+encodeURIComponent(id);url.searchParams.set('parentOrigin',parentOrigin);return url.href;
+}
+export type H5FrameHandle={command:(type:'new-session'|'select-session',sessionId?:string)=>Promise<void>;open:()=>void;reconnect:()=>void};
+type Props={href:string;reason?:string;ticket:(nonce:string,audience:string,signal:AbortSignal)=>Promise<{ticket:string;expiresAt:string}>;onNotice?:(notice:H5Notice)=>void;onConnected?:(connected:boolean)=>void;onError?:(message:string)=>void};
+export const H5Frame=forwardRef<H5FrameHandle,Props>(function H5Frame({href,reason,ticket,onNotice,onConnected,onError},ref){
+ const frame=useRef<HTMLIFrameElement>(null),popup=useRef<Window|null>(null),callbacks=useRef({ticket,onNotice,onConnected,onError});callbacks.current={ticket,onNotice,onConnected,onError};
+ const connection=useRef<{source:Window;nonce:string}|null>(null),commands=useRef(new Map<string,{resolve:()=>void;reject:(error:Error)=>void;timer:ReturnType<typeof setTimeout>}>());
+ const [generation,setGeneration]=useState(0),[status,setStatus]=useState('loading'),[message,setMessage]=useState('');
+ const origin=href?new URL(href).origin:'';
+ const rejectCommands=(reason:string)=>{for(const request of commands.current.values()){clearTimeout(request.timer);request.reject(new Error(reason));}commands.current.clear();};
+ useImperativeHandle(ref,()=>({
+  reconnect:()=>setGeneration(value=>value+1),
+  open:()=>{if(!href)return;popup.current=window.open(href,'_blank');if(!popup.current)callbacks.current.onError?.('浏览器阻止了新窗口，请允许后重试。');},
+  command:(type,sessionId)=>new Promise<void>((resolve,reject)=>{
+   const connected=connection.current;if(!connected){reject(new Error('H5 尚未连接，请连接后重试。'));return;}
+   const requestId=crypto.randomUUID(),base={protocolVersion:1 as const,nonce:connected.nonce,requestId},value=type==='new-session'?{...base,type:'agent-studio.h5.new-session' as const}:{...base,type:'agent-studio.h5.select-session' as const,sessionId};
+   if(!isH5Command(value)){reject(new Error('会话控制标识无效。'));return;}
+   const timer=setTimeout(()=>{commands.current.delete(requestId);reject(new Error('会话切换尚未确认，请刷新记录核对。'));},25000);commands.current.set(requestId,{resolve,reject,timer});connected.source.postMessage(value satisfies H5Command,origin);
+  }),
+ }),[href,origin]);
+ useEffect(()=>{
+  connection.current=null;setStatus('loading');setMessage('');callbacks.current.onConnected?.(false);rejectCommands('预览连接已更换。');if(!href)return;
+  let alive=true;const issued=new Map<Window,string>(),abort=new AbortController();const deadline=setTimeout(()=>{if(alive&&!connection.current){setStatus('failed');setMessage('H5 服务连接超时，请重新连接。');}},25000);
+  const receive=async(event:MessageEvent)=>{
+   const source=event.source===frame.current?.contentWindow?frame.current.contentWindow:event.source===popup.current?popup.current:null;if(!source||event.origin!==origin||event.data?.protocolVersion!==1)return;
+   const data=event.data,isFrame=source===frame.current?.contentWindow;
+   if(data.type==='agent-studio.h5.ready'){
+    if(typeof data.nonce!=='string'||!/^[A-Za-z0-9_-]{16,128}$/.test(data.nonce)||issued.get(source)===data.nonce)return;
+    issued.set(source,data.nonce);if(isFrame){setStatus('authorizing');connection.current=null;callbacks.current.onConnected?.(false);}
+    try{const result=await callbacks.current.ticket(data.nonce,origin,abort.signal);if(!alive||issued.get(source)!==data.nonce)return;if(!result.ticket||!Number.isFinite(Date.parse(result.expiresAt))||Date.parse(result.expiresAt)<=Date.now())throw new Error('预览授权已失效，请重新连接。');source.postMessage({type:'agent-studio.h5.bootstrap',protocolVersion:1,nonce:data.nonce,ticket:result.ticket},origin);}catch(cause){if(!alive)return;const text=errorText(cause);if(isFrame){setStatus('failed');setMessage(text);clearTimeout(deadline);}callbacks.current.onError?.(text);}return;
+   }
+   if(issued.get(source)!==data.nonce)return;
+   if(data.type==='agent-studio.h5.connected'){if(isFrame){connection.current={source,nonce:data.nonce};clearTimeout(deadline);setStatus('connected');setMessage('');callbacks.current.onConnected?.(true);}return;}
+   if(data.type==='agent-studio.h5.error'){if(isFrame){connection.current=null;callbacks.current.onConnected?.(false);rejectCommands('H5 连接失败。');clearTimeout(deadline);setStatus('failed');setMessage('预览授权或加载失败，请重新连接。');}callbacks.current.onError?.('H5 连接失败，请重新连接。');return;}
+   if(!isFrame||!isH5Notice(data))return;
+   if(data.type==='agent-studio.h5.ack'){const request=commands.current.get(data.requestId);if(request){clearTimeout(request.timer);commands.current.delete(data.requestId);if(data.status==='ok')request.resolve();else request.reject(new Error('当前无法切换会话，请先完成或核对手机中的提交。'));}}
+   if(data.type==='agent-studio.h5.authorization-expired'){connection.current=null;setStatus('failed');setMessage('预览授权已失效，请重新连接。');callbacks.current.onConnected?.(false);rejectCommands('预览授权已失效。');}
+   callbacks.current.onNotice?.(data);
+  };
+  window.addEventListener('message',receive);return()=>{alive=false;abort.abort();clearTimeout(deadline);window.removeEventListener('message',receive);connection.current=null;rejectCommands('预览连接已关闭。');};
+ },[href,origin,generation]);
+ return <div className="h5-device"><div className="h5-device-screen">{href&&<iframe key={href+generation} ref={frame} src={href} title="实际 H5 Chatbot" referrerPolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-forms allow-downloads" onError={()=>{connection.current=null;callbacks.current.onConnected?.(false);rejectCommands('H5 服务不可达。');setStatus('failed');setMessage('H5 服务不可达或不允许嵌入。');}}/>}{(!href||status!=='connected')&&<div className="h5-connection" role={message?'alert':'status'}><strong>{message?'连接失败':!href?'预览尚未就绪':status==='authorizing'?'正在连接会话':'正在加载 H5'}</strong><p>{message||reason||'正在读取首页与会话…'}</p>{href&&message&&<Button onClick={()=>setGeneration(value=>value+1)}><RefreshCw/>重新连接</Button>}</div>}</div></div>;
+});

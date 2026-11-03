@@ -1,0 +1,35 @@
+{
+  "startedAt": "2026-11-01T14:35:53.647Z",
+  "profile": "read-only-local-java-http",
+  "browserUsed": false,
+  "methods": [
+    "GET"
+  ],
+  "limitations": [
+    "Source and installed JAR may differ",
+    "Authentication last_seen or HTTP access logs may update normally",
+    "GET success does not validate mutation or official execution",
+    "No response bodies or credentials are persisted"
+  ],
+  "scriptSha256": "d2e4241ebe400a8b7f06dbdfbb69836cc4622cbfbe992c861a88a596c6ba5757",
+  "requests": [
+    {
+      "method": "GET",
+      "path": "/api/auth/me",
+      "module": "identity",
+      "status": 401,
+      "durationMs": 4089,
+      "expected": [
+        200
+      ],
+      "pass": false,
+      "code": "UNAUTHENTICATED"
+    }
+  ],
+  "stopReason": "Existing test login expired or revoked; no login was attempted",
+  "completedAt": "2026-11-01T14:35:57.750Z",
+  "total": 1,
+  "passed": 0,
+  "failed": 1,
+  "result": "blocked"
+}

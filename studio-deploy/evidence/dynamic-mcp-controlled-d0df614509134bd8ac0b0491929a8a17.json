@@ -1,0 +1,15 @@
+{
+  "at": "2026-11-01T12:44:52.158118+00:00",
+  "mode": "controlled remote MCP fixture through Java SDK gateway",
+  "result": "pass",
+  "bindingId": "controlled-d0df614509134bd8ac0b0491929a8a17",
+  "checks": [
+    "service-only registration",
+    "independent operator read-only approval",
+    "binding-scoped consumer cannot manage or cross binding",
+    "actual lookup_order call",
+    "duplicate operation not repeated",
+    "changed request conflicts",
+    "unauthorized tool denied"
+  ]
+}

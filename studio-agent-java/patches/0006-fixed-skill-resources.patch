@@ -1,0 +1,306 @@
+diff --git a/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/catalog/ManagedTeamAssembler.java b/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/catalog/ManagedTeamAssembler.java
+--- a/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/catalog/ManagedTeamAssembler.java
++++ b/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/catalog/ManagedTeamAssembler.java
+@@ -6,7 +6,6 @@
+ import io.agentscope.builder.web.catalog.spec.AgentSpecCodec;
+ import io.agentscope.builder.web.catalog.spec.AgentSpecTypes.*;
+ import io.agentscope.core.skill.SkillFilter;
+-import io.agentscope.core.skill.repository.FileSystemSkillRepository;
+ import io.agentscope.core.state.AgentStateStore;
+ import io.agentscope.harness.agent.HarnessAgent;
+ import io.agentscope.harness.agent.middleware.SubagentEntry;
+@@ -55,7 +54,7 @@
+                 var skillNames = new ArrayList<String>();
+                 for (var skill : definition.path("skills")) skillNames.add(skill.path("name").asText());
+                 child.skillFilter(skillNames.isEmpty() ? SkillFilter.none() : SkillFilter.only(skillNames.toArray(String[]::new)));
+-                if (!skillNames.isEmpty()) child.skillRepositories(List.of(new FileSystemSkillRepository(childWorkspace.resolve("skills"), false)));
++                if (!skillNames.isEmpty()) child.skillRepositories(List.of(new FixedDefinitionSkillRepository(childFiles, skillNames)));
+                 else child.skillRepositories(List.of());
+                 child.middleware(new FixedDeadline(team.path("timeoutMs").asLong(), false));
+                 observers.accept(child);
+@@ -149,7 +148,7 @@
+                     || def.path("maxIters").asInt()<1 || def.path("maxIters").asInt()>32)
+                 throw new IllegalArgumentException("Invalid fixed member definition");
+             def.path("definitionFiles").fieldNames().forEachRemaining(path->{
+-                if (!path.matches("skills/[A-Za-z][A-Za-z0-9_-]{0,79}/SKILL\\.md"))
++                if (!FixedDefinitionSkillRepository.safeSkillPath(path))
+                     throw new IllegalArgumentException("Invalid member Skill path");
+             });
+         }
+diff --git a/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/catalog/FixedDefinitionSkillRepository.java b/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/catalog/FixedDefinitionSkillRepository.java
+new file mode 100644
+--- /dev/null
++++ b/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/catalog/FixedDefinitionSkillRepository.java
+@@ -0,0 +1,49 @@
++package io.agentscope.builder.web.catalog;
++
++import io.agentscope.core.skill.AgentSkill;
++import io.agentscope.core.skill.repository.AgentSkillRepository;
++import io.agentscope.core.skill.repository.AgentSkillRepositoryInfo;
++import io.agentscope.core.skill.util.SkillUtil;
++import java.util.*;
++
++/** Fixed published Skill content. No filesystem fallback and no write operations. */
++final class FixedDefinitionSkillRepository implements AgentSkillRepository {
++    private static final String SOURCE="fixed-definition";
++    private static final Set<String> RESERVED=Set.of("sessions","memory","logs","artifacts","inputs","outputs",".git");
++    private final Map<String,String> files;
++    private final Set<String> allowed;
++    FixedDefinitionSkillRepository(Map<String,String> files,Collection<String> allowed){
++        this.files=Map.copyOf(files);this.allowed=Set.copyOf(allowed);
++        for(var path:this.files.keySet()){
++            if(!safeSkillPath(path)||!this.allowed.contains(path.split("/",3)[1]))throw new IllegalArgumentException("Unapproved fixed Skill resource");
++        }
++        for(var name:this.allowed){
++            if(!name.matches("[A-Za-z][A-Za-z0-9_-]{0,79}")||!this.files.containsKey("skills/"+name+"/SKILL.md"))throw new IllegalArgumentException("Missing fixed Skill instructions");
++            getSkill(name);
++        }
++    }
++    static boolean safeSkillPath(String path){
++        if(path==null||!path.startsWith("skills/")||path.contains("..")||path.contains("\\")||path.contains(":")||path.endsWith("/"))return false;
++        String[] parts=path.split("/",-1);
++        if(parts.length<3||!parts[1].matches("[A-Za-z][A-Za-z0-9_-]{0,79}"))return false;
++        for(String part:parts)if(part.isBlank()||part.startsWith(".")||RESERVED.contains(part.toLowerCase(Locale.ROOT))||part.chars().anyMatch(c->c<32||c==127))return false;
++        return !path.toLowerCase(Locale.ROOT).endsWith(".log.jsonl");
++    }
++    @Override public AgentSkill getSkill(String name){
++        if(!allowed.contains(name))throw new IllegalArgumentException("Skill not in fixed member configuration");
++        String prefix="skills/"+name+"/";Map<String,String> resources=new LinkedHashMap<>();
++        files.forEach((path,content)->{if(path.startsWith(prefix)&&!path.equals(prefix+"SKILL.md"))resources.put(path.substring(prefix.length()),content);});
++        AgentSkill skill=SkillUtil.createFrom(files.get(prefix+"SKILL.md"),resources,SOURCE);
++        if(!name.equals(skill.getName()))throw new IllegalArgumentException("Skill name differs from published path");
++        return skill;
++    }
++    @Override public List<AgentSkill> getAllSkills(){return allowed.stream().sorted().map(this::getSkill).toList();}
++    @Override public List<String> getAllSkillNames(){return allowed.stream().sorted().toList();}
++    @Override public boolean skillExists(String name){return allowed.contains(name);}
++    @Override public boolean save(List<AgentSkill> skills,boolean force){return false;}
++    @Override public boolean delete(String name){return false;}
++    @Override public AgentSkillRepositoryInfo getRepositoryInfo(){return new AgentSkillRepositoryInfo(SOURCE,"published-member-definition",false);}
++    @Override public String getSource(){return SOURCE;}
++    @Override public void setWriteable(boolean writeable){if(writeable)throw new UnsupportedOperationException("Fixed Skill repository is read only");}
++    @Override public boolean isWriteable(){return false;}
++}
+diff --git a/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/catalog/ManagedTeamAssemblerTest.java b/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/catalog/ManagedTeamAssemblerTest.java
+--- a/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/catalog/ManagedTeamAssemblerTest.java
++++ b/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/catalog/ManagedTeamAssemblerTest.java
+@@ -59,17 +59,21 @@
+         });server.start();
+         var child=definition("worker",CHILD);
+         child.withObject("definitionFiles").put("skills/worker_policy/SKILL.md","---\nname: worker_policy\ndescription: Private worker policy\n---\nWORKER POLICY EXACT");
++        child.withObject("definitionFiles").put("skills/worker_policy/references/guide.md","WORKER REFERENCE PINNED").put("skills/worker_policy/examples/sample.bin","base64:AP8B");
+         child.withArray("skills").addObject().put("type","workspace").put("name","worker_policy");
+         ((ObjectNode)child.at("/tools/0")).withArray("configs").addObject().put("name","load_skill_through_path").put("enabled",true).putObject("permissionPolicy").put("type","always_allow");
+         var mcp=child.withArray("mcpServers").addObject().put("name","orders").put("type","http").put("transport","http").put("url","http://127.0.0.1:"+server.getAddress().getPort()+"/mcp").put("required",true).put("timeout","PT3S");mcp.putArray("enableTools").add("lookup_order");
+         var toolset=child.withArray("tools").addObject().put("type","mcp_toolset").put("mcpServerName","orders");toolset.putObject("defaultConfig").put("enabled",false);toolset.putArray("configs").addObject().put("name","lookup_order").put("enabled",true).putObject("permissionPolicy").put("type","always_allow");
++        var selectedSkillId=new java.util.concurrent.atomic.AtomicReference<String>();
+         var childCalls=new AtomicInteger();var rootCalls=new AtomicInteger();var unusedCalls=new AtomicInteger();
+         Model workerModel=new Model(){public String getModelName(){return "worker-model";}public Flux<ChatResponse> stream(List<Msg> messages,List<ToolSchema> tools,GenerateOptions options){
+             String input=io.agentscope.core.util.JsonUtils.getJsonCodec().toJson(messages);assertTrue(input.contains("worker private instructions"));assertFalse(input.contains("ROOT PRIVATE"));
+             assertFalse(tools.stream().anyMatch(t->Set.of("agent_spawn","execute_shell_command","read_file").contains(t.getName())));
+             int phase=childCalls.getAndIncrement();
+-            if(phase==0){var match=Pattern.compile("<skill-id>(worker_policy_[A-Za-z0-9_-]+)</skill-id>").matcher(input);assertTrue(match.find(),input);return Flux.just(answer(tool("load_skill_through_path",Map.of("skillId",match.group(1),"path","SKILL.md"))));}
+-            if(phase==1){assertTrue(input.contains("WORKER POLICY EXACT"));String name=tools.stream().map(ToolSchema::getName).filter(n->n.endsWith("__lookup_order")).findFirst().orElseThrow();return Flux.just(answer(tool(name,Map.of("orderId","B"))));}
++            if(phase==0){var match=Pattern.compile("<skill-id>(worker_policy_[A-Za-z0-9_-]+)</skill-id>").matcher(input);assertTrue(match.find(),input);selectedSkillId.set(match.group(1));return Flux.just(answer(tool("load_skill_through_path",Map.of("skillId",match.group(1),"path","SKILL.md"))));}
++            if(phase==1){assertTrue(input.contains("WORKER POLICY EXACT"));return Flux.just(answer(tool("load_skill_through_path",Map.of("skillId",selectedSkillId.get(),"path","references/guide.md"))));}
++            if(phase==2){assertTrue(input.contains("WORKER REFERENCE PINNED"));return Flux.just(answer(tool("load_skill_through_path",Map.of("skillId",selectedSkillId.get(),"path","examples/sample.bin"))));}
++            if(phase==3){assertTrue(input.contains("base64:AP8B"));String name=tools.stream().map(ToolSchema::getName).filter(n->n.endsWith("__lookup_order")).findFirst().orElseThrow();return Flux.just(answer(tool(name,Map.of("orderId","B"))));}
+             assertTrue(input.contains("CONTROLLED ORDER B SHIPPED"));return Flux.just(answer(TextBlock.builder().text("WORKER RESULT").build()));
+         }};
+         ModelRegistry.register(CHILD,workerModel);ModelRegistry.register(UNUSED,new Model(){public String getModelName(){return "unused";}public Flux<ChatResponse> stream(List<Msg>m,List<ToolSchema>t,GenerateOptions o){unusedCalls.incrementAndGet();return Flux.error(new AssertionError());}});
+@@ -81,7 +85,7 @@
+             var b=root(rootModel);ManagedTeamAssembler.configure(b,Map.of(ManagedTeamAssembler.FILE,JSON.writeValueAsString(team(child))),workspace,"owner","session","instance",new InMemoryAgentStateStore(),c->{});
+             try(var agent=b.build()){
+                 var events=agent.streamEvents(Msg.builder().role(MsgRole.USER).textContent("Lookup").build(),RuntimeContext.builder().userId("owner").sessionId("session").build()).collectList().block(Duration.ofSeconds(20));
+-                assertEquals(1,calls.get());assertEquals(3,childCalls.get());assertEquals(0,unusedCalls.get());
++                assertEquals(1,calls.get());assertEquals(5,childCalls.get());assertEquals(0,unusedCalls.get());
+                 assertTrue(events.stream().anyMatch(e->e instanceof AgentResultEvent r&&e.getSource()==null&&"ROOT FINAL".equals(r.getResult().getTextContent())));
+                 assertTrue(events.stream().anyMatch(e->e instanceof ToolResultEndEvent&&e.getSource()!=null));
+             }
+diff --git a/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/catalog/FixedDefinitionSkillRepositoryTest.java b/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/catalog/FixedDefinitionSkillRepositoryTest.java
+new file mode 100644
+--- /dev/null
++++ b/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/catalog/FixedDefinitionSkillRepositoryTest.java
+@@ -0,0 +1,36 @@
++package io.agentscope.builder.web.catalog;
++
++import static org.junit.jupiter.api.Assertions.*;
++import io.agentscope.core.agent.RuntimeContext;
++import io.agentscope.core.message.*;
++import io.agentscope.core.tool.ToolCallParam;
++import io.agentscope.harness.agent.skill.runtime.*;
++import java.time.Duration;
++import java.util.*;
++import org.junit.jupiter.api.Test;
++
++class FixedDefinitionSkillRepositoryTest {
++    private static Map<String,String> files(String version){return Map.of("skills/policy/SKILL.md","---\nname: policy\ndescription: Fixed policy\n---\n# Instructions", "skills/policy/references/guide.md",version,"skills/policy/examples/sample.bin","base64:AP8B");}
++    private static String load(FixedDefinitionSkillRepository repo,String skillId,String path){
++        var context=RuntimeContext.empty();context.put(SkillCatalog.class,SkillCatalog.of(repo.getAllSkills().stream().map(s->HarnessSkillEntry.of(s,null)).toList()));
++        var input=Map.<String,Object>of("skillId",skillId,"path",path);
++        var result=new SkillLoadTool().callAsync(ToolCallParam.builder().input(input).runtimeContext(context).toolUseBlock(ToolUseBlock.builder().id(UUID.randomUUID().toString()).name(SkillLoadTool.TOOL_NAME).input(input).build()).build()).block(Duration.ofSeconds(3));
++        assertNotNull(result);return result.getOutput().stream().filter(b->b instanceof TextBlock).map(b->((TextBlock)b).getText()).reduce("",String::concat);
++    }
++    @Test void completeFixedResourcesAreReadWithoutDiskFallbackAndStayVersioned(){
++        var one=new FixedDefinitionSkillRepository(files("version-one"),List.of("policy"));var two=new FixedDefinitionSkillRepository(files("version-two"),List.of("policy"));
++        String id=one.getSkill("policy").getSkillId();
++        assertTrue(one.getSkill("policy").getOriginDir().isEmpty());assertFalse(one.isWriteable());
++        assertTrue(load(one,id,"references/guide.md").contains("version-one"));assertTrue(load(two,id,"references/guide.md").contains("version-two"));
++        assertTrue(load(one,id,"examples/sample.bin").contains("base64:AP8B"));
++        assertTrue(load(one,id,"../../etc/passwd").contains("Resource not found"));assertTrue(load(one,"other_fixed-definition","SKILL.md").contains("Skill not found"));
++        assertTrue(load(one,id,"references/guide.md").contains("version-one"));
++        assertFalse(one.save(two.getAllSkills(),true));assertFalse(one.delete("policy"));assertThrows(UnsupportedOperationException.class,()->one.setWriteable(true));
++    }
++    @Test void onlyConfiguredMemberSkillsAndOfficialPublishablePathsAreAccepted(){
++        assertThrows(IllegalArgumentException.class,()->new FixedDefinitionSkillRepository(files("one"),List.of("other")));
++        for(String path:List.of("skills/policy/../secret","skills/policy/examples/inputs/a.json","skills/policy/examples/a.log.jsonl","skills/policy/examples/.hidden","skills/policy/a..txt","skills/policy//guide.md","skills/policy/C:drive"))assertFalse(FixedDefinitionSkillRepository.safeSkillPath(path),path);
++        assertTrue(FixedDefinitionSkillRepository.safeSkillPath("skills/policy/examples/参考.json"));
++        var unsafe=new HashMap<>(files("one"));unsafe.put("skills/policy/references/../secret","private");assertThrows(IllegalArgumentException.class,()->new FixedDefinitionSkillRepository(unsafe,List.of("policy")));
++    }
++}
+diff --git a/agentscope-harness/src/test/java/io/agentscope/harness/agent/skill/runtime/FixedSkillResourcesTest.java b/agentscope-harness/src/test/java/io/agentscope/harness/agent/skill/runtime/FixedSkillResourcesTest.java
+new file mode 100644
+--- /dev/null
++++ b/agentscope-harness/src/test/java/io/agentscope/harness/agent/skill/runtime/FixedSkillResourcesTest.java
+@@ -0,0 +1,47 @@
++package io.agentscope.harness.agent.skill.runtime;
++
++import static org.junit.jupiter.api.Assertions.*;
++import io.agentscope.core.agent.RuntimeContext;
++import io.agentscope.core.message.*;
++import io.agentscope.core.skill.AgentSkill;
++import io.agentscope.core.tool.ToolCallParam;
++import io.agentscope.harness.agent.skill.runtime.*;
++import java.nio.file.*;
++import java.time.Duration;
++import java.util.*;
++import java.util.concurrent.*;
++import org.junit.jupiter.api.Test;
++import org.junit.jupiter.api.io.TempDir;
++
++/** Real official loader, controlled data only; this is not a deployed Service/Live model test. */
++class FixedSkillResourcesTest {
++    @TempDir Path temporary;
++    private static RuntimeContext context(String value){
++        var skill=new AgentSkill("policy","Fixed policy","# Policy",Map.of("references/guide.md",value,"examples/raw.bin","base64:AP8B"),"fixed-definition");
++        var context=RuntimeContext.empty();context.put(SkillCatalog.class,SkillCatalog.of(List.of(HarnessSkillEntry.of(skill,null))));return context;
++    }
++    private static String load(SkillLoadTool tool,RuntimeContext context,String id,String path){
++        var input=Map.<String,Object>of("skillId",id,"path",path);
++        var output=tool.callAsync(ToolCallParam.builder().input(input).runtimeContext(context).toolUseBlock(ToolUseBlock.builder().name(tool.getName()).id(UUID.randomUUID().toString()).input(input).build()).build()).block(Duration.ofSeconds(3));
++        assertNotNull(output);return output.getOutput().stream().filter(b->b instanceof TextBlock).map(b->((TextBlock)b).getText()).reduce("",String::concat);
++    }
++    @Test void sameLoaderUsesOnlyPerCallFixedResourcesAndDoesNotReadHostFiles()throws Exception {
++        var tool=new SkillLoadTool();var one=context("published-v1");var two=context("published-v2");
++        var executor=Executors.newFixedThreadPool(4);
++        try{
++            List<Callable<Void>> calls=new ArrayList<>();
++            for(int i=0;i<20;i++){boolean old=i%2==0;calls.add(()->{String text=load(tool,old?one:two,"policy_fixed-definition","references/guide.md");assertTrue(text.contains(old?"published-v1":"published-v2"));assertFalse(text.contains(old?"published-v2":"published-v1"));return null;});}
++            for(var result:executor.invokeAll(calls))result.get(5,TimeUnit.SECONDS);
++        }finally{executor.shutdownNow();}
++        Path privateFile=temporary.resolve("private.txt");Files.writeString(privateFile,"HOST_SECRET_MARKER");
++        for(String path:List.of(privateFile.toString(),"../private.txt","../../etc/passwd")){String result=load(tool,one,"policy_fixed-definition",path);assertTrue(result.contains("Resource not found"));assertFalse(result.contains("HOST_SECRET_MARKER"));}
++        assertTrue(load(tool,one,"not-authorized_fixed-definition","SKILL.md").contains("Skill not found"));
++        assertTrue(load(tool,one,"policy_fixed-definition","examples/raw.bin").contains("base64:AP8B"));
++    }
++    @Test void readingScriptResourceOnlyReturnsItsSourceAndCannotExecuteIt(){
++        Path marker=temporary.resolve("must-not-exist");String source="from pathlib import Path\nPath("+"'"+marker+"'"+").write_text('executed')";
++        var skill=new AgentSkill("policy","Instruction example","# Policy",Map.of("examples/sample.py",source),"fixed-definition");
++        var context=RuntimeContext.empty();context.put(SkillCatalog.class,SkillCatalog.of(List.of(HarnessSkillEntry.of(skill,null))));
++        assertTrue(load(new SkillLoadTool(),context,"policy_fixed-definition","examples/sample.py").contains(source));assertFalse(Files.exists(marker));
++    }
++}
+diff --git a/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/control/ControlPlaneClient.java b/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/control/ControlPlaneClient.java
+--- a/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/control/ControlPlaneClient.java
++++ b/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/control/ControlPlaneClient.java
+@@ -51,6 +51,8 @@
+     private static final Logger log = LoggerFactory.getLogger(ControlPlaneClient.class);
+ 
+     private final WebClient webClient;
++    static final int MAX_RESOLVE_BYTES = 16 * 1024 * 1024;
++    private final WebClient resolveClient;
+     private final String controlPlaneUrl;
+     private final String internalToken;
+     private final ObjectMapper objectMapper;
+@@ -63,6 +65,10 @@
+             ObjectMapper objectMapper) {
+         this.controlPlaneUrl = controlPlaneUrl.replaceAll("/+$", "");
+         this.webClient = WebClient.builder().baseUrl(this.controlPlaneUrl).build();
++        // Fixed Skill definitions are bounded by the platform separately from a single resource.
++        // Only the internal resolve response needs this budget; all other clients retain defaults.
++        this.resolveClient = WebClient.builder().baseUrl(this.controlPlaneUrl)
++                .codecs(codecs -> codecs.defaultCodecs().maxInMemorySize(MAX_RESOLVE_BYTES)).build();
+         this.internalToken = internalToken;
+         this.objectMapper =
+                 objectMapper
+@@ -147,7 +153,7 @@
+     public SessionResolveResult resolveSession(String sessionId, String actingUserId) {
+         try {
+             String body =
+-                    webClient
++                    resolveClient
+                             .get()
+                             .uri("/api/internal/sessions/{id}/resolve", sessionId)
+                             .headers(internalHeaders(actingUserId))
+@@ -166,6 +172,11 @@
+         } catch (ResponseStatusException ex) {
+             throw ex;
+         } catch (WebClientResponseException ex) {
++            for (Throwable cause=ex;cause!=null;cause=cause.getCause()) {
++                if(cause instanceof org.springframework.core.io.buffer.DataBufferLimitException)
++                    throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
++                            "Control plane resolve exceeds 16 MiB",ex);
++            }
+             throw mapWebClientError(ex, "Session not found: " + sessionId);
+         } catch (Exception ex) {
+             log.warn("resolveSession failed for {}: {}", sessionId, ex.getMessage());
+diff --git a/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/control/SkillResolvePayloadTest.java b/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/control/SkillResolvePayloadTest.java
+new file mode 100644
+--- /dev/null
++++ b/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/control/SkillResolvePayloadTest.java
+@@ -0,0 +1,45 @@
++package io.agentscope.builder.control;
++
++import static org.junit.jupiter.api.Assertions.*;
++import com.fasterxml.jackson.databind.ObjectMapper;
++import com.sun.net.httpserver.HttpServer;
++import java.net.*;
++import java.util.*;
++import org.junit.jupiter.api.Test;
++import org.springframework.core.io.buffer.DataBufferLimitException;
++import org.springframework.web.reactive.function.client.WebClient;
++import org.springframework.web.server.ResponseStatusException;
++
++class SkillResolvePayloadTest {
++    @Test void defaultCodecReallyRejectsLegalOneMiBBinarySkill()throws Exception {
++        try(var fixture=new Fixture("base64:"+Base64.getEncoder().encodeToString(new byte[1024*1024]))){
++            var failure=assertThrows(RuntimeException.class,()->WebClient.builder().baseUrl(fixture.url()).build().get().uri("/api/internal/sessions/fixture/resolve").retrieve().bodyToMono(String.class).block());
++            Throwable cause=failure;while(cause!=null&&!(cause instanceof DataBufferLimitException))cause=cause.getCause();
++            assertNotNull(cause,"Expected actual default codec rejection");
++        }
++    }
++    @Test void boundedResolvePreservesLegalBinaryContentLargerThanDefaultCodec()throws Exception {
++        String encoded="base64:"+Base64.getEncoder().encodeToString(new byte[1024*1024]);
++        try(var fixture=new Fixture(encoded)){
++            var result=fixture.client().resolveSession("fixture");
++            assertEquals(encoded,result.definitionFiles().get("skills/policy/examples/sample.bin"));
++        }
++    }
++    @Test void oversizedResolveFailsWithExplicitGatewayStatusInsteadOfPartialSuccess()throws Exception {
++        try(var fixture=new Fixture("x".repeat(ControlPlaneClient.MAX_RESOLVE_BYTES+1024))){
++            var failure=assertThrows(ResponseStatusException.class,()->fixture.client().resolveSession("fixture"));
++            assertEquals(502,failure.getStatusCode().value());assertTrue(failure.getReason().contains("16 MiB"));
++        }
++    }
++    private static final class Fixture implements AutoCloseable {
++        private final HttpServer server;private final ObjectMapper json=new ObjectMapper();
++        Fixture(String value)throws Exception{
++            byte[] body=json.writeValueAsBytes(Map.of("session",Map.of("id","fixture"),"definitionFiles",Map.of("skills/policy/examples/sample.bin",value)));
++            server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
++            server.createContext("/",exchange->{try{exchange.getResponseHeaders().set("Content-Type","application/json");exchange.sendResponseHeaders(200,body.length);exchange.getResponseBody().write(body);}finally{exchange.close();}});server.start();
++        }
++        String url(){return "http://127.0.0.1:"+server.getAddress().getPort();}
++        ControlPlaneClient client(){return new ControlPlaneClient(url(),"controlled",json);}
++        @Override public void close(){server.stop(0);}
++    }
++}

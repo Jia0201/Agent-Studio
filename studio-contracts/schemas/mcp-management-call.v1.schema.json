@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:agent-studio:contracts:mcp-management-call:1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "tool",
+    "arguments",
+    "catalogHash"
+  ],
+  "properties": {
+    "tool": {
+      "type": "string",
+      "pattern": "^[a-zA-Z_][a-zA-Z0-9_.-]{0,79}$"
+    },
+    "arguments": {
+      "type": "object"
+    },
+    "catalogHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    }
+  }
+}

@@ -1,0 +1,13 @@
+--- a/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/catalog/HarnessAgentBuildService.java
++++ b/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/catalog/HarnessAgentBuildService.java
+@@ -450,7 +450,9 @@
+         if (skillRepos != null && !skillRepos.isEmpty()) {
+             skillReposList.addAll(SkillRepositorySupport.createAll(workspace, skillRepos));
+         }
+-        b.skillRepositories(skillReposList);
++        // Agent Studio: no configured Skills means no dynamic Skill loader either.
++        // HarnessSkillMiddleware otherwise re-registers it after the tool filter.
++        b.skillRepositories(skillRefs == null || skillRefs.isEmpty() ? List.of() : skillReposList);
+         b.disableDefaultWorkspaceSkills();
+         List<String> workspaceSkillNames = AgentSpecCodec.workspaceSkillNames(skillRefs);
+         b.skillFilter(

@@ -1,0 +1,31 @@
+{
+  "tests": 20,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 0,
+  "suites": [
+    {
+      "name": "io.agentstudio.mcp.ServiceBoundaryTest",
+      "tests": 3
+    },
+    {
+      "name": "io.agentstudio.mcp.GatewayTest",
+      "tests": 1
+    },
+    {
+      "name": "io.agentstudio.mcp.HttpToolSourceTest",
+      "tests": 8
+    },
+    {
+      "name": "io.agentstudio.mcp.CapabilityTest",
+      "tests": 1
+    },
+    {
+      "name": "io.agentstudio.mcp.ManagementTestsTest",
+      "tests": 7
+    }
+  ],
+  "jarSha256": "d0c95e49204e34017193df866b42cae3b34f4baf85a97fa32e85b39743f533f7",
+  "verifiedAt": "2026-11-01T16:14:06.823544+00:00",
+  "scope": "controlled HTTP and MCP SDK local transient fixtures; no shared service restart or Live"
+}

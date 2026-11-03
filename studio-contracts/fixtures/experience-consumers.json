@@ -1,0 +1,142 @@
+{
+  "cases": [
+    {
+      "name": "guest never accepts claimed user identity",
+      "schema": "guest",
+      "input": {},
+      "valid": true
+    },
+    {
+      "name": "guest user override rejected",
+      "schema": "guest",
+      "input": {
+        "userId": "publisher"
+      },
+      "valid": false
+    },
+    {
+      "name": "customer backend ticket",
+      "schema": "customer-ticket",
+      "input": {
+        "externalUserId": "customer-account-1",
+        "nonce": "controlled-nonce-123456",
+        "audienceOrigin": "http://127.0.0.1:5181"
+      },
+      "valid": true
+    },
+    {
+      "name": "nonce mandatory",
+      "schema": "customer-ticket",
+      "input": {
+        "externalUserId": "customer-account-1",
+        "audienceOrigin": "http://127.0.0.1:5181"
+      },
+      "valid": false
+    },
+    {
+      "name": "caller cannot inject tenant",
+      "schema": "customer-ticket",
+      "input": {
+        "externalUserId": "customer-account-1",
+        "nonce": "controlled-nonce-123456",
+        "audienceOrigin": "http://127.0.0.1:5181",
+        "tenantId": "another"
+      },
+      "valid": false
+    },
+    {
+      "name": "short nonce rejected",
+      "schema": "customer-ticket",
+      "input": {
+        "externalUserId": "customer-account-1",
+        "nonce": "short",
+        "audienceOrigin": "http://127.0.0.1:5181"
+      },
+      "valid": false
+    },
+    {
+      "name": "blank customer user rejected",
+      "schema": "customer-ticket",
+      "input": {
+        "externalUserId": " ",
+        "nonce": "controlled-nonce-123456",
+        "audienceOrigin": "http://127.0.0.1:5181"
+      },
+      "valid": false
+    },
+    {
+      "name": "preview pins shown draft revision",
+      "schema": "preview-ticket",
+      "input": {
+        "nonce": "controlled-nonce-123456",
+        "audienceOrigin": "http://127.0.0.1:5181",
+        "expectedRevision": "2"
+      },
+      "valid": true
+    },
+    {
+      "name": "numeric revision rejected",
+      "schema": "preview-ticket",
+      "input": {
+        "nonce": "controlled-nonce-123456",
+        "audienceOrigin": "http://127.0.0.1:5181",
+        "expectedRevision": 2
+      },
+      "valid": false
+    },
+    {
+      "name": "missing revision rejected",
+      "schema": "preview-ticket",
+      "input": {
+        "nonce": "controlled-nonce-123456",
+        "audienceOrigin": "http://127.0.0.1:5181"
+      },
+      "valid": false
+    },
+    {
+      "name": "one use exchange",
+      "schema": "exchange",
+      "input": {
+        "ticket": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "nonce": "controlled-nonce-123456"
+      },
+      "valid": true
+    },
+    {
+      "name": "ticket query format rejected",
+      "schema": "exchange",
+      "input": {
+        "ticket": "https://x.invalid/?token=secret",
+        "nonce": "controlled-nonce-123456"
+      },
+      "valid": false
+    },
+    {
+      "name": "exchange cannot change audience",
+      "schema": "exchange",
+      "input": {
+        "ticket": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "nonce": "controlled-nonce-123456",
+        "audienceOrigin": "https://evil.invalid"
+      },
+      "valid": false
+    },
+    {
+      "name": "integration key named",
+      "schema": "integration-key",
+      "input": {
+        "name": "Customer backend"
+      },
+      "valid": true
+    },
+    {
+      "name": "cannot supply own integration key",
+      "schema": "integration-key",
+      "input": {
+        "name": "Customer backend",
+        "integrationKey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "valid": false
+    }
+  ]
+}

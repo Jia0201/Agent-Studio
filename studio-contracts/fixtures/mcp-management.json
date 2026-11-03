@@ -1,0 +1,270 @@
+{
+  "cases": [
+    {
+      "name": "management scope has actor, not application",
+      "schema": "scope",
+      "input": {
+        "tenantId": "tenant-a",
+        "workspaceId": "space-a",
+        "actorId": "user-a",
+        "resourceId": "mcp-a",
+        "revision": "1",
+        "purpose": "management-test"
+      },
+      "valid": true
+    },
+    {
+      "name": "cannot claim formal Agent purpose",
+      "schema": "scope",
+      "input": {
+        "tenantId": "tenant-a",
+        "workspaceId": "space-a",
+        "actorId": "user-a",
+        "resourceId": "mcp-a",
+        "revision": "1",
+        "purpose": "application"
+      },
+      "valid": false
+    },
+    {
+      "name": "cannot inject applicationId",
+      "schema": "scope",
+      "input": {
+        "tenantId": "tenant-a",
+        "workspaceId": "space-a",
+        "actorId": "user-a",
+        "resourceId": "mcp-a",
+        "revision": "1",
+        "purpose": "management-test",
+        "applicationId": "agent-a"
+      },
+      "valid": false
+    },
+    {
+      "name": "requires actor",
+      "schema": "scope",
+      "input": {
+        "tenantId": "tenant-a",
+        "workspaceId": "space-a",
+        "resourceId": "mcp-a",
+        "revision": "1",
+        "purpose": "management-test"
+      },
+      "valid": false
+    },
+    {
+      "name": "revision must be positive and pinned",
+      "schema": "scope",
+      "input": {
+        "tenantId": "tenant-a",
+        "workspaceId": "space-a",
+        "actorId": "user-a",
+        "resourceId": "mcp-a",
+        "revision": "0",
+        "purpose": "management-test"
+      },
+      "valid": false
+    },
+    {
+      "name": "preserves zero parameter",
+      "schema": "call",
+      "input": {
+        "tool": "lookup",
+        "arguments": {
+          "offset": 0
+        },
+        "catalogHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "valid": true
+    },
+    {
+      "name": "no browser endpoint override",
+      "schema": "call",
+      "input": {
+        "tool": "lookup",
+        "arguments": {
+          "offset": 0
+        },
+        "catalogHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "endpoint": "https://example.invalid"
+      },
+      "valid": false
+    },
+    {
+      "name": "requires catalog fingerprint",
+      "schema": "call",
+      "input": {
+        "tool": "lookup",
+        "arguments": {
+          "offset": 0
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "arguments must be object",
+      "schema": "call",
+      "input": {
+        "tool": "lookup",
+        "arguments": [],
+        "catalogHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "valid": false
+    },
+    {
+      "name": "internal real discovery",
+      "schema": "internal",
+      "input": {
+        "scope": {
+          "tenantId": "tenant-a",
+          "workspaceId": "space-a",
+          "actorId": "user-a",
+          "resourceId": "mcp-a",
+          "revision": "1",
+          "purpose": "management-test"
+        },
+        "endpoint": "https://example.invalid/mcp",
+        "approvedReadOnlyTools": [
+          "lookup"
+        ]
+      },
+      "valid": true
+    },
+    {
+      "name": "internal version binding",
+      "schema": "internal",
+      "input": {
+        "scope": {
+          "tenantId": "tenant-a",
+          "workspaceId": "space-a",
+          "actorId": "user-a",
+          "resourceId": "mcp-a",
+          "revision": "1",
+          "purpose": "management-test"
+        },
+        "endpoint": "https://example.invalid/mcp",
+        "approvedReadOnlyTools": [
+          "lookup"
+        ],
+        "catalogHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "valid": true
+    },
+    {
+      "name": "duplicate approved tools",
+      "schema": "internal",
+      "input": {
+        "scope": {
+          "tenantId": "tenant-a",
+          "workspaceId": "space-a",
+          "actorId": "user-a",
+          "resourceId": "mcp-a",
+          "revision": "1",
+          "purpose": "management-test"
+        },
+        "endpoint": "https://example.invalid/mcp",
+        "approvedReadOnlyTools": [
+          "lookup",
+          "lookup"
+        ]
+      },
+      "valid": false
+    },
+    {
+      "name": "consumer operation has no supplied scope",
+      "schema": "internal",
+      "input": {
+        "operationId": "op-1",
+        "tool": "lookup",
+        "arguments": {
+          "offset": 0
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "consumer cannot impersonate actor",
+      "schema": "internal",
+      "input": {
+        "operationId": "op-1",
+        "tool": "lookup",
+        "arguments": {},
+        "scope": {
+          "tenantId": "tenant-a",
+          "workspaceId": "space-a",
+          "actorId": "user-a",
+          "resourceId": "mcp-a",
+          "revision": "1",
+          "purpose": "management-test"
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "audit page bounded",
+      "schema": "internal",
+      "input": {
+        "scope": {
+          "tenantId": "tenant-a",
+          "workspaceId": "space-a",
+          "actorId": "user-a",
+          "resourceId": "mcp-a",
+          "revision": "1",
+          "purpose": "management-test"
+        },
+        "cursor": "0",
+        "limit": 50
+      },
+      "valid": true
+    },
+    {
+      "name": "audit cannot scan unbounded",
+      "schema": "internal",
+      "input": {
+        "scope": {
+          "tenantId": "tenant-a",
+          "workspaceId": "space-a",
+          "actorId": "user-a",
+          "resourceId": "mcp-a",
+          "revision": "1",
+          "purpose": "management-test"
+        },
+        "limit": 1000
+      },
+      "valid": false
+    },
+    {
+      "name": "audit exact receipt",
+      "schema": "internal",
+      "input": {
+        "scope": {
+          "tenantId": "tenant-a",
+          "workspaceId": "space-a",
+          "actorId": "user-a",
+          "resourceId": "mcp-a",
+          "revision": "1",
+          "purpose": "management-test"
+        },
+        "operationId": "op-1"
+      },
+      "valid": true
+    },
+    {
+      "name": "receipt and paging mutually exclusive",
+      "schema": "internal",
+      "input": {
+        "scope": {
+          "tenantId": "tenant-a",
+          "workspaceId": "space-a",
+          "actorId": "user-a",
+          "resourceId": "mcp-a",
+          "revision": "1",
+          "purpose": "management-test"
+        },
+        "operationId": "op-1",
+        "cursor": "0"
+      },
+      "valid": false
+    }
+  ]
+}

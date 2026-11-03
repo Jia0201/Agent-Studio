@@ -1,0 +1,330 @@
+{
+  "recordedAt": "2026-11-02T00:40:01.090000+08:00",
+  "platform": {
+    "fullRun": {
+      "tests": 227,
+      "passed": 226,
+      "failures": 1,
+      "cause": "Old test used revision zero without new mandatory basePublishedRevision; corrected fixture to stale positive revision, no production code change"
+    },
+    "focusedRerun": {
+      "tests": 20,
+      "passed": 20,
+      "failures": 0,
+      "classes": [
+        "SkillWorkspaceApiTest",
+        "WorkspaceHttpApiTest"
+      ]
+    },
+    "currentReportsAggregate": {
+      "suites": [
+        {
+          "name": "io.agentstudio.platform.AccountsApiTest",
+          "tests": "12",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "io.agentstudio.platform.AgentApplicationsApiTest",
+          "tests": "4",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "io.agentstudio.platform.AgentIconsApiTest",
+          "tests": "4",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "io.agentstudio.platform.AgentPublicationsTest",
+          "tests": "7",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "io.agentstudio.platform.AgentTestingApiTest",
+          "tests": "13",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "io.agentstudio.platform.ArtifactApiTest",
+          "tests": "1",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "io.agentstudio.platform.CompiledTeamDefinitionTest",
+          "tests": "2",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "io.agentstudio.platform.ConfigurationApiTest",
+          "tests": "1",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "io.agentstudio.platform.ConfigurationFreezePoolTest",
+          "tests": "1",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "io.agentstudio.platform.DesignDocumentsApiTest",
+          "tests": "13",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "io.agentstudio.platform.ExecutionApiTest",
+          "tests": "1",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "io.agentstudio.platform.ExecutionResourcesTest",
+          "tests": "1",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "io.agentstudio.platform.ExperienceApplicationsTest",
+          "tests": "10",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "io.agentstudio.platform.ExperienceCardsApiTest",
+          "tests": "9",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "io.agentstudio.platform.ExperienceChannelApiTest",
+          "tests": "12",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "io.agentstudio.platform.ExperienceConsumersTest",
+          "tests": "12",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "io.agentstudio.platform.GrantedExperienceExecutionTest",
+          "tests": "5",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "io.agentstudio.platform.McpManagementApiTest",
+          "tests": "6",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "io.agentstudio.platform.McpWorkspaceCredentialApiTest",
+          "tests": "4",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "io.agentstudio.platform.McpWorkspaceTest",
+          "tests": "17",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "io.agentstudio.platform.MobileChannelApiTest",
+          "tests": "6",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "io.agentstudio.platform.MobileExperienceApiTest",
+          "tests": "3",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "io.agentstudio.platform.MobileHomesTest",
+          "tests": "4",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "io.agentstudio.platform.ModelAssetsTest",
+          "tests": "6",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "io.agentstudio.platform.ModelConversationsTest",
+          "tests": "10",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "io.agentstudio.platform.ModelImageExecutionTest",
+          "tests": "2",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "io.agentstudio.platform.OfficialDefinitionTest",
+          "tests": "1",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "io.agentstudio.platform.OfficialServiceCacheTest",
+          "tests": "5",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "io.agentstudio.platform.PublishedChannelsApiTest",
+          "tests": "5",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "io.agentstudio.platform.PublishedExecutionTest",
+          "tests": "7",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "io.agentstudio.platform.RuntimeResourcesApiTest",
+          "tests": "2",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "io.agentstudio.platform.SessionProvisioningBoundaryTest",
+          "tests": "2",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "io.agentstudio.platform.SkillPackagesApiTest",
+          "tests": "8",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "io.agentstudio.platform.SkillWorkspaceApiTest",
+          "tests": "17",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "io.agentstudio.platform.StudioDirectoryApiTest",
+          "tests": "11",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        },
+        {
+          "name": "io.agentstudio.platform.WorkspaceHttpApiTest",
+          "tests": "3",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0"
+        }
+      ],
+      "tests": 227,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "productionUnchangedAfterFullRun": true,
+    "changedSourceAfterFullRun": [
+      "studio-platform-java/src/test/java/io/agentstudio/platform/SkillWorkspaceApiTest.java"
+    ],
+    "package": "BUILD SUCCESS"
+  },
+  "mcp": {
+    "tests": 20,
+    "passed": 20,
+    "package": "BUILD SUCCESS",
+    "scope": "Controlled real HTTP and official MCP SDK fixtures"
+  },
+  "contracts": {
+    "node": 109,
+    "javaMethods": 11,
+    "failures": 0
+  },
+  "mobile": {
+    "tests": 24,
+    "failures": 0,
+    "typecheck": "passed",
+    "build": "passed"
+  },
+  "webSeparateOwner": {
+    "vitest": 185,
+    "node": 6,
+    "typecheck": "passed",
+    "build": "passed",
+    "evidence": "web-thread/"
+  },
+  "artifactsSha256": {
+    ".local/verification/workspaces-20261102/platform/studio-platform-java-0.1.0.jar": "113a6559d1daa10922900e8b50c29d9d43e60b1fe7e41889c1e6463f9c25d29b",
+    "studio-mcp/target/studio-mcp-0.1.0.jar": "d0c95e49204e34017193df866b42cae3b34f4baf85a97fa32e85b39743f533f7",
+    "studio-contracts/target/studio-contracts-0.1.0.jar": "287c23084b0812ca86b76f1819c100d069d07cf4e94b912e6aad752e6537f094"
+  },
+  "deployment": {
+    "sharedJavaRestarted": false,
+    "oldPlatformStarted": false,
+    "databaseMigration": false,
+    "liveVendorVerified": false,
+    "browserVisualAccepted": false,
+    "knownUnknownOperationReplayed": false
+  },
+  "limitations": [
+    "Script execution requires the independent sandbox; draft and static checks do not imply executability",
+    "Markdown checks use fixed platform rules; no Markdown formatter",
+    "Runtime attachment references remain blocked until official adapter supports their access",
+    "Knowledge service remains paused",
+    "New shared API routes and real end-to-end UI integration await approved artifact replacement",
+    "Existing remote unknown operation is retained without replay"
+  ]
+}

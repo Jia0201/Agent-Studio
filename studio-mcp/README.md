@@ -1,35 +1,87 @@
 # studio-mcp
 
-Agent Studio 的独立 Java MCP 集成项目。
+Agent Studio 的独立 Java MCP 服务，使用锁定的官方 Java MCP SDK 2.1.0、Tomcat 11.0.27。独立构建和启动；不实现 Agent ReAct，不读平台业务表，不需要新增数据库。
 
-## 当前状态
+当前源码包含真实 Streamable HTTP 发现、固定目录、受限工具调用和持久操作账本；不再是 Maven 空工程。受控 HTTP 测试与正式厂商/业务接入、部署验收分别记录，不能互相替代。
 
-已确定官方 `io.modelcontextprotocol.sdk` 2.1.0，并在 `pom.xml` 锁定直接依赖与构建插件。
-**目前只有 Maven 构建配置，还没有 Java 服务入口、鉴权实现或业务测试。**
-此前依赖解析成功且显示 `No tests to run`，不能当作服务完成或联调通过。
+## 构建与启动
 
-## 计划中的工程结构
-
-```text
-src/main/java/io/agentstudio/mcp/   SDK 适配、受限服务入口、固定目录与调用策略
-src/main/resources/               非私密配置与版本化合同制品
-src/test/java/io/agentstudio/mcp/  协议、授权、漂移、未知结果测试
-docs/                             能力矩阵、证据、启动与回退说明
+```sh
+cd /Users/ahs/project/Agents/AI-Studio/project
+JAVA_HOME=/usr/local/opt/openjdk@23/libexec/openjdk.jdk/Contents/Home \
+ .local/toolchains/mcp-java/apache-maven-3.9.11/bin/mvn -o \
+ -s .local/toolchains/mcp-java/settings.xml \
+ -Dmaven.repo.local=/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository \
+ -f studio-mcp/pom.xml test package
+STUDIO_MCP_CONFIG_FILE=/absolute/path/to/private-mcp-config.json \
+ /usr/local/opt/openjdk@23/libexec/openjdk.jdk/Contents/Home/bin/java \
+ -jar studio-mcp/target/studio-mcp-0.1.0.jar
 ```
 
-上面的源码目录在实际实现时创建，不用空目录冒充功能。
-Java 服务使用官方 SDK，不在平台重新实现 MCP 协议或 Agent ReAct。
+配置文件由运维提供，不能提交真实 token。字段沿用 `Main`：`port`（默认 18105）、`storageDirectory`、`timeoutMs`、`allowedEndpoints`、`principals`、`platformServiceToken`、`approvedReadOnlyPolicies`。服务只监听 `127.0.0.1`；健康检查 `GET /healthz`。端点精确匹配 allowlist，无代理/重定向；默认只接受 HTTPS 与明确允许的本机受控 HTTP。
 
-## 边界
+`platformServiceToken` 是内部管理身份。`approvedReadOnlyPolicies` 是网关管理员独立批准的 endpoint→工具名集合；平台资源的白名单以及上游 `readOnlyHint` 均不能自行扩大这份策略。正式 Agent 的消费身份只能使用已绑定的资源版本。
 
-- 管理身份和工具消费身份隔离；按租户、空间、应用与连接授权。
-- 固定目录快照及工具白名单，目录漂移必须显式处理。
-- 第一条链路只开放已批准只读工具；未知结果禁止自动重试。
-- 不连接或迁移现有业务数据库，不接管 Node/Python Run 写者。
-- 不采用 ContextForge，也未为本项目引入 PostgreSQL。
-- 不是完整网关产品；OAuth 生命周期、持久审计、管理 API、服务部署均待实现验证。
+## 新增管理测试边界
 
-官方参考：[SDK 2.1.0](https://github.com/modelcontextprotocol/java-sdk/releases/tag/v2.1.0)、
-[MIT 许可证](https://github.com/modelcontextprotocol/java-sdk/blob/v2.1.0/LICENSE)。
-本地工具位于相邻 `../.local/toolchains/mcp-java/`，不属于本项目源码或发布依赖。
-使用上层 `project/` 的统一 Git 仓库和 `studio-v2` 分支，仍独立构建和部署。
+平台对外接口固定资源版本：
+
+- `POST /api/agent-resources/{id}/revisions/{revision}/mcp/discover`，body `{}`。
+- `POST .../test-calls`，`Idempotency-Key` 必填，body `{tool, arguments, catalogHash}`。
+- `GET .../test-calls/{operationId}`，只读取旧结果，不重投工具。
+- `GET .../test-calls?cursor=0&limit=20`，最大 50 条，返回 `nextCursor`；按登记顺序分页。
+
+平台先验证资源 owner、tenant、workspace 和类型，读取固定修订，再结束数据库读取并请求网关。endpoint、策略与作用域不由浏览器指定。测试参数最多 32 KiB；返回只投影业务字段，不暴露管理 token、consumer token 或凭据引用。
+
+网关内部端点：
+
+| 身份 | 路径 | 行为 |
+|---|---|---|
+| 服务管理 | `POST /internal/v1/management/discover` | 真实目录发现，独立策略允许状态 |
+| 服务管理 | `POST /internal/v1/management/test-bindings` | 固定目录和工具集合，签发 test-only capability |
+| 服务管理 | `POST /internal/v1/management/audit` | 读取指定操作或有界分页 |
+| 测试消费 | `POST /v1/management-tests/{bindingId}/calls` | 授权、目录漂移和 schema 校验后的真实工具调用 |
+
+管理测试采用 `ResourceTestScope(tenantId,workspaceId,actorId,resourceId,revision,purpose=management-test)`，不伪造 applicationId。`mcptest1` 与正式 Agent 的 `mcp1` 使用不同签名域和验证入口；管理服务 token 不能直接调用工具；测试 token 不能调用正式 MCP transport 或管理 API。
+
+同一资源修订不能替换绑定目录。目录变化返回冲突，须显式更新资源版本。每次新调用仍核对目录与当前网关策略；撤销批准后旧 capability 也不能执行。已完成操作按相同幂等键直接读取固定结果，不连接上游；同 key 不同参数冲突。派发后断线或结果未知不能重放；`state=completed` 只表示已持久化工具结果，业务错误仍由实际 `result.isError` 表达。
+
+## 持久化、审计和回退
+
+新测试数据在 `storageDirectory/management-tests/<scope hash>/`。一个固定 binding 文件、独立操作账本和 65 字节固定宽索引；分页按偏移读取最多 50 条，不扫描整个存储目录，不后台轮询。旧 Agent bindings 与 operations 原文件保持兼容，不迁移或删除。
+
+审计只覆盖通过前置校验并进入工具派发账本的管理测试；未授权、schema 错误、目录漂移等派发前拒绝直接返回错误，不伪造已执行记录。索引或日志存储失败时返回错误，不自动重试工具。开始记录先落盘，完成记录保留实际开始/结束时间；未知没有结束时间。列表不返回参数/结果，详情对常见凭据字段及 Bearer 值脱敏；原始私有账本仅服务可读。正式 Agent 工具事件仍由执行域 Debug 读取，不混入管理测试列表。
+
+回退：停止接收管理测试，保留存储目录；退回上一版 MCP 产物和平台产物即可，旧版本不会读取新 management-tests 数据。不能清空未知操作后重发。单实例本地账本不是多副本分布式协调，尚未实现 OAuth、跨节点存储与自动归档。
+
+## 验证范围
+
+`ManagementTestsTest` 使用受控本机 MCP HTTP 上游验证真实 SDK 调用、0 值、重复提交、scope 隔离、purpose token 隔离、未知结果重启不重放、目录漂移、权限撤销、schema、脱敏和有界审计。保留原 Gateway、Capability、ServiceBoundary 测试。
+
+共享合同位于 `studio-contracts/schemas/mcp-management-*.v1.schema.json`，同一批 18 个正反例供 Java 和 JavaScript 验证：
+
+```sh
+node --test studio-contracts/test/mcp-management.test.mjs
+```
+
+平台 HTTP/H2 边界由 `McpManagementApiTest` 验证；根工程统一运行平台 Maven。尚未修改 MCP 页面按钮，尚未进行本轮浏览器验收，也未调用真实厂商或用户业务接口。服务重启/部署由整体验收统一安排。
+
+## MCP 工作区与同步 HTTP 工具（2026-11-02 增量）
+
+Java 平台的工作区 API 保存在 `mcp-workspace` 资源修订中；草稿、目录证据、测试操作、示例、输出候选和正式 `agent-resource` 分开。管理端先保存固定修订，再发现/测试；浏览器不能直接提交任意 URL 给网关执行。正式发布后的资源在 `PlatformMcpBindings` 中重新核对 owner 与固定修订，使用原 `sourceCatalogHash` 注册正式消费绑定，复用 `/mcp/{resourceId}/{revision}` 官方 Java MCP SDK transport。测试消费身份不能作为正式 Agent 身份。
+
+来源分为 `remote_mcp` 与 `http`。远程来源使用 SDK 的 initialize、tools/list、tools/call，保留上游 inputSchema/outputSchema。HTTP 来源把配置转换为实际 MCP Tool；HTTP 来源的 discover 只返回 `configuration_validated`，不声称已调用上游业务接口。只有真实测试调用产生成功结果后，平台才能保存返回示例及候选 schema。
+
+HTTP 支持同步 JSON 和最多 32 个工具、100 项输入映射。输入按 RFC 6901 JSON Pointer 映射到 Path/Query/Header/Body，保留 0、false、空串与 null，根指针空串可复制完整输入或包装根响应。Path 仅作为单一段编码，禁止路径穿越；禁止重定向、动态 host 和配置外端点。超时 100—30000 ms，响应最大 1 MiB，完整响应读取受超时控制。输出按实际 JSON 验证 outputSchema；必须配置业务成功断言，HTTP 200 本身不等于成功。上游业务错误与 schema 不匹配返回真实 `isError`，不是成功样本。
+
+HTTP 独立授权字段为 `approvedHttpToolDigests`，缺省空集合。摘要由 `Gateway.httpToolApprovalDigest(source, toolName)` 计算，包含完整工具定义，以及继承后的有效认证引用/版本，不包含凭据明文。更改 URL、方法、参数映射、业务断言、schema 或凭据引用都需要重新审批。HTTP 方法、平台 `readOnly` 标志、上游自报提示均不能代替独立管理员的只读策略批准。`allowedEndpoints` 仍须明确批准端点或 HTTP 来源的 origin。
+
+上游凭据由平台独立 `mcp-credential` 资源加密保存；普通响应只含 id、十进制 revision、mask、revoked 与时间。创建凭据也不回显输入 secret。固定历史版本可用于旧资源，但当前凭据一旦撤销，所有修订立即拒绝平台解析。平台调用 `/internal/v1/credentials/revoke` 通知网关；通知失败会明确返回 `MCP_GATEWAY_REVOCATION_PENDING`，重复 DELETE 仅重发撤销，不重新执行工具。
+
+网关秘密仅存有界内存，绑定文件只保存引用。重启后若尚未通过授权平台注册重新装载秘密，返回 `CREDENTIAL_UNAVAILABLE`，不会猜测或降级无认证。已收到撤销通知的现存测试和正式绑定会拒绝旧秘密。实际秘密、常见凭据字段、JSON 文本中的敏感字段都在工具结果入账前脱敏。密钥不进入模型参数、普通响应或调试样例。
+
+本增量在受控临时 loopback HTTP/MCP fixtures 下完成 20 项 MCP 测试，包含 8 项 HTTP/认证增量，全部通过，并完成 `test package`。覆盖真实 SDK tools/list/tools/call、映射值、根 JSON、业务失败、输出 schema、幂等、超时未知不重放、无批准拒绝、认证版本变更重新审批、远程目录漂移、认证传递、撤销与秘密脱敏。证据为 `target/http-workspace-verification.json` 和 Surefire XML；没有重启共享 18105，也未运行 Live 厂商或用户业务调用。本次构建产物不代表当前运行服务已经升级。
+
+工作区跨语言 wire 合同在 `studio-contracts/schemas/mcp-workspace-*.schema.json`，同一批 16 个正反例供 Node 与 Java；可运行 `node --test studio-contracts/test/mcp-workspaces.test.mjs`。平台凭据/正式绑定测试为 `McpWorkspaceCredentialApiTest`，平台统一构建负责其最终结果。
+
+停用本增量时保留工作区与全部操作记录，停止新 HTTP 来源绑定即可。旧原生 MCP 绑定可继续运行；已经创建的 HTTP/sourceConfiguration 绑定依赖本版适配器，不能假设旧 JAR 能消费新格式。不要删除 unknown 账本以制造重试。此增量尚不支持 OAuth 流程、异步任务型 HTTP 接口、流式 HTTP 上游、多副本网关账本或自动恢复已丢失的凭据缓存。

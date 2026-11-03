@@ -1,0 +1,141 @@
+{
+  "scope": "Java model operations candidate; controlled loopback HTTP + H2 + explicit in-memory object storage",
+  "total": {
+    "tests": 91,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "classes": [
+    {
+      "name": "io.agentstudio.platform.ArtifactApiTest",
+      "tests": "2",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "5.585"
+    },
+    {
+      "name": "io.agentstudio.platform.ModelAssetsTest",
+      "tests": "6",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "25.325"
+    },
+    {
+      "name": "io.agentstudio.platform.ModelAsyncMediaProviderTest",
+      "tests": "10",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "1.35"
+    },
+    {
+      "name": "io.agentstudio.platform.ModelAudioAssetsTest",
+      "tests": "3",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "3.879"
+    },
+    {
+      "name": "io.agentstudio.platform.ModelConversationsTest",
+      "tests": "10",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "19.234"
+    },
+    {
+      "name": "io.agentstudio.platform.ModelGeneratedSpoolTest",
+      "tests": "3",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "5.986"
+    },
+    {
+      "name": "io.agentstudio.platform.ModelGenerationFinalizationTest",
+      "tests": "3",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "7.091"
+    },
+    {
+      "name": "io.agentstudio.platform.ModelImageExecutionTest",
+      "tests": "2",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "5.332"
+    },
+    {
+      "name": "io.agentstudio.platform.ModelMediaApiTest",
+      "tests": "2",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "7.457"
+    },
+    {
+      "name": "io.agentstudio.platform.ModelMediaExecutionTest",
+      "tests": "14",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "33.378"
+    },
+    {
+      "name": "io.agentstudio.platform.ModelSpeechExecutionTest",
+      "tests": "8",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "11.333"
+    },
+    {
+      "name": "io.agentstudio.platform.ModelSpeechProviderTest",
+      "tests": "16",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "1.769"
+    },
+    {
+      "name": "io.agentstudio.platform.ModelStructuredExecutionTest",
+      "tests": "10",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "23.52"
+    },
+    {
+      "name": "io.agentstudio.platform.ModelUsageTest",
+      "tests": "2",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "5.681"
+    }
+  ],
+  "maven": "package exit 0",
+  "snapshot": ".local/verification/model-operations-final-20261102/project",
+  "buildDirectory": ".local/verification/model-operations-final-20261102/platform",
+  "jar": ".local/verification/model-operations-final-20261102/platform/studio-platform-java-0.1.0.jar",
+  "jarSha256": "71f24f6a1e2d1cb38615b37245213c26e044565278f448c515fe1cbf42ac93de",
+  "sourceChangesAfterSnapshot": [],
+  "notVerified": [
+    "Live model providers",
+    "remote MinIO round trip for this batch",
+    "shared service reload",
+    "browser visual acceptance",
+    "video and asynchronous image durable execution lifecycle",
+    "MP3 and Opus successful encoded audio fixtures",
+    "audio larger than configured limit (maximum 32 MiB)"
+  ],
+  "serviceActions": "No original platform startup or shared service restart; platform PID 2573 and MCP PID 75860 remained unchanged",
+  "dbChanges": "No new DDL",
+  "asyncProtocolOnly": "OpenAI video/DashScope async submit/poll/cancel adapter tested, not wired into Run orchestration"
+}

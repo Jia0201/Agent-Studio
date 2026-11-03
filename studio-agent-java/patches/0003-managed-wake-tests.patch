@@ -1,0 +1,35 @@
+--- /dev/null
++++ b/agentscope-service/aistio/internal/product/studio_wake_test.go
+@@ -0,0 +1,32 @@
++package product
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"sync/atomic"
++	"testing"
++	"time"
++)
++
++func TestStudioWakeTimeoutDoesNotReplayUnknownResult(t *testing.T) {
++	t.Setenv("STUDIO_MANAGED_WAKE_TIMEOUT", "20ms")
++	var calls atomic.Int32
++	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		calls.Add(1)
++		time.Sleep(80 * time.Millisecond)
++		w.WriteHeader(http.StatusAccepted)
++	}))
++	defer server.Close()
++	s := &Server{cfg: Config{DataURL: server.URL}}
++	if err := s.PostSessionWakeEvent(t.Context(), "session", "owner", "hello"); err == nil { t.Fatal("expected unknown timeout") }
++	if calls.Load() != 1 { t.Fatal("ambiguous mutation was retried") }
++}
++
++func TestStudioWakeTimeoutBounds(t *testing.T) {
++	for _, value := range []string{"", "invalid", "0s", "3m"} {
++		t.Setenv("STUDIO_MANAGED_WAKE_TIMEOUT", value)
++		if managedWakeTimeout() != 15*time.Second { t.Fatal("invalid timeout accepted") }
++	}
++	t.Setenv("STUDIO_MANAGED_WAKE_TIMEOUT", "60s")
++	if managedWakeTimeout() != time.Minute { t.Fatal("configured timeout ignored") }
++}

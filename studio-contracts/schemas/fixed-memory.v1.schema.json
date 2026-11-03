@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:agent-studio:contracts:fixed-memory:1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "documents"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "studio-fixed-memory/1"
+    },
+    "documents": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "storeId",
+          "path",
+          "headVersion",
+          "contentSha256"
+        ],
+        "properties": {
+          "storeId": {
+            "type": "string",
+            "pattern": "^ms_[A-Za-z0-9_-]{1,120}$"
+          },
+          "path": {
+            "const": "seed.txt"
+          },
+          "headVersion": {
+            "const": 1
+          },
+          "contentSha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        }
+      }
+    }
+  }
+}

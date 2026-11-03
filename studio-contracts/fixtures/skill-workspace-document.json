@@ -1,0 +1,15 @@
+{
+  "name": "controlled_policy",
+  "description": "受控静态文件工作区",
+  "skillType": "instruction",
+  "files": [
+    {
+      "path": "SKILL.md",
+      "contentBase64": "IyBQb2xpY3kK"
+    },
+    {
+      "path": "examples/binary.bin",
+      "contentBase64": "AP8BgA=="
+    }
+  ]
+}

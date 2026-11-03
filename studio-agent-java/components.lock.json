@@ -1,0 +1,50 @@
+{
+  "route": "official-complete-service",
+  "upstream": "https://github.com/agentscope-ai/agentscope-java.git",
+  "tag": "v2.0.4",
+  "commit": "0b6743b263ba8e39eb417e35048026f1e0196548",
+  "components": [
+    "aistiod",
+    "service-dataplane",
+    "service-gateway",
+    "service-scheduler"
+  ],
+  "javaRelease": 17,
+  "go": "1.26.10",
+  "maven": "3.9.11",
+  "images": null,
+  "patches": [
+    {
+      "file": "patches/0001-empty-skills-no-loader.patch",
+      "sha256": "fde037694a21079981dc61d93f0eed90dd8ca9587728e5e2777c1bbc54fb91ea"
+    },
+    {
+      "file": "patches/0002-managed-wake-timeout.patch",
+      "sha256": "50e2e77e82e0ff330cd86e4fd40b0261deffb52259af6e0d266fc9ad5d6d0eb7"
+    },
+    {
+      "file": "patches/0003-managed-wake-tests.patch",
+      "sha256": "3454bb9ff45e30a5d021ac46399396bb5304ba8c2892dbc45e90f3d295621989"
+    },
+    {
+      "file": "patches/0004-model-evidence.patch",
+      "sha256": "d30ad4589ba597bd7afa814ae5827bda2b8cf880346cfb4da395e53bb3f7fd2f"
+    },
+    {
+      "file": "patches/0005-fixed-supervisor-teams.patch",
+      "sha256": "e3483b7efcca0a83373f2dc9740195864cbd774966a654399e7212c87376c43e"
+    },
+    {
+      "file": "patches/0006-fixed-skill-resources.patch",
+      "sha256": "698ed7212ab1c5d8546c614dfe163f752abc04fe3ad3aff60708db4a2b920bee"
+    },
+    {
+      "file": "patches/0007-fixed-readonly-memory.patch",
+      "sha256": "7370e10403809c61c853b6b28da3c69cfe4a6b396e041c2763a01701bb481a3d"
+    },
+    {
+      "file": "patches/0008-run-attempt-correlation.patch",
+      "sha256": "91ec899075be748aad1bfef44862a71c6db6e961b3fee0c8feda6e0027557019"
+    }
+  ]
+}

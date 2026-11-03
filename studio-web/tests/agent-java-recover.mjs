@@ -1,0 +1,28 @@
+// Read-only recovery of an already accepted controlled run. Each invocation creates new evidence.
+// Prior mixed recovery files are retained as-is; they are not reconstructed as original artifacts.
+import {chromium,expect} from '@playwright/test';
+import {readFile,writeFile,mkdir} from 'node:fs/promises';
+import {createHash,randomUUID} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
+import path from 'node:path';
+const directory=process.argv[2];if(!directory)throw Error('Supply the previous agent-java output directory');
+const originalPath=path.resolve(directory,'report.json'),originalBytes=await readFile(originalPath),original=JSON.parse(originalBytes);const application=original.configuration?.applicationId;if(!application)throw Error('No saved application in original report');
+const hash=value=>createHash('sha256').update(value).digest('hex');
+const recoveredAt=new Date().toISOString(),output=path.resolve(directory,'recoveries',recoveredAt.replaceAll(':','-')+'-'+randomUUID());await mkdir(output,{recursive:true});
+const processState=JSON.parse(await readFile('../.local/v2-runtime/processes.json','utf8')),platform=processState.find(item=>item.name==='platform');if(!platform?.marker)throw Error('No running platform artifact metadata');
+const command=execFileSync('ps',['-p',String(platform.pid),'-o','command='],{encoding:'utf8'});if(!command.includes(platform.marker))throw Error('Platform PID does not match pinned artifact; do not infer running JAR from target build');
+const report={recoveredAt,source:{report:originalPath,sha256:hash(originalBytes),originalRun:original.run??null,previousRecoveredRun:original.recoveredRun??null,containsPriorRecoveryFields:Boolean(original.recovery||original.recoveredAt)},scriptSha256:hash(await readFile('tests/agent-java-recover.mjs')),runtime:{platformPid:platform.pid,jar:platform.marker,jarSha256:hash(await readFile(platform.marker))},applicationId:application,checks:[],requests:[]};
+const base='http://127.0.0.1:5180',browser=await chromium.launch({channel:'chrome',headless:true}),context=await browser.newContext({storageState:path.resolve('../.local/v2-runtime/requested-browser-state.json'),viewport:{width:1440,height:900},deviceScaleFactor:1,locale:'zh-CN'}),page=await context.newPage();
+function redact(value){if(Array.isArray(value))return value.map(redact);if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,/authorization|api.?key|secret|password|ciphertext|^(?:access|refresh|bearer|id|internal)?token$|^headers$/i.test(k)?'[REDACTED]':redact(v)]));return value;}
+async function get(url){const response=await context.request.get(base+url,{timeout:90000});report.requests.push({path:url,status:response.status(),requestId:response.headers()['x-request-id'],at:new Date().toISOString()});if(!response.ok())throw Error(`GET ${url.split('?')[0]} ${response.status()}`);return response.json();}
+try{
+ let run;const expected=original.run??original.recoveredRun;
+ await expect.poll(async()=>{const result=await get(`/api/agent-applications/${application}/runs`);if(expected?.id){run=result.items.find(item=>item.id===expected.id&&item.sessionId===expected.sessionId);}else{if(result.items.length>1)throw Error('Original report has no run identity and multiple runs exist; explicit run/session evidence required');run=result.items[0];}return run?.status??'not_admitted';},{timeout:150000,intervals:[3000,5000,10000]}).toMatch(/succeeded|failed|unknown|cancelled|timed_out/);
+ report.association={source:expected?'original-report-run-session':'only-existing-run-for-original-application',runId:run.id,sessionId:run.sessionId,applicationId:application};
+ const evidence=await get(`/v2/sessions/${run.sessionId}/evidence`);expect(evidence.runtimeEvents.some(e=>e.type==='session.run_started'&&e.payload?.run_id===run.id)).toBe(true);await writeFile(path.join(output,'official-evidence.json'),JSON.stringify(redact(evidence),null,2),{flag:'wx'});const types=evidence.runtimeEvents.map(e=>e.type);report.run={id:run.id,sessionId:run.sessionId,status:run.status,framework:evidence.session.engine,eventTypes:types};
+ await page.goto(base+`/#/agents/debug?application=${application}&session=${run.sessionId}&run=${run.id}`);if(run.result?.text)await expect(page.getByText(run.result.text,{exact:true})).toBeVisible({timeout:30000});await page.screenshot({path:path.join(output,'agent-chat-1440.png')});
+ await page.goto(base+`/java.html#/debug/${run.id}?session=${run.sessionId}`);await expect(page.getByText('原始运行事件',{exact:false})).toBeVisible({timeout:30000});await page.screenshot({path:path.join(output,'independent-debug-1440.png')});
+ expect(run.status).toBe('succeeded');expect(types).toContain('agent.tool_use');expect(types).toContain('agent.tool_result');expect(evidence.runtimeEvents.some(e=>e.type==='agent.tool_result'&&/(?:^|__)lookup_order$/.test(e.payload?.toolName??e.payload?.name??''))).toBe(true);expect(types).toContain('agent.message');expect(run.result.text).toContain('受控测试订单 B：已发货');
+ report.recovery='pass';report.checks.push('Read-only recovery of exact existing official Run: MCP result and final answer rendered; this recovery does not certify Skill loading or model I/O capture.');
+}catch(error){report.recovery='failed';report.error=String(error.message).slice(0,2000);await page.screenshot({path:path.join(output,'failure.png')}).catch(()=>{});process.exitCode=1;}
+finally{report.finishedAt=new Date().toISOString();await writeFile(path.join(output,'recovery-report.json'),JSON.stringify(report,null,2),{flag:'wx'});await browser.close();console.log(JSON.stringify({recovery:report.recovery,run:report.run,output,error:report.error}));}

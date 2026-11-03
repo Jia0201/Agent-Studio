@@ -1,0 +1,17 @@
+{
+  "contentDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "ruleSet": "studio-skill/1",
+  "ruffVersion": "0.14.3",
+  "valid": true,
+  "runtimeVerified": false,
+  "issues": [
+    {
+      "path": "SKILL.md",
+      "line": 2,
+      "column": 1,
+      "rule": "MD001",
+      "severity": "warning",
+      "message": "标题层级跳级"
+    }
+  ]
+}

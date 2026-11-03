@@ -11,10 +11,9 @@
 需要 Node.js >=22.12、pnpm 10.32.0；当前验证版本 Node 24.18.0。E2E 使用已安装 Google Chrome。直接连接用户已有 MySQL、Redis、MinIO，不使用 Docker，不安装本地数据库或重复安装 MinIO。缺少系统开发工具时再按需使用 brew，不无条件安装。
 
 ```sh
-cd /Users/ahs/project/Agents/AI-Studio/studio
+cd /Users/ahs/project/Agents/AI-Studio/project/studio
 pnpm install --frozen-lockfile
 pnpm env:check
-pnpm db:migrate
 pnpm dev
 ```
 

@@ -1,0 +1,261 @@
+{
+  "scope": "controlled-memory-media-debug-increment",
+  "platform": {
+    "command": "JAVA_HOME=/usr/local/opt/openjdk@23/libexec/openjdk.jdk/Contents/Home .local/toolchains/mcp-java/apache-maven-3.9.11/bin/mvn -o -s .local/toolchains/mcp-java/settings.xml -Dmaven.repo.local=/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository -f .local/verification/memory-media-debug-20261102/project/pom.xml -Dtest=FixedMemoryDefinitionTest,OfficialMemoryProjectionTest,MemoryPolicyBoundaryTest,WorkspaceHttpApiTest,CompiledTeamDefinitionTest,AuthorizedStreamRelayTest,PlatformStreamAuthorizationTest,ExecutionApiTest,ModelMediaExecutionTest,ModelMediaApiTest,ModelConversationsTest,ModelImageExecutionTest,ModelAssetsTest,ArtifactApiTest,DebugProjectionApiTest,AgentApplicationsApiTest,GrantedExperienceExecutionTest package",
+    "exitCode": 0,
+    "tests": [
+      {
+        "name": "io.agentstudio.platform.AgentApplicationsApiTest",
+        "tests": "4",
+        "failures": "0",
+        "errors": "0",
+        "skipped": "0"
+      },
+      {
+        "name": "io.agentstudio.platform.ArtifactApiTest",
+        "tests": "1",
+        "failures": "0",
+        "errors": "0",
+        "skipped": "0"
+      },
+      {
+        "name": "io.agentstudio.platform.AuthorizedStreamRelayTest",
+        "tests": "4",
+        "failures": "0",
+        "errors": "0",
+        "skipped": "0"
+      },
+      {
+        "name": "io.agentstudio.platform.CompiledTeamDefinitionTest",
+        "tests": "2",
+        "failures": "0",
+        "errors": "0",
+        "skipped": "0"
+      },
+      {
+        "name": "io.agentstudio.platform.DebugProjectionApiTest",
+        "tests": "13",
+        "failures": "0",
+        "errors": "0",
+        "skipped": "0"
+      },
+      {
+        "name": "io.agentstudio.platform.ExecutionApiTest",
+        "tests": "1",
+        "failures": "0",
+        "errors": "0",
+        "skipped": "0"
+      },
+      {
+        "name": "io.agentstudio.platform.FixedMemoryDefinitionTest",
+        "tests": "4",
+        "failures": "0",
+        "errors": "0",
+        "skipped": "0"
+      },
+      {
+        "name": "io.agentstudio.platform.GrantedExperienceExecutionTest",
+        "tests": "5",
+        "failures": "0",
+        "errors": "0",
+        "skipped": "0"
+      },
+      {
+        "name": "io.agentstudio.platform.MemoryPolicyBoundaryTest",
+        "tests": "3",
+        "failures": "0",
+        "errors": "0",
+        "skipped": "0"
+      },
+      {
+        "name": "io.agentstudio.platform.ModelAssetsTest",
+        "tests": "6",
+        "failures": "0",
+        "errors": "0",
+        "skipped": "0"
+      },
+      {
+        "name": "io.agentstudio.platform.ModelConversationsTest",
+        "tests": "10",
+        "failures": "0",
+        "errors": "0",
+        "skipped": "0"
+      },
+      {
+        "name": "io.agentstudio.platform.ModelImageExecutionTest",
+        "tests": "2",
+        "failures": "0",
+        "errors": "0",
+        "skipped": "0"
+      },
+      {
+        "name": "io.agentstudio.platform.ModelMediaApiTest",
+        "tests": "2",
+        "failures": "0",
+        "errors": "0",
+        "skipped": "0"
+      },
+      {
+        "name": "io.agentstudio.platform.ModelMediaExecutionTest",
+        "tests": "14",
+        "failures": "0",
+        "errors": "0",
+        "skipped": "0"
+      },
+      {
+        "name": "io.agentstudio.platform.OfficialMemoryProjectionTest",
+        "tests": "9",
+        "failures": "0",
+        "errors": "0",
+        "skipped": "0"
+      },
+      {
+        "name": "io.agentstudio.platform.PlatformStreamAuthorizationTest",
+        "tests": "1",
+        "failures": "0",
+        "errors": "0",
+        "skipped": "0"
+      },
+      {
+        "name": "io.agentstudio.platform.WorkspaceHttpApiTest",
+        "tests": "4",
+        "failures": "0",
+        "errors": "0",
+        "skipped": "0"
+      }
+    ],
+    "totals": {
+      "tests": 85,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "artifact": {
+      "path": ".local/verification/memory-media-debug-20261102/project/target/studio-platform-java-0.1.0.jar",
+      "sha256": "28cb506ce30542c871718e30ab3bdbc2b29ff6136bfedf082271b99e4b7ab758"
+    },
+    "sourceMatchesWorkingTreeAtInitialVerification": true
+  },
+  "contracts": {
+    "nodeTests": 131,
+    "javaTestMethods": 12,
+    "artifactSha256": "49039fe23adfb8172f5d1447106aedb6e2a2b61d5ce3764e4340ad3eadb2f6c1",
+    "schemaHashes": {
+      "studio-contracts/schemas/agent-definition.v1.schema.json": "6c2b26e6b575e9c4f69c075a0e80cdaba657cc8189da8c12fe80b281160569a8",
+      "studio-contracts/schemas/experience-consumer-customer-ticket.schema.json": "b71eb0805e8c7883be8f4d43bcb5b60804c9a1f7cf0760cfb92ad0b7f40233e5",
+      "studio-contracts/schemas/experience-consumer-exchange.schema.json": "a87518500752c61eb0b83b479897a549db864fe2adc9c4e0f57308bf8ca4a277",
+      "studio-contracts/schemas/experience-consumer-guest.schema.json": "39ab041397c5e78161e2943ff6e1dabb6fa46ff958b468f28cf7178cb948d3f9",
+      "studio-contracts/schemas/experience-consumer-integration-key.schema.json": "b61cb9bafd6a8ef6e4ced52c1f54f74951b02109b792b463413b96645e3d9ff3",
+      "studio-contracts/schemas/experience-consumer-preview-ticket.schema.json": "63178751eff43420f8022f3649780ac52fe7730f81681b952249131d31928df6",
+      "studio-contracts/schemas/experience-detail.schema.json": "f7b53d93701572cc288c1a3485e51e1d9c52c940f0275e58316258217c9ad346",
+      "studio-contracts/schemas/experience-draft.schema.json": "fc62fdd6e2fd84ffc523a4f3cfd041f12cff1ce4c38e389e0a922a41515575a8",
+      "studio-contracts/schemas/experience-page.schema.json": "456c48553d56718d8803086616fd8ce2d685b51365da3da35365c3ff1c9add75",
+      "studio-contracts/schemas/experience-publish.schema.json": "ebd7de32338872dbed7d3d5a42da29e8a5eaf42883c0591e1256cf83dd3a5a55",
+      "studio-contracts/schemas/experience-unpublish.schema.json": "e1a462a569f47c247a4c68de14810cbb937f1c2e48157f537bdb1a2dce245414",
+      "studio-contracts/schemas/fixed-memory.v1.schema.json": "3be418a3cef02dbdd1757aefb484265269893ce5fbe6839b2df3fafe80d80c7e",
+      "studio-contracts/schemas/fixed-team.v1.schema.json": "d3e7cf3f278520d6c665d697f0d47c68f8a9bec350b470a70cf107225f27288f",
+      "studio-contracts/schemas/legacy-agent-test-batch.schema.json": "7c1e0d41221b06d7669cacb533ed8a8c050824ceb4fe1660bf880464e9aae418",
+      "studio-contracts/schemas/legacy-agent-test-suite.schema.json": "53610d34c18146c7489e388c84d2ce2731573d9e92218aff7dd60ac74579907c",
+      "studio-contracts/schemas/legacy-application-template.schema.json": "130cf68bb8f485ecf739e8ad1d3ac5fd4495ecbc6e0a98ae93ae52f2be057166",
+      "studio-contracts/schemas/legacy-credential.schema.json": "ef7974e685f1ebe2a8ba99db2c1a092588fbb651f7c417c90d720b8204f3e005",
+      "studio-contracts/schemas/legacy-deployment.schema.json": "12b62bd97276207b604cd492cc5e21967dde41bd97d6b549bec34a0086f5fb25",
+      "studio-contracts/schemas/legacy-mobile-home.schema.json": "ddffd885682f8faf93aa70984265a14a098e2e93dcd1327855bee91ed1a8d2a0",
+      "studio-contracts/schemas/legacy-parameter-settings.schema.json": "1df80f6a8a7d0a227ba5e432cd51af2aa34930932acd2a4c307b2f3bfac7cb05",
+      "studio-contracts/schemas/legacy-parameters.schema.json": "a5bdb8588f952b93e9fe15746dbe38d28221109fbd94c06f1a05fa5d343e8542",
+      "studio-contracts/schemas/legacy-prompt.schema.json": "1b639b497c893b8cc273fd54883e533cd178123935c08db895d86e4be83b9c41",
+      "studio-contracts/schemas/legacy-provider.schema.json": "45bfbc811e872de7eb53ae1f1c70a392451bb22ab2cd95f4b9f072d2bb1b820b",
+      "studio-contracts/schemas/legacy-result-card.schema.json": "b9d2868997ec628986017387e273b9b5b4608c1517ccb5b7dbc927634ed3f311",
+      "studio-contracts/schemas/legacy-skill-package.schema.json": "c704f52f32369b632250a34d33e9acd43f40ef5e7ba857399472b63434aa74e4",
+      "studio-contracts/schemas/mcp-binding.v1.schema.json": "bb76635870bd99977a957146d184937cf8f02f060a4b59308cba12884eb5efd9",
+      "studio-contracts/schemas/mcp-management-call.v1.schema.json": "43f86306a6a7f0ef6a5ef8bcb7de3205b0aaf49bdb9816a183bc8bcd10567feb",
+      "studio-contracts/schemas/mcp-management-internal.v1.schema.json": "8634f0951335cff6ef05ff1b75abba4adaa98b006af54646c381e7183ccf92eb",
+      "studio-contracts/schemas/mcp-management-scope.v1.schema.json": "7b9ee36c9f3873382cc170ee96c082def960d6c011b3d764689071c7db0cb7d7",
+      "studio-contracts/schemas/mcp-workspace-configuration.schema.json": "fe3d80850b2dc428db0ba86edaf835aa48ada85607e602b4579a857d2739a492",
+      "studio-contracts/schemas/mcp-workspace-detail.schema.json": "1ff476573e4bc86d934adba90d082451dc829c5dcae3ce99e728b9ea69c22860",
+      "studio-contracts/schemas/mcp-workspace-page.schema.json": "dcacc6a6fb5130e1d877631bf1bbce435a3fd42b8c69a3c59cb1a022714da22d",
+      "studio-contracts/schemas/mcp-workspace-test-receipt.schema.json": "025395b3f62310d9fb9251abe8b6f5d7a1bfff29dfb5bb2398de5ca3df3e677d",
+      "studio-contracts/schemas/memory-snapshot.v1.schema.json": "6ce711446be397c590752568fd640b85c1be3e8ea471bd326092928b7bd4d75f",
+      "studio-contracts/schemas/skill-workspace-document.schema.json": "d15e1c23cae55aa9c8bea93cc38024f37dc3f8c9194c62c2bcd7c15c306b1ffe",
+      "studio-contracts/schemas/skill-workspace-validation.schema.json": "133218a53544c67941ea12d6f6659c091b93065356ab422299195726c36e44e8"
+    },
+    "typecheck": {
+      "command": "node studio-web/node_modules/typescript/bin/tsc --noEmit --target ES2022 --module ESNext --moduleResolution Bundler --lib ES2022,DOM --esModuleInterop --skipLibCheck studio-contracts/typescript/legacy/agent/executions.ts studio-contracts/typescript/experience-applications.ts",
+      "exitCode": 0,
+      "files": {
+        "studio-contracts/typescript/legacy/agent/executions.ts": "389c0f58d0f3f81116c6280a4bcf4ed05cd294c267e5d4bd3bdb9568a82e84aa",
+        "studio-contracts/typescript/experience-applications.ts": "36e49c49d70d6c74ac4baf78a549252a9f6ef2418b2bf56a6a8b60ad5b714fd6"
+      }
+    }
+  },
+  "officialEvidence": [
+    "studio-agent-java/verification/fixed-memory-build-20261102.json",
+    "studio-agent-java/verification/debug-correlation-build-20261102.json"
+  ],
+  "unchangedPriorArtifacts": {
+    ".local/verification/workspaces-20261102/platform/studio-platform-java-0.1.0.jar": "113a6559d1daa10922900e8b50c29d9d43e60b1fe7e41889c1e6463f9c25d29b",
+    ".local/verification/skill-reference-20261102/platform/studio-platform-java-0.1.0.jar": "3a7f965658f53eea7ab66def70bb096b3b5efe917db1754af9ad1a1d9518e13b"
+  },
+  "runningServices": {
+    "platformPid": 2573,
+    "mcpPid": 75860,
+    "newArtifactLoaded": false,
+    "restartedByThisTask": false
+  },
+  "limitations": [
+    "Controlled HTTP/H2/blob fixtures only; no Live provider, remote CP or new MinIO roundtrip",
+    "No browser verification or screenshots in this batch",
+    "Fixed read-only memory disabled by default, single-agent only; append_reply and team memory unavailable",
+    "Asynchronous image/video/audio and remaining model protocols not migrated",
+    "Knowledge selection paused; script Skill execution lacks approved sandbox",
+    "Service replacement approval remains pending; no original platform startup; unknown prior deliveries not replayed"
+  ],
+  "failureHistory": [
+    "Initial memory tests used fixtures missing required presentation role and an existing Agent; corrected fixtures only",
+    "Initial stream HTTP test referred to a non-existent fixture actor field; corrected to owner",
+    "First combined compile caught Debug index hash checked exception; corrected helper and lock granularity before successful 85-test build"
+  ],
+  "previewFollowup": {
+    "changedSources": [
+      "src/main/java/io/agentstudio/platform/ExperienceChannelApi.java",
+      "src/main/java/io/agentstudio/platform/GrantedExperienceExecution.java",
+      "src/test/java/io/agentstudio/platform/ExperienceChannelApiTest.java"
+    ],
+    "tests": [
+      {
+        "name": "io.agentstudio.platform.DebugProjectionApiTest",
+        "tests": "13",
+        "failures": "0",
+        "errors": "0",
+        "skipped": "0"
+      },
+      {
+        "name": "io.agentstudio.platform.ExperienceChannelApiTest",
+        "tests": "12",
+        "failures": "0",
+        "errors": "0",
+        "skipped": "0"
+      },
+      {
+        "name": "io.agentstudio.platform.GrantedExperienceExecutionTest",
+        "tests": "5",
+        "failures": "0",
+        "errors": "0",
+        "skipped": "0"
+      }
+    ],
+    "totals": {
+      "tests": 30,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "exitCode": 0,
+    "artifact": {
+      "path": ".local/verification/memory-media-debug-preview-20261102/project/target/studio-platform-java-0.1.0.jar",
+      "sha256": "b7f298d8af5d7bf05dc44959fe559227b19fb7e1e92a4a9a5a1c05ab12766f0b"
+    },
+    "sourceMatchesFinalWorkingTree": true,
+    "command": "Use the platform command above with -f .local/verification/memory-media-debug-preview-20261102/project/pom.xml and -Dtest=ExperienceChannelApiTest,GrantedExperienceExecutionTest,DebugProjectionApiTest package",
+    "verificationScope": "Management preview complete RunView, public consumers still safeRun, owner/guest/logout isolation; no shared service load"
+  }
+}

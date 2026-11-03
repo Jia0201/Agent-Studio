@@ -1,0 +1,47 @@
+{
+  "observedAt": "2026-11-01T15:14:27.961435+00:00",
+  "scope": "controlled localhost MCP HTTP plus Java SDK tests; no live vendor or shared service restart",
+  "reports": [
+    {
+      "name": "io.agentstudio.mcp.CapabilityTest",
+      "tests": "1",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    },
+    {
+      "name": "io.agentstudio.mcp.GatewayTest",
+      "tests": "1",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    },
+    {
+      "name": "io.agentstudio.mcp.ManagementTestsTest",
+      "tests": "7",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    },
+    {
+      "name": "io.agentstudio.mcp.ServiceBoundaryTest",
+      "tests": "3",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    }
+  ],
+  "tests": 12,
+  "failures": 0,
+  "errors": 0,
+  "jarSha256": "192b8a929c32c1222928e97fc5f61fe0ef94a53c32db9fa2099ee42baee08412",
+  "sourceSha256": {
+    "src/main/java/io/agentstudio/mcp/Gateway.java": "3d1fcb39adc8beff74cf039b263871b133ec4e0e3fd99f98e1164a7be15c1152",
+    "src/main/java/io/agentstudio/mcp/Main.java": "e3faa67b216b60508ed7a2ac053927bb6257b4ff1db1a45a14631a780c0a4bf8",
+    "src/main/java/io/agentstudio/mcp/ManagementTests.java": "b59411ad0c2666b010739bb9248a3e789d7071fa3b6ea39468951714393c4faa",
+    "src/main/java/io/agentstudio/mcp/McpService.java": "7c6f099f4577311fd966f47ade967e47953d41786dce931d862f62444ceb31a3",
+    "src/main/java/io/agentstudio/mcp/OperationJournal.java": "f947526ac4128519cdb546494e9fd131eeb2ab9956ce40ba091e12a795e8b312",
+    "src/main/java/io/agentstudio/mcp/ResourceTestScope.java": "213c41dd9e30673734bc05181ff98e4f55aa5eccef2553b38b57214a2087d098",
+    "src/main/java/io/agentstudio/mcp/ServiceCapabilities.java": "119af695ca78db55beb1043babef8fd02ea919dff7d0b226c779d9452a2ccb15"
+  }
+}

@@ -1,0 +1,384 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://maven.apache.org/surefire/maven-surefire-plugin/xsd/surefire-test-report.xsd" version="3.0.2" name="io.agentstudio.platform.ExperienceChannelApiTest" time="8.742" tests="12" errors="0" skipped="0" failures="0">
+  <properties>
+    <property name="socksProxyHost" value="127.0.0.1"/>
+    <property name="http.proxyHost" value="127.0.0.1"/>
+    <property name="java.specification.version" value="23"/>
+    <property name="sun.jnu.encoding" value="UTF-8"/>
+    <property name="java.class.path" value="/Users/ahs/project/Agents/AI-Studio/project/studio-platform-java/target/test-classes:/Users/ahs/project/Agents/AI-Studio/project/studio-platform-java/target/classes:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/io/minio/minio/8.5.17/minio-8.5.17.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/carrotsearch/thirdparty/simple-xml-safe/2.7.1/simple-xml-safe-2.7.1.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/guava/guava/33.3.1-jre/guava-33.3.1-jre.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/guava/failureaccess/1.0.2/failureaccess-1.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/guava/listenablefuture/9999.0-empty-to-avoid-conflict-with-guava/listenablefuture-9999.0-empty-to-avoid-conflict-with-guava.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/code/findbugs/jsr305/3.0.2/jsr305-3.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/checkerframework/checker-qual/3.43.0/checker-qual-3.43.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/errorprone/error_prone_annotations/2.28.0/error_prone_annotations-2.28.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/j2objc/j2objc-annotations/3.0.0/j2objc-annotations-3.0.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/squareup/okhttp3/okhttp/4.12.0/okhttp-4.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/squareup/okio/okio/3.6.0/okio-3.6.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/squareup/okio/okio-jvm/3.6.0/okio-jvm-3.6.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jetbrains/kotlin/kotlin-stdlib-common/1.9.10/kotlin-stdlib-common-1.9.10.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jetbrains/kotlin/kotlin-stdlib-jdk8/1.8.21/kotlin-stdlib-jdk8-1.8.21.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jetbrains/kotlin/kotlin-stdlib/1.8.21/kotlin-stdlib-1.8.21.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jetbrains/annotations/13.0/annotations-13.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jetbrains/kotlin/kotlin-stdlib-jdk7/1.8.21/kotlin-stdlib-jdk7-1.8.21.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/fasterxml/jackson/core/jackson-annotations/2.18.0/jackson-annotations-2.18.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/fasterxml/jackson/core/jackson-core/2.18.0/jackson-core-2.18.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/fasterxml/jackson/core/jackson-databind/2.18.0/jackson-databind-2.18.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/apache/commons/commons-compress/1.27.1/commons-compress-1.27.1.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/commons-io/commons-io/2.16.1/commons-io-2.16.1.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/apache/commons/commons-lang3/3.16.0/commons-lang3-3.16.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/commons-codec/commons-codec/1.17.1/commons-codec-1.17.1.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/xerial/snappy/snappy-java/1.1.10.7/snappy-java-1.1.10.7.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/twelvemonkeys/imageio/imageio-webp/3.12.0/imageio-webp-3.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/twelvemonkeys/imageio/imageio-core/3.12.0/imageio-core-3.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/twelvemonkeys/imageio/imageio-metadata/3.12.0/imageio-metadata-3.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/twelvemonkeys/common/common-lang/3.12.0/common-lang-3.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/twelvemonkeys/common/common-io/3.12.0/common-io-3.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/twelvemonkeys/common/common-image/3.12.0/common-image-3.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/bouncycastle/bcprov-jdk18on/1.81.1/bcprov-jdk18on-1.81.1.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/io/agentstudio/studio-contracts/0.1.0/studio-contracts-0.1.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/networknt/json-schema-validator/2.0.4/json-schema-validator-2.0.4.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/ethlo/time/itu/1.14.0/itu-1.14.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/fasterxml/jackson/dataformat/jackson-dataformat-yaml/2.18.4/jackson-dataformat-yaml-2.18.4.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/yaml/snakeyaml/2.3/snakeyaml-2.3.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/slf4j/slf4j-nop/2.0.16/slf4j-nop-2.0.16.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/zaxxer/HikariCP/6.3.3/HikariCP-6.3.3.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/slf4j/slf4j-api/2.0.17/slf4j-api-2.0.17.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/mysql/mysql-connector-j/9.3.0/mysql-connector-j-9.3.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/protobuf/protobuf-java/4.29.0/protobuf-java-4.29.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/h2database/h2/2.3.232/h2-2.3.232.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/junit/jupiter/junit-jupiter/6.0.2/junit-jupiter-6.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/junit/jupiter/junit-jupiter-api/6.0.2/junit-jupiter-api-6.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/opentest4j/opentest4j/1.3.0/opentest4j-1.3.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/junit/platform/junit-platform-commons/6.0.2/junit-platform-commons-6.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/apiguardian/apiguardian-api/1.1.2/apiguardian-api-1.1.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jspecify/jspecify/1.0.0/jspecify-1.0.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/junit/jupiter/junit-jupiter-params/6.0.2/junit-jupiter-params-6.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/junit/jupiter/junit-jupiter-engine/6.0.2/junit-jupiter-engine-6.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/junit/platform/junit-platform-engine/6.0.2/junit-platform-engine-6.0.2.jar:"/>
+    <property name="sun.awt.enableExtraMouseButtons" value="true"/>
+    <property name="https.proxyPort" value="7897"/>
+    <property name="java.vm.vendor" value="Homebrew"/>
+    <property name="sun.arch.data.model" value="64"/>
+    <property name="java.vendor.url" value="https://github.com/Homebrew/homebrew-core/issues"/>
+    <property name="user.timezone" value="Asia/Shanghai"/>
+    <property name="os.name" value="Mac OS X"/>
+    <property name="java.vm.specification.version" value="23"/>
+    <property name="sun.java.launcher" value="SUN_STANDARD"/>
+    <property name="user.country" value="CN"/>
+    <property name="sun.boot.library.path" value="/usr/local/Cellar/openjdk/23.0.2/libexec/openjdk.jdk/Contents/Home/lib"/>
+    <property name="sun.java.command" value="/Users/ahs/project/Agents/AI-Studio/project/studio-platform-java/target/surefire/surefirebooter-20261101235623086_3.jar /Users/ahs/project/Agents/AI-Studio/project/studio-platform-java/target/surefire 2026-11-01T23-56-22_724-jvmRun1 surefire-20261101235623086_1tmp surefire_0-20261101235623086_2tmp"/>
+    <property name="http.nonProxyHosts" value="127.0.0.1|192.168.0.0/16|*.192.168.0.0/16|10.0.0.0/8|*.10.0.0.0/8|172.16.0.0/12|*.172.16.0.0/12|localhost|*.localhost|local|*.local|crashlytics.com|*.crashlytics.com|&lt;local&gt;|*.&lt;local&gt;"/>
+    <property name="jdk.debug" value="release"/>
+    <property name="test" value="ExperienceApplicationsTest,ExperienceConsumersTest,GrantedExperienceExecutionTest,ExperienceChannelApiTest,SessionProvisioningBoundaryTest,PublishedExecutionTest,ExecutionApiTest,SkillWorkspaceApiTest"/>
+    <property name="surefire.test.class.path" value="/Users/ahs/project/Agents/AI-Studio/project/studio-platform-java/target/test-classes:/Users/ahs/project/Agents/AI-Studio/project/studio-platform-java/target/classes:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/io/minio/minio/8.5.17/minio-8.5.17.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/carrotsearch/thirdparty/simple-xml-safe/2.7.1/simple-xml-safe-2.7.1.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/guava/guava/33.3.1-jre/guava-33.3.1-jre.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/guava/failureaccess/1.0.2/failureaccess-1.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/guava/listenablefuture/9999.0-empty-to-avoid-conflict-with-guava/listenablefuture-9999.0-empty-to-avoid-conflict-with-guava.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/code/findbugs/jsr305/3.0.2/jsr305-3.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/checkerframework/checker-qual/3.43.0/checker-qual-3.43.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/errorprone/error_prone_annotations/2.28.0/error_prone_annotations-2.28.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/j2objc/j2objc-annotations/3.0.0/j2objc-annotations-3.0.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/squareup/okhttp3/okhttp/4.12.0/okhttp-4.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/squareup/okio/okio/3.6.0/okio-3.6.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/squareup/okio/okio-jvm/3.6.0/okio-jvm-3.6.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jetbrains/kotlin/kotlin-stdlib-common/1.9.10/kotlin-stdlib-common-1.9.10.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jetbrains/kotlin/kotlin-stdlib-jdk8/1.8.21/kotlin-stdlib-jdk8-1.8.21.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jetbrains/kotlin/kotlin-stdlib/1.8.21/kotlin-stdlib-1.8.21.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jetbrains/annotations/13.0/annotations-13.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jetbrains/kotlin/kotlin-stdlib-jdk7/1.8.21/kotlin-stdlib-jdk7-1.8.21.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/fasterxml/jackson/core/jackson-annotations/2.18.0/jackson-annotations-2.18.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/fasterxml/jackson/core/jackson-core/2.18.0/jackson-core-2.18.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/fasterxml/jackson/core/jackson-databind/2.18.0/jackson-databind-2.18.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/apache/commons/commons-compress/1.27.1/commons-compress-1.27.1.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/commons-io/commons-io/2.16.1/commons-io-2.16.1.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/apache/commons/commons-lang3/3.16.0/commons-lang3-3.16.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/commons-codec/commons-codec/1.17.1/commons-codec-1.17.1.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/xerial/snappy/snappy-java/1.1.10.7/snappy-java-1.1.10.7.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/twelvemonkeys/imageio/imageio-webp/3.12.0/imageio-webp-3.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/twelvemonkeys/imageio/imageio-core/3.12.0/imageio-core-3.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/twelvemonkeys/imageio/imageio-metadata/3.12.0/imageio-metadata-3.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/twelvemonkeys/common/common-lang/3.12.0/common-lang-3.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/twelvemonkeys/common/common-io/3.12.0/common-io-3.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/twelvemonkeys/common/common-image/3.12.0/common-image-3.12.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/bouncycastle/bcprov-jdk18on/1.81.1/bcprov-jdk18on-1.81.1.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/io/agentstudio/studio-contracts/0.1.0/studio-contracts-0.1.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/networknt/json-schema-validator/2.0.4/json-schema-validator-2.0.4.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/ethlo/time/itu/1.14.0/itu-1.14.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/fasterxml/jackson/dataformat/jackson-dataformat-yaml/2.18.4/jackson-dataformat-yaml-2.18.4.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/yaml/snakeyaml/2.3/snakeyaml-2.3.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/slf4j/slf4j-nop/2.0.16/slf4j-nop-2.0.16.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/zaxxer/HikariCP/6.3.3/HikariCP-6.3.3.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/slf4j/slf4j-api/2.0.17/slf4j-api-2.0.17.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/mysql/mysql-connector-j/9.3.0/mysql-connector-j-9.3.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/google/protobuf/protobuf-java/4.29.0/protobuf-java-4.29.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/com/h2database/h2/2.3.232/h2-2.3.232.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/junit/jupiter/junit-jupiter/6.0.2/junit-jupiter-6.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/junit/jupiter/junit-jupiter-api/6.0.2/junit-jupiter-api-6.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/opentest4j/opentest4j/1.3.0/opentest4j-1.3.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/junit/platform/junit-platform-commons/6.0.2/junit-platform-commons-6.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/apiguardian/apiguardian-api/1.1.2/apiguardian-api-1.1.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jspecify/jspecify/1.0.0/jspecify-1.0.0.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/junit/jupiter/junit-jupiter-params/6.0.2/junit-jupiter-params-6.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/junit/jupiter/junit-jupiter-engine/6.0.2/junit-jupiter-engine-6.0.2.jar:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/junit/platform/junit-platform-engine/6.0.2/junit-platform-engine-6.0.2.jar:"/>
+    <property name="sun.cpu.endian" value="little"/>
+    <property name="user.home" value="/Users/ahs"/>
+    <property name="user.language" value="zh"/>
+    <property name="java.specification.vendor" value="Oracle Corporation"/>
+    <property name="studio.test.ruff" value="/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/skill-checks/bin/ruff"/>
+    <property name="java.version.date" value="2025-01-21"/>
+    <property name="java.home" value="/usr/local/Cellar/openjdk/23.0.2/libexec/openjdk.jdk/Contents/Home"/>
+    <property name="file.separator" value="/"/>
+    <property name="https.proxyHost" value="127.0.0.1"/>
+    <property name="basedir" value="/Users/ahs/project/Agents/AI-Studio/project/studio-platform-java"/>
+    <property name="java.vm.compressedOopsMode" value="Zero based"/>
+    <property name="line.separator" value="&#10;"/>
+    <property name="java.vm.specification.vendor" value="Oracle Corporation"/>
+    <property name="java.specification.name" value="Java Platform API Specification"/>
+    <property name="apple.awt.application.name" value="ForkedBooter"/>
+    <property name="surefire.real.class.path" value="/Users/ahs/project/Agents/AI-Studio/project/studio-platform-java/target/surefire/surefirebooter-20261101235623086_3.jar"/>
+    <property name="user.script" value="Hans"/>
+    <property name="sun.management.compiler" value="HotSpot 64-Bit Tiered Compilers"/>
+    <property name="ftp.nonProxyHosts" value="127.0.0.1|192.168.0.0/16|*.192.168.0.0/16|10.0.0.0/8|*.10.0.0.0/8|172.16.0.0/12|*.172.16.0.0/12|localhost|*.localhost|local|*.local|crashlytics.com|*.crashlytics.com|&lt;local&gt;|*.&lt;local&gt;"/>
+    <property name="java.runtime.version" value="23.0.2"/>
+    <property name="user.name" value="ahs"/>
+    <property name="stdout.encoding" value="UTF-8"/>
+    <property name="path.separator" value=":"/>
+    <property name="os.version" value="15.4.1"/>
+    <property name="java.runtime.name" value="OpenJDK Runtime Environment"/>
+    <property name="file.encoding" value="UTF-8"/>
+    <property name="java.vm.name" value="OpenJDK 64-Bit Server VM"/>
+    <property name="java.vendor.version" value="Homebrew"/>
+    <property name="localRepository" value="/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository"/>
+    <property name="java.vendor.url.bug" value="https://github.com/Homebrew/homebrew-core/issues"/>
+    <property name="java.io.tmpdir" value="/var/folders/vs/fs44708j7130xqc77_cjp5vh0000gp/T/"/>
+    <property name="java.version" value="23.0.2"/>
+    <property name="user.dir" value="/Users/ahs/project/Agents/AI-Studio/project/studio-platform-java"/>
+    <property name="os.arch" value="x86_64"/>
+    <property name="socksProxyPort" value="7897"/>
+    <property name="java.vm.specification.name" value="Java Virtual Machine Specification"/>
+    <property name="native.encoding" value="UTF-8"/>
+    <property name="java.library.path" value="/Users/ahs/Library/Java/Extensions:/Library/Java/Extensions:/Network/Library/Java/Extensions:/System/Library/Java/Extensions:/usr/lib/java:."/>
+    <property name="java.vm.info" value="mixed mode, sharing"/>
+    <property name="stderr.encoding" value="UTF-8"/>
+    <property name="java.vendor" value="Homebrew"/>
+    <property name="java.vm.version" value="23.0.2"/>
+    <property name="sun.io.unicode.encoding" value="UnicodeBig"/>
+    <property name="maven.repo.local" value="/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository"/>
+    <property name="socksNonProxyHosts" value="127.0.0.1|192.168.0.0/16|*.192.168.0.0/16|10.0.0.0/8|*.10.0.0.0/8|172.16.0.0/12|*.172.16.0.0/12|localhost|*.localhost|local|*.local|crashlytics.com|*.crashlytics.com|&lt;local&gt;|*.&lt;local&gt;"/>
+    <property name="java.class.version" value="67.0"/>
+    <property name="http.proxyPort" value="7897"/>
+  </properties>
+  <testcase name="previewManagementListsOnlyOwnersPreviewSessionsAndCannotReachGuestEvidence" classname="io.agentstudio.platform.ExperienceChannelApiTest" time="4.63">
+    <system-out><![CDATA[platform_request requestId=9a1758ed-36bd-436d-9f64-2b31fa0a685d path=/api/auth/captcha method=GET status=200 durationMs=1832
+platform_request requestId=a2eb824e-44a8-4afe-a3ce-d9adbccbbda7 path=/api/auth/login/password method=POST status=200 durationMs=77
+platform_request requestId=0f38fe2f-1712-4b3e-a65e-575618cf23cc path=/api/mobile/experiences/1a54fd7c-ee8e-45f1-8c35-8f87ec87f10a/guest method=POST status=201 durationMs=15
+platform_request requestId=9f227c57-988d-4934-925c-17fe245fad3e path=/api/studio/experiences/1a54fd7c-ee8e-45f1-8c35-8f87ec87f10a/preview-tickets method=POST status=200 durationMs=47
+platform_request requestId=6877626e-1dfd-40bc-b3f3-9766341031a4 path=/api/mobile/experience-channel/exchange method=POST status=200 durationMs=24
+official_request component=control method=GET path=/api/v1/namespaces/studio-0ed243b559da0a91878f066fa34043fd272bb9cfdfa2b399 status=200 durationMs=5
+official_request component=control method=GET path=/api/v1/agents/4ca45d5f-ff51-3969-8624-367191d016cc status=404 durationMs=2
+official_request component=control method=POST path=/api/v1/agents status=200 durationMs=3
+official_request component=control method=POST path=/api/v1/chats status=200 durationMs=2
+official_request component=runtime method=GET path=/api/sessions/b59e13e8-2755-4a31-85fe-cd2bc0b8aeb9/events status=200 durationMs=6
+official_request component=control method=POST path=/api/v1/chats/b59e13e8-2755-4a31-85fe-cd2bc0b8aeb9/turns status=202 durationMs=2
+official_request component=runtime method=GET path=/api/sessions/b59e13e8-2755-4a31-85fe-cd2bc0b8aeb9/events status=200 durationMs=2
+platform_request requestId=84874b7d-bb90-4c8a-9351-a15d088f0cdc path=/api/mobile/experience-channel/runs method=POST status=202 durationMs=80
+official_request component=control method=GET path=/api/v1/namespaces/studio-d9f50b47544126a720d6d92a73295df2f4f00591b6e89f96 status=200 durationMs=2
+official_request component=control method=GET path=/api/v1/agents/33b6443a-1f8d-32c6-a9af-94c7505dd2c0 status=404 durationMs=2
+official_request component=control method=POST path=/api/v1/agents status=200 durationMs=3
+official_request component=control method=POST path=/api/v1/chats status=200 durationMs=2
+official_request component=runtime method=GET path=/api/sessions/6c35b1c4-1ce6-4e38-b710-54160e570b2a/events status=200 durationMs=4
+official_request component=control method=POST path=/api/v1/chats/6c35b1c4-1ce6-4e38-b710-54160e570b2a/turns status=202 durationMs=3
+official_request component=runtime method=GET path=/api/sessions/6c35b1c4-1ce6-4e38-b710-54160e570b2a/events status=200 durationMs=2
+platform_request requestId=c7bb448f-09db-407b-bdda-8186444f2057 path=/api/mobile/experience-channel/runs method=POST status=202 durationMs=56
+platform_request requestId=3514bb3f-c748-42ef-9d61-baba5ddf320b path=/api/studio/experiences/1a54fd7c-ee8e-45f1-8c35-8f87ec87f10a/preview/sessions method=GET status=200 durationMs=12
+official_request component=runtime method=GET path=/api/sessions/6c35b1c4-1ce6-4e38-b710-54160e570b2a/events status=200 durationMs=2
+platform_request requestId=39bfa892-3e4e-4714-abfb-7ae9ff75df1c path=/api/studio/experiences/1a54fd7c-ee8e-45f1-8c35-8f87ec87f10a/preview/sessions/1fff8533-30b2-330d-887d-ddc56819a020 method=GET status=200 durationMs=17
+official_request component=control method=GET path=/api/v1/sessions/6c35b1c4-1ce6-4e38-b710-54160e570b2a/events status=200 durationMs=2
+official_request component=runtime method=GET path=/api/sessions/6c35b1c4-1ce6-4e38-b710-54160e570b2a/events status=200 durationMs=2
+platform_request requestId=0336df80-4720-4ed3-afc5-acbb0f5c21f0 path=/api/studio/experiences/1a54fd7c-ee8e-45f1-8c35-8f87ec87f10a/preview/sessions/1fff8533-30b2-330d-887d-ddc56819a020/evidence method=GET status=200 durationMs=18
+platform_request requestId=5dc1f602-a7ff-4532-a318-75615d79bd49 path=/api/studio/experiences/1a54fd7c-ee8e-45f1-8c35-8f87ec87f10a/preview/sessions/295c7b35-4df8-306a-8e9a-048192e2c77f/evidence method=GET status=404 durationMs=12
+platform_request requestId=b10c7cf3-b14d-41ce-a59e-e522293f7d34 path=/api/mobile/experience-channel/sessions/1fff8533-30b2-330d-887d-ddc56819a020 method=GET status=404 durationMs=7
+platform_request requestId=981dcdf4-4b53-41dd-a410-10ff7d3b114a path=/api/studio/experiences/1a54fd7c-ee8e-45f1-8c35-8f87ec87f10a/preview/sessions/1fff8533-30b2-330d-887d-ddc56819a020/evidence method=GET status=401 durationMs=0
+platform_request requestId=60286cc1-3578-4b05-8f87-52a5888bb7d8 path=/api/admin/members method=POST status=200 durationMs=68
+platform_request requestId=6fe40c23-95bb-4efd-813a-cea37ce676f7 path=/api/auth/captcha method=GET status=200 durationMs=11
+platform_request requestId=e5580be3-1e0b-4870-9e53-ebaea2901378 path=/api/auth/login/password method=POST status=200 durationMs=61
+platform_request requestId=5a65bcdf-da99-43d8-a583-f4d197568475 path=/api/studio/experiences/1a54fd7c-ee8e-45f1-8c35-8f87ec87f10a/preview/sessions method=GET status=404 durationMs=8
+platform_request requestId=3c17bdf8-0e0d-4c43-889b-af15d8f38511 path=/api/auth/logout method=POST status=200 durationMs=7
+platform_request requestId=8366bfa1-1c87-4252-95ee-5af4724a1a96 path=/api/mobile/experience-channel/sessions method=GET status=401 durationMs=1
+platform_request requestId=cdf4baec-53b5-46f2-86dd-7862cd406ffd path=/api/mobile/experience-channel/sessions method=GET status=200 durationMs=8
+]]></system-out>
+  </testcase>
+  <testcase name="eventsAndCardsExposeOnlyActualRootResultAndNoPrivateModelToolOrChildPayload" classname="io.agentstudio.platform.ExperienceChannelApiTest" time="0.439">
+    <system-out><![CDATA[platform_request requestId=b982010e-a0e6-424d-9921-6a806d455931 path=/api/auth/captcha method=GET status=200 durationMs=5
+platform_request requestId=e95f1c51-53fb-471a-8bbf-dcdf23504a6a path=/api/auth/login/password method=POST status=200 durationMs=50
+platform_request requestId=6a4b2d63-70b7-4f32-9b03-b6464cd03fb7 path=/api/mobile/experiences/3551f9bb-5655-47d7-9c50-ed9cda59a4a8/guest method=POST status=201 durationMs=6
+official_request component=control method=GET path=/api/v1/namespaces/studio-17e086238622f23340169e0b915b8e3708532020d0fc27c5 status=200 durationMs=2
+official_request component=control method=GET path=/api/v1/agents/0acee12a-498d-33de-a2a1-46d4255f2772 status=404 durationMs=2
+official_request component=control method=POST path=/api/v1/agents status=200 durationMs=3
+official_request component=control method=POST path=/api/v1/chats status=200 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/9807a14e-6a44-4daf-a6a0-3aed4551c4aa/events status=200 durationMs=1
+official_request component=control method=POST path=/api/v1/chats/9807a14e-6a44-4daf-a6a0-3aed4551c4aa/turns status=202 durationMs=3
+official_request component=runtime method=GET path=/api/sessions/9807a14e-6a44-4daf-a6a0-3aed4551c4aa/events status=200 durationMs=1
+platform_request requestId=b3b77d40-c999-4782-a78b-d077bc46cb6c path=/api/mobile/experience-channel/runs method=POST status=202 durationMs=44
+official_request component=runtime method=GET path=/api/sessions/9807a14e-6a44-4daf-a6a0-3aed4551c4aa/events status=200 durationMs=1
+platform_request requestId=64ce81ad-fd10-4408-8348-3cd84e23321f path=/api/mobile/experience-channel/sessions/e87f8b66-3212-3437-815e-5e958d14df81/events method=GET status=200 durationMs=8
+official_request component=runtime method=GET path=/api/sessions/9807a14e-6a44-4daf-a6a0-3aed4551c4aa/events status=200 durationMs=2
+platform_request requestId=09f8393f-94f7-4824-ba12-5c27ccf4acf0 path=/api/mobile/experience-channel/sessions/e87f8b66-3212-3437-815e-5e958d14df81/events method=GET status=200 durationMs=10
+official_request component=runtime method=GET path=/api/sessions/9807a14e-6a44-4daf-a6a0-3aed4551c4aa/events status=200 durationMs=2
+platform_request requestId=40fba943-518c-40d0-b666-a705b62eecad path=/api/mobile/experience-channel/sessions/e87f8b66-3212-3437-815e-5e958d14df81/cards method=GET status=200 durationMs=22
+platform_request requestId=8deecd8e-ea0b-4e9a-b572-7cb100849111 path=/api/mobile/experience-channel/sessions/e87f8b66-3212-3437-815e-5e958d14df81/cards method=GET status=400 durationMs=4
+official_request component=runtime method=GET path=/api/sessions/9807a14e-6a44-4daf-a6a0-3aed4551c4aa/events status=200 durationMs=2
+platform_request requestId=c9338cc6-9be7-4c36-a384-cdeeba60efdc path=/api/mobile/experience-channel/sessions/e87f8b66-3212-3437-815e-5e958d14df81/events method=GET status=404 durationMs=9
+platform_request requestId=c31c44ff-603a-43ad-b3b4-d681f002c516 path=/api/mobile/experience-channel/sessions/e87f8b66-3212-3437-815e-5e958d14df81/evidence method=GET status=404 durationMs=3
+]]></system-out>
+  </testcase>
+  <testcase name="revokedCustomerKeyStopsExistingSessionReadsCancellationAndOutstandingTicketExchange" classname="io.agentstudio.platform.ExperienceChannelApiTest" time="0.405">
+    <system-out><![CDATA[platform_request requestId=7607af09-6712-4bd9-af60-f915b39997d6 path=/api/auth/captcha method=GET status=200 durationMs=4
+platform_request requestId=b38d38f9-de6a-4375-a5b4-688083fe8c26 path=/api/auth/login/password method=POST status=200 durationMs=57
+platform_request requestId=8dd3acc5-920a-48c7-941d-4af58cdb2e47 path=/api/studio/experiences/b64ecf5f-c987-4dd2-883b-09f55c168b75/integration-keys method=POST status=201 durationMs=13
+platform_request requestId=dc4476a6-f09e-4301-a6ca-e1a745f8d9dc path=/api/mobile/experiences/b64ecf5f-c987-4dd2-883b-09f55c168b75/customer-tickets method=POST status=200 durationMs=8
+platform_request requestId=f056ca0a-d264-4293-93dd-8c93c4da2a6b path=/api/mobile/experience-channel/exchange method=POST status=200 durationMs=10
+official_request component=control method=GET path=/api/v1/namespaces/studio-539f3b1de200cc53afb42a032c28747ebcc13b21518f4d43 status=200 durationMs=2
+official_request component=control method=GET path=/api/v1/agents/9e54bd0d-dd19-33ab-882d-22be106dcbf2 status=404 durationMs=2
+official_request component=control method=POST path=/api/v1/agents status=200 durationMs=2
+official_request component=control method=POST path=/api/v1/chats status=200 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/6b9be7fb-8dfe-4d6b-aadc-92d2d1e69ba7/events status=200 durationMs=1
+official_request component=control method=POST path=/api/v1/chats/6b9be7fb-8dfe-4d6b-aadc-92d2d1e69ba7/turns status=202 durationMs=2
+official_request component=runtime method=GET path=/api/sessions/6b9be7fb-8dfe-4d6b-aadc-92d2d1e69ba7/events status=200 durationMs=2
+platform_request requestId=45d6826c-af52-443f-983b-aebc303ffc7d path=/api/mobile/experience-channel/runs method=POST status=202 durationMs=38
+platform_request requestId=10c95196-574e-42a4-817e-a1e5a8d418d1 path=/api/mobile/experiences/b64ecf5f-c987-4dd2-883b-09f55c168b75/customer-tickets method=POST status=200 durationMs=7
+platform_request requestId=025d3d59-d5af-43d0-91c2-f287259bfd32 path=/api/studio/experiences/b64ecf5f-c987-4dd2-883b-09f55c168b75/integration-keys/7a9af6b2-7555-3534-92f5-1735edbb9cbd/revoke method=POST status=200 durationMs=13
+platform_request requestId=ea03613e-5b05-4928-82a0-f893d80a0999 path=/api/mobile/experience-channel/sessions method=GET status=401 durationMs=2
+platform_request requestId=9df586ac-cbe8-499e-a5f0-0630d6ceaa7e path=/api/mobile/experience-channel/sessions/ea863599-a554-3bfc-aeea-93b05ebcaf41 method=GET status=401 durationMs=4
+platform_request requestId=b4c51c6a-86b4-4632-ba51-f5dd007fea84 path=/api/mobile/experience-channel/sessions/ea863599-a554-3bfc-aeea-93b05ebcaf41/events method=GET status=401 durationMs=2
+platform_request requestId=ba72636b-62e5-475c-a27a-2067049d619b path=/api/mobile/experience-channel/sessions/ea863599-a554-3bfc-aeea-93b05ebcaf41/cards method=GET status=401 durationMs=2
+platform_request requestId=a68be71f-4545-448b-9fa8-ccedb5f5c50f path=/api/mobile/experience-channel/runs method=POST status=401 durationMs=2
+platform_request requestId=2946614a-229c-4ad7-afcc-f0910eebce7e path=/api/mobile/experience-channel/sessions/ea863599-a554-3bfc-aeea-93b05ebcaf41/cancel method=POST status=401 durationMs=2
+platform_request requestId=d459de9e-c796-4354-bac3-4c502c8e7b6b path=/api/mobile/experience-channel/exchange method=POST status=401 durationMs=3
+platform_request requestId=50609fe4-410d-4a5f-bc8d-d48e908ce03d path=/api/mobile/experiences/b64ecf5f-c987-4dd2-883b-09f55c168b75/customer-tickets method=POST status=401 durationMs=6
+]]></system-out>
+  </testcase>
+  <testcase name="previewHistoryReadsPinnedGrantEvenWhenCurrentDraftCannotBePreviewed" classname="io.agentstudio.platform.ExperienceChannelApiTest" time="0.399">
+    <system-out><![CDATA[platform_request requestId=6082a4f4-c3de-43cd-80ae-83801a136bad path=/api/auth/captcha method=GET status=200 durationMs=4
+platform_request requestId=c333cdfb-0f83-46ff-88f9-e8b63519e1c7 path=/api/auth/login/password method=POST status=200 durationMs=55
+platform_request requestId=d05bcf3c-e874-49d7-a555-05ceb13796e0 path=/api/studio/experiences/6404afa8-7119-42ef-b71c-7babeea40e52/preview-tickets method=POST status=200 durationMs=17
+platform_request requestId=606865b7-436c-4ded-a566-b225e06cc4e9 path=/api/mobile/experience-channel/exchange method=POST status=200 durationMs=14
+official_request component=control method=GET path=/api/v1/namespaces/studio-31e7c5124cabdee9dad7957166faf582dafda932aaefe568 status=200 durationMs=2
+official_request component=control method=GET path=/api/v1/agents/a7d99368-8522-3655-8fc1-831fdd7cdce0 status=404 durationMs=1
+official_request component=control method=POST path=/api/v1/agents status=200 durationMs=3
+official_request component=control method=POST path=/api/v1/chats status=200 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/0af8acb7-0953-4214-813d-7a8f8a9249bf/events status=200 durationMs=1
+official_request component=control method=POST path=/api/v1/chats/0af8acb7-0953-4214-813d-7a8f8a9249bf/turns status=202 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/0af8acb7-0953-4214-813d-7a8f8a9249bf/events status=200 durationMs=2
+platform_request requestId=ab43d1ae-67da-4f77-bf28-41c23f9feffd path=/api/mobile/experience-channel/runs method=POST status=202 durationMs=38
+official_request component=runtime method=GET path=/api/sessions/0af8acb7-0953-4214-813d-7a8f8a9249bf/events status=200 durationMs=1
+platform_request requestId=0e52224b-b886-4e3f-ae15-3bedf8734316 path=/api/studio/experiences/6404afa8-7119-42ef-b71c-7babeea40e52/preview/sessions/78fe8205-638f-30d9-8b81-fd3a1e69c6b4 method=GET status=200 durationMs=18
+official_request component=runtime method=GET path=/api/sessions/0af8acb7-0953-4214-813d-7a8f8a9249bf/events status=200 durationMs=1
+platform_request requestId=dc08a44a-b65f-427a-a67e-d4a6eaf014ec path=/api/mobile/experience-channel/sessions/78fe8205-638f-30d9-8b81-fd3a1e69c6b4 method=GET status=200 durationMs=7
+platform_request requestId=85d54053-fbb4-439b-a1fb-87b4a1a9363f path=/api/studio/experiences/6404afa8-7119-42ef-b71c-7babeea40e52/preview/sessions method=GET status=200 durationMs=10
+official_request component=runtime method=GET path=/api/sessions/0af8acb7-0953-4214-813d-7a8f8a9249bf/events status=200 durationMs=2
+platform_request requestId=bb62444f-109e-4234-bcf6-55dcb0181b7c path=/api/studio/experiences/6404afa8-7119-42ef-b71c-7babeea40e52/preview/sessions/78fe8205-638f-30d9-8b81-fd3a1e69c6b4 method=GET status=200 durationMs=12
+official_request component=control method=GET path=/api/v1/sessions/0af8acb7-0953-4214-813d-7a8f8a9249bf/events status=200 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/0af8acb7-0953-4214-813d-7a8f8a9249bf/events status=200 durationMs=2
+platform_request requestId=c2ca18f7-b3c4-4c55-b493-206e3c9cf949 path=/api/studio/experiences/6404afa8-7119-42ef-b71c-7babeea40e52/preview/sessions/78fe8205-638f-30d9-8b81-fd3a1e69c6b4/evidence method=GET status=200 durationMs=15
+]]></system-out>
+  </testcase>
+  <testcase name="customerIdentityIsStableButCannotReadOtherCustomersOrPublisherPreview" classname="io.agentstudio.platform.ExperienceChannelApiTest" time="0.372">
+    <system-out><![CDATA[platform_request requestId=d9bf500a-9c8a-472b-bdaa-8e0767d81577 path=/api/auth/captcha method=GET status=200 durationMs=4
+platform_request requestId=b3117129-a726-4677-89c1-c0aaccfda5fc path=/api/auth/login/password method=POST status=200 durationMs=44
+platform_request requestId=0c3e6f62-90eb-438b-89bc-066ccb27cb7e path=/api/studio/experiences/97978701-c244-41a4-9e6e-91124b3978a1/integration-keys method=POST status=201 durationMs=8
+platform_request requestId=a55f07ab-3088-43fa-9afb-8f7bb1046fc9 path=/api/mobile/experiences/97978701-c244-41a4-9e6e-91124b3978a1/customer-tickets method=POST status=200 durationMs=8
+platform_request requestId=fff26b0d-5cf2-46e3-a846-e8afb56f0fb8 path=/api/mobile/experience-channel/exchange method=POST status=200 durationMs=9
+platform_request requestId=b1833689-93cd-4acf-9d4c-262cbaace15a path=/api/mobile/experiences/97978701-c244-41a4-9e6e-91124b3978a1/customer-tickets method=POST status=200 durationMs=7
+platform_request requestId=426c7f70-e95b-421b-a1a6-f05ae9ec7e9b path=/api/mobile/experience-channel/exchange method=POST status=200 durationMs=11
+official_request component=control method=GET path=/api/v1/namespaces/studio-c7cb8bdae20dd5ae9ef3aa41aff1ec76d1f7d4b328e3b3cc status=200 durationMs=2
+official_request component=control method=GET path=/api/v1/agents/57a4eb83-9a7e-3844-9634-cffc117f1696 status=404 durationMs=2
+official_request component=control method=POST path=/api/v1/agents status=200 durationMs=2
+official_request component=control method=POST path=/api/v1/chats status=200 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/ff3d5910-f020-4489-bffa-6c1474329eed/events status=200 durationMs=1
+official_request component=control method=POST path=/api/v1/chats/ff3d5910-f020-4489-bffa-6c1474329eed/turns status=202 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/ff3d5910-f020-4489-bffa-6c1474329eed/events status=200 durationMs=1
+platform_request requestId=0fb50acf-a7f8-41ec-91f0-28b9eebc0594 path=/api/mobile/experience-channel/runs method=POST status=202 durationMs=28
+official_request component=control method=GET path=/api/v1/namespaces/studio-ea6a11640662361909f96fa8d0076bc87ac4d610a6d2539b status=200 durationMs=1
+official_request component=control method=GET path=/api/v1/agents/eb0cdb54-d8a2-38b7-8ae3-ee116f03c33b status=404 durationMs=1
+official_request component=control method=POST path=/api/v1/agents status=200 durationMs=1
+official_request component=control method=POST path=/api/v1/chats status=200 durationMs=2
+official_request component=runtime method=GET path=/api/sessions/a4b5e9ae-a55a-4aca-8b65-c7e0c39ee0df/events status=200 durationMs=1
+official_request component=control method=POST path=/api/v1/chats/a4b5e9ae-a55a-4aca-8b65-c7e0c39ee0df/turns status=202 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/a4b5e9ae-a55a-4aca-8b65-c7e0c39ee0df/events status=200 durationMs=1
+platform_request requestId=850af621-b48d-4c47-804e-d3f95daa87d0 path=/api/mobile/experience-channel/runs method=POST status=202 durationMs=26
+platform_request requestId=c090dde9-ae25-4f60-a60f-2b4ebebf5b5c path=/api/mobile/experiences/97978701-c244-41a4-9e6e-91124b3978a1/customer-tickets method=POST status=200 durationMs=8
+platform_request requestId=208d6dfc-4581-49c4-8ebf-f31b0ec243d8 path=/api/mobile/experience-channel/exchange method=POST status=200 durationMs=11
+platform_request requestId=3c0c37ef-e0d3-4d37-8a9c-1ae4997c8934 path=/api/mobile/experience-channel/sessions method=GET status=200 durationMs=4
+platform_request requestId=fed3716c-bc13-4213-a9b8-d37b526e2d7b path=/api/mobile/experience-channel/sessions/da301e03-a369-3d76-ad57-737a9e5ea78b method=GET status=404 durationMs=3
+platform_request requestId=92859fc7-5f81-4657-9eab-ef149ca73662 path=/api/studio/experiences/97978701-c244-41a4-9e6e-91124b3978a1/preview/sessions method=GET status=401 durationMs=0
+platform_request requestId=f7c03a91-921d-49bb-96c5-9ce9e30d5bcb path=/api/mobile/experiences/97978701-c244-41a4-9e6e-91124b3978a1/guest method=POST status=403 durationMs=3
+platform_request requestId=bb70bbf2-0555-4dd4-88af-caa66776bf4c path=/api/mobile/experience-channel/sessions method=GET status=401 durationMs=0
+platform_request requestId=37392c32-7f67-466d-90e8-98e9140a02fb path=/api/mobile/experiences/97978701-c244-41a4-9e6e-91124b3978a1/customer-tickets method=POST status=403 durationMs=1
+]]></system-out>
+  </testcase>
+  <testcase name="unknownDispatchRetainsSessionBindingAndCannotBeTransparentlyReplayed" classname="io.agentstudio.platform.ExperienceChannelApiTest" time="0.252">
+    <system-out><![CDATA[platform_request requestId=9631a25c-7f53-4ad5-afee-30b1cad5f795 path=/api/auth/captcha method=GET status=200 durationMs=3
+platform_request requestId=081b5573-42a5-4cfc-abbd-a79e3fcc09eb path=/api/auth/login/password method=POST status=200 durationMs=43
+platform_request requestId=47e1a5b2-dc3c-4817-a297-4daf6a768700 path=/api/mobile/experiences/aaa7ee98-ad0a-432d-97f2-aa590aa6e0b2/guest method=POST status=201 durationMs=3
+official_request component=control method=GET path=/api/v1/namespaces/studio-a4a6c29a3a127b9fc194a86646802f02d8b57be0da2c1e0c status=200 durationMs=2
+official_request component=control method=GET path=/api/v1/agents/65ec3867-b9c3-3df1-a2e5-ffb0bd4af52a status=404 durationMs=1
+official_request component=control method=POST path=/api/v1/agents status=200 durationMs=1
+official_request component=control method=POST path=/api/v1/chats status=200 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/39dd9af6-13a0-4492-a32b-6ea61ad8417f/events status=200 durationMs=1
+official_request component=control method=POST path=/api/v1/chats/39dd9af6-13a0-4492-a32b-6ea61ad8417f/turns status=503 durationMs=1
+platform_request requestId=23c40919-e68f-4e89-93af-ec4c46889d11 path=/api/mobile/experience-channel/runs method=POST status=409 durationMs=24
+platform_request requestId=75bd8083-0e1d-45aa-825a-eff37777cfda path=/api/mobile/experience-channel/sessions method=GET status=200 durationMs=2
+official_request component=runtime method=GET path=/api/sessions/39dd9af6-13a0-4492-a32b-6ea61ad8417f/events status=200 durationMs=2
+platform_request requestId=e664c483-d810-4fd8-9990-78b1e27a5aaf path=/api/mobile/experience-channel/sessions/24bb5c68-407a-33b7-bb05-15b531ba3035 method=GET status=200 durationMs=5
+platform_request requestId=947b1f46-3081-415c-a3d4-d42fcaeb330e path=/api/mobile/experience-channel/runs method=POST status=409 durationMs=4
+platform_request requestId=04a5509b-5918-44b0-b1ac-45b202eb92be path=/api/mobile/experience-channel/runs method=POST status=409 durationMs=3
+]]></system-out>
+  </testcase>
+  <testcase name="guestsHaveIsolatedOfficialRuntimeIdentityAndIdempotentHttpDispatch" classname="io.agentstudio.platform.ExperienceChannelApiTest" time="0.283">
+    <system-out><![CDATA[platform_request requestId=f27ca0da-89e6-48fd-a75d-e510b76bc2e4 path=/api/auth/captcha method=GET status=200 durationMs=3
+platform_request requestId=fd718db1-ee57-4467-8b7c-e97eb6cd488d path=/api/auth/login/password method=POST status=200 durationMs=45
+platform_request requestId=1c8a2db1-9c92-42cf-892d-f8e445c1ec7d path=/api/mobile/experiences/14e67388-9617-45a3-851e-a9fd3f798c2e/guest method=POST status=201 durationMs=3
+platform_request requestId=c124d563-6436-4ae6-8a05-e364dedcde43 path=/api/mobile/experiences/14e67388-9617-45a3-851e-a9fd3f798c2e/guest method=POST status=201 durationMs=3
+official_request component=control method=GET path=/api/v1/namespaces/studio-647536a9e437347440eac009fff5e8dae2b5282079738b9a status=200 durationMs=2
+official_request component=control method=GET path=/api/v1/agents/780c127e-c258-364a-8b06-4bcab9cb5302 status=404 durationMs=1
+official_request component=control method=POST path=/api/v1/agents status=200 durationMs=1
+official_request component=control method=POST path=/api/v1/chats status=200 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/b6808895-8e5c-46c1-a120-0e28367bd5e0/events status=200 durationMs=1
+official_request component=control method=POST path=/api/v1/chats/b6808895-8e5c-46c1-a120-0e28367bd5e0/turns status=202 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/b6808895-8e5c-46c1-a120-0e28367bd5e0/events status=200 durationMs=1
+platform_request requestId=8cb24d24-bf8f-43ff-9581-a61704631627 path=/api/mobile/experience-channel/runs method=POST status=202 durationMs=28
+official_request component=control method=GET path=/api/v1/namespaces/studio-87abe19e40c7094de59edf46bffd0494879b210eda7cb0c3 status=200 durationMs=1
+official_request component=control method=GET path=/api/v1/agents/f46b0d18-a1dd-3ee6-a16f-e3b6672ae001 status=404 durationMs=2
+official_request component=control method=POST path=/api/v1/agents status=200 durationMs=1
+official_request component=control method=POST path=/api/v1/chats status=200 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/e3fff5c1-fa89-4150-ba32-6250ba215198/events status=200 durationMs=1
+official_request component=control method=POST path=/api/v1/chats/e3fff5c1-fa89-4150-ba32-6250ba215198/turns status=202 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/e3fff5c1-fa89-4150-ba32-6250ba215198/events status=200 durationMs=1
+platform_request requestId=1f9aaf13-dd6f-4771-8c6f-0c0cdf124435 path=/api/mobile/experience-channel/runs method=POST status=202 durationMs=24
+official_request component=runtime method=GET path=/api/sessions/b6808895-8e5c-46c1-a120-0e28367bd5e0/events status=200 durationMs=1
+platform_request requestId=fcafcf4c-7a89-4b97-94d5-fdb189c7f39a path=/api/mobile/experience-channel/runs method=POST status=202 durationMs=6
+platform_request requestId=1888fcce-f8f3-4c02-9f41-e9a0552aa2ac path=/api/mobile/experience-channel/runs method=POST status=409 durationMs=4
+platform_request requestId=38968d28-abbb-4c4d-8dfd-8c14dc98538d path=/api/mobile/experience-channel/sessions/a3cb8043-b21d-3bd7-bc86-f865f92ab25e method=GET status=404 durationMs=2
+platform_request requestId=b603ccc7-c085-4628-b51c-188c6d6e1e50 path=/api/mobile/experience-channel/sessions method=GET status=200 durationMs=2
+platform_request requestId=fa75e9b0-ac3f-45ed-980a-7645210a1581 path=/api/mobile/experience-channel/sessions method=GET status=401 durationMs=0
+platform_request requestId=4d20f757-e4ab-48a9-9866-5c85a400f77a path=/api/auth/me method=GET status=401 durationMs=0
+]]></system-out>
+  </testcase>
+  <testcase name="publicEntryIsMinimalAndUnpublishRevokesExistingAccessBeforeAnotherDispatch" classname="io.agentstudio.platform.ExperienceChannelApiTest" time="0.264">
+    <system-out><![CDATA[platform_request requestId=160e41c6-c0d7-44c9-9bff-003ee979f8e0 path=/api/auth/captcha method=GET status=200 durationMs=3
+platform_request requestId=f010167e-48e3-4cf7-a6b0-f43ef89890df path=/api/auth/login/password method=POST status=200 durationMs=41
+platform_request requestId=a3f61f95-0e28-4b19-9a86-69f3dd17d498 path=/api/mobile/experiences/45ea1c31-a139-4b56-9135-b40d1122dcc1/entry method=GET status=200 durationMs=1
+platform_request requestId=0c447142-cd95-44f2-b949-ad26b72d973b path=/api/mobile/experiences/45ea1c31-a139-4b56-9135-b40d1122dcc1/guest method=POST status=201 durationMs=4
+official_request component=control method=GET path=/api/v1/namespaces/studio-5ba94d3db4bb0bfdd6d2513c6fab8c585e465147ba703848 status=200 durationMs=4
+official_request component=control method=GET path=/api/v1/agents/aa7c57fb-ccfb-3f67-b509-1c2106c4cbea status=404 durationMs=1
+official_request component=control method=POST path=/api/v1/agents status=200 durationMs=2
+official_request component=control method=POST path=/api/v1/chats status=200 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/0fd6a45a-b713-47ea-995e-bd6811f9490a/events status=200 durationMs=1
+official_request component=control method=POST path=/api/v1/chats/0fd6a45a-b713-47ea-995e-bd6811f9490a/turns status=202 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/0fd6a45a-b713-47ea-995e-bd6811f9490a/events status=200 durationMs=1
+platform_request requestId=81bd5c72-11f1-43d6-a0e2-2ded65ecf8ea path=/api/mobile/experience-channel/runs method=POST status=202 durationMs=35
+platform_request requestId=e4ea4205-3f96-4728-a486-635b223882f2 path=/api/studio/experiences/45ea1c31-a139-4b56-9135-b40d1122dcc1/unpublish method=POST status=200 durationMs=11
+platform_request requestId=1a29b1c0-9c6d-4ea1-b38e-3cd518308cb9 path=/api/mobile/experiences/45ea1c31-a139-4b56-9135-b40d1122dcc1/entry method=GET status=404 durationMs=2
+platform_request requestId=101d9878-e8b2-4bfc-a4d6-848c0aa910a1 path=/api/mobile/experience-channel/sessions method=GET status=404 durationMs=1
+platform_request requestId=190befd9-3609-4f73-9251-e6ae4e28a093 path=/api/mobile/experience-channel/runs method=POST status=404 durationMs=2
+]]></system-out>
+  </testcase>
+  <testcase name="sameOwnerInAnotherWorkspaceCannotReadOrCancelOriginalConsumerSession" classname="io.agentstudio.platform.ExperienceChannelApiTest" time="0.31">
+    <system-out><![CDATA[platform_request requestId=c7ce0b13-1aa1-4291-b2ef-3d7074ef263f path=/api/auth/captcha method=GET status=200 durationMs=3
+platform_request requestId=5f5c53dc-c90f-4735-89ea-4a3bed0c58dd path=/api/auth/login/password method=POST status=200 durationMs=43
+platform_request requestId=8fe8287c-f99d-4621-b86c-1a70134bdd82 path=/api/mobile/experiences/473eb973-6aef-4527-9b57-e9285b5091f2/guest method=POST status=201 durationMs=5
+official_request component=control method=GET path=/api/v1/namespaces/studio-b22fd475b7cbfb6a4d841faa26b0a46a5d7235575f90d4fe status=200 durationMs=2
+official_request component=control method=GET path=/api/v1/agents/ef5bd125-1fa6-387c-9d10-640c11cf82f8 status=404 durationMs=1
+official_request component=control method=POST path=/api/v1/agents status=200 durationMs=1
+official_request component=control method=POST path=/api/v1/chats status=200 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/300028bf-ac4d-4a1a-94a2-bef9724cc84c/events status=200 durationMs=1
+official_request component=control method=POST path=/api/v1/chats/300028bf-ac4d-4a1a-94a2-bef9724cc84c/turns status=202 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/300028bf-ac4d-4a1a-94a2-bef9724cc84c/events status=200 durationMs=1
+platform_request requestId=5cf501e1-1a2d-4db3-80d9-e6cf36878b4f path=/api/mobile/experience-channel/runs method=POST status=202 durationMs=24
+platform_request requestId=da113c46-69c3-41cf-8909-3a802379253d path=/api/tenants/94223223-9ba9-4153-9d8a-4783a2709455/workspaces method=POST status=201 durationMs=9
+platform_request requestId=ec542727-d820-4649-a64f-6c4343acc1f8 path=/api/me/context method=POST status=200 durationMs=8
+platform_request requestId=97c4dc5a-bf28-47b5-a0a7-76ed96a24770 path=/api/studio/experiences/473eb973-6aef-4527-9b57-e9285b5091f2/preview/sessions method=GET status=404 durationMs=6
+platform_request requestId=8977b0c5-2e34-47c8-9db8-c0df40e46d4c path=/api/mobile/experiences/d5eba9b7-effa-4e2e-97c9-fbf7403e5b3f/guest method=POST status=201 durationMs=3
+platform_request requestId=72d1e4cb-2ffb-483d-ad6a-965bd8c91b1f path=/api/mobile/experience-channel/sessions method=GET status=200 durationMs=2
+platform_request requestId=590d862a-9a43-4c4f-ac30-aad8a0973da1 path=/api/mobile/experience-channel/sessions/52b43012-7a0b-3879-ad2c-4b086e112392 method=GET status=404 durationMs=1
+platform_request requestId=16ff1e66-7f30-4b4c-b113-a5fb5e9bb2a0 path=/api/mobile/experience-channel/runs method=POST status=404 durationMs=4
+platform_request requestId=058094f7-359e-46b9-9c16-f79cbbfb5da7 path=/api/mobile/experience-channel/sessions/52b43012-7a0b-3879-ad2c-4b086e112392/cancel method=POST status=404 durationMs=1
+platform_request requestId=9a94f3d4-bf89-4153-8811-c001daa8a883 path=/api/mobile/experience-channel/sessions method=GET status=200 durationMs=2
+]]></system-out>
+  </testcase>
+  <testcase name="unknownCancelIsDurableAndNotReplayedOrReportedAsActuallyCancelled" classname="io.agentstudio.platform.ExperienceChannelApiTest" time="0.246">
+    <system-out><![CDATA[platform_request requestId=ed687cc9-3e4a-49e7-8d1a-a2b5bbae8d04 path=/api/auth/captcha method=GET status=200 durationMs=3
+platform_request requestId=3d05b626-f26c-4f60-b410-a061495d9d4f path=/api/auth/login/password method=POST status=200 durationMs=50
+platform_request requestId=c5c9249f-9504-4d57-9524-daf478f0396b path=/api/mobile/experiences/570f0508-8fb3-42cc-81de-8c7a36c2348e/guest method=POST status=201 durationMs=7
+official_request component=control method=GET path=/api/v1/namespaces/studio-be3d4e12c8d6b2fcbcf3e57a78f5e9eb03604a94fa564ae4 status=200 durationMs=2
+official_request component=control method=GET path=/api/v1/agents/2e3b4f3c-5083-3b42-a4f5-837e620cf761 status=404 durationMs=1
+official_request component=control method=POST path=/api/v1/agents status=200 durationMs=2
+official_request component=control method=POST path=/api/v1/chats status=200 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/0fac73c2-c52c-4e93-9d12-dcdb45d4b8f4/events status=200 durationMs=1
+official_request component=control method=POST path=/api/v1/chats/0fac73c2-c52c-4e93-9d12-dcdb45d4b8f4/turns status=202 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/0fac73c2-c52c-4e93-9d12-dcdb45d4b8f4/events status=200 durationMs=1
+platform_request requestId=5c28144f-3765-461b-bbc0-a8e1b8296cee path=/api/mobile/experience-channel/runs method=POST status=202 durationMs=25
+official_request component=runtime method=GET path=/api/sessions/0fac73c2-c52c-4e93-9d12-dcdb45d4b8f4/events status=200 durationMs=1
+official_request component=runtime method=POST path=/api/sessions/0fac73c2-c52c-4e93-9d12-dcdb45d4b8f4/events status=503 durationMs=1
+platform_request requestId=aafc81e6-f004-4feb-964f-0568e743424a path=/api/mobile/experience-channel/sessions/3e5b0e33-38f3-3150-bc61-831fe356cd1a/cancel method=POST status=409 durationMs=8
+official_request component=runtime method=GET path=/api/sessions/0fac73c2-c52c-4e93-9d12-dcdb45d4b8f4/events status=200 durationMs=1
+platform_request requestId=709a0332-2463-472a-8c70-a3833742d4a1 path=/api/mobile/experience-channel/sessions/3e5b0e33-38f3-3150-bc61-831fe356cd1a/cancel method=POST status=409 durationMs=4
+official_request component=runtime method=GET path=/api/sessions/0fac73c2-c52c-4e93-9d12-dcdb45d4b8f4/events status=200 durationMs=1
+platform_request requestId=4bb8408e-e86b-4099-b8e9-f460f2d15a89 path=/api/mobile/experience-channel/sessions/3e5b0e33-38f3-3150-bc61-831fe356cd1a/events method=GET status=200 durationMs=6
+]]></system-out>
+  </testcase>
+  <testcase name="acknowledgedCancelReplaysReceiptWithoutRepeatingOfficialInterrupt" classname="io.agentstudio.platform.ExperienceChannelApiTest" time="0.292">
+    <system-out><![CDATA[platform_request requestId=a90cce7a-2823-4fc0-9e75-ba14914af104 path=/api/auth/captcha method=GET status=200 durationMs=3
+platform_request requestId=6af39174-185d-4855-a859-14d9b6df5b48 path=/api/auth/login/password method=POST status=200 durationMs=54
+platform_request requestId=d0699091-d9f0-45f5-9720-82082399ecdd path=/api/mobile/experiences/a8810ce9-1bb8-43a2-bea2-f1c2600c9981/guest method=POST status=201 durationMs=3
+official_request component=control method=GET path=/api/v1/namespaces/studio-efbc11add88b577f3a1d8a377f01b5ad2d088815375d51f1 status=200 durationMs=2
+official_request component=control method=GET path=/api/v1/agents/e99a2e8f-3e68-3b23-89e8-311ace52f7e3 status=404 durationMs=1
+official_request component=control method=POST path=/api/v1/agents status=200 durationMs=1
+official_request component=control method=POST path=/api/v1/chats status=200 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/64f73066-70bb-43f0-bb7e-8283b33637ab/events status=200 durationMs=1
+official_request component=control method=POST path=/api/v1/chats/64f73066-70bb-43f0-bb7e-8283b33637ab/turns status=202 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/64f73066-70bb-43f0-bb7e-8283b33637ab/events status=200 durationMs=1
+platform_request requestId=a5ed80fc-93bb-4275-a728-4fbd5b26fd3f path=/api/mobile/experience-channel/runs method=POST status=202 durationMs=27
+official_request component=runtime method=GET path=/api/sessions/64f73066-70bb-43f0-bb7e-8283b33637ab/events status=200 durationMs=1
+official_request component=runtime method=POST path=/api/sessions/64f73066-70bb-43f0-bb7e-8283b33637ab/events status=200 durationMs=1
+platform_request requestId=4f64bcc4-6ae5-4287-8377-3516c2e04d89 path=/api/mobile/experience-channel/sessions/625ae5ad-3ce3-3bee-9bc3-b7c35529bb2e/cancel method=POST status=200 durationMs=6
+official_request component=runtime method=GET path=/api/sessions/64f73066-70bb-43f0-bb7e-8283b33637ab/events status=200 durationMs=2
+platform_request requestId=3954afdc-5e9b-43ef-903c-7bb4f903c720 path=/api/mobile/experience-channel/sessions/625ae5ad-3ce3-3bee-9bc3-b7c35529bb2e/cancel method=POST status=200 durationMs=6
+official_request component=runtime method=GET path=/api/sessions/64f73066-70bb-43f0-bb7e-8283b33637ab/events status=200 durationMs=1
+platform_request requestId=d4ccc094-ee74-4f93-b60b-43b8781c4200 path=/api/mobile/experience-channel/sessions/625ae5ad-3ce3-3bee-9bc3-b7c35529bb2e/events method=GET status=200 durationMs=3
+official_request component=runtime method=GET path=/api/sessions/64f73066-70bb-43f0-bb7e-8283b33637ab/events status=200 durationMs=1
+platform_request requestId=227b5db1-8222-4551-9f46-849563015ca9 path=/api/mobile/experience-channel/sessions/625ae5ad-3ce3-3bee-9bc3-b7c35529bb2e/cancel method=POST status=404 durationMs=4
+]]></system-out>
+  </testcase>
+  <testcase name="publicationOnlyChangesNewSessionsAndOldSessionRetainsPresentationAndGrant" classname="io.agentstudio.platform.ExperienceChannelApiTest" time="0.331">
+    <system-out><![CDATA[platform_request requestId=25514e6e-d549-48e7-af64-f17f134a5d76 path=/api/auth/captcha method=GET status=200 durationMs=3
+platform_request requestId=ee87f3b6-d223-4205-8d38-885cca199183 path=/api/auth/login/password method=POST status=200 durationMs=69
+platform_request requestId=c29e59e3-bb1d-40b2-b24c-064f821c189f path=/api/mobile/experiences/fe25deff-bafe-4b56-a002-da7d95aa688e/guest method=POST status=201 durationMs=3
+official_request component=control method=GET path=/api/v1/namespaces/studio-07d58bc5f47c22c244ff1ff67f7d925ad2e02ce12a215caa status=200 durationMs=2
+official_request component=control method=GET path=/api/v1/agents/9ec87d24-69a7-3ec5-932e-ad3c8310ab1a status=404 durationMs=1
+official_request component=control method=POST path=/api/v1/agents status=200 durationMs=2
+official_request component=control method=POST path=/api/v1/chats status=200 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/0e23e08f-ff41-4997-8e8d-6e73d3614f73/events status=200 durationMs=2
+official_request component=control method=POST path=/api/v1/chats/0e23e08f-ff41-4997-8e8d-6e73d3614f73/turns status=202 durationMs=2
+official_request component=runtime method=GET path=/api/sessions/0e23e08f-ff41-4997-8e8d-6e73d3614f73/events status=200 durationMs=1
+platform_request requestId=c174fa94-4207-4d88-8f6b-f1f913174b48 path=/api/mobile/experience-channel/runs method=POST status=202 durationMs=28
+official_request component=runtime method=GET path=/api/sessions/0e23e08f-ff41-4997-8e8d-6e73d3614f73/events status=200 durationMs=1
+platform_request requestId=640066a0-abd1-472e-9db1-005b893b1f6e path=/api/mobile/experience-channel/sessions/b6b7c3f6-e44a-3ed4-9d47-99e9e19bf436 method=GET status=200 durationMs=4
+platform_request requestId=94eab7dc-4b2d-46b2-9be9-f628355848ab path=/api/mobile/experience-channel/presentation method=GET status=200 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/0e23e08f-ff41-4997-8e8d-6e73d3614f73/events status=200 durationMs=1
+official_request component=control method=POST path=/api/v1/chats/0e23e08f-ff41-4997-8e8d-6e73d3614f73/turns status=202 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/0e23e08f-ff41-4997-8e8d-6e73d3614f73/events status=200 durationMs=3
+platform_request requestId=a91e4ab3-005f-48f5-ad26-9864cd4f4505 path=/api/mobile/experience-channel/runs method=POST status=202 durationMs=11
+official_request component=control method=GET path=/api/v1/agents/37adf28b-25d4-32d5-abb2-a0ba4a19ae7b status=404 durationMs=1
+official_request component=control method=POST path=/api/v1/agents status=200 durationMs=2
+official_request component=control method=POST path=/api/v1/chats status=200 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/ebea5996-2a49-41a7-952a-208d472744a7/events status=200 durationMs=1
+official_request component=control method=POST path=/api/v1/chats/ebea5996-2a49-41a7-952a-208d472744a7/turns status=202 durationMs=1
+official_request component=runtime method=GET path=/api/sessions/ebea5996-2a49-41a7-952a-208d472744a7/events status=200 durationMs=1
+platform_request requestId=1fb2c36b-75b5-41df-9539-88748d277d0f path=/api/mobile/experience-channel/runs method=POST status=202 durationMs=23
+]]></system-out>
+  </testcase>
+</testsuite>

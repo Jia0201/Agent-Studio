@@ -1,0 +1,1083 @@
+[INFO] Scanning for projects...
+[INFO] 
+[INFO] ----------------< io.agentstudio:studio-platform-java >-----------------
+[INFO] Building studio-platform-java 0.1.0
+[INFO]   from pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- resources:3.3.1:resources (default-resources) @ studio-platform-java ---
+[INFO] Copying 7 resources from src/main/resources to target/classes
+[INFO] 
+[INFO] --- compiler:3.14.1:compile (default-compile) @ studio-platform-java ---
+[INFO] Recompiling the module because of changed source code.
+[INFO] Compiling 63 source files with javac [debug release 17] to target/classes
+[INFO] 
+[INFO] --- resources:3.3.1:testResources (default-testResources) @ studio-platform-java ---
+[INFO] skip non existing resourceDirectory /Users/ahs/project/Agents/AI-Studio/project/studio-platform-java/src/test/resources
+[INFO] 
+[INFO] --- compiler:3.14.1:testCompile (default-testCompile) @ studio-platform-java ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 35 source files with javac [debug release 17] to target/test-classes
+[INFO] 
+[INFO] --- surefire:3.5.4:test (default-test) @ studio-platform-java ---
+[INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+[INFO] 
+[INFO] -------------------------------------------------------
+[INFO]  T E S T S
+[INFO] -------------------------------------------------------
+[INFO] Running io.agentstudio.platform.ExecutionResourcesTest
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 9.024 s -- in io.agentstudio.platform.ExecutionResourcesTest
+[INFO] Running io.agentstudio.platform.ConfigurationFreezePoolTest
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.569 s -- in io.agentstudio.platform.ConfigurationFreezePoolTest
+[INFO] Running io.agentstudio.platform.ExperienceCardsApiTest
+[ERROR] Tests run: 9, Failures: 0, Errors: 7, Skipped: 0, Time elapsed: 5.582 s <<< FAILURE! -- in io.agentstudio.platform.ExperienceCardsApiTest
+[ERROR] io.agentstudio.platform.ExperienceCardsApiTest.corruptedPublishedVersionOrPinnedPresentationIsRejected -- Time elapsed: 1.631 s <<< ERROR!
+java.lang.IllegalArgumentException: argument "in" is null
+	at com.fasterxml.jackson.databind.ObjectMapper._assertNotNull(ObjectMapper.java:5072)
+	at com.fasterxml.jackson.databind.ObjectMapper.readTree(ObjectMapper.java:3260)
+	at io.agentstudio.platform.Resources.<init>(Resources.java:17)
+	at io.agentstudio.platform.ExperienceCardsApiTest.setup(ExperienceCardsApiTest.java:16)
+
+[ERROR] io.agentstudio.platform.ExperienceCardsApiTest.firstHistoricalReadUsesPublicationAtRunStartNotCurrentVersion -- Time elapsed: 0.049 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.ExperienceCardsApiTest.lambda$setup$0(ExperienceCardsApiTest.java:15)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.ExperienceCardsApiTest.setup(ExperienceCardsApiTest.java:15)
+
+[ERROR] io.agentstudio.platform.ExperienceCardsApiTest.statesAndMissingOutputAreExplicitAndNeverRenderedAsCompleted -- Time elapsed: 0.015 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.ExperienceCardsApiTest.lambda$setup$0(ExperienceCardsApiTest.java:15)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.ExperienceCardsApiTest.setup(ExperienceCardsApiTest.java:15)
+
+[ERROR] io.agentstudio.platform.ExperienceCardsApiTest.fixedOfficialOutputUsesPublishedStyleNeverSampleAndPreservesHistory -- Time elapsed: 0.011 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.ExperienceCardsApiTest.lambda$setup$0(ExperienceCardsApiTest.java:15)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.ExperienceCardsApiTest.setup(ExperienceCardsApiTest.java:15)
+
+[ERROR] io.agentstudio.platform.ExperienceCardsApiTest.sharedFixturesMatchActualTypescriptParser -- Time elapsed: 0.010 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.ExperienceCardsApiTest.lambda$setup$0(ExperienceCardsApiTest.java:15)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.ExperienceCardsApiTest.setup(ExperienceCardsApiTest.java:15)
+
+[ERROR] io.agentstudio.platform.ExperienceCardsApiTest.otherRunSessionAndActorCannotReadEvenPinnedPresentation -- Time elapsed: 0.006 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.ExperienceCardsApiTest.lambda$setup$0(ExperienceCardsApiTest.java:15)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.ExperienceCardsApiTest.setup(ExperienceCardsApiTest.java:15)
+
+[ERROR] io.agentstudio.platform.ExperienceCardsApiTest.httpRequiresSessionAndRefusesCallerSuppliedRunText -- Time elapsed: 0.006 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.ExperienceCardsApiTest.lambda$setup$0(ExperienceCardsApiTest.java:15)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.ExperienceCardsApiTest.setup(ExperienceCardsApiTest.java:15)
+
+[INFO] Running io.agentstudio.platform.PublishedChannelsApiTest
+[ERROR] Tests run: 1, Failures: 0, Errors: 1, Skipped: 0, Time elapsed: 0.004 s <<< FAILURE! -- in io.agentstudio.platform.PublishedChannelsApiTest
+[ERROR] io.agentstudio.platform.PublishedChannelsApiTest -- Time elapsed: 0.004 s <<< ERROR!
+java.lang.NoClassDefFoundError: io/agentstudio/platform/ExternalAgentApi
+	at java.base/java.lang.Class.getDeclaredFields0(Native Method)
+	at java.base/java.lang.Class.privateGetDeclaredFields(Class.java:3545)
+	at java.base/java.lang.Class.getDeclaredFields(Class.java:2601)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1597)
+Caused by: java.lang.ClassNotFoundException: io.agentstudio.platform.ExternalAgentApi
+	at java.base/jdk.internal.loader.BuiltinClassLoader.loadClass(BuiltinClassLoader.java:641)
+	at java.base/jdk.internal.loader.ClassLoaders$AppClassLoader.loadClass(ClassLoaders.java:188)
+	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:528)
+	... 4 more
+
+[INFO] Running io.agentstudio.platform.ModelAssetsTest
+[ERROR] Tests run: 1, Failures: 0, Errors: 1, Skipped: 0, Time elapsed: 0.004 s <<< FAILURE! -- in io.agentstudio.platform.ModelAssetsTest
+[ERROR] io.agentstudio.platform.ModelAssetsTest -- Time elapsed: 0.004 s <<< ERROR!
+java.lang.NoClassDefFoundError: io/agentstudio/platform/ModelAssets
+	at java.base/java.lang.Class.getDeclaredFields0(Native Method)
+	at java.base/java.lang.Class.privateGetDeclaredFields(Class.java:3545)
+	at java.base/java.lang.Class.getDeclaredFields(Class.java:2601)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1597)
+Caused by: java.lang.ClassNotFoundException: io.agentstudio.platform.ModelAssets
+	at java.base/jdk.internal.loader.BuiltinClassLoader.loadClass(BuiltinClassLoader.java:641)
+	at java.base/jdk.internal.loader.ClassLoaders$AppClassLoader.loadClass(ClassLoaders.java:188)
+	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:528)
+	... 4 more
+
+[INFO] Running io.agentstudio.platform.OfficialDefinitionTest
+[ERROR] Tests run: 1, Failures: 0, Errors: 1, Skipped: 0, Time elapsed: 0.062 s <<< FAILURE! -- in io.agentstudio.platform.OfficialDefinitionTest
+[ERROR] io.agentstudio.platform.OfficialDefinitionTest.skillsPublishThroughOfficialWorkspaceBeforeAgentCreate -- Time elapsed: 0.029 s <<< ERROR!
+java.lang.NoClassDefFoundError: io/agentstudio/platform/OfficialServiceClient
+	at io.agentstudio.platform.OfficialDefinitionTest.skillsPublishThroughOfficialWorkspaceBeforeAgentCreate(OfficialDefinitionTest.java:23)
+Caused by: java.lang.ClassNotFoundException: io.agentstudio.platform.OfficialServiceClient
+	at java.base/jdk.internal.loader.BuiltinClassLoader.loadClass(BuiltinClassLoader.java:641)
+	at java.base/jdk.internal.loader.ClassLoaders$AppClassLoader.loadClass(ClassLoaders.java:188)
+	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:528)
+	... 1 more
+
+[INFO] Running io.agentstudio.platform.RuntimeResourcesApiTest
+[ERROR] Tests run: 2, Failures: 0, Errors: 2, Skipped: 0, Time elapsed: 0.067 s <<< FAILURE! -- in io.agentstudio.platform.RuntimeResourcesApiTest
+[ERROR] io.agentstudio.platform.RuntimeResourcesApiTest.ownerScopeAndInstructionOnlyBoundaryCannotBeBypassed -- Time elapsed: 0.023 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.RuntimeResourcesApiTest.lambda$setup$0(RuntimeResourcesApiTest.java:11)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.RuntimeResourcesApiTest.setup(RuntimeResourcesApiTest.java:11)
+
+[ERROR] io.agentstudio.platform.RuntimeResourcesApiTest.updateCreatesNewVersionAndHistoryRetainsOriginalFixedContent -- Time elapsed: 0.018 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.RuntimeResourcesApiTest.lambda$setup$0(RuntimeResourcesApiTest.java:11)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.RuntimeResourcesApiTest.setup(RuntimeResourcesApiTest.java:11)
+
+[INFO] Running io.agentstudio.platform.StudioDirectoryApiTest
+[ERROR] Tests run: 1, Failures: 0, Errors: 1, Skipped: 0, Time elapsed: 0.003 s <<< FAILURE! -- in io.agentstudio.platform.StudioDirectoryApiTest
+[ERROR] io.agentstudio.platform.StudioDirectoryApiTest -- Time elapsed: 0.003 s <<< ERROR!
+java.lang.NoClassDefFoundError: io/agentstudio/platform/StudioDirectoryApi
+	at java.base/java.lang.Class.getDeclaredFields0(Native Method)
+	at java.base/java.lang.Class.privateGetDeclaredFields(Class.java:3545)
+	at java.base/java.lang.Class.getDeclaredFields(Class.java:2601)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1597)
+Caused by: java.lang.ClassNotFoundException: io.agentstudio.platform.StudioDirectoryApi
+	at java.base/jdk.internal.loader.BuiltinClassLoader.loadClass(BuiltinClassLoader.java:641)
+	at java.base/jdk.internal.loader.ClassLoaders$AppClassLoader.loadClass(ClassLoaders.java:188)
+	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:528)
+	... 4 more
+
+[INFO] Running io.agentstudio.platform.ArtifactApiTest
+[ERROR] Tests run: 1, Failures: 0, Errors: 1, Skipped: 0, Time elapsed: 0.050 s <<< FAILURE! -- in io.agentstudio.platform.ArtifactApiTest
+[ERROR] io.agentstudio.platform.ArtifactApiTest.multipartUploadAuthenticatedRangeThumbnailListAndSoftDeleteUseActualRoutes -- Time elapsed: 0.045 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.ModelConversationsTest.lambda$setup$0(ModelConversationsTest.java:17)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.ModelConversationsTest.setup(ModelConversationsTest.java:17)
+	at io.agentstudio.platform.ModelAssetsTest.setup(ModelAssetsTest.java:14)
+	at io.agentstudio.platform.ArtifactApiTest.setup(ArtifactApiTest.java:13)
+	Suppressed: java.lang.NoClassDefFoundError: io/agentstudio/platform/ModelConversations
+		at io.agentstudio.platform.ModelConversationsTest.stop(ModelConversationsTest.java:23)
+		at io.agentstudio.platform.ModelAssetsTest.stop(ModelAssetsTest.java:15)
+		at io.agentstudio.platform.ArtifactApiTest.stop(ArtifactApiTest.java:14)
+	Caused by: java.lang.ClassNotFoundException: io.agentstudio.platform.ModelConversations
+		at java.base/jdk.internal.loader.BuiltinClassLoader.loadClass(BuiltinClassLoader.java:641)
+		at java.base/jdk.internal.loader.ClassLoaders$AppClassLoader.loadClass(ClassLoaders.java:188)
+		at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:528)
+		... 3 more
+
+[INFO] Running io.agentstudio.platform.ExperienceChannelApiTest
+[ERROR] Tests run: 1, Failures: 0, Errors: 1, Skipped: 0, Time elapsed: 0.002 s <<< FAILURE! -- in io.agentstudio.platform.ExperienceChannelApiTest
+[ERROR] io.agentstudio.platform.ExperienceChannelApiTest -- Time elapsed: 0.002 s <<< ERROR!
+java.lang.NoClassDefFoundError: io/agentstudio/platform/MobileHomes
+	at java.base/java.lang.Class.getDeclaredFields0(Native Method)
+	at java.base/java.lang.Class.privateGetDeclaredFields(Class.java:3545)
+	at java.base/java.lang.Class.getDeclaredFields(Class.java:2601)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1597)
+Caused by: java.lang.ClassNotFoundException: io.agentstudio.platform.MobileHomes
+	at java.base/jdk.internal.loader.BuiltinClassLoader.loadClass(BuiltinClassLoader.java:641)
+	at java.base/jdk.internal.loader.ClassLoaders$AppClassLoader.loadClass(ClassLoaders.java:188)
+	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:528)
+	... 4 more
+
+[INFO] Running io.agentstudio.platform.DesignDocumentsApiTest
+[ERROR] Tests run: 13, Failures: 0, Errors: 13, Skipped: 0, Time elapsed: 0.239 s <<< FAILURE! -- in io.agentstudio.platform.DesignDocumentsApiTest
+[ERROR] io.agentstudio.platform.DesignDocumentsApiTest.templateSupportsMissingModelButCopyCannotExecuteAndClearsBindings(Path) -- Time elapsed: 0.030 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.DesignDocumentsApiTest.lambda$setup$0(DesignDocumentsApiTest.java:14)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.DesignDocumentsApiTest.setup(DesignDocumentsApiTest.java:14)
+
+[ERROR] io.agentstudio.platform.DesignDocumentsApiTest.templateRejectsPrivateModelsToolsAndAssetReferences -- Time elapsed: 0.010 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.DesignDocumentsApiTest.lambda$setup$0(DesignDocumentsApiTest.java:14)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.DesignDocumentsApiTest.setup(DesignDocumentsApiTest.java:14)
+
+[ERROR] io.agentstudio.platform.DesignDocumentsApiTest.nonJsonPathAndWhitespaceNamesAreRejected -- Time elapsed: 0.021 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.DesignDocumentsApiTest.lambda$setup$0(DesignDocumentsApiTest.java:14)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.DesignDocumentsApiTest.setup(DesignDocumentsApiTest.java:14)
+
+[ERROR] io.agentstudio.platform.DesignDocumentsApiTest.createPatchIdempotencyAndConflictsDoNotOverwriteVersions -- Time elapsed: 0.035 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.DesignDocumentsApiTest.lambda$setup$0(DesignDocumentsApiTest.java:14)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.DesignDocumentsApiTest.setup(DesignDocumentsApiTest.java:14)
+
+[ERROR] io.agentstudio.platform.DesignDocumentsApiTest.mobileResourcesAreLeftForMobileHandler -- Time elapsed: 0.012 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.DesignDocumentsApiTest.lambda$setup$0(DesignDocumentsApiTest.java:14)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.DesignDocumentsApiTest.setup(DesignDocumentsApiTest.java:14)
+
+[ERROR] io.agentstudio.platform.DesignDocumentsApiTest.scopeIsolationCoversDirectoryVersionAndKindProbe -- Time elapsed: 0.006 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.DesignDocumentsApiTest.lambda$setup$0(DesignDocumentsApiTest.java:14)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.DesignDocumentsApiTest.setup(DesignDocumentsApiTest.java:14)
+
+[ERROR] io.agentstudio.platform.DesignDocumentsApiTest.templateRefinementsRejectInvalidTopologyAndContext -- Time elapsed: 0.011 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.DesignDocumentsApiTest.lambda$setup$0(DesignDocumentsApiTest.java:14)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.DesignDocumentsApiTest.setup(DesignDocumentsApiTest.java:14)
+
+[ERROR] io.agentstudio.platform.DesignDocumentsApiTest.cardIdentifierConflictsIncludeStillPublishedOldIdentifier -- Time elapsed: 0.006 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.DesignDocumentsApiTest.lambda$setup$0(DesignDocumentsApiTest.java:14)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.DesignDocumentsApiTest.setup(DesignDocumentsApiTest.java:14)
+
+[ERROR] io.agentstudio.platform.DesignDocumentsApiTest.cardSaveListAndVersionsPersistActualSampleWithoutCreatingAgent -- Time elapsed: 0.008 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.DesignDocumentsApiTest.lambda$setup$0(DesignDocumentsApiTest.java:14)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.DesignDocumentsApiTest.setup(DesignDocumentsApiTest.java:14)
+
+[ERROR] io.agentstudio.platform.DesignDocumentsApiTest.identifiersCannotPublishForeignResourceVersion -- Time elapsed: 0.022 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.DesignDocumentsApiTest.lambda$setup$0(DesignDocumentsApiTest.java:14)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.DesignDocumentsApiTest.setup(DesignDocumentsApiTest.java:14)
+
+[ERROR] io.agentstudio.platform.DesignDocumentsApiTest.prototypePathsAndOversizeSampleAreRejected -- Time elapsed: 0.011 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.DesignDocumentsApiTest.lambda$setup$0(DesignDocumentsApiTest.java:14)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.DesignDocumentsApiTest.setup(DesignDocumentsApiTest.java:14)
+
+[ERROR] io.agentstudio.platform.DesignDocumentsApiTest.publishPinsHistoricalCardAndPreservesCurrentDraftAndReplay -- Time elapsed: 0.006 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.DesignDocumentsApiTest.lambda$setup$0(DesignDocumentsApiTest.java:14)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.DesignDocumentsApiTest.setup(DesignDocumentsApiTest.java:14)
+
+[ERROR] io.agentstudio.platform.DesignDocumentsApiTest.unrelatedMobilePostRestoresBodyForNextHandler -- Time elapsed: 0.007 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.DesignDocumentsApiTest.lambda$setup$0(DesignDocumentsApiTest.java:14)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.DesignDocumentsApiTest.setup(DesignDocumentsApiTest.java:14)
+
+[INFO] Running io.agentstudio.platform.AgentPublicationsTest
+[ERROR] Tests run: 1, Failures: 0, Errors: 1, Skipped: 0, Time elapsed: 0.007 s <<< FAILURE! -- in io.agentstudio.platform.AgentPublicationsTest
+[ERROR] io.agentstudio.platform.AgentPublicationsTest -- Time elapsed: 0.007 s <<< ERROR!
+java.lang.NoClassDefFoundError: io/agentstudio/platform/PublicationApi
+	at java.base/java.lang.Class.getDeclaredFields0(Native Method)
+	at java.base/java.lang.Class.privateGetDeclaredFields(Class.java:3545)
+	at java.base/java.lang.Class.getDeclaredFields(Class.java:2601)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1597)
+Caused by: java.lang.ClassNotFoundException: io.agentstudio.platform.PublicationApi
+	at java.base/jdk.internal.loader.BuiltinClassLoader.loadClass(BuiltinClassLoader.java:641)
+	at java.base/jdk.internal.loader.ClassLoaders$AppClassLoader.loadClass(ClassLoaders.java:188)
+	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:528)
+	... 4 more
+
+[INFO] Running io.agentstudio.platform.GrantedExperienceExecutionTest
+[ERROR] Tests run: 1, Failures: 0, Errors: 1, Skipped: 0, Time elapsed: 0.005 s <<< FAILURE! -- in io.agentstudio.platform.GrantedExperienceExecutionTest
+[ERROR] io.agentstudio.platform.GrantedExperienceExecutionTest -- Time elapsed: 0.005 s <<< ERROR!
+java.lang.NoClassDefFoundError: io/agentstudio/platform/GrantedExperienceExecution
+	at java.base/java.lang.Class.getDeclaredFields0(Native Method)
+	at java.base/java.lang.Class.privateGetDeclaredFields(Class.java:3545)
+	at java.base/java.lang.Class.getDeclaredFields(Class.java:2601)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1597)
+Caused by: java.lang.ClassNotFoundException: io.agentstudio.platform.GrantedExperienceExecution
+	at java.base/jdk.internal.loader.BuiltinClassLoader.loadClass(BuiltinClassLoader.java:641)
+	at java.base/jdk.internal.loader.ClassLoaders$AppClassLoader.loadClass(ClassLoaders.java:188)
+	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:528)
+	... 4 more
+
+[INFO] Running io.agentstudio.platform.ExecutionApiTest
+[ERROR] Tests run: 1, Failures: 0, Errors: 1, Skipped: 0, Time elapsed: 0.051 s <<< FAILURE! -- in io.agentstudio.platform.ExecutionApiTest
+[ERROR] io.agentstudio.platform.ExecutionApiTest.fixedConfigurationScopedEventsAndNoRedispatchAfterLostAcknowledgement -- Time elapsed: 0.047 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.ExecutionApiTest.fixedConfigurationScopedEventsAndNoRedispatchAfterLostAcknowledgement(ExecutionApiTest.java:21)
+
+[INFO] Running io.agentstudio.platform.ExperienceApplicationsTest
+[ERROR] Tests run: 1, Failures: 0, Errors: 1, Skipped: 0, Time elapsed: 0.002 s <<< FAILURE! -- in io.agentstudio.platform.ExperienceApplicationsTest
+[ERROR] io.agentstudio.platform.ExperienceApplicationsTest -- Time elapsed: 0.002 s <<< ERROR!
+java.lang.NoClassDefFoundError: io/agentstudio/platform/MobileHomes
+	at java.base/java.lang.Class.getDeclaredFields0(Native Method)
+	at java.base/java.lang.Class.privateGetDeclaredFields(Class.java:3545)
+	at java.base/java.lang.Class.getDeclaredFields(Class.java:2601)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1597)
+Caused by: java.lang.ClassNotFoundException: io.agentstudio.platform.MobileHomes
+	at java.base/jdk.internal.loader.BuiltinClassLoader.loadClass(BuiltinClassLoader.java:641)
+	at java.base/jdk.internal.loader.ClassLoaders$AppClassLoader.loadClass(ClassLoaders.java:188)
+	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:528)
+	... 4 more
+
+[INFO] Running io.agentstudio.platform.ModelImageExecutionTest
+[ERROR] Tests run: 2, Failures: 0, Errors: 2, Skipped: 0, Time elapsed: 0.089 s <<< FAILURE! -- in io.agentstudio.platform.ModelImageExecutionTest
+[ERROR] io.agentstudio.platform.ModelImageExecutionTest.threeAdaptersSendRealImageBlocksToControlledHttpAndKeepRequestEvidenceBounded -- Time elapsed: 0.049 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.ModelConversationsTest.lambda$setup$0(ModelConversationsTest.java:17)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.ModelConversationsTest.setup(ModelConversationsTest.java:17)
+	at io.agentstudio.platform.ModelAssetsTest.setup(ModelAssetsTest.java:14)
+	at io.agentstudio.platform.ModelImageExecutionTest.setup(ModelImageExecutionTest.java:12)
+	Suppressed: java.lang.NoClassDefFoundError: io/agentstudio/platform/ModelConversations
+		at io.agentstudio.platform.ModelConversationsTest.stop(ModelConversationsTest.java:23)
+		at io.agentstudio.platform.ModelAssetsTest.stop(ModelAssetsTest.java:15)
+		at io.agentstudio.platform.ModelImageExecutionTest.stop(ModelImageExecutionTest.java:13)
+	Caused by: java.lang.ClassNotFoundException: io.agentstudio.platform.ModelConversations
+		... 3 more
+
+[ERROR] io.agentstudio.platform.ModelImageExecutionTest.imageHistorySurvivesSoftDeletionAndTextOnlyModelsRejectNewImages -- Time elapsed: 0.029 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.ModelConversationsTest.lambda$setup$0(ModelConversationsTest.java:17)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.ModelConversationsTest.setup(ModelConversationsTest.java:17)
+	at io.agentstudio.platform.ModelAssetsTest.setup(ModelAssetsTest.java:14)
+	at io.agentstudio.platform.ModelImageExecutionTest.setup(ModelImageExecutionTest.java:12)
+	Suppressed: java.lang.NoClassDefFoundError: io/agentstudio/platform/ModelConversations
+		at io.agentstudio.platform.ModelConversationsTest.stop(ModelConversationsTest.java:23)
+		at io.agentstudio.platform.ModelAssetsTest.stop(ModelAssetsTest.java:15)
+		at io.agentstudio.platform.ModelImageExecutionTest.stop(ModelImageExecutionTest.java:13)
+	Caused by: java.lang.ClassNotFoundException: io.agentstudio.platform.ModelConversations
+		... 3 more
+
+[INFO] Running io.agentstudio.platform.ExperienceConsumersTest
+[ERROR] Tests run: 1, Failures: 0, Errors: 1, Skipped: 0, Time elapsed: 0.002 s <<< FAILURE! -- in io.agentstudio.platform.ExperienceConsumersTest
+[ERROR] io.agentstudio.platform.ExperienceConsumersTest -- Time elapsed: 0.002 s <<< ERROR!
+java.lang.NoClassDefFoundError: io/agentstudio/platform/ExperienceConsumers
+	at java.base/java.lang.Class.getDeclaredFields0(Native Method)
+	at java.base/java.lang.Class.privateGetDeclaredFields(Class.java:3545)
+	at java.base/java.lang.Class.getDeclaredFields(Class.java:2601)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1597)
+Caused by: java.lang.ClassNotFoundException: io.agentstudio.platform.ExperienceConsumers
+	at java.base/jdk.internal.loader.BuiltinClassLoader.loadClass(BuiltinClassLoader.java:641)
+	at java.base/jdk.internal.loader.ClassLoaders$AppClassLoader.loadClass(ClassLoaders.java:188)
+	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:528)
+	... 4 more
+
+[INFO] Running io.agentstudio.platform.MobileExperienceApiTest
+[ERROR] Tests run: 3, Failures: 0, Errors: 3, Skipped: 0, Time elapsed: 0.101 s <<< FAILURE! -- in io.agentstudio.platform.MobileExperienceApiTest
+[ERROR] io.agentstudio.platform.MobileExperienceApiTest.unknownDeliveryIsNotReplayedAndChangedInputConflicts -- Time elapsed: 0.035 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.PublishedExecutionTest.lambda$setup$0(PublishedExecutionTest.java:24)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.PublishedExecutionTest.setup(PublishedExecutionTest.java:24)
+	at io.agentstudio.platform.MobileExperienceApiTest.setup(MobileExperienceApiTest.java:13)
+
+[ERROR] io.agentstudio.platform.MobileExperienceApiTest.sameRequestKeyAcrossHomesCannotMergeSessions -- Time elapsed: 0.036 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.PublishedExecutionTest.lambda$setup$0(PublishedExecutionTest.java:24)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.PublishedExecutionTest.setup(PublishedExecutionTest.java:24)
+	at io.agentstudio.platform.MobileExperienceApiTest.setup(MobileExperienceApiTest.java:13)
+
+[ERROR] io.agentstudio.platform.MobileExperienceApiTest.firstReceiptReplayAndLaterTurnsKeepOriginalPresentation -- Time elapsed: 0.010 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.PublishedExecutionTest.lambda$setup$0(PublishedExecutionTest.java:24)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.PublishedExecutionTest.setup(PublishedExecutionTest.java:24)
+	at io.agentstudio.platform.MobileExperienceApiTest.setup(MobileExperienceApiTest.java:13)
+
+[INFO] Running io.agentstudio.platform.McpWorkspaceCredentialApiTest
+[ERROR] Tests run: 4, Failures: 0, Errors: 4, Skipped: 0, Time elapsed: 0.065 s <<< FAILURE! -- in io.agentstudio.platform.McpWorkspaceCredentialApiTest
+[ERROR] io.agentstudio.platform.McpWorkspaceCredentialApiTest.revokeNotifiesGatewayEvenOnRepeatedDeleteAndDoesNotRollbackDatabaseRevocation -- Time elapsed: 0.018 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.McpWorkspaceCredentialApiTest.lambda$setup$0(McpWorkspaceCredentialApiTest.java:17)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.McpWorkspaceCredentialApiTest.setup(McpWorkspaceCredentialApiTest.java:17)
+
+[ERROR] io.agentstudio.platform.McpWorkspaceCredentialApiTest.responseAndDatabaseNeverExposePlaintextAndHistoricalRevisionRemainsPinned -- Time elapsed: 0.012 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.McpWorkspaceCredentialApiTest.lambda$setup$0(McpWorkspaceCredentialApiTest.java:17)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.McpWorkspaceCredentialApiTest.setup(McpWorkspaceCredentialApiTest.java:17)
+
+[ERROR] io.agentstudio.platform.McpWorkspaceCredentialApiTest.ownerTenantSpaceIsolationAndExactIdempotencyAreEnforced -- Time elapsed: 0.011 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.McpWorkspaceCredentialApiTest.lambda$setup$0(McpWorkspaceCredentialApiTest.java:17)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.McpWorkspaceCredentialApiTest.setup(McpWorkspaceCredentialApiTest.java:17)
+
+[ERROR] io.agentstudio.platform.McpWorkspaceCredentialApiTest.formalBindingLoadsFixedSourceAndCredentialVersionWithoutReturningServiceSecret -- Time elapsed: 0.007 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.McpWorkspaceCredentialApiTest.lambda$setup$0(McpWorkspaceCredentialApiTest.java:17)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.McpWorkspaceCredentialApiTest.setup(McpWorkspaceCredentialApiTest.java:17)
+
+[INFO] Running io.agentstudio.platform.MobileHomesTest
+[ERROR] Tests run: 1, Failures: 0, Errors: 1, Skipped: 0, Time elapsed: 0.001 s <<< FAILURE! -- in io.agentstudio.platform.MobileHomesTest
+[ERROR] io.agentstudio.platform.MobileHomesTest -- Time elapsed: 0.001 s <<< ERROR!
+java.lang.NoClassDefFoundError: io/agentstudio/platform/MobileHomes
+	at java.base/java.lang.Class.getDeclaredFields0(Native Method)
+	at java.base/java.lang.Class.privateGetDeclaredFields(Class.java:3545)
+	at java.base/java.lang.Class.getDeclaredFields(Class.java:2601)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1597)
+Caused by: java.lang.ClassNotFoundException: io.agentstudio.platform.MobileHomes
+	at java.base/jdk.internal.loader.BuiltinClassLoader.loadClass(BuiltinClassLoader.java:641)
+	at java.base/jdk.internal.loader.ClassLoaders$AppClassLoader.loadClass(ClassLoaders.java:188)
+	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:528)
+	... 4 more
+
+[INFO] Running io.agentstudio.platform.McpWorkspaceTest
+[ERROR] Tests run: 1, Failures: 0, Errors: 1, Skipped: 0, Time elapsed: 0.002 s <<< FAILURE! -- in io.agentstudio.platform.McpWorkspaceTest
+[ERROR] io.agentstudio.platform.McpWorkspaceTest -- Time elapsed: 0.002 s <<< ERROR!
+java.lang.NoClassDefFoundError: io/agentstudio/platform/McpWorkspace
+	at java.base/java.lang.Class.getDeclaredFields0(Native Method)
+	at java.base/java.lang.Class.privateGetDeclaredFields(Class.java:3545)
+	at java.base/java.lang.Class.getDeclaredFields(Class.java:2601)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1597)
+Caused by: java.lang.ClassNotFoundException: io.agentstudio.platform.McpWorkspace
+	at java.base/jdk.internal.loader.BuiltinClassLoader.loadClass(BuiltinClassLoader.java:641)
+	at java.base/jdk.internal.loader.ClassLoaders$AppClassLoader.loadClass(ClassLoaders.java:188)
+	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:528)
+	... 4 more
+
+[INFO] Running io.agentstudio.platform.CompiledTeamDefinitionTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.199 s -- in io.agentstudio.platform.CompiledTeamDefinitionTest
+[INFO] Running io.agentstudio.platform.SkillPackagesApiTest
+[ERROR] Tests run: 8, Failures: 0, Errors: 8, Skipped: 0, Time elapsed: 0.190 s <<< FAILURE! -- in io.agentstudio.platform.SkillPackagesApiTest
+[ERROR] io.agentstudio.platform.SkillPackagesApiTest.noApprovedPolicyIsReportedAndDoesNotFabricateRuntimeReadiness -- Time elapsed: 0.038 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.SkillPackagesApiTest.lambda$setup$0(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.SkillPackagesApiTest.setup(SkillPackagesApiTest.java:19)
+
+[ERROR] io.agentstudio.platform.SkillPackagesApiTest.ownershipMembershipAndBlobCorruptionAreCheckedBeforeReturningContent -- Time elapsed: 0.032 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.SkillPackagesApiTest.lambda$setup$0(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.SkillPackagesApiTest.setup(SkillPackagesApiTest.java:19)
+
+[ERROR] io.agentstudio.platform.SkillPackagesApiTest.archivedPackageCannotBeMutatedThroughInstructionEditor -- Time elapsed: 0.024 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.SkillPackagesApiTest.lambda$setup$0(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.SkillPackagesApiTest.setup(SkillPackagesApiTest.java:19)
+
+[ERROR] io.agentstudio.platform.SkillPackagesApiTest.rejectsOversizedDecodedFilesAndTotalPackageWithoutUploading -- Time elapsed: 0.010 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.SkillPackagesApiTest.lambda$setup$0(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.SkillPackagesApiTest.setup(SkillPackagesApiTest.java:19)
+
+[ERROR] io.agentstudio.platform.SkillPackagesApiTest.archivesPrivatelyPublishesOnlyAfterReadbackAndReplaysWithoutAnotherUpload -- Time elapsed: 0.005 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.SkillPackagesApiTest.lambda$setup$0(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.SkillPackagesApiTest.setup(SkillPackagesApiTest.java:19)
+
+[ERROR] io.agentstudio.platform.SkillPackagesApiTest.rejectsTraversalHiddenDuplicateConflictingPathsHashesAndNonCanonicalBase64 -- Time elapsed: 0.011 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.SkillPackagesApiTest.lambda$setup$0(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.SkillPackagesApiTest.setup(SkillPackagesApiTest.java:19)
+
+[ERROR] io.agentstudio.platform.SkillPackagesApiTest.archiveFailureDoesNotPublishAResourceOrReceipt -- Time elapsed: 0.009 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.SkillPackagesApiTest.lambda$setup$0(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.SkillPackagesApiTest.setup(SkillPackagesApiTest.java:19)
+
+[ERROR] io.agentstudio.platform.SkillPackagesApiTest.twoConcurrentIdenticalImportsCreateOnlyOneImmutableResource -- Time elapsed: 0.008 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.SkillPackagesApiTest.lambda$setup$0(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.SkillPackagesApiTest.setup(SkillPackagesApiTest.java:19)
+
+[INFO] Running io.agentstudio.platform.AccountsApiTest
+[ERROR] Tests run: 12, Failures: 0, Errors: 12, Skipped: 0, Time elapsed: 0.222 s <<< FAILURE! -- in io.agentstudio.platform.AccountsApiTest
+[ERROR] io.agentstudio.platform.AccountsApiTest.expiredSessionsAndRemovedRolesCannotWriteWithStaleActor -- Time elapsed: 0.039 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.AccountsApiTest.lambda$start$0(AccountsApiTest.java:15)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.AccountsApiTest.start(AccountsApiTest.java:15)
+
+[ERROR] io.agentstudio.platform.AccountsApiTest.captchaIsBrowserBoundSingleUseAndCsrfRejectsMutation -- Time elapsed: 0.007 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.AccountsApiTest.lambda$start$0(AccountsApiTest.java:15)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.AccountsApiTest.start(AccountsApiTest.java:15)
+
+[ERROR] io.agentstudio.platform.AccountsApiTest.avatarIsDecodedBoundToAccountAndDeletedWithoutDeletingOtherObjects -- Time elapsed: 0.019 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.AccountsApiTest.lambda$start$0(AccountsApiTest.java:15)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.AccountsApiTest.start(AccountsApiTest.java:15)
+
+[ERROR] io.agentstudio.platform.AccountsApiTest.spaceCreationIsIdempotentAndSwitchRotatesSession -- Time elapsed: 0.034 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.AccountsApiTest.lambda$start$0(AccountsApiTest.java:15)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.AccountsApiTest.start(AccountsApiTest.java:15)
+
+[ERROR] io.agentstudio.platform.AccountsApiTest.apiKeysAreHashedScopedRevocableAndDoNotGrantAdministration -- Time elapsed: 0.012 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.AccountsApiTest.lambda$start$0(AccountsApiTest.java:15)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.AccountsApiTest.start(AccountsApiTest.java:15)
+
+[ERROR] io.agentstudio.platform.AccountsApiTest.resourceCredentialsArePrivateEncryptedAndImmutableVersionsRemain -- Time elapsed: 0.009 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.AccountsApiTest.lambda$start$0(AccountsApiTest.java:15)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.AccountsApiTest.start(AccountsApiTest.java:15)
+
+[ERROR] io.agentstudio.platform.AccountsApiTest.tenantMemberCannotEscalateAndRevocationTakesEffectImmediately -- Time elapsed: 0.017 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.AccountsApiTest.lambda$start$0(AccountsApiTest.java:15)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.AccountsApiTest.start(AccountsApiTest.java:15)
+
+[ERROR] io.agentstudio.platform.AccountsApiTest.promptPagesAreBoundedFilteredAndCursorTiedToSpace -- Time elapsed: 0.007 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.AccountsApiTest.lambda$start$0(AccountsApiTest.java:15)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.AccountsApiTest.start(AccountsApiTest.java:15)
+
+[ERROR] io.agentstudio.platform.AccountsApiTest.argon2MatchesActualLegacyNodeHashAndRejectsMalformedParameters -- Time elapsed: 0.009 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.AccountsApiTest.lambda$start$0(AccountsApiTest.java:15)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.AccountsApiTest.start(AccountsApiTest.java:15)
+
+[ERROR] io.agentstudio.platform.AccountsApiTest.catalogImportIsAtomicIdempotentAndParametersKeepZero -- Time elapsed: 0.008 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.AccountsApiTest.lambda$start$0(AccountsApiTest.java:15)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.AccountsApiTest.start(AccountsApiTest.java:15)
+
+[ERROR] io.agentstudio.platform.AccountsApiTest.sharedPromptsEnforceWriterVersionAndSpaceBoundary -- Time elapsed: 0.012 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.AccountsApiTest.lambda$start$0(AccountsApiTest.java:15)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.AccountsApiTest.start(AccountsApiTest.java:15)
+
+[ERROR] io.agentstudio.platform.AccountsApiTest.passwordChangeRevokesOtherSessionsAndProfilePersists -- Time elapsed: 0.020 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.AccountsApiTest.lambda$start$0(AccountsApiTest.java:15)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.AccountsApiTest.start(AccountsApiTest.java:15)
+
+[INFO] Running io.agentstudio.platform.AgentApplicationsApiTest
+[ERROR] Tests run: 4, Failures: 0, Errors: 4, Skipped: 0, Time elapsed: 0.093 s <<< FAILURE! -- in io.agentstudio.platform.AgentApplicationsApiTest
+[ERROR] io.agentstudio.platform.AgentApplicationsApiTest.modelAndSkillMcpPinsAreRealVersionsAndTemperatureZeroSurvives -- Time elapsed: 0.043 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.AgentApplicationsApiTest.lambda$setup$0(AgentApplicationsApiTest.java:15)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.AgentApplicationsApiTest.setup(AgentApplicationsApiTest.java:15)
+
+[ERROR] io.agentstudio.platform.AgentApplicationsApiTest.cancellationRequiresOfficialConfirmationAndUnknownToolOutcomeIsNotSuccess -- Time elapsed: 0.009 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.AgentApplicationsApiTest.lambda$setup$0(AgentApplicationsApiTest.java:15)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.AgentApplicationsApiTest.setup(AgentApplicationsApiTest.java:15)
+
+[ERROR] io.agentstudio.platform.AgentApplicationsApiTest.officialProjectionKeepsRunsSeparateAndDoesNotTurnAnErrorIntoSuccess -- Time elapsed: 0.018 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.AgentApplicationsApiTest.lambda$setup$0(AgentApplicationsApiTest.java:15)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.AgentApplicationsApiTest.setup(AgentApplicationsApiTest.java:15)
+
+[ERROR] io.agentstudio.platform.AgentApplicationsApiTest.minimalCreationSaveNameSyncReplayAndScopeIsolation -- Time elapsed: 0.014 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.AgentApplicationsApiTest.lambda$setup$0(AgentApplicationsApiTest.java:15)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.AgentApplicationsApiTest.setup(AgentApplicationsApiTest.java:15)
+
+[INFO] Running io.agentstudio.platform.ModelConversationsTest
+[ERROR] Tests run: 1, Failures: 0, Errors: 1, Skipped: 0, Time elapsed: 0.002 s <<< FAILURE! -- in io.agentstudio.platform.ModelConversationsTest
+[ERROR] io.agentstudio.platform.ModelConversationsTest -- Time elapsed: 0.002 s <<< ERROR!
+java.lang.NoClassDefFoundError: io/agentstudio/platform/ModelConversations
+	at java.base/java.lang.Class.getDeclaredFields0(Native Method)
+	at java.base/java.lang.Class.privateGetDeclaredFields(Class.java:3545)
+	at java.base/java.lang.Class.getDeclaredFields(Class.java:2601)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1597)
+Caused by: java.lang.ClassNotFoundException: io.agentstudio.platform.ModelConversations
+	at java.base/jdk.internal.loader.BuiltinClassLoader.loadClass(BuiltinClassLoader.java:641)
+	at java.base/jdk.internal.loader.ClassLoaders$AppClassLoader.loadClass(ClassLoaders.java:188)
+	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:528)
+	... 4 more
+
+[INFO] Running io.agentstudio.platform.McpManagementApiTest
+[ERROR] Tests run: 1, Failures: 0, Errors: 1, Skipped: 0, Time elapsed: 0.002 s <<< FAILURE! -- in io.agentstudio.platform.McpManagementApiTest
+[ERROR] io.agentstudio.platform.McpManagementApiTest -- Time elapsed: 0.002 s <<< ERROR!
+java.lang.NoClassDefFoundError: io/agentstudio/platform/McpManagementApi
+	at java.base/java.lang.Class.getDeclaredFields0(Native Method)
+	at java.base/java.lang.Class.privateGetDeclaredFields(Class.java:3545)
+	at java.base/java.lang.Class.getDeclaredFields(Class.java:2601)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1597)
+Caused by: java.lang.ClassNotFoundException: io.agentstudio.platform.McpManagementApi
+	at java.base/jdk.internal.loader.BuiltinClassLoader.loadClass(BuiltinClassLoader.java:641)
+	at java.base/jdk.internal.loader.ClassLoaders$AppClassLoader.loadClass(ClassLoaders.java:188)
+	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:528)
+	... 4 more
+
+[INFO] Running io.agentstudio.platform.WorkspaceHttpApiTest
+[ERROR] Tests run: 3, Failures: 0, Errors: 3, Skipped: 0, Time elapsed: 0.052 s <<< FAILURE! -- in io.agentstudio.platform.WorkspaceHttpApiTest
+[ERROR] io.agentstudio.platform.WorkspaceHttpApiTest.accountAuthenticationCsrfAndConditionalWritesApplyToNewWorkspaceRoutes -- Time elapsed: 0.010 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.McpWorkspaceTest.lambda$setup$0(McpWorkspaceTest.java:16)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.McpWorkspaceTest.setup(McpWorkspaceTest.java:16)
+	at io.agentstudio.platform.WorkspaceHttpApiTest.setup(WorkspaceHttpApiTest.java:23)
+
+[ERROR] io.agentstudio.platform.WorkspaceHttpApiTest.skillDraftSaveAndPublicationAreDistinctThroughActualHttpRoutes -- Time elapsed: 0.014 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.McpWorkspaceTest.lambda$setup$0(McpWorkspaceTest.java:16)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.McpWorkspaceTest.setup(McpWorkspaceTest.java:16)
+	at io.agentstudio.platform.WorkspaceHttpApiTest.setup(WorkspaceHttpApiTest.java:23)
+
+[ERROR] io.agentstudio.platform.WorkspaceHttpApiTest.unknownHttpCallReturnsStableReceiptAndReadsDoNotDispatchAgain -- Time elapsed: 0.006 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.McpWorkspaceTest.lambda$setup$0(McpWorkspaceTest.java:16)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.McpWorkspaceTest.setup(McpWorkspaceTest.java:16)
+	at io.agentstudio.platform.WorkspaceHttpApiTest.setup(WorkspaceHttpApiTest.java:23)
+
+[INFO] Running io.agentstudio.platform.ConfigurationApiTest
+[ERROR] Tests run: 1, Failures: 0, Errors: 1, Skipped: 0, Time elapsed: 0.048 s <<< FAILURE! -- in io.agentstudio.platform.ConfigurationApiTest
+[ERROR] io.agentstudio.platform.ConfigurationApiTest.savesThroughHttpAndPreservesRevisionAcrossRestartAndScopeIsolation -- Time elapsed: 0.012 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.ConfigurationApiTest.savesThroughHttpAndPreservesRevisionAcrossRestartAndScopeIsolation(ConfigurationApiTest.java:22)
+
+[INFO] Running io.agentstudio.platform.MobileChannelApiTest
+[ERROR] Tests run: 6, Failures: 0, Errors: 6, Skipped: 0, Time elapsed: 0.065 s <<< FAILURE! -- in io.agentstudio.platform.MobileChannelApiTest
+[ERROR] io.agentstudio.platform.MobileChannelApiTest.revokedParentAndRemovedMembershipInvalidateEveryConsumptionRequest -- Time elapsed: 0.007 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.MobileChannelApiTest.lambda$setup$0(MobileChannelApiTest.java:18)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.MobileChannelApiTest.setup(MobileChannelApiTest.java:18)
+
+[ERROR] io.agentstudio.platform.MobileChannelApiTest.originlessReadWorksButWrongOriginWritesMissingCsrfAndNonceAreRejected -- Time elapsed: 0.006 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.MobileChannelApiTest.lambda$setup$0(MobileChannelApiTest.java:18)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.MobileChannelApiTest.setup(MobileChannelApiTest.java:18)
+
+[ERROR] io.agentstudio.platform.MobileChannelApiTest.concurrentExchangeConsumesExactlyOnce -- Time elapsed: 0.011 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.MobileChannelApiTest.lambda$setup$0(MobileChannelApiTest.java:18)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.MobileChannelApiTest.setup(MobileChannelApiTest.java:18)
+
+[ERROR] io.agentstudio.platform.MobileChannelApiTest.expiredTicketsAndScopeMismatchCannotBeExchanged -- Time elapsed: 0.007 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.MobileChannelApiTest.lambda$setup$0(MobileChannelApiTest.java:18)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.MobileChannelApiTest.setup(MobileChannelApiTest.java:18)
+
+[ERROR] io.agentstudio.platform.MobileChannelApiTest.hashesOnlyAndConsumptionTokenCannotActAsAccountOrBootstrapTicket -- Time elapsed: 0.008 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.MobileChannelApiTest.lambda$setup$0(MobileChannelApiTest.java:18)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.MobileChannelApiTest.setup(MobileChannelApiTest.java:18)
+
+[ERROR] io.agentstudio.platform.MobileChannelApiTest.httpConsumptionNeverUsesCookiesAndHasNoManagementOrDebugRoute -- Time elapsed: 0.006 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.MobileChannelApiTest.lambda$setup$0(MobileChannelApiTest.java:18)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.MobileChannelApiTest.setup(MobileChannelApiTest.java:18)
+
+[INFO] Running io.agentstudio.platform.PublishedExecutionTest
+[ERROR] Tests run: 1, Failures: 0, Errors: 1, Skipped: 0, Time elapsed: 0.001 s <<< FAILURE! -- in io.agentstudio.platform.PublishedExecutionTest
+[ERROR] io.agentstudio.platform.PublishedExecutionTest -- Time elapsed: 0.001 s <<< ERROR!
+java.lang.NoClassDefFoundError: io/agentstudio/platform/PublishedExecution
+	at java.base/java.lang.Class.getDeclaredFields0(Native Method)
+	at java.base/java.lang.Class.privateGetDeclaredFields(Class.java:3545)
+	at java.base/java.lang.Class.getDeclaredFields(Class.java:2601)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1597)
+Caused by: java.lang.ClassNotFoundException: io.agentstudio.platform.PublishedExecution
+	at java.base/jdk.internal.loader.BuiltinClassLoader.loadClass(BuiltinClassLoader.java:641)
+	at java.base/jdk.internal.loader.ClassLoaders$AppClassLoader.loadClass(ClassLoaders.java:188)
+	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:528)
+	... 4 more
+
+[INFO] Running io.agentstudio.platform.AgentTestingApiTest
+[ERROR] Tests run: 13, Failures: 0, Errors: 13, Skipped: 0, Time elapsed: 0.306 s <<< FAILURE! -- in io.agentstudio.platform.AgentTestingApiTest
+[ERROR] io.agentstudio.platform.AgentTestingApiTest.abandonedDurableClaimIsUnknownAndNotDispatchedAgain -- Time elapsed: 0.015 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.PublishedExecutionTest.lambda$setup$0(PublishedExecutionTest.java:24)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.PublishedExecutionTest.setup(PublishedExecutionTest.java:24)
+	at io.agentstudio.platform.AgentTestingApiTest.setup(AgentTestingApiTest.java:16)
+
+[ERROR] io.agentstudio.platform.AgentTestingApiTest.officialEvidenceReadFailureIsNotAFalsePassedAssertion -- Time elapsed: 0.009 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.PublishedExecutionTest.lambda$setup$0(PublishedExecutionTest.java:24)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.PublishedExecutionTest.setup(PublishedExecutionTest.java:24)
+	at io.agentstudio.platform.AgentTestingApiTest.setup(AgentTestingApiTest.java:16)
+
+[ERROR] io.agentstudio.platform.AgentTestingApiTest.officialFailureCancellationAndMissingToolEvidenceCannotPass -- Time elapsed: 0.012 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.PublishedExecutionTest.lambda$setup$0(PublishedExecutionTest.java:24)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.PublishedExecutionTest.setup(PublishedExecutionTest.java:24)
+	at io.agentstudio.platform.AgentTestingApiTest.setup(AgentTestingApiTest.java:16)
+
+[ERROR] io.agentstudio.platform.AgentTestingApiTest.httpSuiteAndBatchEndpointsUseExistingPageContract -- Time elapsed: 0.017 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.PublishedExecutionTest.lambda$setup$0(PublishedExecutionTest.java:24)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.PublishedExecutionTest.setup(PublishedExecutionTest.java:24)
+	at io.agentstudio.platform.AgentTestingApiTest.setup(AgentTestingApiTest.java:16)
+
+[ERROR] io.agentstudio.platform.AgentTestingApiTest.unknownTurnResultIsNeverAutomaticallyResentOnReadRetryOrRestart -- Time elapsed: 0.019 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.PublishedExecutionTest.lambda$setup$0(PublishedExecutionTest.java:24)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.PublishedExecutionTest.setup(PublishedExecutionTest.java:24)
+	at io.agentstudio.platform.AgentTestingApiTest.setup(AgentTestingApiTest.java:16)
+
+[ERROR] io.agentstudio.platform.AgentTestingApiTest.concurrentDuplicateSubmissionCreatesOnlyOneBatchAndOneTurn -- Time elapsed: 0.012 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.PublishedExecutionTest.lambda$setup$0(PublishedExecutionTest.java:24)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.PublishedExecutionTest.setup(PublishedExecutionTest.java:24)
+	at io.agentstudio.platform.AgentTestingApiTest.setup(AgentTestingApiTest.java:16)
+
+[ERROR] io.agentstudio.platform.AgentTestingApiTest.repeatedBatchReadsUseShortCacheAndFailureRemainsExplicit -- Time elapsed: 0.019 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.PublishedExecutionTest.lambda$setup$0(PublishedExecutionTest.java:24)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.PublishedExecutionTest.setup(PublishedExecutionTest.java:24)
+	at io.agentstudio.platform.AgentTestingApiTest.setup(AgentTestingApiTest.java:16)
+
+[ERROR] io.agentstudio.platform.AgentTestingApiTest.countMismatchMissingPublicationAndSameBaselineNeverDispatch -- Time elapsed: 0.013 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.PublishedExecutionTest.lambda$setup$0(PublishedExecutionTest.java:24)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.PublishedExecutionTest.setup(PublishedExecutionTest.java:24)
+	at io.agentstudio.platform.AgentTestingApiTest.setup(AgentTestingApiTest.java:16)
+
+[ERROR] io.agentstudio.platform.AgentTestingApiTest.ownerTenantAndSpaceCannotReadOrSubmitAnotherUsersSuite -- Time elapsed: 0.011 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.PublishedExecutionTest.lambda$setup$0(PublishedExecutionTest.java:24)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.PublishedExecutionTest.setup(PublishedExecutionTest.java:24)
+	at io.agentstudio.platform.AgentTestingApiTest.setup(AgentTestingApiTest.java:16)
+
+[ERROR] io.agentstudio.platform.AgentTestingApiTest.candidateAndBaselineCasesStayPinnedAfterSuiteAndApplicationEdit -- Time elapsed: 0.036 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.PublishedExecutionTest.lambda$setup$0(PublishedExecutionTest.java:24)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.PublishedExecutionTest.setup(PublishedExecutionTest.java:24)
+	at io.agentstudio.platform.AgentTestingApiTest.setup(AgentTestingApiTest.java:16)
+
+[ERROR] io.agentstudio.platform.AgentTestingApiTest.noStartupScanAndExplicitSameKeyCanContinueOnlyUnclaimedPlan -- Time elapsed: 0.009 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.PublishedExecutionTest.lambda$setup$0(PublishedExecutionTest.java:24)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.PublishedExecutionTest.setup(PublishedExecutionTest.java:24)
+	at io.agentstudio.platform.AgentTestingApiTest.setup(AgentTestingApiTest.java:16)
+
+[ERROR] io.agentstudio.platform.AgentTestingApiTest.actualExecutionLinksHttpTurnProducesRealRunAndToolAssertion -- Time elapsed: 0.021 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.PublishedExecutionTest.lambda$setup$0(PublishedExecutionTest.java:24)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.PublishedExecutionTest.setup(PublishedExecutionTest.java:24)
+	at io.agentstudio.platform.AgentTestingApiTest.setup(AgentTestingApiTest.java:16)
+
+[ERROR] io.agentstudio.platform.AgentTestingApiTest.suiteSaveAndHistoryAreVersionedIdempotentAndValidateConflictingAssertions -- Time elapsed: 0.029 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.PublishedExecutionTest.lambda$setup$0(PublishedExecutionTest.java:24)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.PublishedExecutionTest.setup(PublishedExecutionTest.java:24)
+	at io.agentstudio.platform.AgentTestingApiTest.setup(AgentTestingApiTest.java:16)
+
+[INFO] Running io.agentstudio.platform.SessionProvisioningBoundaryTest
+[ERROR] Tests run: 2, Failures: 0, Errors: 2, Skipped: 0, Time elapsed: 0.051 s <<< FAILURE! -- in io.agentstudio.platform.SessionProvisioningBoundaryTest
+[ERROR] io.agentstudio.platform.SessionProvisioningBoundaryTest.registrationFailureDoesNotCreateAnUnknownChatClaim -- Time elapsed: 0.032 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.PublishedExecutionTest.lambda$setup$0(PublishedExecutionTest.java:24)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.PublishedExecutionTest.setup(PublishedExecutionTest.java:24)
+	at io.agentstudio.platform.SessionProvisioningBoundaryTest.start(SessionProvisioningBoundaryTest.java:8)
+
+[ERROR] io.agentstudio.platform.SessionProvisioningBoundaryTest.chatAcknowledgementFailureStillKeepsClaimAndNeverReplays -- Time elapsed: 0.010 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.PublishedExecutionTest.lambda$setup$0(PublishedExecutionTest.java:24)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.PublishedExecutionTest.setup(PublishedExecutionTest.java:24)
+	at io.agentstudio.platform.SessionProvisioningBoundaryTest.start(SessionProvisioningBoundaryTest.java:8)
+
+[INFO] Running io.agentstudio.platform.SkillWorkspaceApiTest
+[ERROR] Tests run: 17, Failures: 0, Errors: 17, Skipped: 0, Time elapsed: 0.409 s <<< FAILURE! -- in io.agentstudio.platform.SkillWorkspaceApiTest
+[ERROR] io.agentstudio.platform.SkillWorkspaceApiTest.corruptArchivesAndUnsafeZipPathsLinksAndBombsAreRejected -- Time elapsed: 0.022 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.SkillPackagesApiTest.lambda$setup$0(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.SkillPackagesApiTest.setup(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.SkillWorkspaceApiTest.setup(SkillWorkspaceApiTest.java:17)
+
+[ERROR] io.agentstudio.platform.SkillWorkspaceApiTest.publishRevalidatesDigestKeepsSameSkillIdentityAndOldPinnedVersion -- Time elapsed: 0.013 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.SkillPackagesApiTest.lambda$setup$0(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.SkillPackagesApiTest.setup(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.SkillWorkspaceApiTest.setup(SkillWorkspaceApiTest.java:17)
+
+[ERROR] io.agentstudio.platform.SkillWorkspaceApiTest.excessiveWarningsCannotHideBlockingErrorsAndReferenceDefinitionsAreChecked -- Time elapsed: 0.065 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.SkillPackagesApiTest.lambda$setup$0(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.SkillPackagesApiTest.setup(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.SkillWorkspaceApiTest.setup(SkillWorkspaceApiTest.java:17)
+
+[ERROR] io.agentstudio.platform.SkillWorkspaceApiTest.publishedWorkspaceInstructionsReachOfficialCompilerWithImmutableVersionPins -- Time elapsed: 0.010 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.SkillPackagesApiTest.lambda$setup$0(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.SkillPackagesApiTest.setup(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.SkillWorkspaceApiTest.setup(SkillWorkspaceApiTest.java:17)
+
+[ERROR] io.agentstudio.platform.SkillWorkspaceApiTest.uploadPreservesBinaryAndRequiresConflictDecisionAndIdempotency -- Time elapsed: 0.028 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.SkillPackagesApiTest.lambda$setup$0(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.SkillPackagesApiTest.setup(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.SkillWorkspaceApiTest.setup(SkillWorkspaceApiTest.java:17)
+
+[ERROR] io.agentstudio.platform.SkillWorkspaceApiTest.listingUsesConstantMetadataQueriesAndNeverReadsMinioBundles -- Time elapsed: 0.017 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.SkillPackagesApiTest.lambda$setup$0(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.SkillPackagesApiTest.setup(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.SkillWorkspaceApiTest.setup(SkillWorkspaceApiTest.java:17)
+
+[ERROR] io.agentstudio.platform.SkillWorkspaceApiTest.oldExportPackageImportsOnlyFilesAndChecksItsDeclaredDigests -- Time elapsed: 0.048 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.SkillPackagesApiTest.lambda$setup$0(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.SkillPackagesApiTest.setup(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.SkillWorkspaceApiTest.setup(SkillWorkspaceApiTest.java:17)
+
+[ERROR] io.agentstudio.platform.SkillWorkspaceApiTest.listPaginatesAndFiltersAllDataIncludingLegacyInstructionSkills -- Time elapsed: 0.043 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.SkillPackagesApiTest.lambda$setup$0(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.SkillPackagesApiTest.setup(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.SkillWorkspaceApiTest.setup(SkillWorkspaceApiTest.java:17)
+
+[ERROR] io.agentstudio.platform.SkillWorkspaceApiTest.draftHistoryIsEmptyAndExportReimportsWithoutIdentityOrExecutionPolicy -- Time elapsed: 0.013 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.SkillPackagesApiTest.lambda$setup$0(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.SkillPackagesApiTest.setup(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.SkillWorkspaceApiTest.setup(SkillWorkspaceApiTest.java:17)
+
+[ERROR] io.agentstudio.platform.SkillWorkspaceApiTest.concurrentSamePublicationKeyCreatesOnlyOneVersionAndConflictingDraftEditsDoNotOverwrite -- Time elapsed: 0.013 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.SkillPackagesApiTest.lambda$setup$0(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.SkillPackagesApiTest.setup(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.SkillWorkspaceApiTest.setup(SkillWorkspaceApiTest.java:17)
+
+[ERROR] io.agentstudio.platform.SkillWorkspaceApiTest.firstLegacyDraftRequiresViewedPublishedBaselineAndRejectsChangesDuringArchiveUpload -- Time elapsed: 0.019 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.SkillPackagesApiTest.lambda$setup$0(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.SkillPackagesApiTest.setup(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.SkillWorkspaceApiTest.setup(SkillWorkspaceApiTest.java:17)
+
+[ERROR] io.agentstudio.platform.SkillWorkspaceApiTest.zipPreviewDoesNotWriteAndConflictsRequireExplicitDecisionsBeforeApply -- Time elapsed: 0.009 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.SkillPackagesApiTest.lambda$setup$0(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.SkillPackagesApiTest.setup(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.SkillWorkspaceApiTest.setup(SkillWorkspaceApiTest.java:17)
+
+[ERROR] io.agentstudio.platform.SkillWorkspaceApiTest.trustedRuffChecksAndFormatsWithoutExecutingUploadedPython -- Time elapsed: 0.018 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.SkillPackagesApiTest.lambda$setup$0(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.SkillPackagesApiTest.setup(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.SkillWorkspaceApiTest.setup(SkillWorkspaceApiTest.java:17)
+
+[ERROR] io.agentstudio.platform.SkillWorkspaceApiTest.optimisticConflictScopeAndArchiveFailuresNeverOverwriteSavedDraft -- Time elapsed: 0.022 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.SkillPackagesApiTest.lambda$setup$0(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.SkillPackagesApiTest.setup(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.SkillWorkspaceApiTest.setup(SkillWorkspaceApiTest.java:17)
+
+[ERROR] io.agentstudio.platform.SkillWorkspaceApiTest.unfinishedScriptsAndBinaryFilesPersistAsDraftWithoutSandboxOrPublishedVersion -- Time elapsed: 0.011 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.SkillPackagesApiTest.lambda$setup$0(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.SkillPackagesApiTest.setup(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.SkillWorkspaceApiTest.setup(SkillWorkspaceApiTest.java:17)
+
+[ERROR] io.agentstudio.platform.SkillWorkspaceApiTest.markdownWarningsDoNotRequireFrontMatterButMissingAndUnsupportedRuntimeReferencesBlockPublish -- Time elapsed: 0.011 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.SkillPackagesApiTest.lambda$setup$0(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.SkillPackagesApiTest.setup(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.SkillWorkspaceApiTest.setup(SkillWorkspaceApiTest.java:17)
+
+[ERROR] io.agentstudio.platform.SkillWorkspaceApiTest.inlineCodeLinksAndFencedExamplesDoNotTriggerMissingResourceErrors -- Time elapsed: 0.009 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.SkillPackagesApiTest.lambda$setup$0(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.SkillPackagesApiTest.setup(SkillPackagesApiTest.java:19)
+	at io.agentstudio.platform.SkillWorkspaceApiTest.setup(SkillWorkspaceApiTest.java:17)
+
+[INFO] Running io.agentstudio.platform.AgentIconsApiTest
+[ERROR] Tests run: 4, Failures: 0, Errors: 4, Skipped: 0, Time elapsed: 0.071 s <<< FAILURE! -- in io.agentstudio.platform.AgentIconsApiTest
+[ERROR] io.agentstudio.platform.AgentIconsApiTest.rejectsForeignUserSpaceTenantAndRevokedMembership -- Time elapsed: 0.035 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.AgentIconsApiTest.lambda$setup$0(AgentIconsApiTest.java:17)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.AgentIconsApiTest.setup(AgentIconsApiTest.java:17)
+
+[ERROR] io.agentstudio.platform.AgentIconsApiTest.normalizesPrivateAssetsWithoutReplacingHistoricalIcon -- Time elapsed: 0.004 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.AgentIconsApiTest.lambda$setup$0(AgentIconsApiTest.java:17)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.AgentIconsApiTest.setup(AgentIconsApiTest.java:17)
+
+[ERROR] io.agentstudio.platform.AgentIconsApiTest.rejectsUnknownOrMalformedReferencesAndBuiltinNames -- Time elapsed: 0.007 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.AgentIconsApiTest.lambda$setup$0(AgentIconsApiTest.java:17)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.AgentIconsApiTest.setup(AgentIconsApiTest.java:17)
+
+[ERROR] io.agentstudio.platform.AgentIconsApiTest.rejectsInvalidImagesAndStorageMismatchWithoutPersistingAsset -- Time elapsed: 0.005 s <<< ERROR!
+java.lang.NullPointerException: Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+	at io.agentstudio.platform.AgentIconsApiTest.lambda$setup$0(AgentIconsApiTest.java:17)
+	at io.agentstudio.platform.Jdbc.read(Jdbc.java:12)
+	at io.agentstudio.platform.AgentIconsApiTest.setup(AgentIconsApiTest.java:17)
+
+[INFO] 
+[INFO] Results:
+[INFO] 
+[ERROR] Errors: 
+[ERROR]   AccountsApiTest.start:15->lambda$start$0:15 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   AccountsApiTest.start:15->lambda$start$0:15 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   AccountsApiTest.start:15->lambda$start$0:15 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   AccountsApiTest.start:15->lambda$start$0:15 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   AccountsApiTest.start:15->lambda$start$0:15 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   AccountsApiTest.start:15->lambda$start$0:15 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   AccountsApiTest.start:15->lambda$start$0:15 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   AccountsApiTest.start:15->lambda$start$0:15 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   AccountsApiTest.start:15->lambda$start$0:15 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   AccountsApiTest.start:15->lambda$start$0:15 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   AccountsApiTest.start:15->lambda$start$0:15 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   AccountsApiTest.start:15->lambda$start$0:15 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   AgentApplicationsApiTest.setup:15->lambda$setup$0:15 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   AgentApplicationsApiTest.setup:15->lambda$setup$0:15 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   AgentApplicationsApiTest.setup:15->lambda$setup$0:15 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   AgentApplicationsApiTest.setup:15->lambda$setup$0:15 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   AgentIconsApiTest.setup:17->lambda$setup$0:17 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   AgentIconsApiTest.setup:17->lambda$setup$0:17 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   AgentIconsApiTest.setup:17->lambda$setup$0:17 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   AgentIconsApiTest.setup:17->lambda$setup$0:17 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   AgentPublicationsTest » NoClassDefFound io/agentstudio/platform/PublicationApi
+[ERROR]   AgentTestingApiTest.setup:16 » NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   AgentTestingApiTest.setup:16 » NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   AgentTestingApiTest.setup:16 » NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   AgentTestingApiTest.setup:16 » NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   AgentTestingApiTest.setup:16 » NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   AgentTestingApiTest.setup:16 » NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   AgentTestingApiTest.setup:16 » NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   AgentTestingApiTest.setup:16 » NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   AgentTestingApiTest.setup:16 » NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   AgentTestingApiTest.setup:16 » NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   AgentTestingApiTest.setup:16 » NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   AgentTestingApiTest.setup:16 » NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   AgentTestingApiTest.setup:16 » NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   ArtifactApiTest.setup:13 » NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   ConfigurationApiTest.savesThroughHttpAndPreservesRevisionAcrossRestartAndScopeIsolation:22 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   DesignDocumentsApiTest.setup:14->lambda$setup$0:14 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   DesignDocumentsApiTest.setup:14->lambda$setup$0:14 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   DesignDocumentsApiTest.setup:14->lambda$setup$0:14 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   DesignDocumentsApiTest.setup:14->lambda$setup$0:14 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   DesignDocumentsApiTest.setup:14->lambda$setup$0:14 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   DesignDocumentsApiTest.setup:14->lambda$setup$0:14 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   DesignDocumentsApiTest.setup:14->lambda$setup$0:14 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   DesignDocumentsApiTest.setup:14->lambda$setup$0:14 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   DesignDocumentsApiTest.setup:14->lambda$setup$0:14 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   DesignDocumentsApiTest.setup:14->lambda$setup$0:14 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   DesignDocumentsApiTest.setup:14->lambda$setup$0:14 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   DesignDocumentsApiTest.setup:14->lambda$setup$0:14 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   DesignDocumentsApiTest.setup:14->lambda$setup$0:14 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   ExecutionApiTest.fixedConfigurationScopedEventsAndNoRedispatchAfterLostAcknowledgement:21 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   ExperienceApplicationsTest » NoClassDefFound io/agentstudio/platform/MobileHomes
+[ERROR]   ExperienceCardsApiTest.setup:16 » IllegalArgument argument "in" is null
+[ERROR]   ExperienceCardsApiTest.setup:15->lambda$setup$0:15 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   ExperienceCardsApiTest.setup:15->lambda$setup$0:15 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   ExperienceCardsApiTest.setup:15->lambda$setup$0:15 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   ExperienceCardsApiTest.setup:15->lambda$setup$0:15 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   ExperienceCardsApiTest.setup:15->lambda$setup$0:15 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   ExperienceCardsApiTest.setup:15->lambda$setup$0:15 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   ExperienceChannelApiTest » NoClassDefFound io/agentstudio/platform/MobileHomes
+[ERROR]   ExperienceConsumersTest » NoClassDefFound io/agentstudio/platform/ExperienceConsumers
+[ERROR]   GrantedExperienceExecutionTest » NoClassDefFound io/agentstudio/platform/GrantedExperienceExecution
+[ERROR]   McpManagementApiTest » NoClassDefFound io/agentstudio/platform/McpManagementApi
+[ERROR]   McpWorkspaceCredentialApiTest.setup:17->lambda$setup$0:17 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   McpWorkspaceCredentialApiTest.setup:17->lambda$setup$0:17 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   McpWorkspaceCredentialApiTest.setup:17->lambda$setup$0:17 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   McpWorkspaceCredentialApiTest.setup:17->lambda$setup$0:17 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   McpWorkspaceTest » NoClassDefFound io/agentstudio/platform/McpWorkspace
+[ERROR]   MobileChannelApiTest.setup:18->lambda$setup$0:18 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   MobileChannelApiTest.setup:18->lambda$setup$0:18 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   MobileChannelApiTest.setup:18->lambda$setup$0:18 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   MobileChannelApiTest.setup:18->lambda$setup$0:18 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   MobileChannelApiTest.setup:18->lambda$setup$0:18 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   MobileChannelApiTest.setup:18->lambda$setup$0:18 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   MobileExperienceApiTest.setup:13 » NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   MobileExperienceApiTest.setup:13 » NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   MobileExperienceApiTest.setup:13 » NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   MobileHomesTest » NoClassDefFound io/agentstudio/platform/MobileHomes
+[ERROR]   ModelAssetsTest » NoClassDefFound io/agentstudio/platform/ModelAssets
+[ERROR]   ModelConversationsTest » NoClassDefFound io/agentstudio/platform/ModelConversations
+[ERROR]   ModelImageExecutionTest.setup:12 » NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   ModelImageExecutionTest.setup:12 » NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   OfficialDefinitionTest.skillsPublishThroughOfficialWorkspaceBeforeAgentCreate:23 NoClassDefFound io/agentstudio/platform/OfficialServiceClient
+[ERROR]   PublishedChannelsApiTest » NoClassDefFound io/agentstudio/platform/ExternalAgentApi
+[ERROR]   PublishedExecutionTest » NoClassDefFound io/agentstudio/platform/PublishedExecution
+[ERROR]   RuntimeResourcesApiTest.setup:11->lambda$setup$0:11 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   RuntimeResourcesApiTest.setup:11->lambda$setup$0:11 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   SessionProvisioningBoundaryTest.start:8 » NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   SessionProvisioningBoundaryTest.start:8 » NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   SkillPackagesApiTest.setup:19->lambda$setup$0:19 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   SkillPackagesApiTest.setup:19->lambda$setup$0:19 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   SkillPackagesApiTest.setup:19->lambda$setup$0:19 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   SkillPackagesApiTest.setup:19->lambda$setup$0:19 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   SkillPackagesApiTest.setup:19->lambda$setup$0:19 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   SkillPackagesApiTest.setup:19->lambda$setup$0:19 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   SkillPackagesApiTest.setup:19->lambda$setup$0:19 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   SkillPackagesApiTest.setup:19->lambda$setup$0:19 NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   SkillWorkspaceApiTest.setup:17 » NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   SkillWorkspaceApiTest.setup:17 » NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   SkillWorkspaceApiTest.setup:17 » NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   SkillWorkspaceApiTest.setup:17 » NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   SkillWorkspaceApiTest.setup:17 » NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   SkillWorkspaceApiTest.setup:17 » NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   SkillWorkspaceApiTest.setup:17 » NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   SkillWorkspaceApiTest.setup:17 » NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   SkillWorkspaceApiTest.setup:17 » NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   SkillWorkspaceApiTest.setup:17 » NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   SkillWorkspaceApiTest.setup:17 » NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   SkillWorkspaceApiTest.setup:17 » NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   SkillWorkspaceApiTest.setup:17 » NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   SkillWorkspaceApiTest.setup:17 » NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   SkillWorkspaceApiTest.setup:17 » NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   SkillWorkspaceApiTest.setup:17 » NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   SkillWorkspaceApiTest.setup:17 » NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   StudioDirectoryApiTest » NoClassDefFound io/agentstudio/platform/StudioDirectoryApi
+[ERROR]   WorkspaceHttpApiTest.setup:23 » NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   WorkspaceHttpApiTest.setup:23 » NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[ERROR]   WorkspaceHttpApiTest.setup:23 » NullPointer Cannot invoke "java.io.InputStream.readAllBytes()" because the return value of "java.lang.Class.getResourceAsStream(String)" is null
+[INFO] 
+[ERROR] Tests run: 123, Failures: 0, Errors: 117, Skipped: 0
+[INFO] 
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD FAILURE
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  01:06 min
+[INFO] Finished at: 2026-11-02T00:27:09+08:00
+[INFO] ------------------------------------------------------------------------
+[ERROR] Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin:3.5.4:test (default-test) on project studio-platform-java: 
+[ERROR] 
+[ERROR] See /Users/ahs/project/Agents/AI-Studio/project/studio-platform-java/target/surefire-reports for the individual test results.
+[ERROR] See dump files (if any exist) [date].dump, [date]-jvmRun[N].dump and [date].dumpstream.
+[ERROR] -> [Help 1]
+[ERROR] 
+[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+[ERROR] Re-run Maven using the -X switch to enable full debug logging.
+[ERROR] 
+[ERROR] For more information about the errors and possible solutions, please read the following articles:
+[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException

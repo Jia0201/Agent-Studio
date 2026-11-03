@@ -1,0 +1,57 @@
+{
+  "scope": "isolated-official-reactor-controlled-memory-tests",
+  "command": "JAVA_HOME=/usr/local/opt/openjdk@23/libexec/openjdk.jdk/Contents/Home .local/toolchains/mcp-java/apache-maven-3.9.11/bin/mvn -o -s .local/toolchains/mcp-java/settings.xml -Dmaven.repo.local=\"$PWD/.local/toolchains/mcp-java/repository\" -f .local/verification/fixed-memory-20261102/upstream/pom.xml -pl agentscope-service/service-dataplane -am -Dtest=FixedMemoryMountsTest,ManagedMemoryAccessTest -Dsurefire.failIfNoSpecifiedTests=false -Dspotless.skip=true -Dmaven.javadoc.skip=true package",
+  "exitCode": 0,
+  "finishedAt": "2026-11-02T01:43:10+08:00",
+  "tests": [
+    {
+      "name": "io.agentscope.builder.web.catalog.FixedMemoryMountsTest",
+      "tests": "6",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    },
+    {
+      "name": "io.agentscope.builder.web.managed.ManagedMemoryAccessTest",
+      "tests": "2",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    }
+  ],
+  "patch": {
+    "path": "studio-agent-java/patches/0007-fixed-readonly-memory.patch",
+    "sha256": "7370e10403809c61c853b6b28da3c69cfe4a6b396e041c2763a01701bb481a3d",
+    "base": "0001 through 0006",
+    "replay": "git apply --check then apply against 0006 baseline; all five changed files byte-identical to compiled isolated source"
+  },
+  "artifact": {
+    "path": ".local/verification/fixed-memory-20261102/upstream/agentscope-service/service-dataplane/target/service-dataplane-2.0.4.jar",
+    "sha256": "326fcb96a59974f61b2bbd95fef3c5f9c804a2eba997c782658faf0e07fe8fff"
+  },
+  "sharedFixtures": {
+    "path": "studio-contracts/fixtures/fixed-memory.json",
+    "sha256": "9c4b126b579a9673144e559426b4e018f2d66b12b523ace61d01449b1e3bf01c",
+    "identicalAtVerification": true
+  },
+  "boundaries": {
+    "sharedUpstreamChanged": false,
+    "sharedRuntimeJarReplaced": false,
+    "serviceRestarted": false,
+    "remoteControlPlaneVerified": false,
+    "liveVendorVerified": false,
+    "memoryWriteEnabled": false,
+    "multipleMembersSupported": false
+  },
+  "assertions": [
+    "Official ReAct selects memory_store_read and receives UTF-8 hash-checked pinned content",
+    "Official ManagedMemoryTools read/list only traverse explicit document pins; no upstream listing",
+    "Version/hash/store/path drift fails every read and list; Toolkit failure contains no changed body and invokes delegate once",
+    "Writes, edits and direct put/delete are denied; old no-manifest definitions retain upstream behavior",
+    "defaultMemoryStoreIds and resolved mount sets must exactly match the manifest; fixed-team definitions fail closed"
+  ],
+  "notes": [
+    "Initial build passed seven tests; final build adds an eighth Toolkit-level drift/error-body test.",
+    "Initial patch export omitted new-file mode headers and failed git apply check; corrected export replay passed before recording this hash."
+  ]
+}

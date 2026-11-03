@@ -1,0 +1,193 @@
+[
+  {
+    "schema": "memory-snapshot.v1",
+    "name": "fixed reference text and string revision",
+    "input": {
+      "schemaVersion": "studio-memory-snapshot/1",
+      "memberKey": "main",
+      "items": [
+        {
+          "resourceId": "00000000-0000-0000-0000-000000000001",
+          "revision": "9007199254740993",
+          "contentSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "text": "明确绑定的只读参考记忆"
+        }
+      ]
+    },
+    "valid": true
+  },
+  {
+    "schema": "fixed-memory.v1",
+    "name": "private fixed document projection",
+    "input": {
+      "schemaVersion": "studio-fixed-memory/1",
+      "documents": [
+        {
+          "storeId": "ms_controlled",
+          "path": "seed.txt",
+          "headVersion": 1,
+          "contentSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ]
+    },
+    "valid": true
+  },
+  {
+    "schema": "memory-snapshot.v1",
+    "name": "reject snapshot revision",
+    "input": {
+      "schemaVersion": "studio-memory-snapshot/1",
+      "memberKey": "main",
+      "items": [
+        {
+          "resourceId": "00000000-0000-0000-0000-000000000001",
+          "revision": 1,
+          "contentSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "text": "明确绑定的只读参考记忆"
+        }
+      ]
+    },
+    "valid": false
+  },
+  {
+    "schema": "memory-snapshot.v1",
+    "name": "reject snapshot contentSha256",
+    "input": {
+      "schemaVersion": "studio-memory-snapshot/1",
+      "memberKey": "main",
+      "items": [
+        {
+          "resourceId": "00000000-0000-0000-0000-000000000001",
+          "revision": "9007199254740993",
+          "contentSha256": "wrong",
+          "text": "明确绑定的只读参考记忆"
+        }
+      ]
+    },
+    "valid": false
+  },
+  {
+    "schema": "memory-snapshot.v1",
+    "name": "reject snapshot resourceId",
+    "input": {
+      "schemaVersion": "studio-memory-snapshot/1",
+      "memberKey": "main",
+      "items": [
+        {
+          "resourceId": "outside",
+          "revision": "9007199254740993",
+          "contentSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "text": "明确绑定的只读参考记忆"
+        }
+      ]
+    },
+    "valid": false
+  },
+  {
+    "schema": "memory-snapshot.v1",
+    "name": "reject empty snapshot",
+    "input": {
+      "schemaVersion": "studio-memory-snapshot/1",
+      "memberKey": "main",
+      "items": []
+    },
+    "valid": false
+  },
+  {
+    "schema": "fixed-memory.v1",
+    "name": "reject projection path ../secret",
+    "input": {
+      "schemaVersion": "studio-fixed-memory/1",
+      "documents": [
+        {
+          "storeId": "ms_controlled",
+          "path": "../secret",
+          "headVersion": 1,
+          "contentSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ]
+    },
+    "valid": false
+  },
+  {
+    "schema": "fixed-memory.v1",
+    "name": "reject projection headVersion 0",
+    "input": {
+      "schemaVersion": "studio-fixed-memory/1",
+      "documents": [
+        {
+          "storeId": "ms_controlled",
+          "path": "seed.txt",
+          "headVersion": 0,
+          "contentSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ]
+    },
+    "valid": false
+  },
+  {
+    "schema": "fixed-memory.v1",
+    "name": "reject projection headVersion 2",
+    "input": {
+      "schemaVersion": "studio-fixed-memory/1",
+      "documents": [
+        {
+          "storeId": "ms_controlled",
+          "path": "seed.txt",
+          "headVersion": 2,
+          "contentSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ]
+    },
+    "valid": false
+  },
+  {
+    "schema": "fixed-memory.v1",
+    "name": "reject projection storeId shared-global",
+    "input": {
+      "schemaVersion": "studio-fixed-memory/1",
+      "documents": [
+        {
+          "storeId": "shared-global",
+          "path": "seed.txt",
+          "headVersion": 1,
+          "contentSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ]
+    },
+    "valid": false
+  },
+  {
+    "schema": "fixed-memory.v1",
+    "name": "reject projection contentSha256 wrong",
+    "input": {
+      "schemaVersion": "studio-fixed-memory/1",
+      "documents": [
+        {
+          "storeId": "ms_controlled",
+          "path": "seed.txt",
+          "headVersion": 1,
+          "contentSha256": "wrong"
+        }
+      ]
+    },
+    "valid": false
+  },
+  {
+    "schema": "fixed-memory.v1",
+    "name": "reject mutable projection",
+    "input": {
+      "schemaVersion": "studio-fixed-memory/1",
+      "documents": [
+        {
+          "storeId": "ms_controlled",
+          "path": "seed.txt",
+          "headVersion": 1,
+          "contentSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ],
+      "writable": true
+    },
+    "valid": false
+  }
+]

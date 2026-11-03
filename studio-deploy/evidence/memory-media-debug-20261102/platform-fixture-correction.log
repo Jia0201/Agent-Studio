@@ -1,0 +1,90 @@
+[INFO] Scanning for projects...
+[INFO] 
+[INFO] ----------------< io.agentstudio:studio-platform-java >-----------------
+[INFO] Building studio-platform-java 0.1.0
+[INFO]   from pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- resources:3.3.1:resources (default-resources) @ studio-platform-java ---
+[INFO] Copying 7 resources from src/main/resources to target/classes
+[INFO] 
+[INFO] --- compiler:3.14.1:compile (default-compile) @ studio-platform-java ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- resources:3.3.1:testResources (default-testResources) @ studio-platform-java ---
+[INFO] skip non existing resourceDirectory /Users/ahs/project/Agents/AI-Studio/project/.local/verification/fixed-memory-platform-20261102/project/src/test/resources
+[INFO] 
+[INFO] --- compiler:3.14.1:testCompile (default-testCompile) @ studio-platform-java ---
+[INFO] Recompiling the module because of changed source code.
+[INFO] Compiling 42 source files with javac [debug release 17] to target/test-classes
+[INFO] 
+[INFO] --- surefire:3.5.4:test (default-test) @ studio-platform-java ---
+[INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+[INFO] 
+[INFO] -------------------------------------------------------
+[INFO]  T E S T S
+[INFO] -------------------------------------------------------
+[INFO] Running io.agentstudio.platform.WorkspaceHttpApiTest
+platform_request requestId=b1b7a4cc-4020-4f3d-8717-aff0bade6e65 path=/api/auth/captcha method=GET status=200 durationMs=1878
+platform_request requestId=1cc1b8f2-795f-4e0c-9fd4-93e0e52d1623 path=/api/auth/login/password method=POST status=200 durationMs=219
+platform_request requestId=06b4351e-799f-488a-b05e-7c446a2571fe path=/api/studio/mcp-workspaces method=GET status=401 durationMs=0
+platform_request requestId=3a8ea6cc-3f5e-43d4-a9d9-cf1e7368c9d4 path=/api/studio/mcp-workspaces method=POST status=403 durationMs=0
+platform_request requestId=0a6cd3a7-97ed-4d5c-911c-646a7e6e176b path=/api/skill-workspaces method=GET status=401 durationMs=0
+platform_request requestId=4a4687a9-9174-410c-bd66-43e153e851f4 path=/api/skill-workspaces method=POST status=403 durationMs=0
+platform_request requestId=883cee10-7a7d-4fa4-8184-f4e77e6433ba path=/api/studio/mcp-credentials method=GET status=401 durationMs=0
+platform_request requestId=10f0668d-03d8-46a9-b588-e2dd37dc618a path=/api/studio/mcp-credentials method=POST status=403 durationMs=0
+platform_request requestId=70119d2f-49ab-424b-8d9c-e07e55a778bb path=/api/studio/mcp-credentials method=POST status=201 durationMs=89
+platform_request requestId=12fa32a2-9ea9-4789-8bce-e17877df9f1d path=/api/studio/mcp-credentials method=GET status=200 durationMs=31
+platform_request requestId=faed5eca-4585-40f1-96bf-7f68acba03f0 path=/api/studio/mcp-workspaces method=POST status=201 durationMs=67
+platform_request requestId=fdfd87d2-11ed-4ab8-b2e9-2e820612c647 path=/api/studio/mcp-workspaces/af294bb0-4cfd-4b31-a07f-376fd2a9d633 method=PATCH status=428 durationMs=30
+platform_request requestId=72a9ddee-d0ad-4a08-b577-547f969268c2 path=/api/studio/mcp-workspaces/af294bb0-4cfd-4b31-a07f-376fd2a9d633 method=PATCH status=200 durationMs=48
+platform_request requestId=27e42a3e-4c37-469c-a655-4216e0452b25 path=/api/studio/mcp-workspaces/af294bb0-4cfd-4b31-a07f-376fd2a9d633 method=PATCH status=409 durationMs=49
+platform_request requestId=b2520204-5085-48cb-aa1c-c33f09c1880d path=/api/studio/mcp-workspaces method=GET status=200 durationMs=43
+platform_request requestId=1b34d939-40b3-40dd-a8ac-85b4b1b80ea9 path=/api/studio/mcp-workspaces method=GET status=400 durationMs=23
+platform_request requestId=01a52a08-10d0-45a4-8d4b-7430d0afb3d3 path=/api/auth/captcha method=GET status=200 durationMs=9
+platform_request requestId=552a0900-28f5-40ce-94bb-41436f5c1811 path=/api/auth/login/password method=POST status=200 durationMs=152
+platform_request requestId=5fb02802-91b2-4329-9a09-af31c583a625 path=/api/skill-workspaces method=POST status=201 durationMs=45
+platform_request requestId=18c92967-224a-402e-9234-2546b511afd1 path=/api/skill-workspaces/3034787b-0b29-3384-bab4-8f7d42801d22/versions method=GET status=200 durationMs=24
+platform_request requestId=9a7a89b1-dd03-4518-a217-b8d18973907d path=/api/skill-workspaces/3034787b-0b29-3384-bab4-8f7d42801d22 method=GET status=200 durationMs=23
+platform_request requestId=35b2630d-88f2-412d-a962-df9f517e03cb path=/api/skill-workspaces/3034787b-0b29-3384-bab4-8f7d42801d22 method=PUT status=200 durationMs=43
+platform_request requestId=d09cc16b-2d05-4378-971b-0a1f8c0d8a31 path=/api/skill-workspaces/3034787b-0b29-3384-bab4-8f7d42801d22 method=PUT status=409 durationMs=31
+platform_request requestId=f4a0c489-f177-4b39-b4ec-61922d53db39 path=/api/skill-workspaces/3034787b-0b29-3384-bab4-8f7d42801d22 method=GET status=200 durationMs=16
+platform_request requestId=a36844c5-01bd-4400-931c-6a692715c5b9 path=/api/skill-workspaces/3034787b-0b29-3384-bab4-8f7d42801d22/publish method=POST status=200 durationMs=45
+platform_request requestId=d2a6b7c1-eaa8-438e-9108-a88f62b20479 path=/api/skill-workspaces/3034787b-0b29-3384-bab4-8f7d42801d22/publish method=POST status=200 durationMs=14
+platform_request requestId=982d3d02-3f22-46bd-9ab5-9ccc85f6b263 path=/api/skill-workspaces/3034787b-0b29-3384-bab4-8f7d42801d22/versions method=GET status=200 durationMs=52
+platform_request requestId=2c6b58f5-458a-42f8-9012-19c1da6d9ec8 path=/api/skill-workspaces method=GET status=200 durationMs=38
+platform_request requestId=657ec2da-8739-4aaf-b341-cd018e37f082 path=/api/auth/captcha method=GET status=200 durationMs=8
+platform_request requestId=d82afe49-6675-41ba-9bad-87f58dbbc8d6 path=/api/auth/login/password method=POST status=200 durationMs=175
+platform_request requestId=2caf8561-5dd9-418b-8f6c-554533267ca6 path=/v2/agents method=POST status=201 durationMs=57
+platform_request requestId=8b0384ef-0125-4083-8628-36365146f502 path=/api/agent-resources method=POST status=201 durationMs=13
+platform_request requestId=46fcb8fb-573e-4763-9d05-6e2561a143b4 path=/api/agent-resources/8c7304e3-25f1-4795-9f5e-2b7e217bec54 method=GET status=401 durationMs=0
+platform_request requestId=33aa695c-b528-40ca-89de-923a8fb93a92 path=/api/agent-resources/8c7304e3-25f1-4795-9f5e-2b7e217bec54 method=PATCH status=403 durationMs=0
+platform_request requestId=8b3ddf46-40da-4171-a9a6-e0118f95b145 path=/api/agent-resources/8c7304e3-25f1-4795-9f5e-2b7e217bec54 method=PATCH status=200 durationMs=28
+platform_request requestId=0b79b00b-8861-4c0a-b610-ebe32f9bf177 path=/api/agent-resources/8c7304e3-25f1-4795-9f5e-2b7e217bec54 method=GET status=200 durationMs=9
+platform_request requestId=b36ac303-d678-48ce-b2a6-01fefff540d5 path=/api/agent-resources/8c7304e3-25f1-4795-9f5e-2b7e217bec54/versions/1 method=GET status=200 durationMs=11
+platform_request requestId=d27cd9ed-fb55-481b-8b20-08fcbec19409 path=/api/agent-resources/8c7304e3-25f1-4795-9f5e-2b7e217bec54 method=PATCH status=409 durationMs=22
+platform_request requestId=963a0624-5c4d-495a-b7fb-dcc977f64700 path=/api/agent-resources/8c7304e3-25f1-4795-9f5e-2b7e217bec54 method=PATCH status=409 durationMs=18
+platform_request requestId=49f1157f-2b1d-4f8d-8c18-4f127bf04dba path=/api/agent-resources/8c7304e3-25f1-4795-9f5e-2b7e217bec54 method=GET status=404 durationMs=14
+platform_request requestId=7b2ef31b-ab13-4976-ae42-38c0707d3025 path=/api/agent-resources/8c7304e3-25f1-4795-9f5e-2b7e217bec54 method=PATCH status=404 durationMs=12
+platform_request requestId=55f3fd00-ca7c-4891-a417-9ca1d68646d6 path=/api/auth/captcha method=GET status=200 durationMs=8
+platform_request requestId=0fe6a184-2472-4e64-bb2e-3c095b922f62 path=/api/auth/login/password method=POST status=200 durationMs=198
+platform_request requestId=02fe3e7d-1cfb-4ec3-ad43-51742d35eddf path=/api/studio/mcp-workspaces method=POST status=201 durationMs=18
+platform_request requestId=43d9eb84-b41f-49ad-a0e2-d2c9651601c4 path=/api/studio/mcp-workspaces/d1a4730a-6214-4c5a-857c-cec81f50ee22/discover method=POST status=200 durationMs=32
+platform_request requestId=f6ee6c08-0494-404c-9718-f661d2bda3eb path=/api/studio/mcp-workspaces/d1a4730a-6214-4c5a-857c-cec81f50ee22/test-calls method=POST status=409 durationMs=55
+platform_request requestId=043f7a11-ef66-483b-9552-cebb60fbd70c path=/api/studio/mcp-workspaces/d1a4730a-6214-4c5a-857c-cec81f50ee22/test-calls method=GET status=200 durationMs=48
+platform_request requestId=72d3480a-701d-4683-95aa-2f59c2e10d2a path=/api/studio/mcp-workspaces/d1a4730a-6214-4c5a-857c-cec81f50ee22/test-calls/30276ead-dbbb-3c0b-8126-8adc6838fb83 method=GET status=200 durationMs=32
+platform_request requestId=60509d92-2b9c-417b-97b3-916421e2a1a2 path=/api/studio/mcp-workspaces/d1a4730a-6214-4c5a-857c-cec81f50ee22/test-calls method=POST status=409 durationMs=27
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 8.178 s -- in io.agentstudio.platform.WorkspaceHttpApiTest
+[INFO] Running io.agentstudio.platform.FixedMemoryDefinitionTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.448 s -- in io.agentstudio.platform.FixedMemoryDefinitionTest
+[INFO] 
+[INFO] Results:
+[INFO] 
+[INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0
+[INFO] 
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD SUCCESS
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  21.681 s
+[INFO] Finished at: 2026-11-02T01:55:07+08:00
+[INFO] ------------------------------------------------------------------------

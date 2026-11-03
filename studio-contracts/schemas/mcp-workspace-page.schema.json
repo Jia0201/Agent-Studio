@@ -1,0 +1,190 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-studio.local/schemas/mcp-workspace-page.schema.json",
+  "type": "object",
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sourceType": {
+            "enum": [
+              "remote_mcp",
+              "http"
+            ]
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "published",
+              "modified"
+            ]
+          },
+          "toolsEnabled": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 32
+          },
+          "publishedVersion": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[1-9][0-9]{0,18}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "connection": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "enum": [
+                  "not_checked",
+                  "connected",
+                  "failed",
+                  "configuration_validated"
+                ]
+              },
+              "configurationDigest": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "observedAt": {
+                "type": "string"
+              },
+              "catalogHash": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "errorCode": {
+                "type": "string"
+              },
+              "outdated": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "status",
+              "configurationDigest",
+              "outdated"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "sourceType",
+          "status",
+          "toolsEnabled",
+          "publishedVersion",
+          "updatedAt",
+          "connection"
+        ],
+        "additionalProperties": false
+      },
+      "maxItems": 100
+    },
+    "total": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "page": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "pageSize": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+    },
+    "capabilities": {
+      "type": "object",
+      "properties": {
+        "create": {
+          "type": "boolean"
+        },
+        "edit": {
+          "type": "boolean"
+        },
+        "discover": {
+          "type": "boolean"
+        },
+        "test": {
+          "type": "boolean"
+        },
+        "publish": {
+          "type": "boolean"
+        },
+        "saveExample": {
+          "type": "boolean"
+        },
+        "generateOutput": {
+          "type": "boolean"
+        },
+        "applyOutput": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "create",
+        "edit",
+        "discover",
+        "test",
+        "publish",
+        "saveExample",
+        "generateOutput",
+        "applyOutput"
+      ],
+      "additionalProperties": false
+    },
+    "limits": {
+      "type": "object",
+      "properties": {
+        "maxTools": {
+          "const": 32
+        },
+        "maxMappings": {
+          "const": 100
+        },
+        "maxArgumentsBytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "maxExampleBytes": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "maxTools",
+        "maxMappings",
+        "maxArgumentsBytes",
+        "maxExampleBytes"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "items",
+    "total",
+    "page",
+    "pageSize",
+    "capabilities",
+    "limits"
+  ],
+  "additionalProperties": false
+}

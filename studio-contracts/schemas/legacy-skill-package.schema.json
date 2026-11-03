@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-studio.local/contracts/legacy-skill-package.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "idempotencyKey",
+    "name",
+    "description",
+    "instructions",
+    "policyVersionId",
+    "entrypoint",
+    "packageHash",
+    "files"
+  ],
+  "properties": {
+    "idempotencyKey": {
+      "type": "string",
+      "pattern": "^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$"
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,79}$"
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 500
+    },
+    "instructions": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 50000
+    },
+    "policyVersionId": {
+      "type": "string",
+      "pattern": "^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$"
+    },
+    "entrypoint": {
+      "allOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240,
+          "pattern": "^(?!.*[\\\\\\u0000-\\u001f\\u007f:])(?:[^./][^/]*)(?:/[^./][^/]*)*$"
+        },
+        {
+          "pattern": "\\.py$",
+          "type": "string"
+        }
+      ]
+    },
+    "packageHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "files": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 128,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "sha256",
+          "contentBase64"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240,
+            "pattern": "^(?!.*[\\\\\\u0000-\\u001f\\u007f:])(?:[^./][^/]*)(?:/[^./][^/]*)*$"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "contentBase64": {
+            "type": "string",
+            "maxLength": 1400000
+          }
+        }
+      }
+    }
+  }
+}

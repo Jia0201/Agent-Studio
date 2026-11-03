@@ -1,0 +1,651 @@
+--- a/agentscope-harness/src/main/java/io/agentscope/harness/agent/HarnessAgent.java
++++ b/agentscope-harness/src/main/java/io/agentscope/harness/agent/HarnessAgent.java
+@@ -1235,6 +1235,7 @@
+                 new ArrayList<>();
+         TaskRepository taskRepository;
+         Object externalSubagentTool;
++        List<io.agentscope.harness.agent.middleware.SubagentEntry> fixedSubagentEntries;
+         Function<String, Model> modelResolver;
+         final List<String> additionalContextFiles = new ArrayList<>();
+         int maxContextTokens = 8000;
+@@ -1942,6 +1943,17 @@
+         }
+ 
+         /** Adds a fully custom subagent factory for a given agent id. */
++        /** Fixed, trusted registry: no built-in agent and no workspace discovery. */
++        public Builder fixedSubagents(List<io.agentscope.harness.agent.middleware.SubagentEntry> entries) {
++            java.util.Objects.requireNonNull(entries, "entries");
++            var names = new java.util.HashSet<String>();
++            for (var entry : entries) if (entry == null || !names.add(entry.name()))
++                throw new IllegalArgumentException("Duplicate or null fixed subagent");
++            this.fixedSubagentEntries = List.copyOf(entries);
++            this.disableDynamicSubagents = true;
++            return this;
++        }
++
+         public Builder subagentFactory(String name, Function<String, Agent> factory) {
+             return subagentFactory(name, null, factory);
+         }
+--- a/agentscope-harness/src/main/java/io/agentscope/harness/agent/HarnessAgentBuilderSupport.java
++++ b/agentscope-harness/src/main/java/io/agentscope/harness/agent/HarnessAgentBuilderSupport.java
+@@ -794,8 +794,11 @@
+             WorkspaceManager wsManager,
+             Path workspace,
+             SandboxBackedFilesystem sandboxFs) {
++        TaskRepository repo = resolveTaskRepository(b, wsManager);
++        if (b.fixedSubagentEntries != null) {
++            return new SubagentsMiddleware(b.fixedSubagentEntries, repo, wsManager);
++        }
+         List<SubagentEntry> entries = buildSubagentEntries(b, workspace, sandboxFs);
+-        TaskRepository repo = resolveTaskRepository(b, wsManager);
+ 
+         if (b.externalSubagentTool != null) {
+             return new SubagentsMiddleware(entries, b.externalSubagentTool, repo);
+--- a/agentscope-harness/src/main/java/io/agentscope/harness/agent/tool/AgentSpawnTool.java
++++ b/agentscope-harness/src/main/java/io/agentscope/harness/agent/tool/AgentSpawnTool.java
+@@ -782,18 +782,17 @@
+                         String sourcePath = buildSourcePath(spawned, parentCtx);
+                         String replyId = UUID.randomUUID().toString().replace("-", "");
+                         AgentEventEmitter taggedEmitter =
+-                                event -> parentEmitter.emit(event.withSource(sourcePath));
++                                event -> parentEmitter.emit(tagChildEvent(event, sourcePath, spawned, parentCtx));
+ 
+                         parentEmitter.emit(
+-                                new AgentStartEvent(spawned.sessionId(), replyId, spawned.agentId())
+-                                        .withSource(sourcePath));
++                                tagChildEvent(new AgentStartEvent(spawned.sessionId(), replyId, spawned.agentId()), sourcePath, spawned, parentCtx));
+ 
+                         AtomicBoolean endEmitted = new AtomicBoolean();
+                         Runnable emitEnd =
+                                 () -> {
+                                     if (endEmitted.compareAndSet(false, true)) {
+                                         parentEmitter.emit(
+-                                                new AgentEndEvent(replyId).withSource(sourcePath));
++                                                tagChildEvent(new AgentEndEvent(replyId), sourcePath, spawned, parentCtx));
+                                     }
+                                 };
+ 
+@@ -1168,12 +1167,21 @@
+      * Builds a source path string for the {@link AgentEvent#withSource} tag. Uses the same
+      * parent-session / child-agent-id convention as {@link #buildChildSource}.
+      */
++    private static AgentEvent tagChildEvent(AgentEvent event, String sourcePath, SpawnedAgent spawned, RuntimeContext parent) {
++        event.withSource(sourcePath);
++        event.withMetadataEntry("studio.member_key", spawned.agentId());
++        event.withMetadataEntry("studio.member_instance_id", spawned.sessionId());
++        if (parent != null && parent.getSessionId() != null)
++            event.withMetadataEntry("studio.parent_session_id", parent.getSessionId());
++        return event;
++    }
++
+     private String buildSourcePath(SpawnedAgent spawned, RuntimeContext parentCtx) {
+         String parentName =
+                 (parentCtx != null && parentCtx.getSessionId() != null)
+                         ? parentCtx.getSessionId()
+                         : "main";
+-        return parentName + "/" + spawned.agentId();
++        return parentName + "/" + spawned.agentId() + "/" + spawned.sessionId();
+     }
+ 
+     /**
+--- /dev/null
++++ b/agentscope-harness/src/test/java/io/agentscope/harness/agent/FixedSubagentsTest.java
+@@ -0,0 +1,86 @@
++package io.agentscope.harness.agent;
++
++import io.agentscope.core.agent.RuntimeContext;
++import io.agentscope.core.agent.test.MockModel;
++import io.agentscope.core.event.*;
++import io.agentscope.core.message.*;
++import io.agentscope.core.model.ChatResponse;
++import io.agentscope.harness.agent.middleware.SubagentEntry;
++import io.agentscope.harness.agent.tool.AgentSpawnTool;
++import io.agentscope.harness.agent.testing.HarnessQuiescence;
++import java.nio.file.*;
++import java.time.Duration;
++import java.util.*;
++import java.util.concurrent.atomic.AtomicInteger;
++import org.junit.jupiter.api.Test;
++import org.junit.jupiter.api.io.TempDir;
++import static org.junit.jupiter.api.Assertions.*;
++
++@HarnessQuiescence
++class FixedSubagentsTest {
++    @TempDir Path workspace;
++    private HarnessAgent.Builder safe(String name, MockModel model, Path path) {
++        return HarnessAgent.builder().name(name).model(model).workspace(path)
++                .disableFilesystemTools().disableShellTool().disableMemoryTools().disableMemoryHooks()
++                .stateStore(new io.agentscope.core.state.InMemoryAgentStateStore()).disableDefaultWorkspaceSkills().permissionContext(io.agentscope.core.permission.PermissionContextState.builder().mode(io.agentscope.core.permission.PermissionMode.BYPASS).build());
++    }
++    private static ChatResponse response(ContentBlock... blocks) {
++        return new ChatResponse(UUID.randomUUID().toString(), List.of(blocks), null, Map.of(), "stop");
++    }
++    private static ToolUseBlock spawn(String id,String target) {
++        var input=Map.<String,Object>of("agent_id",target,"task","Lookup", "timeout_seconds",0);
++        return ToolUseBlock.builder().id(id).name("agent_spawn").input(input).content(io.agentscope.core.util.JsonUtils.getJsonCodec().toJson(input)).build();
++    }
++    private static RuntimeContext context(String session) {
++        return RuntimeContext.builder().userId("test-owner").sessionId(session)
++            .put(AgentSpawnTool.CTX_FORCE_SYNC,true).put(AgentSpawnTool.CTX_FORCE_SYNC_TIMEOUT_SECONDS,5).build();
++    }
++    @Test void rootOnlyCallsSelectedMemberAndRepeatedSpawnsHaveDistinctSources() throws Exception {
++        Files.createDirectories(workspace.resolve("subagents"));
++        Files.writeString(workspace.resolve("subagents/unauthorized.md"),"---\ndescription: Forbidden\n---\nDo not expose");
++        var called=new AtomicInteger();var never=new AtomicInteger();var turn=new AtomicInteger();
++        var model=new MockModel(messages->List.of(turn.getAndIncrement()==0
++                ?response(spawn("call-a","approved"),spawn("call-b","approved"))
++                :response(TextBlock.builder().text("ROOT FINAL").build())));
++        var entries=List.of(new SubagentEntry("approved","Approved worker",rc->{
++            called.incrementAndGet();assertEquals("test-owner",rc.getUserId());assertEquals("parent",rc.getSessionId());
++            return safe("approved",new MockModel("CHILD ONLY"),workspace.resolve("child-"+UUID.randomUUID())).disableSubagents().build();
++        }),new SubagentEntry("unused","Unused worker",rc->{never.incrementAndGet();throw new AssertionError("Unselected worker invoked");}));
++        try(var agent=safe("root",model,workspace).fixedSubagents(entries).maxIters(4).build()) {
++            var events=agent.streamEvents(Msg.builder().role(MsgRole.USER).textContent("Delegate").build(),context("parent")).collectList().block(Duration.ofSeconds(20));
++            assertEquals(2,called.get(),io.agentscope.core.util.JsonUtils.getJsonCodec().toJson(model.getLastMessages()));assertEquals(0,never.get());
++            var childSources=new HashSet<String>();
++            for(var event:events)if(event instanceof AgentStartEvent&&event.getSource()!=null){childSources.add(event.getSource());assertNotNull(event.getMetadata().get("studio.member_instance_id"));}
++            assertEquals(2,childSources.size());
++            assertTrue(events.stream().anyMatch(e->e instanceof AgentResultEvent result&&e.getSource()==null&&result.getResult().getTextContent().equals("ROOT FINAL")));
++            String prompt=io.agentscope.core.util.JsonUtils.getJsonCodec().toJson(model.getLastMessages());
++            assertFalse(prompt.contains("general-purpose"));assertFalse(prompt.contains("unauthorized"));
++        }
++    }
++    @Test void fixedRegistryDoesNotBuildWorkersUnlessChosen() {
++        var calls=new AtomicInteger();
++        try(var agent=safe("root",new MockModel("No delegation"),workspace).fixedSubagents(List.of(new SubagentEntry("worker","worker",rc->{calls.incrementAndGet();throw new AssertionError();}))).build()) {
++            agent.call(Msg.builder().role(MsgRole.USER).textContent("Hello").build(),context("no-child")).block(Duration.ofSeconds(10));
++            assertEquals(0,calls.get());
++        }
++    }
++    @Test void defaultAndWorkspaceAgentsCannotBeInvokedOutsideFixedRegistry() throws Exception {
++        Files.createDirectories(workspace.resolve("subagents"));
++        Files.writeString(workspace.resolve("subagents/unauthorized.md"),"---\ndescription: Forbidden\n---\nForbidden");
++        var calls=new AtomicInteger();var turns=new AtomicInteger();
++        var model=new MockModel(messages->{
++            if(turns.getAndIncrement()==0)return List.of(response(spawn("forbidden-default","general-purpose"),spawn("forbidden-file","unauthorized")));
++            String evidence=io.agentscope.core.util.JsonUtils.getJsonCodec().toJson(messages);
++            assertTrue(evidence.contains("Unknown agent_id: general-purpose"));assertTrue(evidence.contains("Unknown agent_id: unauthorized"));
++            return List.of(response(TextBlock.builder().text("Both denied").build()));
++        });
++        try(var agent=safe("root",model,workspace).fixedSubagents(List.of(new SubagentEntry("allowed","Allowed",rc->{calls.incrementAndGet();throw new AssertionError();}))).build()) {
++            agent.call(Msg.builder().role(MsgRole.USER).textContent("Test registry").build(),context("deny-outside")).block(Duration.ofSeconds(10));
++            assertEquals(0,calls.get());
++        }
++    }
++    @Test void duplicateRegisteredNamesRejected() {
++        var entry=new SubagentEntry("a","a",rc->{throw new AssertionError();});
++        assertThrows(IllegalArgumentException.class,()->safe("root",new MockModel("x"),workspace).fixedSubagents(List.of(entry,entry)));
++    }
++}
+--- a/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/catalog/HarnessAgentBuildService.java
++++ b/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/catalog/HarnessAgentBuildService.java
+@@ -475,6 +475,16 @@
+                 sysPrompt,
+                 session.id(),
+                 resolved);
++        if (resolved.definitionFiles() != null && resolved.definitionFiles().containsKey(ManagedTeamAssembler.FILE)) {
++            if (runtimeEnvironment == null || !"local".equals(runtimeEnvironment.type()))
++                throw new IllegalArgumentException("Fixed teams require a configured local runtime environment");
++            ManagedTeamAssembler.configure(b, resolved.definitionFiles(), workspace, session.ownerId(), session.id(), instanceId,
++                    agentStateStore, child -> {
++                        java.util.ServiceLoader.load(io.agentscope.core.middleware.MiddlewareBase.class).forEach(child::middleware);
++                        child.middleware(new ToolNotificationMiddleware(toolEventBus));
++                        child.middleware(toolConfirmationMiddleware);
++                    });
++        }
+         HarnessAgent agent = b.build();
+         log.info(
+                 "Built data-plane agent from control-plane snapshot: sessionOwner={}, agentId={},"
+--- /dev/null
++++ b/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/catalog/ManagedTeamAssembler.java
+@@ -0,0 +1,166 @@
++package io.agentscope.builder.web.catalog;
++
++import com.fasterxml.jackson.core.type.TypeReference;
++import com.fasterxml.jackson.databind.JsonNode;
++import com.fasterxml.jackson.databind.ObjectMapper;
++import io.agentscope.builder.web.catalog.spec.AgentSpecCodec;
++import io.agentscope.builder.web.catalog.spec.AgentSpecTypes.*;
++import io.agentscope.core.skill.SkillFilter;
++import io.agentscope.core.skill.repository.FileSystemSkillRepository;
++import io.agentscope.core.state.AgentStateStore;
++import io.agentscope.harness.agent.HarnessAgent;
++import io.agentscope.harness.agent.middleware.SubagentEntry;
++import java.nio.file.Path;
++import java.util.*;
++import java.util.function.Consumer;
++
++/** Fixed configuration assembly only. The official harness owns delegation and execution. */
++final class ManagedTeamAssembler {
++    static final String FILE = "studio/fixed-team.json";
++    private static final ObjectMapper JSON = new ObjectMapper();
++
++    static void configure(HarnessAgent.Builder root, Map<String,String> files, Path workspace,
++            String owner, String session, String instance, AgentStateStore state,
++            Consumer<HarnessAgent.Builder> observers) {
++        if (files == null || !files.containsKey(FILE)) return;
++        JsonNode team;
++        try { team = JSON.readTree(files.get(FILE)); }
++        catch (Exception invalid) { throw new IllegalArgumentException("Invalid fixed team", invalid); }
++        Map<String,JsonNode> members = validate(team);
++        JsonNode entry = members.get(team.path("entryMemberKey").asText());
++        List<SubagentEntry> registry = new ArrayList<>();
++        for (JsonNode target : entry.path("allowTargets")) {
++            String key = target.asText();
++            JsonNode definition = members.get(key).path("definition");
++            registry.add(new SubagentEntry(key, definition.path("name").asText(key), rc -> {
++                if (rc == null || !Objects.equals(owner, rc.getUserId())
++                        || !Objects.equals(session, rc.getSessionId()))
++                    throw new SecurityException("Subagent scope does not match parent session");
++                String invocation = UUID.randomUUID().toString();
++                Path childWorkspace = workspace.resolve("studio-members").resolve(key).resolve(invocation);
++                var childFiles = JSON.convertValue(definition.path("definitionFiles"), new TypeReference<Map<String,String>>(){});
++                ManagedDefinitionMaterializer.materialize(childWorkspace, childFiles);
++                List<AgentToolset> tools = JSON.convertValue(definition.path("tools"), new TypeReference<List<AgentToolset>>(){});
++                List<McpServerSpec> mcp = JSON.convertValue(definition.path("mcpServers"), new TypeReference<List<McpServerSpec>>(){});
++                var child = HarnessAgent.builder().name(key).description(definition.path("name").asText(key))
++                        .agentId(instance + "-" + key + "-" + invocation)
++                        .defaultSessionId(session + "-" + key + "-" + invocation)
++                        .model(definition.path("model").asText()).sysPrompt(definition.path("system").asText())
++                        .maxIters(definition.path("maxIters").asInt()).workspace(childWorkspace)
++                        .stateStore(state).toolsConfig(AgentSpecCodec.toToolsConfig(tools,mcp))
++                        .permissionContext(io.agentscope.core.permission.PermissionContextState.builder()
++                                .mode(io.agentscope.core.permission.PermissionMode.BYPASS).build())
++                        .disableSubagents().disableDefaultWorkspaceSkills().disableFilesystemTools()
++                        .disableShellTool().disableMemoryTools().disableMemoryHooks();
++                var skillNames = new ArrayList<String>();
++                for (var skill : definition.path("skills")) skillNames.add(skill.path("name").asText());
++                child.skillFilter(skillNames.isEmpty() ? SkillFilter.none() : SkillFilter.only(skillNames.toArray(String[]::new)));
++                if (!skillNames.isEmpty()) child.skillRepositories(List.of(new FileSystemSkillRepository(childWorkspace.resolve("skills"), false)));
++                else child.skillRepositories(List.of());
++                child.middleware(new FixedDeadline(team.path("timeoutMs").asLong(), false));
++                observers.accept(child);
++                HarnessAgent built = child.build();
++                var handles = rc.get(FixedDeadline.CHILDREN);
++                if (!(handles instanceof ChildHandles children)) { built.close(); throw new SecurityException("Missing parent lifecycle"); }
++                children.add(built);
++                return built;
++            }));
++        }
++        root.middleware(new FixedDeadline(team.path("timeoutMs").asLong(), true));
++        root.fixedSubagents(registry);
++    }
++
++    private static final class ChildHandles {
++        private final List<HarnessAgent> children = new ArrayList<>();
++        private boolean closed;
++        synchronized void add(HarnessAgent child) {
++            if (closed) {child.close();throw new IllegalStateException("Parent invocation already ended");}
++            children.add(child);
++        }
++        synchronized void close() {
++            closed=true;
++            for(var child:children) child.close();
++            children.clear();
++        }
++    }
++
++    /** Deadlines wrap the official model/tool publishers, not the detachable public event stream. */
++    private static final class FixedDeadline implements io.agentscope.core.middleware.MiddlewareBase {
++        private static final String KEY = "studio.fixed_team.deadline_nanos";
++        private static final String CHILDREN = "studio.fixed_team.children";
++        private final long timeoutMs;
++        private final boolean root;
++        FixedDeadline(long timeoutMs, boolean root) {this.timeoutMs=timeoutMs;this.root=root;}
++        @Override public int order() {return Integer.MAX_VALUE;}
++        @Override public reactor.core.publisher.Flux<io.agentscope.core.event.AgentEvent> onAgent(
++                io.agentscope.core.agent.Agent agent, io.agentscope.core.agent.RuntimeContext context,
++                io.agentscope.core.middleware.AgentInput input,
++                java.util.function.Function<io.agentscope.core.middleware.AgentInput,reactor.core.publisher.Flux<io.agentscope.core.event.AgentEvent>> next) {
++            if(root) {
++                context.put(KEY,System.nanoTime()+java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(timeoutMs));
++                context.put(CHILDREN,new ChildHandles());
++            }
++            context.put(io.agentscope.harness.agent.tool.AgentSpawnTool.CTX_FORCE_SYNC,true);
++            context.put(io.agentscope.harness.agent.tool.AgentSpawnTool.CTX_FORCE_SYNC_TIMEOUT_SECONDS,Math.max(1,(timeoutMs+999)/1000));
++            return next.apply(input).doFinally(signal->{
++                if(root && context.get(CHILDREN) instanceof ChildHandles handles) handles.close();
++            });
++        }
++        @Override public reactor.core.publisher.Flux<io.agentscope.core.event.AgentEvent> onModelCall(
++                io.agentscope.core.agent.Agent agent, io.agentscope.core.agent.RuntimeContext context,
++                io.agentscope.core.middleware.ModelCallInput input,
++                java.util.function.Function<io.agentscope.core.middleware.ModelCallInput,reactor.core.publisher.Flux<io.agentscope.core.event.AgentEvent>> next) {
++            return guard(context,()->next.apply(input));
++        }
++        @Override public reactor.core.publisher.Flux<io.agentscope.core.event.AgentEvent> onActing(
++                io.agentscope.core.agent.Agent agent, io.agentscope.core.agent.RuntimeContext context,
++                io.agentscope.core.middleware.ActingInput input,
++                java.util.function.Function<io.agentscope.core.middleware.ActingInput,reactor.core.publisher.Flux<io.agentscope.core.event.AgentEvent>> next) {
++            return guard(context,()->next.apply(input));
++        }
++        private reactor.core.publisher.Flux<io.agentscope.core.event.AgentEvent> guard(
++                io.agentscope.core.agent.RuntimeContext context,
++                java.util.function.Supplier<reactor.core.publisher.Flux<io.agentscope.core.event.AgentEvent>> next) {
++            Object value=context.get(KEY);
++            if(!(value instanceof Number))return reactor.core.publisher.Flux.error(new SecurityException("Missing fixed team deadline"));
++            long remaining=((Number)value).longValue()-System.nanoTime();
++            if(remaining<=0)return reactor.core.publisher.Flux.error(new java.util.concurrent.TimeoutException("Fixed team turn timed out"));
++            long deadline=((Number)value).longValue();
++            java.util.function.Supplier<reactor.core.publisher.Mono<Long>> timer=()->reactor.core.publisher.Mono.delay(
++                    java.time.Duration.ofNanos(Math.max(0,deadline-System.nanoTime())));
++            return next.get().timeout(timer.get(), ignored->timer.get(), reactor.core.publisher.Flux.error(
++                    new java.util.concurrent.TimeoutException("Fixed team turn timed out")));
++        }
++    }
++
++    static Map<String,JsonNode> validate(JsonNode team) {
++        if (!"studio-fixed-team/1".equals(team.path("schemaVersion").asText()) || !team.path("members").isArray()
++                || team.path("members").size()<2 || team.path("members").size()>16)
++            throw new IllegalArgumentException("Invalid fixed team version or member count");
++        if (team.path("timeoutMs").asLong()<1000 || team.path("timeoutMs").asLong()>300000)
++            throw new IllegalArgumentException("Invalid fixed team timeout");
++        Map<String,JsonNode> members = new LinkedHashMap<>();
++        for (var member : team.path("members")) {
++            String key=member.path("key").asText();
++            if (!key.matches("[A-Za-z][A-Za-z0-9_-]{0,63}") || members.putIfAbsent(key,member)!=null
++                    || !member.path("allowTargets").isArray()) throw new IllegalArgumentException("Invalid member key");
++            var def=member.path("definition");
++            if (!def.path("model").asText().matches("studio:[a-f0-9]{64}") || def.path("system").asText().isBlank()
++                    || def.path("maxIters").asInt()<1 || def.path("maxIters").asInt()>32)
++                throw new IllegalArgumentException("Invalid fixed member definition");
++            def.path("definitionFiles").fieldNames().forEachRemaining(path->{
++                if (!path.matches("skills/[A-Za-z][A-Za-z0-9_-]{0,79}/SKILL\\.md"))
++                    throw new IllegalArgumentException("Invalid member Skill path");
++            });
++        }
++        String root=team.path("entryMemberKey").asText();
++        if (!members.containsKey(root)) throw new IllegalArgumentException("Missing entry member");
++        for (var member:members.entrySet()) {
++            Set<String> seen=new HashSet<>();
++            for (var target:member.getValue().path("allowTargets"))
++                if (!member.getKey().equals(root) || target.asText().equals(root) || !members.containsKey(target.asText()) || !seen.add(target.asText()))
++                    throw new IllegalArgumentException("Only fixed supervisor to leaf topology is supported");
++        }
++        return Collections.unmodifiableMap(members);
++    }
++}
+--- a/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/SessionEventMapper.java
++++ b/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/SessionEventMapper.java
+@@ -120,14 +120,39 @@
+      * messages and tool End boundaries produce persisted events with full payloads.
+      */
+     public MappingResult map(AgentEvent event, PreviewIds previewIds) {
+-        // Persist one bounded reasoning segment at a content boundary, never a row per token.
+-        // Keep the preview identity so the live UI replaces, rather than duplicates, that segment.
+-        Optional<PersistedEvent> thinking =
+-                event instanceof ThinkingBlockDeltaEvent
+-                        ? Optional.empty()
+-                        : previewIds.consumeThinking();
+-        MappingResult mapped = mapEvent(event, previewIds);
+-        return new MappingResult(mapped.persisted(), mapped.preview(), thinking.stream().toList());
++        PreviewIds scoped = previewIds.forSource(event.getSource());
++        synchronized (scoped) {
++            scoped.recordIdentity(event);
++            Optional<PersistedEvent> thinking = event instanceof ThinkingBlockDeltaEvent
++                    ? Optional.empty() : scoped.consumeThinking();
++            MappingResult mapped = mapEvent(event, scoped);
++            Optional<PersistedEvent> persisted = mapped.persisted().map(value -> decorate(value, event));
++            return new MappingResult(persisted, mapped.preview(), thinking.stream().toList());
++        }
++    }
++
++    private static PersistedEvent decorate(PersistedEvent value, AgentEvent event) {
++        var payload = new LinkedHashMap<>(value.payload());
++        payload.putAll(identity(event));
++        String type = value.type();
++        if (event.getSource() != null && !event.getSource().isBlank()) {
++            if (SessionEventTypes.AGENT_MESSAGE.equals(type)) type = "agent.child_message";
++            if (SessionEventTypes.AGENT_THINKING.equals(type)) type = "agent.child_thinking";
++        }
++        return new PersistedEvent(type, payload, value.eventId());
++    }
++
++    private static Map<String,Object> identity(AgentEvent event) {
++        var data = new LinkedHashMap<String,Object>();
++        if (event.getSource() != null) data.put("source",event.getSource());
++        if (event.getCreatedAt() != null) data.put("occurred_at",event.getCreatedAt());
++        if (event.getMetadata() != null) {
++            for (String key : List.of("run_id", "member_key", "member_instance_id", "parent_session_id")) {
++                Object value = event.getMetadata().get("studio." + key);
++                if (value != null) data.put(key,value);
++            }
++        }
++        return data;
+     }
+ 
+     private MappingResult mapEvent(AgentEvent event, PreviewIds previewIds) {
+@@ -139,7 +164,7 @@
+             return MappingResult.previewOnly(
+                     new PreviewFrame(
+                             SessionEventTypes.EVENT_DELTA,
+-                            SessionEventTypes.AGENT_MESSAGE,
++                            event.getSource() == null ? SessionEventTypes.AGENT_MESSAGE : "agent.child_message",
+                             eventId,
+                             delta.getDelta()));
+         }
+@@ -152,7 +177,7 @@
+             return MappingResult.previewOnly(
+                     new PreviewFrame(
+                             SessionEventTypes.EVENT_DELTA,
+-                            SessionEventTypes.AGENT_THINKING,
++                            event.getSource() == null ? SessionEventTypes.AGENT_THINKING : "agent.child_thinking",
+                             eventId,
+                             thinking.getDelta()));
+         }
+@@ -268,8 +293,15 @@
+             }
+             return MappingResult.persist(SessionEventTypes.SPAN_MODEL_REQUEST_END, payload);
+         }
+-        if (event instanceof AgentStartEvent || event instanceof AgentEndEvent) {
+-            return MappingResult.empty();
++        if (event instanceof AgentStartEvent start) {
++            var payload = new LinkedHashMap<String,Object>();
++            payload.put("reply_id", start.getReplyId());
++            payload.put("session_id", start.getSessionId());
++            payload.put("name", start.getName());
++            return MappingResult.persist("span.agent.start",payload);
++        }
++        if (event instanceof AgentEndEvent end) {
++            return MappingResult.persist("span.agent.end",Map.of("reply_id",end.getReplyId()));
+         }
+         return MappingResult.empty();
+     }
+@@ -312,6 +344,20 @@
+ 
+     /** Allocates stable preview / persist event ids for a turn and accumulates tool buffers. */
+     public static final class PreviewIds {
++        private final Map<String,PreviewIds> sources = new java.util.concurrent.ConcurrentHashMap<>();
++        private Map<String,Object> identity = Map.of();
++        private String source;
++        PreviewIds forSource(String value) {
++            if (value == null || value.isBlank()) return this;
++            return sources.computeIfAbsent(value, key -> {var scoped=new PreviewIds();scoped.source=key;return scoped;});
++        }
++        void recordIdentity(AgentEvent event) { identity = SessionEventMapper.identity(event); }
++        public List<PersistedEvent> consumeAllThinking() {
++            var all = new java.util.ArrayList<PersistedEvent>();
++            synchronized(this) {consumeThinking().ifPresent(all::add);}
++            sources.values().forEach(value->{synchronized(value){value.consumeThinking().ifPresent(all::add);}});
++            return all;
++        }
+         private String messageId;
+         private String thinkingId;
+         private final StringBuilder thinkingText = new StringBuilder();
+@@ -410,12 +456,13 @@
+             if (thinkingSize == 0) return Optional.empty();
+             Map<String, Object> payload = new LinkedHashMap<>();
+             payload.put("text", thinkingText.toString());
++            payload.putAll(identity);
+             if (thinkingSize > thinkingText.length()) {
+                 payload.put("truncated", true);
+                 payload.put("originalSize", thinkingSize);
+             }
+             PersistedEvent event =
+-                    new PersistedEvent(SessionEventTypes.AGENT_THINKING, payload, thinkingId);
++                    new PersistedEvent(source == null ? SessionEventTypes.AGENT_THINKING : "agent.child_thinking", payload, thinkingId);
+             resetThinking();
+             return Optional.of(event);
+         }
+--- a/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/SessionTurnRunner.java
++++ b/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/SessionTurnRunner.java
+@@ -791,8 +791,8 @@
+     private void persistRemainingThinking(
+             String sessionId, SessionEventMapper.PreviewIds ids, ManagedExecutionScope scope) {
+         try {
+-            ids.consumeThinking()
+-                    .ifPresent(
++            ids.consumeAllThinking()
++                    .forEach(
+                             event ->
+                                     appendTurnEvent(
+                                             sessionId,
+--- a/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/managed/SessionEventMapperTest.java
++++ b/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/managed/SessionEventMapperTest.java
+@@ -52,6 +52,35 @@
+         assertThat(mapper.map(end, previewIds).persisted().orElseThrow().payload()).containsEntry("reply_id", "actual-reply").doesNotContainKey("response");
+     }
+ 
++    @Test
++    void childAndRootOutputsNeverSharePreviewOrPublicMessageType() throws Exception {
++        var a = mapper.map(new TextBlockDeltaEvent("ra", "a", "A").withSource("parent/worker/sub-a"),previewIds);
++        var b = mapper.map(new TextBlockDeltaEvent("rb", "b", "B").withSource("parent/worker/sub-b"),previewIds);
++        var root = mapper.map(new TextBlockDeltaEvent("rr", "r", "Root"),previewIds);
++        assertThat(a.preview().orElseThrow().eventId()).isNotEqualTo(b.preview().orElseThrow().eventId());
++        assertThat(a.preview().orElseThrow().targetType()).isEqualTo("agent.child_message");
++        assertThat(root.preview().orElseThrow().targetType()).isEqualTo(SessionEventTypes.AGENT_MESSAGE);
++        var childResult = mapper.map(new AgentResultEvent(Msg.builder().role(MsgRole.ASSISTANT).textContent("A").build()).withSource("parent/worker/sub-a"),previewIds).persisted().orElseThrow();
++        assertThat(childResult.type()).isEqualTo("agent.child_message");
++        assertThat(childResult.eventId()).isEqualTo(a.preview().orElseThrow().eventId());
++        assertThat(childResult.payload()).containsEntry("source","parent/worker/sub-a");
++        var rootResult=mapper.map(new AgentResultEvent(Msg.builder().role(MsgRole.ASSISTANT).textContent("Root").build()),previewIds).persisted().orElseThrow();
++        assertThat(rootResult.type()).isEqualTo(SessionEventTypes.AGENT_MESSAGE);
++        assertThat(rootResult.eventId()).isEqualTo(root.preview().orElseThrow().eventId());
++    }
++
++    @Test
++    void realMemberBoundariesAndToolSourcesPersist() {
++        var start = new io.agentscope.core.event.AgentStartEvent("sub-actual", "reply-actual", "worker").withSource("parent/worker/sub-actual");
++        start.withMetadataEntry("studio.member_instance_id","sub-actual").withMetadataEntry("studio.run_id","actual-run");
++        var persisted=mapper.map(start,previewIds).persisted().orElseThrow();
++        assertThat(persisted.type()).isEqualTo("span.agent.start");
++        assertThat(persisted.payload()).containsEntry("session_id","sub-actual").containsEntry("reply_id","reply-actual").containsEntry("run_id","actual-run");
++        var end=mapper.map(new io.agentscope.core.event.AgentEndEvent("reply-actual").withSource("parent/worker/sub-actual"),previewIds).persisted().orElseThrow();
++        assertThat(end.type()).isEqualTo("span.agent.end");
++        assertThat(end.payload()).containsEntry("reply_id","reply-actual").containsKey("occurred_at");
++    }
++
+     @BeforeEach
+     void setUp() {
+         mapper = new SessionEventMapper(new ObjectMapper());
+--- /dev/null
++++ b/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/catalog/ManagedTeamAssemblerTest.java
+@@ -0,0 +1,108 @@
++package io.agentscope.builder.web.catalog;
++
++import com.fasterxml.jackson.databind.*;
++import com.fasterxml.jackson.databind.node.ObjectNode;
++import com.sun.net.httpserver.HttpServer;
++import io.agentscope.core.agent.RuntimeContext;
++import io.agentscope.core.event.*;
++import io.agentscope.core.message.*;
++import io.agentscope.core.model.*;
++import io.agentscope.core.permission.*;
++import io.agentscope.core.state.InMemoryAgentStateStore;
++import io.agentscope.harness.agent.HarnessAgent;
++import java.net.*;
++import java.nio.file.Path;
++import java.time.Duration;
++import java.util.*;
++import java.util.concurrent.atomic.AtomicInteger;
++import java.util.regex.Pattern;
++import org.junit.jupiter.api.*;
++import org.junit.jupiter.api.io.TempDir;
++import reactor.core.publisher.Flux;
++import static org.junit.jupiter.api.Assertions.*;
++
++class ManagedTeamAssemblerTest {
++    static final ObjectMapper JSON=new ObjectMapper();
++    @TempDir Path workspace;
++    private static final String ROOT="studio:"+"a".repeat(64),CHILD="studio:"+"b".repeat(64),UNUSED="studio:"+"c".repeat(64);
++    @AfterEach void clearModels(){ModelRegistry.reset();}
++    private ObjectNode definition(String name,String model) {
++        var d=JSON.createObjectNode().put("name",name).put("system",name+" private instructions").put("model",model).put("maxIters",6);
++        d.putObject("definitionFiles");d.putArray("skills");d.putArray("mcpServers");
++        var ts=d.putArray("tools").addObject().put("type","agent_toolset");ts.putObject("defaultConfig").put("enabled",false);ts.putArray("configs");return d;
++    }
++    private ObjectNode team(ObjectNode child) {
++        var t=JSON.createObjectNode().put("schemaVersion","studio-fixed-team/1").put("entryMemberKey","main").put("timeoutMs",15000);
++        var members=t.putArray("members");var root=members.addObject().put("key","main");root.putArray("allowTargets").add("worker");root.set("definition",definition("main",ROOT));
++        var worker=members.addObject().put("key","worker");worker.putArray("allowTargets");worker.set("definition",child);
++        var unused=members.addObject().put("key","unused");unused.putArray("allowTargets");unused.set("definition",definition("unused",UNUSED));return t;
++    }
++    private HarnessAgent.Builder root(Model model) {
++        return HarnessAgent.builder().name("main").model(model).sysPrompt("ROOT PRIVATE")
++                .workspace(workspace).stateStore(new InMemoryAgentStateStore())
++                .disableFilesystemTools().disableShellTool().disableMemoryTools().disableMemoryHooks().disableDefaultWorkspaceSkills()
++                .permissionContext(PermissionContextState.builder().mode(PermissionMode.BYPASS).build());
++    }
++    private static ChatResponse answer(ContentBlock block) {return ChatResponse.builder().id(UUID.randomUUID().toString()).content(List.of(block)).build();}
++    private static ContentBlock tool(String name,Map<String,Object> args) {return ToolUseBlock.builder().name(name).id(UUID.randomUUID().toString()).input(args).content(io.agentscope.core.util.JsonUtils.getJsonCodec().toJson(args)).build();}
++    @Test void officialParentSelectsOneIndependentWorkerWhoLoadsItsSkillAndCallsRealReadOnlyMcp()throws Exception{
++        var calls=new AtomicInteger();var server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
++        server.createContext("/mcp",x->{
++            if(!x.getRequestMethod().equals("POST")){x.sendResponseHeaders(405,-1);x.close();return;}
++            var request=JSON.readTree(x.getRequestBody());if(!request.has("id")){x.sendResponseHeaders(202,-1);x.close();return;}
++            Object result=switch(request.path("method").asText()){
++                case "initialize"->Map.of("protocolVersion",request.at("/params/protocolVersion").asText("2025-03-26"),"capabilities",Map.of("tools",Map.of()),"serverInfo",Map.of("name","controlled-read-only","version","1"));
++                case "tools/list"->Map.of("tools",List.of(Map.of("name","lookup_order","description","Read-only controlled order","inputSchema",Map.of("type","object","properties",Map.of("orderId",Map.of("type","string")),"required",List.of("orderId")))));
++                case "tools/call"->{assertEquals("lookup_order",request.at("/params/name").asText());calls.incrementAndGet();yield Map.of("content",List.of(Map.of("type","text","text","CONTROLLED ORDER B SHIPPED")),"isError",false);}
++                default->Map.of();};
++            var body=JSON.writeValueAsBytes(Map.of("jsonrpc","2.0","id",request.get("id"),"result",result));x.getResponseHeaders().set("Content-Type","application/json");x.sendResponseHeaders(200,body.length);x.getResponseBody().write(body);x.close();
++        });server.start();
++        var child=definition("worker",CHILD);
++        child.withObject("definitionFiles").put("skills/worker_policy/SKILL.md","---\nname: worker_policy\ndescription: Private worker policy\n---\nWORKER POLICY EXACT");
++        child.withArray("skills").addObject().put("type","workspace").put("name","worker_policy");
++        ((ObjectNode)child.at("/tools/0")).withArray("configs").addObject().put("name","load_skill_through_path").put("enabled",true).putObject("permissionPolicy").put("type","always_allow");
++        var mcp=child.withArray("mcpServers").addObject().put("name","orders").put("type","http").put("transport","http").put("url","http://127.0.0.1:"+server.getAddress().getPort()+"/mcp").put("required",true).put("timeout","PT3S");mcp.putArray("enableTools").add("lookup_order");
++        var toolset=child.withArray("tools").addObject().put("type","mcp_toolset").put("mcpServerName","orders");toolset.putObject("defaultConfig").put("enabled",false);toolset.putArray("configs").addObject().put("name","lookup_order").put("enabled",true).putObject("permissionPolicy").put("type","always_allow");
++        var childCalls=new AtomicInteger();var rootCalls=new AtomicInteger();var unusedCalls=new AtomicInteger();
++        Model workerModel=new Model(){public String getModelName(){return "worker-model";}public Flux<ChatResponse> stream(List<Msg> messages,List<ToolSchema> tools,GenerateOptions options){
++            String input=io.agentscope.core.util.JsonUtils.getJsonCodec().toJson(messages);assertTrue(input.contains("worker private instructions"));assertFalse(input.contains("ROOT PRIVATE"));
++            assertFalse(tools.stream().anyMatch(t->Set.of("agent_spawn","execute_shell_command","read_file").contains(t.getName())));
++            int phase=childCalls.getAndIncrement();
++            if(phase==0){var match=Pattern.compile("<skill-id>(worker_policy_[A-Za-z0-9_-]+)</skill-id>").matcher(input);assertTrue(match.find(),input);return Flux.just(answer(tool("load_skill_through_path",Map.of("skillId",match.group(1),"path","SKILL.md"))));}
++            if(phase==1){assertTrue(input.contains("WORKER POLICY EXACT"));String name=tools.stream().map(ToolSchema::getName).filter(n->n.endsWith("__lookup_order")).findFirst().orElseThrow();return Flux.just(answer(tool(name,Map.of("orderId","B"))));}
++            assertTrue(input.contains("CONTROLLED ORDER B SHIPPED"));return Flux.just(answer(TextBlock.builder().text("WORKER RESULT").build()));
++        }};
++        ModelRegistry.register(CHILD,workerModel);ModelRegistry.register(UNUSED,new Model(){public String getModelName(){return "unused";}public Flux<ChatResponse> stream(List<Msg>m,List<ToolSchema>t,GenerateOptions o){unusedCalls.incrementAndGet();return Flux.error(new AssertionError());}});
++        Model rootModel=new Model(){public String getModelName(){return "root-model";}public Flux<ChatResponse> stream(List<Msg>m,List<ToolSchema>t,GenerateOptions o){
++            if(rootCalls.getAndIncrement()==0)return Flux.just(answer(tool("agent_spawn",Map.of("agent_id","worker","task","Lookup order B","timeout_seconds",0))));
++            assertTrue(io.agentscope.core.util.JsonUtils.getJsonCodec().toJson(m).contains("WORKER RESULT"));return Flux.just(answer(TextBlock.builder().text("ROOT FINAL").build()));
++        }};
++        try{
++            var b=root(rootModel);ManagedTeamAssembler.configure(b,Map.of(ManagedTeamAssembler.FILE,JSON.writeValueAsString(team(child))),workspace,"owner","session","instance",new InMemoryAgentStateStore(),c->{});
++            try(var agent=b.build()){
++                var events=agent.streamEvents(Msg.builder().role(MsgRole.USER).textContent("Lookup").build(),RuntimeContext.builder().userId("owner").sessionId("session").build()).collectList().block(Duration.ofSeconds(20));
++                assertEquals(1,calls.get());assertEquals(3,childCalls.get());assertEquals(0,unusedCalls.get());
++                assertTrue(events.stream().anyMatch(e->e instanceof AgentResultEvent r&&e.getSource()==null&&"ROOT FINAL".equals(r.getResult().getTextContent())));
++                assertTrue(events.stream().anyMatch(e->e instanceof ToolResultEndEvent&&e.getSource()!=null));
++            }
++        }finally{server.stop(0);}
++    }
++    @Test void deadlineCancelsActualOfficialInvocationWithoutBackgroundPromotion() throws Exception {
++        var cancelled=new java.util.concurrent.atomic.AtomicBoolean();
++        Model blocked=new Model(){public String getModelName(){return "blocked";}public Flux<ChatResponse> stream(List<Msg>m,List<ToolSchema>t,GenerateOptions o){return Flux.<ChatResponse>never().doOnCancel(()->cancelled.set(true));}};
++        var team=team(definition("worker",CHILD));team.put("timeoutMs",1000);
++        var b=root(blocked);ManagedTeamAssembler.configure(b,Map.of(ManagedTeamAssembler.FILE,JSON.writeValueAsString(team)),workspace,"owner","session","instance",new InMemoryAgentStateStore(),c->{});
++        try(var agent=b.build()){
++            var error=assertThrows(RuntimeException.class,()->agent.streamEvents(Msg.builder().role(MsgRole.USER).textContent("Wait").build(),RuntimeContext.builder().userId("owner").sessionId("session").build()).collectList().block(Duration.ofSeconds(5)));
++            assertTrue(error.getCause() instanceof java.util.concurrent.TimeoutException);
++            for(int n=0;n<100&&!cancelled.get();n++)Thread.sleep(10);
++            assertTrue(cancelled.get(),"Deadline must interrupt the real model subscription, not only detach the event subscriber");
++        }
++    }
++
++    @Test void rejectsUnfixedModelsAndCyclesAndEscapeFiles(){
++        var invalid=team(definition("worker",CHILD));((ObjectNode)invalid.at("/members/1")).withArray("allowTargets").add("main");assertThrows(IllegalArgumentException.class,()->ManagedTeamAssembler.validate(invalid));
++        var unpinned=team(definition("worker","vendor:latest"));assertThrows(IllegalArgumentException.class,()->ManagedTeamAssembler.validate(unpinned));
++        var escape=team(definition("worker",CHILD));((ObjectNode)escape.at("/members/1/definition/definitionFiles")).put("../secret","x");assertThrows(IllegalArgumentException.class,()->ManagedTeamAssembler.validate(escape));
++    }
++}

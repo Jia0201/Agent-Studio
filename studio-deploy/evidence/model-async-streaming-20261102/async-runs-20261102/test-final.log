@@ -1,0 +1,8 @@
+platform_request requestId=cd0b6fc2-3fa7-4b4e-90cb-aa91b3ccee6d path=/api/runs method=POST status=202 durationMs=29
+platform_request requestId=f363b4f8-6994-43f9-94a1-2f5d48e4aa26 path=/api/runs/4299dd48-cea3-479d-abaf-a64913006f9f/events method=GET status=200 durationMs=95
+platform_request requestId=afe7c1d4-b672-4fc4-957f-2b8b7b8d9dda path=/api/artifacts/9e78e01c-7583-43d5-921c-1c0aa7acf0a5 method=GET status=200 durationMs=20
+platform_request requestId=1885264a-494e-4ec8-bdfe-f1019f1461d2 path=/api/artifacts/9e78e01c-7583-43d5-921c-1c0aa7acf0a5 method=GET status=401 durationMs=0
+platform_request requestId=e14c73be-5e3f-400d-ade0-1e668b2b4f66 path=/api/runs method=POST status=202 durationMs=21
+platform_request requestId=12d4bae8-7fe0-48ca-8ec0-76fc6f84ea2f path=/api/runs/e6cb2c1f-d6e3-4184-b640-76bae7827bf2/events method=GET status=200 durationMs=5152
+platform_request requestId=1cb620f5-b807-411a-a963-5d2caa8a8f74 path=/api/runs/e6cb2c1f-d6e3-4184-b640-76bae7827bf2/events method=GET status=200 durationMs=65
+platform_request requestId=def6357e-9ce4-4e2e-b2de-2b85643247b7 path=/api/runs/e6cb2c1f-d6e3-4184-b640-76bae7827bf2/reconcile method=POST status=409 durationMs=13

@@ -1,0 +1,12 @@
+{
+  "scope": "fixed published Skill reference files; no script execution",
+  "sharedServicesRestarted": false,
+  "databaseMigrationsExecuted": false,
+  "gitPushed": false,
+  "liveProviderTested": false,
+  "browserVisualVerified": false,
+  "firstBatchArtifactPreserved": true,
+  "runtimeDeployment": "pending explicit shared-service replacement approval",
+  "newPersistentServicesStarted": false,
+  "temporaryControlledHttpFixturesUsed": true
+}

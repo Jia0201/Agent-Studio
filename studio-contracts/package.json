@@ -3,8 +3,31 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "files": ["schemas", "fixtures", "README.md"],
-  "scripts": {"test": "node --test test/*.test.mjs"},
-  "devDependencies": {"ajv": "8.17.1"},
-  "engines": {"node": ">=22.12"}
+  "files": [
+    "schemas",
+    "fixtures",
+    "typescript",
+    "README.md"
+  ],
+  "exports": {
+    "./mcp/workspace": "./typescript/mcp/workspace.ts",
+    "./h5-control": "./typescript/h5-control.ts",
+    "./experience-applications": "./typescript/experience-applications.ts",
+    "./legacy": "./typescript/legacy/index.ts",
+    "./legacy/agent": "./typescript/legacy/agent/index.ts",
+    "./legacy/*": "./typescript/legacy/*.ts",
+    "./skill-workspace": "./typescript/skill-workspace.ts"
+  },
+  "dependencies": {
+    "zod": "4.5.4"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "ajv": "8.17.1"
+  },
+  "engines": {
+    "node": ">=22.12"
+  }
 }

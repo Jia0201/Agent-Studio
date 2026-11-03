@@ -1,0 +1,1138 @@
+[INFO] Scanning for projects...
+[WARNING] 
+[WARNING] Some problems were encountered while building the effective model for io.agentscope:agentscope-extensions-aistio:jar:2.0.4
+[WARNING] 'build.plugins.plugin.version' for org.apache.maven.plugins:maven-resources-plugin is missing. @ io.agentscope:agentscope-extensions-aistio:${revision}, /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/pom.xml, line 133, column 21
+[WARNING] 
+[WARNING] It is highly recommended to fix these problems because they threaten the stability of your build.
+[WARNING] 
+[WARNING] For this reason, future Maven versions might no longer support building such malformed projects.
+[WARNING] 
+[INFO] ------------------------------------------------------------------------
+[INFO] Detecting the operating system and CPU architecture
+[INFO] ------------------------------------------------------------------------
+[INFO] os.detected.name: osx
+[INFO] os.detected.arch: x86_64
+[INFO] os.detected.bitness: 64
+[INFO] os.detected.version: 15.4
+[INFO] os.detected.version.major: 15
+[INFO] os.detected.version.minor: 4
+[INFO] os.detected.classifier: osx-x86_64
+[INFO] ------------------------------------------------------------------------
+[INFO] Reactor Build Order:
+[INFO] 
+[INFO] AgentScope Java - Parent                                           [pom]
+[INFO] AgentScope Java - Core                                             [jar]
+[INFO] AgentScope Java - Extensions                                       [pom]
+[INFO] AgentScope Java - Protocol                                         [pom]
+[INFO] AgentScope Java - Extensions - AG-UI                               [jar]
+[INFO] AgentScope Java - Harness                                          [jar]
+[INFO] AgentScope Java - Skills                                           [pom]
+[INFO] AgentScope Java - Extensions - Skill Git Repository                [jar]
+[INFO] AgentScope Java - Service                                          [pom]
+[INFO] AgentScope Java - Service Common                                   [jar]
+[INFO] AgentScope Java - Extensions - aistio Data Plane SDK               [jar]
+[INFO] AgentScope Java - Extensions - Sandbox                             [pom]
+[INFO] AgentScope Java - Extensions - Sandbox - Ue2b                      [jar]
+[INFO] AgentScope Java - Extensions - Model                               [pom]
+[INFO] AgentScope Java - Extensions - Model - DashScope                   [jar]
+[INFO] AgentScope Java - Extensions - MySQL                               [jar]
+[INFO] AgentScope Java - Service Data Plane                               [jar]
+[INFO] 
+[INFO] ------------------< io.agentscope:agentscope-parent >-------------------
+[INFO] Building AgentScope Java - Parent 2.0.4                           [1/17]
+[INFO]   from pom.xml
+[INFO] --------------------------------[ pom ]---------------------------------
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-parent ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] --- flatten:1.7.3:flatten (flatten) @ agentscope-parent ---
+[INFO] Generating flattened POM of project io.agentscope:agentscope-parent:pom:2.0.4...
+[INFO] 
+[INFO] --- spotless:3.4.0:check (default) @ agentscope-parent ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- jacoco:0.8.14:report (report) @ agentscope-parent ---
+[INFO] Skipping JaCoCo execution due to missing execution data file.
+[INFO] 
+[INFO] --- javadoc:3.12.0:jar (default) @ agentscope-parent ---
+[INFO] Skipping javadoc generation
+[INFO] 
+[INFO] >>> source:3.4.0:jar (generate-sources) > generate-sources @ agentscope-parent >>>
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-parent ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] <<< source:3.4.0:jar (generate-sources) < generate-sources @ agentscope-parent <<<
+[INFO] 
+[INFO] 
+[INFO] --- source:3.4.0:jar (generate-sources) @ agentscope-parent ---
+[INFO] 
+[INFO] -------------------< io.agentscope:agentscope-core >--------------------
+[INFO] Building AgentScope Java - Core 2.0.4                             [2/17]
+[INFO]   from agentscope-core/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-core ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] --- resources:3.3.1:resources (default-resources) @ agentscope-core ---
+[INFO] Copying 0 resource from src/main/resources to target/classes
+[INFO] Copying 1 resource from src/main/resources to target/classes
+[INFO] The encoding used to copy filtered properties files have not been set. This means that the same encoding will be used to copy filtered properties files as when copying other filtered resources. This might not be what you want! Run your build with --debug to see which files might be affected. Read more at https://maven.apache.org/plugins/maven-resources-plugin/examples/filtering-properties-files.html
+[INFO] 
+[INFO] --- flatten:1.5.0:flatten (flatten) @ agentscope-core ---
+[INFO] Generating flattened POM of project io.agentscope:agentscope-core:jar:2.0.4...
+[INFO] 
+[INFO] --- compiler:3.11.0:compile (default-compile) @ agentscope-core ---
+[INFO] Changes detected - recompiling the module! :source
+[INFO] Compiling 308 source files with javac [debug release 17] to target/classes
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/memory/StaticLongTermMemoryHook.java:[18,40] io.agentscope.core.memory 中的 io.agentscope.core.memory.LongTermMemoryTools 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/tool/ToolExecutor.java:[181,16] io.agentscope.core.tracing 中的 io.agentscope.core.tracing.TracerRegistry 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/agent/Agent.java:[47,47] io.agentscope.core.agent 中的 io.agentscope.core.agent.StreamableAgent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/HookEvent.java:[78,17] io.agentscope.core.hook 中的 io.agentscope.core.hook.PreCallEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/HookEvent.java:[78,31] io.agentscope.core.hook 中的 io.agentscope.core.hook.PostCallEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/HookEvent.java:[78,46] io.agentscope.core.hook 中的 io.agentscope.core.hook.ReasoningEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/HookEvent.java:[78,62] io.agentscope.core.hook 中的 io.agentscope.core.hook.ActingEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/HookEvent.java:[78,75] io.agentscope.core.hook 中的 io.agentscope.core.hook.SummaryEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/HookEvent.java:[78,89] io.agentscope.core.hook 中的 io.agentscope.core.hook.ErrorEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/HookEvent.java:[80,19] io.agentscope.core.hook 中的 io.agentscope.core.hook.HookEventType 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/HookEvent.java:[98,25] io.agentscope.core.hook 中的 io.agentscope.core.hook.HookEventType 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/HookEvent.java:[109,18] io.agentscope.core.hook 中的 io.agentscope.core.hook.HookEventType 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/HookEvent.java:[139,18] io.agentscope.core.memory 中的 io.agentscope.core.memory.Memory 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/HookEvent.java:[141,24] io.agentscope.core.memory 中的 io.agentscope.core.memory.AgentStateMemoryView 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/ReasoningEvent.java:[44,53] io.agentscope.core.hook 中的 io.agentscope.core.hook.HookEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/ReasoningEvent.java:[45,17] io.agentscope.core.hook 中的 io.agentscope.core.hook.PreReasoningEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/ReasoningEvent.java:[45,36] io.agentscope.core.hook 中的 io.agentscope.core.hook.PostReasoningEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/ReasoningEvent.java:[45,56] io.agentscope.core.hook 中的 io.agentscope.core.hook.ReasoningChunkEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/ReasoningEvent.java:[60,13] io.agentscope.core.hook 中的 io.agentscope.core.hook.HookEventType 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/PostReasoningEvent.java:[54,47] io.agentscope.core.hook 中的 io.agentscope.core.hook.ReasoningEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/PostReasoningEvent.java:[70,15] io.agentscope.core.hook 中的 io.agentscope.core.hook.HookEventType 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/PreReasoningEvent.java:[50,46] io.agentscope.core.hook 中的 io.agentscope.core.hook.ReasoningEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/PreReasoningEvent.java:[69,15] io.agentscope.core.hook 中的 io.agentscope.core.hook.HookEventType 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/ReasoningChunkEvent.java:[63,48] io.agentscope.core.hook 中的 io.agentscope.core.hook.ReasoningEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/ReasoningChunkEvent.java:[86,15] io.agentscope.core.hook 中的 io.agentscope.core.hook.HookEventType 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/PreCallEvent.java:[47,41] io.agentscope.core.hook 中的 io.agentscope.core.hook.HookEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/PreCallEvent.java:[59,15] io.agentscope.core.hook 中的 io.agentscope.core.hook.HookEventType 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/PostCallEvent.java:[45,42] io.agentscope.core.hook 中的 io.agentscope.core.hook.HookEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/PostCallEvent.java:[57,15] io.agentscope.core.hook 中的 io.agentscope.core.hook.HookEventType 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/ActingEvent.java:[44,50] io.agentscope.core.hook 中的 io.agentscope.core.hook.HookEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/ActingEvent.java:[45,17] io.agentscope.core.hook 中的 io.agentscope.core.hook.PreActingEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/ActingEvent.java:[45,33] io.agentscope.core.hook 中的 io.agentscope.core.hook.PostActingEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/ActingEvent.java:[45,50] io.agentscope.core.hook 中的 io.agentscope.core.hook.ActingChunkEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/ActingEvent.java:[58,27] io.agentscope.core.hook 中的 io.agentscope.core.hook.HookEventType 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/PreActingEvent.java:[50,43] io.agentscope.core.hook 中的 io.agentscope.core.hook.ActingEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/PreActingEvent.java:[61,15] io.agentscope.core.hook 中的 io.agentscope.core.hook.HookEventType 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/PostActingEvent.java:[53,44] io.agentscope.core.hook 中的 io.agentscope.core.hook.ActingEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/PostActingEvent.java:[69,15] io.agentscope.core.hook 中的 io.agentscope.core.hook.HookEventType 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/ActingChunkEvent.java:[52,45] io.agentscope.core.hook 中的 io.agentscope.core.hook.ActingEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/ActingChunkEvent.java:[67,15] io.agentscope.core.hook 中的 io.agentscope.core.hook.HookEventType 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/SummaryEvent.java:[45,51] io.agentscope.core.hook 中的 io.agentscope.core.hook.HookEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/SummaryEvent.java:[46,17] io.agentscope.core.hook 中的 io.agentscope.core.hook.PreSummaryEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/SummaryEvent.java:[46,34] io.agentscope.core.hook 中的 io.agentscope.core.hook.SummaryChunkEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/SummaryEvent.java:[46,53] io.agentscope.core.hook 中的 io.agentscope.core.hook.PostSummaryEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/SummaryEvent.java:[61,13] io.agentscope.core.hook 中的 io.agentscope.core.hook.HookEventType 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/PreSummaryEvent.java:[52,44] io.agentscope.core.hook 中的 io.agentscope.core.hook.SummaryEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/PreSummaryEvent.java:[77,15] io.agentscope.core.hook 中的 io.agentscope.core.hook.HookEventType 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/SummaryChunkEvent.java:[63,46] io.agentscope.core.hook 中的 io.agentscope.core.hook.SummaryEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/SummaryChunkEvent.java:[86,15] io.agentscope.core.hook 中的 io.agentscope.core.hook.HookEventType 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/PostSummaryEvent.java:[50,45] io.agentscope.core.hook 中的 io.agentscope.core.hook.SummaryEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/PostSummaryEvent.java:[65,15] io.agentscope.core.hook 中的 io.agentscope.core.hook.HookEventType 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/ErrorEvent.java:[44,39] io.agentscope.core.hook 中的 io.agentscope.core.hook.HookEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/ErrorEvent.java:[56,15] io.agentscope.core.hook 中的 io.agentscope.core.hook.HookEventType 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/model/ChatModelBase.java:[80,16] io.agentscope.core.tracing 中的 io.agentscope.core.tracing.TracerRegistry 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/agent/AgentBase.java:[949,24] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,com.fasterxml.jackson.databind.JsonNode) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/agent/AgentBase.java:[933,24] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,java.lang.Class<?>) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/agent/AgentBase.java:[917,24] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/agent/AgentBase.java:[96,24] io.agentscope.core.hook 中的 io.agentscope.core.hook.Hook 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/agent/AgentBase.java:[97,31] io.agentscope.core.hook 中的 io.agentscope.core.hook.Hook 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/agent/AgentBase.java:[100,37] io.agentscope.core.hook 中的 io.agentscope.core.hook.Hook 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/agent/AgentBase.java:[100,85] io.agentscope.core.hook 中的 io.agentscope.core.hook.Hook 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/agent/AgentBase.java:[133,82] io.agentscope.core.hook 中的 io.agentscope.core.hook.Hook 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/agent/AgentBase.java:[144,60] io.agentscope.core.hook 中的 io.agentscope.core.hook.Hook 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/agent/AgentBase.java:[336,17] io.agentscope.core.tracing 中的 io.agentscope.core.tracing.TracerRegistry 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/agent/AgentBase.java:[466,38] io.agentscope.core.hook 中的 io.agentscope.core.hook.Hook 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/agent/AgentBase.java:[470,41] io.agentscope.core.hook 中的 io.agentscope.core.hook.Hook 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/agent/AgentBase.java:[621,17] io.agentscope.core.hook 中的 io.agentscope.core.hook.Hook 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/agent/AgentBase.java:[633,28] io.agentscope.core.hook 中的 io.agentscope.core.hook.Hook 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/agent/AgentBase.java:[652,31] io.agentscope.core.hook 中的 io.agentscope.core.hook.Hook 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/agent/AgentBase.java:[664,17] io.agentscope.core.hook 中的 io.agentscope.core.hook.Hook 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/agent/AgentBase.java:[741,9] io.agentscope.core.hook 中的 io.agentscope.core.hook.PreCallEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/agent/AgentBase.java:[741,34] io.agentscope.core.hook 中的 io.agentscope.core.hook.PreCallEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/agent/AgentBase.java:[743,14] io.agentscope.core.hook 中的 io.agentscope.core.hook.PreCallEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/agent/AgentBase.java:[745,14] io.agentscope.core.hook 中的 io.agentscope.core.hook.Hook 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/agent/AgentBase.java: io.agentscope.core.hook 中的 io.agentscope.core.hook.PreCallEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/agent/AgentBase.java:[796,9] io.agentscope.core.hook 中的 io.agentscope.core.hook.PostCallEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/agent/AgentBase.java:[796,35] io.agentscope.core.hook 中的 io.agentscope.core.hook.PostCallEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/agent/AgentBase.java:[797,14] io.agentscope.core.hook 中的 io.agentscope.core.hook.PostCallEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/agent/AgentBase.java:[798,14] io.agentscope.core.hook 中的 io.agentscope.core.hook.Hook 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/agent/AgentBase.java:[802,27] io.agentscope.core.hook 中的 io.agentscope.core.hook.PostCallEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/agent/AgentBase.java:[813,9] io.agentscope.core.hook 中的 io.agentscope.core.hook.ErrorEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/agent/AgentBase.java:[813,32] io.agentscope.core.hook 中的 io.agentscope.core.hook.ErrorEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/agent/AgentBase.java: io.agentscope.core.hook 中的 io.agentscope.core.hook.Hook 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/agent/AgentBase.java:[975,45] io.agentscope.core.agent 中的 io.agentscope.core.agent.StreamingHook 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/agent/AgentBase.java:[976,57] io.agentscope.core.agent 中的 io.agentscope.core.agent.StreamingHook 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/hook/Hook.java:[152,16] io.agentscope.core.hook 中的 io.agentscope.core.hook.HookEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/tool/subagent/SubAgentTool.java:[376,30] io.agentscope.core.ReActAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,io.agentscope.core.agent.RuntimeContext) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/tool/subagent/SubAgentTool.java:[378,21] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/ReActAgent.java:[973,24] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,io.agentscope.core.agent.RuntimeContext) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/ReActAgent.java:[324,19] io.agentscope.core.hook 中的 io.agentscope.core.hook.LegacyHookDispatcher 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/ReActAgent.java:[357,35] io.agentscope.core.hook 中的 io.agentscope.core.hook.LegacyHookDispatcher 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/ReActAgent.java:[974,35] io.agentscope.core.agent.AgentBase 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/ReActAgent.java:[987,35] io.agentscope.core.agent.AgentBase 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,java.lang.Class<?>) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/ReActAgent.java:[997,35] io.agentscope.core.agent.AgentBase 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,com.fasterxml.jackson.databind.JsonNode) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/ReActAgent.java: io.agentscope.core.hook 中的 io.agentscope.core.hook.PreReasoningEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/ReActAgent.java: io.agentscope.core.hook 中的 io.agentscope.core.hook.PostReasoningEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/ReActAgent.java: io.agentscope.core.hook 中的 io.agentscope.core.hook.PostActingEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/ReActAgent.java: io.agentscope.core.hook 中的 io.agentscope.core.hook.PostActingEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/ReActAgent.java:[3660,22] io.agentscope.core.hook 中的 io.agentscope.core.hook.PostActingEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/ReActAgent.java: io.agentscope.core.hook 中的 io.agentscope.core.hook.PostActingEvent 已过时, 且标记为待删除
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/tool/ToolExecutor.java: 某些输入文件使用或覆盖了已过时的 API。
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/tool/ToolExecutor.java: 有关详细信息, 请使用 -Xlint:deprecation 重新编译。
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/main/java/io/agentscope/core/ReActAgent.java: 某些输入文件额外使用或覆盖了标记为待删除的已过时 API。
+[INFO] 
+[INFO] --- spotless:3.4.0:check (default) @ agentscope-core ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- antrun:3.2.0:run (verify-version-resource-filtered) @ agentscope-core ---
+[INFO] Executing tasks
+[INFO] Executed tasks
+[INFO] 
+[INFO] --- resources:3.3.1:testResources (default-testResources) @ agentscope-core ---
+[INFO] Copying 20 resources from src/test/resources to target/test-classes
+[INFO] Copying 1 resource from src/test/resources to target/test-classes
+[INFO] The encoding used to copy filtered properties files have not been set. This means that the same encoding will be used to copy filtered properties files as when copying other filtered resources. This might not be what you want! Run your build with --debug to see which files might be affected. Read more at https://maven.apache.org/plugins/maven-resources-plugin/examples/filtering-properties-files.html
+[INFO] 
+[INFO] --- compiler:3.11.0:testCompile (default-testCompile) @ agentscope-core ---
+[INFO] Changes detected - recompiling the module! :dependency
+[INFO] Compiling 203 source files with javac [debug release 17] to target/test-classes
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/hook/recorder/JsonlTraceExporterTest.java:[18,38] io.agentscope.core.hook 中的 io.agentscope.core.hook.HookEventType 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/memory/StaticLongTermMemoryHookTest.java:[55,13] io.agentscope.core.memory 中的 io.agentscope.core.memory.LongTermMemory 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/memory/StaticLongTermMemoryHookTest.java:[56,13] io.agentscope.core.memory 中的 io.agentscope.core.memory.Memory 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/memory/StaticLongTermMemoryHookTest.java:[57,13] io.agentscope.core.memory 中的 io.agentscope.core.memory.StaticLongTermMemoryHook 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/memory/StaticLongTermMemoryHookTest.java:[62,35] io.agentscope.core.memory 中的 io.agentscope.core.memory.LongTermMemory 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/memory/StaticLongTermMemoryHookTest.java:[63,27] io.agentscope.core.memory 中的 io.agentscope.core.memory.Memory 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/memory/StaticLongTermMemoryHookTest.java:[64,20] io.agentscope.core.memory 中的 io.agentscope.core.memory.StaticLongTermMemoryHook 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/memory/StaticLongTermMemoryHookTest.java:[98,35] io.agentscope.core.memory 中的 io.agentscope.core.memory.StaticLongTermMemoryHook 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/memory/StaticLongTermMemoryHookTest.java:[108,35] io.agentscope.core.memory 中的 io.agentscope.core.memory.StaticLongTermMemoryHook 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/memory/StaticLongTermMemoryHookTest.java:[115,9] io.agentscope.core.memory 中的 io.agentscope.core.memory.StaticLongTermMemoryHook 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/memory/StaticLongTermMemoryHookTest.java:[116,21] io.agentscope.core.memory 中的 io.agentscope.core.memory.StaticLongTermMemoryHook 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/memory/StaticLongTermMemoryHookTest.java:[136,9] io.agentscope.core.hook 中的 io.agentscope.core.hook.PreCallEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/memory/StaticLongTermMemoryHookTest.java:[136,34] io.agentscope.core.hook 中的 io.agentscope.core.hook.PreCallEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/memory/StaticLongTermMemoryHookTest.java: io.agentscope.core.hook 中的 io.agentscope.core.hook.PreCallEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/memory/StaticLongTermMemoryHookTest.java:[168,9] io.agentscope.core.hook 中的 io.agentscope.core.hook.PreReasoningEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/memory/StaticLongTermMemoryHookTest.java:[169,21] io.agentscope.core.hook 中的 io.agentscope.core.hook.PreReasoningEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/memory/StaticLongTermMemoryHookTest.java: io.agentscope.core.hook 中的 io.agentscope.core.hook.PreReasoningEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/memory/StaticLongTermMemoryHookTest.java:[190,9] io.agentscope.core.hook 中的 io.agentscope.core.hook.PreReasoningEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/memory/StaticLongTermMemoryHookTest.java:[191,21] io.agentscope.core.hook 中的 io.agentscope.core.hook.PreReasoningEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/memory/StaticLongTermMemoryHookTest.java: io.agentscope.core.hook 中的 io.agentscope.core.hook.PreReasoningEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/memory/StaticLongTermMemoryHookTest.java:[226,9] io.agentscope.core.hook 中的 io.agentscope.core.hook.PostCallEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/memory/StaticLongTermMemoryHookTest.java:[226,35] io.agentscope.core.hook 中的 io.agentscope.core.hook.PostCallEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/memory/StaticLongTermMemoryHookTest.java:[240,9] io.agentscope.core.hook 中的 io.agentscope.core.hook.PostCallEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/memory/StaticLongTermMemoryHookTest.java:[240,35] io.agentscope.core.hook 中的 io.agentscope.core.hook.PostCallEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/memory/StaticLongTermMemoryHookTest.java:[255,9] io.agentscope.core.hook 中的 io.agentscope.core.hook.PostCallEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/memory/StaticLongTermMemoryHookTest.java:[255,35] io.agentscope.core.hook 中的 io.agentscope.core.hook.PostCallEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/memory/StaticLongTermMemoryHookTest.java:[284,9] io.agentscope.core.memory 中的 io.agentscope.core.memory.StaticLongTermMemoryHook 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/memory/StaticLongTermMemoryHookTest.java:[285,21] io.agentscope.core.memory 中的 io.agentscope.core.memory.StaticLongTermMemoryHook 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/memory/StaticLongTermMemoryHookTest.java:[292,9] io.agentscope.core.hook 中的 io.agentscope.core.hook.PostCallEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/memory/StaticLongTermMemoryHookTest.java:[292,35] io.agentscope.core.hook 中的 io.agentscope.core.hook.PostCallEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/memory/StaticLongTermMemoryHookTest.java:[317,9] io.agentscope.core.memory 中的 io.agentscope.core.memory.StaticLongTermMemoryHook 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/memory/StaticLongTermMemoryHookTest.java:[318,21] io.agentscope.core.memory 中的 io.agentscope.core.memory.StaticLongTermMemoryHook 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/memory/StaticLongTermMemoryHookTest.java:[321,9] io.agentscope.core.hook 中的 io.agentscope.core.hook.PostCallEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/memory/StaticLongTermMemoryHookTest.java:[321,35] io.agentscope.core.hook 中的 io.agentscope.core.hook.PostCallEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/memory/StaticLongTermMemoryHookTest.java:[334,9] io.agentscope.core.memory 中的 io.agentscope.core.memory.StaticLongTermMemoryHook 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/memory/StaticLongTermMemoryHookTest.java:[335,21] io.agentscope.core.memory 中的 io.agentscope.core.memory.StaticLongTermMemoryHook 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/memory/StaticLongTermMemoryHookTest.java:[338,9] io.agentscope.core.hook 中的 io.agentscope.core.hook.PostCallEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/memory/StaticLongTermMemoryHookTest.java:[338,35] io.agentscope.core.hook 中的 io.agentscope.core.hook.PostCallEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/user/UserAgentTest.java:[70,20] io.agentscope.core.agent.user 中的 io.agentscope.core.agent.user.UserInputBase 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/user/UserAgentTest.java:[76,43] io.agentscope.core.agent.user 中的 io.agentscope.core.agent.user.UserInputBase 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/user/UserAgentTest.java:[98,21] io.agentscope.core.agent.user 中的 io.agentscope.core.agent.user.UserInputData 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/user/UserAgentTest.java:[108,13] io.agentscope.core.agent.user 中的 io.agentscope.core.agent.user.UserInputData 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/user/UserAgentTest.java:[109,25] io.agentscope.core.agent.user 中的 io.agentscope.core.agent.user.UserInputData 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/user/UserAgentTest.java:[120,17] io.agentscope.core.agent.user 中的 io.agentscope.core.agent.user.UserAgent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/user/UserAgentTest.java:[130,13] io.agentscope.core.agent.user 中的 io.agentscope.core.agent.user.UserAgent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/user/UserAgentTest.java:[142,33] io.agentscope.core.agent.user 中的 io.agentscope.core.agent.user.UserAgent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/user/UserAgentTest.java:[147,23] io.agentscope.core.agent.user 中的 io.agentscope.core.agent.user.UserAgent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/user/UserAgentTest.java:[155,13] io.agentscope.core.hook 中的 io.agentscope.core.hook.Hook 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/user/UserAgentTest.java:[156,25] io.agentscope.core.hook 中的 io.agentscope.core.hook.Hook 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/user/UserAgentTest.java:[158,43] io.agentscope.core.hook 中的 io.agentscope.core.hook.HookEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/user/UserAgentTest.java:[159,50] io.agentscope.core.hook 中的 io.agentscope.core.hook.PreCallEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/user/UserAgentTest.java:[167,21] io.agentscope.core.agent.user 中的 io.agentscope.core.agent.user.UserAgent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/user/UserAgentTest.java:[175,29] io.agentscope.core.agent.user 中的 io.agentscope.core.agent.user.UserAgent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/user/UserAgentTest.java:[188,13] io.agentscope.core.agent.user 中的 io.agentscope.core.agent.user.UserAgent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/user/UserAgentTest.java:[189,21] io.agentscope.core.agent.user 中的 io.agentscope.core.agent.user.UserAgent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/user/UserAgentTest.java:[204,13] io.agentscope.core.agent.user 中的 io.agentscope.core.agent.user.UserAgent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/user/UserAgentTest.java:[204,39] io.agentscope.core.agent.user 中的 io.agentscope.core.agent.user.UserAgent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/user/UserAgentTest.java:[393,15] io.agentscope.core.agent.user 中的 io.agentscope.core.agent.user.UserAgent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/user/UserAgentTest.java:[395,38] io.agentscope.core.agent.user 中的 io.agentscope.core.agent.user.UserAgent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/user/UserAgentTest.java:[407,29] io.agentscope.core.agent.user 中的 io.agentscope.core.agent.user.UserAgent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/user/UserAgentTest.java:[415,13] io.agentscope.core.agent.user 中的 io.agentscope.core.agent.user.UserAgent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/user/UserAgentTest.java:[415,35] io.agentscope.core.agent.user 中的 io.agentscope.core.agent.user.UserAgent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/user/UserAgentTest.java:[421,13] io.agentscope.core.agent.user 中的 io.agentscope.core.agent.user.UserAgent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/user/UserAgentTest.java:[424,30] io.agentscope.core.agent.user 中的 io.agentscope.core.agent.user.UserAgent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/user/UserAgentTest.java:[435,27] io.agentscope.core.agent.user 中的 io.agentscope.core.agent.user.UserAgent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/user/UserAgentTest.java:[529,13] io.agentscope.core.hook 中的 io.agentscope.core.hook.Hook 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/user/UserAgentTest.java:[530,25] io.agentscope.core.hook 中的 io.agentscope.core.hook.Hook 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/user/UserAgentTest.java:[532,43] io.agentscope.core.hook 中的 io.agentscope.core.hook.HookEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/user/UserAgentTest.java:[533,50] io.agentscope.core.hook 中的 io.agentscope.core.hook.PostCallEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/user/UserAgentTest.java:[541,21] io.agentscope.core.agent.user 中的 io.agentscope.core.agent.user.UserAgent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/user/UserAgentTest.java:[555,13] io.agentscope.core.hook 中的 io.agentscope.core.hook.Hook 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/user/UserAgentTest.java:[556,25] io.agentscope.core.hook 中的 io.agentscope.core.hook.Hook 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/user/UserAgentTest.java:[558,43] io.agentscope.core.hook 中的 io.agentscope.core.hook.HookEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/user/UserAgentTest.java:[559,50] io.agentscope.core.hook 中的 io.agentscope.core.hook.PostCallEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/user/UserAgentTest.java:[560,33] io.agentscope.core.hook 中的 io.agentscope.core.hook.PostCallEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/user/UserAgentTest.java:[560,52] io.agentscope.core.hook 中的 io.agentscope.core.hook.PostCallEvent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/user/UserAgentTest.java:[582,21] io.agentscope.core.agent.user 中的 io.agentscope.core.agent.user.UserAgent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/user/UserAgentTest.java:[651,23] io.agentscope.core.agent.user 中的 io.agentscope.core.agent.user.UserAgent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/user/UserAgentTest.java:[665,23] io.agentscope.core.agent.user 中的 io.agentscope.core.agent.user.UserAgent 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/rag/model/DocumentMetadataTest.java:[50,9] io.agentscope.core.rag.model 中的 io.agentscope.core.rag.model.DocumentMetadata 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/rag/model/DocumentMetadataTest.java:[50,41] io.agentscope.core.rag.model 中的 io.agentscope.core.rag.model.DocumentMetadata 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/rag/model/DocumentMetadataTest.java:[62,59] io.agentscope.core.rag.model 中的 io.agentscope.core.rag.model.DocumentMetadata 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/rag/model/DocumentMetadataTest.java:[70,59] io.agentscope.core.rag.model 中的 io.agentscope.core.rag.model.DocumentMetadata 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/rag/model/DocumentMetadataTest.java:[78,59] io.agentscope.core.rag.model 中的 io.agentscope.core.rag.model.DocumentMetadata 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/rag/model/DocumentMetadataTest.java:[86,9] io.agentscope.core.rag.model 中的 io.agentscope.core.rag.model.DocumentMetadata 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/rag/model/DocumentMetadataTest.java:[86,41] io.agentscope.core.rag.model 中的 io.agentscope.core.rag.model.DocumentMetadata 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/rag/model/DocumentMetadataTest.java:[100,9] io.agentscope.core.rag.model 中的 io.agentscope.core.rag.model.DocumentMetadata 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/rag/model/DocumentMetadataTest.java:[100,42] io.agentscope.core.rag.model 中的 io.agentscope.core.rag.model.DocumentMetadata 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/rag/model/DocumentMetadataTest.java:[101,9] io.agentscope.core.rag.model 中的 io.agentscope.core.rag.model.DocumentMetadata 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/rag/model/DocumentMetadataTest.java:[101,42] io.agentscope.core.rag.model 中的 io.agentscope.core.rag.model.DocumentMetadata 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/rag/model/DocumentMetadataTest.java:[102,9] io.agentscope.core.rag.model 中的 io.agentscope.core.rag.model.DocumentMetadata 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/rag/model/DocumentMetadataTest.java:[102,42] io.agentscope.core.rag.model 中的 io.agentscope.core.rag.model.DocumentMetadata 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/rag/model/DocumentMetadataTest.java:[120,9] io.agentscope.core.rag.model 中的 io.agentscope.core.rag.model.DocumentMetadata 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/rag/model/DocumentMetadataTest.java:[120,41] io.agentscope.core.rag.model 中的 io.agentscope.core.rag.model.DocumentMetadata 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/rag/model/DocumentMetadataTest.java:[133,9] io.agentscope.core.rag.model 中的 io.agentscope.core.rag.model.DocumentMetadata 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/rag/model/DocumentMetadataTest.java:[133,41] io.agentscope.core.rag.model 中的 io.agentscope.core.rag.model.DocumentMetadata 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/rag/model/DocumentMetadataTest.java:[146,9] io.agentscope.core.rag.model 中的 io.agentscope.core.rag.model.DocumentMetadata 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/rag/model/DocumentMetadataTest.java:[146,41] io.agentscope.core.rag.model 中的 io.agentscope.core.rag.model.DocumentMetadata 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/rag/model/DocumentMetadataTest.java:[163,9] io.agentscope.core.rag.model 中的 io.agentscope.core.rag.model.DocumentMetadata 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/rag/model/DocumentMetadataTest.java:[163,41] io.agentscope.core.rag.model 中的 io.agentscope.core.rag.model.DocumentMetadata 已过时, 且标记为待删除
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/ReActAgentNewLoopBuilderTest.java: 某些输入文件使用或覆盖了已过时的 API。
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/agent/ReActAgentNewLoopBuilderTest.java: 有关详细信息, 请使用 -Xlint:deprecation 重新编译。
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/rag/model/DocumentMetadataTest.java: 某些输入文件额外使用或覆盖了标记为待删除的已过时 API。
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/memory/StaticLongTermMemoryHookTest.java: 某些输入文件使用了未经检查或不安全的操作。
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/src/test/java/io/agentscope/core/legacy/memory/StaticLongTermMemoryHookTest.java: 有关详细信息, 请使用 -Xlint:unchecked 重新编译。
+[INFO] 
+[INFO] --- surefire:3.1.2:test (default-test) @ agentscope-core ---
+[INFO] 
+[INFO] --- jacoco:0.8.14:report (report) @ agentscope-core ---
+[INFO] Skipping JaCoCo execution due to missing execution data file.
+[INFO] 
+[INFO] --- jar:3.4.2:jar (default-jar) @ agentscope-core ---
+[INFO] Building jar: /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/target/agentscope-core-2.0.4.jar
+[INFO] 
+[INFO] --- javadoc:3.5.0:jar (default) @ agentscope-core ---
+[INFO] Skipping javadoc generation
+[INFO] 
+[INFO] >>> source:3.3.1:jar (generate-sources) > generate-sources @ agentscope-core >>>
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-core ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] <<< source:3.3.1:jar (generate-sources) < generate-sources @ agentscope-core <<<
+[INFO] 
+[INFO] 
+[INFO] --- source:3.3.1:jar (generate-sources) @ agentscope-core ---
+[INFO] Building jar: /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/target/agentscope-core-2.0.4-sources.jar
+[INFO] 
+[INFO] --- jar:3.4.2:test-jar (default) @ agentscope-core ---
+[INFO] Building jar: /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-core/target/agentscope-core-2.0.4-tests.jar
+[INFO] 
+[INFO] ----------------< io.agentscope:agentscope-extensions >-----------------
+[INFO] Building AgentScope Java - Extensions 2.0.4                       [3/17]
+[INFO]   from agentscope-extensions/pom.xml
+[INFO] --------------------------------[ pom ]---------------------------------
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] --- flatten:1.7.3:flatten (flatten) @ agentscope-extensions ---
+[INFO] Generating flattened POM of project io.agentscope:agentscope-extensions:pom:2.0.4...
+[INFO] 
+[INFO] --- spotless:3.4.0:check (default) @ agentscope-extensions ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- jacoco:0.8.14:report (report) @ agentscope-extensions ---
+[INFO] Skipping JaCoCo execution due to missing execution data file.
+[INFO] 
+[INFO] --- javadoc:3.12.0:jar (default) @ agentscope-extensions ---
+[INFO] Skipping javadoc generation
+[INFO] 
+[INFO] >>> source:3.4.0:jar (generate-sources) > generate-sources @ agentscope-extensions >>>
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] <<< source:3.4.0:jar (generate-sources) < generate-sources @ agentscope-extensions <<<
+[INFO] 
+[INFO] 
+[INFO] --- source:3.4.0:jar (generate-sources) @ agentscope-extensions ---
+[INFO] 
+[INFO] ------------< io.agentscope:agentscope-extensions-protocol >------------
+[INFO] Building AgentScope Java - Protocol 2.0.4                         [4/17]
+[INFO]   from agentscope-extensions/agentscope-extensions-protocol/pom.xml
+[INFO] --------------------------------[ pom ]---------------------------------
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions-protocol ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] --- flatten:1.7.3:flatten (flatten) @ agentscope-extensions-protocol ---
+[INFO] Generating flattened POM of project io.agentscope:agentscope-extensions-protocol:pom:2.0.4...
+[INFO] 
+[INFO] --- spotless:3.4.0:check (default) @ agentscope-extensions-protocol ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- jacoco:0.8.14:report (report) @ agentscope-extensions-protocol ---
+[INFO] Skipping JaCoCo execution due to missing execution data file.
+[INFO] 
+[INFO] --- javadoc:3.12.0:jar (default) @ agentscope-extensions-protocol ---
+[INFO] Skipping javadoc generation
+[INFO] 
+[INFO] >>> source:3.4.0:jar (generate-sources) > generate-sources @ agentscope-extensions-protocol >>>
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions-protocol ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] <<< source:3.4.0:jar (generate-sources) < generate-sources @ agentscope-extensions-protocol <<<
+[INFO] 
+[INFO] 
+[INFO] --- source:3.4.0:jar (generate-sources) @ agentscope-extensions-protocol ---
+[INFO] 
+[INFO] --------------< io.agentscope:agentscope-extensions-agui >--------------
+[INFO] Building AgentScope Java - Extensions - AG-UI 2.0.4               [5/17]
+[INFO]   from agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions-agui ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] --- resources:3.3.1:resources (default-resources) @ agentscope-extensions-agui ---
+[INFO] skip non existing resourceDirectory /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/main/resources
+[INFO] 
+[INFO] --- flatten:1.7.3:flatten (flatten) @ agentscope-extensions-agui ---
+[INFO] Generating flattened POM of project io.agentscope:agentscope-extensions-agui:jar:2.0.4...
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ agentscope-extensions-agui ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 55 source files with javac [debug release 17] to target/classes
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/main/java/io/agentscope/core/agui/adapter/AguiAgentAdapter.java:[223,35] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,io.agentscope.core.agent.RuntimeContext) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/main/java/io/agentscope/core/agui/adapter/AguiAgentAdapter.java:[225,27] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/main/java/io/agentscope/core/agui/adapter/AguiAgentAdapter.java: /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/main/java/io/agentscope/core/agui/adapter/AguiAgentAdapter.java使用或覆盖了已过时的 API。
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/main/java/io/agentscope/core/agui/adapter/AguiAgentAdapter.java: 有关详细信息, 请使用 -Xlint:deprecation 重新编译。
+[INFO] 
+[INFO] --- spotless:3.4.0:check (default) @ agentscope-extensions-agui ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- resources:3.3.1:testResources (default-testResources) @ agentscope-extensions-agui ---
+[INFO] skip non existing resourceDirectory /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ agentscope-extensions-agui ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 20 source files with javac [debug release 17] to target/test-classes
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/harness/agent/HarnessAgent.java:[96,24] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,com.fasterxml.jackson.databind.JsonNode) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/harness/agent/HarnessAgent.java:[91,24] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,java.lang.Class<?>) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/harness/agent/HarnessAgent.java:[86,24] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[78,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,io.agentscope.core.agent.RuntimeContext) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[110,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,io.agentscope.core.agent.RuntimeContext) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[137,26] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,io.agentscope.core.agent.RuntimeContext) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[149,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,io.agentscope.core.agent.RuntimeContext) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[178,26] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,io.agentscope.core.agent.RuntimeContext) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[188,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,io.agentscope.core.agent.RuntimeContext) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[212,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,io.agentscope.core.agent.RuntimeContext) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[236,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,io.agentscope.core.agent.RuntimeContext) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[259,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,io.agentscope.core.agent.RuntimeContext) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[289,26] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,io.agentscope.core.agent.RuntimeContext) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[303,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,io.agentscope.core.agent.RuntimeContext) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[329,26] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,io.agentscope.core.agent.RuntimeContext) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[340,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,io.agentscope.core.agent.RuntimeContext) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[376,26] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,io.agentscope.core.agent.RuntimeContext) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[393,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,io.agentscope.core.agent.RuntimeContext) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[416,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[447,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[500,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[550,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[607,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[649,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[717,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[758,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[791,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[821,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[864,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[922,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[952,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[986,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[1038,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[1080,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[1122,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[1175,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[1221,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[1265,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[1302,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[1346,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[1409,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[1474,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[1539,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[1587,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[1639,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[1685,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[1722,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[1773,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[1820,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[1899,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[1945,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[1985,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/adapter/AguiAgentAdapterTest.java:[2026,23] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/harness/agent/HarnessAgent.java: 某些输入文件使用或覆盖了已过时的 API。
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/harness/agent/HarnessAgent.java: 有关详细信息, 请使用 -Xlint:deprecation 重新编译。
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/processor/AguiRequestProcessorTest.java: /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/processor/AguiRequestProcessorTest.java使用了未经检查或不安全的操作。
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/java/io/agentscope/core/agui/processor/AguiRequestProcessorTest.java: 有关详细信息, 请使用 -Xlint:unchecked 重新编译。
+[INFO] 
+[INFO] --- surefire:3.5.5:test (default-test) @ agentscope-extensions-agui ---
+[INFO] 
+[INFO] --- jacoco:0.8.14:report (report) @ agentscope-extensions-agui ---
+[INFO] Skipping JaCoCo execution due to missing execution data file.
+[INFO] 
+[INFO] --- jar:3.4.2:jar (default-jar) @ agentscope-extensions-agui ---
+[INFO] Building jar: /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/target/agentscope-extensions-agui-2.0.4.jar
+[INFO] 
+[INFO] --- javadoc:3.12.0:jar (default) @ agentscope-extensions-agui ---
+[INFO] Skipping javadoc generation
+[INFO] 
+[INFO] >>> source:3.4.0:jar (generate-sources) > generate-sources @ agentscope-extensions-agui >>>
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions-agui ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] <<< source:3.4.0:jar (generate-sources) < generate-sources @ agentscope-extensions-agui <<<
+[INFO] 
+[INFO] 
+[INFO] --- source:3.4.0:jar (generate-sources) @ agentscope-extensions-agui ---
+[INFO] Building jar: /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/target/agentscope-extensions-agui-2.0.4-sources.jar
+[INFO] 
+[INFO] ------------------< io.agentscope:agentscope-harness >------------------
+[INFO] Building AgentScope Java - Harness 2.0.4                          [6/17]
+[INFO]   from agentscope-harness/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-harness ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] --- resources:3.3.1:resources (default-resources) @ agentscope-harness ---
+[INFO] Copying 1 resource from src/main/resources to target/classes
+[INFO] 
+[INFO] --- flatten:1.7.3:flatten (flatten) @ agentscope-harness ---
+[INFO] Generating flattened POM of project io.agentscope:agentscope-harness:jar:2.0.4...
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ agentscope-harness ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 269 source files with javac [debug release 17] to target/classes
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/src/main/java/io/agentscope/harness/agent/HarnessAgent.java:[792,24] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,com.fasterxml.jackson.databind.JsonNode) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/src/main/java/io/agentscope/harness/agent/HarnessAgent.java:[781,24] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,java.lang.Class<?>) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/src/main/java/io/agentscope/harness/agent/HarnessAgent.java:[816,24] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,io.agentscope.core.agent.RuntimeContext) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/src/main/java/io/agentscope/harness/agent/HarnessAgent.java:[771,24] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/src/main/java/io/agentscope/harness/agent/HarnessAgent.java:[772,68] io.agentscope.core.agent.AgentBase 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/src/main/java/io/agentscope/harness/agent/HarnessAgent.java:[783,55] io.agentscope.core.agent.AgentBase 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,java.lang.Class<?>) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/src/main/java/io/agentscope/harness/agent/HarnessAgent.java:[793,68] io.agentscope.core.agent.AgentBase 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,com.fasterxml.jackson.databind.JsonNode) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/src/main/java/io/agentscope/harness/agent/HarnessAgent.java:[819,55] io.agentscope.core.ReActAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,io.agentscope.core.agent.RuntimeContext) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/src/main/java/io/agentscope/harness/agent/HarnessAgent.java:[831,42] io.agentscope.core.ReActAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,java.lang.Class<?>,io.agentscope.core.agent.RuntimeContext) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/src/main/java/io/agentscope/harness/agent/HarnessAgent.java:[842,55] io.agentscope.core.ReActAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,com.fasterxml.jackson.databind.JsonNode,io.agentscope.core.agent.RuntimeContext) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/src/main/java/io/agentscope/harness/agent/HarnessAgent.java:[1213,19] io.agentscope.core.hook 中的 io.agentscope.core.hook.Hook 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/src/main/java/io/agentscope/harness/agent/HarnessAgent.java:[1497,18] io.agentscope.core.hook 中的 io.agentscope.core.hook.Hook 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/src/main/java/io/agentscope/harness/agent/HarnessAgent.java:[1584,29] io.agentscope.core.hook 中的 io.agentscope.core.hook.Hook 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/src/main/java/io/agentscope/harness/agent/HarnessAgent.java:[1592,35] io.agentscope.core.hook 中的 io.agentscope.core.hook.Hook 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/src/main/java/io/agentscope/harness/agent/HarnessAgent.java:[1594,22] io.agentscope.core.hook 中的 io.agentscope.core.hook.Hook 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/src/main/java/io/agentscope/harness/agent/subagent/DefaultAgentManager.java:[244,30] io.agentscope.core.ReActAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,io.agentscope.core.agent.RuntimeContext) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/src/main/java/io/agentscope/harness/agent/subagent/DefaultAgentManager.java:[246,32] io.agentscope.harness.agent.HarnessAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,io.agentscope.core.agent.RuntimeContext) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/src/main/java/io/agentscope/harness/agent/subagent/DefaultAgentManager.java:[248,30] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/src/main/java/io/agentscope/harness/agent/HarnessAgentBuilderSupport.java:[332,20] io.agentscope.core.hook 中的 io.agentscope.core.hook.Hook 已过时, 且标记为待删除
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/src/main/java/io/agentscope/harness/agent/HarnessAgent.java: 某些输入文件使用或覆盖了已过时的 API。
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/src/main/java/io/agentscope/harness/agent/HarnessAgent.java: 有关详细信息, 请使用 -Xlint:deprecation 重新编译。
+[INFO] 
+[INFO] --- spotless:3.4.0:check (default) @ agentscope-harness ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- resources:3.3.1:testResources (default-testResources) @ agentscope-harness ---
+[INFO] skip non existing resourceDirectory /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/src/test/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ agentscope-harness ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 149 source files with javac [debug release 17] to target/test-classes
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/src/test/java/io/agentscope/harness/agent/HarnessAgentSubagentStreamTest.java:[201,23] io.agentscope.harness.agent.HarnessAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,io.agentscope.core.agent.RuntimeContext) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/src/test/java/io/agentscope/harness/agent/HarnessAgentSubagentStreamTest.java:[296,23] io.agentscope.harness.agent.HarnessAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,io.agentscope.core.agent.RuntimeContext) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/src/test/java/io/agentscope/harness/agent/bus/WorkspaceMessageBusTest.java:[299,37] io.agentscope.core.tracing 中的 io.agentscope.core.tracing.Tracer 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/src/test/java/io/agentscope/harness/agent/bus/WorkspaceMessageBusTest.java:[299,9] io.agentscope.core.tracing 中的 io.agentscope.core.tracing.TracerRegistry 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/src/test/java/io/agentscope/harness/agent/bus/WorkspaceMessageBusTest.java:[324,13] io.agentscope.core.tracing 中的 io.agentscope.core.tracing.TracerRegistry 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/src/test/java/io/agentscope/harness/agent/middleware/AsyncToolMiddlewareTest.java:[198,57] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,com.fasterxml.jackson.databind.JsonNode) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/src/test/java/io/agentscope/harness/agent/middleware/AsyncToolMiddlewareTest.java:[192,57] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,java.lang.Class<?>) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/src/test/java/io/agentscope/harness/agent/middleware/AsyncToolMiddlewareTest.java:[186,57] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/src/test/java/io/agentscope/harness/agent/middleware/InboxMiddlewareTest.java:[239,57] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,com.fasterxml.jackson.databind.JsonNode) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/src/test/java/io/agentscope/harness/agent/middleware/InboxMiddlewareTest.java:[233,57] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,java.lang.Class<?>) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/src/test/java/io/agentscope/harness/agent/middleware/InboxMiddlewareTest.java:[227,57] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/src/test/java/io/agentscope/harness/agent/middleware/PlanModeMiddlewareTest.java:[333,28] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,com.fasterxml.jackson.databind.JsonNode) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/src/test/java/io/agentscope/harness/agent/middleware/PlanModeMiddlewareTest.java:[328,28] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,java.lang.Class<?>) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/src/test/java/io/agentscope/harness/agent/middleware/PlanModeMiddlewareTest.java:[323,28] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/src/test/java/io/agentscope/harness/agent/HarnessAgentIntegrationExampleTest.java: 某些输入文件使用或覆盖了已过时的 API。
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/src/test/java/io/agentscope/harness/agent/HarnessAgentIntegrationExampleTest.java: 有关详细信息, 请使用 -Xlint:deprecation 重新编译。
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/src/test/java/io/agentscope/harness/agent/middleware/SandboxLifecycleMiddlewareReleaseOrderTest.java: /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/src/test/java/io/agentscope/harness/agent/middleware/SandboxLifecycleMiddlewareReleaseOrderTest.java使用了未经检查或不安全的操作。
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/src/test/java/io/agentscope/harness/agent/middleware/SandboxLifecycleMiddlewareReleaseOrderTest.java: 有关详细信息, 请使用 -Xlint:unchecked 重新编译。
+[INFO] 
+[INFO] --- surefire:3.5.5:test (default-test) @ agentscope-harness ---
+[INFO] 
+[INFO] --- jacoco:0.8.14:report (report) @ agentscope-harness ---
+[INFO] Skipping JaCoCo execution due to missing execution data file.
+[INFO] 
+[INFO] --- jar:3.4.2:jar (default-jar) @ agentscope-harness ---
+[INFO] Building jar: /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/target/agentscope-harness-2.0.4.jar
+[INFO] 
+[INFO] --- javadoc:3.12.0:jar (default) @ agentscope-harness ---
+[INFO] Skipping javadoc generation
+[INFO] 
+[INFO] >>> source:3.4.0:jar (generate-sources) > generate-sources @ agentscope-harness >>>
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-harness ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] <<< source:3.4.0:jar (generate-sources) < generate-sources @ agentscope-harness <<<
+[INFO] 
+[INFO] 
+[INFO] --- source:3.4.0:jar (generate-sources) @ agentscope-harness ---
+[INFO] Building jar: /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-harness/target/agentscope-harness-2.0.4-sources.jar
+[INFO] 
+[INFO] -------------< io.agentscope:agentscope-extensions-skills >-------------
+[INFO] Building AgentScope Java - Skills 2.0.4                           [7/17]
+[INFO]   from agentscope-extensions/agentscope-extensions-skills/pom.xml
+[INFO] --------------------------------[ pom ]---------------------------------
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions-skills ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-skills/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] --- flatten:1.7.3:flatten (flatten) @ agentscope-extensions-skills ---
+[INFO] Generating flattened POM of project io.agentscope:agentscope-extensions-skills:pom:2.0.4...
+[INFO] 
+[INFO] --- spotless:3.4.0:check (default) @ agentscope-extensions-skills ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- jacoco:0.8.14:report (report) @ agentscope-extensions-skills ---
+[INFO] Skipping JaCoCo execution due to missing execution data file.
+[INFO] 
+[INFO] --- javadoc:3.12.0:jar (default) @ agentscope-extensions-skills ---
+[INFO] Skipping javadoc generation
+[INFO] 
+[INFO] >>> source:3.4.0:jar (generate-sources) > generate-sources @ agentscope-extensions-skills >>>
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions-skills ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-skills/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] <<< source:3.4.0:jar (generate-sources) < generate-sources @ agentscope-extensions-skills <<<
+[INFO] 
+[INFO] 
+[INFO] --- source:3.4.0:jar (generate-sources) @ agentscope-extensions-skills ---
+[INFO] 
+[INFO] ------< io.agentscope:agentscope-extensions-skill-git-repository >------
+[INFO] Building AgentScope Java - Extensions - Skill Git Repository 2.0.4 [8/17]
+[INFO]   from agentscope-extensions/agentscope-extensions-skills/agentscope-extensions-skill-git-repository/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions-skill-git-repository ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-skills/agentscope-extensions-skill-git-repository/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] --- resources:3.3.1:resources (default-resources) @ agentscope-extensions-skill-git-repository ---
+[INFO] skip non existing resourceDirectory /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-skills/agentscope-extensions-skill-git-repository/src/main/resources
+[INFO] 
+[INFO] --- flatten:1.7.3:flatten (flatten) @ agentscope-extensions-skill-git-repository ---
+[INFO] Generating flattened POM of project io.agentscope:agentscope-extensions-skill-git-repository:jar:2.0.4...
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ agentscope-extensions-skill-git-repository ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 1 source file with javac [debug release 17] to target/classes
+[INFO] 
+[INFO] --- spotless:3.4.0:check (default) @ agentscope-extensions-skill-git-repository ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- resources:3.3.1:testResources (default-testResources) @ agentscope-extensions-skill-git-repository ---
+[INFO] skip non existing resourceDirectory /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-skills/agentscope-extensions-skill-git-repository/src/test/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ agentscope-extensions-skill-git-repository ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 1 source file with javac [debug release 17] to target/test-classes
+[INFO] 
+[INFO] --- surefire:3.5.5:test (default-test) @ agentscope-extensions-skill-git-repository ---
+[INFO] 
+[INFO] --- jacoco:0.8.14:report (report) @ agentscope-extensions-skill-git-repository ---
+[INFO] Skipping JaCoCo execution due to missing execution data file.
+[INFO] 
+[INFO] --- jar:3.4.2:jar (default-jar) @ agentscope-extensions-skill-git-repository ---
+[INFO] Building jar: /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-skills/agentscope-extensions-skill-git-repository/target/agentscope-extensions-skill-git-repository-2.0.4.jar
+[INFO] 
+[INFO] --- javadoc:3.12.0:jar (default) @ agentscope-extensions-skill-git-repository ---
+[INFO] Skipping javadoc generation
+[INFO] 
+[INFO] >>> source:3.4.0:jar (generate-sources) > generate-sources @ agentscope-extensions-skill-git-repository >>>
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions-skill-git-repository ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-skills/agentscope-extensions-skill-git-repository/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] <<< source:3.4.0:jar (generate-sources) < generate-sources @ agentscope-extensions-skill-git-repository <<<
+[INFO] 
+[INFO] 
+[INFO] --- source:3.4.0:jar (generate-sources) @ agentscope-extensions-skill-git-repository ---
+[INFO] Building jar: /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-skills/agentscope-extensions-skill-git-repository/target/agentscope-extensions-skill-git-repository-2.0.4-sources.jar
+[INFO] 
+[INFO] ------------------< io.agentscope:agentscope-service >------------------
+[INFO] Building AgentScope Java - Service 2.0.4                          [9/17]
+[INFO]   from agentscope-service/pom.xml
+[INFO] --------------------------------[ pom ]---------------------------------
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-service ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-service/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] --- flatten:1.7.3:flatten (flatten) @ agentscope-service ---
+[INFO] Generating flattened POM of project io.agentscope:agentscope-service:pom:2.0.4...
+[INFO] 
+[INFO] --- spotless:3.4.0:check (default) @ agentscope-service ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- jacoco:0.8.14:report (report) @ agentscope-service ---
+[INFO] Skipping JaCoCo execution due to missing execution data file.
+[INFO] 
+[INFO] --- javadoc:3.12.0:jar (default) @ agentscope-service ---
+[INFO] Skipping javadoc generation
+[INFO] 
+[INFO] >>> source:3.4.0:jar (generate-sources) > generate-sources @ agentscope-service >>>
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-service ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-service/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] <<< source:3.4.0:jar (generate-sources) < generate-sources @ agentscope-service <<<
+[INFO] 
+[INFO] 
+[INFO] --- source:3.4.0:jar (generate-sources) @ agentscope-service ---
+[INFO] 
+[INFO] --------------------< io.agentscope:service-common >--------------------
+[INFO] Building AgentScope Java - Service Common 2.0.4                  [10/17]
+[INFO]   from agentscope-service/service-common/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ service-common ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-service/service-common/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] --- resources:3.3.1:resources (default-resources) @ service-common ---
+[INFO] skip non existing resourceDirectory /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-service/service-common/src/main/resources
+[INFO] 
+[INFO] --- flatten:1.7.3:flatten (flatten) @ service-common ---
+[INFO] Generating flattened POM of project io.agentscope:service-common:jar:2.0.4...
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ service-common ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 109 source files with javac [debug release 17] to target/classes
+[INFO] 
+[INFO] --- spotless:3.4.0:check (default) @ service-common ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- resources:3.3.1:testResources (default-testResources) @ service-common ---
+[INFO] skip non existing resourceDirectory /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-service/service-common/src/test/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ service-common ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 11 source files with javac [debug release 17] to target/test-classes
+[INFO] 
+[INFO] --- surefire:3.5.5:test (default-test) @ service-common ---
+[INFO] 
+[INFO] --- jacoco:0.8.14:report (report) @ service-common ---
+[INFO] Skipping JaCoCo execution due to missing execution data file.
+[INFO] 
+[INFO] --- jar:3.4.2:jar (default-jar) @ service-common ---
+[INFO] Building jar: /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-service/service-common/target/service-common-2.0.4.jar
+[INFO] 
+[INFO] --- javadoc:3.12.0:jar (default) @ service-common ---
+[INFO] Skipping javadoc generation
+[INFO] 
+[INFO] >>> source:3.4.0:jar (generate-sources) > generate-sources @ service-common >>>
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ service-common ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-service/service-common/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] <<< source:3.4.0:jar (generate-sources) < generate-sources @ service-common <<<
+[INFO] 
+[INFO] 
+[INFO] --- source:3.4.0:jar (generate-sources) @ service-common ---
+[INFO] Building jar: /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-service/service-common/target/service-common-2.0.4-sources.jar
+[INFO] 
+[INFO] -------------< io.agentscope:agentscope-extensions-aistio >-------------
+[INFO] Building AgentScope Java - Extensions - aistio Data Plane SDK 2.0.4 [11/17]
+[INFO]   from agentscope-extensions/agentscope-extensions-aistio/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions-aistio ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] --- resources:3.3.1:copy-resources (stage-asdp-proto) @ agentscope-extensions-aistio ---
+[INFO] Copying 1 resource from ../../agentscope-service/aistio/internal/asdp to target/proto
+[INFO] 
+[INFO] --- protobuf:0.6.1:compile (default) @ agentscope-extensions-aistio ---
+[INFO] Compiling 1 proto file(s) to /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/target/generated-sources/protobuf/java
+[INFO] 
+[INFO] --- protobuf:0.6.1:compile-custom (default) @ agentscope-extensions-aistio ---
+[INFO] Compiling 1 proto file(s) to /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/target/generated-sources/protobuf/grpc-java
+[INFO] 
+[INFO] --- resources:3.3.1:resources (default-resources) @ agentscope-extensions-aistio ---
+[INFO] skip non existing resourceDirectory /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/src/main/resources
+[INFO] Copying 1 resource from target/proto to target/classes
+[INFO] Copying 1 resource from target/proto to target/classes
+[INFO] 
+[INFO] --- flatten:1.7.3:flatten (flatten) @ agentscope-extensions-aistio ---
+[INFO] Generating flattened POM of project io.agentscope:agentscope-extensions-aistio:jar:2.0.4...
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ agentscope-extensions-aistio ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 90 source files with javac [debug release 17] to target/classes
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/src/main/java/io/agentscope/extensions/aistio/adapter/HarnessWorkspaceAgentFactory.java: /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/src/main/java/io/agentscope/extensions/aistio/adapter/HarnessWorkspaceAgentFactory.java使用或覆盖了已过时的 API。
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/src/main/java/io/agentscope/extensions/aistio/adapter/HarnessWorkspaceAgentFactory.java: 有关详细信息, 请使用 -Xlint:deprecation 重新编译。
+[INFO] 
+[INFO] --- spotless:3.4.0:check (default) @ agentscope-extensions-aistio ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- resources:3.3.1:testResources (default-testResources) @ agentscope-extensions-aistio ---
+[INFO] skip non existing resourceDirectory /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/src/test/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ agentscope-extensions-aistio ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 14 source files with javac [debug release 17] to target/test-classes
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/src/test/java/io/agentscope/extensions/aistio/StubAgent.java:[115,24] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,com.fasterxml.jackson.databind.JsonNode) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/src/test/java/io/agentscope/extensions/aistio/StubAgent.java:[110,24] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,java.lang.Class<?>) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/src/test/java/io/agentscope/extensions/aistio/StubAgent.java:[105,24] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/src/test/java/io/agentscope/extensions/aistio/StubAgent.java: /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/src/test/java/io/agentscope/extensions/aistio/StubAgent.java使用或覆盖了已过时的 API。
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/src/test/java/io/agentscope/extensions/aistio/StubAgent.java: 有关详细信息, 请使用 -Xlint:deprecation 重新编译。
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/src/test/java/io/agentscope/extensions/aistio/store/ControlPlaneSessionTurnGateTest.java: /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/src/test/java/io/agentscope/extensions/aistio/store/ControlPlaneSessionTurnGateTest.java使用了未经检查或不安全的操作。
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/src/test/java/io/agentscope/extensions/aistio/store/ControlPlaneSessionTurnGateTest.java: 有关详细信息, 请使用 -Xlint:unchecked 重新编译。
+[INFO] 
+[INFO] --- surefire:3.5.5:test (default-test) @ agentscope-extensions-aistio ---
+[INFO] 
+[INFO] --- jacoco:0.8.14:report (report) @ agentscope-extensions-aistio ---
+[INFO] Skipping JaCoCo execution due to missing execution data file.
+[INFO] 
+[INFO] --- jar:3.4.2:jar (default-jar) @ agentscope-extensions-aistio ---
+[INFO] Building jar: /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/target/agentscope-extensions-aistio-2.0.4.jar
+[INFO] 
+[INFO] --- javadoc:3.12.0:jar (default) @ agentscope-extensions-aistio ---
+[INFO] Skipping javadoc generation
+[INFO] 
+[INFO] >>> source:3.4.0:jar (generate-sources) > generate-sources @ agentscope-extensions-aistio >>>
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions-aistio ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] --- resources:3.3.1:copy-resources (stage-asdp-proto) @ agentscope-extensions-aistio ---
+[INFO] Copying 1 resource from ../../agentscope-service/aistio/internal/asdp to target/proto
+[INFO] 
+[INFO] --- protobuf:0.6.1:compile (default) @ agentscope-extensions-aistio ---
+[INFO] Compiling 1 proto file(s) to /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/target/generated-sources/protobuf/java
+[INFO] 
+[INFO] --- protobuf:0.6.1:compile-custom (default) @ agentscope-extensions-aistio ---
+[INFO] Compiling 1 proto file(s) to /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/target/generated-sources/protobuf/grpc-java
+[INFO] 
+[INFO] <<< source:3.4.0:jar (generate-sources) < generate-sources @ agentscope-extensions-aistio <<<
+[INFO] 
+[INFO] 
+[INFO] --- source:3.4.0:jar (generate-sources) @ agentscope-extensions-aistio ---
+[INFO] Building jar: /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/target/agentscope-extensions-aistio-2.0.4-sources.jar
+[INFO] 
+[INFO] ------------< io.agentscope:agentscope-extensions-sandbox >-------------
+[INFO] Building AgentScope Java - Extensions - Sandbox 2.0.4            [12/17]
+[INFO]   from agentscope-extensions/agentscope-extensions-sandbox/pom.xml
+[INFO] --------------------------------[ pom ]---------------------------------
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions-sandbox ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-sandbox/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] --- flatten:1.7.3:flatten (flatten) @ agentscope-extensions-sandbox ---
+[INFO] Generating flattened POM of project io.agentscope:agentscope-extensions-sandbox:pom:2.0.4...
+[INFO] 
+[INFO] --- spotless:3.4.0:check (default) @ agentscope-extensions-sandbox ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- jacoco:0.8.14:report (report) @ agentscope-extensions-sandbox ---
+[INFO] Skipping JaCoCo execution due to missing execution data file.
+[INFO] 
+[INFO] --- javadoc:3.12.0:jar (default) @ agentscope-extensions-sandbox ---
+[INFO] Skipping javadoc generation
+[INFO] 
+[INFO] >>> source:3.4.0:jar (generate-sources) > generate-sources @ agentscope-extensions-sandbox >>>
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions-sandbox ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-sandbox/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] <<< source:3.4.0:jar (generate-sources) < generate-sources @ agentscope-extensions-sandbox <<<
+[INFO] 
+[INFO] 
+[INFO] --- source:3.4.0:jar (generate-sources) @ agentscope-extensions-sandbox ---
+[INFO] 
+[INFO] ----------< io.agentscope:agentscope-extensions-sandbox-e2b >-----------
+[INFO] Building AgentScope Java - Extensions - Sandbox - Ue2b 2.0.4     [13/17]
+[INFO]   from agentscope-extensions/agentscope-extensions-sandbox/agentscope-extensions-sandbox-e2b/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions-sandbox-e2b ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-sandbox/agentscope-extensions-sandbox-e2b/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] --- resources:3.3.1:resources (default-resources) @ agentscope-extensions-sandbox-e2b ---
+[INFO] skip non existing resourceDirectory /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-sandbox/agentscope-extensions-sandbox-e2b/src/main/resources
+[INFO] 
+[INFO] --- flatten:1.7.3:flatten (flatten) @ agentscope-extensions-sandbox-e2b ---
+[INFO] Generating flattened POM of project io.agentscope:agentscope-extensions-sandbox-e2b:jar:2.0.4...
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ agentscope-extensions-sandbox-e2b ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 13 source files with javac [debug release 17] to target/classes
+[INFO] 
+[INFO] --- spotless:3.4.0:check (default) @ agentscope-extensions-sandbox-e2b ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- resources:3.3.1:testResources (default-testResources) @ agentscope-extensions-sandbox-e2b ---
+[INFO] skip non existing resourceDirectory /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-sandbox/agentscope-extensions-sandbox-e2b/src/test/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ agentscope-extensions-sandbox-e2b ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 5 source files with javac [debug release 17] to target/test-classes
+[INFO] 
+[INFO] --- surefire:3.5.5:test (default-test) @ agentscope-extensions-sandbox-e2b ---
+[INFO] 
+[INFO] --- jacoco:0.8.14:report (report) @ agentscope-extensions-sandbox-e2b ---
+[INFO] Skipping JaCoCo execution due to missing execution data file.
+[INFO] 
+[INFO] --- jar:3.4.2:jar (default-jar) @ agentscope-extensions-sandbox-e2b ---
+[INFO] Building jar: /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-sandbox/agentscope-extensions-sandbox-e2b/target/agentscope-extensions-sandbox-e2b-2.0.4.jar
+[INFO] 
+[INFO] --- javadoc:3.12.0:jar (default) @ agentscope-extensions-sandbox-e2b ---
+[INFO] Skipping javadoc generation
+[INFO] 
+[INFO] >>> source:3.4.0:jar (generate-sources) > generate-sources @ agentscope-extensions-sandbox-e2b >>>
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions-sandbox-e2b ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-sandbox/agentscope-extensions-sandbox-e2b/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] <<< source:3.4.0:jar (generate-sources) < generate-sources @ agentscope-extensions-sandbox-e2b <<<
+[INFO] 
+[INFO] 
+[INFO] --- source:3.4.0:jar (generate-sources) @ agentscope-extensions-sandbox-e2b ---
+[INFO] Building jar: /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-sandbox/agentscope-extensions-sandbox-e2b/target/agentscope-extensions-sandbox-e2b-2.0.4-sources.jar
+[INFO] 
+[INFO] -------------< io.agentscope:agentscope-extensions-model >--------------
+[INFO] Building AgentScope Java - Extensions - Model 2.0.4              [14/17]
+[INFO]   from agentscope-extensions/agentscope-extensions-model/pom.xml
+[INFO] --------------------------------[ pom ]---------------------------------
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions-model ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-model/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] --- flatten:1.7.3:flatten (flatten) @ agentscope-extensions-model ---
+[INFO] Generating flattened POM of project io.agentscope:agentscope-extensions-model:pom:2.0.4...
+[INFO] 
+[INFO] --- spotless:3.4.0:check (default) @ agentscope-extensions-model ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- jacoco:0.8.14:report (report) @ agentscope-extensions-model ---
+[INFO] Skipping JaCoCo execution due to missing execution data file.
+[INFO] 
+[INFO] --- javadoc:3.12.0:jar (default) @ agentscope-extensions-model ---
+[INFO] Skipping javadoc generation
+[INFO] 
+[INFO] >>> source:3.4.0:jar (generate-sources) > generate-sources @ agentscope-extensions-model >>>
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions-model ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-model/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] <<< source:3.4.0:jar (generate-sources) < generate-sources @ agentscope-extensions-model <<<
+[INFO] 
+[INFO] 
+[INFO] --- source:3.4.0:jar (generate-sources) @ agentscope-extensions-model ---
+[INFO] 
+[INFO] --------< io.agentscope:agentscope-extensions-model-dashscope >---------
+[INFO] Building AgentScope Java - Extensions - Model - DashScope 2.0.4  [15/17]
+[INFO]   from agentscope-extensions/agentscope-extensions-model/agentscope-extensions-model-dashscope/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions-model-dashscope ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-model/agentscope-extensions-model-dashscope/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] --- resources:3.3.1:resources (default-resources) @ agentscope-extensions-model-dashscope ---
+[INFO] Copying 1 resource from src/main/resources to target/classes
+[INFO] 
+[INFO] --- flatten:1.7.3:flatten (flatten) @ agentscope-extensions-model-dashscope ---
+[INFO] Generating flattened POM of project io.agentscope:agentscope-extensions-model-dashscope:jar:2.0.4...
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ agentscope-extensions-model-dashscope ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 29 source files with javac [debug release 17] to target/classes
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-model/agentscope-extensions-model-dashscope/src/main/java/io/agentscope/extensions/model/dashscope/DashScopeModelProvider.java: /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-model/agentscope-extensions-model-dashscope/src/main/java/io/agentscope/extensions/model/dashscope/DashScopeModelProvider.java使用了未经检查或不安全的操作。
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-model/agentscope-extensions-model-dashscope/src/main/java/io/agentscope/extensions/model/dashscope/DashScopeModelProvider.java: 有关详细信息, 请使用 -Xlint:unchecked 重新编译。
+[INFO] 
+[INFO] --- spotless:3.4.0:check (default) @ agentscope-extensions-model-dashscope ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- resources:3.3.1:testResources (default-testResources) @ agentscope-extensions-model-dashscope ---
+[INFO] skip non existing resourceDirectory /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-model/agentscope-extensions-model-dashscope/src/test/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ agentscope-extensions-model-dashscope ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 22 source files with javac [debug release 17] to target/test-classes
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-model/agentscope-extensions-model-dashscope/src/test/java/io/agentscope/extensions/model/dashscope/tool/DashScopeMultiModalToolTest.java: /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-model/agentscope-extensions-model-dashscope/src/test/java/io/agentscope/extensions/model/dashscope/tool/DashScopeMultiModalToolTest.java使用了未经检查或不安全的操作。
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-model/agentscope-extensions-model-dashscope/src/test/java/io/agentscope/extensions/model/dashscope/tool/DashScopeMultiModalToolTest.java: 有关详细信息, 请使用 -Xlint:unchecked 重新编译。
+[INFO] 
+[INFO] --- surefire:3.5.5:test (default-test) @ agentscope-extensions-model-dashscope ---
+[INFO] 
+[INFO] --- jacoco:0.8.14:report (report) @ agentscope-extensions-model-dashscope ---
+[INFO] Skipping JaCoCo execution due to missing execution data file.
+[INFO] 
+[INFO] --- jar:3.4.2:jar (default-jar) @ agentscope-extensions-model-dashscope ---
+[INFO] Building jar: /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-model/agentscope-extensions-model-dashscope/target/agentscope-extensions-model-dashscope-2.0.4.jar
+[INFO] 
+[INFO] --- javadoc:3.12.0:jar (default) @ agentscope-extensions-model-dashscope ---
+[INFO] Skipping javadoc generation
+[INFO] 
+[INFO] >>> source:3.4.0:jar (generate-sources) > generate-sources @ agentscope-extensions-model-dashscope >>>
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions-model-dashscope ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-model/agentscope-extensions-model-dashscope/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] <<< source:3.4.0:jar (generate-sources) < generate-sources @ agentscope-extensions-model-dashscope <<<
+[INFO] 
+[INFO] 
+[INFO] --- source:3.4.0:jar (generate-sources) @ agentscope-extensions-model-dashscope ---
+[INFO] Building jar: /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-model/agentscope-extensions-model-dashscope/target/agentscope-extensions-model-dashscope-2.0.4-sources.jar
+[INFO] 
+[INFO] -------------< io.agentscope:agentscope-extensions-mysql >--------------
+[INFO] Building AgentScope Java - Extensions - MySQL 2.0.4              [16/17]
+[INFO]   from agentscope-extensions/agentscope-extensions-mysql/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions-mysql ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-mysql/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] --- resources:3.3.1:resources (default-resources) @ agentscope-extensions-mysql ---
+[INFO] skip non existing resourceDirectory /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-mysql/src/main/resources
+[INFO] 
+[INFO] --- flatten:1.7.3:flatten (flatten) @ agentscope-extensions-mysql ---
+[INFO] Generating flattened POM of project io.agentscope:agentscope-extensions-mysql:jar:2.0.4...
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ agentscope-extensions-mysql ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 11 source files with javac [debug release 17] to target/classes
+[INFO] 
+[INFO] --- spotless:3.4.0:check (default) @ agentscope-extensions-mysql ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- resources:3.3.1:testResources (default-testResources) @ agentscope-extensions-mysql ---
+[INFO] skip non existing resourceDirectory /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-mysql/src/test/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ agentscope-extensions-mysql ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 2 source files with javac [debug release 17] to target/test-classes
+[INFO] 
+[INFO] --- surefire:3.5.5:test (default-test) @ agentscope-extensions-mysql ---
+[INFO] 
+[INFO] --- jacoco:0.8.14:report (report) @ agentscope-extensions-mysql ---
+[INFO] Skipping JaCoCo execution due to missing execution data file.
+[INFO] 
+[INFO] --- jar:3.4.2:jar (default-jar) @ agentscope-extensions-mysql ---
+[INFO] Building jar: /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-mysql/target/agentscope-extensions-mysql-2.0.4.jar
+[INFO] 
+[INFO] --- javadoc:3.12.0:jar (default) @ agentscope-extensions-mysql ---
+[INFO] Skipping javadoc generation
+[INFO] 
+[INFO] >>> source:3.4.0:jar (generate-sources) > generate-sources @ agentscope-extensions-mysql >>>
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions-mysql ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-mysql/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] <<< source:3.4.0:jar (generate-sources) < generate-sources @ agentscope-extensions-mysql <<<
+[INFO] 
+[INFO] 
+[INFO] --- source:3.4.0:jar (generate-sources) @ agentscope-extensions-mysql ---
+[INFO] Building jar: /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-extensions/agentscope-extensions-mysql/target/agentscope-extensions-mysql-2.0.4-sources.jar
+[INFO] 
+[INFO] ------------------< io.agentscope:service-dataplane >-------------------
+[INFO] Building AgentScope Java - Service Data Plane 2.0.4              [17/17]
+[INFO]   from agentscope-service/service-dataplane/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ service-dataplane ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-service/service-dataplane/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] --- resources:3.3.1:resources (default-resources) @ service-dataplane ---
+[INFO] Copying 1 resource from src/main/resources to target/classes
+[INFO] 
+[INFO] --- flatten:1.7.3:flatten (flatten) @ service-dataplane ---
+[INFO] Generating flattened POM of project io.agentscope:service-dataplane:jar:2.0.4...
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ service-dataplane ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 50 source files with javac [debug release 17] to target/classes
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/DataSessionService.java:[45,32] 未使用 @Deprecated 对已过时的项目进行批注
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/DataSessionService.java:[48,32] 未使用 @Deprecated 对已过时的项目进行批注
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/DataSessionService.java:[51,32] 未使用 @Deprecated 对已过时的项目进行批注
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/DataSessionService.java:[54,32] 未使用 @Deprecated 对已过时的项目进行批注
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/DataSessionService.java:[57,32] 未使用 @Deprecated 对已过时的项目进行批注
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/DataSessionService.java:[60,32] 未使用 @Deprecated 对已过时的项目进行批注
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/DataSessionService.java:[63,32] 未使用 @Deprecated 对已过时的项目进行批注
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/coord/TurnLeaseService.java:[177,22] 未使用 @Deprecated 对已过时的项目进行批注
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/api/AgentScopeContractController.java: 某些输入文件使用或覆盖了已过时的 API。
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/api/AgentScopeContractController.java: 有关详细信息, 请使用 -Xlint:deprecation 重新编译。
+[INFO] 
+[INFO] --- spotless:3.4.0:check (default) @ service-dataplane ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- resources:3.3.1:testResources (default-testResources) @ service-dataplane ---
+[INFO] Copying 1 resource from src/test/resources to target/test-classes
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ service-dataplane ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 27 source files with javac [debug release 17] to target/test-classes
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/toolbus/ToolConfirmationCoordinatorTest.java: /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/toolbus/ToolConfirmationCoordinatorTest.java使用了未经检查或不安全的操作。
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/toolbus/ToolConfirmationCoordinatorTest.java: 有关详细信息, 请使用 -Xlint:unchecked 重新编译。
+[INFO] -------------------------------------------------------------
+[ERROR] COMPILATION ERROR : 
+[INFO] -------------------------------------------------------------
+[ERROR] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/managed/SessionTurnRunnerEvidenceTest.java:[57,59] 对acquire的引用不明确
+  io.agentscope.builder.web.managed.HandsLeaseService 中的方法 acquire(io.agentscope.builder.web.managed.ManagedSessionDto,io.agentscope.builder.web.managed.EnvironmentDto,java.lang.String) 和 io.agentscope.builder.web.managed.HandsLeaseService 中的方法 acquire(io.agentscope.builder.web.managed.ManagedSessionDto,io.agentscope.builder.web.managed.EnvironmentDto,java.time.Duration) 都匹配
+[INFO] 1 error
+[INFO] -------------------------------------------------------------
+[INFO] ------------------------------------------------------------------------
+[INFO] Reactor Summary for AgentScope Java - Parent 2.0.4:
+[INFO] 
+[INFO] AgentScope Java - Parent ........................... SUCCESS [  2.620 s]
+[INFO] AgentScope Java - Core ............................. SUCCESS [ 23.879 s]
+[INFO] AgentScope Java - Extensions ....................... SUCCESS [  0.131 s]
+[INFO] AgentScope Java - Protocol ......................... SUCCESS [  0.101 s]
+[INFO] AgentScope Java - Extensions - AG-UI ............... SUCCESS [  4.665 s]
+[INFO] AgentScope Java - Harness .......................... SUCCESS [  9.778 s]
+[INFO] AgentScope Java - Skills ........................... SUCCESS [  0.058 s]
+[INFO] AgentScope Java - Extensions - Skill Git Repository  SUCCESS [  0.523 s]
+[INFO] AgentScope Java - Service .......................... SUCCESS [  0.432 s]
+[INFO] AgentScope Java - Service Common ................... SUCCESS [  3.027 s]
+[INFO] AgentScope Java - Extensions - aistio Data Plane SDK SUCCESS [ 10.301 s]
+[INFO] AgentScope Java - Extensions - Sandbox ............. SUCCESS [  0.059 s]
+[INFO] AgentScope Java - Extensions - Sandbox - Ue2b ...... SUCCESS [  0.615 s]
+[INFO] AgentScope Java - Extensions - Model ............... SUCCESS [  0.029 s]
+[INFO] AgentScope Java - Extensions - Model - DashScope ... SUCCESS [  2.088 s]
+[INFO] AgentScope Java - Extensions - MySQL ............... SUCCESS [  0.432 s]
+[INFO] AgentScope Java - Service Data Plane ............... FAILURE [  2.900 s]
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD FAILURE
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  01:03 min
+[INFO] Finished at: 2026-11-02T01:57:18+08:00
+[INFO] ------------------------------------------------------------------------
+[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.15.0:testCompile (default-testCompile) on project service-dataplane: Compilation failure
+[ERROR] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/debug-correlation-20261102/upstream/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/managed/SessionTurnRunnerEvidenceTest.java:[57,59] 对acquire的引用不明确
+[ERROR]   io.agentscope.builder.web.managed.HandsLeaseService 中的方法 acquire(io.agentscope.builder.web.managed.ManagedSessionDto,io.agentscope.builder.web.managed.EnvironmentDto,java.lang.String) 和 io.agentscope.builder.web.managed.HandsLeaseService 中的方法 acquire(io.agentscope.builder.web.managed.ManagedSessionDto,io.agentscope.builder.web.managed.EnvironmentDto,java.time.Duration) 都匹配
+[ERROR] 
+[ERROR] -> [Help 1]
+[ERROR] 
+[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+[ERROR] Re-run Maven using the -X switch to enable full debug logging.
+[ERROR] 
+[ERROR] For more information about the errors and possible solutions, please read the following articles:
+[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException
+[ERROR] 
+[ERROR] After correcting the problems, you can resume the build with the command
+[ERROR]   mvn <args> -rf :service-dataplane

@@ -1,0 +1,277 @@
+{
+  "schemaVersion": "agent-testing-compat/1",
+  "notes": [
+    "Wire validation, Zod refinements and evaluation are distinct checks. Java ContractValidator verifies wireValid; Java AgentTestingApi validates refinements and performs official-event evaluation in platform tests.",
+    "All data is controlled test input. No model or MCP service is invoked."
+  ],
+  "validationCases": [
+    {
+      "name": "valid-suite",
+      "schema": "suite",
+      "input": {
+        "name": "Suite",
+        "applicationId": "123e4567-e89b-42d3-a456-426614174000",
+        "cases": [
+          {
+            "id": "case-1",
+            "name": "Controlled",
+            "input": "hello",
+            "expectedText": "answer",
+            "mustCall": [
+              "exact_tool"
+            ],
+            "mustNotCall": [
+              "forbidden"
+            ]
+          }
+        ]
+      },
+      "wireValid": true,
+      "zodValid": true
+    },
+    {
+      "name": "duplicate-case-id",
+      "schema": "suite",
+      "input": {
+        "name": "Suite",
+        "applicationId": "123e4567-e89b-42d3-a456-426614174000",
+        "cases": [
+          {
+            "id": "case-1",
+            "name": "Controlled",
+            "input": "hello",
+            "expectedText": "answer",
+            "mustCall": [
+              "exact_tool"
+            ],
+            "mustNotCall": [
+              "forbidden"
+            ]
+          },
+          {
+            "id": "case-1",
+            "name": "Controlled",
+            "input": "hello",
+            "expectedText": "answer",
+            "mustCall": [
+              "exact_tool"
+            ],
+            "mustNotCall": [
+              "forbidden"
+            ]
+          }
+        ]
+      },
+      "wireValid": true,
+      "zodValid": false,
+      "refinement": "Cross-element case ID uniqueness is a domain refinement, not a JSON Schema guarantee."
+    },
+    {
+      "name": "conflicting-tool-assertion",
+      "schema": "suite",
+      "input": {
+        "name": "Suite",
+        "applicationId": "123e4567-e89b-42d3-a456-426614174000",
+        "cases": [
+          {
+            "id": "case-1",
+            "name": "Controlled",
+            "input": "hello",
+            "expectedText": "answer",
+            "mustCall": [
+              "exact_tool"
+            ],
+            "mustNotCall": [
+              "exact_tool"
+            ]
+          }
+        ]
+      },
+      "wireValid": true,
+      "zodValid": false,
+      "refinement": "Intersecting mustCall/mustNotCall is a domain refinement, not a JSON Schema guarantee."
+    },
+    {
+      "name": "valid-batch",
+      "schema": "batch",
+      "input": {
+        "suiteVersionId": "123e4567-e89b-42d3-a456-426614174000",
+        "candidateVersionId": "223e4567-e89b-42d3-a456-426614174000",
+        "confirmedRunCount": 1
+      },
+      "wireValid": true,
+      "zodValid": true
+    },
+    {
+      "name": "zero-confirmed-count",
+      "schema": "batch",
+      "input": {
+        "suiteVersionId": "123e4567-e89b-42d3-a456-426614174000",
+        "candidateVersionId": "223e4567-e89b-42d3-a456-426614174000",
+        "confirmedRunCount": 0
+      },
+      "wireValid": false,
+      "zodValid": false
+    },
+    {
+      "name": "boolean-confirmed-count",
+      "schema": "batch",
+      "input": {
+        "suiteVersionId": "123e4567-e89b-42d3-a456-426614174000",
+        "candidateVersionId": "223e4567-e89b-42d3-a456-426614174000",
+        "confirmedRunCount": true
+      },
+      "wireValid": false,
+      "zodValid": false
+    },
+    {
+      "name": "missing-case-input",
+      "schema": "suite",
+      "input": {
+        "name": "Suite",
+        "applicationId": "123e4567-e89b-42d3-a456-426614174000",
+        "cases": [
+          {
+            "id": "case-1",
+            "name": "Controlled",
+            "expectedText": "answer",
+            "mustCall": [
+              "exact_tool"
+            ],
+            "mustNotCall": [
+              "forbidden"
+            ]
+          }
+        ]
+      },
+      "wireValid": false,
+      "zodValid": false
+    },
+    {
+      "name": "unknown-suite-field",
+      "schema": "suite",
+      "input": {
+        "name": "Suite",
+        "applicationId": "123e4567-e89b-42d3-a456-426614174000",
+        "cases": [
+          {
+            "id": "case-1",
+            "name": "Controlled",
+            "input": "hello",
+            "expectedText": "answer",
+            "mustCall": [
+              "exact_tool"
+            ],
+            "mustNotCall": [
+              "forbidden"
+            ]
+          }
+        ],
+        "unexpected": "must reject"
+      },
+      "wireValid": false,
+      "zodValid": false
+    },
+    {
+      "name": "invalid-version-identifier",
+      "schema": "batch",
+      "input": {
+        "suiteVersionId": "123e4567-e89b-42d3-a456-426614174000",
+        "candidateVersionId": "not-a-uuid",
+        "confirmedRunCount": 1
+      },
+      "wireValid": false,
+      "zodValid": false
+    },
+    {
+      "name": "empty-suite",
+      "schema": "suite",
+      "input": {
+        "name": "Suite",
+        "applicationId": "123e4567-e89b-42d3-a456-426614174000",
+        "cases": []
+      },
+      "wireValid": false,
+      "zodValid": false
+    }
+  ],
+  "evaluationCases": [
+    {
+      "name": "text-and-exact-tool-pass",
+      "test": {
+        "id": "case-1",
+        "name": "Controlled",
+        "input": "hello",
+        "expectedText": "answer",
+        "mustCall": [
+          "exact_tool"
+        ],
+        "mustNotCall": [
+          "forbidden"
+        ]
+      },
+      "run": {
+        "status": "succeeded",
+        "output": "Controlled answer"
+      },
+      "tools": [
+        "exact_tool"
+      ],
+      "expected": {
+        "status": "passed",
+        "failures": []
+      }
+    },
+    {
+      "name": "missing-required-tool-fails",
+      "test": {
+        "id": "case-1",
+        "name": "Controlled",
+        "input": "hello",
+        "expectedText": "answer",
+        "mustCall": [
+          "exact_tool"
+        ],
+        "mustNotCall": [
+          "forbidden"
+        ]
+      },
+      "run": {
+        "status": "succeeded",
+        "output": "answer"
+      },
+      "tools": [],
+      "expected": {
+        "status": "failed",
+        "failures": [
+          "未调用必需工具：exact_tool"
+        ]
+      }
+    },
+    {
+      "name": "unknown-official-run-is-not-passed",
+      "test": {
+        "id": "case-1",
+        "name": "Controlled",
+        "input": "hello",
+        "expectedText": "answer",
+        "mustCall": [
+          "exact_tool"
+        ],
+        "mustNotCall": [
+          "forbidden"
+        ]
+      },
+      "run": {
+        "status": "unknown"
+      },
+      "tools": [],
+      "expected": {
+        "status": "failed",
+        "failures": [
+          "运行状态：unknown"
+        ]
+      }
+    }
+  ]
+}

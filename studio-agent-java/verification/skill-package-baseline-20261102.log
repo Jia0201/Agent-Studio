@@ -1,0 +1,909 @@
+[INFO] Scanning for projects...
+[WARNING] 
+[WARNING] Some problems were encountered while building the effective model for io.agentscope:agentscope-extensions-aistio:jar:2.0.4
+[WARNING] 'build.plugins.plugin.version' for org.apache.maven.plugins:maven-resources-plugin is missing. @ io.agentscope:agentscope-extensions-aistio:${revision}, /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/pom.xml, line 133, column 21
+[WARNING] 
+[WARNING] It is highly recommended to fix these problems because they threaten the stability of your build.
+[WARNING] 
+[WARNING] For this reason, future Maven versions might no longer support building such malformed projects.
+[WARNING] 
+[INFO] ------------------------------------------------------------------------
+[INFO] Detecting the operating system and CPU architecture
+[INFO] ------------------------------------------------------------------------
+[INFO] os.detected.name: osx
+[INFO] os.detected.arch: x86_64
+[INFO] os.detected.bitness: 64
+[INFO] os.detected.version: 15.4
+[INFO] os.detected.version.major: 15
+[INFO] os.detected.version.minor: 4
+[INFO] os.detected.classifier: osx-x86_64
+[INFO] ------------------------------------------------------------------------
+[INFO] Reactor Build Order:
+[INFO] 
+[INFO] AgentScope Java - Parent                                           [pom]
+[INFO] AgentScope Java - Core                                             [jar]
+[INFO] AgentScope Java - Extensions                                       [pom]
+[INFO] AgentScope Java - Protocol                                         [pom]
+[INFO] AgentScope Java - Extensions - AG-UI                               [jar]
+[INFO] AgentScope Java - Harness                                          [jar]
+[INFO] AgentScope Java - Skills                                           [pom]
+[INFO] AgentScope Java - Extensions - Skill Git Repository                [jar]
+[INFO] AgentScope Java - Service                                          [pom]
+[INFO] AgentScope Java - Service Common                                   [jar]
+[INFO] AgentScope Java - Extensions - aistio Data Plane SDK               [jar]
+[INFO] AgentScope Java - Extensions - Sandbox                             [pom]
+[INFO] AgentScope Java - Extensions - Sandbox - Ue2b                      [jar]
+[INFO] AgentScope Java - Extensions - Model                               [pom]
+[INFO] AgentScope Java - Extensions - Model - DashScope                   [jar]
+[INFO] AgentScope Java - Extensions - MySQL                               [jar]
+[INFO] AgentScope Java - Service Data Plane                               [jar]
+[INFO] 
+[INFO] ------------------< io.agentscope:agentscope-parent >-------------------
+[INFO] Building AgentScope Java - Parent 2.0.4                           [1/17]
+[INFO]   from pom.xml
+[INFO] --------------------------------[ pom ]---------------------------------
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-parent ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] --- flatten:1.7.3:flatten (flatten) @ agentscope-parent ---
+[INFO] Generating flattened POM of project io.agentscope:agentscope-parent:pom:2.0.4...
+[INFO] 
+[INFO] --- spotless:3.4.0:check (default) @ agentscope-parent ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- jacoco:0.8.14:report (report) @ agentscope-parent ---
+[INFO] Skipping JaCoCo execution due to missing execution data file.
+[INFO] 
+[INFO] --- javadoc:3.12.0:jar (default) @ agentscope-parent ---
+[INFO] Skipping javadoc generation
+[INFO] 
+[INFO] >>> source:3.4.0:jar (generate-sources) > generate-sources @ agentscope-parent >>>
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-parent ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] <<< source:3.4.0:jar (generate-sources) < generate-sources @ agentscope-parent <<<
+[INFO] 
+[INFO] 
+[INFO] --- source:3.4.0:jar (generate-sources) @ agentscope-parent ---
+[INFO] 
+[INFO] -------------------< io.agentscope:agentscope-core >--------------------
+[INFO] Building AgentScope Java - Core 2.0.4                             [2/17]
+[INFO]   from agentscope-core/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-core ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-core/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] --- resources:3.3.1:resources (default-resources) @ agentscope-core ---
+[INFO] Copying 0 resource from src/main/resources to target/classes
+[INFO] Copying 1 resource from src/main/resources to target/classes
+[INFO] The encoding used to copy filtered properties files have not been set. This means that the same encoding will be used to copy filtered properties files as when copying other filtered resources. This might not be what you want! Run your build with --debug to see which files might be affected. Read more at https://maven.apache.org/plugins/maven-resources-plugin/examples/filtering-properties-files.html
+[INFO] 
+[INFO] --- flatten:1.5.0:flatten (flatten) @ agentscope-core ---
+[INFO] Generating flattened POM of project io.agentscope:agentscope-core:jar:2.0.4...
+[INFO] 
+[INFO] --- compiler:3.11.0:compile (default-compile) @ agentscope-core ---
+[INFO] Nothing to compile - all classes are up to date
+[INFO] 
+[INFO] --- spotless:3.4.0:check (default) @ agentscope-core ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- antrun:3.2.0:run (verify-version-resource-filtered) @ agentscope-core ---
+[INFO] Executing tasks
+[INFO] Executed tasks
+[INFO] 
+[INFO] --- resources:3.3.1:testResources (default-testResources) @ agentscope-core ---
+[INFO] Copying 20 resources from src/test/resources to target/test-classes
+[INFO] Copying 1 resource from src/test/resources to target/test-classes
+[INFO] The encoding used to copy filtered properties files have not been set. This means that the same encoding will be used to copy filtered properties files as when copying other filtered resources. This might not be what you want! Run your build with --debug to see which files might be affected. Read more at https://maven.apache.org/plugins/maven-resources-plugin/examples/filtering-properties-files.html
+[INFO] 
+[INFO] --- compiler:3.11.0:testCompile (default-testCompile) @ agentscope-core ---
+[INFO] Nothing to compile - all classes are up to date
+[INFO] 
+[INFO] --- surefire:3.1.2:test (default-test) @ agentscope-core ---
+[INFO] 
+[INFO] --- jacoco:0.8.14:report (report) @ agentscope-core ---
+[INFO] Skipping JaCoCo execution due to missing execution data file.
+[INFO] 
+[INFO] --- jar:3.4.2:jar (default-jar) @ agentscope-core ---
+[INFO] 
+[INFO] --- javadoc:3.5.0:jar (default) @ agentscope-core ---
+[INFO] Skipping javadoc generation
+[INFO] 
+[INFO] >>> source:3.3.1:jar (generate-sources) > generate-sources @ agentscope-core >>>
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-core ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-core/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] <<< source:3.3.1:jar (generate-sources) < generate-sources @ agentscope-core <<<
+[INFO] 
+[INFO] 
+[INFO] --- source:3.3.1:jar (generate-sources) @ agentscope-core ---
+[INFO] 
+[INFO] --- jar:3.4.2:test-jar (default) @ agentscope-core ---
+[INFO] 
+[INFO] ----------------< io.agentscope:agentscope-extensions >-----------------
+[INFO] Building AgentScope Java - Extensions 2.0.4                       [3/17]
+[INFO]   from agentscope-extensions/pom.xml
+[INFO] --------------------------------[ pom ]---------------------------------
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] --- flatten:1.7.3:flatten (flatten) @ agentscope-extensions ---
+[INFO] Generating flattened POM of project io.agentscope:agentscope-extensions:pom:2.0.4...
+[INFO] 
+[INFO] --- spotless:3.4.0:check (default) @ agentscope-extensions ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- jacoco:0.8.14:report (report) @ agentscope-extensions ---
+[INFO] Skipping JaCoCo execution due to missing execution data file.
+[INFO] 
+[INFO] --- javadoc:3.12.0:jar (default) @ agentscope-extensions ---
+[INFO] Skipping javadoc generation
+[INFO] 
+[INFO] >>> source:3.4.0:jar (generate-sources) > generate-sources @ agentscope-extensions >>>
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] <<< source:3.4.0:jar (generate-sources) < generate-sources @ agentscope-extensions <<<
+[INFO] 
+[INFO] 
+[INFO] --- source:3.4.0:jar (generate-sources) @ agentscope-extensions ---
+[INFO] 
+[INFO] ------------< io.agentscope:agentscope-extensions-protocol >------------
+[INFO] Building AgentScope Java - Protocol 2.0.4                         [4/17]
+[INFO]   from agentscope-extensions/agentscope-extensions-protocol/pom.xml
+[INFO] --------------------------------[ pom ]---------------------------------
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions-protocol ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] --- flatten:1.7.3:flatten (flatten) @ agentscope-extensions-protocol ---
+[INFO] Generating flattened POM of project io.agentscope:agentscope-extensions-protocol:pom:2.0.4...
+[INFO] 
+[INFO] --- spotless:3.4.0:check (default) @ agentscope-extensions-protocol ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- jacoco:0.8.14:report (report) @ agentscope-extensions-protocol ---
+[INFO] Skipping JaCoCo execution due to missing execution data file.
+[INFO] 
+[INFO] --- javadoc:3.12.0:jar (default) @ agentscope-extensions-protocol ---
+[INFO] Skipping javadoc generation
+[INFO] 
+[INFO] >>> source:3.4.0:jar (generate-sources) > generate-sources @ agentscope-extensions-protocol >>>
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions-protocol ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] <<< source:3.4.0:jar (generate-sources) < generate-sources @ agentscope-extensions-protocol <<<
+[INFO] 
+[INFO] 
+[INFO] --- source:3.4.0:jar (generate-sources) @ agentscope-extensions-protocol ---
+[INFO] 
+[INFO] --------------< io.agentscope:agentscope-extensions-agui >--------------
+[INFO] Building AgentScope Java - Extensions - AG-UI 2.0.4               [5/17]
+[INFO]   from agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions-agui ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] --- resources:3.3.1:resources (default-resources) @ agentscope-extensions-agui ---
+[INFO] skip non existing resourceDirectory /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/main/resources
+[INFO] 
+[INFO] --- flatten:1.7.3:flatten (flatten) @ agentscope-extensions-agui ---
+[INFO] Generating flattened POM of project io.agentscope:agentscope-extensions-agui:jar:2.0.4...
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ agentscope-extensions-agui ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- spotless:3.4.0:check (default) @ agentscope-extensions-agui ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- resources:3.3.1:testResources (default-testResources) @ agentscope-extensions-agui ---
+[INFO] skip non existing resourceDirectory /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/src/test/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ agentscope-extensions-agui ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- surefire:3.5.5:test (default-test) @ agentscope-extensions-agui ---
+[INFO] 
+[INFO] --- jacoco:0.8.14:report (report) @ agentscope-extensions-agui ---
+[INFO] Skipping JaCoCo execution due to missing execution data file.
+[INFO] 
+[INFO] --- jar:3.4.2:jar (default-jar) @ agentscope-extensions-agui ---
+[INFO] 
+[INFO] --- javadoc:3.12.0:jar (default) @ agentscope-extensions-agui ---
+[INFO] Skipping javadoc generation
+[INFO] 
+[INFO] >>> source:3.4.0:jar (generate-sources) > generate-sources @ agentscope-extensions-agui >>>
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions-agui ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-protocol/agentscope-extensions-agui/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] <<< source:3.4.0:jar (generate-sources) < generate-sources @ agentscope-extensions-agui <<<
+[INFO] 
+[INFO] 
+[INFO] --- source:3.4.0:jar (generate-sources) @ agentscope-extensions-agui ---
+[INFO] 
+[INFO] ------------------< io.agentscope:agentscope-harness >------------------
+[INFO] Building AgentScope Java - Harness 2.0.4                          [6/17]
+[INFO]   from agentscope-harness/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-harness ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-harness/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] --- resources:3.3.1:resources (default-resources) @ agentscope-harness ---
+[INFO] Copying 1 resource from src/main/resources to target/classes
+[INFO] 
+[INFO] --- flatten:1.7.3:flatten (flatten) @ agentscope-harness ---
+[INFO] Generating flattened POM of project io.agentscope:agentscope-harness:jar:2.0.4...
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ agentscope-harness ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- spotless:3.4.0:check (default) @ agentscope-harness ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- resources:3.3.1:testResources (default-testResources) @ agentscope-harness ---
+[INFO] skip non existing resourceDirectory /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-harness/src/test/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ agentscope-harness ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- surefire:3.5.5:test (default-test) @ agentscope-harness ---
+[INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+[INFO] 
+[INFO] -------------------------------------------------------
+[INFO]  T E S T S
+[INFO] -------------------------------------------------------
+[INFO] Running io.agentscope.harness.agent.skill.runtime.FixedSkillResourcesTest
+SLF4J(W): No SLF4J providers were found.
+SLF4J(W): Defaulting to no-operation (NOP) logger implementation
+SLF4J(W): See https://www.slf4j.org/codes.html#noProviders for further details.
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.997 s -- in io.agentscope.harness.agent.skill.runtime.FixedSkillResourcesTest
+[INFO] io.agentscope.harness.agent.skill.runtime.FixedSkillResourcesTest.sameLoaderUsesOnlyPerCallFixedResourcesAndDoesNotReadHostFiles -- Time elapsed: 0.839 s
+[INFO] io.agentscope.harness.agent.skill.runtime.FixedSkillResourcesTest.readingScriptResourceOnlyReturnsItsSourceAndCannotExecuteIt -- Time elapsed: 0.017 s
+[INFO] 
+[INFO] Results:
+[INFO] 
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0
+[INFO] 
+[INFO] 
+[INFO] --- jacoco:0.8.14:report (report) @ agentscope-harness ---
+[INFO] Loading execution data file /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-harness/target/jacoco.exec
+[INFO] Analyzed bundle 'AgentScope Java - Harness' with 352 classes
+[INFO] 
+[INFO] --- jar:3.4.2:jar (default-jar) @ agentscope-harness ---
+[INFO] 
+[INFO] --- javadoc:3.12.0:jar (default) @ agentscope-harness ---
+[INFO] Skipping javadoc generation
+[INFO] 
+[INFO] >>> source:3.4.0:jar (generate-sources) > generate-sources @ agentscope-harness >>>
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-harness ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-harness/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] <<< source:3.4.0:jar (generate-sources) < generate-sources @ agentscope-harness <<<
+[INFO] 
+[INFO] 
+[INFO] --- source:3.4.0:jar (generate-sources) @ agentscope-harness ---
+[INFO] 
+[INFO] -------------< io.agentscope:agentscope-extensions-skills >-------------
+[INFO] Building AgentScope Java - Skills 2.0.4                           [7/17]
+[INFO]   from agentscope-extensions/agentscope-extensions-skills/pom.xml
+[INFO] --------------------------------[ pom ]---------------------------------
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions-skills ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-skills/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] --- flatten:1.7.3:flatten (flatten) @ agentscope-extensions-skills ---
+[INFO] Generating flattened POM of project io.agentscope:agentscope-extensions-skills:pom:2.0.4...
+[INFO] 
+[INFO] --- spotless:3.4.0:check (default) @ agentscope-extensions-skills ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- jacoco:0.8.14:report (report) @ agentscope-extensions-skills ---
+[INFO] Skipping JaCoCo execution due to missing execution data file.
+[INFO] 
+[INFO] --- javadoc:3.12.0:jar (default) @ agentscope-extensions-skills ---
+[INFO] Skipping javadoc generation
+[INFO] 
+[INFO] >>> source:3.4.0:jar (generate-sources) > generate-sources @ agentscope-extensions-skills >>>
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions-skills ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-skills/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] <<< source:3.4.0:jar (generate-sources) < generate-sources @ agentscope-extensions-skills <<<
+[INFO] 
+[INFO] 
+[INFO] --- source:3.4.0:jar (generate-sources) @ agentscope-extensions-skills ---
+[INFO] 
+[INFO] ------< io.agentscope:agentscope-extensions-skill-git-repository >------
+[INFO] Building AgentScope Java - Extensions - Skill Git Repository 2.0.4 [8/17]
+[INFO]   from agentscope-extensions/agentscope-extensions-skills/agentscope-extensions-skill-git-repository/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions-skill-git-repository ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-skills/agentscope-extensions-skill-git-repository/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] --- resources:3.3.1:resources (default-resources) @ agentscope-extensions-skill-git-repository ---
+[INFO] skip non existing resourceDirectory /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-skills/agentscope-extensions-skill-git-repository/src/main/resources
+[INFO] 
+[INFO] --- flatten:1.7.3:flatten (flatten) @ agentscope-extensions-skill-git-repository ---
+[INFO] Generating flattened POM of project io.agentscope:agentscope-extensions-skill-git-repository:jar:2.0.4...
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ agentscope-extensions-skill-git-repository ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- spotless:3.4.0:check (default) @ agentscope-extensions-skill-git-repository ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- resources:3.3.1:testResources (default-testResources) @ agentscope-extensions-skill-git-repository ---
+[INFO] skip non existing resourceDirectory /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-skills/agentscope-extensions-skill-git-repository/src/test/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ agentscope-extensions-skill-git-repository ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- surefire:3.5.5:test (default-test) @ agentscope-extensions-skill-git-repository ---
+[INFO] 
+[INFO] --- jacoco:0.8.14:report (report) @ agentscope-extensions-skill-git-repository ---
+[INFO] Skipping JaCoCo execution due to missing execution data file.
+[INFO] 
+[INFO] --- jar:3.4.2:jar (default-jar) @ agentscope-extensions-skill-git-repository ---
+[INFO] 
+[INFO] --- javadoc:3.12.0:jar (default) @ agentscope-extensions-skill-git-repository ---
+[INFO] Skipping javadoc generation
+[INFO] 
+[INFO] >>> source:3.4.0:jar (generate-sources) > generate-sources @ agentscope-extensions-skill-git-repository >>>
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions-skill-git-repository ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-skills/agentscope-extensions-skill-git-repository/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] <<< source:3.4.0:jar (generate-sources) < generate-sources @ agentscope-extensions-skill-git-repository <<<
+[INFO] 
+[INFO] 
+[INFO] --- source:3.4.0:jar (generate-sources) @ agentscope-extensions-skill-git-repository ---
+[INFO] 
+[INFO] ------------------< io.agentscope:agentscope-service >------------------
+[INFO] Building AgentScope Java - Service 2.0.4                          [9/17]
+[INFO]   from agentscope-service/pom.xml
+[INFO] --------------------------------[ pom ]---------------------------------
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-service ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-service/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] --- flatten:1.7.3:flatten (flatten) @ agentscope-service ---
+[INFO] Generating flattened POM of project io.agentscope:agentscope-service:pom:2.0.4...
+[INFO] 
+[INFO] --- spotless:3.4.0:check (default) @ agentscope-service ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- jacoco:0.8.14:report (report) @ agentscope-service ---
+[INFO] Skipping JaCoCo execution due to missing execution data file.
+[INFO] 
+[INFO] --- javadoc:3.12.0:jar (default) @ agentscope-service ---
+[INFO] Skipping javadoc generation
+[INFO] 
+[INFO] >>> source:3.4.0:jar (generate-sources) > generate-sources @ agentscope-service >>>
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-service ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-service/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] <<< source:3.4.0:jar (generate-sources) < generate-sources @ agentscope-service <<<
+[INFO] 
+[INFO] 
+[INFO] --- source:3.4.0:jar (generate-sources) @ agentscope-service ---
+[INFO] 
+[INFO] --------------------< io.agentscope:service-common >--------------------
+[INFO] Building AgentScope Java - Service Common 2.0.4                  [10/17]
+[INFO]   from agentscope-service/service-common/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ service-common ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-service/service-common/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] --- resources:3.3.1:resources (default-resources) @ service-common ---
+[INFO] skip non existing resourceDirectory /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-service/service-common/src/main/resources
+[INFO] 
+[INFO] --- flatten:1.7.3:flatten (flatten) @ service-common ---
+[INFO] Generating flattened POM of project io.agentscope:service-common:jar:2.0.4...
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ service-common ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- spotless:3.4.0:check (default) @ service-common ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- resources:3.3.1:testResources (default-testResources) @ service-common ---
+[INFO] skip non existing resourceDirectory /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-service/service-common/src/test/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ service-common ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- surefire:3.5.5:test (default-test) @ service-common ---
+[INFO] 
+[INFO] --- jacoco:0.8.14:report (report) @ service-common ---
+[INFO] Skipping JaCoCo execution due to missing execution data file.
+[INFO] 
+[INFO] --- jar:3.4.2:jar (default-jar) @ service-common ---
+[INFO] 
+[INFO] --- javadoc:3.12.0:jar (default) @ service-common ---
+[INFO] Skipping javadoc generation
+[INFO] 
+[INFO] >>> source:3.4.0:jar (generate-sources) > generate-sources @ service-common >>>
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ service-common ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-service/service-common/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] <<< source:3.4.0:jar (generate-sources) < generate-sources @ service-common <<<
+[INFO] 
+[INFO] 
+[INFO] --- source:3.4.0:jar (generate-sources) @ service-common ---
+[INFO] 
+[INFO] -------------< io.agentscope:agentscope-extensions-aistio >-------------
+[INFO] Building AgentScope Java - Extensions - aistio Data Plane SDK 2.0.4 [11/17]
+[INFO]   from agentscope-extensions/agentscope-extensions-aistio/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions-aistio ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] --- resources:3.3.1:copy-resources (stage-asdp-proto) @ agentscope-extensions-aistio ---
+[INFO] Copying 1 resource from ../../agentscope-service/aistio/internal/asdp to target/proto
+[INFO] 
+[INFO] --- protobuf:0.6.1:compile (default) @ agentscope-extensions-aistio ---
+[INFO] Compiling 1 proto file(s) to /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/target/generated-sources/protobuf/java
+[INFO] 
+[INFO] --- protobuf:0.6.1:compile-custom (default) @ agentscope-extensions-aistio ---
+[INFO] Compiling 1 proto file(s) to /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/target/generated-sources/protobuf/grpc-java
+[INFO] 
+[INFO] --- resources:3.3.1:resources (default-resources) @ agentscope-extensions-aistio ---
+[INFO] skip non existing resourceDirectory /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/src/main/resources
+[INFO] Copying 1 resource from target/proto to target/classes
+[INFO] Copying 1 resource from target/proto to target/classes
+[INFO] 
+[INFO] --- flatten:1.7.3:flatten (flatten) @ agentscope-extensions-aistio ---
+[INFO] Generating flattened POM of project io.agentscope:agentscope-extensions-aistio:jar:2.0.4...
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ agentscope-extensions-aistio ---
+[INFO] Recompiling the module because of changed source code.
+[INFO] Compiling 90 source files with javac [debug release 17] to target/classes
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/src/main/java/io/agentscope/extensions/aistio/adapter/HarnessWorkspaceAgentFactory.java: /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/src/main/java/io/agentscope/extensions/aistio/adapter/HarnessWorkspaceAgentFactory.java使用或覆盖了已过时的 API。
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/src/main/java/io/agentscope/extensions/aistio/adapter/HarnessWorkspaceAgentFactory.java: 有关详细信息, 请使用 -Xlint:deprecation 重新编译。
+[INFO] 
+[INFO] --- spotless:3.4.0:check (default) @ agentscope-extensions-aistio ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- resources:3.3.1:testResources (default-testResources) @ agentscope-extensions-aistio ---
+[INFO] skip non existing resourceDirectory /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/src/test/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ agentscope-extensions-aistio ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 14 source files with javac [debug release 17] to target/test-classes
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/src/test/java/io/agentscope/extensions/aistio/StubAgent.java:[115,24] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,com.fasterxml.jackson.databind.JsonNode) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/src/test/java/io/agentscope/extensions/aistio/StubAgent.java:[110,24] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions,java.lang.Class<?>) 已过时, 且标记为待删除
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/src/test/java/io/agentscope/extensions/aistio/StubAgent.java:[105,24] io.agentscope.core.agent.StreamableAgent 中的 stream(java.util.List<io.agentscope.core.message.Msg>,io.agentscope.core.agent.StreamOptions) 已过时, 且标记为待删除
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/src/test/java/io/agentscope/extensions/aistio/StubAgent.java: /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/src/test/java/io/agentscope/extensions/aistio/StubAgent.java使用或覆盖了已过时的 API。
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/src/test/java/io/agentscope/extensions/aistio/StubAgent.java: 有关详细信息, 请使用 -Xlint:deprecation 重新编译。
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/src/test/java/io/agentscope/extensions/aistio/store/ControlPlaneSessionTurnGateTest.java: /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/src/test/java/io/agentscope/extensions/aistio/store/ControlPlaneSessionTurnGateTest.java使用了未经检查或不安全的操作。
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/src/test/java/io/agentscope/extensions/aistio/store/ControlPlaneSessionTurnGateTest.java: 有关详细信息, 请使用 -Xlint:unchecked 重新编译。
+[INFO] 
+[INFO] --- surefire:3.5.5:test (default-test) @ agentscope-extensions-aistio ---
+[INFO] 
+[INFO] --- jacoco:0.8.14:report (report) @ agentscope-extensions-aistio ---
+[INFO] Skipping JaCoCo execution due to missing execution data file.
+[INFO] 
+[INFO] --- jar:3.4.2:jar (default-jar) @ agentscope-extensions-aistio ---
+[INFO] Building jar: /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/target/agentscope-extensions-aistio-2.0.4.jar
+[INFO] 
+[INFO] --- javadoc:3.12.0:jar (default) @ agentscope-extensions-aistio ---
+[INFO] Skipping javadoc generation
+[INFO] 
+[INFO] >>> source:3.4.0:jar (generate-sources) > generate-sources @ agentscope-extensions-aistio >>>
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions-aistio ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] --- resources:3.3.1:copy-resources (stage-asdp-proto) @ agentscope-extensions-aistio ---
+[INFO] Copying 1 resource from ../../agentscope-service/aistio/internal/asdp to target/proto
+[INFO] 
+[INFO] --- protobuf:0.6.1:compile (default) @ agentscope-extensions-aistio ---
+[INFO] Compiling 1 proto file(s) to /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/target/generated-sources/protobuf/java
+[INFO] 
+[INFO] --- protobuf:0.6.1:compile-custom (default) @ agentscope-extensions-aistio ---
+[INFO] Compiling 1 proto file(s) to /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/target/generated-sources/protobuf/grpc-java
+[INFO] 
+[INFO] <<< source:3.4.0:jar (generate-sources) < generate-sources @ agentscope-extensions-aistio <<<
+[INFO] 
+[INFO] 
+[INFO] --- source:3.4.0:jar (generate-sources) @ agentscope-extensions-aistio ---
+[INFO] Building jar: /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-aistio/target/agentscope-extensions-aistio-2.0.4-sources.jar
+[INFO] 
+[INFO] ------------< io.agentscope:agentscope-extensions-sandbox >-------------
+[INFO] Building AgentScope Java - Extensions - Sandbox 2.0.4            [12/17]
+[INFO]   from agentscope-extensions/agentscope-extensions-sandbox/pom.xml
+[INFO] --------------------------------[ pom ]---------------------------------
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions-sandbox ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-sandbox/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] --- flatten:1.7.3:flatten (flatten) @ agentscope-extensions-sandbox ---
+[INFO] Generating flattened POM of project io.agentscope:agentscope-extensions-sandbox:pom:2.0.4...
+[INFO] 
+[INFO] --- spotless:3.4.0:check (default) @ agentscope-extensions-sandbox ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- jacoco:0.8.14:report (report) @ agentscope-extensions-sandbox ---
+[INFO] Skipping JaCoCo execution due to missing execution data file.
+[INFO] 
+[INFO] --- javadoc:3.12.0:jar (default) @ agentscope-extensions-sandbox ---
+[INFO] Skipping javadoc generation
+[INFO] 
+[INFO] >>> source:3.4.0:jar (generate-sources) > generate-sources @ agentscope-extensions-sandbox >>>
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions-sandbox ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-sandbox/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] <<< source:3.4.0:jar (generate-sources) < generate-sources @ agentscope-extensions-sandbox <<<
+[INFO] 
+[INFO] 
+[INFO] --- source:3.4.0:jar (generate-sources) @ agentscope-extensions-sandbox ---
+[INFO] 
+[INFO] ----------< io.agentscope:agentscope-extensions-sandbox-e2b >-----------
+[INFO] Building AgentScope Java - Extensions - Sandbox - Ue2b 2.0.4     [13/17]
+[INFO]   from agentscope-extensions/agentscope-extensions-sandbox/agentscope-extensions-sandbox-e2b/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions-sandbox-e2b ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-sandbox/agentscope-extensions-sandbox-e2b/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] --- resources:3.3.1:resources (default-resources) @ agentscope-extensions-sandbox-e2b ---
+[INFO] skip non existing resourceDirectory /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-sandbox/agentscope-extensions-sandbox-e2b/src/main/resources
+[INFO] 
+[INFO] --- flatten:1.7.3:flatten (flatten) @ agentscope-extensions-sandbox-e2b ---
+[INFO] Generating flattened POM of project io.agentscope:agentscope-extensions-sandbox-e2b:jar:2.0.4...
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ agentscope-extensions-sandbox-e2b ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- spotless:3.4.0:check (default) @ agentscope-extensions-sandbox-e2b ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- resources:3.3.1:testResources (default-testResources) @ agentscope-extensions-sandbox-e2b ---
+[INFO] skip non existing resourceDirectory /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-sandbox/agentscope-extensions-sandbox-e2b/src/test/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ agentscope-extensions-sandbox-e2b ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- surefire:3.5.5:test (default-test) @ agentscope-extensions-sandbox-e2b ---
+[INFO] 
+[INFO] --- jacoco:0.8.14:report (report) @ agentscope-extensions-sandbox-e2b ---
+[INFO] Skipping JaCoCo execution due to missing execution data file.
+[INFO] 
+[INFO] --- jar:3.4.2:jar (default-jar) @ agentscope-extensions-sandbox-e2b ---
+[INFO] 
+[INFO] --- javadoc:3.12.0:jar (default) @ agentscope-extensions-sandbox-e2b ---
+[INFO] Skipping javadoc generation
+[INFO] 
+[INFO] >>> source:3.4.0:jar (generate-sources) > generate-sources @ agentscope-extensions-sandbox-e2b >>>
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions-sandbox-e2b ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-sandbox/agentscope-extensions-sandbox-e2b/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] <<< source:3.4.0:jar (generate-sources) < generate-sources @ agentscope-extensions-sandbox-e2b <<<
+[INFO] 
+[INFO] 
+[INFO] --- source:3.4.0:jar (generate-sources) @ agentscope-extensions-sandbox-e2b ---
+[INFO] 
+[INFO] -------------< io.agentscope:agentscope-extensions-model >--------------
+[INFO] Building AgentScope Java - Extensions - Model 2.0.4              [14/17]
+[INFO]   from agentscope-extensions/agentscope-extensions-model/pom.xml
+[INFO] --------------------------------[ pom ]---------------------------------
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions-model ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-model/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] --- flatten:1.7.3:flatten (flatten) @ agentscope-extensions-model ---
+[INFO] Generating flattened POM of project io.agentscope:agentscope-extensions-model:pom:2.0.4...
+[INFO] 
+[INFO] --- spotless:3.4.0:check (default) @ agentscope-extensions-model ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- jacoco:0.8.14:report (report) @ agentscope-extensions-model ---
+[INFO] Skipping JaCoCo execution due to missing execution data file.
+[INFO] 
+[INFO] --- javadoc:3.12.0:jar (default) @ agentscope-extensions-model ---
+[INFO] Skipping javadoc generation
+[INFO] 
+[INFO] >>> source:3.4.0:jar (generate-sources) > generate-sources @ agentscope-extensions-model >>>
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions-model ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-model/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] <<< source:3.4.0:jar (generate-sources) < generate-sources @ agentscope-extensions-model <<<
+[INFO] 
+[INFO] 
+[INFO] --- source:3.4.0:jar (generate-sources) @ agentscope-extensions-model ---
+[INFO] 
+[INFO] --------< io.agentscope:agentscope-extensions-model-dashscope >---------
+[INFO] Building AgentScope Java - Extensions - Model - DashScope 2.0.4  [15/17]
+[INFO]   from agentscope-extensions/agentscope-extensions-model/agentscope-extensions-model-dashscope/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions-model-dashscope ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-model/agentscope-extensions-model-dashscope/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] --- resources:3.3.1:resources (default-resources) @ agentscope-extensions-model-dashscope ---
+[INFO] Copying 1 resource from src/main/resources to target/classes
+[INFO] 
+[INFO] --- flatten:1.7.3:flatten (flatten) @ agentscope-extensions-model-dashscope ---
+[INFO] Generating flattened POM of project io.agentscope:agentscope-extensions-model-dashscope:jar:2.0.4...
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ agentscope-extensions-model-dashscope ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- spotless:3.4.0:check (default) @ agentscope-extensions-model-dashscope ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- resources:3.3.1:testResources (default-testResources) @ agentscope-extensions-model-dashscope ---
+[INFO] skip non existing resourceDirectory /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-model/agentscope-extensions-model-dashscope/src/test/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ agentscope-extensions-model-dashscope ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- surefire:3.5.5:test (default-test) @ agentscope-extensions-model-dashscope ---
+[INFO] 
+[INFO] --- jacoco:0.8.14:report (report) @ agentscope-extensions-model-dashscope ---
+[INFO] Skipping JaCoCo execution due to missing execution data file.
+[INFO] 
+[INFO] --- jar:3.4.2:jar (default-jar) @ agentscope-extensions-model-dashscope ---
+[INFO] 
+[INFO] --- javadoc:3.12.0:jar (default) @ agentscope-extensions-model-dashscope ---
+[INFO] Skipping javadoc generation
+[INFO] 
+[INFO] >>> source:3.4.0:jar (generate-sources) > generate-sources @ agentscope-extensions-model-dashscope >>>
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions-model-dashscope ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-model/agentscope-extensions-model-dashscope/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] <<< source:3.4.0:jar (generate-sources) < generate-sources @ agentscope-extensions-model-dashscope <<<
+[INFO] 
+[INFO] 
+[INFO] --- source:3.4.0:jar (generate-sources) @ agentscope-extensions-model-dashscope ---
+[INFO] 
+[INFO] -------------< io.agentscope:agentscope-extensions-mysql >--------------
+[INFO] Building AgentScope Java - Extensions - MySQL 2.0.4              [16/17]
+[INFO]   from agentscope-extensions/agentscope-extensions-mysql/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions-mysql ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-mysql/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] --- resources:3.3.1:resources (default-resources) @ agentscope-extensions-mysql ---
+[INFO] skip non existing resourceDirectory /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-mysql/src/main/resources
+[INFO] 
+[INFO] --- flatten:1.7.3:flatten (flatten) @ agentscope-extensions-mysql ---
+[INFO] Generating flattened POM of project io.agentscope:agentscope-extensions-mysql:jar:2.0.4...
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ agentscope-extensions-mysql ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- spotless:3.4.0:check (default) @ agentscope-extensions-mysql ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- resources:3.3.1:testResources (default-testResources) @ agentscope-extensions-mysql ---
+[INFO] skip non existing resourceDirectory /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-mysql/src/test/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ agentscope-extensions-mysql ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- surefire:3.5.5:test (default-test) @ agentscope-extensions-mysql ---
+[INFO] 
+[INFO] --- jacoco:0.8.14:report (report) @ agentscope-extensions-mysql ---
+[INFO] Skipping JaCoCo execution due to missing execution data file.
+[INFO] 
+[INFO] --- jar:3.4.2:jar (default-jar) @ agentscope-extensions-mysql ---
+[INFO] 
+[INFO] --- javadoc:3.12.0:jar (default) @ agentscope-extensions-mysql ---
+[INFO] Skipping javadoc generation
+[INFO] 
+[INFO] >>> source:3.4.0:jar (generate-sources) > generate-sources @ agentscope-extensions-mysql >>>
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ agentscope-extensions-mysql ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-extensions/agentscope-extensions-mysql/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] <<< source:3.4.0:jar (generate-sources) < generate-sources @ agentscope-extensions-mysql <<<
+[INFO] 
+[INFO] 
+[INFO] --- source:3.4.0:jar (generate-sources) @ agentscope-extensions-mysql ---
+[INFO] 
+[INFO] ------------------< io.agentscope:service-dataplane >-------------------
+[INFO] Building AgentScope Java - Service Data Plane 2.0.4              [17/17]
+[INFO]   from agentscope-service/service-dataplane/pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- jacoco:0.8.14:prepare-agent (prepare-agent) @ service-dataplane ---
+[INFO] argLine set to -javaagent:/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository/org/jacoco/org.jacoco.agent/0.8.14/org.jacoco.agent-0.8.14-runtime.jar=destfile=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-service/service-dataplane/target/jacoco.exec -Xms512m -Xmx1024m
+[INFO] 
+[INFO] --- resources:3.3.1:resources (default-resources) @ service-dataplane ---
+[INFO] Copying 1 resource from src/main/resources to target/classes
+[INFO] 
+[INFO] --- flatten:1.7.3:flatten (flatten) @ service-dataplane ---
+[INFO] Generating flattened POM of project io.agentscope:service-dataplane:jar:2.0.4...
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ service-dataplane ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 48 source files with javac [debug release 17] to target/classes
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/DataSessionService.java:[45,32] 未使用 @Deprecated 对已过时的项目进行批注
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/DataSessionService.java:[48,32] 未使用 @Deprecated 对已过时的项目进行批注
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/DataSessionService.java:[51,32] 未使用 @Deprecated 对已过时的项目进行批注
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/DataSessionService.java:[54,32] 未使用 @Deprecated 对已过时的项目进行批注
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/DataSessionService.java:[57,32] 未使用 @Deprecated 对已过时的项目进行批注
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/DataSessionService.java:[60,32] 未使用 @Deprecated 对已过时的项目进行批注
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/DataSessionService.java:[63,32] 未使用 @Deprecated 对已过时的项目进行批注
+[WARNING] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/coord/TurnLeaseService.java:[177,22] 未使用 @Deprecated 对已过时的项目进行批注
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/api/AgentScopeContractController.java: 某些输入文件使用或覆盖了已过时的 API。
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/api/AgentScopeContractController.java: 有关详细信息, 请使用 -Xlint:deprecation 重新编译。
+[INFO] 
+[INFO] --- spotless:3.4.0:check (default) @ service-dataplane ---
+[INFO] Spotless check skipped
+[INFO] 
+[INFO] --- resources:3.3.1:testResources (default-testResources) @ service-dataplane ---
+[INFO] skip non existing resourceDirectory /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-service/service-dataplane/src/test/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ service-dataplane ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 25 source files with javac [debug release 17] to target/test-classes
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/toolbus/ToolConfirmationCoordinatorTest.java: /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/toolbus/ToolConfirmationCoordinatorTest.java使用了未经检查或不安全的操作。
+[INFO] /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/toolbus/ToolConfirmationCoordinatorTest.java: 有关详细信息, 请使用 -Xlint:unchecked 重新编译。
+[INFO] 
+[INFO] --- surefire:3.5.5:test (default-test) @ service-dataplane ---
+[INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+[INFO] 
+[INFO] -------------------------------------------------------
+[INFO]  T E S T S
+[INFO] -------------------------------------------------------
+[INFO] Running io.agentscope.builder.web.catalog.ManagedTeamAssemblerTest
+01:15:32.160 [main] WARN io.agentscope.harness.agent.workspace.WorkspaceManager -- AGENTS.md not found in workspace: /var/folders/vs/fs44708j7130xqc77_cjp5vh0000gp/T/junit-15794813853527087884. AGENTS.md defines persona and local conventions for the agent.
+01:15:33.898 [main] INFO io.agentscope.core.tool.Toolkit -- Registered tool 'agent_spawn' in group 'ungrouped'
+01:15:33.899 [main] INFO io.agentscope.core.tool.Toolkit -- Registered tool 'agent_list' in group 'ungrouped'
+01:15:33.940 [main] INFO io.agentscope.core.tool.Toolkit -- Registered tool 'agent_send' in group 'ungrouped'
+01:15:33.945 [main] INFO io.agentscope.core.tool.Toolkit -- Registered tool 'task_list' in group 'ungrouped'
+01:15:33.966 [main] INFO io.agentscope.core.tool.Toolkit -- Registered tool 'task_output' in group 'ungrouped'
+01:15:33.970 [main] INFO io.agentscope.core.tool.Toolkit -- Registered tool 'task_cancel' in group 'ungrouped'
+01:15:33.996 [main] INFO io.agentscope.core.tool.Toolkit -- Registered tool 'wait_async_results' in group 'ungrouped'
+01:15:34.010 [main] INFO io.agentscope.core.tool.Toolkit -- Registered tool 'web_fetch' in group 'ungrouped'
+01:15:34.019 [main] INFO io.agentscope.core.tool.Toolkit -- Registered tool 'web_search' in group 'ungrouped'
+01:15:34.025 [main] INFO io.agentscope.harness.agent.HarnessAgent -- HarnessAgent 'main' built [workspace=/var/folders/vs/fs44708j7130xqc77_cjp5vh0000gp/T/junit-15794813853527087884, filesystem=ShellAwareOverlay, subagents=true]
+01:15:34.501 [main] INFO io.agentscope.harness.agent.middleware.AgentTraceMiddleware -- [main] PRE_CALL  | 1 input message(s)
+01:15:34.998 [boundedElastic-1] INFO io.agentscope.harness.agent.middleware.AgentTraceMiddleware -- [main] PRE_REASONING  | model=root-model, messages=2
+01:15:35.259 [boundedElastic-1] INFO io.agentscope.harness.agent.middleware.AgentTraceMiddleware -- [main] POST_REASONING | tool_call: id=19854ab5-0dc8-4a0e-a7e2-e984e269116e, name=agent_spawn
+01:15:35.279 [boundedElastic-1] INFO io.agentscope.harness.agent.middleware.AgentTraceMiddleware -- [main] PRE_ACTING  | id=19854ab5-0dc8-4a0e-a7e2-e984e269116e, name=agent_spawn
+01:15:36.662 [boundedElastic-2] WARN io.agentscope.harness.agent.workspace.WorkspaceManager -- AGENTS.md not found in workspace: /var/folders/vs/fs44708j7130xqc77_cjp5vh0000gp/T/junit-15794813853527087884/studio-members/worker/f401c8be-9ad7-4fba-89b5-4817faee7614. AGENTS.md defines persona and local conventions for the agent.
+01:15:36.668 [boundedElastic-2] INFO io.agentscope.core.tool.Toolkit -- Registered tool 'wait_async_results' in group 'ungrouped'
+01:15:36.672 [boundedElastic-2] INFO io.agentscope.core.tool.Toolkit -- Registered tool 'web_fetch' in group 'ungrouped'
+01:15:36.679 [boundedElastic-2] INFO io.agentscope.core.tool.Toolkit -- Registered tool 'web_search' in group 'ungrouped'
+01:15:36.961 [boundedElastic-2] INFO io.agentscope.core.tool.mcp.McpAsyncClientWrapper -- Initializing MCP async client: orders
+01:15:37.697 [HttpClient-7-Worker-0] INFO io.modelcontextprotocol.client.LifecycleInitializer -- Server response with Protocol: 2025-06-18, Capabilities: ServerCapabilities[completions=null, experimental=null, logging=null, prompts=null, resources=null, tools=ToolCapabilities[listChanged=null]], Info: Implementation[name=controlled-read-only, title=null, version=1] and Instructions null
+01:15:37.893 [boundedElastic-2] INFO io.agentscope.core.tool.McpClientManager -- Registering MCP client: orders
+01:15:37.910 [HttpClient-7-Worker-0] INFO io.agentscope.core.tool.Toolkit -- Registered tool 'orders__lookup_order' in group 'ungrouped'
+01:15:37.911 [HttpClient-7-Worker-0] INFO io.agentscope.core.tool.McpClientManager -- MCP client 'orders' registered successfully
+01:15:37.911 [boundedElastic-2] INFO io.agentscope.harness.agent.tools.McpServerRegistrar -- Registered MCP server 'orders' (transport=http, enableTools=[lookup_order]).
+01:15:37.917 [boundedElastic-2] INFO io.agentscope.core.skill.repository.FileSystemSkillRepository -- FileSystemSkillRepository initialized [baseDir=/var/folders/vs/fs44708j7130xqc77_cjp5vh0000gp/T/junit-15794813853527087884/studio-members/worker/f401c8be-9ad7-4fba-89b5-4817faee7614/skills, lazy=false]
+01:15:37.943 [boundedElastic-2] INFO io.agentscope.core.tool.Toolkit -- Registered tool 'load_skill_through_path' in group 'ungrouped'
+01:15:37.950 [boundedElastic-2] INFO io.agentscope.harness.agent.tools.ToolFilter -- tools.json filter applied: removed 2 tool(s); kept 1 platform tool(s) outside allow; 3 tool(s) remain: [load_skill_through_path, orders__lookup_order, wait_async_results]
+01:15:37.950 [boundedElastic-2] INFO io.agentscope.harness.agent.HarnessAgent -- HarnessAgent 'worker' built [workspace=/var/folders/vs/fs44708j7130xqc77_cjp5vh0000gp/T/junit-15794813853527087884/studio-members/worker/f401c8be-9ad7-4fba-89b5-4817faee7614, filesystem=ShellAwareOverlay, subagents=false]
+01:15:37.986 [boundedElastic-2] INFO io.agentscope.harness.agent.middleware.AgentTraceMiddleware -- [worker] PRE_CALL  | 1 input message(s)
+01:15:38.037 [boundedElastic-1] INFO io.agentscope.harness.agent.middleware.AgentTraceMiddleware -- [worker] PRE_REASONING  | model=worker-model, messages=2
+01:15:38.173 [boundedElastic-1] INFO io.agentscope.harness.agent.middleware.AgentTraceMiddleware -- [worker] POST_REASONING | tool_call: id=5150f590-c564-4855-903a-4df6fb678c90, name=load_skill_through_path
+01:15:38.174 [boundedElastic-1] INFO io.agentscope.harness.agent.middleware.AgentTraceMiddleware -- [worker] PRE_ACTING  | id=5150f590-c564-4855-903a-4df6fb678c90, name=load_skill_through_path
+01:15:38.244 [boundedElastic-3] INFO io.agentscope.harness.agent.middleware.AgentTraceMiddleware -- [worker] POST_ACTING | id=5150f590-c564-4855-903a-4df6fb678c90, name=load_skill_through_path, result_len=338, state=SUCCESS
+01:15:38.270 [boundedElastic-3] INFO io.agentscope.harness.agent.middleware.AgentTraceMiddleware -- [worker] PRE_REASONING  | model=worker-model, messages=4
+01:15:38.297 [boundedElastic-3] INFO io.agentscope.harness.agent.middleware.AgentTraceMiddleware -- [worker] POST_REASONING | tool_call: id=91a2d928-da00-4040-b526-47b48c93fa6f, name=load_skill_through_path
+01:15:38.298 [boundedElastic-3] INFO io.agentscope.harness.agent.middleware.AgentTraceMiddleware -- [worker] PRE_ACTING  | id=91a2d928-da00-4040-b526-47b48c93fa6f, name=load_skill_through_path
+01:15:38.305 [boundedElastic-1] INFO io.agentscope.harness.agent.middleware.AgentTraceMiddleware -- [worker] POST_ACTING | id=91a2d928-da00-4040-b526-47b48c93fa6f, name=load_skill_through_path, result_len=211, state=SUCCESS
+01:15:38.306 [boundedElastic-1] INFO io.agentscope.harness.agent.middleware.AgentTraceMiddleware -- [worker] PRE_REASONING  | model=worker-model, messages=6
+01:15:38.317 [boundedElastic-1] INFO io.agentscope.harness.agent.middleware.AgentTraceMiddleware -- [worker] POST_REASONING | tool_call: id=37c03087-6a1d-41c4-83cb-60bc1baf4d5f, name=load_skill_through_path
+01:15:38.319 [boundedElastic-1] INFO io.agentscope.harness.agent.middleware.AgentTraceMiddleware -- [worker] PRE_ACTING  | id=37c03087-6a1d-41c4-83cb-60bc1baf4d5f, name=load_skill_through_path
+01:15:38.334 [boundedElastic-1] INFO io.agentscope.harness.agent.middleware.AgentTraceMiddleware -- [worker] POST_ACTING | id=37c03087-6a1d-41c4-83cb-60bc1baf4d5f, name=load_skill_through_path, result_len=199, state=SUCCESS
+01:15:38.337 [boundedElastic-1] INFO io.agentscope.harness.agent.middleware.AgentTraceMiddleware -- [worker] PRE_REASONING  | model=worker-model, messages=8
+01:15:38.353 [boundedElastic-1] INFO io.agentscope.harness.agent.middleware.AgentTraceMiddleware -- [worker] POST_REASONING | tool_call: id=2ffbd986-567e-4532-a031-57a8d205d8d1, name=orders__lookup_order
+01:15:38.354 [boundedElastic-1] INFO io.agentscope.harness.agent.middleware.AgentTraceMiddleware -- [worker] PRE_ACTING  | id=2ffbd986-567e-4532-a031-57a8d205d8d1, name=orders__lookup_order
+01:15:38.483 [HttpClient-7-Worker-0] INFO io.agentscope.harness.agent.middleware.AgentTraceMiddleware -- [worker] POST_ACTING | id=2ffbd986-567e-4532-a031-57a8d205d8d1, name=orders__lookup_order, result_len=26, state=SUCCESS
+01:15:38.484 [HttpClient-7-Worker-0] INFO io.agentscope.harness.agent.middleware.AgentTraceMiddleware -- [worker] PRE_REASONING  | model=worker-model, messages=10
+01:15:38.498 [HttpClient-7-Worker-0] INFO io.agentscope.harness.agent.middleware.AgentTraceMiddleware -- [worker] POST_REASONING | text: WORKER RESULT
+01:15:38.619 [boundedElastic-3] INFO io.agentscope.harness.agent.middleware.AgentTraceMiddleware -- [worker] POST_CALL | response: WORKER RESULT
+01:15:38.623 [boundedElastic-3] INFO io.agentscope.harness.agent.middleware.AgentTraceMiddleware -- [main] POST_ACTING | id=19854ab5-0dc8-4a0e-a7e2-e984e269116e, name=agent_spawn, result_len=169, state=SUCCESS
+01:15:38.624 [boundedElastic-3] INFO io.agentscope.harness.agent.middleware.AgentTraceMiddleware -- [main] PRE_REASONING  | model=root-model, messages=4
+01:15:38.635 [boundedElastic-3] INFO io.agentscope.harness.agent.middleware.AgentTraceMiddleware -- [main] POST_REASONING | text: ROOT FINAL
+01:15:38.647 [boundedElastic-3] INFO io.agentscope.harness.agent.middleware.AgentTraceMiddleware -- [main] POST_CALL | response: ROOT FINAL
+01:15:38.649 [boundedElastic-3] INFO io.agentscope.core.tool.McpClientManager -- Removing MCP client: orders
+01:15:38.651 [boundedElastic-3] INFO io.agentscope.core.tool.mcp.McpAsyncClientWrapper -- Closing MCP async client: orders
+01:15:38.662 [boundedElastic-3] INFO io.agentscope.core.tool.McpClientManager -- MCP client 'orders' removed successfully
+01:15:38.736 [main] WARN io.agentscope.harness.agent.workspace.WorkspaceManager -- AGENTS.md not found in workspace: /var/folders/vs/fs44708j7130xqc77_cjp5vh0000gp/T/junit-11737411382722302589. AGENTS.md defines persona and local conventions for the agent.
+01:15:38.748 [main] INFO io.agentscope.core.tool.Toolkit -- Registered tool 'agent_spawn' in group 'ungrouped'
+01:15:38.748 [main] INFO io.agentscope.core.tool.Toolkit -- Registered tool 'agent_list' in group 'ungrouped'
+01:15:38.769 [main] INFO io.agentscope.core.tool.Toolkit -- Registered tool 'agent_send' in group 'ungrouped'
+01:15:38.774 [main] INFO io.agentscope.core.tool.Toolkit -- Registered tool 'task_list' in group 'ungrouped'
+01:15:38.799 [main] INFO io.agentscope.core.tool.Toolkit -- Registered tool 'task_output' in group 'ungrouped'
+01:15:38.800 [main] INFO io.agentscope.core.tool.Toolkit -- Registered tool 'task_cancel' in group 'ungrouped'
+01:15:38.804 [main] INFO io.agentscope.core.tool.Toolkit -- Registered tool 'wait_async_results' in group 'ungrouped'
+01:15:38.815 [main] INFO io.agentscope.core.tool.Toolkit -- Registered tool 'web_fetch' in group 'ungrouped'
+01:15:38.831 [main] INFO io.agentscope.core.tool.Toolkit -- Registered tool 'web_search' in group 'ungrouped'
+01:15:38.831 [main] INFO io.agentscope.harness.agent.HarnessAgent -- HarnessAgent 'main' built [workspace=/var/folders/vs/fs44708j7130xqc77_cjp5vh0000gp/T/junit-11737411382722302589, filesystem=ShellAwareOverlay, subagents=true]
+01:15:38.833 [main] INFO io.agentscope.harness.agent.middleware.AgentTraceMiddleware -- [main] PRE_CALL  | 1 input message(s)
+01:15:38.838 [boundedElastic-3] INFO io.agentscope.harness.agent.middleware.AgentTraceMiddleware -- [main] PRE_REASONING  | model=blocked, messages=2
+01:15:39.855 [boundedElastic-3] INFO io.agentscope.harness.agent.middleware.AgentTraceMiddleware -- [main] ERROR | TimeoutException: Fixed team turn timed out
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 13.44 s -- in io.agentscope.builder.web.catalog.ManagedTeamAssemblerTest
+[INFO] io.agentscope.builder.web.catalog.ManagedTeamAssemblerTest.officialParentSelectsOneIndependentWorkerWhoLoadsItsSkillAndCallsRealReadOnlyMcp -- Time elapsed: 10.48 s
+[INFO] io.agentscope.builder.web.catalog.ManagedTeamAssemblerTest.rejectsUnfixedModelsAndCyclesAndEscapeFiles -- Time elapsed: 0.010 s
+[INFO] io.agentscope.builder.web.catalog.ManagedTeamAssemblerTest.deadlineCancelsActualOfficialInvocationWithoutBackgroundPromotion -- Time elapsed: 1.133 s
+[INFO] Running io.agentscope.builder.web.catalog.FixedDefinitionSkillRepositoryTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.028 s -- in io.agentscope.builder.web.catalog.FixedDefinitionSkillRepositoryTest
+[INFO] io.agentscope.builder.web.catalog.FixedDefinitionSkillRepositoryTest.completeFixedResourcesAreReadWithoutDiskFallbackAndStayVersioned -- Time elapsed: 0.021 s
+[INFO] io.agentscope.builder.web.catalog.FixedDefinitionSkillRepositoryTest.onlyConfiguredMemberSkillsAndOfficialPublishablePathsAreAccepted -- Time elapsed: 0.003 s
+[INFO] Running io.agentscope.builder.control.SkillResolvePayloadTest
+[ERROR] Tests run: 1, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 5.431 s <<< FAILURE! -- in io.agentscope.builder.control.SkillResolvePayloadTest
+[ERROR] io.agentscope.builder.control.SkillResolvePayloadTest.baselineDefaultClientRejectsLegalOneMiBBinarySkill -- Time elapsed: 5.420 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: Expected actual codec buffer rejection ==> expected: not <null>
+	at org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:159)
+	at org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:139)
+	at org.junit.jupiter.api.AssertNotNull.failNull(AssertNotNull.java:55)
+	at org.junit.jupiter.api.AssertNotNull.assertNotNull(AssertNotNull.java:40)
+	at org.junit.jupiter.api.Assertions.assertNotNull(Assertions.java:334)
+	at io.agentscope.builder.control.SkillResolvePayloadTest.baselineDefaultClientRejectsLegalOneMiBBinarySkill(SkillResolvePayloadTest.java:21)
+
+[INFO] 
+[INFO] Results:
+[INFO] 
+[ERROR] Failures: 
+[ERROR]   SkillResolvePayloadTest.baselineDefaultClientRejectsLegalOneMiBBinarySkill:21 Expected actual codec buffer rejection ==> expected: not <null>
+[INFO] 
+[ERROR] Tests run: 6, Failures: 1, Errors: 0, Skipped: 0
+[INFO] 
+[INFO] ------------------------------------------------------------------------
+[INFO] Reactor Summary for AgentScope Java - Parent 2.0.4:
+[INFO] 
+[INFO] AgentScope Java - Parent ........................... SUCCESS [  5.738 s]
+[INFO] AgentScope Java - Core ............................. SUCCESS [  9.237 s]
+[INFO] AgentScope Java - Extensions ....................... SUCCESS [  0.139 s]
+[INFO] AgentScope Java - Protocol ......................... SUCCESS [  0.178 s]
+[INFO] AgentScope Java - Extensions - AG-UI ............... SUCCESS [  1.254 s]
+[INFO] AgentScope Java - Harness .......................... SUCCESS [ 14.087 s]
+[INFO] AgentScope Java - Skills ........................... SUCCESS [  0.055 s]
+[INFO] AgentScope Java - Extensions - Skill Git Repository  SUCCESS [  0.356 s]
+[INFO] AgentScope Java - Service .......................... SUCCESS [  0.718 s]
+[INFO] AgentScope Java - Service Common ................... SUCCESS [  1.731 s]
+[INFO] AgentScope Java - Extensions - aistio Data Plane SDK SUCCESS [ 29.541 s]
+[INFO] AgentScope Java - Extensions - Sandbox ............. SUCCESS [  0.102 s]
+[INFO] AgentScope Java - Extensions - Sandbox - Ue2b ...... SUCCESS [  0.317 s]
+[INFO] AgentScope Java - Extensions - Model ............... SUCCESS [  0.107 s]
+[INFO] AgentScope Java - Extensions - Model - DashScope ... SUCCESS [  0.400 s]
+[INFO] AgentScope Java - Extensions - MySQL ............... SUCCESS [  0.237 s]
+[INFO] AgentScope Java - Service Data Plane ............... FAILURE [ 36.760 s]
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD FAILURE
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  01:45 min
+[INFO] Finished at: 2026-11-02T01:15:46+08:00
+[INFO] ------------------------------------------------------------------------
+[ERROR] Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin:3.5.5:test (default-test) on project service-dataplane: There are test failures.
+[ERROR] 
+[ERROR] See /Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-package-20261102/upstream/agentscope-service/service-dataplane/target/surefire-reports for the individual test results.
+[ERROR] See dump files (if any exist) [date].dump, [date]-jvmRun[N].dump and [date].dumpstream.
+[ERROR] -> [Help 1]
+[ERROR] 
+[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+[ERROR] Re-run Maven using the -X switch to enable full debug logging.
+[ERROR] 
+[ERROR] For more information about the errors and possible solutions, please read the following articles:
+[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException
+[ERROR] 
+[ERROR] After correcting the problems, you can resume the build with the command
+[ERROR]   mvn <args> -rf :service-dataplane

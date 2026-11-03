@@ -1,0 +1,330 @@
+11月 02, 2026 12:13:38 上午 org.apache.coyote.AbstractProtocol init
+信息: Initializing ProtocolHandler ["http-nio-127.0.0.1-auto-1"]
+11月 02, 2026 12:13:38 上午 org.apache.catalina.core.StandardService startInternal
+信息: Starting service [Tomcat]
+11月 02, 2026 12:13:38 上午 org.apache.catalina.core.StandardEngine startInternal
+信息: Starting Servlet engine: [Apache Tomcat/11.0.27]
+11月 02, 2026 12:13:39 上午 org.apache.coyote.AbstractProtocol start
+信息: Starting ProtocolHandler ["http-nio-127.0.0.1-auto-1-61750"]
+mcp_request requestId=5b4c3fd4-fc25-404c-a2b9-8da181c1e74b status=200
+mcp_request requestId=3ef26004-07b0-436d-a695-47c1205a2165 status=200
+mcp_request requestId=7c5560b1-0fcd-4fc8-8f88-02646d15c28f status=200
+mcp_request requestId=f72f8914-3eb4-4e6f-8d2c-7e5f6fc1c692 status=405
+mcp_request requestId=d13f0882-f7fa-4cee-b652-21378bace326 status=202
+mcp_request requestId=2a00eea0-63f0-41d0-a858-86079b624347 status=200
+mcp_request requestId=a2863a1f-05bf-4203-8746-368c2bd21eec status=200
+mcp_request requestId=ddcb545c-67dc-4538-87ae-4d695f146f95 status=409
+11月 02, 2026 12:13:40 上午 org.apache.coyote.AbstractProtocol pause
+信息: Pausing ProtocolHandler ["http-nio-127.0.0.1-auto-1-61750"]
+11月 02, 2026 12:13:40 上午 org.apache.catalina.core.StandardService stopInternal
+信息: Stopping service [Tomcat]
+11月 02, 2026 12:13:40 上午 org.apache.catalina.loader.WebappClassLoaderBase clearReferencesThreads
+警告: The web application [ROOT] appears to have started a thread named [boundedElastic-evictor-1] but has failed to stop it. This is very likely to create a memory leak. Stack trace of thread: 
+ java.base/jdk.internal.misc.Unsafe.park(Native Method)
+ java.base/java.util.concurrent.locks.LockSupport.parkNanos(LockSupport.java:269)
+ java.base/java.util.concurrent.locks.AbstractQueuedSynchronizer$ConditionObject.awaitNanos(AbstractQueuedSynchronizer.java:1763)
+ java.base/java.util.concurrent.ScheduledThreadPoolExecutor$DelayedWorkQueue.take(ScheduledThreadPoolExecutor.java:1182)
+ java.base/java.util.concurrent.ScheduledThreadPoolExecutor$DelayedWorkQueue.take(ScheduledThreadPoolExecutor.java:899)
+ java.base/java.util.concurrent.ThreadPoolExecutor.getTask(ThreadPoolExecutor.java:1070)
+ java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1130)
+ java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:642)
+ java.base/java.lang.Thread.run(Thread.java:1575)
+11月 02, 2026 12:13:40 上午 org.apache.catalina.loader.WebappClassLoaderBase clearReferencesThreads
+警告: The web application [ROOT] appears to have started a thread named [boundedElastic-1] but has failed to stop it. This is very likely to create a memory leak. Stack trace of thread: 
+ java.base/jdk.internal.misc.Unsafe.park(Native Method)
+ java.base/java.util.concurrent.locks.LockSupport.park(LockSupport.java:371)
+ java.base/java.util.concurrent.locks.AbstractQueuedSynchronizer$ConditionNode.block(AbstractQueuedSynchronizer.java:519)
+ java.base/java.util.concurrent.ForkJoinPool.unmanagedBlock(ForkJoinPool.java:4023)
+ java.base/java.util.concurrent.ForkJoinPool.managedBlock(ForkJoinPool.java:3969)
+ java.base/java.util.concurrent.locks.AbstractQueuedSynchronizer$ConditionObject.await(AbstractQueuedSynchronizer.java:1712)
+ java.base/java.util.concurrent.ScheduledThreadPoolExecutor$DelayedWorkQueue.take(ScheduledThreadPoolExecutor.java:1170)
+ java.base/java.util.concurrent.ScheduledThreadPoolExecutor$DelayedWorkQueue.take(ScheduledThreadPoolExecutor.java:899)
+ java.base/java.util.concurrent.ThreadPoolExecutor.getTask(ThreadPoolExecutor.java:1070)
+ java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1130)
+ java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:642)
+ java.base/java.lang.Thread.run(Thread.java:1575)
+11月 02, 2026 12:13:40 上午 org.apache.catalina.loader.WebappClassLoaderBase checkThreadLocalsForLeaks
+警告: You need to add "--add-opens=java.base/java.lang=ALL-UNNAMED" to the JVM command line arguments to enable ThreadLocal memory leak detection. Alternatively, you can suppress this warning by disabling ThreadLocal memory leak detection.
+11月 02, 2026 12:13:40 上午 org.apache.catalina.loader.WebappClassLoaderBase clearReferencesRmiTargets
+警告: You need to add "--add-opens=java.rmi/sun.rmi.transport=ALL-UNNAMED" to the JVM command line arguments to enable RMI Target memory leak detection. Alternatively, you can suppress this warning by disabling RMI Target memory leak detection.
+11月 02, 2026 12:13:40 上午 org.apache.coyote.AbstractProtocol stop
+信息: Stopping ProtocolHandler ["http-nio-127.0.0.1-auto-1-61750"]
+11月 02, 2026 12:13:40 上午 org.apache.coyote.AbstractProtocol destroy
+信息: Destroying ProtocolHandler ["http-nio-127.0.0.1-auto-1-61750"]
+11月 02, 2026 12:13:40 上午 org.apache.coyote.AbstractProtocol init
+信息: Initializing ProtocolHandler ["http-nio-127.0.0.1-auto-2"]
+11月 02, 2026 12:13:40 上午 org.apache.catalina.core.StandardService startInternal
+信息: Starting service [Tomcat]
+11月 02, 2026 12:13:40 上午 org.apache.catalina.core.StandardEngine startInternal
+信息: Starting Servlet engine: [Apache Tomcat/11.0.27]
+11月 02, 2026 12:13:40 上午 org.apache.coyote.AbstractProtocol start
+信息: Starting ProtocolHandler ["http-nio-127.0.0.1-auto-2-61759"]
+mcp_request requestId=17237e08-ff64-4d07-99ad-34d62419d3be status=200
+mcp_request requestId=1d3b4676-dfaa-44b6-8b85-d329fad0c5a5 status=200
+mcp_request requestId=32d84450-00b4-4978-be87-e082202a2e46 status=409
+mcp_request requestId=c769f27c-b450-4b67-9e80-619987452213 status=409
+11月 02, 2026 12:13:41 上午 org.apache.coyote.AbstractProtocol pause
+信息: Pausing ProtocolHandler ["http-nio-127.0.0.1-auto-2-61759"]
+11月 02, 2026 12:13:41 上午 org.apache.catalina.core.StandardService stopInternal
+信息: Stopping service [Tomcat]
+11月 02, 2026 12:13:41 上午 org.apache.catalina.loader.WebappClassLoaderBase checkThreadLocalsForLeaks
+警告: You need to add "--add-opens=java.base/java.lang=ALL-UNNAMED" to the JVM command line arguments to enable ThreadLocal memory leak detection. Alternatively, you can suppress this warning by disabling ThreadLocal memory leak detection.
+11月 02, 2026 12:13:41 上午 org.apache.catalina.loader.WebappClassLoaderBase clearReferencesRmiTargets
+警告: You need to add "--add-opens=java.rmi/sun.rmi.transport=ALL-UNNAMED" to the JVM command line arguments to enable RMI Target memory leak detection. Alternatively, you can suppress this warning by disabling RMI Target memory leak detection.
+11月 02, 2026 12:13:41 上午 org.apache.coyote.AbstractProtocol stop
+信息: Stopping ProtocolHandler ["http-nio-127.0.0.1-auto-2-61759"]
+11月 02, 2026 12:13:41 上午 org.apache.coyote.AbstractProtocol destroy
+信息: Destroying ProtocolHandler ["http-nio-127.0.0.1-auto-2-61759"]
+11月 02, 2026 12:13:41 上午 org.apache.coyote.AbstractProtocol init
+信息: Initializing ProtocolHandler ["http-nio-127.0.0.1-auto-3"]
+11月 02, 2026 12:13:41 上午 org.apache.catalina.core.StandardService startInternal
+信息: Starting service [Tomcat]
+11月 02, 2026 12:13:41 上午 org.apache.catalina.core.StandardEngine startInternal
+信息: Starting Servlet engine: [Apache Tomcat/11.0.27]
+11月 02, 2026 12:13:41 上午 org.apache.coyote.AbstractProtocol start
+信息: Starting ProtocolHandler ["http-nio-127.0.0.1-auto-3-61776"]
+mcp_request requestId=2562ce9b-99b7-4d60-9106-94dc58a8bbd6 status=200
+mcp_request requestId=05bab0bd-3e27-484f-8ff4-2b296f38ceda status=403
+11月 02, 2026 12:13:41 上午 org.apache.coyote.AbstractProtocol pause
+信息: Pausing ProtocolHandler ["http-nio-127.0.0.1-auto-3-61776"]
+11月 02, 2026 12:13:41 上午 org.apache.catalina.core.StandardService stopInternal
+信息: Stopping service [Tomcat]
+11月 02, 2026 12:13:41 上午 org.apache.catalina.loader.WebappClassLoaderBase checkThreadLocalsForLeaks
+警告: You need to add "--add-opens=java.base/java.lang=ALL-UNNAMED" to the JVM command line arguments to enable ThreadLocal memory leak detection. Alternatively, you can suppress this warning by disabling ThreadLocal memory leak detection.
+11月 02, 2026 12:13:41 上午 org.apache.catalina.loader.WebappClassLoaderBase clearReferencesRmiTargets
+警告: You need to add "--add-opens=java.rmi/sun.rmi.transport=ALL-UNNAMED" to the JVM command line arguments to enable RMI Target memory leak detection. Alternatively, you can suppress this warning by disabling RMI Target memory leak detection.
+11月 02, 2026 12:13:41 上午 org.apache.coyote.AbstractProtocol stop
+信息: Stopping ProtocolHandler ["http-nio-127.0.0.1-auto-3-61776"]
+11月 02, 2026 12:13:41 上午 org.apache.coyote.AbstractProtocol destroy
+信息: Destroying ProtocolHandler ["http-nio-127.0.0.1-auto-3-61776"]
+11月 02, 2026 12:13:41 上午 org.apache.coyote.AbstractProtocol init
+信息: Initializing ProtocolHandler ["http-nio-127.0.0.1-auto-4"]
+11月 02, 2026 12:13:41 上午 org.apache.catalina.core.StandardService startInternal
+信息: Starting service [Tomcat]
+11月 02, 2026 12:13:41 上午 org.apache.catalina.core.StandardEngine startInternal
+信息: Starting Servlet engine: [Apache Tomcat/11.0.27]
+11月 02, 2026 12:13:41 上午 org.apache.coyote.AbstractProtocol start
+信息: Starting ProtocolHandler ["http-nio-127.0.0.1-auto-4-61785"]
+mcp_request requestId=b2c61de8-c9f7-4488-a5ad-2df094abb184 status=200
+mcp_request requestId=cb96adea-ac0b-437e-9b09-22fb4c267ed9 status=200
+mcp_request requestId=dc86734a-d197-4220-b299-0eac7ea82a7a status=200
+mcp_request requestId=6660a14c-1bbe-48bc-a3b0-b41e5ab71c79 status=200
+mcp_request requestId=e2eded85-cbd2-4810-ae4b-e248212e693f status=200
+mcp_request requestId=b29e50e0-d432-4741-8705-9b65b07bbbeb status=403
+11月 02, 2026 12:13:41 上午 org.apache.coyote.AbstractProtocol pause
+信息: Pausing ProtocolHandler ["http-nio-127.0.0.1-auto-4-61785"]
+11月 02, 2026 12:13:41 上午 org.apache.catalina.core.StandardService stopInternal
+信息: Stopping service [Tomcat]
+11月 02, 2026 12:13:41 上午 org.apache.catalina.loader.WebappClassLoaderBase checkThreadLocalsForLeaks
+警告: You need to add "--add-opens=java.base/java.lang=ALL-UNNAMED" to the JVM command line arguments to enable ThreadLocal memory leak detection. Alternatively, you can suppress this warning by disabling ThreadLocal memory leak detection.
+11月 02, 2026 12:13:41 上午 org.apache.catalina.loader.WebappClassLoaderBase clearReferencesRmiTargets
+警告: You need to add "--add-opens=java.rmi/sun.rmi.transport=ALL-UNNAMED" to the JVM command line arguments to enable RMI Target memory leak detection. Alternatively, you can suppress this warning by disabling RMI Target memory leak detection.
+11月 02, 2026 12:13:41 上午 org.apache.coyote.AbstractProtocol stop
+信息: Stopping ProtocolHandler ["http-nio-127.0.0.1-auto-4-61785"]
+11月 02, 2026 12:13:41 上午 org.apache.coyote.AbstractProtocol destroy
+信息: Destroying ProtocolHandler ["http-nio-127.0.0.1-auto-4-61785"]
+11月 02, 2026 12:13:41 上午 org.apache.coyote.AbstractProtocol init
+信息: Initializing ProtocolHandler ["http-nio-127.0.0.1-auto-5"]
+11月 02, 2026 12:13:41 上午 org.apache.catalina.core.StandardService startInternal
+信息: Starting service [Tomcat]
+11月 02, 2026 12:13:41 上午 org.apache.catalina.core.StandardEngine startInternal
+信息: Starting Servlet engine: [Apache Tomcat/11.0.27]
+11月 02, 2026 12:13:41 上午 org.apache.coyote.AbstractProtocol start
+信息: Starting ProtocolHandler ["http-nio-127.0.0.1-auto-5-61796"]
+mcp_request requestId=a68a041a-84df-49d4-9ad2-bdabcbf7b013 status=200
+mcp_request requestId=6f2c4f9e-9f8f-45d9-bcf1-a39cbe0b739d status=403
+mcp_request requestId=d26ec71f-c319-49d5-b213-62ca4bf4e731 status=401
+11月 02, 2026 12:13:41 上午 org.apache.coyote.AbstractProtocol pause
+信息: Pausing ProtocolHandler ["http-nio-127.0.0.1-auto-5-61796"]
+11月 02, 2026 12:13:41 上午 org.apache.catalina.core.StandardService stopInternal
+信息: Stopping service [Tomcat]
+11月 02, 2026 12:13:41 上午 org.apache.catalina.loader.WebappClassLoaderBase checkThreadLocalsForLeaks
+警告: You need to add "--add-opens=java.base/java.lang=ALL-UNNAMED" to the JVM command line arguments to enable ThreadLocal memory leak detection. Alternatively, you can suppress this warning by disabling ThreadLocal memory leak detection.
+11月 02, 2026 12:13:41 上午 org.apache.catalina.loader.WebappClassLoaderBase clearReferencesRmiTargets
+警告: You need to add "--add-opens=java.rmi/sun.rmi.transport=ALL-UNNAMED" to the JVM command line arguments to enable RMI Target memory leak detection. Alternatively, you can suppress this warning by disabling RMI Target memory leak detection.
+11月 02, 2026 12:13:41 上午 org.apache.coyote.AbstractProtocol stop
+信息: Stopping ProtocolHandler ["http-nio-127.0.0.1-auto-5-61796"]
+11月 02, 2026 12:13:41 上午 org.apache.coyote.AbstractProtocol destroy
+信息: Destroying ProtocolHandler ["http-nio-127.0.0.1-auto-5-61796"]
+11月 02, 2026 12:13:41 上午 org.apache.coyote.AbstractProtocol init
+信息: Initializing ProtocolHandler ["http-nio-127.0.0.1-auto-6"]
+11月 02, 2026 12:13:41 上午 org.apache.catalina.core.StandardService startInternal
+信息: Starting service [Tomcat]
+11月 02, 2026 12:13:41 上午 org.apache.catalina.core.StandardEngine startInternal
+信息: Starting Servlet engine: [Apache Tomcat/11.0.27]
+11月 02, 2026 12:13:41 上午 org.apache.coyote.AbstractProtocol start
+信息: Starting ProtocolHandler ["http-nio-127.0.0.1-auto-6-61804"]
+mcp_request requestId=a1aa990b-c742-49b4-9d19-11c4688f6e05 status=200
+mcp_request requestId=bc71862b-7a01-4ee1-8fb0-0ccf6bdd9bc2 status=200
+mcp_request requestId=ce485209-a187-4506-8048-32e1aa378d07 status=409
+mcp_request requestId=975174d5-6456-4cbd-bb16-f42983515de9 status=409
+mcp_request requestId=cc215a52-1af4-4f00-8992-84fba4cf82bf status=200
+mcp_request requestId=12951b04-7d9b-478e-b54d-e3517de8b2c9 status=200
+mcp_request requestId=d55ba7ae-eae3-4b06-94f9-6c3874838078 status=400
+mcp_request requestId=9dcb198a-26d2-407f-b2a5-6767eb37d092 status=400
+mcp_request requestId=f4a99081-b6b6-4413-8c2c-a8884b1fe5ec status=400
+mcp_request requestId=2db317bc-6896-4068-9d76-69a456fc7d40 status=400
+mcp_request requestId=2577ec6f-ccad-46c4-aab4-9a975112f462 status=400
+11月 02, 2026 12:13:41 上午 org.apache.coyote.AbstractProtocol pause
+信息: Pausing ProtocolHandler ["http-nio-127.0.0.1-auto-6-61804"]
+11月 02, 2026 12:13:41 上午 org.apache.catalina.core.StandardService stopInternal
+信息: Stopping service [Tomcat]
+11月 02, 2026 12:13:41 上午 org.apache.catalina.loader.WebappClassLoaderBase checkThreadLocalsForLeaks
+警告: You need to add "--add-opens=java.base/java.lang=ALL-UNNAMED" to the JVM command line arguments to enable ThreadLocal memory leak detection. Alternatively, you can suppress this warning by disabling ThreadLocal memory leak detection.
+11月 02, 2026 12:13:42 上午 org.apache.catalina.loader.WebappClassLoaderBase clearReferencesRmiTargets
+警告: You need to add "--add-opens=java.rmi/sun.rmi.transport=ALL-UNNAMED" to the JVM command line arguments to enable RMI Target memory leak detection. Alternatively, you can suppress this warning by disabling RMI Target memory leak detection.
+11月 02, 2026 12:13:42 上午 org.apache.coyote.AbstractProtocol stop
+信息: Stopping ProtocolHandler ["http-nio-127.0.0.1-auto-6-61804"]
+11月 02, 2026 12:13:42 上午 org.apache.coyote.AbstractProtocol destroy
+信息: Destroying ProtocolHandler ["http-nio-127.0.0.1-auto-6-61804"]
+11月 02, 2026 12:13:42 上午 org.apache.coyote.AbstractProtocol init
+信息: Initializing ProtocolHandler ["http-nio-127.0.0.1-auto-7"]
+11月 02, 2026 12:13:42 上午 org.apache.catalina.core.StandardService startInternal
+信息: Starting service [Tomcat]
+11月 02, 2026 12:13:42 上午 org.apache.catalina.core.StandardEngine startInternal
+信息: Starting Servlet engine: [Apache Tomcat/11.0.27]
+11月 02, 2026 12:13:42 上午 org.apache.coyote.AbstractProtocol start
+信息: Starting ProtocolHandler ["http-nio-127.0.0.1-auto-7-61828"]
+mcp_request requestId=46069ae3-9df5-4f89-b545-cd21e2a6fbe2 status=200
+mcp_request requestId=5dd069cb-470e-4217-9a98-fc5023bd99f1 status=200
+mcp_request requestId=d04e536b-157a-4780-a3c2-1da12ac113e4 status=400
+mcp_request requestId=108d128e-cb86-4a3b-8f70-8e147616761b status=403
+mcp_request requestId=2fa74bef-5563-4c05-8c6b-e5cec595c4b3 status=409
+mcp_request requestId=1bb24a62-2369-485c-ae4a-4c485cfec197 status=403
+11月 02, 2026 12:13:42 上午 org.apache.coyote.AbstractProtocol pause
+信息: Pausing ProtocolHandler ["http-nio-127.0.0.1-auto-7-61828"]
+11月 02, 2026 12:13:42 上午 org.apache.catalina.core.StandardService stopInternal
+信息: Stopping service [Tomcat]
+11月 02, 2026 12:13:42 上午 org.apache.catalina.loader.WebappClassLoaderBase checkThreadLocalsForLeaks
+警告: You need to add "--add-opens=java.base/java.lang=ALL-UNNAMED" to the JVM command line arguments to enable ThreadLocal memory leak detection. Alternatively, you can suppress this warning by disabling ThreadLocal memory leak detection.
+11月 02, 2026 12:13:42 上午 org.apache.catalina.loader.WebappClassLoaderBase clearReferencesRmiTargets
+警告: You need to add "--add-opens=java.rmi/sun.rmi.transport=ALL-UNNAMED" to the JVM command line arguments to enable RMI Target memory leak detection. Alternatively, you can suppress this warning by disabling RMI Target memory leak detection.
+11月 02, 2026 12:13:42 上午 org.apache.coyote.AbstractProtocol stop
+信息: Stopping ProtocolHandler ["http-nio-127.0.0.1-auto-7-61828"]
+11月 02, 2026 12:13:42 上午 org.apache.coyote.AbstractProtocol destroy
+信息: Destroying ProtocolHandler ["http-nio-127.0.0.1-auto-7-61828"]
+11月 02, 2026 12:13:42 上午 org.apache.coyote.AbstractProtocol init
+信息: Initializing ProtocolHandler ["http-nio-127.0.0.1-auto-8"]
+11月 02, 2026 12:13:42 上午 org.apache.catalina.core.StandardService startInternal
+信息: Starting service [Tomcat]
+11月 02, 2026 12:13:42 上午 org.apache.catalina.core.StandardEngine startInternal
+信息: Starting Servlet engine: [Apache Tomcat/11.0.27]
+11月 02, 2026 12:13:42 上午 org.apache.coyote.AbstractProtocol start
+信息: Starting ProtocolHandler ["http-nio-127.0.0.1-auto-8-61843"]
+mcp_request requestId=aee82092-5fda-4091-bb46-c23e1f198206 status=200
+mcp_request requestId=80aedd51-e799-4387-819d-6782c4eef4f5 status=200
+mcp_request requestId=68ab09f9-d0f7-4c69-b62f-bf391c9e6097 status=409
+11月 02, 2026 12:13:42 上午 org.apache.coyote.AbstractProtocol pause
+信息: Pausing ProtocolHandler ["http-nio-127.0.0.1-auto-8-61843"]
+11月 02, 2026 12:13:42 上午 org.apache.catalina.core.StandardService stopInternal
+信息: Stopping service [Tomcat]
+11月 02, 2026 12:13:42 上午 org.apache.catalina.loader.WebappClassLoaderBase checkThreadLocalsForLeaks
+警告: You need to add "--add-opens=java.base/java.lang=ALL-UNNAMED" to the JVM command line arguments to enable ThreadLocal memory leak detection. Alternatively, you can suppress this warning by disabling ThreadLocal memory leak detection.
+11月 02, 2026 12:13:42 上午 org.apache.catalina.loader.WebappClassLoaderBase clearReferencesRmiTargets
+警告: You need to add "--add-opens=java.rmi/sun.rmi.transport=ALL-UNNAMED" to the JVM command line arguments to enable RMI Target memory leak detection. Alternatively, you can suppress this warning by disabling RMI Target memory leak detection.
+11月 02, 2026 12:13:42 上午 org.apache.coyote.AbstractProtocol stop
+信息: Stopping ProtocolHandler ["http-nio-127.0.0.1-auto-8-61843"]
+11月 02, 2026 12:13:42 上午 org.apache.coyote.AbstractProtocol destroy
+信息: Destroying ProtocolHandler ["http-nio-127.0.0.1-auto-8-61843"]
+11月 02, 2026 12:13:42 上午 org.apache.coyote.AbstractProtocol init
+信息: Initializing ProtocolHandler ["http-nio-127.0.0.1-auto-9"]
+11月 02, 2026 12:13:42 上午 org.apache.catalina.core.StandardService startInternal
+信息: Starting service [Tomcat]
+11月 02, 2026 12:13:42 上午 org.apache.catalina.core.StandardEngine startInternal
+信息: Starting Servlet engine: [Apache Tomcat/11.0.27]
+11月 02, 2026 12:13:42 上午 org.apache.coyote.AbstractProtocol start
+信息: Starting ProtocolHandler ["http-nio-127.0.0.1-auto-9-61854"]
+mcp_request requestId=dd7959ca-abe3-45a1-b8fd-c6f21a10585d status=409
+mcp_request requestId=d1e4900a-ab74-48d2-94cd-89446c92cc51 status=200
+11月 02, 2026 12:13:42 上午 org.apache.coyote.AbstractProtocol pause
+信息: Pausing ProtocolHandler ["http-nio-127.0.0.1-auto-9-61854"]
+11月 02, 2026 12:13:42 上午 org.apache.catalina.core.StandardService stopInternal
+信息: Stopping service [Tomcat]
+11月 02, 2026 12:13:42 上午 org.apache.catalina.loader.WebappClassLoaderBase checkThreadLocalsForLeaks
+警告: You need to add "--add-opens=java.base/java.lang=ALL-UNNAMED" to the JVM command line arguments to enable ThreadLocal memory leak detection. Alternatively, you can suppress this warning by disabling ThreadLocal memory leak detection.
+11月 02, 2026 12:13:42 上午 org.apache.catalina.loader.WebappClassLoaderBase clearReferencesRmiTargets
+警告: You need to add "--add-opens=java.rmi/sun.rmi.transport=ALL-UNNAMED" to the JVM command line arguments to enable RMI Target memory leak detection. Alternatively, you can suppress this warning by disabling RMI Target memory leak detection.
+11月 02, 2026 12:13:42 上午 org.apache.coyote.AbstractProtocol stop
+信息: Stopping ProtocolHandler ["http-nio-127.0.0.1-auto-9-61854"]
+11月 02, 2026 12:13:42 上午 org.apache.coyote.AbstractProtocol destroy
+信息: Destroying ProtocolHandler ["http-nio-127.0.0.1-auto-9-61854"]
+11月 02, 2026 12:13:42 上午 org.apache.coyote.AbstractProtocol init
+信息: Initializing ProtocolHandler ["http-nio-127.0.0.1-auto-10"]
+11月 02, 2026 12:13:42 上午 org.apache.catalina.core.StandardService startInternal
+信息: Starting service [Tomcat]
+11月 02, 2026 12:13:42 上午 org.apache.catalina.core.StandardEngine startInternal
+信息: Starting Servlet engine: [Apache Tomcat/11.0.27]
+11月 02, 2026 12:13:42 上午 org.apache.coyote.AbstractProtocol start
+信息: Starting ProtocolHandler ["http-nio-127.0.0.1-auto-10-61859"]
+mcp_request requestId=2d7641ca-ff5a-4665-975f-c0f0924ec7c7 status=200
+mcp_request requestId=c0e2ebaf-4978-48ac-b533-ab84b3cd5fc1 status=200
+mcp_request requestId=b14b6743-af8b-45cc-ae46-8607caba71c6 status=401
+mcp_request requestId=169c5c62-9e28-4837-af4e-7130afe72535 status=401
+mcp_request requestId=dc102af4-90ab-49b1-a7e4-67e111a4c625 status=200
+mcp_request requestId=f9d2e427-3a2d-4846-87b1-3c9eaf4aeee4 status=200
+mcp_request requestId=03cf3ef4-6f40-4b95-9877-d4ee8f5195fa status=200
+mcp_request requestId=f43bd2e1-4725-483a-8995-07f53fba4a5f status=409
+mcp_request requestId=300137b6-647f-4b70-8b1d-d217c9141cad status=200
+mcp_request requestId=9a1a2bc9-439b-460c-a4e7-99bd81fe5236 status=200
+mcp_request requestId=e35d89f7-8251-4965-9ea2-60ce9e68747c status=200
+mcp_request requestId=79e1939c-4f0f-40c1-b62f-93741d71f7a1 status=404
+mcp_request requestId=581a23f7-6c77-41fd-bd0c-1550358afac1 status=404
+mcp_request requestId=4d59a955-182d-40de-a1df-b4bf44c7ea95 status=404
+mcp_request requestId=d42f217f-4d5d-4dd3-a40e-00e51112c521 status=404
+mcp_request requestId=cce2de7c-4f66-43ba-add1-1e9ddaeadfc4 status=404
+11月 02, 2026 12:13:42 上午 org.apache.coyote.AbstractProtocol pause
+信息: Pausing ProtocolHandler ["http-nio-127.0.0.1-auto-10-61859"]
+11月 02, 2026 12:13:42 上午 org.apache.catalina.core.StandardService stopInternal
+信息: Stopping service [Tomcat]
+11月 02, 2026 12:13:42 上午 org.apache.catalina.loader.WebappClassLoaderBase checkThreadLocalsForLeaks
+警告: You need to add "--add-opens=java.base/java.lang=ALL-UNNAMED" to the JVM command line arguments to enable ThreadLocal memory leak detection. Alternatively, you can suppress this warning by disabling ThreadLocal memory leak detection.
+11月 02, 2026 12:13:42 上午 org.apache.catalina.loader.WebappClassLoaderBase clearReferencesRmiTargets
+警告: You need to add "--add-opens=java.rmi/sun.rmi.transport=ALL-UNNAMED" to the JVM command line arguments to enable RMI Target memory leak detection. Alternatively, you can suppress this warning by disabling RMI Target memory leak detection.
+11月 02, 2026 12:13:42 上午 org.apache.coyote.AbstractProtocol stop
+信息: Stopping ProtocolHandler ["http-nio-127.0.0.1-auto-10-61859"]
+11月 02, 2026 12:13:42 上午 org.apache.coyote.AbstractProtocol destroy
+信息: Destroying ProtocolHandler ["http-nio-127.0.0.1-auto-10-61859"]
+11月 02, 2026 12:13:42 上午 org.apache.coyote.AbstractProtocol init
+信息: Initializing ProtocolHandler ["http-nio-127.0.0.1-auto-11"]
+11月 02, 2026 12:13:42 上午 org.apache.catalina.core.StandardService startInternal
+信息: Starting service [Tomcat]
+11月 02, 2026 12:13:42 上午 org.apache.catalina.core.StandardEngine startInternal
+信息: Starting Servlet engine: [Apache Tomcat/11.0.27]
+11月 02, 2026 12:13:42 上午 org.apache.coyote.AbstractProtocol start
+信息: Starting ProtocolHandler ["http-nio-127.0.0.1-auto-11-61894"]
+mcp_request requestId=695eb411-c039-41b0-b394-89d0a22b6c76 status=401
+mcp_request requestId=ada8c8e4-55c1-4586-bd4d-01812712e400 status=403
+11月 02, 2026 12:13:42 上午 org.apache.coyote.AbstractProtocol pause
+信息: Pausing ProtocolHandler ["http-nio-127.0.0.1-auto-11-61894"]
+11月 02, 2026 12:13:42 上午 org.apache.catalina.core.StandardService stopInternal
+信息: Stopping service [Tomcat]
+11月 02, 2026 12:13:42 上午 org.apache.catalina.loader.WebappClassLoaderBase checkThreadLocalsForLeaks
+警告: You need to add "--add-opens=java.base/java.lang=ALL-UNNAMED" to the JVM command line arguments to enable ThreadLocal memory leak detection. Alternatively, you can suppress this warning by disabling ThreadLocal memory leak detection.
+11月 02, 2026 12:13:42 上午 org.apache.catalina.loader.WebappClassLoaderBase clearReferencesRmiTargets
+警告: You need to add "--add-opens=java.rmi/sun.rmi.transport=ALL-UNNAMED" to the JVM command line arguments to enable RMI Target memory leak detection. Alternatively, you can suppress this warning by disabling RMI Target memory leak detection.
+11月 02, 2026 12:13:42 上午 org.apache.coyote.AbstractProtocol stop
+信息: Stopping ProtocolHandler ["http-nio-127.0.0.1-auto-11-61894"]
+11月 02, 2026 12:13:42 上午 org.apache.coyote.AbstractProtocol destroy
+信息: Destroying ProtocolHandler ["http-nio-127.0.0.1-auto-11-61894"]
+11月 02, 2026 12:13:42 上午 org.apache.coyote.AbstractProtocol init
+信息: Initializing ProtocolHandler ["http-nio-127.0.0.1-auto-12"]
+11月 02, 2026 12:13:42 上午 org.apache.catalina.core.StandardService startInternal
+信息: Starting service [Tomcat]
+11月 02, 2026 12:13:42 上午 org.apache.catalina.core.StandardEngine startInternal
+信息: Starting Servlet engine: [Apache Tomcat/11.0.27]
+11月 02, 2026 12:13:42 上午 org.apache.coyote.AbstractProtocol start
+信息: Starting ProtocolHandler ["http-nio-127.0.0.1-auto-12-61897"]
+mcp_request requestId=a13252bb-d8f4-4af0-bfb4-d47da46ecc0e status=401
+mcp_request requestId=88e94056-5c2d-4a6d-b711-541a6c358faf status=403
+11月 02, 2026 12:13:42 上午 org.apache.coyote.AbstractProtocol pause
+信息: Pausing ProtocolHandler ["http-nio-127.0.0.1-auto-12-61897"]
+11月 02, 2026 12:13:42 上午 org.apache.catalina.core.StandardService stopInternal
+信息: Stopping service [Tomcat]
+11月 02, 2026 12:13:42 上午 org.apache.catalina.loader.WebappClassLoaderBase checkThreadLocalsForLeaks
+警告: You need to add "--add-opens=java.base/java.lang=ALL-UNNAMED" to the JVM command line arguments to enable ThreadLocal memory leak detection. Alternatively, you can suppress this warning by disabling ThreadLocal memory leak detection.
+11月 02, 2026 12:13:42 上午 org.apache.catalina.loader.WebappClassLoaderBase clearReferencesRmiTargets
+警告: You need to add "--add-opens=java.rmi/sun.rmi.transport=ALL-UNNAMED" to the JVM command line arguments to enable RMI Target memory leak detection. Alternatively, you can suppress this warning by disabling RMI Target memory leak detection.
+11月 02, 2026 12:13:42 上午 org.apache.coyote.AbstractProtocol stop
+信息: Stopping ProtocolHandler ["http-nio-127.0.0.1-auto-12-61897"]
+11月 02, 2026 12:13:42 上午 org.apache.coyote.AbstractProtocol destroy
+信息: Destroying ProtocolHandler ["http-nio-127.0.0.1-auto-12-61897"]

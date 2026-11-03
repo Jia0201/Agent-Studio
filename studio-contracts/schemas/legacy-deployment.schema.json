@@ -1,0 +1,334 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "providerId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "credentialId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "model": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160
+    },
+    "capabilities": {
+      "type": "object",
+      "properties": {
+        "operations": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "chat",
+              "image",
+              "image-edit",
+              "tts",
+              "asr",
+              "video",
+              "embedding",
+              "rerank"
+            ]
+          }
+        },
+        "vision": {
+          "default": false,
+          "type": "boolean"
+        },
+        "parameters": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "system",
+              "temperature",
+              "max_tokens",
+              "top_p",
+              "top_k",
+              "size",
+              "n",
+              "quality",
+              "voice",
+              "speed",
+              "response_format",
+              "language",
+              "seconds",
+              "dimensions",
+              "top_n",
+              "thinking_mode",
+              "reasoning_effort",
+              "tools"
+            ]
+          }
+        },
+        "cancel": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "operations"
+      ]
+    },
+    "parameters": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "system": {
+          "type": "string",
+          "maxLength": 32000
+        },
+        "temperature": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2
+        },
+        "max_tokens": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 131072
+        },
+        "top_p": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "top_k": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "size": {
+          "type": "string",
+          "enum": [
+            "1024x1024",
+            "1536x1024",
+            "1024x1536",
+            "1280x720",
+            "720x1280"
+          ]
+        },
+        "n": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4
+        },
+        "quality": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        "voice": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "speed": {
+          "type": "number",
+          "minimum": 0.25,
+          "maximum": 4
+        },
+        "response_format": {
+          "type": "string",
+          "enum": [
+            "mp3",
+            "wav",
+            "aac",
+            "flac",
+            "opus"
+          ]
+        },
+        "language": {
+          "type": "string",
+          "maxLength": 12
+        },
+        "seconds": {
+          "type": "string",
+          "enum": [
+            "4",
+            "8",
+            "12"
+          ]
+        },
+        "dimensions": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65536
+        },
+        "top_n": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "thinking_mode": {
+          "type": "string",
+          "enum": [
+            "enabled",
+            "disabled"
+          ]
+        },
+        "reasoning_effort": {
+          "type": "string",
+          "enum": [
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "max"
+          ]
+        },
+        "tools": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "function"
+              },
+              "function": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z0-9_]{1,64}$"
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "parameters": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  }
+                },
+                "required": [
+                  "name",
+                  "parameters"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "function"
+            ]
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "endpointConfig": {
+      "default": {},
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "enum": [
+          "chat",
+          "image",
+          "image-edit",
+          "tts",
+          "asr",
+          "video",
+          "embedding",
+          "rerank"
+        ]
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "adapter": {
+            "type": "string",
+            "enum": [
+              "openai",
+              "openai-responses",
+              "anthropic",
+              "gemini",
+              "cohere",
+              "mock",
+              "dashscope-image",
+              "dashscope-video"
+            ]
+          },
+          "parameterDialect": {
+            "type": "string",
+            "enum": [
+              "standard",
+              "qwen",
+              "deepseek",
+              "mimo",
+              "kimi",
+              "anthropic",
+              "gemini"
+            ]
+          },
+          "addressMode": {
+            "default": "inherit",
+            "type": "string",
+            "enum": [
+              "inherit",
+              "model-base",
+              "full-url"
+            ]
+          },
+          "baseUrlOverride": {
+            "type": "string",
+            "maxLength": 1000,
+            "format": "uri"
+          },
+          "requestUrl": {
+            "type": "string",
+            "maxLength": 1000,
+            "format": "uri"
+          },
+          "statusUrlTemplate": {
+            "type": "string",
+            "maxLength": 1000,
+            "format": "uri"
+          },
+          "cancelUrlTemplate": {
+            "type": "string",
+            "maxLength": 1000,
+            "format": "uri"
+          },
+          "timeoutMs": {
+            "default": 120000,
+            "type": "integer",
+            "minimum": 1000,
+            "maximum": 600000
+          }
+        },
+        "required": [
+          "adapter"
+        ]
+      }
+    }
+  },
+  "required": [
+    "name",
+    "providerId",
+    "credentialId",
+    "model",
+    "capabilities"
+  ],
+  "additionalProperties": false
+}

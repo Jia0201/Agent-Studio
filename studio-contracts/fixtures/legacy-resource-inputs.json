@@ -1,0 +1,195 @@
+[
+  {
+    "schema": "provider",
+    "name": "valid provider",
+    "valid": true,
+    "input": {
+      "name": "测试",
+      "protocol": "openai",
+      "baseUrl": "https://example.com/v1"
+    }
+  },
+  {
+    "schema": "provider",
+    "name": "unknown property",
+    "valid": false,
+    "input": {
+      "name": "测试",
+      "protocol": "openai",
+      "baseUrl": "https://example.com/v1",
+      "token": "x"
+    }
+  },
+  {
+    "schema": "credential",
+    "name": "synthetic credential",
+    "valid": true,
+    "input": {
+      "providerId": "11111111-1111-4111-8111-111111111111",
+      "alias": "test",
+      "secret": "synthetic-only"
+    }
+  },
+  {
+    "schema": "credential",
+    "name": "missing credential",
+    "valid": false,
+    "input": {
+      "providerId": "11111111-1111-4111-8111-111111111111",
+      "alias": "test"
+    }
+  },
+  {
+    "schema": "deployment",
+    "name": "preserve zero",
+    "valid": true,
+    "input": {
+      "name": "受控模型",
+      "providerId": "11111111-1111-4111-8111-111111111111",
+      "credentialId": "11111111-1111-4111-8111-111111111111",
+      "model": "controlled",
+      "capabilities": {
+        "operations": [
+          "chat"
+        ],
+        "parameters": [
+          "temperature"
+        ]
+      },
+      "parameters": {
+        "temperature": 0
+      }
+    }
+  },
+  {
+    "schema": "deployment",
+    "name": "unknown property",
+    "valid": false,
+    "input": {
+      "name": "受控模型",
+      "providerId": "11111111-1111-4111-8111-111111111111",
+      "credentialId": "11111111-1111-4111-8111-111111111111",
+      "model": "controlled",
+      "capabilities": {
+        "operations": [
+          "chat"
+        ],
+        "parameters": [
+          "temperature"
+        ]
+      },
+      "parameters": {
+        "temperature": 0
+      },
+      "runtime": "fake"
+    }
+  },
+  {
+    "schema": "parameter-settings",
+    "name": "custom zero",
+    "valid": true,
+    "input": {
+      "temperature": {
+        "mode": "custom",
+        "value": 0
+      }
+    }
+  },
+  {
+    "schema": "parameter-settings",
+    "name": "unknown key",
+    "valid": false,
+    "input": {
+      "bad": {
+        "mode": "custom",
+        "value": 0
+      }
+    }
+  },
+  {
+    "schema": "parameter-settings",
+    "name": "inherit",
+    "valid": true,
+    "input": {
+      "temperature": {
+        "mode": "inherit"
+      }
+    }
+  },
+  {
+    "schema": "prompt",
+    "name": "Unicode template",
+    "valid": true,
+    "input": {
+      "name": "模板",
+      "content": "你好 {{name}}",
+      "supportedOperations": [
+        "agent"
+      ]
+    }
+  },
+  {
+    "schema": "prompt",
+    "name": "invalid operation",
+    "valid": false,
+    "input": {
+      "name": "模板",
+      "content": "hi",
+      "supportedOperations": [
+        "shell"
+      ]
+    }
+  },
+  {
+    "schema": "parameters",
+    "name": "zero parameter preserved",
+    "valid": true,
+    "input": {
+      "temperature": 0,
+      "top_k": 0
+    }
+  },
+  {
+    "schema": "parameters",
+    "name": "tool string rejected",
+    "valid": false,
+    "input": {
+      "tools": "invalid"
+    }
+  },
+  {
+    "schema": "parameters",
+    "name": "malformed tool rejected",
+    "valid": false,
+    "input": {
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "invalid name",
+            "parameters": {}
+          }
+        }
+      ]
+    }
+  },
+  {
+    "schema": "parameters",
+    "name": "valid function parameters",
+    "valid": true,
+    "input": {
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "lookup_order",
+            "parameters": {
+              "type": "object",
+              "properties": {}
+            }
+          }
+        }
+      ]
+    }
+  }
+]

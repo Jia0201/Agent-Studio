@@ -1,0 +1,445 @@
+diff --git a/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/catalog/HarnessAgentBuildService.java b/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/catalog/HarnessAgentBuildService.java
+--- a/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/catalog/HarnessAgentBuildService.java
++++ b/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/catalog/HarnessAgentBuildService.java
+@@ -653,7 +653,10 @@
+             environmentSpecFactory.applyAgentSandboxFields(b, null, null);
+         }
+ 
+-        var filesystems =
++        var filesystems = FixedMemoryMounts.resolve(
++                resolved.definitionFiles(), resolved.agentSnapshot(), resolved.memoryMounts(),
++                buildOwnerId, storeId -> controlPlaneClient.memoryDocuments(sessionId, storeId));
++        if (filesystems == null) filesystems =
+                 memoryMountService.createResolvedFilesystems(
+                         controlPlaneClient,
+                         sessionId,
+diff --git a/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/catalog/FixedMemoryMounts.java b/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/catalog/FixedMemoryMounts.java
+new file mode 100644
+--- /dev/null
++++ b/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/catalog/FixedMemoryMounts.java
+@@ -0,0 +1,63 @@
++package io.agentscope.builder.web.catalog;
++
++import com.fasterxml.jackson.core.JsonParser;
++import com.fasterxml.jackson.databind.JsonNode;
++import com.fasterxml.jackson.databind.ObjectMapper;
++import io.agentscope.builder.web.managed.*;
++import java.util.*;
++import java.util.function.Function;
++
++/** Fixed memory is opt-in per definition. Legacy definitions retain official mount semantics. */
++final class FixedMemoryMounts {
++    static final String FILE = "studio/fixed-memory.json";
++    private static final ObjectMapper JSON = new ObjectMapper().enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
++
++    static List<MemoryStoreFilesystem> resolve(Map<String, String> files, Map<String, Object> snapshot,
++            List<Map<String, Object>> mounts, String ownerId, Function<String, MemoryDocumentStore> documents) {
++        if (files == null || !files.containsKey(FILE)) return null;
++        if (files.containsKey(ManagedTeamAssembler.FILE)) throw invalid("FIXED_MEMORY_TEAM_UNSUPPORTED");
++        Map<String, Map<String, FixedMemoryDocumentStore.Pin>> pins = parse(files.get(FILE));
++        Object defaults = snapshot == null ? null : snapshot.get("defaultMemoryStoreIds");
++        if (!(defaults instanceof List<?> ids) || ids.size() != pins.size()
++                || !new HashSet<>(ids).equals(pins.keySet())) throw invalid("FIXED_MEMORY_DEFAULTS_MISMATCH");
++        if (mounts == null || mounts.size() != pins.size()) throw invalid("FIXED_MEMORY_MOUNTS_MISMATCH");
++        Set<String> mounted = new HashSet<>(), routes = new HashSet<>();
++        List<MemoryStoreFilesystem> result = new ArrayList<>();
++        for (Map<String, Object> mount : mounts) {
++            if (!(mount.get("storeId") instanceof String id) || !pins.containsKey(id) || !mounted.add(id)
++                    || !(mount.get("name") instanceof String name) || name.isBlank()
++                    || !routes.add(MemoryStoreFilesystem.routePrefix(name))) throw invalid("FIXED_MEMORY_MOUNTS_MISMATCH");
++            result.add(new MemoryStoreFilesystem(new FixedMemoryDocumentStore(documents.apply(id), id, pins.get(id)),
++                    ownerId, id, name, "read_only"));
++        }
++        return List.copyOf(result);
++    }
++
++    static Map<String, Map<String, FixedMemoryDocumentStore.Pin>> parse(String content) {
++        try {
++            JsonNode root = JSON.readTree(content);
++            exact(root, Set.of("schemaVersion", "documents"));
++            if (!root.path("schemaVersion").asText().equals("studio-fixed-memory/1")) throw invalid("FIXED_MEMORY_INVALID");
++            JsonNode docs = root.path("documents");
++            if (!docs.isArray() || docs.isEmpty() || docs.size() > 8) throw invalid("FIXED_MEMORY_INVALID");
++            Map<String, Map<String, FixedMemoryDocumentStore.Pin>> result = new LinkedHashMap<>();
++            for (JsonNode doc : docs) {
++                exact(doc, Set.of("storeId", "path", "headVersion", "contentSha256"));
++                String store = doc.path("storeId").asText(), path = doc.path("path").asText(), hash = doc.path("contentSha256").asText();
++                if (!doc.path("storeId").isTextual() || !store.matches("ms_[A-Za-z0-9_-]{1,120}")
++                        || !path.equals("seed.txt") || !doc.path("headVersion").isIntegralNumber()
++                        || !doc.path("headVersion").canConvertToInt() || doc.path("headVersion").asInt() != 1
++                        || !doc.path("contentSha256").isTextual() || !hash.matches("[a-f0-9]{64}")) throw invalid("FIXED_MEMORY_INVALID");
++                var byPath = result.computeIfAbsent(store, ignored -> new LinkedHashMap<>());
++                if (byPath.putIfAbsent(path, new FixedMemoryDocumentStore.Pin(path, 1, hash)) != null) throw invalid("FIXED_MEMORY_DUPLICATE");
++            }
++            return result;
++        } catch (IllegalArgumentException e) { throw e; }
++        catch (Exception e) { throw invalid("FIXED_MEMORY_INVALID"); }
++    }
++    private static void exact(JsonNode value, Set<String> names) {
++        if (value == null || !value.isObject() || value.size() != names.size()) throw invalid("FIXED_MEMORY_INVALID");
++        value.fieldNames().forEachRemaining(name -> { if (!names.contains(name)) throw invalid("FIXED_MEMORY_INVALID"); });
++    }
++    private static IllegalArgumentException invalid(String code) { return new IllegalArgumentException(code); }
++}
+diff --git a/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/FixedMemoryDocumentStore.java b/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/FixedMemoryDocumentStore.java
+new file mode 100644
+--- /dev/null
++++ b/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/FixedMemoryDocumentStore.java
+@@ -0,0 +1,52 @@
++package io.agentscope.builder.web.managed;
++
++import java.nio.charset.StandardCharsets;
++import java.security.MessageDigest;
++import java.util.HexFormat;
++import java.util.List;
++import java.util.Map;
++import java.util.Objects;
++
++/** Version-pinned read-only view of an officially authorized CP memory store. */
++public final class FixedMemoryDocumentStore implements MemoryDocumentStore {
++    public record Pin(String path, int headVersion, String contentSha256) {}
++    private final MemoryDocumentStore delegate;
++    private final String storeId;
++    private final Map<String, Pin> pins;
++
++    public FixedMemoryDocumentStore(MemoryDocumentStore delegate, String storeId, Map<String, Pin> pins) {
++        this.delegate = Objects.requireNonNull(delegate);
++        this.storeId = Objects.requireNonNull(storeId);
++        this.pins = Map.copyOf(pins);
++        if (pins.isEmpty()) throw new IllegalArgumentException("FIXED_MEMORY_EMPTY");
++    }
++
++    @Override public List<MemoryDto> list() {
++        // Do not list the upstream store: unbound document names/content must never escape.
++        // Build the whole result before returning; one drifting pin fails the entire listing.
++        return pins.keySet().stream().sorted().map(this::get).toList();
++    }
++
++    @Override public MemoryDto get(String path) {
++        Pin pin = pins.get(path);
++        if (pin == null) throw new IllegalArgumentException("FIXED_MEMORY_PATH_NOT_GRANTED");
++        MemoryDto value = delegate.get(path);
++        if (value == null || !storeId.equals(value.storeId()) || !pin.path().equals(value.path())
++                || pin.headVersion() != value.headVersion() || value.content() == null
++                || !pin.contentSha256().equals(sha256(value.content()))) {
++            throw new IllegalStateException("FIXED_MEMORY_VERSION_CHANGED");
++        }
++        return value;
++    }
++
++    @Override public void put(String path, String content, Integer expectedVersion) {
++        throw new UnsupportedOperationException("FIXED_MEMORY_READ_ONLY");
++    }
++    @Override public void delete(String path) {
++        throw new UnsupportedOperationException("FIXED_MEMORY_READ_ONLY");
++    }
++    private static String sha256(String text) {
++        try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8))); }
++        catch (java.security.NoSuchAlgorithmException impossible) { throw new IllegalStateException(impossible); }
++    }
++}
+diff --git a/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/catalog/FixedMemoryMountsTest.java b/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/catalog/FixedMemoryMountsTest.java
+new file mode 100644
+--- /dev/null
++++ b/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/catalog/FixedMemoryMountsTest.java
+@@ -0,0 +1,102 @@
++package io.agentscope.builder.web.catalog;
++
++import com.fasterxml.jackson.databind.ObjectMapper;
++import io.agentscope.builder.web.managed.*;
++import io.agentscope.core.ReActAgent;
++import io.agentscope.core.agent.RuntimeContext;
++import io.agentscope.core.message.*;
++import io.agentscope.core.model.*;
++import io.agentscope.core.tool.*;
++import java.nio.charset.StandardCharsets;
++import java.security.MessageDigest;
++import java.util.*;
++import java.util.concurrent.atomic.AtomicInteger;
++import org.junit.jupiter.api.Test;
++import reactor.core.publisher.Flux;
++import static org.junit.jupiter.api.Assertions.*;
++
++class FixedMemoryMountsTest {
++    static final ObjectMapper JSON = new ObjectMapper();
++    static final String STORE = "ms_controlled", TEXT = "受控固定只读参考，版本一";
++    static String hash(String text) throws Exception { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8))); }
++    static String manifest() throws Exception { return JSON.writeValueAsString(Map.of("schemaVersion","studio-fixed-memory/1", "documents",List.of(Map.of("storeId", STORE, "path", "seed.txt", "headVersion",1,"contentSha256",hash(TEXT))))); }
++    static Map<String,Object> snapshot() { return Map.of("defaultMemoryStoreIds",List.of(STORE)); }
++    static List<Map<String,Object>> mounts() { return List.of(Map.of("storeId",STORE,"name","controlled memory")); }
++    static final class Docs implements MemoryDocumentStore {
++        MemoryDto value = new MemoryDto("doc",STORE,"seed.txt",TEXT,1,0,0);
++        int gets, lists, writes;
++        public List<MemoryDto> list(){lists++;throw new AssertionError("Must not scan unbound documents");}
++        public MemoryDto get(String path){gets++;assertEquals("seed.txt",path);return value;}
++        public void put(String path,String content,Integer version){writes++;throw new AssertionError("Must not mutate");}
++        public void delete(String path){writes++;throw new AssertionError("Must not mutate");}
++    }
++    static List<MemoryStoreFilesystem> bind(Docs docs) throws Exception {
++        return FixedMemoryMounts.resolve(Map.of(FixedMemoryMounts.FILE,manifest()),snapshot(),mounts(),"owner",id->{assertEquals(STORE,id);return docs;});
++    }
++    @Test void sharedContractFixturesAndStrictVersionValidation() throws Exception {
++        try(var stream=getClass().getResourceAsStream("/studio/fixed-memory-fixtures.json")) {
++            for(var item:JSON.readTree(stream)) if(item.path("schema").asText().equals("fixed-memory.v1")) {
++                if(item.path("valid").asBoolean()) assertDoesNotThrow(()->FixedMemoryMounts.parse(item.path("input").toString()),item.path("name").asText());
++                else assertThrows(IllegalArgumentException.class,()->FixedMemoryMounts.parse(item.path("input").toString()),item.path("name").asText());
++            }
++        }
++        var doc=JSON.readTree(manifest());
++        ((com.fasterxml.jackson.databind.node.ObjectNode)doc.at("/documents/0")).put("headVersion","1");
++        assertThrows(IllegalArgumentException.class,()->FixedMemoryMounts.parse(doc.toString()));
++        var duplicate=JSON.readTree(manifest());((com.fasterxml.jackson.databind.node.ArrayNode)duplicate.path("documents")).add(duplicate.at("/documents/0").deepCopy());
++        assertThrows(IllegalArgumentException.class,()->FixedMemoryMounts.parse(duplicate.toString()));
++    }
++    @Test void exactDefaultMountsAndSingleAgentBoundaryBeforeAnyRead() throws Exception {
++        var docs=new Docs();String content=manifest();
++        assertNull(FixedMemoryMounts.resolve(Map.of(),snapshot(),mounts(),"owner",id->{throw new AssertionError();}));
++        assertThrows(IllegalArgumentException.class,()->FixedMemoryMounts.resolve(Map.of(FixedMemoryMounts.FILE,content,ManagedTeamAssembler.FILE,"{}"),snapshot(),mounts(),"owner",id->docs));
++        for(var defaults:List.of(Map.<String,Object>of(),Map.<String,Object>of("defaultMemoryStoreIds",List.of("ms_other")),Map.<String,Object>of("defaultMemoryStoreIds",List.of(STORE,STORE))))
++            assertThrows(IllegalArgumentException.class,()->FixedMemoryMounts.resolve(Map.of(FixedMemoryMounts.FILE,content),defaults,mounts(),"owner",id->docs));
++        assertThrows(IllegalArgumentException.class,()->FixedMemoryMounts.resolve(Map.of(FixedMemoryMounts.FILE,content),snapshot(),List.of(Map.of("storeId","ms_other","name","other")),"owner",id->docs));
++        assertEquals(0,docs.gets);
++    }
++    @Test void officialToolsReadAndListOnlyPinnedDocumentsAndDenyWrites() throws Exception {
++        var docs=new Docs();var tools=new ManagedMemoryTools(bind(docs));
++        assertTrue(tools.read(STORE,"seed.txt").contains(TEXT));
++        assertTrue(tools.list(STORE).contains("seed.txt"));assertEquals(0,docs.lists);
++        assertThrows(IllegalArgumentException.class,()->tools.read("ms_other","seed.txt"));
++        assertThrows(IllegalArgumentException.class,()->tools.read(STORE,"../seed.txt"));
++        assertThrows(IllegalArgumentException.class,()->tools.read(STORE,"unbound.txt"));
++        assertTrue(tools.write(STORE,"seed.txt","unsafe").contains("read_only"));
++        assertTrue(tools.edit(STORE,"seed.txt",TEXT,"unsafe").contains("read_only"));
++        var pinned=new FixedMemoryDocumentStore(docs,STORE,FixedMemoryMounts.parse(manifest()).get(STORE));
++        assertThrows(UnsupportedOperationException.class,()->pinned.put("seed.txt","unsafe",1));
++        assertThrows(UnsupportedOperationException.class,()->pinned.delete("seed.txt"));assertEquals(0,docs.writes);
++    }
++    @Test void everyReadAndListRechecksVersionHashAndIdentityWithoutExposingChangedBody() throws Exception {
++        var docs=new Docs();var tools=new ManagedMemoryTools(bind(docs));assertTrue(tools.read(STORE,"seed.txt").contains(TEXT));
++        for(var value:List.of(new MemoryDto("doc",STORE,"seed.txt","DO NOT EXPOSE",2,0,0),new MemoryDto("doc",STORE,"seed.txt","DO NOT EXPOSE",1,0,0),new MemoryDto("doc","ms_other","seed.txt",TEXT,1,0,0),new MemoryDto("doc",STORE,"other.txt",TEXT,1,0,0))) {
++            docs.value=value;
++            var e=assertThrows(IllegalStateException.class,()->tools.read(STORE,"seed.txt"));assertEquals("FIXED_MEMORY_VERSION_CHANGED",e.getMessage());
++            assertThrows(IllegalStateException.class,()->tools.list(STORE));
++        }
++        docs.value=null;assertThrows(IllegalStateException.class,()->tools.read(STORE,"seed.txt"));assertEquals(0,docs.writes);
++    }
++    @Test void officialToolkitFailureNeverReturnsDriftedTextAndNeverRetries() throws Exception {
++        var docs=new Docs();var toolkit=new Toolkit();toolkit.registerTool(new ManagedMemoryTools(bind(docs)));
++        docs.value=new MemoryDto("doc",STORE,"seed.txt","PRIVATE CHANGED BODY",2,0,0);
++        var args=Map.<String,Object>of("storeId",STORE,"path","seed.txt");
++        var call=ToolUseBlock.builder().id("drifted-read").name("memory_store_read").input(args).content(io.agentscope.core.util.JsonUtils.getJsonCodec().toJson(args)).build();
++        var result=toolkit.callTool(ToolCallParam.builder().toolUseBlock(call).input(args).build()).block();
++        assertNotNull(result);String encoded=io.agentscope.core.util.JsonUtils.getJsonCodec().toJson(result);
++        assertTrue(encoded.contains("FIXED_MEMORY_VERSION_CHANGED"));assertFalse(encoded.contains("PRIVATE CHANGED BODY"));assertEquals(1,docs.gets);
++    }
++    @Test void actualOfficialReactUsesReadToolAndReceivesOnlyVerifiedContent() throws Exception {
++        var docs=new Docs();var toolkit=new Toolkit();toolkit.registerTool(new ManagedMemoryTools(bind(docs)));var calls=new AtomicInteger();
++        Model model=new Model(){public String getModelName(){return "controlled-memory";}
++            public Flux<ChatResponse> stream(List<Msg> messages,List<ToolSchema> schemas,GenerateOptions options){
++                if(calls.getAndIncrement()==0){assertTrue(schemas.stream().anyMatch(s->s.getName().equals("memory_store_read")));return Flux.just(ChatResponse.builder().content(List.of(ToolUseBlock.builder().id("controlled-read").name("memory_store_read").input(Map.of("storeId",STORE,"path","seed.txt")).content("{\"storeId\":\"ms_controlled\",\"path\":\"seed.txt\"}").build())).build());}
++                assertTrue(io.agentscope.core.util.JsonUtils.getJsonCodec().toJson(messages).contains(TEXT));
++                return Flux.just(ChatResponse.builder().content(List.of(TextBlock.builder().text("VERIFIED MEMORY RESULT").build())).build());
++            }};
++        var agent=ReActAgent.builder().name("controlled").model(model).sysPrompt("Read only the explicitly mounted document").toolkit(toolkit).build();
++        var events=agent.prepareRun(List.of(Msg.builder().role(MsgRole.USER).textContent("Read reference").build()),RuntimeContext.empty()).stream().collectList().block();
++        assertNotNull(events);assertEquals(2,calls.get());assertEquals(1,docs.gets);assertEquals(0,docs.writes);
++        assertTrue(events.stream().anyMatch(e->e instanceof io.agentscope.core.event.ToolResultEndEvent));
++    }
++}
+diff --git a/agentscope-service/service-dataplane/src/test/resources/studio/fixed-memory-fixtures.json b/agentscope-service/service-dataplane/src/test/resources/studio/fixed-memory-fixtures.json
+new file mode 100644
+--- /dev/null
++++ b/agentscope-service/service-dataplane/src/test/resources/studio/fixed-memory-fixtures.json
+@@ -0,0 +1,193 @@
++[
++  {
++    "schema": "memory-snapshot.v1",
++    "name": "fixed reference text and string revision",
++    "input": {
++      "schemaVersion": "studio-memory-snapshot/1",
++      "memberKey": "main",
++      "items": [
++        {
++          "resourceId": "00000000-0000-0000-0000-000000000001",
++          "revision": "9007199254740993",
++          "contentSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
++          "text": "明确绑定的只读参考记忆"
++        }
++      ]
++    },
++    "valid": true
++  },
++  {
++    "schema": "fixed-memory.v1",
++    "name": "private fixed document projection",
++    "input": {
++      "schemaVersion": "studio-fixed-memory/1",
++      "documents": [
++        {
++          "storeId": "ms_controlled",
++          "path": "seed.txt",
++          "headVersion": 1,
++          "contentSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
++        }
++      ]
++    },
++    "valid": true
++  },
++  {
++    "schema": "memory-snapshot.v1",
++    "name": "reject snapshot revision",
++    "input": {
++      "schemaVersion": "studio-memory-snapshot/1",
++      "memberKey": "main",
++      "items": [
++        {
++          "resourceId": "00000000-0000-0000-0000-000000000001",
++          "revision": 1,
++          "contentSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
++          "text": "明确绑定的只读参考记忆"
++        }
++      ]
++    },
++    "valid": false
++  },
++  {
++    "schema": "memory-snapshot.v1",
++    "name": "reject snapshot contentSha256",
++    "input": {
++      "schemaVersion": "studio-memory-snapshot/1",
++      "memberKey": "main",
++      "items": [
++        {
++          "resourceId": "00000000-0000-0000-0000-000000000001",
++          "revision": "9007199254740993",
++          "contentSha256": "wrong",
++          "text": "明确绑定的只读参考记忆"
++        }
++      ]
++    },
++    "valid": false
++  },
++  {
++    "schema": "memory-snapshot.v1",
++    "name": "reject snapshot resourceId",
++    "input": {
++      "schemaVersion": "studio-memory-snapshot/1",
++      "memberKey": "main",
++      "items": [
++        {
++          "resourceId": "outside",
++          "revision": "9007199254740993",
++          "contentSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
++          "text": "明确绑定的只读参考记忆"
++        }
++      ]
++    },
++    "valid": false
++  },
++  {
++    "schema": "memory-snapshot.v1",
++    "name": "reject empty snapshot",
++    "input": {
++      "schemaVersion": "studio-memory-snapshot/1",
++      "memberKey": "main",
++      "items": []
++    },
++    "valid": false
++  },
++  {
++    "schema": "fixed-memory.v1",
++    "name": "reject projection path ../secret",
++    "input": {
++      "schemaVersion": "studio-fixed-memory/1",
++      "documents": [
++        {
++          "storeId": "ms_controlled",
++          "path": "../secret",
++          "headVersion": 1,
++          "contentSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
++        }
++      ]
++    },
++    "valid": false
++  },
++  {
++    "schema": "fixed-memory.v1",
++    "name": "reject projection headVersion 0",
++    "input": {
++      "schemaVersion": "studio-fixed-memory/1",
++      "documents": [
++        {
++          "storeId": "ms_controlled",
++          "path": "seed.txt",
++          "headVersion": 0,
++          "contentSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
++        }
++      ]
++    },
++    "valid": false
++  },
++  {
++    "schema": "fixed-memory.v1",
++    "name": "reject projection headVersion 2",
++    "input": {
++      "schemaVersion": "studio-fixed-memory/1",
++      "documents": [
++        {
++          "storeId": "ms_controlled",
++          "path": "seed.txt",
++          "headVersion": 2,
++          "contentSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
++        }
++      ]
++    },
++    "valid": false
++  },
++  {
++    "schema": "fixed-memory.v1",
++    "name": "reject projection storeId shared-global",
++    "input": {
++      "schemaVersion": "studio-fixed-memory/1",
++      "documents": [
++        {
++          "storeId": "shared-global",
++          "path": "seed.txt",
++          "headVersion": 1,
++          "contentSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
++        }
++      ]
++    },
++    "valid": false
++  },
++  {
++    "schema": "fixed-memory.v1",
++    "name": "reject projection contentSha256 wrong",
++    "input": {
++      "schemaVersion": "studio-fixed-memory/1",
++      "documents": [
++        {
++          "storeId": "ms_controlled",
++          "path": "seed.txt",
++          "headVersion": 1,
++          "contentSha256": "wrong"
++        }
++      ]
++    },
++    "valid": false
++  },
++  {
++    "schema": "fixed-memory.v1",
++    "name": "reject mutable projection",
++    "input": {
++      "schemaVersion": "studio-fixed-memory/1",
++      "documents": [
++        {
++          "storeId": "ms_controlled",
++          "path": "seed.txt",
++          "headVersion": 1,
++          "contentSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
++        }
++      ],
++      "writable": true
++    },
++    "valid": false
++  }
++]

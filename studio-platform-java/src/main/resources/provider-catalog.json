@@ -1,0 +1,5181 @@
+{
+  "schemaVersion": 2,
+  "revision": "2026-09-27.1",
+  "reviewedAt": "2026-09-13",
+  "verification": "official-docs-only",
+  "liveTested": false,
+  "regionPreference": "cn",
+  "tokenPlan": "user-managed",
+  "customProviderProtocols": [
+    "openai",
+    "anthropic"
+  ],
+  "activationPolicy": "locally-valid-implemented-models-are-enabled-unverified",
+  "providers": [
+    {
+      "id": "qwen",
+      "name": "Qwen · 百炼",
+      "region": "cn",
+      "defaultRouteId": "chat",
+      "inputs": [
+        "apiKey",
+        "workspaceId"
+      ],
+      "routes": [
+        {
+          "id": "chat",
+          "protocol": "openai",
+          "requestUrl": "https://{workspaceId}.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
+          "sources": [
+            "https://help.aliyun.com/zh/model-studio/text-generation-model"
+          ],
+          "method": "POST",
+          "operations": [
+            "chat"
+          ],
+          "auth": "bearer",
+          "mode": "stream",
+          "wireFormat": "openai-chat-completions",
+          "adapter": "openai",
+          "runtimeStatus": "implemented-unverified",
+          "notes": []
+        },
+        {
+          "id": "messages",
+          "protocol": "anthropic",
+          "requestUrl": "https://{workspaceId}.cn-beijing.maas.aliyuncs.com/apps/anthropic/v1/messages",
+          "sources": [
+            "https://help.aliyun.com/zh/model-studio/anthropic-api-messages"
+          ],
+          "method": "POST",
+          "operations": [
+            "chat"
+          ],
+          "auth": "x-api-key",
+          "mode": "stream",
+          "wireFormat": "anthropic-messages",
+          "adapter": "anthropic",
+          "runtimeStatus": "implemented-unverified",
+          "notes": []
+        },
+        {
+          "id": "image-compatible",
+          "protocol": "openai",
+          "requestUrl": "https://{workspaceId}.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/images/generations",
+          "sources": [
+            "https://help.aliyun.com/zh/model-studio/qwen-image-generation-and-editing-api-reference"
+          ],
+          "method": "POST",
+          "operations": [
+            "image",
+            "image-edit"
+          ],
+          "auth": "bearer",
+          "mode": "sync",
+          "wireFormat": "qwen-image-json",
+          "adapter": "openai",
+          "runtimeStatus": "needs-adapter",
+          "notes": [
+            "编辑也使用 images/generations 和 JSON image 字段，不使用 OpenAI multipart edits。"
+          ]
+        },
+        {
+          "id": "image-sync",
+          "protocol": "native",
+          "requestUrl": "https://{workspaceId}.cn-beijing.maas.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation",
+          "sources": [
+            "https://help.aliyun.com/zh/model-studio/qwen-image-generation-and-editing-api-reference"
+          ],
+          "method": "POST",
+          "operations": [
+            "image",
+            "image-edit"
+          ],
+          "auth": "bearer",
+          "mode": "sync",
+          "wireFormat": "dashscope-multimodal-generation",
+          "adapter": "unsupported",
+          "runtimeStatus": "needs-adapter",
+          "notes": []
+        },
+        {
+          "id": "image-async",
+          "protocol": "native",
+          "requestUrl": "https://{workspaceId}.cn-beijing.maas.aliyuncs.com/api/v1/services/aigc/image-generation/generation",
+          "sources": [
+            "https://help.aliyun.com/zh/model-studio/qwen-image-generation-and-editing-api-reference"
+          ],
+          "method": "POST",
+          "operations": [
+            "image",
+            "image-edit"
+          ],
+          "auth": "bearer",
+          "mode": "async",
+          "wireFormat": "dashscope-image-task",
+          "adapter": "dashscope-image",
+          "runtimeStatus": "implemented-unverified",
+          "notes": [],
+          "statusUrlTemplate": "https://{workspaceId}.cn-beijing.maas.aliyuncs.com/api/v1/tasks/{taskId}",
+          "headers": {
+            "X-DashScope-Async": "enable"
+          }
+        },
+        {
+          "id": "video",
+          "protocol": "native",
+          "requestUrl": "https://{workspaceId}.cn-beijing.maas.aliyuncs.com/api/v1/services/aigc/video-generation/video-synthesis",
+          "sources": [
+            "https://help.aliyun.com/zh/model-studio/text-to-video-api-reference"
+          ],
+          "method": "POST",
+          "operations": [
+            "video"
+          ],
+          "auth": "bearer",
+          "mode": "async",
+          "wireFormat": "dashscope-wan-task",
+          "adapter": "dashscope-video",
+          "runtimeStatus": "implemented-unverified",
+          "notes": [
+            "Wan 2.7 使用 resolution、ratio、duration；结果为 output.video_url，不可套用旧版 size。"
+          ],
+          "statusUrlTemplate": "https://{workspaceId}.cn-beijing.maas.aliyuncs.com/api/v1/tasks/{taskId}",
+          "headers": {
+            "X-DashScope-Async": "enable"
+          }
+        }
+      ],
+      "models": [
+        {
+          "id": "qwen3.8-max",
+          "displayName": "qwen3.8-max",
+          "routeIds": [
+            "chat",
+            "messages"
+          ],
+          "sources": [
+            "https://help.aliyun.com/zh/model-studio/anthropic-api-messages",
+            "https://help.aliyun.com/zh/model-studio/text-generation-model"
+          ],
+          "recommended": true,
+          "lifecycle": "recommended",
+          "parameterContracts": {
+            "chat": {
+              "definitions": [
+                {
+                  "key": "system",
+                  "label": "系统提示词",
+                  "type": "string",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "maxLength": 32000,
+                  "description": "由对应协议适配器转换为系统消息或系统字段。",
+                  "sourceUrl": "https://help.aliyun.com/zh/model-studio/text-generation-model"
+                },
+                {
+                  "key": "temperature",
+                  "label": "温度",
+                  "type": "number",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 0,
+                  "max": 2,
+                  "exclusiveMax": true,
+                  "step": 0.1,
+                  "description": "控制输出随机性；建议不要与 Top-p 同时大幅调整。",
+                  "sourceUrl": "https://help.aliyun.com/zh/model-studio/text-generation-model"
+                },
+                {
+                  "key": "top_p",
+                  "label": "Top-p（核采样）",
+                  "type": "number",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 0,
+                  "max": 1,
+                  "exclusiveMin": true,
+                  "step": 0.05,
+                  "description": "控制累计概率候选范围；建议不要与温度同时大幅调整。",
+                  "sourceUrl": "https://help.aliyun.com/zh/model-studio/text-generation-model"
+                },
+                {
+                  "key": "top_k",
+                  "label": "Top-k",
+                  "type": "integer",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 0,
+                  "max": 1000000,
+                  "step": 1,
+                  "description": "限制每步采样的候选 Token 数量。",
+                  "sourceUrl": "https://help.aliyun.com/zh/model-studio/text-generation-model"
+                },
+                {
+                  "key": "max_tokens",
+                  "label": "最大输出 Token",
+                  "type": "integer",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 1,
+                  "max": 131072,
+                  "step": 1,
+                  "description": "限制本次回复的最大输出长度；模型可能提前停止。",
+                  "sourceUrl": "https://help.aliyun.com/zh/model-studio/text-generation-model"
+                },
+                {
+                  "key": "thinking_mode",
+                  "label": "思考模式",
+                  "type": "enum",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "options": [
+                    "enabled",
+                    "disabled"
+                  ],
+                  "description": "控制支持该能力的模型是否启用思考模式。",
+                  "sourceUrl": "https://help.aliyun.com/zh/model-studio/text-generation-model"
+                },
+                {
+                  "key": "reasoning_effort",
+                  "label": "思考强度",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "minimal",
+                    "low",
+                    "medium",
+                    "high",
+                    "max"
+                  ],
+                  "description": "控制支持该能力的模型投入的推理强度。",
+                  "sourceUrl": "https://help.aliyun.com/zh/model-studio/text-generation-model"
+                },
+                {
+                  "key": "tools",
+                  "label": "Agent 工具调用",
+                  "type": "json",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "definitionVersion": 3,
+                  "advanced": true,
+                  "sourceUrl": "https://help.aliyun.com/zh/model-studio/qwen-function-calling",
+                  "sourceNote": "协议及工具往返已适配；厂商账户权限未实测。"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "qwen3.7-plus",
+          "displayName": "qwen3.7-plus",
+          "routeIds": [
+            "chat"
+          ],
+          "sources": [
+            "https://help.aliyun.com/zh/model-studio/text-generation-model"
+          ],
+          "recommended": true,
+          "lifecycle": "recommended",
+          "parameterContracts": {
+            "chat": {
+              "definitions": [
+                {
+                  "key": "system",
+                  "label": "系统提示词",
+                  "type": "string",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "maxLength": 32000,
+                  "description": "由对应协议适配器转换为系统消息或系统字段。",
+                  "sourceUrl": "https://help.aliyun.com/zh/model-studio/text-generation-model"
+                },
+                {
+                  "key": "temperature",
+                  "label": "温度",
+                  "type": "number",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 0,
+                  "max": 2,
+                  "exclusiveMax": true,
+                  "step": 0.1,
+                  "description": "控制输出随机性；建议不要与 Top-p 同时大幅调整。",
+                  "sourceUrl": "https://help.aliyun.com/zh/model-studio/text-generation-model"
+                },
+                {
+                  "key": "top_p",
+                  "label": "Top-p（核采样）",
+                  "type": "number",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 0,
+                  "max": 1,
+                  "exclusiveMin": true,
+                  "step": 0.05,
+                  "description": "控制累计概率候选范围；建议不要与温度同时大幅调整。",
+                  "sourceUrl": "https://help.aliyun.com/zh/model-studio/text-generation-model"
+                },
+                {
+                  "key": "top_k",
+                  "label": "Top-k",
+                  "type": "integer",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 0,
+                  "max": 1000000,
+                  "step": 1,
+                  "description": "限制每步采样的候选 Token 数量。",
+                  "sourceUrl": "https://help.aliyun.com/zh/model-studio/text-generation-model"
+                },
+                {
+                  "key": "max_tokens",
+                  "label": "最大输出 Token",
+                  "type": "integer",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 1,
+                  "max": 131072,
+                  "step": 1,
+                  "description": "限制本次回复的最大输出长度；模型可能提前停止。",
+                  "sourceUrl": "https://help.aliyun.com/zh/model-studio/text-generation-model"
+                },
+                {
+                  "key": "thinking_mode",
+                  "label": "思考模式",
+                  "type": "enum",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "options": [
+                    "enabled",
+                    "disabled"
+                  ],
+                  "description": "控制支持该能力的模型是否启用思考模式。",
+                  "sourceUrl": "https://help.aliyun.com/zh/model-studio/text-generation-model"
+                },
+                {
+                  "key": "reasoning_effort",
+                  "label": "思考强度",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "minimal",
+                    "low",
+                    "medium",
+                    "high",
+                    "max"
+                  ],
+                  "description": "控制支持该能力的模型投入的推理强度。",
+                  "sourceUrl": "https://help.aliyun.com/zh/model-studio/text-generation-model"
+                },
+                {
+                  "key": "tools",
+                  "label": "Agent 工具调用",
+                  "type": "json",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "definitionVersion": 3,
+                  "advanced": true,
+                  "sourceUrl": "https://help.aliyun.com/zh/model-studio/qwen-function-calling",
+                  "sourceNote": "协议及工具往返已适配；厂商账户权限未实测。"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "qwen3.7-flash",
+          "displayName": "qwen3.7-flash",
+          "routeIds": [
+            "chat"
+          ],
+          "sources": [
+            "https://help.aliyun.com/zh/model-studio/text-generation-model"
+          ],
+          "recommended": true,
+          "lifecycle": "recommended",
+          "parameterContracts": {
+            "chat": {
+              "definitions": [
+                {
+                  "key": "system",
+                  "label": "系统提示词",
+                  "type": "string",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "maxLength": 32000,
+                  "description": "由对应协议适配器转换为系统消息或系统字段。",
+                  "sourceUrl": "https://help.aliyun.com/zh/model-studio/text-generation-model"
+                },
+                {
+                  "key": "temperature",
+                  "label": "温度",
+                  "type": "number",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 0,
+                  "max": 2,
+                  "exclusiveMax": true,
+                  "step": 0.1,
+                  "description": "控制输出随机性；建议不要与 Top-p 同时大幅调整。",
+                  "sourceUrl": "https://help.aliyun.com/zh/model-studio/text-generation-model"
+                },
+                {
+                  "key": "top_p",
+                  "label": "Top-p（核采样）",
+                  "type": "number",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 0,
+                  "max": 1,
+                  "exclusiveMin": true,
+                  "step": 0.05,
+                  "description": "控制累计概率候选范围；建议不要与温度同时大幅调整。",
+                  "sourceUrl": "https://help.aliyun.com/zh/model-studio/text-generation-model"
+                },
+                {
+                  "key": "top_k",
+                  "label": "Top-k",
+                  "type": "integer",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 0,
+                  "max": 1000000,
+                  "step": 1,
+                  "description": "限制每步采样的候选 Token 数量。",
+                  "sourceUrl": "https://help.aliyun.com/zh/model-studio/text-generation-model"
+                },
+                {
+                  "key": "max_tokens",
+                  "label": "最大输出 Token",
+                  "type": "integer",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 1,
+                  "max": 131072,
+                  "step": 1,
+                  "description": "限制本次回复的最大输出长度；模型可能提前停止。",
+                  "sourceUrl": "https://help.aliyun.com/zh/model-studio/text-generation-model"
+                },
+                {
+                  "key": "thinking_mode",
+                  "label": "思考模式",
+                  "type": "enum",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "options": [
+                    "enabled",
+                    "disabled"
+                  ],
+                  "description": "控制支持该能力的模型是否启用思考模式。",
+                  "sourceUrl": "https://help.aliyun.com/zh/model-studio/text-generation-model"
+                },
+                {
+                  "key": "reasoning_effort",
+                  "label": "思考强度",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "minimal",
+                    "low",
+                    "medium",
+                    "high",
+                    "max"
+                  ],
+                  "description": "控制支持该能力的模型投入的推理强度。",
+                  "sourceUrl": "https://help.aliyun.com/zh/model-studio/text-generation-model"
+                },
+                {
+                  "key": "tools",
+                  "label": "Agent 工具调用",
+                  "type": "json",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "definitionVersion": 3,
+                  "advanced": true,
+                  "sourceUrl": "https://help.aliyun.com/zh/model-studio/qwen-function-calling",
+                  "sourceNote": "协议及工具往返已适配；厂商账户权限未实测。"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "qwen-image-3.0-pro",
+          "displayName": "qwen-image-3.0-pro",
+          "routeIds": [
+            "image-compatible",
+            "image-sync",
+            "image-async"
+          ],
+          "sources": [
+            "https://help.aliyun.com/zh/model-studio/qwen-image-generation-and-editing-api-reference"
+          ],
+          "recommended": true,
+          "lifecycle": "recommended",
+          "parameterContracts": {
+            "image": {
+              "definitions": [
+                {
+                  "key": "size",
+                  "label": "输出尺寸",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "1024x1024",
+                    "1536x1024",
+                    "1024x1536",
+                    "1280x720",
+                    "720x1280"
+                  ],
+                  "sourceUrl": "https://help.aliyun.com/zh/model-studio/qwen-image-generation-and-editing-api-reference"
+                },
+                {
+                  "key": "n",
+                  "label": "图片张数",
+                  "type": "integer",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "min": 1,
+                  "max": 4,
+                  "step": 1,
+                  "sourceUrl": "https://help.aliyun.com/zh/model-studio/qwen-image-generation-and-editing-api-reference"
+                },
+                {
+                  "key": "quality",
+                  "label": "图像质量",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "auto",
+                    "low",
+                    "medium",
+                    "high"
+                  ],
+                  "sourceUrl": "https://help.aliyun.com/zh/model-studio/qwen-image-generation-and-editing-api-reference"
+                }
+              ]
+            },
+            "image-edit": {
+              "definitions": [
+                {
+                  "key": "size",
+                  "label": "输出尺寸",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "1024x1024",
+                    "1536x1024",
+                    "1024x1536",
+                    "1280x720",
+                    "720x1280"
+                  ],
+                  "sourceUrl": "https://help.aliyun.com/zh/model-studio/qwen-image-generation-and-editing-api-reference"
+                },
+                {
+                  "key": "n",
+                  "label": "图片张数",
+                  "type": "integer",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "min": 1,
+                  "max": 4,
+                  "step": 1,
+                  "sourceUrl": "https://help.aliyun.com/zh/model-studio/qwen-image-generation-and-editing-api-reference"
+                },
+                {
+                  "key": "quality",
+                  "label": "图像质量",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "auto",
+                    "low",
+                    "medium",
+                    "high"
+                  ],
+                  "sourceUrl": "https://help.aliyun.com/zh/model-studio/qwen-image-generation-and-editing-api-reference"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "qwen-image-3.0",
+          "displayName": "qwen-image-3.0",
+          "routeIds": [
+            "image-compatible",
+            "image-sync",
+            "image-async"
+          ],
+          "sources": [
+            "https://help.aliyun.com/zh/model-studio/qwen-image-generation-and-editing-api-reference"
+          ],
+          "recommended": true,
+          "lifecycle": "recommended",
+          "parameterContracts": {
+            "image": {
+              "definitions": [
+                {
+                  "key": "size",
+                  "label": "输出尺寸",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "1024x1024",
+                    "1536x1024",
+                    "1024x1536",
+                    "1280x720",
+                    "720x1280"
+                  ],
+                  "sourceUrl": "https://help.aliyun.com/zh/model-studio/qwen-image-generation-and-editing-api-reference"
+                },
+                {
+                  "key": "n",
+                  "label": "图片张数",
+                  "type": "integer",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "min": 1,
+                  "max": 4,
+                  "step": 1,
+                  "sourceUrl": "https://help.aliyun.com/zh/model-studio/qwen-image-generation-and-editing-api-reference"
+                },
+                {
+                  "key": "quality",
+                  "label": "图像质量",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "auto",
+                    "low",
+                    "medium",
+                    "high"
+                  ],
+                  "sourceUrl": "https://help.aliyun.com/zh/model-studio/qwen-image-generation-and-editing-api-reference"
+                }
+              ]
+            },
+            "image-edit": {
+              "definitions": [
+                {
+                  "key": "size",
+                  "label": "输出尺寸",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "1024x1024",
+                    "1536x1024",
+                    "1024x1536",
+                    "1280x720",
+                    "720x1280"
+                  ],
+                  "sourceUrl": "https://help.aliyun.com/zh/model-studio/qwen-image-generation-and-editing-api-reference"
+                },
+                {
+                  "key": "n",
+                  "label": "图片张数",
+                  "type": "integer",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "min": 1,
+                  "max": 4,
+                  "step": 1,
+                  "sourceUrl": "https://help.aliyun.com/zh/model-studio/qwen-image-generation-and-editing-api-reference"
+                },
+                {
+                  "key": "quality",
+                  "label": "图像质量",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "auto",
+                    "low",
+                    "medium",
+                    "high"
+                  ],
+                  "sourceUrl": "https://help.aliyun.com/zh/model-studio/qwen-image-generation-and-editing-api-reference"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "wan2.7-t2v",
+          "displayName": "wan2.7-t2v",
+          "routeIds": [
+            "video"
+          ],
+          "sources": [
+            "https://help.aliyun.com/zh/model-studio/text-to-video-api-reference"
+          ],
+          "recommended": true,
+          "lifecycle": "recommended",
+          "parameterContracts": {
+            "video": {
+              "definitions": [
+                {
+                  "key": "seconds",
+                  "label": "视频时长（秒）",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "4",
+                    "8",
+                    "12"
+                  ],
+                  "description": "各模型使用 duration、时长枚举或固定时长，当前统一字段尚未完成逐协议转换。",
+                  "sourceUrl": "https://help.aliyun.com/zh/model-studio/text-to-video-api-reference"
+                },
+                {
+                  "key": "size",
+                  "label": "输出尺寸",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "1280x720",
+                    "720x1280"
+                  ],
+                  "description": "视频模型可能分别使用 resolution 与 ratio，不能直接套用图片尺寸。",
+                  "sourceUrl": "https://help.aliyun.com/zh/model-studio/text-to-video-api-reference"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "notes": [
+        "默认北京业务空间域名。旧 dashscope 域名配置保留，不自动重写。",
+        "只收录阿里自有 Qwen / Wan；不将百炼上架的其他厂商模型归为 Qwen。"
+      ],
+      "connectionFields": [
+        {
+          "id": "apiKey",
+          "label": "API Key",
+          "kind": "secret",
+          "required": true,
+          "maxLength": 8192,
+          "placeholder": "保存后不再回显明文"
+        },
+        {
+          "id": "workspaceId",
+          "label": "百炼业务空间 ID",
+          "kind": "text",
+          "required": true,
+          "maxLength": 100,
+          "pattern": "^[a-zA-Z0-9_-]+$",
+          "placeholder": "不要填写 AI Studio 工作空间 ID"
+        }
+      ],
+      "connectionProfiles": [
+        {
+          "id": "public-cn",
+          "name": "中国内地公共地址",
+          "requiredInputs": [
+            "apiKey"
+          ],
+          "notes": "使用 dashscope.aliyuncs.com；不改写已有旧连接。"
+        },
+        {
+          "id": "business-cn",
+          "name": "北京业务空间专属地址",
+          "requiredInputs": [
+            "apiKey",
+            "workspaceId"
+          ],
+          "notes": "使用百炼业务空间 ID 生成专属域名。"
+        }
+      ]
+    },
+    {
+      "id": "deepseek",
+      "name": "DeepSeek",
+      "region": "cn",
+      "defaultRouteId": "chat",
+      "inputs": [
+        "apiKey"
+      ],
+      "routes": [
+        {
+          "id": "chat",
+          "protocol": "openai",
+          "requestUrl": "https://api.deepseek.com/chat/completions",
+          "sources": [
+            "https://api-docs.deepseek.com/guides/function_calling"
+          ],
+          "method": "POST",
+          "operations": [
+            "chat"
+          ],
+          "auth": "bearer",
+          "mode": "stream",
+          "wireFormat": "openai-chat-completions",
+          "adapter": "openai",
+          "runtimeStatus": "implemented-unverified",
+          "notes": []
+        },
+        {
+          "id": "messages",
+          "protocol": "anthropic",
+          "requestUrl": "https://api.deepseek.com/anthropic/v1/messages",
+          "sources": [
+            "https://api-docs.deepseek.com/guides/anthropic_api/"
+          ],
+          "method": "POST",
+          "operations": [
+            "chat"
+          ],
+          "auth": "x-api-key",
+          "mode": "stream",
+          "wireFormat": "anthropic-messages",
+          "adapter": "anthropic",
+          "runtimeStatus": "implemented-unverified",
+          "notes": []
+        }
+      ],
+      "models": [
+        {
+          "id": "deepseek-v4-pro",
+          "displayName": "deepseek-v4-pro",
+          "routeIds": [
+            "chat",
+            "messages"
+          ],
+          "sources": [
+            "https://api-docs.deepseek.com/guides/function_calling",
+            "https://api-docs.deepseek.com/guides/anthropic_api/"
+          ],
+          "recommended": true,
+          "lifecycle": "recommended",
+          "parameterContracts": {
+            "chat": {
+              "definitions": [
+                {
+                  "key": "system",
+                  "label": "系统提示词",
+                  "type": "string",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "maxLength": 32000,
+                  "description": "由对应协议适配器转换为系统消息或系统字段。",
+                  "sourceUrl": "https://api-docs.deepseek.com/api/create-chat-completion/"
+                },
+                {
+                  "key": "temperature",
+                  "label": "温度",
+                  "type": "number",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 0,
+                  "max": 2,
+                  "exclusiveMax": false,
+                  "step": 0.1,
+                  "description": "控制输出随机性；建议不要与 Top-p 同时大幅调整。",
+                  "disabledWhen": [
+                    {
+                      "key": "thinking_mode",
+                      "equals": "enabled",
+                      "reason": "当前思考模式不支持调整温度"
+                    }
+                  ],
+                  "sourceUrl": "https://api-docs.deepseek.com/api/create-chat-completion/"
+                },
+                {
+                  "key": "top_p",
+                  "label": "Top-p（核采样）",
+                  "type": "number",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 0,
+                  "max": 1,
+                  "exclusiveMin": false,
+                  "step": 0.05,
+                  "description": "控制累计概率候选范围；建议不要与温度同时大幅调整。",
+                  "disabledWhen": [
+                    {
+                      "key": "thinking_mode",
+                      "equals": "enabled",
+                      "reason": "当前思考模式不支持调整 Top-p"
+                    }
+                  ],
+                  "sourceUrl": "https://api-docs.deepseek.com/api/create-chat-completion/"
+                },
+                {
+                  "key": "top_k",
+                  "label": "Top-k",
+                  "type": "integer",
+                  "support": "unsupported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "官方资料明确不支持或不生效。",
+                  "min": 0,
+                  "max": 1000000,
+                  "step": 1,
+                  "description": "当前模型或接口明确不接受 Top-k。",
+                  "sourceUrl": "https://api-docs.deepseek.com/api/create-chat-completion/"
+                },
+                {
+                  "key": "max_tokens",
+                  "label": "最大输出 Token",
+                  "type": "integer",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 1,
+                  "max": 131072,
+                  "step": 1,
+                  "description": "限制本次回复的最大输出长度；模型可能提前停止。",
+                  "sourceUrl": "https://api-docs.deepseek.com/api/create-chat-completion/"
+                },
+                {
+                  "key": "thinking_mode",
+                  "label": "思考模式",
+                  "type": "enum",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "options": [
+                    "enabled",
+                    "disabled"
+                  ],
+                  "description": "控制支持该能力的模型是否启用思考模式。",
+                  "sourceUrl": "https://api-docs.deepseek.com/api/create-chat-completion/"
+                },
+                {
+                  "key": "reasoning_effort",
+                  "label": "思考强度",
+                  "type": "enum",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "options": [
+                    "minimal",
+                    "low",
+                    "medium",
+                    "high",
+                    "max"
+                  ],
+                  "description": "控制支持该能力的模型投入的推理强度。",
+                  "sourceUrl": "https://api-docs.deepseek.com/api/create-chat-completion/"
+                },
+                {
+                  "key": "tools",
+                  "label": "Agent 工具调用",
+                  "type": "json",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "definitionVersion": 3,
+                  "advanced": true,
+                  "sourceUrl": "https://api-docs.deepseek.com/guides/tool_calls/",
+                  "sourceNote": "协议及工具往返已适配；厂商账户权限未实测。"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "deepseek-v4-flash",
+          "displayName": "deepseek-v4-flash",
+          "routeIds": [
+            "chat",
+            "messages"
+          ],
+          "sources": [
+            "https://api-docs.deepseek.com/guides/function_calling",
+            "https://api-docs.deepseek.com/guides/anthropic_api/"
+          ],
+          "recommended": true,
+          "lifecycle": "recommended",
+          "parameterContracts": {
+            "chat": {
+              "definitions": [
+                {
+                  "key": "system",
+                  "label": "系统提示词",
+                  "type": "string",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "maxLength": 32000,
+                  "description": "由对应协议适配器转换为系统消息或系统字段。",
+                  "sourceUrl": "https://api-docs.deepseek.com/api/create-chat-completion/"
+                },
+                {
+                  "key": "temperature",
+                  "label": "温度",
+                  "type": "number",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 0,
+                  "max": 2,
+                  "exclusiveMax": false,
+                  "step": 0.1,
+                  "description": "控制输出随机性；建议不要与 Top-p 同时大幅调整。",
+                  "disabledWhen": [
+                    {
+                      "key": "thinking_mode",
+                      "equals": "enabled",
+                      "reason": "当前思考模式不支持调整温度"
+                    }
+                  ],
+                  "sourceUrl": "https://api-docs.deepseek.com/api/create-chat-completion/"
+                },
+                {
+                  "key": "top_p",
+                  "label": "Top-p（核采样）",
+                  "type": "number",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 0,
+                  "max": 1,
+                  "exclusiveMin": false,
+                  "step": 0.05,
+                  "description": "控制累计概率候选范围；建议不要与温度同时大幅调整。",
+                  "disabledWhen": [
+                    {
+                      "key": "thinking_mode",
+                      "equals": "enabled",
+                      "reason": "当前思考模式不支持调整 Top-p"
+                    }
+                  ],
+                  "sourceUrl": "https://api-docs.deepseek.com/api/create-chat-completion/"
+                },
+                {
+                  "key": "top_k",
+                  "label": "Top-k",
+                  "type": "integer",
+                  "support": "unsupported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "官方资料明确不支持或不生效。",
+                  "min": 0,
+                  "max": 1000000,
+                  "step": 1,
+                  "description": "当前模型或接口明确不接受 Top-k。",
+                  "sourceUrl": "https://api-docs.deepseek.com/api/create-chat-completion/"
+                },
+                {
+                  "key": "max_tokens",
+                  "label": "最大输出 Token",
+                  "type": "integer",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 1,
+                  "max": 131072,
+                  "step": 1,
+                  "description": "限制本次回复的最大输出长度；模型可能提前停止。",
+                  "sourceUrl": "https://api-docs.deepseek.com/api/create-chat-completion/"
+                },
+                {
+                  "key": "thinking_mode",
+                  "label": "思考模式",
+                  "type": "enum",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "options": [
+                    "enabled",
+                    "disabled"
+                  ],
+                  "description": "控制支持该能力的模型是否启用思考模式。",
+                  "sourceUrl": "https://api-docs.deepseek.com/api/create-chat-completion/"
+                },
+                {
+                  "key": "reasoning_effort",
+                  "label": "思考强度",
+                  "type": "enum",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "options": [
+                    "minimal",
+                    "low",
+                    "medium",
+                    "high",
+                    "max"
+                  ],
+                  "description": "控制支持该能力的模型投入的推理强度。",
+                  "sourceUrl": "https://api-docs.deepseek.com/api/create-chat-completion/"
+                },
+                {
+                  "key": "tools",
+                  "label": "Agent 工具调用",
+                  "type": "json",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "definitionVersion": 3,
+                  "advanced": true,
+                  "sourceNote": "当前模型或思考内容回传契约尚未完成核实，不开放工具执行。"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "notes": [
+        "视觉实验模型不在默认清单；不从文字模型名称推断视觉或图像生成能力。"
+      ],
+      "connectionFields": [
+        {
+          "id": "apiKey",
+          "label": "API Key",
+          "kind": "secret",
+          "required": true,
+          "maxLength": 8192,
+          "placeholder": "保存后不再回显明文"
+        }
+      ],
+      "connectionProfiles": [
+        {
+          "id": "default",
+          "name": "中国内地官方地址",
+          "requiredInputs": [
+            "apiKey"
+          ],
+          "notes": "使用公共目录记录的官方默认地址。"
+        }
+      ]
+    },
+    {
+      "id": "glm",
+      "name": "GLM · 智谱",
+      "region": "cn",
+      "defaultRouteId": "chat",
+      "inputs": [
+        "apiKey"
+      ],
+      "routes": [
+        {
+          "id": "chat",
+          "protocol": "openai",
+          "requestUrl": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+          "sources": [
+            "https://docs.bigmodel.cn/cn/guide/develop/http/introduction"
+          ],
+          "method": "POST",
+          "operations": [
+            "chat"
+          ],
+          "auth": "bearer",
+          "mode": "stream",
+          "wireFormat": "openai-chat-completions",
+          "adapter": "openai",
+          "runtimeStatus": "implemented-unverified",
+          "notes": []
+        },
+        {
+          "id": "image",
+          "protocol": "native",
+          "requestUrl": "https://open.bigmodel.cn/api/paas/v4/images/generations",
+          "sources": [
+            "https://docs.bigmodel.cn/api-reference/模型-api/图像生成"
+          ],
+          "method": "POST",
+          "operations": [
+            "image"
+          ],
+          "auth": "bearer",
+          "mode": "sync",
+          "wireFormat": "glm-image-json",
+          "adapter": "unsupported",
+          "runtimeStatus": "needs-adapter",
+          "notes": []
+        },
+        {
+          "id": "video",
+          "protocol": "native",
+          "requestUrl": "https://open.bigmodel.cn/api/paas/v4/videos/generations",
+          "sources": [
+            "https://docs.bigmodel.cn/api-reference/模型-api/视频生成异步",
+            "https://docs.bigmodel.cn/api-reference/模型-api/查询异步结果"
+          ],
+          "method": "POST",
+          "operations": [
+            "video"
+          ],
+          "auth": "bearer",
+          "mode": "async",
+          "wireFormat": "glm-video-task",
+          "adapter": "unsupported",
+          "runtimeStatus": "needs-adapter",
+          "notes": [],
+          "statusUrlTemplate": "https://open.bigmodel.cn/api/paas/v4/async-result/{taskId}"
+        }
+      ],
+      "models": [
+        {
+          "id": "glm-5.2",
+          "displayName": "glm-5.2",
+          "routeIds": [
+            "chat"
+          ],
+          "sources": [
+            "https://docs.bigmodel.cn/cn/guide/capabilities/thinking"
+          ],
+          "recommended": true,
+          "lifecycle": "recommended",
+          "parameterContracts": {
+            "chat": {
+              "definitions": [
+                {
+                  "key": "system",
+                  "label": "系统提示词",
+                  "type": "string",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "maxLength": 32000,
+                  "description": "由对应协议适配器转换为系统消息或系统字段。",
+                  "sourceUrl": "https://docs.bigmodel.cn/cn/guide/capabilities/thinking"
+                },
+                {
+                  "key": "temperature",
+                  "label": "温度",
+                  "type": "number",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 0,
+                  "max": 2,
+                  "exclusiveMax": false,
+                  "step": 0.1,
+                  "description": "控制输出随机性；建议不要与 Top-p 同时大幅调整。",
+                  "sourceUrl": "https://docs.bigmodel.cn/cn/guide/capabilities/thinking"
+                },
+                {
+                  "key": "top_p",
+                  "label": "Top-p（核采样）",
+                  "type": "number",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 0,
+                  "max": 1,
+                  "exclusiveMin": false,
+                  "step": 0.05,
+                  "description": "控制累计概率候选范围；建议不要与温度同时大幅调整。",
+                  "sourceUrl": "https://docs.bigmodel.cn/cn/guide/capabilities/thinking"
+                },
+                {
+                  "key": "top_k",
+                  "label": "Top-k",
+                  "type": "integer",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "min": 0,
+                  "max": 1000000,
+                  "step": 1,
+                  "description": "限制每步采样的候选 Token 数量。",
+                  "sourceUrl": "https://docs.bigmodel.cn/cn/guide/capabilities/thinking"
+                },
+                {
+                  "key": "max_tokens",
+                  "label": "最大输出 Token",
+                  "type": "integer",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 1,
+                  "max": 131072,
+                  "step": 1,
+                  "description": "限制本次回复的最大输出长度；模型可能提前停止。",
+                  "sourceUrl": "https://docs.bigmodel.cn/cn/guide/capabilities/thinking"
+                },
+                {
+                  "key": "thinking_mode",
+                  "label": "思考模式",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "enabled",
+                    "disabled"
+                  ],
+                  "description": "控制支持该能力的模型是否启用思考模式。",
+                  "sourceUrl": "https://docs.bigmodel.cn/cn/guide/capabilities/thinking"
+                },
+                {
+                  "key": "reasoning_effort",
+                  "label": "思考强度",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "minimal",
+                    "low",
+                    "medium",
+                    "high",
+                    "max"
+                  ],
+                  "description": "控制支持该能力的模型投入的推理强度。",
+                  "sourceUrl": "https://docs.bigmodel.cn/cn/guide/capabilities/thinking"
+                },
+                {
+                  "key": "tools",
+                  "label": "Agent 工具调用",
+                  "type": "json",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "definitionVersion": 3,
+                  "advanced": true,
+                  "sourceNote": "当前模型或思考内容回传契约尚未完成核实，不开放工具执行。"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "glm-image",
+          "displayName": "glm-image",
+          "routeIds": [
+            "image"
+          ],
+          "sources": [
+            "https://docs.bigmodel.cn/api-reference/模型-api/图像生成"
+          ],
+          "recommended": true,
+          "lifecycle": "recommended",
+          "parameterContracts": {
+            "image": {
+              "definitions": [
+                {
+                  "key": "size",
+                  "label": "输出尺寸",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "1024x1024",
+                    "1536x1024",
+                    "1024x1536",
+                    "1280x720",
+                    "720x1280"
+                  ],
+                  "sourceUrl": "https://docs.bigmodel.cn/api-reference/模型-api/图像生成"
+                },
+                {
+                  "key": "n",
+                  "label": "图片张数",
+                  "type": "integer",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "min": 1,
+                  "max": 4,
+                  "step": 1,
+                  "sourceUrl": "https://docs.bigmodel.cn/api-reference/模型-api/图像生成"
+                },
+                {
+                  "key": "quality",
+                  "label": "图像质量",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "auto",
+                    "low",
+                    "medium",
+                    "high"
+                  ],
+                  "sourceUrl": "https://docs.bigmodel.cn/api-reference/模型-api/图像生成"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "cogview-4-250304",
+          "displayName": "cogview-4-250304",
+          "routeIds": [
+            "image"
+          ],
+          "sources": [
+            "https://docs.bigmodel.cn/api-reference/模型-api/图像生成"
+          ],
+          "recommended": true,
+          "lifecycle": "recommended",
+          "parameterContracts": {
+            "image": {
+              "definitions": [
+                {
+                  "key": "size",
+                  "label": "输出尺寸",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "1024x1024",
+                    "1536x1024",
+                    "1024x1536",
+                    "1280x720",
+                    "720x1280"
+                  ],
+                  "sourceUrl": "https://docs.bigmodel.cn/api-reference/模型-api/图像生成"
+                },
+                {
+                  "key": "n",
+                  "label": "图片张数",
+                  "type": "integer",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "min": 1,
+                  "max": 4,
+                  "step": 1,
+                  "sourceUrl": "https://docs.bigmodel.cn/api-reference/模型-api/图像生成"
+                },
+                {
+                  "key": "quality",
+                  "label": "图像质量",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "auto",
+                    "low",
+                    "medium",
+                    "high"
+                  ],
+                  "sourceUrl": "https://docs.bigmodel.cn/api-reference/模型-api/图像生成"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "cogvideox-3",
+          "displayName": "cogvideox-3",
+          "routeIds": [
+            "video"
+          ],
+          "sources": [
+            "https://docs.bigmodel.cn/api-reference/模型-api/视频生成异步"
+          ],
+          "recommended": true,
+          "lifecycle": "recommended",
+          "parameterContracts": {
+            "video": {
+              "definitions": [
+                {
+                  "key": "seconds",
+                  "label": "视频时长（秒）",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "4",
+                    "8",
+                    "12"
+                  ],
+                  "description": "各模型使用 duration、时长枚举或固定时长，当前统一字段尚未完成逐协议转换。",
+                  "sourceUrl": "https://docs.bigmodel.cn/api-reference/模型-api/视频生成异步"
+                },
+                {
+                  "key": "size",
+                  "label": "输出尺寸",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "1280x720",
+                    "720x1280"
+                  ],
+                  "description": "视频模型可能分别使用 resolution 与 ratio，不能直接套用图片尺寸。",
+                  "sourceUrl": "https://docs.bigmodel.cn/api-reference/模型-api/视频生成异步"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "notes": [
+        "本次查到的 Anthropic 接入说明属于 Coding Plan，按本期范围不预置。",
+        "Vidu 等第三方模型不列入自有模型清单。"
+      ],
+      "connectionFields": [
+        {
+          "id": "apiKey",
+          "label": "API Key",
+          "kind": "secret",
+          "required": true,
+          "maxLength": 8192,
+          "placeholder": "保存后不再回显明文"
+        }
+      ],
+      "connectionProfiles": [
+        {
+          "id": "default",
+          "name": "中国内地官方地址",
+          "requiredInputs": [
+            "apiKey"
+          ],
+          "notes": "使用公共目录记录的官方默认地址。"
+        }
+      ]
+    },
+    {
+      "id": "xiaomi",
+      "name": "Xiaomi · MiMo",
+      "region": "cn",
+      "defaultRouteId": "chat",
+      "inputs": [
+        "apiKey"
+      ],
+      "routes": [
+        {
+          "id": "chat",
+          "protocol": "openai",
+          "requestUrl": "https://api.xiaomimimo.com/v1/chat/completions",
+          "sources": [
+            "https://mimo.mi.com/docs/en-US/quick-start/faq/api-integration",
+            "https://platform.xiaomimimo.com/docs/en-US/usage-guide/passing-back-reasoning_content"
+          ],
+          "method": "POST",
+          "operations": [
+            "chat"
+          ],
+          "auth": "bearer",
+          "mode": "stream",
+          "wireFormat": "openai-chat-completions",
+          "adapter": "openai",
+          "runtimeStatus": "implemented-unverified",
+          "notes": []
+        },
+        {
+          "id": "messages",
+          "protocol": "anthropic",
+          "requestUrl": "https://api.xiaomimimo.com/anthropic/v1/messages",
+          "sources": [
+            "https://mimo.mi.com/docs/zh-CN/api/chat/anthropic-api"
+          ],
+          "method": "POST",
+          "operations": [
+            "chat"
+          ],
+          "auth": "api-key",
+          "mode": "stream",
+          "wireFormat": "anthropic-messages",
+          "adapter": "anthropic",
+          "runtimeStatus": "needs-adapter",
+          "notes": [
+            "原生执行器的 x-api-key 不等于此接口文档中的 api-key；不得仅切换 URL。"
+          ]
+        }
+      ],
+      "models": [
+        {
+          "id": "mimo-v2.5-pro",
+          "displayName": "mimo-v2.5-pro",
+          "routeIds": [
+            "chat",
+            "messages"
+          ],
+          "sources": [
+            "https://platform.xiaomimimo.com/docs/en-US/usage-guide/passing-back-reasoning_content",
+            "https://mimo.mi.com/docs/zh-CN/api/chat/anthropic-api"
+          ],
+          "recommended": true,
+          "lifecycle": "recommended",
+          "parameterContracts": {
+            "chat": {
+              "definitions": [
+                {
+                  "key": "system",
+                  "label": "系统提示词",
+                  "type": "string",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "maxLength": 32000,
+                  "description": "由对应协议适配器转换为系统消息或系统字段。",
+                  "sourceUrl": "https://platform.xiaomimimo.com/docs/en-US/usage-guide/passing-back-reasoning_content"
+                },
+                {
+                  "key": "temperature",
+                  "label": "温度",
+                  "type": "number",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 0,
+                  "max": 1.5,
+                  "exclusiveMax": false,
+                  "step": 0.1,
+                  "description": "控制输出随机性；建议不要与 Top-p 同时大幅调整。",
+                  "disabledWhen": [
+                    {
+                      "key": "thinking_mode",
+                      "equals": "enabled",
+                      "reason": "当前思考模式不支持调整温度"
+                    }
+                  ],
+                  "sourceUrl": "https://platform.xiaomimimo.com/docs/en-US/usage-guide/passing-back-reasoning_content"
+                },
+                {
+                  "key": "top_p",
+                  "label": "Top-p（核采样）",
+                  "type": "number",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 0.01,
+                  "max": 1,
+                  "exclusiveMin": false,
+                  "step": 0.05,
+                  "description": "控制累计概率候选范围；建议不要与温度同时大幅调整。",
+                  "disabledWhen": [
+                    {
+                      "key": "thinking_mode",
+                      "equals": "enabled",
+                      "reason": "当前思考模式不支持调整 Top-p"
+                    }
+                  ],
+                  "sourceUrl": "https://platform.xiaomimimo.com/docs/en-US/usage-guide/passing-back-reasoning_content"
+                },
+                {
+                  "key": "top_k",
+                  "label": "Top-k",
+                  "type": "integer",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "min": 0,
+                  "max": 1000000,
+                  "step": 1,
+                  "description": "限制每步采样的候选 Token 数量。",
+                  "sourceUrl": "https://platform.xiaomimimo.com/docs/en-US/usage-guide/passing-back-reasoning_content"
+                },
+                {
+                  "key": "max_tokens",
+                  "label": "最大输出 Token",
+                  "type": "integer",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 1,
+                  "max": 131072,
+                  "step": 1,
+                  "description": "限制本次回复的最大输出长度；模型可能提前停止。",
+                  "sourceUrl": "https://platform.xiaomimimo.com/docs/en-US/usage-guide/passing-back-reasoning_content"
+                },
+                {
+                  "key": "thinking_mode",
+                  "label": "思考模式",
+                  "type": "enum",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "options": [
+                    "enabled",
+                    "disabled"
+                  ],
+                  "description": "控制支持该能力的模型是否启用思考模式。",
+                  "sourceUrl": "https://platform.xiaomimimo.com/docs/en-US/usage-guide/passing-back-reasoning_content"
+                },
+                {
+                  "key": "reasoning_effort",
+                  "label": "思考强度",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "minimal",
+                    "low",
+                    "medium",
+                    "high",
+                    "max"
+                  ],
+                  "description": "控制支持该能力的模型投入的推理强度。",
+                  "sourceUrl": "https://platform.xiaomimimo.com/docs/en-US/usage-guide/passing-back-reasoning_content"
+                },
+                {
+                  "key": "tools",
+                  "label": "Agent 工具调用",
+                  "type": "json",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "definitionVersion": 3,
+                  "advanced": true,
+                  "sourceUrl": "https://mimo.mi.com/docs/en-US/usage-guide/passing-back-reasoning_content",
+                  "sourceNote": "协议及工具往返已适配；厂商账户权限未实测。"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "mimo-v2.5",
+          "displayName": "mimo-v2.5",
+          "routeIds": [
+            "chat",
+            "messages"
+          ],
+          "sources": [
+            "https://platform.xiaomimimo.com/docs/en-US/usage-guide/passing-back-reasoning_content",
+            "https://mimo.mi.com/docs/zh-CN/api/chat/anthropic-api"
+          ],
+          "recommended": true,
+          "lifecycle": "recommended",
+          "parameterContracts": {
+            "chat": {
+              "definitions": [
+                {
+                  "key": "system",
+                  "label": "系统提示词",
+                  "type": "string",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "maxLength": 32000,
+                  "description": "由对应协议适配器转换为系统消息或系统字段。",
+                  "sourceUrl": "https://platform.xiaomimimo.com/docs/en-US/usage-guide/passing-back-reasoning_content"
+                },
+                {
+                  "key": "temperature",
+                  "label": "温度",
+                  "type": "number",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 0,
+                  "max": 1.5,
+                  "exclusiveMax": false,
+                  "step": 0.1,
+                  "description": "控制输出随机性；建议不要与 Top-p 同时大幅调整。",
+                  "disabledWhen": [
+                    {
+                      "key": "thinking_mode",
+                      "equals": "enabled",
+                      "reason": "当前思考模式不支持调整温度"
+                    }
+                  ],
+                  "sourceUrl": "https://platform.xiaomimimo.com/docs/en-US/usage-guide/passing-back-reasoning_content"
+                },
+                {
+                  "key": "top_p",
+                  "label": "Top-p（核采样）",
+                  "type": "number",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 0.01,
+                  "max": 1,
+                  "exclusiveMin": false,
+                  "step": 0.05,
+                  "description": "控制累计概率候选范围；建议不要与温度同时大幅调整。",
+                  "disabledWhen": [
+                    {
+                      "key": "thinking_mode",
+                      "equals": "enabled",
+                      "reason": "当前思考模式不支持调整 Top-p"
+                    }
+                  ],
+                  "sourceUrl": "https://platform.xiaomimimo.com/docs/en-US/usage-guide/passing-back-reasoning_content"
+                },
+                {
+                  "key": "top_k",
+                  "label": "Top-k",
+                  "type": "integer",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "min": 0,
+                  "max": 1000000,
+                  "step": 1,
+                  "description": "限制每步采样的候选 Token 数量。",
+                  "sourceUrl": "https://platform.xiaomimimo.com/docs/en-US/usage-guide/passing-back-reasoning_content"
+                },
+                {
+                  "key": "max_tokens",
+                  "label": "最大输出 Token",
+                  "type": "integer",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 1,
+                  "max": 131072,
+                  "step": 1,
+                  "description": "限制本次回复的最大输出长度；模型可能提前停止。",
+                  "sourceUrl": "https://platform.xiaomimimo.com/docs/en-US/usage-guide/passing-back-reasoning_content"
+                },
+                {
+                  "key": "thinking_mode",
+                  "label": "思考模式",
+                  "type": "enum",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "options": [
+                    "enabled",
+                    "disabled"
+                  ],
+                  "description": "控制支持该能力的模型是否启用思考模式。",
+                  "sourceUrl": "https://platform.xiaomimimo.com/docs/en-US/usage-guide/passing-back-reasoning_content"
+                },
+                {
+                  "key": "reasoning_effort",
+                  "label": "思考强度",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "minimal",
+                    "low",
+                    "medium",
+                    "high",
+                    "max"
+                  ],
+                  "description": "控制支持该能力的模型投入的推理强度。",
+                  "sourceUrl": "https://platform.xiaomimimo.com/docs/en-US/usage-guide/passing-back-reasoning_content"
+                },
+                {
+                  "key": "tools",
+                  "label": "Agent 工具调用",
+                  "type": "json",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "definitionVersion": 3,
+                  "advanced": true,
+                  "sourceUrl": "https://mimo.mi.com/docs/en-US/usage-guide/passing-back-reasoning_content",
+                  "sourceNote": "协议及工具往返已适配；厂商账户权限未实测。"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "notes": [
+        "思考模式的采样参数有限制；工具轮次需要按文档回传 reasoning_content。"
+      ],
+      "connectionFields": [
+        {
+          "id": "apiKey",
+          "label": "API Key",
+          "kind": "secret",
+          "required": true,
+          "maxLength": 8192,
+          "placeholder": "保存后不再回显明文"
+        }
+      ],
+      "connectionProfiles": [
+        {
+          "id": "default",
+          "name": "中国内地官方地址",
+          "requiredInputs": [
+            "apiKey"
+          ],
+          "notes": "使用公共目录记录的官方默认地址。"
+        }
+      ]
+    },
+    {
+      "id": "openai",
+      "name": "OpenAI",
+      "region": "global",
+      "defaultRouteId": "responses",
+      "inputs": [
+        "apiKey"
+      ],
+      "routes": [
+        {
+          "id": "responses",
+          "protocol": "openai-responses",
+          "requestUrl": "https://api.openai.com/v1/responses",
+          "sources": [
+            "https://developers.openai.com/api/docs/models"
+          ],
+          "method": "POST",
+          "operations": [
+            "chat"
+          ],
+          "auth": "bearer",
+          "mode": "stream",
+          "wireFormat": "openai-responses",
+          "adapter": "openai-responses",
+          "runtimeStatus": "implemented-unverified",
+          "notes": []
+        },
+        {
+          "id": "chat",
+          "protocol": "openai",
+          "requestUrl": "https://api.openai.com/v1/chat/completions",
+          "sources": [
+            "https://developers.openai.com/api/docs/models"
+          ],
+          "method": "POST",
+          "operations": [
+            "chat"
+          ],
+          "auth": "bearer",
+          "mode": "stream",
+          "wireFormat": "openai-chat-completions",
+          "adapter": "openai",
+          "runtimeStatus": "implemented-unverified",
+          "notes": [
+            "仅用于已确认支持 Chat Completions 的模型；不可将 Responses 模型自动绑定此路径。"
+          ]
+        },
+        {
+          "id": "image",
+          "protocol": "openai",
+          "requestUrl": "https://api.openai.com/v1/images/generations",
+          "sources": [
+            "https://developers.openai.com/api/docs/models/gpt-image-2.5-sunburst"
+          ],
+          "method": "POST",
+          "operations": [
+            "image"
+          ],
+          "auth": "bearer",
+          "mode": "sync",
+          "wireFormat": "openai-image-json",
+          "adapter": "openai",
+          "runtimeStatus": "implemented-unverified",
+          "notes": []
+        },
+        {
+          "id": "image-edit",
+          "protocol": "openai",
+          "requestUrl": "https://api.openai.com/v1/images/edits",
+          "sources": [
+            "https://developers.openai.com/api/docs/models/gpt-image-2.5-sunburst"
+          ],
+          "method": "POST",
+          "operations": [
+            "image-edit"
+          ],
+          "auth": "bearer",
+          "mode": "sync",
+          "wireFormat": "openai-image-multipart",
+          "adapter": "openai",
+          "runtimeStatus": "implemented-unverified",
+          "notes": []
+        }
+      ],
+      "models": [
+        {
+          "id": "gpt-6-astra",
+          "displayName": "gpt-6-astra",
+          "routeIds": [
+            "responses"
+          ],
+          "sources": [
+            "https://developers.openai.com/api/docs/models"
+          ],
+          "recommended": true,
+          "lifecycle": "recommended",
+          "parameterContracts": {
+            "chat": {
+              "definitions": [
+                {
+                  "key": "system",
+                  "label": "系统提示词",
+                  "type": "string",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "maxLength": 32000,
+                  "description": "由对应协议适配器转换为系统消息或系统字段。",
+                  "sourceUrl": "https://developers.openai.com/api/docs/models"
+                },
+                {
+                  "key": "temperature",
+                  "label": "温度",
+                  "type": "number",
+                  "support": "unsupported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "官方资料明确不支持或不生效。",
+                  "min": 0,
+                  "max": 2,
+                  "exclusiveMax": false,
+                  "step": 0.1,
+                  "description": "控制输出随机性；建议不要与 Top-p 同时大幅调整。",
+                  "sourceUrl": "https://developers.openai.com/api/docs/models"
+                },
+                {
+                  "key": "top_p",
+                  "label": "Top-p（核采样）",
+                  "type": "number",
+                  "support": "unsupported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "官方资料明确不支持或不生效。",
+                  "min": 0,
+                  "max": 1,
+                  "exclusiveMin": false,
+                  "step": 0.05,
+                  "description": "控制累计概率候选范围；建议不要与温度同时大幅调整。",
+                  "sourceUrl": "https://developers.openai.com/api/docs/models"
+                },
+                {
+                  "key": "top_k",
+                  "label": "Top-k",
+                  "type": "integer",
+                  "support": "unsupported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "官方资料明确不支持或不生效。",
+                  "min": 0,
+                  "max": 1000000,
+                  "step": 1,
+                  "description": "当前模型或接口明确不接受 Top-k。",
+                  "sourceUrl": "https://developers.openai.com/api/docs/models"
+                },
+                {
+                  "key": "max_tokens",
+                  "label": "最大输出 Token",
+                  "type": "integer",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 1,
+                  "max": 131072,
+                  "step": 1,
+                  "description": "限制本次回复的最大输出长度；模型可能提前停止。",
+                  "sourceUrl": "https://developers.openai.com/api/docs/models"
+                },
+                {
+                  "key": "thinking_mode",
+                  "label": "思考模式",
+                  "type": "enum",
+                  "support": "unsupported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "官方资料明确不支持或不生效。",
+                  "options": [
+                    "enabled",
+                    "disabled"
+                  ],
+                  "description": "控制支持该能力的模型是否启用思考模式。",
+                  "sourceUrl": "https://developers.openai.com/api/docs/models"
+                },
+                {
+                  "key": "reasoning_effort",
+                  "label": "思考强度",
+                  "type": "enum",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "options": [
+                    "minimal",
+                    "low",
+                    "medium",
+                    "high",
+                    "max"
+                  ],
+                  "description": "控制支持该能力的模型投入的推理强度。",
+                  "sourceUrl": "https://developers.openai.com/api/docs/models"
+                },
+                {
+                  "key": "tools",
+                  "label": "Agent 工具调用",
+                  "type": "json",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "definitionVersion": 3,
+                  "advanced": true,
+                  "sourceUrl": "https://developers.openai.com/api/docs/guides/function-calling",
+                  "sourceNote": "协议及工具往返已适配；厂商账户权限未实测。"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "gpt-5.6-sol",
+          "displayName": "gpt-5.6-sol",
+          "routeIds": [
+            "responses"
+          ],
+          "sources": [
+            "https://developers.openai.com/api/docs/models"
+          ],
+          "recommended": true,
+          "lifecycle": "recommended",
+          "parameterContracts": {
+            "chat": {
+              "definitions": [
+                {
+                  "key": "system",
+                  "label": "系统提示词",
+                  "type": "string",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "maxLength": 32000,
+                  "description": "由对应协议适配器转换为系统消息或系统字段。",
+                  "sourceUrl": "https://developers.openai.com/api/docs/models"
+                },
+                {
+                  "key": "temperature",
+                  "label": "温度",
+                  "type": "number",
+                  "support": "unsupported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "官方资料明确不支持或不生效。",
+                  "min": 0,
+                  "max": 2,
+                  "exclusiveMax": false,
+                  "step": 0.1,
+                  "description": "控制输出随机性；建议不要与 Top-p 同时大幅调整。",
+                  "sourceUrl": "https://developers.openai.com/api/docs/models"
+                },
+                {
+                  "key": "top_p",
+                  "label": "Top-p（核采样）",
+                  "type": "number",
+                  "support": "unsupported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "官方资料明确不支持或不生效。",
+                  "min": 0,
+                  "max": 1,
+                  "exclusiveMin": false,
+                  "step": 0.05,
+                  "description": "控制累计概率候选范围；建议不要与温度同时大幅调整。",
+                  "sourceUrl": "https://developers.openai.com/api/docs/models"
+                },
+                {
+                  "key": "top_k",
+                  "label": "Top-k",
+                  "type": "integer",
+                  "support": "unsupported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "官方资料明确不支持或不生效。",
+                  "min": 0,
+                  "max": 1000000,
+                  "step": 1,
+                  "description": "当前模型或接口明确不接受 Top-k。",
+                  "sourceUrl": "https://developers.openai.com/api/docs/models"
+                },
+                {
+                  "key": "max_tokens",
+                  "label": "最大输出 Token",
+                  "type": "integer",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 1,
+                  "max": 131072,
+                  "step": 1,
+                  "description": "限制本次回复的最大输出长度；模型可能提前停止。",
+                  "sourceUrl": "https://developers.openai.com/api/docs/models"
+                },
+                {
+                  "key": "thinking_mode",
+                  "label": "思考模式",
+                  "type": "enum",
+                  "support": "unsupported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "官方资料明确不支持或不生效。",
+                  "options": [
+                    "enabled",
+                    "disabled"
+                  ],
+                  "description": "控制支持该能力的模型是否启用思考模式。",
+                  "sourceUrl": "https://developers.openai.com/api/docs/models"
+                },
+                {
+                  "key": "reasoning_effort",
+                  "label": "思考强度",
+                  "type": "enum",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "options": [
+                    "minimal",
+                    "low",
+                    "medium",
+                    "high",
+                    "max"
+                  ],
+                  "description": "控制支持该能力的模型投入的推理强度。",
+                  "sourceUrl": "https://developers.openai.com/api/docs/models"
+                },
+                {
+                  "key": "tools",
+                  "label": "Agent 工具调用",
+                  "type": "json",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "definitionVersion": 3,
+                  "advanced": true,
+                  "sourceUrl": "https://developers.openai.com/api/docs/guides/function-calling",
+                  "sourceNote": "协议及工具往返已适配；厂商账户权限未实测。"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "gpt-5.6-luna",
+          "displayName": "gpt-5.6-luna",
+          "routeIds": [
+            "responses"
+          ],
+          "sources": [
+            "https://developers.openai.com/api/docs/models"
+          ],
+          "recommended": true,
+          "lifecycle": "recommended",
+          "parameterContracts": {
+            "chat": {
+              "definitions": [
+                {
+                  "key": "system",
+                  "label": "系统提示词",
+                  "type": "string",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "maxLength": 32000,
+                  "description": "由对应协议适配器转换为系统消息或系统字段。",
+                  "sourceUrl": "https://developers.openai.com/api/docs/models"
+                },
+                {
+                  "key": "temperature",
+                  "label": "温度",
+                  "type": "number",
+                  "support": "unsupported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "官方资料明确不支持或不生效。",
+                  "min": 0,
+                  "max": 2,
+                  "exclusiveMax": false,
+                  "step": 0.1,
+                  "description": "控制输出随机性；建议不要与 Top-p 同时大幅调整。",
+                  "sourceUrl": "https://developers.openai.com/api/docs/models"
+                },
+                {
+                  "key": "top_p",
+                  "label": "Top-p（核采样）",
+                  "type": "number",
+                  "support": "unsupported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "官方资料明确不支持或不生效。",
+                  "min": 0,
+                  "max": 1,
+                  "exclusiveMin": false,
+                  "step": 0.05,
+                  "description": "控制累计概率候选范围；建议不要与温度同时大幅调整。",
+                  "sourceUrl": "https://developers.openai.com/api/docs/models"
+                },
+                {
+                  "key": "top_k",
+                  "label": "Top-k",
+                  "type": "integer",
+                  "support": "unsupported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "官方资料明确不支持或不生效。",
+                  "min": 0,
+                  "max": 1000000,
+                  "step": 1,
+                  "description": "当前模型或接口明确不接受 Top-k。",
+                  "sourceUrl": "https://developers.openai.com/api/docs/models"
+                },
+                {
+                  "key": "max_tokens",
+                  "label": "最大输出 Token",
+                  "type": "integer",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 1,
+                  "max": 131072,
+                  "step": 1,
+                  "description": "限制本次回复的最大输出长度；模型可能提前停止。",
+                  "sourceUrl": "https://developers.openai.com/api/docs/models"
+                },
+                {
+                  "key": "thinking_mode",
+                  "label": "思考模式",
+                  "type": "enum",
+                  "support": "unsupported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "官方资料明确不支持或不生效。",
+                  "options": [
+                    "enabled",
+                    "disabled"
+                  ],
+                  "description": "控制支持该能力的模型是否启用思考模式。",
+                  "sourceUrl": "https://developers.openai.com/api/docs/models"
+                },
+                {
+                  "key": "reasoning_effort",
+                  "label": "思考强度",
+                  "type": "enum",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "options": [
+                    "minimal",
+                    "low",
+                    "medium",
+                    "high",
+                    "max"
+                  ],
+                  "description": "控制支持该能力的模型投入的推理强度。",
+                  "sourceUrl": "https://developers.openai.com/api/docs/models"
+                },
+                {
+                  "key": "tools",
+                  "label": "Agent 工具调用",
+                  "type": "json",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "definitionVersion": 3,
+                  "advanced": true,
+                  "sourceUrl": "https://developers.openai.com/api/docs/guides/function-calling",
+                  "sourceNote": "协议及工具往返已适配；厂商账户权限未实测。"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "gpt-image-2.5-sunburst",
+          "displayName": "gpt-image-2.5-sunburst",
+          "routeIds": [
+            "image",
+            "image-edit"
+          ],
+          "sources": [
+            "https://developers.openai.com/api/docs/models/gpt-image-2.5-sunburst"
+          ],
+          "recommended": true,
+          "lifecycle": "recommended",
+          "parameterContracts": {
+            "image": {
+              "definitions": [
+                {
+                  "key": "size",
+                  "label": "输出尺寸",
+                  "type": "enum",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "options": [
+                    "1024x1024",
+                    "1536x1024",
+                    "1024x1536",
+                    "1280x720",
+                    "720x1280"
+                  ],
+                  "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-image-2.5-sunburst"
+                },
+                {
+                  "key": "n",
+                  "label": "图片张数",
+                  "type": "integer",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 1,
+                  "max": 4,
+                  "step": 1,
+                  "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-image-2.5-sunburst"
+                },
+                {
+                  "key": "quality",
+                  "label": "图像质量",
+                  "type": "enum",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "options": [
+                    "auto",
+                    "low",
+                    "medium",
+                    "high"
+                  ],
+                  "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-image-2.5-sunburst"
+                }
+              ]
+            },
+            "image-edit": {
+              "definitions": [
+                {
+                  "key": "size",
+                  "label": "输出尺寸",
+                  "type": "enum",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "options": [
+                    "1024x1024",
+                    "1536x1024",
+                    "1024x1536",
+                    "1280x720",
+                    "720x1280"
+                  ],
+                  "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-image-2.5-sunburst"
+                },
+                {
+                  "key": "n",
+                  "label": "图片张数",
+                  "type": "integer",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 1,
+                  "max": 4,
+                  "step": 1,
+                  "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-image-2.5-sunburst"
+                },
+                {
+                  "key": "quality",
+                  "label": "图像质量",
+                  "type": "enum",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "options": [
+                    "auto",
+                    "low",
+                    "medium",
+                    "high"
+                  ],
+                  "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-image-2.5-sunburst"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "excludedModels": [
+        {
+          "id": "sora-2",
+          "source": "https://developers.openai.com/api/reference/typescript/resources/videos/methods/create",
+          "reason": "官方 API 文档标记弃用，计划于 2026-09-24 关闭，不加入新建默认模型。"
+        },
+        {
+          "id": "sora-2-pro",
+          "source": "https://developers.openai.com/api/reference/typescript/resources/videos/methods/create",
+          "reason": "官方 API 文档标记弃用，计划于 2026-09-24 关闭，不加入新建默认模型。"
+        }
+      ],
+      "notes": [
+        "此项为全球官方 API，不代表中国大陆站点或境内可用性承诺。",
+        "已核实 Sora 视频 API 的弃用公告，暂不预置视频模型。"
+      ],
+      "connectionFields": [
+        {
+          "id": "apiKey",
+          "label": "API Key",
+          "kind": "secret",
+          "required": true,
+          "maxLength": 8192,
+          "placeholder": "保存后不再回显明文"
+        }
+      ],
+      "connectionProfiles": [
+        {
+          "id": "default",
+          "name": "全球官方地址",
+          "requiredInputs": [
+            "apiKey"
+          ],
+          "notes": "使用公共目录记录的官方默认地址。"
+        }
+      ]
+    },
+    {
+      "id": "google",
+      "name": "Google · Gemini",
+      "region": "global",
+      "defaultRouteId": "chat",
+      "inputs": [
+        "apiKey"
+      ],
+      "routes": [
+        {
+          "id": "chat",
+          "protocol": "openai",
+          "requestUrl": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+          "sources": [
+            "https://ai.google.dev/gemini-api/docs/openai"
+          ],
+          "method": "POST",
+          "operations": [
+            "chat"
+          ],
+          "auth": "bearer",
+          "mode": "stream",
+          "wireFormat": "openai-chat-completions",
+          "adapter": "openai",
+          "runtimeStatus": "implemented-unverified",
+          "notes": []
+        },
+        {
+          "id": "image",
+          "protocol": "gemini",
+          "requestUrl": "https://generativelanguage.googleapis.com/v1beta/models/{modelId}:generateContent",
+          "sources": [
+            "https://ai.google.dev/gemini-api/docs/image-generation"
+          ],
+          "method": "POST",
+          "operations": [
+            "image",
+            "image-edit"
+          ],
+          "auth": "x-goog-api-key",
+          "mode": "sync",
+          "wireFormat": "gemini-generate-content",
+          "adapter": "gemini",
+          "runtimeStatus": "needs-adapter",
+          "notes": []
+        },
+        {
+          "id": "video",
+          "protocol": "gemini",
+          "requestUrl": "https://generativelanguage.googleapis.com/v1beta/models/{modelId}:predictLongRunning",
+          "sources": [
+            "https://ai.google.dev/gemini-api/docs/veo"
+          ],
+          "method": "POST",
+          "operations": [
+            "video"
+          ],
+          "auth": "x-goog-api-key",
+          "mode": "async",
+          "wireFormat": "google-long-running-operation",
+          "adapter": "gemini",
+          "runtimeStatus": "needs-adapter",
+          "notes": [
+            "operationName 是服务返回的资源路径，不是普通 taskId；必须限制目标域名和路径，不能直接抓取任意 URL。"
+          ],
+          "statusUrlTemplate": "https://generativelanguage.googleapis.com/v1beta/{operationName}"
+        }
+      ],
+      "models": [
+        {
+          "id": "gemini-3.8-flash",
+          "displayName": "gemini-3.8-flash",
+          "routeIds": [
+            "chat"
+          ],
+          "sources": [
+            "https://ai.google.dev/gemini-api/docs/models",
+            "https://ai.google.dev/gemini-api/docs/openai"
+          ],
+          "recommended": true,
+          "lifecycle": "recommended",
+          "parameterContracts": {
+            "chat": {
+              "definitions": [
+                {
+                  "key": "system",
+                  "label": "系统提示词",
+                  "type": "string",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "maxLength": 32000,
+                  "description": "由对应协议适配器转换为系统消息或系统字段。",
+                  "sourceUrl": "https://ai.google.dev/gemini-api/docs/models"
+                },
+                {
+                  "key": "temperature",
+                  "label": "温度",
+                  "type": "number",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 0,
+                  "max": 2,
+                  "exclusiveMax": false,
+                  "step": 0.1,
+                  "description": "控制输出随机性；建议不要与 Top-p 同时大幅调整。",
+                  "sourceUrl": "https://ai.google.dev/gemini-api/docs/models"
+                },
+                {
+                  "key": "top_p",
+                  "label": "Top-p（核采样）",
+                  "type": "number",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 0,
+                  "max": 1,
+                  "exclusiveMin": false,
+                  "step": 0.05,
+                  "description": "控制累计概率候选范围；建议不要与温度同时大幅调整。",
+                  "sourceUrl": "https://ai.google.dev/gemini-api/docs/models"
+                },
+                {
+                  "key": "top_k",
+                  "label": "Top-k",
+                  "type": "integer",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "min": 0,
+                  "max": 1000000,
+                  "step": 1,
+                  "description": "限制每步采样的候选 Token 数量。",
+                  "sourceUrl": "https://ai.google.dev/gemini-api/docs/models"
+                },
+                {
+                  "key": "max_tokens",
+                  "label": "最大输出 Token",
+                  "type": "integer",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 1,
+                  "max": 131072,
+                  "step": 1,
+                  "description": "限制本次回复的最大输出长度；模型可能提前停止。",
+                  "sourceUrl": "https://ai.google.dev/gemini-api/docs/models"
+                },
+                {
+                  "key": "thinking_mode",
+                  "label": "思考模式",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "enabled",
+                    "disabled"
+                  ],
+                  "description": "控制支持该能力的模型是否启用思考模式。",
+                  "sourceUrl": "https://ai.google.dev/gemini-api/docs/models"
+                },
+                {
+                  "key": "reasoning_effort",
+                  "label": "思考强度",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "minimal",
+                    "low",
+                    "medium",
+                    "high",
+                    "max"
+                  ],
+                  "description": "控制支持该能力的模型投入的推理强度。",
+                  "sourceUrl": "https://ai.google.dev/gemini-api/docs/models"
+                },
+                {
+                  "key": "tools",
+                  "label": "Agent 工具调用",
+                  "type": "json",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "definitionVersion": 3,
+                  "advanced": true,
+                  "sourceNote": "当前模型或思考内容回传契约尚未完成核实，不开放工具执行。"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "gemini-3.5-flash-lite",
+          "displayName": "gemini-3.5-flash-lite",
+          "routeIds": [
+            "chat"
+          ],
+          "sources": [
+            "https://ai.google.dev/gemini-api/docs/models",
+            "https://ai.google.dev/gemini-api/docs/openai"
+          ],
+          "recommended": true,
+          "lifecycle": "recommended",
+          "parameterContracts": {
+            "chat": {
+              "definitions": [
+                {
+                  "key": "system",
+                  "label": "系统提示词",
+                  "type": "string",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "maxLength": 32000,
+                  "description": "由对应协议适配器转换为系统消息或系统字段。",
+                  "sourceUrl": "https://ai.google.dev/gemini-api/docs/models"
+                },
+                {
+                  "key": "temperature",
+                  "label": "温度",
+                  "type": "number",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 0,
+                  "max": 2,
+                  "exclusiveMax": false,
+                  "step": 0.1,
+                  "description": "控制输出随机性；建议不要与 Top-p 同时大幅调整。",
+                  "sourceUrl": "https://ai.google.dev/gemini-api/docs/models"
+                },
+                {
+                  "key": "top_p",
+                  "label": "Top-p（核采样）",
+                  "type": "number",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 0,
+                  "max": 1,
+                  "exclusiveMin": false,
+                  "step": 0.05,
+                  "description": "控制累计概率候选范围；建议不要与温度同时大幅调整。",
+                  "sourceUrl": "https://ai.google.dev/gemini-api/docs/models"
+                },
+                {
+                  "key": "top_k",
+                  "label": "Top-k",
+                  "type": "integer",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "min": 0,
+                  "max": 1000000,
+                  "step": 1,
+                  "description": "限制每步采样的候选 Token 数量。",
+                  "sourceUrl": "https://ai.google.dev/gemini-api/docs/models"
+                },
+                {
+                  "key": "max_tokens",
+                  "label": "最大输出 Token",
+                  "type": "integer",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 1,
+                  "max": 131072,
+                  "step": 1,
+                  "description": "限制本次回复的最大输出长度；模型可能提前停止。",
+                  "sourceUrl": "https://ai.google.dev/gemini-api/docs/models"
+                },
+                {
+                  "key": "thinking_mode",
+                  "label": "思考模式",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "enabled",
+                    "disabled"
+                  ],
+                  "description": "控制支持该能力的模型是否启用思考模式。",
+                  "sourceUrl": "https://ai.google.dev/gemini-api/docs/models"
+                },
+                {
+                  "key": "reasoning_effort",
+                  "label": "思考强度",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "minimal",
+                    "low",
+                    "medium",
+                    "high",
+                    "max"
+                  ],
+                  "description": "控制支持该能力的模型投入的推理强度。",
+                  "sourceUrl": "https://ai.google.dev/gemini-api/docs/models"
+                },
+                {
+                  "key": "tools",
+                  "label": "Agent 工具调用",
+                  "type": "json",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "definitionVersion": 3,
+                  "advanced": true,
+                  "sourceNote": "当前模型或思考内容回传契约尚未完成核实，不开放工具执行。"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "gemini-3.1-flash-image",
+          "displayName": "gemini-3.1-flash-image",
+          "routeIds": [
+            "image"
+          ],
+          "sources": [
+            "https://ai.google.dev/gemini-api/docs/models",
+            "https://ai.google.dev/gemini-api/docs/image-generation"
+          ],
+          "recommended": true,
+          "lifecycle": "recommended",
+          "parameterContracts": {
+            "image": {
+              "definitions": [
+                {
+                  "key": "size",
+                  "label": "输出尺寸",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "1024x1024",
+                    "1536x1024",
+                    "1024x1536",
+                    "1280x720",
+                    "720x1280"
+                  ],
+                  "sourceUrl": "https://ai.google.dev/gemini-api/docs/image-generation"
+                },
+                {
+                  "key": "n",
+                  "label": "图片张数",
+                  "type": "integer",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "min": 1,
+                  "max": 4,
+                  "step": 1,
+                  "sourceUrl": "https://ai.google.dev/gemini-api/docs/image-generation"
+                },
+                {
+                  "key": "quality",
+                  "label": "图像质量",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "auto",
+                    "low",
+                    "medium",
+                    "high"
+                  ],
+                  "sourceUrl": "https://ai.google.dev/gemini-api/docs/image-generation"
+                }
+              ]
+            },
+            "image-edit": {
+              "definitions": [
+                {
+                  "key": "size",
+                  "label": "输出尺寸",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "1024x1024",
+                    "1536x1024",
+                    "1024x1536",
+                    "1280x720",
+                    "720x1280"
+                  ],
+                  "sourceUrl": "https://ai.google.dev/gemini-api/docs/image-generation"
+                },
+                {
+                  "key": "n",
+                  "label": "图片张数",
+                  "type": "integer",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "min": 1,
+                  "max": 4,
+                  "step": 1,
+                  "sourceUrl": "https://ai.google.dev/gemini-api/docs/image-generation"
+                },
+                {
+                  "key": "quality",
+                  "label": "图像质量",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "auto",
+                    "low",
+                    "medium",
+                    "high"
+                  ],
+                  "sourceUrl": "https://ai.google.dev/gemini-api/docs/image-generation"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "gemini-3-pro-image",
+          "displayName": "gemini-3-pro-image",
+          "routeIds": [
+            "image"
+          ],
+          "sources": [
+            "https://ai.google.dev/gemini-api/docs/models",
+            "https://ai.google.dev/gemini-api/docs/image-generation"
+          ],
+          "recommended": true,
+          "lifecycle": "recommended",
+          "parameterContracts": {
+            "image": {
+              "definitions": [
+                {
+                  "key": "size",
+                  "label": "输出尺寸",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "1024x1024",
+                    "1536x1024",
+                    "1024x1536",
+                    "1280x720",
+                    "720x1280"
+                  ],
+                  "sourceUrl": "https://ai.google.dev/gemini-api/docs/image-generation"
+                },
+                {
+                  "key": "n",
+                  "label": "图片张数",
+                  "type": "integer",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "min": 1,
+                  "max": 4,
+                  "step": 1,
+                  "sourceUrl": "https://ai.google.dev/gemini-api/docs/image-generation"
+                },
+                {
+                  "key": "quality",
+                  "label": "图像质量",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "auto",
+                    "low",
+                    "medium",
+                    "high"
+                  ],
+                  "sourceUrl": "https://ai.google.dev/gemini-api/docs/image-generation"
+                }
+              ]
+            },
+            "image-edit": {
+              "definitions": [
+                {
+                  "key": "size",
+                  "label": "输出尺寸",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "1024x1024",
+                    "1536x1024",
+                    "1024x1536",
+                    "1280x720",
+                    "720x1280"
+                  ],
+                  "sourceUrl": "https://ai.google.dev/gemini-api/docs/image-generation"
+                },
+                {
+                  "key": "n",
+                  "label": "图片张数",
+                  "type": "integer",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "min": 1,
+                  "max": 4,
+                  "step": 1,
+                  "sourceUrl": "https://ai.google.dev/gemini-api/docs/image-generation"
+                },
+                {
+                  "key": "quality",
+                  "label": "图像质量",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "auto",
+                    "low",
+                    "medium",
+                    "high"
+                  ],
+                  "sourceUrl": "https://ai.google.dev/gemini-api/docs/image-generation"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "veo-3.1-generate-preview",
+          "displayName": "veo-3.1-generate-preview",
+          "routeIds": [
+            "video"
+          ],
+          "sources": [
+            "https://ai.google.dev/gemini-api/docs/veo"
+          ],
+          "recommended": false,
+          "lifecycle": "preview",
+          "parameterContracts": {
+            "video": {
+              "definitions": [
+                {
+                  "key": "seconds",
+                  "label": "视频时长（秒）",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "4",
+                    "8",
+                    "12"
+                  ],
+                  "description": "各模型使用 duration、时长枚举或固定时长，当前统一字段尚未完成逐协议转换。",
+                  "sourceUrl": "https://ai.google.dev/gemini-api/docs/veo"
+                },
+                {
+                  "key": "size",
+                  "label": "输出尺寸",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "1280x720",
+                    "720x1280"
+                  ],
+                  "description": "视频模型可能分别使用 resolution 与 ratio，不能直接套用图片尺寸。",
+                  "sourceUrl": "https://ai.google.dev/gemini-api/docs/veo"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "notes": [
+        "全球 Gemini Developer API，不是 Vertex AI，也不是中国大陆站点。",
+        "预览模型不默认推荐；未核实 Anthropic 兼容入口。"
+      ],
+      "connectionFields": [
+        {
+          "id": "apiKey",
+          "label": "API Key",
+          "kind": "secret",
+          "required": true,
+          "maxLength": 8192,
+          "placeholder": "保存后不再回显明文"
+        }
+      ],
+      "connectionProfiles": [
+        {
+          "id": "default",
+          "name": "全球官方地址",
+          "requiredInputs": [
+            "apiKey"
+          ],
+          "notes": "使用公共目录记录的官方默认地址。"
+        }
+      ]
+    },
+    {
+      "id": "anthropic",
+      "name": "Anthropic · Claude",
+      "region": "global",
+      "defaultRouteId": "messages",
+      "inputs": [
+        "apiKey"
+      ],
+      "routes": [
+        {
+          "id": "messages",
+          "protocol": "anthropic",
+          "requestUrl": "https://api.anthropic.com/v1/messages",
+          "sources": [
+            "https://platform.claude.com/docs/en/api/overview"
+          ],
+          "method": "POST",
+          "operations": [
+            "chat"
+          ],
+          "auth": "x-api-key",
+          "mode": "stream",
+          "wireFormat": "anthropic-messages",
+          "adapter": "anthropic",
+          "runtimeStatus": "implemented-unverified",
+          "notes": [],
+          "headers": {
+            "anthropic-version": "2023-06-01"
+          }
+        }
+      ],
+      "models": [
+        {
+          "id": "claude-opus-5",
+          "displayName": "claude-opus-5",
+          "routeIds": [
+            "messages"
+          ],
+          "sources": [
+            "https://platform.claude.com/docs/en/models/overview"
+          ],
+          "recommended": true,
+          "lifecycle": "recommended",
+          "parameterContracts": {
+            "chat": {
+              "definitions": [
+                {
+                  "key": "system",
+                  "label": "系统提示词",
+                  "type": "string",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "maxLength": 32000,
+                  "description": "由对应协议适配器转换为系统消息或系统字段。",
+                  "sourceUrl": "https://platform.claude.com/docs/en/models/overview"
+                },
+                {
+                  "key": "temperature",
+                  "label": "温度",
+                  "type": "number",
+                  "support": "unsupported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "官方资料明确不支持或不生效。",
+                  "min": 0,
+                  "max": 2,
+                  "exclusiveMax": false,
+                  "step": 0.1,
+                  "description": "控制输出随机性；建议不要与 Top-p 同时大幅调整。",
+                  "sourceUrl": "https://platform.claude.com/docs/en/models/overview"
+                },
+                {
+                  "key": "top_p",
+                  "label": "Top-p（核采样）",
+                  "type": "number",
+                  "support": "unsupported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "官方资料明确不支持或不生效。",
+                  "min": 0,
+                  "max": 1,
+                  "exclusiveMin": false,
+                  "step": 0.05,
+                  "description": "控制累计概率候选范围；建议不要与温度同时大幅调整。",
+                  "sourceUrl": "https://platform.claude.com/docs/en/models/overview"
+                },
+                {
+                  "key": "top_k",
+                  "label": "Top-k",
+                  "type": "integer",
+                  "support": "unsupported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "官方资料明确不支持或不生效。",
+                  "min": 0,
+                  "max": 1000000,
+                  "step": 1,
+                  "description": "当前模型或接口明确不接受 Top-k。",
+                  "sourceUrl": "https://platform.claude.com/docs/en/models/overview"
+                },
+                {
+                  "key": "max_tokens",
+                  "label": "最大输出 Token",
+                  "type": "integer",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 1,
+                  "max": 128000,
+                  "step": 1,
+                  "description": "限制本次回复的最大输出长度；模型可能提前停止。",
+                  "sourceUrl": "https://platform.claude.com/docs/en/models/overview"
+                },
+                {
+                  "key": "thinking_mode",
+                  "label": "思考模式",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "enabled",
+                    "disabled"
+                  ],
+                  "description": "控制支持该能力的模型是否启用思考模式。",
+                  "sourceUrl": "https://platform.claude.com/docs/en/models/overview"
+                },
+                {
+                  "key": "reasoning_effort",
+                  "label": "思考强度",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "minimal",
+                    "low",
+                    "medium",
+                    "high",
+                    "max"
+                  ],
+                  "description": "控制支持该能力的模型投入的推理强度。",
+                  "sourceUrl": "https://platform.claude.com/docs/en/models/overview"
+                },
+                {
+                  "key": "tools",
+                  "label": "Agent 工具调用",
+                  "type": "json",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "definitionVersion": 3,
+                  "advanced": true,
+                  "sourceUrl": "https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview",
+                  "sourceNote": "协议及工具往返已适配；厂商账户权限未实测。"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "claude-sonnet-5",
+          "displayName": "claude-sonnet-5",
+          "routeIds": [
+            "messages"
+          ],
+          "sources": [
+            "https://platform.claude.com/docs/en/models/overview"
+          ],
+          "recommended": true,
+          "lifecycle": "recommended",
+          "parameterContracts": {
+            "chat": {
+              "definitions": [
+                {
+                  "key": "system",
+                  "label": "系统提示词",
+                  "type": "string",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "maxLength": 32000,
+                  "description": "由对应协议适配器转换为系统消息或系统字段。",
+                  "sourceUrl": "https://platform.claude.com/docs/en/models/overview"
+                },
+                {
+                  "key": "temperature",
+                  "label": "温度",
+                  "type": "number",
+                  "support": "unsupported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "官方资料明确不支持或不生效。",
+                  "min": 0,
+                  "max": 2,
+                  "exclusiveMax": false,
+                  "step": 0.1,
+                  "description": "控制输出随机性；建议不要与 Top-p 同时大幅调整。",
+                  "sourceUrl": "https://platform.claude.com/docs/en/models/overview"
+                },
+                {
+                  "key": "top_p",
+                  "label": "Top-p（核采样）",
+                  "type": "number",
+                  "support": "unsupported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "官方资料明确不支持或不生效。",
+                  "min": 0,
+                  "max": 1,
+                  "exclusiveMin": false,
+                  "step": 0.05,
+                  "description": "控制累计概率候选范围；建议不要与温度同时大幅调整。",
+                  "sourceUrl": "https://platform.claude.com/docs/en/models/overview"
+                },
+                {
+                  "key": "top_k",
+                  "label": "Top-k",
+                  "type": "integer",
+                  "support": "unsupported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "官方资料明确不支持或不生效。",
+                  "min": 0,
+                  "max": 1000000,
+                  "step": 1,
+                  "description": "当前模型或接口明确不接受 Top-k。",
+                  "sourceUrl": "https://platform.claude.com/docs/en/models/overview"
+                },
+                {
+                  "key": "max_tokens",
+                  "label": "最大输出 Token",
+                  "type": "integer",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 1,
+                  "max": 128000,
+                  "step": 1,
+                  "description": "限制本次回复的最大输出长度；模型可能提前停止。",
+                  "sourceUrl": "https://platform.claude.com/docs/en/models/overview"
+                },
+                {
+                  "key": "thinking_mode",
+                  "label": "思考模式",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "enabled",
+                    "disabled"
+                  ],
+                  "description": "控制支持该能力的模型是否启用思考模式。",
+                  "sourceUrl": "https://platform.claude.com/docs/en/models/overview"
+                },
+                {
+                  "key": "reasoning_effort",
+                  "label": "思考强度",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "minimal",
+                    "low",
+                    "medium",
+                    "high",
+                    "max"
+                  ],
+                  "description": "控制支持该能力的模型投入的推理强度。",
+                  "sourceUrl": "https://platform.claude.com/docs/en/models/overview"
+                },
+                {
+                  "key": "tools",
+                  "label": "Agent 工具调用",
+                  "type": "json",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "definitionVersion": 3,
+                  "advanced": true,
+                  "sourceUrl": "https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview",
+                  "sourceNote": "协议及工具往返已适配；厂商账户权限未实测。"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "claude-haiku-4-5-20251001",
+          "displayName": "claude-haiku-4-5-20251001",
+          "routeIds": [
+            "messages"
+          ],
+          "sources": [
+            "https://platform.claude.com/docs/en/models/overview"
+          ],
+          "recommended": true,
+          "lifecycle": "recommended",
+          "parameterContracts": {
+            "chat": {
+              "definitions": [
+                {
+                  "key": "system",
+                  "label": "系统提示词",
+                  "type": "string",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "maxLength": 32000,
+                  "description": "由对应协议适配器转换为系统消息或系统字段。",
+                  "sourceUrl": "https://platform.claude.com/docs/en/models/overview"
+                },
+                {
+                  "key": "temperature",
+                  "label": "温度",
+                  "type": "number",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 0,
+                  "max": 1,
+                  "exclusiveMax": false,
+                  "step": 0.1,
+                  "description": "控制输出随机性；建议不要与 Top-p 同时大幅调整。",
+                  "sourceUrl": "https://platform.claude.com/docs/en/models/overview"
+                },
+                {
+                  "key": "top_p",
+                  "label": "Top-p（核采样）",
+                  "type": "number",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 0,
+                  "max": 1,
+                  "exclusiveMin": false,
+                  "step": 0.05,
+                  "description": "控制累计概率候选范围；建议不要与温度同时大幅调整。",
+                  "sourceUrl": "https://platform.claude.com/docs/en/models/overview"
+                },
+                {
+                  "key": "top_k",
+                  "label": "Top-k",
+                  "type": "integer",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 0,
+                  "max": 1000000,
+                  "step": 1,
+                  "description": "限制每步采样的候选 Token 数量。",
+                  "sourceUrl": "https://platform.claude.com/docs/en/models/overview"
+                },
+                {
+                  "key": "max_tokens",
+                  "label": "最大输出 Token",
+                  "type": "integer",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 1,
+                  "max": 64000,
+                  "step": 1,
+                  "description": "限制本次回复的最大输出长度；模型可能提前停止。",
+                  "sourceUrl": "https://platform.claude.com/docs/en/models/overview"
+                },
+                {
+                  "key": "thinking_mode",
+                  "label": "思考模式",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "enabled",
+                    "disabled"
+                  ],
+                  "description": "控制支持该能力的模型是否启用思考模式。",
+                  "sourceUrl": "https://platform.claude.com/docs/en/models/overview"
+                },
+                {
+                  "key": "reasoning_effort",
+                  "label": "思考强度",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "minimal",
+                    "low",
+                    "medium",
+                    "high",
+                    "max"
+                  ],
+                  "description": "控制支持该能力的模型投入的推理强度。",
+                  "sourceUrl": "https://platform.claude.com/docs/en/models/overview"
+                },
+                {
+                  "key": "tools",
+                  "label": "Agent 工具调用",
+                  "type": "json",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "definitionVersion": 3,
+                  "advanced": true,
+                  "sourceUrl": "https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview",
+                  "sourceNote": "协议及工具往返已适配；厂商账户权限未实测。"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "notes": [
+        "不虚构官方 OpenAI 兼容入口。图片理解不等于图片生成。",
+        "全球官方 API；各模型的采样/思考参数须分别校验，不应统一填入 temperature/top_p。"
+      ],
+      "connectionFields": [
+        {
+          "id": "apiKey",
+          "label": "API Key",
+          "kind": "secret",
+          "required": true,
+          "maxLength": 8192,
+          "placeholder": "保存后不再回显明文"
+        }
+      ],
+      "connectionProfiles": [
+        {
+          "id": "default",
+          "name": "全球官方地址",
+          "requiredInputs": [
+            "apiKey"
+          ],
+          "notes": "使用公共目录记录的官方默认地址。"
+        }
+      ]
+    },
+    {
+      "id": "kimi",
+      "name": "Kimi · 月之暗面",
+      "region": "cn",
+      "defaultRouteId": "chat",
+      "inputs": [
+        "apiKey"
+      ],
+      "routes": [
+        {
+          "id": "chat",
+          "protocol": "openai",
+          "requestUrl": "https://api.moonshot.cn/v1/chat/completions",
+          "sources": [
+            "https://platform.kimi.com/docs/api/overview"
+          ],
+          "method": "POST",
+          "operations": [
+            "chat"
+          ],
+          "auth": "bearer",
+          "mode": "stream",
+          "wireFormat": "openai-chat-completions",
+          "adapter": "openai",
+          "runtimeStatus": "implemented-unverified",
+          "notes": []
+        },
+        {
+          "id": "messages",
+          "protocol": "anthropic",
+          "requestUrl": "https://api.moonshot.cn/anthropic/v1/messages",
+          "sources": [
+            "https://platform.kimi.com/docs/api/messages"
+          ],
+          "method": "POST",
+          "operations": [
+            "chat"
+          ],
+          "auth": "bearer",
+          "mode": "stream",
+          "wireFormat": "anthropic-messages",
+          "adapter": "anthropic",
+          "runtimeStatus": "needs-adapter",
+          "notes": [
+            "文档使用 Bearer 鉴权，不继承 x-api-key。"
+          ]
+        }
+      ],
+      "models": [
+        {
+          "id": "kimi-k3",
+          "displayName": "kimi-k3",
+          "routeIds": [
+            "chat"
+          ],
+          "sources": [
+            "https://platform.kimi.com/docs/models"
+          ],
+          "recommended": true,
+          "lifecycle": "recommended",
+          "parameterContracts": {
+            "chat": {
+              "definitions": [
+                {
+                  "key": "system",
+                  "label": "系统提示词",
+                  "type": "string",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "maxLength": 32000,
+                  "description": "由对应协议适配器转换为系统消息或系统字段。",
+                  "sourceUrl": "https://platform.kimi.com/docs/api/models-overview"
+                },
+                {
+                  "key": "temperature",
+                  "label": "温度",
+                  "type": "number",
+                  "support": "unsupported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "官方资料明确不支持或不生效。",
+                  "min": 0,
+                  "max": 2,
+                  "exclusiveMax": false,
+                  "step": 0.1,
+                  "description": "控制输出随机性；建议不要与 Top-p 同时大幅调整。",
+                  "sourceUrl": "https://platform.kimi.com/docs/api/models-overview"
+                },
+                {
+                  "key": "top_p",
+                  "label": "Top-p（核采样）",
+                  "type": "number",
+                  "support": "unsupported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "官方资料明确不支持或不生效。",
+                  "min": 0,
+                  "max": 1,
+                  "exclusiveMin": false,
+                  "step": 0.05,
+                  "description": "控制累计概率候选范围；建议不要与温度同时大幅调整。",
+                  "sourceUrl": "https://platform.kimi.com/docs/api/models-overview"
+                },
+                {
+                  "key": "top_k",
+                  "label": "Top-k",
+                  "type": "integer",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "min": 0,
+                  "max": 1000000,
+                  "step": 1,
+                  "description": "限制每步采样的候选 Token 数量。",
+                  "sourceUrl": "https://platform.kimi.com/docs/api/models-overview"
+                },
+                {
+                  "key": "max_tokens",
+                  "label": "最大输出 Token",
+                  "type": "integer",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 1,
+                  "max": 131072,
+                  "step": 1,
+                  "description": "限制本次回复的最大输出长度；模型可能提前停止。",
+                  "sourceUrl": "https://platform.kimi.com/docs/api/models-overview"
+                },
+                {
+                  "key": "thinking_mode",
+                  "label": "思考模式",
+                  "type": "enum",
+                  "support": "unsupported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "官方资料明确不支持或不生效。",
+                  "options": [
+                    "enabled",
+                    "disabled"
+                  ],
+                  "description": "控制支持该能力的模型是否启用思考模式。",
+                  "sourceUrl": "https://platform.kimi.com/docs/api/models-overview"
+                },
+                {
+                  "key": "reasoning_effort",
+                  "label": "思考强度",
+                  "type": "enum",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "options": [
+                    "low",
+                    "high",
+                    "max"
+                  ],
+                  "description": "控制支持该能力的模型投入的推理强度。",
+                  "sourceUrl": "https://platform.kimi.com/docs/api/models-overview"
+                },
+                {
+                  "key": "tools",
+                  "label": "Agent 工具调用",
+                  "type": "json",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "definitionVersion": 3,
+                  "advanced": true,
+                  "sourceUrl": "https://platform.kimi.com/docs/guide/use-kimi-api-to-complete-tool-calls",
+                  "sourceNote": "协议及工具往返已适配；厂商账户权限未实测。"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "kimi-k2.7-code",
+          "displayName": "kimi-k2.7-code",
+          "routeIds": [
+            "chat"
+          ],
+          "sources": [
+            "https://platform.kimi.com/docs/models"
+          ],
+          "recommended": true,
+          "lifecycle": "recommended",
+          "parameterContracts": {
+            "chat": {
+              "definitions": [
+                {
+                  "key": "system",
+                  "label": "系统提示词",
+                  "type": "string",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "maxLength": 32000,
+                  "description": "由对应协议适配器转换为系统消息或系统字段。",
+                  "sourceUrl": "https://platform.kimi.com/docs/api/models-overview"
+                },
+                {
+                  "key": "temperature",
+                  "label": "温度",
+                  "type": "number",
+                  "support": "unsupported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "官方资料明确不支持或不生效。",
+                  "min": 0,
+                  "max": 2,
+                  "exclusiveMax": false,
+                  "step": 0.1,
+                  "description": "控制输出随机性；建议不要与 Top-p 同时大幅调整。",
+                  "sourceUrl": "https://platform.kimi.com/docs/api/models-overview"
+                },
+                {
+                  "key": "top_p",
+                  "label": "Top-p（核采样）",
+                  "type": "number",
+                  "support": "unsupported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "官方资料明确不支持或不生效。",
+                  "min": 0,
+                  "max": 1,
+                  "exclusiveMin": false,
+                  "step": 0.05,
+                  "description": "控制累计概率候选范围；建议不要与温度同时大幅调整。",
+                  "sourceUrl": "https://platform.kimi.com/docs/api/models-overview"
+                },
+                {
+                  "key": "top_k",
+                  "label": "Top-k",
+                  "type": "integer",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "min": 0,
+                  "max": 1000000,
+                  "step": 1,
+                  "description": "限制每步采样的候选 Token 数量。",
+                  "sourceUrl": "https://platform.kimi.com/docs/api/models-overview"
+                },
+                {
+                  "key": "max_tokens",
+                  "label": "最大输出 Token",
+                  "type": "integer",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 1,
+                  "max": 131072,
+                  "step": 1,
+                  "description": "限制本次回复的最大输出长度；模型可能提前停止。",
+                  "sourceUrl": "https://platform.kimi.com/docs/api/models-overview"
+                },
+                {
+                  "key": "thinking_mode",
+                  "label": "思考模式",
+                  "type": "enum",
+                  "support": "unsupported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "官方资料明确不支持或不生效。",
+                  "options": [
+                    "enabled",
+                    "disabled"
+                  ],
+                  "description": "控制支持该能力的模型是否启用思考模式。",
+                  "sourceUrl": "https://platform.kimi.com/docs/api/models-overview"
+                },
+                {
+                  "key": "reasoning_effort",
+                  "label": "思考强度",
+                  "type": "enum",
+                  "support": "unsupported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "官方资料明确不支持或不生效。",
+                  "options": [
+                    "minimal",
+                    "low",
+                    "medium",
+                    "high",
+                    "max"
+                  ],
+                  "description": "控制支持该能力的模型投入的推理强度。",
+                  "sourceUrl": "https://platform.kimi.com/docs/api/models-overview"
+                },
+                {
+                  "key": "tools",
+                  "label": "Agent 工具调用",
+                  "type": "json",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "definitionVersion": 3,
+                  "advanced": true,
+                  "sourceNote": "当前模型或思考内容回传契约尚未完成核实，不开放工具执行。"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "kimi-k2.6",
+          "displayName": "kimi-k2.6",
+          "routeIds": [
+            "chat"
+          ],
+          "sources": [
+            "https://platform.kimi.com/docs/models"
+          ],
+          "recommended": true,
+          "lifecycle": "recommended",
+          "parameterContracts": {
+            "chat": {
+              "definitions": [
+                {
+                  "key": "system",
+                  "label": "系统提示词",
+                  "type": "string",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "maxLength": 32000,
+                  "description": "由对应协议适配器转换为系统消息或系统字段。",
+                  "sourceUrl": "https://platform.kimi.com/docs/api/models-overview"
+                },
+                {
+                  "key": "temperature",
+                  "label": "温度",
+                  "type": "number",
+                  "support": "unsupported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "官方资料明确不支持或不生效。",
+                  "min": 0,
+                  "max": 2,
+                  "exclusiveMax": false,
+                  "step": 0.1,
+                  "description": "控制输出随机性；建议不要与 Top-p 同时大幅调整。",
+                  "sourceUrl": "https://platform.kimi.com/docs/api/models-overview"
+                },
+                {
+                  "key": "top_p",
+                  "label": "Top-p（核采样）",
+                  "type": "number",
+                  "support": "unsupported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "官方资料明确不支持或不生效。",
+                  "min": 0,
+                  "max": 1,
+                  "exclusiveMin": false,
+                  "step": 0.05,
+                  "description": "控制累计概率候选范围；建议不要与温度同时大幅调整。",
+                  "sourceUrl": "https://platform.kimi.com/docs/api/models-overview"
+                },
+                {
+                  "key": "top_k",
+                  "label": "Top-k",
+                  "type": "integer",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "min": 0,
+                  "max": 1000000,
+                  "step": 1,
+                  "description": "限制每步采样的候选 Token 数量。",
+                  "sourceUrl": "https://platform.kimi.com/docs/api/models-overview"
+                },
+                {
+                  "key": "max_tokens",
+                  "label": "最大输出 Token",
+                  "type": "integer",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 1,
+                  "max": 131072,
+                  "step": 1,
+                  "description": "限制本次回复的最大输出长度；模型可能提前停止。",
+                  "sourceUrl": "https://platform.kimi.com/docs/api/models-overview"
+                },
+                {
+                  "key": "thinking_mode",
+                  "label": "思考模式",
+                  "type": "enum",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "options": [
+                    "enabled",
+                    "disabled"
+                  ],
+                  "description": "控制支持该能力的模型是否启用思考模式。",
+                  "sourceUrl": "https://platform.kimi.com/docs/api/models-overview"
+                },
+                {
+                  "key": "reasoning_effort",
+                  "label": "思考强度",
+                  "type": "enum",
+                  "support": "unsupported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "官方资料明确不支持或不生效。",
+                  "options": [
+                    "minimal",
+                    "low",
+                    "medium",
+                    "high",
+                    "max"
+                  ],
+                  "description": "控制支持该能力的模型投入的推理强度。",
+                  "sourceUrl": "https://platform.kimi.com/docs/api/models-overview"
+                },
+                {
+                  "key": "tools",
+                  "label": "Agent 工具调用",
+                  "type": "json",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "definitionVersion": 3,
+                  "advanced": true,
+                  "sourceUrl": "https://platform.kimi.com/docs/guide/use-kimi-api-to-complete-tool-calls",
+                  "sourceNote": "协议及工具往返已适配；厂商账户权限未实测。"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "notes": [
+        "备选 Messages 路由的模型适用范围需逐模型验证。",
+        "不将已下线的 kimi-k2.5 / moonshot-v1 加入默认清单。"
+      ],
+      "connectionFields": [
+        {
+          "id": "apiKey",
+          "label": "API Key",
+          "kind": "secret",
+          "required": true,
+          "maxLength": 8192,
+          "placeholder": "保存后不再回显明文"
+        }
+      ],
+      "connectionProfiles": [
+        {
+          "id": "default",
+          "name": "中国内地官方地址",
+          "requiredInputs": [
+            "apiKey"
+          ],
+          "notes": "使用公共目录记录的官方默认地址。"
+        }
+      ]
+    },
+    {
+      "id": "minimax",
+      "name": "MiniMax",
+      "region": "cn",
+      "defaultRouteId": "chat",
+      "inputs": [
+        "apiKey"
+      ],
+      "routes": [
+        {
+          "id": "chat",
+          "protocol": "openai",
+          "requestUrl": "https://api.minimax.cn/v1/chat/completions",
+          "sources": [
+            "https://platform.minimax.cn/docs/guides/text-generation"
+          ],
+          "method": "POST",
+          "operations": [
+            "chat"
+          ],
+          "auth": "bearer",
+          "mode": "stream",
+          "wireFormat": "openai-chat-completions",
+          "adapter": "openai",
+          "runtimeStatus": "implemented-unverified",
+          "notes": []
+        },
+        {
+          "id": "messages",
+          "protocol": "anthropic",
+          "requestUrl": "https://api.minimax.cn/anthropic/v1/messages",
+          "sources": [
+            "https://platform.minimax.cn/docs/guides/text-generation"
+          ],
+          "method": "POST",
+          "operations": [
+            "chat"
+          ],
+          "auth": "bearer",
+          "mode": "stream",
+          "wireFormat": "anthropic-messages",
+          "adapter": "anthropic",
+          "runtimeStatus": "needs-adapter",
+          "notes": []
+        },
+        {
+          "id": "image",
+          "protocol": "native",
+          "requestUrl": "https://api.minimaxi.com/v1/image_generation",
+          "sources": [
+            "https://platform.minimaxi.com/docs/guides/image-generation"
+          ],
+          "method": "POST",
+          "operations": [
+            "image",
+            "image-edit"
+          ],
+          "auth": "bearer",
+          "mode": "sync",
+          "wireFormat": "minimax-image-json",
+          "adapter": "unsupported",
+          "runtimeStatus": "needs-adapter",
+          "notes": [
+            "编辑输入使用 subject_reference；业务错误需检查 base_resp，不只检查 HTTP 状态。"
+          ]
+        },
+        {
+          "id": "video",
+          "protocol": "native",
+          "requestUrl": "https://api.minimaxi.com/v1/video_generation",
+          "sources": [
+            "https://platform.minimaxi.com/docs/guides/video-generation",
+            "https://platform.minimaxi.com/docs/api-reference/video-generation-query"
+          ],
+          "method": "POST",
+          "operations": [
+            "video"
+          ],
+          "auth": "bearer",
+          "mode": "async",
+          "wireFormat": "minimax-video-task",
+          "adapter": "unsupported",
+          "runtimeStatus": "needs-adapter",
+          "notes": [
+            "任务完成返回 file_id，仍需获取文件 URL；不是一次轮询就直接得到视频。"
+          ],
+          "statusUrlTemplate": "https://api.minimaxi.com/v1/query/video_generation?task_id={taskId}",
+          "resultUrlTemplate": "https://api.minimaxi.com/v1/files/retrieve?file_id={fileId}"
+        }
+      ],
+      "models": [
+        {
+          "id": "MiniMax-M3",
+          "displayName": "MiniMax-M3",
+          "routeIds": [
+            "chat",
+            "messages"
+          ],
+          "sources": [
+            "https://platform.minimax.cn/docs/guides/text-generation"
+          ],
+          "recommended": true,
+          "lifecycle": "recommended",
+          "parameterContracts": {
+            "chat": {
+              "definitions": [
+                {
+                  "key": "system",
+                  "label": "系统提示词",
+                  "type": "string",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "maxLength": 32000,
+                  "description": "由对应协议适配器转换为系统消息或系统字段。",
+                  "sourceUrl": "https://platform.minimax.cn/docs/guides/text-generation"
+                },
+                {
+                  "key": "temperature",
+                  "label": "温度",
+                  "type": "number",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 0,
+                  "max": 1,
+                  "exclusiveMax": false,
+                  "step": 0.1,
+                  "description": "控制输出随机性；建议不要与 Top-p 同时大幅调整。",
+                  "sourceUrl": "https://platform.minimax.cn/docs/guides/text-generation"
+                },
+                {
+                  "key": "top_p",
+                  "label": "Top-p（核采样）",
+                  "type": "number",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 0,
+                  "max": 1,
+                  "exclusiveMin": true,
+                  "step": 0.05,
+                  "description": "控制累计概率候选范围；建议不要与温度同时大幅调整。",
+                  "sourceUrl": "https://platform.minimax.cn/docs/guides/text-generation"
+                },
+                {
+                  "key": "top_k",
+                  "label": "Top-k",
+                  "type": "integer",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "min": 0,
+                  "max": 1000000,
+                  "step": 1,
+                  "description": "限制每步采样的候选 Token 数量。",
+                  "sourceUrl": "https://platform.minimax.cn/docs/guides/text-generation"
+                },
+                {
+                  "key": "max_tokens",
+                  "label": "最大输出 Token",
+                  "type": "integer",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 1,
+                  "max": 131072,
+                  "step": 1,
+                  "description": "限制本次回复的最大输出长度；模型可能提前停止。",
+                  "sourceUrl": "https://platform.minimax.cn/docs/guides/text-generation"
+                },
+                {
+                  "key": "thinking_mode",
+                  "label": "思考模式",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "enabled",
+                    "disabled"
+                  ],
+                  "description": "控制支持该能力的模型是否启用思考模式。",
+                  "sourceUrl": "https://platform.minimax.cn/docs/guides/text-generation"
+                },
+                {
+                  "key": "reasoning_effort",
+                  "label": "思考强度",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "minimal",
+                    "low",
+                    "medium",
+                    "high",
+                    "max"
+                  ],
+                  "description": "控制支持该能力的模型投入的推理强度。",
+                  "sourceUrl": "https://platform.minimax.cn/docs/guides/text-generation"
+                },
+                {
+                  "key": "tools",
+                  "label": "Agent 工具调用",
+                  "type": "json",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "definitionVersion": 3,
+                  "advanced": true,
+                  "sourceNote": "当前模型或思考内容回传契约尚未完成核实，不开放工具执行。"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "MiniMax-M2.7",
+          "displayName": "MiniMax-M2.7",
+          "routeIds": [
+            "chat",
+            "messages"
+          ],
+          "sources": [
+            "https://platform.minimax.cn/docs/guides/text-generation"
+          ],
+          "recommended": true,
+          "lifecycle": "recommended",
+          "parameterContracts": {
+            "chat": {
+              "definitions": [
+                {
+                  "key": "system",
+                  "label": "系统提示词",
+                  "type": "string",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "maxLength": 32000,
+                  "description": "由对应协议适配器转换为系统消息或系统字段。",
+                  "sourceUrl": "https://platform.minimax.cn/docs/guides/text-generation"
+                },
+                {
+                  "key": "temperature",
+                  "label": "温度",
+                  "type": "number",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 0,
+                  "max": 1,
+                  "exclusiveMax": false,
+                  "step": 0.1,
+                  "description": "控制输出随机性；建议不要与 Top-p 同时大幅调整。",
+                  "sourceUrl": "https://platform.minimax.cn/docs/guides/text-generation"
+                },
+                {
+                  "key": "top_p",
+                  "label": "Top-p（核采样）",
+                  "type": "number",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 0,
+                  "max": 1,
+                  "exclusiveMin": true,
+                  "step": 0.05,
+                  "description": "控制累计概率候选范围；建议不要与温度同时大幅调整。",
+                  "sourceUrl": "https://platform.minimax.cn/docs/guides/text-generation"
+                },
+                {
+                  "key": "top_k",
+                  "label": "Top-k",
+                  "type": "integer",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "min": 0,
+                  "max": 1000000,
+                  "step": 1,
+                  "description": "限制每步采样的候选 Token 数量。",
+                  "sourceUrl": "https://platform.minimax.cn/docs/guides/text-generation"
+                },
+                {
+                  "key": "max_tokens",
+                  "label": "最大输出 Token",
+                  "type": "integer",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "min": 1,
+                  "max": 131072,
+                  "step": 1,
+                  "description": "限制本次回复的最大输出长度；模型可能提前停止。",
+                  "sourceUrl": "https://platform.minimax.cn/docs/guides/text-generation"
+                },
+                {
+                  "key": "thinking_mode",
+                  "label": "思考模式",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "enabled",
+                    "disabled"
+                  ],
+                  "description": "控制支持该能力的模型是否启用思考模式。",
+                  "sourceUrl": "https://platform.minimax.cn/docs/guides/text-generation"
+                },
+                {
+                  "key": "reasoning_effort",
+                  "label": "思考强度",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "minimal",
+                    "low",
+                    "medium",
+                    "high",
+                    "max"
+                  ],
+                  "description": "控制支持该能力的模型投入的推理强度。",
+                  "sourceUrl": "https://platform.minimax.cn/docs/guides/text-generation"
+                },
+                {
+                  "key": "tools",
+                  "label": "Agent 工具调用",
+                  "type": "json",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "definitionVersion": 3,
+                  "advanced": true,
+                  "sourceNote": "当前模型或思考内容回传契约尚未完成核实，不开放工具执行。"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "image-01",
+          "displayName": "image-01",
+          "routeIds": [
+            "image"
+          ],
+          "sources": [
+            "https://platform.minimaxi.com/docs/guides/image-generation"
+          ],
+          "recommended": true,
+          "lifecycle": "recommended",
+          "parameterContracts": {
+            "image": {
+              "definitions": [
+                {
+                  "key": "size",
+                  "label": "输出尺寸",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "1024x1024",
+                    "1536x1024",
+                    "1024x1536",
+                    "1280x720",
+                    "720x1280"
+                  ],
+                  "sourceUrl": "https://platform.minimaxi.com/docs/guides/image-generation"
+                },
+                {
+                  "key": "n",
+                  "label": "图片张数",
+                  "type": "integer",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "min": 1,
+                  "max": 4,
+                  "step": 1,
+                  "sourceUrl": "https://platform.minimaxi.com/docs/guides/image-generation"
+                },
+                {
+                  "key": "quality",
+                  "label": "图像质量",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "auto",
+                    "low",
+                    "medium",
+                    "high"
+                  ],
+                  "sourceUrl": "https://platform.minimaxi.com/docs/guides/image-generation"
+                }
+              ]
+            },
+            "image-edit": {
+              "definitions": [
+                {
+                  "key": "size",
+                  "label": "输出尺寸",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "1024x1024",
+                    "1536x1024",
+                    "1024x1536",
+                    "1280x720",
+                    "720x1280"
+                  ],
+                  "sourceUrl": "https://platform.minimaxi.com/docs/guides/image-generation"
+                },
+                {
+                  "key": "n",
+                  "label": "图片张数",
+                  "type": "integer",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "min": 1,
+                  "max": 4,
+                  "step": 1,
+                  "sourceUrl": "https://platform.minimaxi.com/docs/guides/image-generation"
+                },
+                {
+                  "key": "quality",
+                  "label": "图像质量",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "auto",
+                    "low",
+                    "medium",
+                    "high"
+                  ],
+                  "sourceUrl": "https://platform.minimaxi.com/docs/guides/image-generation"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "MiniMax-Hailuo-2.3",
+          "displayName": "MiniMax-Hailuo-2.3",
+          "routeIds": [
+            "video"
+          ],
+          "sources": [
+            "https://platform.minimaxi.com/docs/guides/video-generation"
+          ],
+          "recommended": true,
+          "lifecycle": "recommended",
+          "parameterContracts": {
+            "video": {
+              "definitions": [
+                {
+                  "key": "seconds",
+                  "label": "视频时长（秒）",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "4",
+                    "8",
+                    "12"
+                  ],
+                  "description": "各模型使用 duration、时长枚举或固定时长，当前统一字段尚未完成逐协议转换。",
+                  "sourceUrl": "https://platform.minimaxi.com/docs/guides/video-generation"
+                },
+                {
+                  "key": "size",
+                  "label": "输出尺寸",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "1280x720",
+                    "720x1280"
+                  ],
+                  "description": "视频模型可能分别使用 resolution 与 ratio，不能直接套用图片尺寸。",
+                  "sourceUrl": "https://platform.minimaxi.com/docs/guides/video-generation"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "notes": [
+        "文本与媒体官方文档目前出现 minimax.cn / minimaxi.com 两种域名，分别记录，不自动统一替换；上线前需账户实测。"
+      ],
+      "connectionFields": [
+        {
+          "id": "apiKey",
+          "label": "API Key",
+          "kind": "secret",
+          "required": true,
+          "maxLength": 8192,
+          "placeholder": "保存后不再回显明文"
+        }
+      ],
+      "connectionProfiles": [
+        {
+          "id": "default",
+          "name": "中国内地官方地址",
+          "requiredInputs": [
+            "apiKey"
+          ],
+          "notes": "使用公共目录记录的官方默认地址。"
+        }
+      ]
+    },
+    {
+      "id": "doubao",
+      "name": "豆包 · 火山方舟",
+      "region": "cn",
+      "defaultRouteId": "chat",
+      "inputs": [
+        "apiKey"
+      ],
+      "routes": [
+        {
+          "id": "chat",
+          "protocol": "openai",
+          "requestUrl": "https://ark.cn-beijing.volces.com/api/v3/chat/completions",
+          "sources": [
+            "https://raw.githubusercontent.com/volcengine/OpenViking/main/docs/en/guides/02-volcengine-purchase-guide.md"
+          ],
+          "method": "POST",
+          "operations": [
+            "chat"
+          ],
+          "auth": "bearer",
+          "mode": "stream",
+          "wireFormat": "openai-chat-completions",
+          "adapter": "openai",
+          "runtimeStatus": "implemented-unverified",
+          "notes": []
+        },
+        {
+          "id": "image",
+          "protocol": "native",
+          "requestUrl": "https://ark.cn-beijing.volces.com/api/v3/images/generations",
+          "sources": [
+            "https://raw.githubusercontent.com/volcengine/volcengine-python-sdk/master/volcenginesdkarkruntime/resources/images/images.py"
+          ],
+          "method": "POST",
+          "operations": [
+            "image",
+            "image-edit"
+          ],
+          "auth": "bearer",
+          "mode": "sync",
+          "wireFormat": "ark-image-json",
+          "adapter": "unsupported",
+          "runtimeStatus": "needs-adapter",
+          "notes": [
+            "编辑仍使用 JSON images/generations；不可改成 multipart images/edits。"
+          ]
+        },
+        {
+          "id": "video",
+          "protocol": "native",
+          "requestUrl": "https://ark.cn-beijing.volces.com/api/v3/contents/generations/tasks",
+          "sources": [
+            "https://raw.githubusercontent.com/volcengine/volcengine-python-sdk/master/volcenginesdkarkruntime/resources/content_generation/tasks.py"
+          ],
+          "method": "POST",
+          "operations": [
+            "video"
+          ],
+          "auth": "bearer",
+          "mode": "async",
+          "wireFormat": "ark-content-task",
+          "adapter": "unsupported",
+          "runtimeStatus": "needs-adapter",
+          "notes": [],
+          "statusUrlTemplate": "https://ark.cn-beijing.volces.com/api/v3/contents/generations/tasks/{taskId}"
+        }
+      ],
+      "models": [
+        {
+          "id": "doubao-seed-2-0-lite-260428",
+          "displayName": "doubao-seed-2-0-lite-260428",
+          "routeIds": [
+            "chat"
+          ],
+          "sources": [
+            "https://raw.githubusercontent.com/volcengine/OpenViking/main/docs/en/guides/02-volcengine-purchase-guide.md"
+          ],
+          "recommended": true,
+          "lifecycle": "recommended",
+          "parameterContracts": {
+            "chat": {
+              "definitions": [
+                {
+                  "key": "system",
+                  "label": "系统提示词",
+                  "type": "string",
+                  "support": "supported",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "已按当前官方资料建立受控契约。",
+                  "maxLength": 32000,
+                  "description": "由对应协议适配器转换为系统消息或系统字段。",
+                  "sourceUrl": "https://raw.githubusercontent.com/volcengine/OpenViking/main/docs/en/guides/02-volcengine-purchase-guide.md"
+                },
+                {
+                  "key": "temperature",
+                  "label": "温度",
+                  "type": "number",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "min": 0,
+                  "max": 2,
+                  "exclusiveMax": false,
+                  "step": 0.1,
+                  "description": "控制输出随机性；建议不要与 Top-p 同时大幅调整。",
+                  "sourceUrl": "https://raw.githubusercontent.com/volcengine/OpenViking/main/docs/en/guides/02-volcengine-purchase-guide.md"
+                },
+                {
+                  "key": "top_p",
+                  "label": "Top-p（核采样）",
+                  "type": "number",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "min": 0,
+                  "max": 1,
+                  "exclusiveMin": false,
+                  "step": 0.05,
+                  "description": "控制累计概率候选范围；建议不要与温度同时大幅调整。",
+                  "sourceUrl": "https://raw.githubusercontent.com/volcengine/OpenViking/main/docs/en/guides/02-volcengine-purchase-guide.md"
+                },
+                {
+                  "key": "top_k",
+                  "label": "Top-k",
+                  "type": "integer",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "min": 0,
+                  "max": 1000000,
+                  "step": 1,
+                  "description": "限制每步采样的候选 Token 数量。",
+                  "sourceUrl": "https://raw.githubusercontent.com/volcengine/OpenViking/main/docs/en/guides/02-volcengine-purchase-guide.md"
+                },
+                {
+                  "key": "max_tokens",
+                  "label": "最大输出 Token",
+                  "type": "integer",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": true,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "min": 1,
+                  "max": 131072,
+                  "step": 1,
+                  "description": "限制本次回复的最大输出长度；模型可能提前停止。",
+                  "sourceUrl": "https://raw.githubusercontent.com/volcengine/OpenViking/main/docs/en/guides/02-volcengine-purchase-guide.md"
+                },
+                {
+                  "key": "thinking_mode",
+                  "label": "思考模式",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "enabled",
+                    "disabled"
+                  ],
+                  "description": "控制支持该能力的模型是否启用思考模式。",
+                  "sourceUrl": "https://raw.githubusercontent.com/volcengine/OpenViking/main/docs/en/guides/02-volcengine-purchase-guide.md"
+                },
+                {
+                  "key": "reasoning_effort",
+                  "label": "思考强度",
+                  "type": "enum",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "advanced": false,
+                  "definitionVersion": 2,
+                  "sourceNote": "当前模型、操作和接口组合仍需核实，运行时不会发送。",
+                  "options": [
+                    "minimal",
+                    "low",
+                    "medium",
+                    "high",
+                    "max"
+                  ],
+                  "description": "控制支持该能力的模型投入的推理强度。",
+                  "sourceUrl": "https://raw.githubusercontent.com/volcengine/OpenViking/main/docs/en/guides/02-volcengine-purchase-guide.md"
+                },
+                {
+                  "key": "tools",
+                  "label": "Agent 工具调用",
+                  "type": "json",
+                  "support": "unverified",
+                  "platformDefaultMode": "provider-default",
+                  "definitionVersion": 3,
+                  "advanced": true,
+                  "sourceNote": "当前模型或思考内容回传契约尚未完成核实，不开放工具执行。"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "notes": [
+        "官方 SDK 示例中的 Seedream/Seedance 使用账户 Endpoint ID 占位符；未核实的固定模型 ID 不作为可运行预置。",
+        "需要账户已开通相应模型；自定义模型可填写控制台提供的模型 ID / Endpoint ID。",
+        "未将 Coding Plan 专属兼容入口混入标准方舟接入。"
+      ],
+      "connectionFields": [
+        {
+          "id": "apiKey",
+          "label": "API Key",
+          "kind": "secret",
+          "required": true,
+          "maxLength": 8192,
+          "placeholder": "保存后不再回显明文"
+        }
+      ],
+      "connectionProfiles": [
+        {
+          "id": "default",
+          "name": "中国内地官方地址",
+          "requiredInputs": [
+            "apiKey"
+          ],
+          "notes": "使用公共目录记录的官方默认地址。"
+        }
+      ]
+    }
+  ]
+}
