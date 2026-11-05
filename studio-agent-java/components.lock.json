@@ -59,5 +59,6 @@
     "com.openai:openai-java": "4.52.0",
     "com.anthropic:anthropic-java": "2.52.0"
   },
+  "modelExtensionGroupId": "io.agentstudio.patched",
   "modelExtensionVersion": "2.0.4-studio.2"
 }

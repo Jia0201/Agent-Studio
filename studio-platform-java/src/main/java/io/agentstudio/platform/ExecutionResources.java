@@ -37,12 +37,16 @@ final class ExecutionResources {
             var dependency=resources.db.read(c->{
                 var deployment=resources.get(c,owner,"deployment",model.path("id").asText(),Long.valueOf(model.path("revision").asText()),false);
                 ObjectNode result=ConfigurationStore.JSON.createObjectNode();
+                String protocol="";
                 for(String kind:List.of("provider","credential")){
                     String id=deployment.path(kind+"Id").asText();JsonNode supplied=model.path("dependencies").path(kind);
                     if(!supplied.isMissingNode()&&!id.equals(supplied.path("id").asText()))throw fail(403,"MODEL_DEPENDENCY_MISMATCH");
                     var resource=resources.get(c,owner,kind,id,supplied.isMissingNode()?null:Long.valueOf(supplied.path("revision").asText()),false);
+                    if(kind.equals("provider"))protocol=resource.path("protocol").asText();
                     result.putObject(kind).put("id",id).put("revision",resource.path("revision").asText());
                 }
+                String adapter=deployment.at("/config/endpointConfig/chat/adapter").asText(protocol);
+                AgentModelParameters.validate(adapter,member.path("parameters"));
                 return result;
             });
             ((ObjectNode)model).set("dependencies",dependency);
@@ -71,7 +75,8 @@ final class ExecutionResources {
             String url=mode.equals("model-base")?endpoint.path("baseUrlOverride").asText():provider.path("baseUrl").asText();
             String requestUrl=mode.equals("full-url")?endpoint.path("requestUrl").asText():null;resources.endpoint(requestUrl==null?url:requestUrl);
             var out=ConfigurationStore.JSON.createObjectNode().put("baseUrl",url).put("modelName",config.path("model").asText()).put("credentialRef","platform-version");
-            out.put("adapter",adapter).put("requestTimeoutMs",endpoint.path("timeoutMs").asLong(120000));if(requestUrl!=null)out.put("requestUrl",requestUrl);
+            out.put("adapter",adapter).put("requestTimeoutMs",ModelRequestTimeout.compatible(endpoint.path("timeoutMs").asLong(120000)));
+            if(requestUrl!=null)out.put("requestUrl",requestUrl);
             out.putObject("source").put("tenantId",p.tenantId()).put("workspaceId",p.workspaceId()).put("userId",p.userId())
                 .put("deploymentId",deployment.path("id").asText()).put("deploymentRevision",deployment.path("revision").asLong())
                 .put("providerId",provider.path("id").asText()).put("providerRevision",provider.path("revision").asLong())

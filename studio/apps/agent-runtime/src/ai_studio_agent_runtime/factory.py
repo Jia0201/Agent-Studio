@@ -18,6 +18,7 @@ from agentscope.tool import Toolkit
 
 from .execution_contracts import FrozenMember
 from .context_observation import model_call_purpose
+from .model_parameters import validate_model_parameters
 
 
 class UnsupportedConfiguration(RuntimeError):
@@ -144,19 +145,11 @@ def model_spec(
     url = http.URL(model.request_url)
     if url.username or url.password or url.query or url.fragment:
         raise UnsupportedConfiguration("MODEL_URL_CONTAINS_UNSAFE_COMPONENT")
-    allowed = {"temperature", "top_p", "top_k", "max_tokens", "max_completion_tokens",
-               "reasoning_effort", "thinking", "enable_thinking", "parallel_tool_calls"}
-    if set(model.parameters) - allowed:
-        raise UnsupportedConfiguration("MODEL_PARAMETER_NOT_SUPPORTED")
-    if responses and set(model.parameters) - {"temperature", "top_p", "max_tokens",
-                                             "reasoning_effort", "parallel_tool_calls"}:
-        raise UnsupportedConfiguration("RESPONSES_PARAMETER_NOT_SUPPORTED")
-    if anthropic:
-        if set(model.parameters) - {"temperature", "top_p", "top_k", "max_tokens", "thinking"}:
-            raise UnsupportedConfiguration("ANTHROPIC_PARAMETER_NOT_SUPPORTED")
-        maximum = model.parameters.get("max_tokens")
-        if type(maximum) is not int or maximum <= 0:
-            raise UnsupportedConfiguration("ANTHROPIC_MAX_TOKENS_REQUIRED")
+    adapter = "anthropic" if anthropic else "openai-responses" if responses else "openai"
+    try:
+        validate_model_parameters(adapter, model.parameters)
+    except ValueError as error:
+        raise UnsupportedConfiguration(str(error)) from error
 
     async def prepare(request: httpx.Request) -> None:
         # SDK is only permitted to make this one operation. Full URL remains exact.

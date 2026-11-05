@@ -43,11 +43,11 @@ def pinned_artifact(source):
         if hashlib.file_digest(stream,'sha256').hexdigest()!=digest:raise RuntimeError('Pinned launch artifact is corrupt')
     return str(destination)
 
-def model_extensions(plugin):
+def model_extensions(plugin, *, enable_candidate_extensions=False):
     """Read only the candidate plugin's declared, basename-only extension bundle."""
     plugin=Path(plugin)
     with zipfile.ZipFile(plugin) as archive:
-        if 'studio-model-capabilities.json' in archive.namelist():
+        if enable_candidate_extensions and 'studio-model-capabilities.json' in archive.namelist():
             with archive.open('studio-model-capabilities.json') as resource:raw=resource.read(16385)
             if len(raw)>16384:raise SystemExit('Model extension descriptor is too large')
             descriptor=json.loads(raw)
@@ -65,6 +65,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=['start', 'stop', 'status'])
     parser.add_argument('--initialize-official-schema',action='store_true',help='Explicitly allow official DP schema initialization in the isolated test database; ordinary restarts only validate')
+    parser.add_argument('--enable-candidate-model-extensions', action='store_true',
+                        help='Explicitly authorize loading the plugin-declared candidate model bundle; default loads only the existing OpenAI extension')
     parser.add_argument('--components', default='platform,fixtures,mcp,control,data,scheduler,gateway', help='Comma-separated local components; never matches old studio processes')
     args = parser.parse_args()
     selected=set(args.components.split(','))
@@ -176,7 +178,7 @@ def main():
         if name=='data' and name in selected:
             plugin=ROOT/'studio-agent-java/target/studio-agent-java-0.1.0.jar'
             if not plugin.exists():raise SystemExit('AgentScope integration SPI must be built before startup')
-            extensions=model_extensions(plugin)
+            extensions=model_extensions(plugin, enable_candidate_extensions=args.enable_candidate_model_extensions)
             loader_path=','.join([str(plugin),*[str(path) for path in extensions]])
             argv=[java,'-Xmx512m','-Dloader.path='+loader_path,'-cp',artifact,'org.springframework.boot.loader.launch.PropertiesLauncher']
         programs.append((name, port, argv, {env_key: str(port), **({'BUILDER_JPA_DDL_AUTO': 'validate'} if name == 'scheduler' else {})}))

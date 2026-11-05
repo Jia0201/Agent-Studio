@@ -82,6 +82,423 @@
           "script": "never"
         }
       }
+    },
+    {
+      "name": "compatibleChatMaxEffort",
+      "valid": true,
+      "parameters": {
+        "reasoning_effort": "max"
+      }
+    }
+  ],
+  "adapters": {
+    "openai": {
+      "parameters": [
+        "temperature",
+        "top_p",
+        "top_k",
+        "max_tokens",
+        "max_completion_tokens",
+        "reasoning_effort",
+        "thinking",
+        "enable_thinking",
+        "parallel_tool_calls"
+      ],
+      "reasoningEfforts": [
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "max"
+      ]
+    },
+    "openai-responses": {
+      "parameters": [
+        "temperature",
+        "top_p",
+        "max_tokens",
+        "reasoning_effort",
+        "parallel_tool_calls"
+      ],
+      "reasoningEfforts": [
+        "minimal",
+        "low",
+        "medium",
+        "high"
+      ]
+    },
+    "anthropic": {
+      "parameters": [
+        "temperature",
+        "top_p",
+        "top_k",
+        "max_tokens",
+        "thinking"
+      ],
+      "reasoningEfforts": []
+    }
+  },
+  "parameterValues": {
+    "temperature": 0,
+    "top_p": 0,
+    "top_k": 0,
+    "max_tokens": 4096,
+    "max_completion_tokens": 4096,
+    "reasoning_effort": "low",
+    "thinking": {
+      "type": "disabled"
+    },
+    "enable_thinking": false,
+    "parallel_tool_calls": false
+  },
+  "adapterCases": [
+    {
+      "name": "openaiminimal",
+      "adapter": "openai",
+      "parameters": {
+        "reasoning_effort": "minimal"
+      },
+      "valid": true
+    },
+    {
+      "name": "openailow",
+      "adapter": "openai",
+      "parameters": {
+        "reasoning_effort": "low"
+      },
+      "valid": true
+    },
+    {
+      "name": "openaimedium",
+      "adapter": "openai",
+      "parameters": {
+        "reasoning_effort": "medium"
+      },
+      "valid": true
+    },
+    {
+      "name": "openaihigh",
+      "adapter": "openai",
+      "parameters": {
+        "reasoning_effort": "high"
+      },
+      "valid": true
+    },
+    {
+      "name": "openaimax",
+      "adapter": "openai",
+      "parameters": {
+        "reasoning_effort": "max"
+      },
+      "valid": true
+    },
+    {
+      "name": "openaiRejectEffortunknown",
+      "adapter": "openai",
+      "parameters": {
+        "reasoning_effort": "unknown"
+      },
+      "valid": false,
+      "error": "AGENT_REASONING_EFFORT_UNSUPPORTED"
+    },
+    {
+      "name": "openaiRejectEffortFalse",
+      "adapter": "openai",
+      "parameters": {
+        "reasoning_effort": false
+      },
+      "valid": false,
+      "error": "AGENT_REASONING_EFFORT_UNSUPPORTED"
+    },
+    {
+      "name": "openaiRejectEffort42",
+      "adapter": "openai",
+      "parameters": {
+        "reasoning_effort": 42
+      },
+      "valid": false,
+      "error": "AGENT_REASONING_EFFORT_UNSUPPORTED"
+    },
+    {
+      "name": "openai-responsesminimal",
+      "adapter": "openai-responses",
+      "parameters": {
+        "reasoning_effort": "minimal"
+      },
+      "valid": true
+    },
+    {
+      "name": "openai-responseslow",
+      "adapter": "openai-responses",
+      "parameters": {
+        "reasoning_effort": "low"
+      },
+      "valid": true
+    },
+    {
+      "name": "openai-responsesmedium",
+      "adapter": "openai-responses",
+      "parameters": {
+        "reasoning_effort": "medium"
+      },
+      "valid": true
+    },
+    {
+      "name": "openai-responseshigh",
+      "adapter": "openai-responses",
+      "parameters": {
+        "reasoning_effort": "high"
+      },
+      "valid": true
+    },
+    {
+      "name": "openai-responsesRejectEffortunknown",
+      "adapter": "openai-responses",
+      "parameters": {
+        "reasoning_effort": "unknown"
+      },
+      "valid": false,
+      "error": "AGENT_REASONING_EFFORT_UNSUPPORTED"
+    },
+    {
+      "name": "openai-responsesRejectEffortFalse",
+      "adapter": "openai-responses",
+      "parameters": {
+        "reasoning_effort": false
+      },
+      "valid": false,
+      "error": "AGENT_REASONING_EFFORT_UNSUPPORTED"
+    },
+    {
+      "name": "openai-responsesRejectEffort42",
+      "adapter": "openai-responses",
+      "parameters": {
+        "reasoning_effort": 42
+      },
+      "valid": false,
+      "error": "AGENT_REASONING_EFFORT_UNSUPPORTED"
+    },
+    {
+      "name": "responsesRejectsMax",
+      "adapter": "openai-responses",
+      "parameters": {
+        "reasoning_effort": "max"
+      },
+      "valid": false,
+      "error": "AGENT_REASONING_EFFORT_UNSUPPORTED"
+    },
+    {
+      "name": "chatKeepsTypeOnlyThinking",
+      "adapter": "openai",
+      "parameters": {
+        "thinking": {
+          "type": "enabled"
+        },
+        "temperature": 0
+      },
+      "valid": true
+    },
+    {
+      "name": "anthropicPlain",
+      "adapter": "anthropic",
+      "parameters": {
+        "max_tokens": 4096,
+        "temperature": 0,
+        "top_p": 0
+      },
+      "valid": true
+    },
+    {
+      "name": "anthropicDisabled",
+      "adapter": "anthropic",
+      "parameters": {
+        "max_tokens": 4096,
+        "thinking": {
+          "type": "disabled"
+        },
+        "temperature": 0
+      },
+      "valid": true
+    },
+    {
+      "name": "anthropicThinking",
+      "adapter": "anthropic",
+      "parameters": {
+        "max_tokens": 4096,
+        "thinking": {
+          "type": "enabled",
+          "budget_tokens": 1024
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "anthropicRejectsMaxNone",
+      "adapter": "anthropic",
+      "parameters": {},
+      "valid": false,
+      "error": "ANTHROPIC_MAX_TOKENS_REQUIRED"
+    },
+    {
+      "name": "anthropicRejectsMax0",
+      "adapter": "anthropic",
+      "parameters": {
+        "max_tokens": 0
+      },
+      "valid": false,
+      "error": "ANTHROPIC_MAX_TOKENS_REQUIRED"
+    },
+    {
+      "name": "anthropicRejectsMax-1",
+      "adapter": "anthropic",
+      "parameters": {
+        "max_tokens": -1
+      },
+      "valid": false,
+      "error": "ANTHROPIC_MAX_TOKENS_REQUIRED"
+    },
+    {
+      "name": "anthropicRejectsMax4096",
+      "adapter": "anthropic",
+      "parameters": {
+        "max_tokens": "4096"
+      },
+      "valid": false,
+      "error": "ANTHROPIC_MAX_TOKENS_REQUIRED"
+    },
+    {
+      "name": "anthropicRejectsBudgetNone",
+      "adapter": "anthropic",
+      "parameters": {
+        "max_tokens": 4096,
+        "thinking": {
+          "type": "enabled"
+        }
+      },
+      "valid": false,
+      "error": "ANTHROPIC_THINKING_BUDGET_REQUIRED"
+    },
+    {
+      "name": "anthropicRejectsBudget0",
+      "adapter": "anthropic",
+      "parameters": {
+        "max_tokens": 4096,
+        "thinking": {
+          "type": "enabled",
+          "budget_tokens": 0
+        }
+      },
+      "valid": false,
+      "error": "ANTHROPIC_THINKING_BUDGET_REQUIRED"
+    },
+    {
+      "name": "anthropicRejectsBudget-1",
+      "adapter": "anthropic",
+      "parameters": {
+        "max_tokens": 4096,
+        "thinking": {
+          "type": "enabled",
+          "budget_tokens": -1
+        }
+      },
+      "valid": false,
+      "error": "ANTHROPIC_THINKING_BUDGET_REQUIRED"
+    },
+    {
+      "name": "anthropicRejectsBudget1024",
+      "adapter": "anthropic",
+      "parameters": {
+        "max_tokens": 4096,
+        "thinking": {
+          "type": "enabled",
+          "budget_tokens": "1024"
+        }
+      },
+      "valid": false,
+      "error": "ANTHROPIC_THINKING_BUDGET_REQUIRED"
+    },
+    {
+      "name": "anthropicRejectsBudget1.5",
+      "adapter": "anthropic",
+      "parameters": {
+        "max_tokens": 4096,
+        "thinking": {
+          "type": "enabled",
+          "budget_tokens": 1.5
+        }
+      },
+      "valid": false,
+      "error": "ANTHROPIC_THINKING_BUDGET_REQUIRED"
+    },
+    {
+      "name": "anthropicRejectsExhaustedBudget4096",
+      "adapter": "anthropic",
+      "parameters": {
+        "max_tokens": 4096,
+        "thinking": {
+          "type": "enabled",
+          "budget_tokens": 4096
+        }
+      },
+      "valid": false,
+      "error": "ANTHROPIC_THINKING_BUDGET_EXCEEDS_MAX_TOKENS",
+      "schemaValid": true
+    },
+    {
+      "name": "anthropicRejectsExhaustedBudget4097",
+      "adapter": "anthropic",
+      "parameters": {
+        "max_tokens": 4096,
+        "thinking": {
+          "type": "enabled",
+          "budget_tokens": 4097
+        }
+      },
+      "valid": false,
+      "error": "ANTHROPIC_THINKING_BUDGET_EXCEEDS_MAX_TOKENS",
+      "schemaValid": true
+    },
+    {
+      "name": "anthropicRejectsExhaustedBudget18446744073709551616",
+      "adapter": "anthropic",
+      "parameters": {
+        "max_tokens": 4096,
+        "thinking": {
+          "type": "enabled",
+          "budget_tokens": 18446744073709551616
+        }
+      },
+      "valid": false,
+      "error": "ANTHROPIC_THINKING_BUDGET_EXCEEDS_MAX_TOKENS",
+      "schemaValid": true
+    },
+    {
+      "name": "anthropicRejectsThinkingWithtemperature",
+      "adapter": "anthropic",
+      "parameters": {
+        "max_tokens": 4096,
+        "thinking": {
+          "type": "enabled",
+          "budget_tokens": 1024
+        },
+        "temperature": 0
+      },
+      "valid": false,
+      "error": "ANTHROPIC_THINKING_SAMPLING_CONFLICT"
+    },
+    {
+      "name": "anthropicRejectsThinkingWithtop_p",
+      "adapter": "anthropic",
+      "parameters": {
+        "max_tokens": 4096,
+        "thinking": {
+          "type": "enabled",
+          "budget_tokens": 1024
+        },
+        "top_p": 0
+      },
+      "valid": false,
+      "error": "ANTHROPIC_THINKING_SAMPLING_CONFLICT"
     }
   ]
 }

@@ -28,7 +28,7 @@ class PinnedFullUrlTest {
   }finally{server.stop(0);}
  }
  @Test void fullUrlCannotBroadenOperatorApprovalOrContainUnsafeComponents()throws Exception{
-  assertThrows(Exception.class,()->PinnedModelTransport.exact("http://127.0.0.1:1/private",Set.of("http://127.0.0.1:1/v1"),Duration.ofSeconds(1)));
-  for(String suffix:List.of("?token=secret","#fragment"))assertThrows(Exception.class,()->PinnedModelTransport.exact("https://models.example/custom"+suffix,Set.of(),Duration.ofSeconds(1)));
+  assertThrows(Exception.class,()->PinnedModelTransport.configured("https://unused.invalid/v1","http://127.0.0.1:1/private",Set.of("http://127.0.0.1:1/v1"),Duration.ofSeconds(1),new ObjectMapper().createObjectNode()));
+  for(String suffix:List.of("?token=secret","#fragment"))assertThrows(Exception.class,()->PinnedModelTransport.configured("https://unused.invalid/v1","https://models.example/custom"+suffix,Set.of(),Duration.ofSeconds(1),new ObjectMapper().createObjectNode()));
  }
 }

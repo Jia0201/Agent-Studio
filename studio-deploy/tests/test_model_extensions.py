@@ -20,14 +20,21 @@ class ModelExtensionBundleTest(unittest.TestCase):
     def test_legacy_bundle_keeps_the_existing_openai_extension(self):
         self.write();extension=self.directory/'extensions/agentscope-extensions-model-openai-2.0.4.jar';extension.write_bytes(b'controlled fixture');self.assertEqual([extension],stack.model_extensions(self.plugin))
     def test_only_declared_files_are_selected(self):
-        self.write(['one.jar','two.jar']);extensions=self.directory/'extensions';(extensions/'one.jar').write_bytes(b'one');(extensions/'two.jar').write_bytes(b'two');(extensions/'undeclared.jar').write_bytes(b'ignored');self.assertEqual(['one.jar','two.jar'],[p.name for p in stack.model_extensions(self.plugin)])
+        self.write(['one.jar','two.jar']);extensions=self.directory/'extensions';(extensions/'one.jar').write_bytes(b'one');(extensions/'two.jar').write_bytes(b'two');(extensions/'undeclared.jar').write_bytes(b'ignored');self.assertEqual(['one.jar','two.jar'],[p.name for p in stack.model_extensions(self.plugin, enable_candidate_extensions=True)])
+    def test_new_descriptor_does_not_authorize_candidate_loading(self):
+        self.write(['new-unapproved.jar'])
+        legacy=self.directory/'extensions/agentscope-extensions-model-openai-2.0.4.jar'
+        legacy.write_bytes(b'existing bundle')
+        self.assertEqual([legacy],stack.model_extensions(self.plugin))
+        with self.assertRaises(SystemExit):
+            stack.model_extensions(self.plugin, enable_candidate_extensions=True)
     def test_missing_dependency_is_rejected_without_starting_anything(self):
-        self.write(['missing.jar']);self.assertRaises(SystemExit,stack.model_extensions,self.plugin)
+        self.write(['missing.jar']);self.assertRaises(SystemExit,stack.model_extensions,self.plugin,enable_candidate_extensions=True)
     def test_paths_duplicates_wrong_types_and_oversized_descriptors_are_rejected(self):
         for names in [['../escape.jar'],['bad\\escape.jar'],['a.jar','a.jar'],[{}],['bad,extra.jar']]:
-            with self.subTest(names=names):self.write(names);self.assertRaises(SystemExit,stack.model_extensions,self.plugin)
-        self.write(raw=' '*16385);self.assertRaises(SystemExit,stack.model_extensions,self.plugin)
+            with self.subTest(names=names):self.write(names);self.assertRaises(SystemExit,stack.model_extensions,self.plugin,enable_candidate_extensions=True)
+        self.write(raw=' '*16385);self.assertRaises(SystemExit,stack.model_extensions,self.plugin,enable_candidate_extensions=True)
     def test_symlink_dependency_is_rejected(self):
-        original=self.directory/'owned-fixture.jar';original.write_bytes(b'controlled fixture');(self.directory/'extensions/link.jar').symlink_to(original);self.write(['link.jar']);self.assertRaises(SystemExit,stack.model_extensions,self.plugin)
+        original=self.directory/'owned-fixture.jar';original.write_bytes(b'controlled fixture');(self.directory/'extensions/link.jar').symlink_to(original);self.write(['link.jar']);self.assertRaises(SystemExit,stack.model_extensions,self.plugin,enable_candidate_extensions=True)
 
 if __name__=='__main__':unittest.main()

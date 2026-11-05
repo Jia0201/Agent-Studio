@@ -27,3 +27,11 @@ legacy 类型目前由旧合同提取，后续修改必须维护兼容性，不�
 固定配置是部署投影，不引入新的业务配置写入权威。
 
 使用上层 `project/` 的统一 Git 仓库和 `studio-v2` 分支；独立构建及合同制品边界不变，未发布包。
+
+模型参数的唯一白名单来源为 `fixtures/agent-model-parameters.json` 的 `adapters`。修改后运行
+`python3 studio-contracts/generate_model_parameter_keys.py`（仓库根目录），生成两端 Java、Python 白名单及 adapter schema；
+`--check`、Node 合同测试及 Python 合同测试会检查漂移。共享 `adapterCases` 同时覆盖 schema、平台保存、Java transport 和 Python 参数边界。
+
+Agent 定义的模型是资源引用，通用 schema 无法直接得知 adapter。平台保存时解析固定模型版本后，使用
+`openaiParameters` / `openairesponsesParameters` / `anthropicParameters` 子定义。Anthropic 预算与 `max_tokens`
+的数值比较由运行校验完成（标准 JSON Schema 不支持跨字段数值比较）；对应样例以 `schemaValid` 标明结构校验的边界。

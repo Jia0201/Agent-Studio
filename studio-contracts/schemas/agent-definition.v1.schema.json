@@ -402,6 +402,157 @@
           }
         }
       }
+    },
+    "openaiParameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "temperature": {
+          "$ref": "#/$defs/member/properties/parameters/properties/temperature"
+        },
+        "top_p": {
+          "$ref": "#/$defs/member/properties/parameters/properties/top_p"
+        },
+        "top_k": {
+          "$ref": "#/$defs/member/properties/parameters/properties/top_k"
+        },
+        "max_tokens": {
+          "$ref": "#/$defs/member/properties/parameters/properties/max_tokens"
+        },
+        "max_completion_tokens": {
+          "$ref": "#/$defs/member/properties/parameters/properties/max_completion_tokens"
+        },
+        "reasoning_effort": {
+          "type": "string",
+          "enum": [
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "max"
+          ]
+        },
+        "thinking": {
+          "$ref": "#/$defs/member/properties/parameters/properties/thinking"
+        },
+        "enable_thinking": {
+          "$ref": "#/$defs/member/properties/parameters/properties/enable_thinking"
+        },
+        "parallel_tool_calls": {
+          "$ref": "#/$defs/member/properties/parameters/properties/parallel_tool_calls"
+        }
+      }
+    },
+    "openairesponsesParameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "temperature": {
+          "$ref": "#/$defs/member/properties/parameters/properties/temperature"
+        },
+        "top_p": {
+          "$ref": "#/$defs/member/properties/parameters/properties/top_p"
+        },
+        "max_tokens": {
+          "$ref": "#/$defs/member/properties/parameters/properties/max_tokens"
+        },
+        "reasoning_effort": {
+          "type": "string",
+          "enum": [
+            "minimal",
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        "parallel_tool_calls": {
+          "$ref": "#/$defs/member/properties/parameters/properties/parallel_tool_calls"
+        }
+      }
+    },
+    "anthropicParameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "temperature": {
+          "$ref": "#/$defs/member/properties/parameters/properties/temperature"
+        },
+        "top_p": {
+          "$ref": "#/$defs/member/properties/parameters/properties/top_p"
+        },
+        "top_k": {
+          "$ref": "#/$defs/member/properties/parameters/properties/top_k"
+        },
+        "max_tokens": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "thinking": {
+          "$ref": "#/$defs/member/properties/parameters/properties/thinking"
+        }
+      },
+      "required": [
+        "max_tokens"
+      ],
+      "$comment": "Enabled thinking budget must be < max_tokens; compare values in the adapter validator.",
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "thinking"
+            ],
+            "properties": {
+              "thinking": {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "const": "enabled"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "thinking": {
+                "type": "object",
+                "required": [
+                  "budget_tokens"
+                ],
+                "properties": {
+                  "budget_tokens": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              }
+            },
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "temperature"
+                  ],
+                  "properties": {
+                    "temperature": {}
+                  }
+                },
+                {
+                  "required": [
+                    "top_p"
+                  ],
+                  "properties": {
+                    "top_p": {}
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ]
     }
   }
 }

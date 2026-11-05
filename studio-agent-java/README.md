@@ -16,19 +16,43 @@
 
 `PinnedModelTransport` 使用官方 `OkHttpTransport` 扩展点。公开 HTTPS 模型地址先解析并检查全部 IP，再把该地址集合固定到实际 OkHttp DNS 回调，防止检查后再次解析导致 DNS 重绑定。连接不使用代理，不跟随重定向，不做连接失败自动重试。隔离测试 HTTP/私网端点必须精确出现在运行环境批准列表中。
 
-`requestTimeoutMs` 限制单次模型 HTTP 调用；官方 `GenerateOptions.ExecutionConfig` 设为最多一次尝试。它**不是整次 Agent 运行的总超时**。多个推理轮次和工具调用仍可能使总运行时间超过单次调用限制，不能把此项当作总 Run 预算已实现。
+`requestTimeoutMs` 限制单次模型 HTTP 调用。旧部署 `endpointConfig.chat.timeoutMs` 仍接受 1000–600000ms；解析部署和编译静态资源时，将大于 300000ms 的值收敛到 300000ms，再取 Agent `limits.timeoutMs` 的较小值。原部署记录不改写，已有 301–600 秒配置不会因此编译 422；小于 1000ms 或大于 600000ms 仍拒绝。官方 `GenerateOptions.ExecutionConfig` 设为最多一次尝试。它**不是整次 Agent 运行的总超时**。多个推理轮次和工具调用仍可能使总运行时间超过单次调用限制，不能把此项当作总 Run 预算已实现。
 
 ## 构建与运行
 
-要求：JDK 17 及以上、Maven 3.9.11，以及已锁定的官方依赖。
+要求：JDK 17 及以上、Maven 3.9.11、Python 3、Git。首次构建需要访问 Maven Central 和 GitHub。以下命令均在本仓库根目录执行，不启动任何服务：
 
 ```sh
-cd /Users/ahs/project/Agents/AI-Studio/project/studio-agent-java
-mvn test
-mvn package
+mkdir -p .local
+git clone --no-checkout https://github.com/agentscope-ai/agentscope-java.git .local/model-upstream
+git -C .local/model-upstream checkout --detach 0b6743b263ba8e39eb417e35048026f1e0196548
+python3 studio-agent-java/build_model_extensions.py \
+  --upstream .local/model-upstream --output .local/model-extensions
+mvn -Dmaven.repo.local="$PWD/.local/maven-repository" -f studio-agent-java/pom.xml test package
 ```
 
-产物为 `target/studio-agent-java-0.1.0.jar`，需加载到官方 Service 数据面的 classpath；本 JAR 不提供独立替代 ReAct 的启动入口。完整受控栈的本地启动使用 `../studio-deploy` 中的脚本，并保持旧平台关闭。
+`--output` 必须为不存在的工作区内目录；重建时另选目录。脚本验证官方 commit 和补丁 SHA-256，仅在副本重放模型补丁 `0009`、`0010`。默认使用 PATH 中的 Maven、联网解析公开依赖，并安装到工作区私有 `.local/maven-repository`；可显式传入 `--maven`、`--repository`、`--settings`，缓存完整后才使用 `--offline`。后续 Maven 命令必须使用同一 `maven.repo.local`。不依赖机器上原有 `2.0.4-studio.2`。
+
+修补扩展的坐标为 `io.agentstudio.patched:agentscope-extensions-model-{anthropic,openai-official}:2.0.4-studio.2`，与官方 `io.agentscope` 隔离。Java 包名仍与官方扩展相同，运行 classpath 不可同时加载同名官方扩展；需要加载候选时，应单独核对 Service 原有依赖及候选 bundle。禁止将旧 `io.agentscope:*:2.0.4-studio.2` 当作官方制品发布。
+
+`mvn test` 自动运行 `ModelBundleSmokeTest`，调用 `ModelBundleSmoke`，用临时回环 HTTP fixture 验证三种协议的官方 ReAct 执行；单独入口为 `mvn -Dmaven.repo.local="$PWD/.local/maven-repository" -f studio-agent-java/pom.xml -Dtest=ModelBundleSmokeTest test`。这验证 Maven 测试 classpath，正式 Service 的 PropertiesLauncher 加载仍需独立验收。
+
+复核本批契约、平台保存/编译反例和启动开关（仓库根目录；Node >=22.12；使用同一 Maven 仓库）：
+
+```sh
+python3 studio-contracts/generate_model_parameter_keys.py --check
+python3 -m unittest discover -s studio-deploy/tests -p 'test_model*.py'
+npm --prefix studio-contracts ci --ignore-scripts
+npm --prefix studio-contracts test
+mvn -Dmaven.repo.local="$PWD/.local/maven-repository" -f studio-contracts/pom.xml install
+mvn -Dmaven.repo.local="$PWD/.local/maven-repository" -f studio-platform-java/pom.xml \
+  '-Dtest=AgentModelParameterSaveTest,AgentModelParametersTest,ModelRequestTimeoutTest,ExecutionResourcesTest#eachRetainedAgentProtocolAndFullUrlRemainInTheirOwnFixedModelPin' test
+mvn -Dmaven.repo.local="$PWD/.local/maven-repository" -f studio-agent-java/pom.xml test
+```
+
+完整 Agent HTTP 测试及 `ModelBundleSmokeTest` 需要允许临时回环端口；不需要启动共享服务或真实厂商凭据。
+
+产物为 `studio-agent-java/target/studio-agent-java-0.1.0.jar`。`local_stack.py` 默认只保留原 OpenAI 扩展；读取候选描述文件并加载 Responses/Anthropic 整包必须显式传入 `--enable-candidate-model-extensions`，仅更新 JAR 或描述文件不会启用。授权加载前应核对 `target/extensions` 与构建 manifest；本次修复不执行启动或加载操作。
 
 运行环境需提供：
 
@@ -43,9 +67,13 @@ mvn package
 
 定向单测验证了配置指纹、参数零值、内部凭据接口鉴权、固定 DNS、私网拒绝以及禁用重定向/自动重试。受控整链及浏览器结果以本轮 `studio-deploy` 验证报告为准；这些测试不代表 Live 厂商联调或公网部署成功。
 
-当前源码已增加 OpenAI Chat、OpenAI Responses、Anthropic 及精确 full-url 适配，保留旧 Python 的协议参数子集；具体受控证据与未加载边界见 [协议兼容验收](../studio-platform-java/docs/AGENT-PROTOCOL-COMPATIBILITY-20261106.md)。共享服务尚未加载本批候选，不能据源码认定在线能力已更新。固定主从团队已增加受控装配，详见下节；其他拓扑、自定义上下文压缩、完整记忆资源接入和单 Agent 整次运行总预算/超时尚未完整承接。指令型 Skill 的加载不代表代码型 Skill 沙箱已完成；默认框架策略也不等同旧平台的全部自定义策略。
+当前源码已增加 OpenAI Chat、OpenAI Responses、Anthropic 及精确 full-url 适配，保留旧 Python 的协议参数子集；参数边界及共享正反例见 [模型参数契约](../studio-contracts/fixtures/agent-model-parameters.json)，本地构建和测试入口见上文。
 
-Responses 和 Anthropic 继续使用官方模型扩展；锁定的厂商 SDK 仅负责模型协议通信。`build_model_extensions.py` 在全新隔离目录重放 `0009`、`0010`，生成 `2.0.4-studio.2` 扩展，包含客户端注入、缺失用量标识及流终止事件校验。它不修改共享上游，也不替换官方 ReAct。构建顺序、加载器测试、依赖哈希及历史失败均在上述验收记录中；不得直接把扩展模型补丁当作 Service 数据面补丁应用。
+Agent 定义仅含模型资源引用，因此通用 schema 保留兼容 Chat 的 `thinking: {type: "enabled"}`；平台保存时解析 adapter，应用 schema 内相应 `*Parameters` 子定义，并额外比较 Anthropic 的预算与 `max_tokens`。启用 Anthropic thinking 必须带正整数预算且小于输出预算，并禁止同时设置 `temperature` / `top_p`；Responses 仅接受 fixture 声明的推理强度，不接受 `max`。
+
+共享服务尚未加载本批候选，不能据源码认定在线能力已更新。固定主从团队已增加受控装配，详见下节；其他拓扑、自定义上下文压缩、完整记忆资源接入和单 Agent 整次运行总预算/超时尚未完整承接。指令型 Skill 的加载不代表代码型 Skill 沙箱已完成；默认框架策略也不等同旧平台的全部自定义策略。
+
+Responses 和 Anthropic 继续使用官方模型扩展；锁定的厂商 SDK 仅负责模型协议通信。`build_model_extensions.py` 在全新隔离目录重放 `0009`、`0010`，生成 `2.0.4-studio.2` 扩展，包含客户端注入、缺失用量标识及流终止事件校验。它不修改共享上游，也不替换官方 ReAct。构建顺序与测试入口见上文，依赖及补丁版本见 `components.lock.json`；不得直接把扩展模型补丁当作 Service 数据面补丁应用。
 
 ## 模型观测适配
 
