@@ -23,6 +23,11 @@ class ExecutionResourcesTest {
         var connection=ConfigurationStore.JSON.valueToTree(resources.customConnection(a,ConfigurationStore.JSON.valueToTree(Map.of("name","Controlled","protocol","openai","baseUrl","http://127.0.0.1:18107/v1","credentialAlias","Fixture","apiKey","fixture-key-one"))));
         var deployment=resources.deployment(a,null,ConfigurationStore.JSON.valueToTree(Map.of("name","Controlled","model","controlled-model","providerId",connection.path("providerId").asText(),"credentialId",connection.path("credentialId").asText(),"capabilities",Map.of("operations",List.of("chat"),"parameters",List.of("temperature")),"parameters",Map.of("temperature",0))));
         var skill=resources.agentResource(a,ConfigurationStore.JSON.valueToTree(Map.of("type","skill","name","Order guidance","manifest",Map.of("name","order_guidance","description","Use the order lookup","instructions","Always report the order status exactly.","executionMode","instruction_only","scriptsDeclared",false))));
+        var fullConfig=(ObjectNode)deployment.path("config").deepCopy();
+        fullConfig.putObject("endpointConfig").putObject("chat").put("adapter","openai").put("addressMode","full-url").put("requestUrl","http://127.0.0.1:18107/v1");
+        var full=resources.deployment(a,null,fullConfig);
+        var fullPin=new ExecutionResources(resources).model(a.principal(),pin(full));
+        assertEquals("http://127.0.0.1:18107/v1",fullPin.path("requestUrl").asText());
         var def=(ObjectNode)ConfigurationStore.JSON.readTree(ConfigurationApiTest.DEFINITION);var member=(ObjectNode)def.path("members").get(0);
         member.set("model",pin(deployment));member.put("systemPrompt","You are a helpful assistant.");member.withArray("skills").add(pin(skill));
         var store=new ConfigurationStore(source).freezeWith(new ExecutionResources(resources)::freezeDefinition);var saved=store.save(a.principal(),null,null,"first",def);
@@ -42,6 +47,8 @@ class ExecutionResourcesTest {
         assertEquals(List.of("load_skill_through_path"),enabled);
         assertFalse(compiled.at("/tools/0/defaultConfig/enabled").asBoolean(true));
         assertEquals(compiled,compiler.compile(a.principal(),saved));
+        var bounded=def.deepCopy();((ObjectNode)bounded.path("limits")).put("timeoutMs",1000);((ObjectNode)bounded.path("members").get(0)).set("model",pin(full));var timed=store.save(a.principal(),null,null,"bounded-timeout",bounded);var timedCompiled=compiler.compile(a.principal(),timed);var timedPin=ConfigurationStore.JSON.readTree(Files.readString(directory.resolve(timedCompiled.path("model").asText().substring(7)+".json")));assertEquals(1000,timedPin.path("requestTimeoutMs").asLong());assertEquals("http://127.0.0.1:18107/v1",timedPin.path("requestUrl").asText());
+
         var http=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);String token="controlled-resolver-token-123456789";http.createContext("/internal/agent-models/",new InternalModelAccess(resources,directory,token));http.start();
         try{
             var client=HttpClient.newHttpClient();var uri=URI.create("http://127.0.0.1:"+http.getAddress().getPort()+"/internal/agent-models/"+fingerprint);
@@ -52,6 +59,15 @@ class ExecutionResourcesTest {
             assertEquals(403,client.send(request,HttpResponse.BodyHandlers.ofString()).statusCode());
         }finally{http.stop(0);}
         var stranger=new PlatformServer.Principal(a.tenantId(),a.spaceId(),UUID.randomUUID().toString());assertThrows(ConfigurationStore.Failure.class,()->compiler.compile(stranger,saved));
+    }
+    @Test void eachRetainedAgentProtocolAndFullUrlRemainInTheirOwnFixedModelPin()throws Exception{
+        var source=new JdbcDataSource();source.setURL("jdbc:h2:mem:"+UUID.randomUUID()+";MODE=MySQL;DB_CLOSE_DELAY=-1");var db=new Jdbc(source);
+        db.read(c->{for(String file:List.of("V001__configuration.sql","V003__accounts_resources.sql"))for(String sql:new String(getClass().getResourceAsStream("/db/"+file).readAllBytes()).split(";"))if(!sql.isBlank())c.createStatement().execute(sql);return null;});
+        var accounts=new Accounts(db,true);var identity=accounts.bootstrap("19900000404","Controlled-protocol-password","Test");var actor=db.read(c->Accounts.actor(Jdbc.one(c,Accounts.CONTEXT+" AND u.id=? AND s.id=?",identity.get("userId"),identity.get("workspaceId")),""));var resources=new Resources(db,new byte[32],Set.of("http://127.0.0.1:18107/v1","http://127.0.0.1:18107/exact"));
+        for(String adapter:List.of("openai","openai-responses","anthropic"))for(boolean full:List.of(false,true)){
+            String protocol=adapter.equals("anthropic")?"anthropic":"openai";var connection=ConfigurationStore.JSON.valueToTree(resources.customConnection(actor,ConfigurationStore.JSON.valueToTree(Map.of("name","Controlled","protocol",protocol,"baseUrl","http://127.0.0.1:18107/v1","credentialAlias","Fixture","apiKey","controlled-protocol-key"))));
+            var config=(ObjectNode)ConfigurationStore.JSON.valueToTree(Map.of("name","Controlled","model","controlled","providerId",connection.path("providerId").asText(),"credentialId",connection.path("credentialId").asText(),"capabilities",Map.of("operations",List.of("chat"),"parameters",List.of("temperature"))));var endpoint=config.putObject("endpointConfig").putObject("chat").put("adapter",adapter).put("addressMode",full?"full-url":"inherit").put("timeoutMs",5000);if(full)endpoint.put("requestUrl","http://127.0.0.1:18107/exact");var deployment=resources.deployment(actor,null,config);var frozen=new ExecutionResources(resources).model(actor.principal(),pin(deployment));assertEquals(adapter,frozen.path("adapter").asText());assertEquals(5000,frozen.path("requestTimeoutMs").asLong());assertEquals(full,frozen.has("requestUrl"));if(full)assertEquals("http://127.0.0.1:18107/exact",frozen.path("requestUrl").asText());assertFalse(frozen.toString().contains("controlled-protocol-key"));
+        }
     }
     private static JsonNode pin(JsonNode resource){return ConfigurationStore.JSON.createObjectNode().put("id",resource.path("id").asText()).put("revision",resource.path("revision").asText());}
 }

@@ -45,6 +45,19 @@
     {
       "file": "patches/0008-run-attempt-correlation.patch",
       "sha256": "91ec899075be748aad1bfef44862a71c6db6e961b3fee0c8feda6e0027557019"
+    },
+    {
+      "file": "patches/0009-anthropic-client-injection.patch",
+      "sha256": "08fe7bd6c400301215e5f4c4db8ff22d6940c0d6ca1807c567e2259c9b994fd2"
+    },
+    {
+      "file": "patches/0010-responses-client-injection.patch",
+      "sha256": "794f5de2f38524d2aef63f31af138a050e4c129b52a5407906e32887a292b45a"
     }
-  ]
+  ],
+  "vendorSdks": {
+    "com.openai:openai-java": "4.52.0",
+    "com.anthropic:anthropic-java": "2.52.0"
+  },
+  "modelExtensionVersion": "2.0.4-studio.2"
 }

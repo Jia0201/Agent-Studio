@@ -1,0 +1,116 @@
+diff --git a/agentscope-extensions/agentscope-extensions-model/agentscope-extensions-model-openai-official/src/main/java/io/agentscope/extensions/model/openaiofficial/OpenAIResponsesChatModel.java b/agentscope-extensions/agentscope-extensions-model/agentscope-extensions-model-openai-official/src/main/java/io/agentscope/extensions/model/openaiofficial/OpenAIResponsesChatModel.java
+--- a/agentscope-extensions/agentscope-extensions-model/agentscope-extensions-model-openai-official/src/main/java/io/agentscope/extensions/model/openaiofficial/OpenAIResponsesChatModel.java
++++ b/agentscope-extensions/agentscope-extensions-model/agentscope-extensions-model-openai-official/src/main/java/io/agentscope/extensions/model/openaiofficial/OpenAIResponsesChatModel.java
+@@ -262,6 +262,9 @@
+         private ResponsesMultiAgentFormatter formatter;
+         private Map<String, String> additionalHeaders;
+         private ProxyConfig proxyConfig;
++        private OpenAIClient client;
++
++        public Builder client(OpenAIClient client) { this.client = Objects.requireNonNull(client); return this; }
+ 
+         public Builder apiKey(String apiKey) {
+             this.apiKey = apiKey;
+@@ -355,7 +358,7 @@
+             String resolvedBaseUrl =
+                     ModelProviderSupport.firstNonBlank(
+                             effectiveOptions.getBaseUrl(), System.getenv("OPENAI_BASE_URL"));
+-            OpenAIClient client =
++            OpenAIClient client = this.client != null ? this.client :
+                     OpenAISdkClientFactory.createClient(
+                             resolvedApiKey,
+                             resolvedBaseUrl,
+diff --git a/agentscope-extensions/agentscope-extensions-model/agentscope-extensions-model-openai-official/src/main/java/io/agentscope/extensions/model/openaiofficial/ResponsesHelper.java b/agentscope-extensions/agentscope-extensions-model/agentscope-extensions-model-openai-official/src/main/java/io/agentscope/extensions/model/openaiofficial/ResponsesHelper.java
+--- a/agentscope-extensions/agentscope-extensions-model/agentscope-extensions-model-openai-official/src/main/java/io/agentscope/extensions/model/openaiofficial/ResponsesHelper.java
++++ b/agentscope-extensions/agentscope-extensions-model/agentscope-extensions-model-openai-official/src/main/java/io/agentscope/extensions/model/openaiofficial/ResponsesHelper.java
+@@ -76,6 +76,7 @@
+             metadata.put(OpenAIOfficialConstants.MD_RESPONSE_ERROR, errorMap);
+         }
+ 
++        metadata.put("studio.model_usage", usageEvidence(response));
+         return metadata;
+     }
+ 
+@@ -93,11 +94,13 @@
+         }
+ 
+         ResponseUsage respUsage = usageOpt.get();
+-        long inputTokens = respUsage.inputTokens();
+-        long outputTokens = respUsage.outputTokens();
+-        long cachedTokens = respUsage.inputTokensDetails().cachedTokens();
+-        long cacheCreationTokens = respUsage.inputTokensDetails().cacheWriteTokens();
+-        long reasoningTokens = respUsage.outputTokensDetails().reasoningTokens();
++        Long input = measured(() -> respUsage.inputTokens());
++        Long output = measured(() -> respUsage.outputTokens());
++        if (input == null || output == null) return null;
++        long inputTokens = input, outputTokens = output;
++        long cachedTokens = fallback(measured(() -> respUsage.inputTokensDetails().cachedTokens()));
++        long cacheCreationTokens = fallback(measured(() -> respUsage.inputTokensDetails().cacheWriteTokens()));
++        long reasoningTokens = fallback(measured(() -> respUsage.outputTokensDetails().reasoningTokens()));
+ 
+         double time = Duration.between(startTime, Instant.now()).toMillis() / 1000.0;
+ 
+@@ -110,4 +113,25 @@
+                 .time(time)
+                 .build();
+     }
++    private static Long measured(java.util.function.LongSupplier read) {
++        try { long value = read.getAsLong(); return value < 0 || value > Integer.MAX_VALUE ? null : value; }
++        catch (RuntimeException absent) { return null; }
++    }
++    private static long fallback(Long value) { return value == null ? 0 : value; }
++    private static Map<String, Object> usageEvidence(Response response) {
++        Map<String,Object> result = new HashMap<>();
++        result.put("source", "provider_response");
++        if(response.usage().isEmpty()) { result.put("collected", false); return result; }
++        var usage = response.usage().get();
++        Map<String,Long> present = new HashMap<>();
++        var absent = new java.util.ArrayList<String>();
++        java.util.function.BiConsumer<String,Long> put = (name,value) -> { if(value == null) absent.add(name); else present.put(name,value); };
++        put.accept("input_tokens", measured(() -> usage.inputTokens()));
++        put.accept("output_tokens", measured(() -> usage.outputTokens()));
++        put.accept("cached_tokens", measured(() -> usage.inputTokensDetails().cachedTokens()));
++        put.accept("cache_write_tokens", measured(() -> usage.inputTokensDetails().cacheWriteTokens()));
++        put.accept("reasoning_tokens", measured(() -> usage.outputTokensDetails().reasoningTokens()));
++        result.put("collected", true); result.put("reported", present); result.put("not_collected", absent);
++        return result;
++    }
+ }
+diff --git a/agentscope-extensions/agentscope-extensions-model/agentscope-extensions-model-openai-official/src/main/java/io/agentscope/extensions/model/openaiofficial/ResponsesStreamingAssembler.java b/agentscope-extensions/agentscope-extensions-model/agentscope-extensions-model-openai-official/src/main/java/io/agentscope/extensions/model/openaiofficial/ResponsesStreamingAssembler.java
+--- a/agentscope-extensions/agentscope-extensions-model/agentscope-extensions-model-openai-official/src/main/java/io/agentscope/extensions/model/openaiofficial/ResponsesStreamingAssembler.java
++++ b/agentscope-extensions/agentscope-extensions-model/agentscope-extensions-model-openai-official/src/main/java/io/agentscope/extensions/model/openaiofficial/ResponsesStreamingAssembler.java
+@@ -98,7 +98,8 @@
+                                 sink.error(OpenAIErrorTranslator.translate(e, modelName));
+                             }
+                         })
+-                .onErrorMap(e -> OpenAIErrorTranslator.translate(e, modelName));
++                .onErrorMap(e -> OpenAIErrorTranslator.translate(e, modelName))
++                .concatWith(Flux.defer(() -> state.terminal ? Flux.empty() : Flux.error(new OpenAIOfficialModelException("MODEL_STREAM_INCOMPLETE", null, modelName))));
+     }
+ 
+     static void closeQuietly(StreamResponse<?> streamResponse) {
+@@ -112,6 +113,7 @@
+     // ── Streaming state ──────────────────────────────────────────────────
+ 
+     private static final class StreamingState {
++        private boolean terminal;
+         private final String modelName;
+         private final Instant startTime;
+         private final Map<String, ToolCallInfo> itemRegistry = new HashMap<>();
+@@ -153,12 +155,16 @@
+                     results.add(handleFunctionCallArgumentsDelta(deltaEvent));
+                 }
+             } else if (event.isCompleted()) {
++                terminal = true;
+                 results.add(handleTerminal(event.asCompleted().response()));
+             } else if (event.isIncomplete()) {
++                terminal = true;
+                 results.add(handleTerminal(event.asIncomplete().response()));
+             } else if (event.isFailed()) {
++                terminal = true;
+                 throw handleFailed(event.asFailed());
+             } else if (event.isError()) {
++                terminal = true;
+                 throw handleErrorEvent(event.asError());
+             }
+             // All other events (text.done, reasoning_summary.done, reasoning_text.done,

@@ -222,6 +222,51 @@
             "max_tokens": {
               "type": "integer",
               "minimum": 0
+            },
+            "top_k": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000
+            },
+            "max_completion_tokens": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "reasoning_effort": {
+              "type": "string",
+              "enum": [
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "max"
+              ]
+            },
+            "enable_thinking": {
+              "type": "boolean"
+            },
+            "parallel_tool_calls": {
+              "type": "boolean"
+            },
+            "thinking": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "type"
+              ],
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "enabled",
+                    "disabled"
+                  ]
+                },
+                "budget_tokens": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
             }
           }
         },

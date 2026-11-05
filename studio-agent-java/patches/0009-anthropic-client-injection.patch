@@ -1,0 +1,87 @@
+diff --git a/agentscope-extensions/agentscope-extensions-model/agentscope-extensions-model-anthropic/src/main/java/io/agentscope/extensions/model/anthropic/AnthropicChatModel.java b/agentscope-extensions/agentscope-extensions-model/agentscope-extensions-model-anthropic/src/main/java/io/agentscope/extensions/model/anthropic/AnthropicChatModel.java
+--- a/agentscope-extensions/agentscope-extensions-model/agentscope-extensions-model-anthropic/src/main/java/io/agentscope/extensions/model/anthropic/AnthropicChatModel.java
++++ b/agentscope-extensions/agentscope-extensions-model/agentscope-extensions-model-anthropic/src/main/java/io/agentscope/extensions/model/anthropic/AnthropicChatModel.java
+@@ -14,6 +14,8 @@
+  * limitations under the License.
+  */
+ package io.agentscope.extensions.model.anthropic;
++
++import java.util.Objects;
+ 
+ import com.anthropic.client.AnthropicClient;
+ import com.anthropic.client.okhttp.AnthropicOkHttpClient;
+@@ -119,6 +121,13 @@
+             AnthropicBaseFormatter formatter,
+             ProxyConfig proxyConfig,
+             String cacheTtl) {
++        this(baseUrl, apiKey, authToken, modelName, streamEnabled, defaultOptions, formatter, proxyConfig, cacheTtl, null);
++    }
++
++    /** Trusted client injection; execution and formatting remain in this official model. */
++    private AnthropicChatModel(String baseUrl, String apiKey, String authToken, String modelName,
++            boolean streamEnabled, GenerateOptions defaultOptions, AnthropicBaseFormatter formatter,
++            ProxyConfig proxyConfig, String cacheTtl, AnthropicClient suppliedClient) {
+         if (apiKey != null && authToken != null) {
+             throw new IllegalArgumentException(
+                     "apiKey and authToken are mutually exclusive; configure only one credential");
+@@ -131,6 +140,8 @@
+                 defaultOptions != null ? defaultOptions : GenerateOptions.builder().build();
+         this.formatter = formatter != null ? formatter : new AnthropicChatFormatter();
+         this.formatter.cacheTtl(cacheTtl);
++
++        if (suppliedClient != null) { this.client = suppliedClient; return; }
+ 
+         // Initialize Anthropic client
+         AnthropicOkHttpClient.Builder clientBuilder = AnthropicOkHttpClient.builder();
+@@ -321,6 +332,9 @@
+         private ProxyConfig proxyConfig;
+         private int contextWindowSize = -1;
+         private String cacheTtl;
++        private AnthropicClient client;
++
++        public Builder client(AnthropicClient client) { this.client = Objects.requireNonNull(client); return this; }
+ 
+         /**
+          * Sets the base URL for the Anthropic API.
+@@ -449,7 +463,7 @@
+                             defaultOptions,
+                             formatter,
+                             proxyConfig,
+-                            cacheTtl);
++                            cacheTtl, client);
+             model.setContextWindowSize(
+                     contextWindowSize >= 0
+                             ? contextWindowSize
+diff --git a/agentscope-extensions/agentscope-extensions-model/agentscope-extensions-model-anthropic/src/main/java/io/agentscope/extensions/model/anthropic/formatter/AnthropicResponseParser.java b/agentscope-extensions/agentscope-extensions-model/agentscope-extensions-model-anthropic/src/main/java/io/agentscope/extensions/model/anthropic/formatter/AnthropicResponseParser.java
+--- a/agentscope-extensions/agentscope-extensions-model/agentscope-extensions-model-anthropic/src/main/java/io/agentscope/extensions/model/anthropic/formatter/AnthropicResponseParser.java
++++ b/agentscope-extensions/agentscope-extensions-model/agentscope-extensions-model-anthropic/src/main/java/io/agentscope/extensions/model/anthropic/formatter/AnthropicResponseParser.java
+@@ -126,24 +126,24 @@
+         return Flux.defer(
+                 () -> {
+                     StreamUsageState usageState = new StreamUsageState();
++                    boolean[] terminal = {false};
+                     return eventFlux
+                             .flatMap(
+                                     event -> {
+                                         try {
++                                            if (event.isMessageStop()) terminal[0] = true;
+                                             return Flux.just(
+                                                     parseStreamEvent(event, startTime, usageState));
+                                         } catch (Exception e) {
+-                                            log.warn(
+-                                                    "Error parsing stream event: {}",
+-                                                    e.getMessage());
+-                                            return Flux.empty();
++                                            return Flux.error(new IllegalStateException("ANTHROPIC_STREAM_PARSE_ERROR", e));
+                                         }
+                                     })
+                             .filter(
+                                     response ->
+                                             response != null
+                                                     && (!response.getContent().isEmpty()
+-                                                            || response.getUsage() != null));
++                                                            || response.getUsage() != null))
++                            .concatWith(Flux.defer(() -> terminal[0] ? Flux.empty() : Flux.error(new IllegalStateException("MODEL_STREAM_INCOMPLETE"))));
+                 });
+     }
+ 

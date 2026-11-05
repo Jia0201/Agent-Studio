@@ -19,6 +19,7 @@ public final class ModelEvidenceMiddleware implements MiddlewareBase {
     @Override public Flux<AgentEvent> onModelCall(Agent agent,RuntimeContext ctx,ModelCallInput input,Function<ModelCallInput,Flux<AgentEvent>> next) {
         return Flux.defer(()->{
             var response=new LinkedHashMap<String,ObjectNode>();int[] remaining={LIMIT};boolean[] truncated={false};
+            var providerUsage=new java.util.concurrent.ConcurrentHashMap<String,Object>();
             return next.apply(input).map(event->{
                 if(event instanceof ModelCallStartEvent start) {
                     var request=JSON.createObjectNode();request.put("captureKind","sdk-normalized");request.put("model",input.model().getModelName());
@@ -39,10 +40,11 @@ public final class ModelEvidenceMiddleware implements MiddlewareBase {
                     append(response,remaining,truncated,JSON.createObjectNode().put("type","tool_call").put("tool_call_id",delta.getToolCallId()).put("name",delta.getToolCallName()).put("delta",delta.getDelta()));
                 } else if(event instanceof ModelCallEndEvent end) {
                     var output=JSON.createObjectNode().put("captureKind","sdk-response-deltas").put("truncated",truncated[0]);output.set("blocks",safe(response.values()));
+                    if(!providerUsage.isEmpty())output.set("providerMetadata",safe(providerUsage));
                     event.withMetadataEntry(KEY,Map.of("reply_id",end.getReplyId(),"response",bounded(output)));
                 }
                 return event;
-            });
+            }).contextWrite(context->context.put(SingleAttemptModel.USAGE_CONTEXT,providerUsage));
         });
     }
     private static void append(Map<String,ObjectNode> values,int[] remaining,boolean[] truncated,JsonNode value){

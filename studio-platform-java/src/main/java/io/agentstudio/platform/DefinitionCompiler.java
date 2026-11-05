@@ -108,8 +108,11 @@ public final class DefinitionCompiler {
         if(model!=null)modelPin=model.path("configuration").deepCopy();
         else if(database!=null)modelPin=database.model(principal,member.path("model"));
         else throw new ConfigurationStore.Failure(403,"RESOURCE_VERSION_NOT_AUTHORIZED");
+        AgentModelParameters.validate(modelPin.path("adapter").asText("openai"),member.path("parameters"));
         modelPin.set("parameters",member.path("parameters"));
-        modelPin.put("requestTimeoutMs",definition.at("/limits/timeoutMs").asLong(120000));
+        long requestTimeout=modelPin.path("requestTimeoutMs").asLong(120000);
+        if(requestTimeout<1000||requestTimeout>300000)throw new ConfigurationStore.Failure(422,"INVALID_MODEL_REQUEST_TIMEOUT");
+        modelPin.put("requestTimeoutMs",Math.min(requestTimeout,definition.at("/limits/timeoutMs").asLong(120000)));
         String encoded=ConfigurationStore.JSON.writeValueAsString(ConfigurationStore.JSON.convertValue(modelPin,Object.class));
         String fingerprint=ConfigurationStore.hash(encoded);
         Files.createDirectories(modelPins);

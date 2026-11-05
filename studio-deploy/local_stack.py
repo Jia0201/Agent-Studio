@@ -13,6 +13,7 @@ import time
 import shutil
 import hashlib
 import tempfile
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 STATE = ROOT / '.local/v2-runtime'
@@ -41,6 +42,24 @@ def pinned_artifact(source):
     with destination.open('rb') as stream:
         if hashlib.file_digest(stream,'sha256').hexdigest()!=digest:raise RuntimeError('Pinned launch artifact is corrupt')
     return str(destination)
+
+def model_extensions(plugin):
+    """Read only the candidate plugin's declared, basename-only extension bundle."""
+    plugin=Path(plugin)
+    with zipfile.ZipFile(plugin) as archive:
+        if 'studio-model-capabilities.json' in archive.namelist():
+            with archive.open('studio-model-capabilities.json') as resource:raw=resource.read(16385)
+            if len(raw)>16384:raise SystemExit('Model extension descriptor is too large')
+            descriptor=json.loads(raw)
+            names=descriptor.get('extensionArtifacts')
+            if descriptor.get('schemaVersion')!=1 or not isinstance(names,list) or not 1<=len(names)<=32:
+                raise SystemExit('Invalid model extension descriptor')
+            if any(not isinstance(name,str) or Path(name).name!=name or '/' in name or '\\' in name or not name.endswith('.jar') or ',' in name for name in names) or len(names)!=len(set(names)):
+                raise SystemExit('Invalid model extension artifact name')
+        else:names=['agentscope-extensions-model-openai-2.0.4.jar']
+    result=[plugin.parent/'extensions'/name for name in names]
+    if any(not path.is_file() or path.is_symlink() for path in result):raise SystemExit('Declared model extension bundle is incomplete')
+    return result
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -157,9 +176,9 @@ def main():
         if name=='data' and name in selected:
             plugin=ROOT/'studio-agent-java/target/studio-agent-java-0.1.0.jar'
             if not plugin.exists():raise SystemExit('AgentScope integration SPI must be built before startup')
-            extension=ROOT/'studio-agent-java/target/extensions/agentscope-extensions-model-openai-2.0.4.jar'
-            if not extension.exists():raise SystemExit('Official OpenAI model extension artifact is missing')
-            argv=[java,'-Xmx512m','-Dloader.path='+str(plugin)+','+str(extension),'-cp',artifact,'org.springframework.boot.loader.launch.PropertiesLauncher']
+            extensions=model_extensions(plugin)
+            loader_path=','.join([str(plugin),*[str(path) for path in extensions]])
+            argv=[java,'-Xmx512m','-Dloader.path='+loader_path,'-cp',artifact,'org.springframework.boot.loader.launch.PropertiesLauncher']
         programs.append((name, port, argv, {env_key: str(port), **({'BUILDER_JPA_DDL_AUTO': 'validate'} if name == 'scheduler' else {})}))
     programs=[item for item in programs if item[0] in selected]
     pinned=[]

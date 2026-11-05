@@ -1,0 +1,87 @@
+{
+  "base": {
+    "schemaVersion": "agent-definition/1",
+    "name": "Controlled",
+    "entryMemberKey": "main",
+    "members": [
+      {
+        "key": "main",
+        "name": "Main",
+        "model": null,
+        "systemPrompt": "",
+        "parameters": {},
+        "skills": [],
+        "mcpBindings": [],
+        "allowTargets": []
+      }
+    ],
+    "limits": {
+      "maxIterations": 8,
+      "timeoutMs": 30000
+    }
+  },
+  "cases": [
+    {
+      "name": "preserve0andfalse",
+      "valid": true,
+      "parameters": {
+        "temperature": 0,
+        "top_p": 0,
+        "top_k": 0,
+        "max_tokens": 0,
+        "parallel_tool_calls": false,
+        "enable_thinking": false
+      }
+    },
+    {
+      "name": "frozenResponseReasoning",
+      "valid": true,
+      "parameters": {
+        "max_tokens": 32,
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "name": "frozenAnthropicThinking",
+      "valid": true,
+      "parameters": {
+        "max_tokens": 4096,
+        "thinking": {
+          "type": "enabled",
+          "budget_tokens": 1024
+        }
+      }
+    },
+    {
+      "name": "rejectCredentialParameter",
+      "valid": false,
+      "parameters": {
+        "api_key": "not-a-credential"
+      }
+    },
+    {
+      "name": "rejectMalformedBoolean",
+      "valid": false,
+      "parameters": {
+        "parallel_tool_calls": 0
+      }
+    },
+    {
+      "name": "rejectNegativeTopK",
+      "valid": false,
+      "parameters": {
+        "top_k": -1
+      }
+    },
+    {
+      "name": "rejectThinkingCode",
+      "valid": false,
+      "parameters": {
+        "thinking": {
+          "type": "enabled",
+          "script": "never"
+        }
+      }
+    }
+  ]
+}

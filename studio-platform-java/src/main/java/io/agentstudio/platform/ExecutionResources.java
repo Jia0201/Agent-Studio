@@ -61,16 +61,17 @@ final class ExecutionResources {
             var provider=dependencies.isObject()?resources.get(c,a,"provider",providerId,Long.valueOf(dependencies.at("/provider/revision").asText()),false):currentProvider;
             var credential=dependencies.isObject()?resources.get(c,a,"credential",credentialId,Long.valueOf(dependencies.at("/credential/revision").asText()),false):currentCredential;
             available(provider,credential);
-            if(!provider.path("protocol").asText().equals("openai"))throw fail(422,"AGENT_MODEL_PROTOCOL_UNSUPPORTED");
+            String protocol=provider.path("protocol").asText();if(!Set.of("openai","openai-responses","anthropic").contains(protocol))throw fail(422,"AGENT_MODEL_PROTOCOL_UNSUPPORTED");
             if(!credential.path("providerId").equals(provider.path("id")))throw fail(403,"CREDENTIAL_PROVIDER_MISMATCH");
             var config=deployment.path("config");boolean chat=false;for(var operation:config.path("capabilities").path("operations"))if(operation.asText().equals("chat"))chat=true;
             if(!chat)throw fail(422,"AGENT_CHAT_MODEL_REQUIRED");
             var endpoint=config.path("endpointConfig").path("chat");
-            if(!endpoint.path("adapter").asText(provider.path("protocol").asText()).equals("openai"))throw fail(422,"AGENT_MODEL_ADAPTER_UNSUPPORTED");
+            String adapter=endpoint.path("adapter").asText(protocol);if(!Set.of("openai","openai-responses","anthropic").contains(adapter)||adapter.equals("anthropic")!=protocol.equals("anthropic"))throw fail(422,"AGENT_MODEL_ADAPTER_UNSUPPORTED");
             String mode=endpoint.path("addressMode").asText("inherit");
-            if(mode.equals("full-url"))throw fail(422,"AGENT_FULL_URL_ENDPOINT_UNSUPPORTED");
-            String url=mode.equals("model-base")?endpoint.path("baseUrlOverride").asText():provider.path("baseUrl").asText();resources.endpoint(url);
+            String url=mode.equals("model-base")?endpoint.path("baseUrlOverride").asText():provider.path("baseUrl").asText();
+            String requestUrl=mode.equals("full-url")?endpoint.path("requestUrl").asText():null;resources.endpoint(requestUrl==null?url:requestUrl);
             var out=ConfigurationStore.JSON.createObjectNode().put("baseUrl",url).put("modelName",config.path("model").asText()).put("credentialRef","platform-version");
+            out.put("adapter",adapter).put("requestTimeoutMs",endpoint.path("timeoutMs").asLong(120000));if(requestUrl!=null)out.put("requestUrl",requestUrl);
             out.putObject("source").put("tenantId",p.tenantId()).put("workspaceId",p.workspaceId()).put("userId",p.userId())
                 .put("deploymentId",deployment.path("id").asText()).put("deploymentRevision",deployment.path("revision").asLong())
                 .put("providerId",provider.path("id").asText()).put("providerRevision",provider.path("revision").asLong())
