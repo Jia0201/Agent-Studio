@@ -16,7 +16,7 @@
 
 `PinnedModelTransport` 使用官方 `OkHttpTransport` 扩展点。公开 HTTPS 模型地址先解析并检查全部 IP，再把该地址集合固定到实际 OkHttp DNS 回调，防止检查后再次解析导致 DNS 重绑定。连接不使用代理，不跟随重定向，不做连接失败自动重试。隔离测试 HTTP/私网端点必须精确出现在运行环境批准列表中。
 
-`requestTimeoutMs` 限制单次模型 HTTP 调用。旧部署 `endpointConfig.chat.timeoutMs` 仍接受 1000–600000ms；解析部署和编译静态资源时，将大于 300000ms 的值收敛到 300000ms，再取 Agent `limits.timeoutMs` 的较小值。原部署记录不改写，已有 301–600 秒配置不会因此编译 422；小于 1000ms 或大于 600000ms 仍拒绝。官方 `GenerateOptions.ExecutionConfig` 设为最多一次尝试。它**不是整次 Agent 运行的总超时**。多个推理轮次和工具调用仍可能使总运行时间超过单次调用限制，不能把此项当作总 Run 预算已实现。
+`requestTimeoutMs` 限制单次模型 HTTP 调用，上限为 600 秒（10 分钟 / 600000ms）。解析旧部署 `endpointConfig.chat.timeoutMs` 和编译静态资源时，所有大于等于 1000ms 的值均接受；超过 600000ms 的旧配置（包括 `Long.MAX_VALUE`）自动收敛到 600000ms，再取 Agent `limits.timeoutMs` 的较小值，继续编译且不报 422。原部署记录不改写；只有小于 1000ms 的值仍返回 422 `INVALID_MODEL_REQUEST_TIMEOUT`。Agent `limits.timeoutMs` 与固定团队 `timeoutMs` 最多可保存 600000ms。官方 `GenerateOptions.ExecutionConfig` 设为最多一次尝试。它**不是整次 Agent 运行的总超时**。多个推理轮次和工具调用仍可能使总运行时间超过单次调用限制，不能把此项当作总 Run 预算已实现。
 
 ## 构建与运行
 

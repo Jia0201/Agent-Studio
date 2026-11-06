@@ -9,6 +9,22 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class PinnedModelProviderTest {
     @TempDir Path directory;
+    @Test void modelRequestTimeoutAcceptsTenMinutesAndKeepsItsBounds() throws Exception {
+        var provider=new PinnedModelProvider(directory,Set.of("http://127.0.0.1:18107/v1"),name->"controlled-test-only");
+        for(long timeoutMs:new long[]{999,1000,300001,301000,600000,600001}) {
+            byte[] json="""
+              {"baseUrl":"http://127.0.0.1:18107/v1","modelName":"controlled","credentialRef":"CONTROLLED_MODEL_KEY","parameters":{},"requestTimeoutMs":%d}
+              """.formatted(timeoutMs).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            String hash=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(json));
+            Files.write(directory.resolve(hash+".json"),json);
+            if(timeoutMs==999||timeoutMs==600001) {
+                var failure=assertThrows(IllegalArgumentException.class,()->provider.create("studio:"+hash));
+                assertEquals("Invalid model request timeout",failure.getMessage());
+            } else {
+                assertNotNull(provider.create("studio:"+hash));
+            }
+        }
+    }
     @Test void loadsOnlyFingerprintedModelAndPreservesZeroParameters() throws Exception {
         byte[] json="""
           {"baseUrl":"http://127.0.0.1:18107/v1","modelName":"controlled","credentialRef":"CONTROLLED_MODEL_KEY","parameters":{"temperature":0,"top_p":0,"max_tokens":0}}

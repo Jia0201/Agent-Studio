@@ -64,9 +64,29 @@ class ExecutionResourcesTest {
         var source=new JdbcDataSource();source.setURL("jdbc:h2:mem:"+UUID.randomUUID()+";MODE=MySQL;DB_CLOSE_DELAY=-1");var db=new Jdbc(source);
         db.read(c->{for(String file:List.of("V001__configuration.sql","V003__accounts_resources.sql"))for(String sql:new String(getClass().getResourceAsStream("/db/"+file).readAllBytes()).split(";"))if(!sql.isBlank())c.createStatement().execute(sql);return null;});
         var accounts=new Accounts(db,true);var identity=accounts.bootstrap("19900000404","Controlled-protocol-password","Test");var actor=db.read(c->Accounts.actor(Jdbc.one(c,Accounts.CONTEXT+" AND u.id=? AND s.id=?",identity.get("userId"),identity.get("workspaceId")),""));var resources=new Resources(db,new byte[32],Set.of("http://127.0.0.1:18107/v1","http://127.0.0.1:18107/exact"));
-        for(String adapter:List.of("openai","openai-responses","anthropic"))for(boolean full:List.of(false,true))for(long timeout:List.of(5000L,300001L,600000L)){
+        for(String adapter:List.of("openai","openai-responses","anthropic"))for(boolean full:List.of(false,true))for(long timeout:List.of(5000L,300001L,600000L,600001L,3600000L,Long.MAX_VALUE)){
             String protocol=adapter.equals("anthropic")?"anthropic":"openai";var connection=ConfigurationStore.JSON.valueToTree(resources.customConnection(actor,ConfigurationStore.JSON.valueToTree(Map.of("name","Controlled","protocol",protocol,"baseUrl","http://127.0.0.1:18107/v1","credentialAlias","Fixture","apiKey","controlled-protocol-key"))));
-            var config=(ObjectNode)ConfigurationStore.JSON.valueToTree(Map.of("name","Controlled","model","controlled","providerId",connection.path("providerId").asText(),"credentialId",connection.path("credentialId").asText(),"capabilities",Map.of("operations",List.of("chat"),"parameters",List.of("temperature"))));var endpoint=config.putObject("endpointConfig").putObject("chat").put("adapter",adapter).put("addressMode",full?"full-url":"inherit").put("timeoutMs",timeout);if(full)endpoint.put("requestUrl","http://127.0.0.1:18107/exact");var deployment=resources.deployment(actor,null,config);var frozen=new ExecutionResources(resources).model(actor.principal(),pin(deployment));assertEquals(adapter,frozen.path("adapter").asText());assertEquals(Math.min(timeout,300000),frozen.path("requestTimeoutMs").asLong());assertEquals(full,frozen.has("requestUrl"));if(full)assertEquals("http://127.0.0.1:18107/exact",frozen.path("requestUrl").asText());assertFalse(frozen.toString().contains("controlled-protocol-key"));
+            var config=(ObjectNode)ConfigurationStore.JSON.valueToTree(Map.of("name","Controlled","model","controlled","providerId",connection.path("providerId").asText(),"credentialId",connection.path("credentialId").asText(),"capabilities",Map.of("operations",List.of("chat"),"parameters",List.of("temperature"))));var endpoint=config.putObject("endpointConfig").putObject("chat").put("adapter",adapter).put("addressMode",full?"full-url":"inherit").put("timeoutMs",timeout);if(full)endpoint.put("requestUrl","http://127.0.0.1:18107/exact");JsonNode deployment;
+            if(timeout>600000){
+                // 模拟已保存的旧版本，绕过新建部署的 schema 校验，不修改旧记录。
+                var body=ConfigurationStore.JSON.createObjectNode().put("name","Controlled").put("providerId",connection.path("providerId").asText()).put("credentialId",connection.path("credentialId").asText()).put("enabled",true);
+                body.set("config",config);
+                deployment=db.tx(c->Resources.publicView("deployment",resources.save(c,actor,"deployment",null,body,null)));
+            }else deployment=resources.deployment(actor,null,config);
+            var frozen=new ExecutionResources(resources).model(actor.principal(),pin(deployment));assertEquals(adapter,frozen.path("adapter").asText());assertEquals(Math.min(timeout,600000),frozen.path("requestTimeoutMs").asLong());assertEquals(full,frozen.has("requestUrl"));if(full)assertEquals("http://127.0.0.1:18107/exact",frozen.path("requestUrl").asText());assertFalse(frozen.toString().contains("controlled-protocol-key"));
+            if(timeout>=600000){
+                var definition=(ObjectNode)ConfigurationStore.JSON.readTree(ConfigurationApiTest.DEFINITION);
+                ((ObjectNode)definition.path("limits")).put("timeoutMs",600000);
+                var member=(ObjectNode)definition.path("members").get(0);member.set("model",pin(deployment));member.put("systemPrompt","Controlled timeout test");((ObjectNode)member.path("parameters")).put("max_tokens",64);
+                var store=new ConfigurationStore(source).freezeWith(new ExecutionResources(resources)::freezeDefinition);
+                var saved=store.save(actor.principal(),null,null,"timeout-"+deployment.path("id").asText(),definition);
+                var compiler=new DefinitionCompiler(ConfigurationStore.JSON.readTree("{\"vaultIds\":[],\"models\":[],\"mcpBindings\":[]}"),directory,resources);
+                var compiled=compiler.compile(actor.principal(),saved);
+                var modelPin=ConfigurationStore.JSON.readTree(Files.readString(directory.resolve(compiled.path("model").asText().substring(7)+".json")));
+                assertEquals(600000,modelPin.path("requestTimeoutMs").asLong());
+            }
+            assertEquals(deployment,resources.get(actor,"deployment",deployment.path("id").asText()));
+            assertEquals(timeout,resources.get(actor,"deployment",deployment.path("id").asText()).at("/config/endpointConfig/chat/timeoutMs").asLong());
         }
     }
     private static JsonNode pin(JsonNode resource){return ConfigurationStore.JSON.createObjectNode().put("id",resource.path("id").asText()).put("revision",resource.path("revision").asText());}

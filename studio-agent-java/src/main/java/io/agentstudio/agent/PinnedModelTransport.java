@@ -57,7 +57,7 @@ final class PinnedModelTransport {
     static OkHttpClient client(String endpoint,Set<String> approvedEndpoints,Duration timeout,Lookup lookup)throws UnknownHostException {
         URI uri=URI.create(endpoint);boolean controlled=approvedEndpoints.contains(endpoint);
         if(uri.getHost()==null||uri.getUserInfo()!=null||uri.getQuery()!=null||uri.getFragment()!=null||!("https".equals(uri.getScheme())||controlled&&"http".equals(uri.getScheme())))throw new IllegalArgumentException("Model endpoint not allowed");
-        if(timeout.toMillis()<1||timeout.toMillis()>300000)throw new IllegalArgumentException("Invalid model request timeout");
+        if(timeout.toMillis()<1||timeout.toMillis()>600000)throw new IllegalArgumentException("Invalid model request timeout");
         String host=uri.getHost();List<InetAddress> addresses=List.copyOf(lookup.resolve(host));
         if(addresses.isEmpty()||!controlled&&addresses.stream().anyMatch(a->!publicAddress(a)))throw new UnknownHostException("Non-public model endpoint rejected");
         return new OkHttpClient.Builder().proxy(Proxy.NO_PROXY).followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)

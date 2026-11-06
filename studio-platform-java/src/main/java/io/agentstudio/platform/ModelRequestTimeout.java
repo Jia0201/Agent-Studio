@@ -1,10 +1,10 @@
 package io.agentstudio.platform;
 
-/** Older deployments allow 600s; the Agent transport supports at most 300s. */
+/** 旧部署仅在解析和编译时将超时收敛到最多 600 秒，不改写原记录。 */
 final class ModelRequestTimeout {
     static long compatible(long requested) {
-        if (requested < 1000 || requested > 600000)
+        if (requested < 1000)
             throw new ConfigurationStore.Failure(422, "INVALID_MODEL_REQUEST_TIMEOUT");
-        return Math.min(requested, 300000);
+        return Math.min(requested, 600000);
     }
 }

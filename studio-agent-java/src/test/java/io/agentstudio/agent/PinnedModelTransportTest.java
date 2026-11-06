@@ -8,6 +8,17 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PinnedModelTransportTest {
+    @Test void modelRequestTimeoutAcceptsTenMinutesAndKeepsItsBounds()throws Exception {
+        for(long timeoutMs:new long[]{1,300001,301000,600000}) {
+            var client=PinnedModelTransport.client("https://models.example/v1",Set.of(),Duration.ofMillis(timeoutMs),host->List.of(InetAddress.getByAddress(new byte[]{8,8,8,8})));
+            assertEquals(timeoutMs,client.callTimeoutMillis());
+            assertEquals(timeoutMs,client.readTimeoutMillis());
+        }
+        for(long timeoutMs:new long[]{0,600001}) {
+            var failure=assertThrows(IllegalArgumentException.class,()->PinnedModelTransport.client("https://models.example/v1",Set.of(),Duration.ofMillis(timeoutMs),host->List.of(InetAddress.getByAddress(new byte[]{8,8,8,8}))));
+            assertEquals("Invalid model request timeout",failure.getMessage());
+        }
+    }
     @Test void checksOnceAndActualClientDnsRemainsPinnedAgainstRebinding()throws Exception {
         var queries=new AtomicInteger();var publicIp=InetAddress.getByAddress(new byte[]{8,8,8,8});var privateIp=InetAddress.getByAddress(new byte[]{127,0,0,1});
         var client=PinnedModelTransport.client("https://models.example/v1",Set.of(),Duration.ofSeconds(2),host->List.of(queries.getAndIncrement()==0?publicIp:privateIp));

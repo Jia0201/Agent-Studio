@@ -23,4 +23,18 @@ class ContractTest {
         var cases=new ObjectMapper().readTree(getClass().getResourceAsStream("/fixtures/legacy-resource-inputs.json"));
         for(var sample:cases)assertEquals(sample.path("valid").asBoolean(),new ContractValidator("legacy-"+sample.path("schema").asText()+".schema.json").valid(sample.path("input")),sample.path("name").asText());
     }
+    @Test void agentAndFixedTeamTimeoutsAllowUpToTenMinutes() throws Exception {
+        var mapper = new ObjectMapper();
+        for (String schema : new String[]{"agent-definition", "fixed-team"}) {
+            String fixture = schema.equals("agent-definition") ? "agent-model-parameters" : "fixed-team";
+            var base = mapper.readTree(getClass().getResourceAsStream("/fixtures/" + fixture + ".json")).path("base");
+            var validator = new ContractValidator(schema + ".v1.schema.json");
+            for (long timeout : new long[]{999, 1000, 300001, 600000, 600001, Long.MAX_VALUE}) {
+                ObjectNode value = base.deepCopy();
+                ObjectNode limits = schema.equals("agent-definition") ? (ObjectNode) value.path("limits") : value;
+                limits.put("timeoutMs", timeout);
+                assertEquals(timeout >= 1000 && timeout <= 600000, validator.valid(value), schema + ": " + timeout);
+            }
+        }
+    }
 }

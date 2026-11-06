@@ -67,7 +67,7 @@ public final class PinnedModelProvider implements ModelProvider {
             }
             if(key==null || key.isBlank())throw new IllegalArgumentException("Model credential unavailable");
             long timeoutMs=config.path("requestTimeoutMs").asLong(120000);
-            if(timeoutMs<1000||timeoutMs>300000)throw new IllegalArgumentException("Invalid model request timeout");
+            if(timeoutMs<1000||timeoutMs>600000)throw new IllegalArgumentException("Invalid model request timeout");
             var timeout=Duration.ofMillis(timeoutMs);
             if(config.path("adapter").asText().equals("openai-responses")) {
                 String target=exact==null?endpoint.replaceAll("/$","")+"/responses":exact;

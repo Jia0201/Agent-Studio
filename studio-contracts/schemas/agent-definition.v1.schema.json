@@ -46,7 +46,7 @@
         "timeoutMs": {
           "type": "integer",
           "minimum": 1000,
-          "maximum": 300000
+          "maximum": 600000
         },
         "maxTokens": {
           "type": [
