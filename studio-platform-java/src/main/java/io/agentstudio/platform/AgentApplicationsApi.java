@@ -55,18 +55,50 @@ final class AgentApplicationsApi {
  JsonNode save(Accounts.Actor actor,String id,long revision,JsonNode body)throws Exception{
   fields(body,"definition","applicationName");String key=ConfigurationStore.hash(id+":"+revision+":"+body.toString());var existing=replay(actor,key,body);if(existing!=null)return detail(actor,existing);var current=store.get(actor.principal(),id,null);if(current.path("revision").asLong()!=revision)throw fail(409,"REVISION_CONFLICT");String name=body.has("applicationName")?required(body,"applicationName",80):current.path("definition").path("name").asText();var canonical=definitions.canonical(actor,name,current.at("/definition/presentation/goal").asText(""),body.path("definition"),LegacyDefinitions.versionId(actor,key,body));return detail(actor,store.save(actor.principal(),id,revision,key,canonical));
  }
- Object list(Accounts.Actor actor,Map<String,String> query)throws Exception{
+ Object list(Accounts.Actor actor,Map<String,String> query)throws Exception{return list(WorkspaceDirectory.Scope.member(actor),query,false);}
+ Object list(WorkspaceDirectory.Scope directory,Map<String,String> query,boolean includePublication)throws Exception{
   int limit;try{limit=Integer.parseInt(query.getOrDefault("limit","30"));}catch(NumberFormatException e){throw fail(400,"INVALID_LIMIT");}if(limit<1||limit>100)throw fail(400,"INVALID_LIMIT");
   String search=query.getOrDefault("search","").toLowerCase(Locale.ROOT);if(search.length()>120)throw fail(400,"INVALID_SEARCH");String source=query.getOrDefault("source","");if(!Set.of("","native","imported","external").contains(source))throw fail(400,"INVALID_SOURCE");
-  String scope=ConfigurationStore.hash(actor.tenantId()+"/"+actor.spaceId()+"/"+actor.userId()+"/"+search+"/"+source);
-  var args=new ArrayList<Object>(List.of(actor.tenantId(),actor.spaceId(),actor.userId()));StringBuilder where=new StringBuilder(" WHERE a.tenant_id=? AND a.workspace_id=? AND a.created_by=?");
+  var args=new ArrayList<Object>();
+  long now=System.currentTimeMillis();
+  String authority=directory.authority(args,now);
+  StringBuilder where=new StringBuilder(" ON a.tenant_id=sc.tenant_id AND a.workspace_id=sc.space_id AND a.created_by=sc.user_id");
+  if(!source.isEmpty()&&!source.equals("native"))where.append(" AND 1=0");
   if(!search.isEmpty()){where.append(" AND LOWER(JSON_VALUE(r.definition_json,'$.name')) LIKE ? ESCAPE '!'");args.add("%"+search.replace("!","!!").replace("%","!%").replace("_","!_")+"%");}
-  String cursor=query.getOrDefault("cursor","");if(!cursor.isEmpty()){
+  String cursor=query.getOrDefault("cursor","");String cursorScope=null;if(!cursor.isEmpty()){
    JsonNode value;try{if(cursor.length()>2000)throw new IllegalArgumentException();value=ConfigurationStore.JSON.readTree(Base64.getUrlDecoder().decode(cursor));}catch(Exception e){throw fail(400,"INVALID_PAGE_CURSOR");}
-   if(!value.path("scope").asText().equals(scope)||!value.path("time").isTextual())throw fail(400,"INVALID_PAGE_CURSOR");String id=LegacyDefinitions.uuid(value.path("id").asText());where.append(" AND (r.created_at<? OR (r.created_at=? AND r.agent_id<?))");args.add(value.path("time").asText());args.add(value.path("time").asText());args.add(id);
+   if(!value.path("scope").isTextual()||!value.path("time").isTextual())throw fail(400,"INVALID_PAGE_CURSOR");cursorScope=value.path("scope").asText();String id=LegacyDefinitions.uuid(value.path("id").asText());where.append(" AND (r.created_at<? OR (r.created_at=? AND r.agent_id<?))");args.add(value.path("time").asText());args.add(value.path("time").asText());args.add(id);
   }
-  args.add(limit+1);var records=source.isEmpty()||source.equals("native")?resources.db.read(c->rows(c,"SELECT r.* FROM studio_v2_agent a JOIN studio_v2_agent_revision r ON a.agent_id=r.agent_id AND a.tenant_id=r.tenant_id AND a.workspace_id=r.workspace_id AND a.current_revision=r.revision"+where+" ORDER BY r.created_at DESC,r.agent_id DESC LIMIT ?",args.toArray())):List.<Map<String,Object>>of();
-  var items=ConfigurationStore.JSON.createArrayNode();for(int i=0;i<Math.min(limit,records.size());i++)items.add(summary(saved(records.get(i))));var result=ConfigurationStore.JSON.createObjectNode();result.set("items",items);result.putNull("nextCursor");if(records.size()>limit){var last=records.get(limit-1);result.put("nextCursor",Base64.getUrlEncoder().withoutPadding().encodeToString(json(Map.of("scope",scope,"time",text(last,"created_at"),"id",text(last,"agent_id"))).getBytes(java.nio.charset.StandardCharsets.UTF_8)));}return result;
+  String select="SELECT sc.last_seen,sc.tenant_id AS principal_tenant,sc.space_id AS principal_space,sc.user_id AS principal_user,r.*";
+  String joins="";
+  if(includePublication){
+   select+=", (SELECT MAX(pub.version_number) FROM studio_v2_agent_publication pub WHERE pub.tenant_id=a.tenant_id AND pub.space_id=a.workspace_id AND pub.user_id=a.created_by AND pub.agent_id=a.agent_id) AS latest_version,"
+        +"d.id AS deployment_id,d.revision AS pointer_revision,d.release_id,d.previous_release_id,p.version_number AS published_version,p.configuration_revision";
+   joins=" LEFT JOIN studio_v2_agent_deployment d ON d.tenant_id=a.tenant_id AND d.space_id=a.workspace_id AND d.user_id=a.created_by AND d.agent_id=a.agent_id"
+       +" LEFT JOIN studio_v2_agent_publication p ON p.id=d.release_id AND p.tenant_id=d.tenant_id AND p.space_id=d.space_id AND p.user_id=d.user_id AND p.agent_id=d.agent_id";
+  }
+  String sql=select+" FROM ("+authority+") sc LEFT JOIN (studio_v2_agent a JOIN studio_v2_agent_revision r ON a.agent_id=r.agent_id AND a.tenant_id=r.tenant_id AND a.workspace_id=r.workspace_id AND a.current_revision=r.revision)"
+      +where+joins+" ORDER BY r.created_at DESC,r.agent_id DESC LIMIT ?";
+  args.add(limit+1);
+  var records=resources.db.read(c->{
+   var rows=rows(c,sql,args.toArray());
+   if(directory.sessionHash()!=null)directory.verify(c,rows,now);
+   return rows;
+  });
+  String scope;
+  if(records.isEmpty()){
+   var actor=directory.actor();scope=ConfigurationStore.hash(actor.tenantId()+"/"+actor.spaceId()+"/"+actor.userId()+"/"+search+"/"+source);
+  }else{
+   var owner=records.get(0);
+   scope=ConfigurationStore.hash(text(owner,"principal_tenant")+"/"+text(owner,"principal_space")+"/"+text(owner,"principal_user")+"/"+search+"/"+source);
+  }
+  if(cursorScope!=null&&!scope.equals(cursorScope))throw fail(400,"INVALID_PAGE_CURSOR");
+  var items=ConfigurationStore.JSON.createArrayNode();
+  for(int i=0;i<Math.min(limit,records.size());i++){
+   var row=records.get(i);if(row.get("agent_id")==null)continue;
+   var item=summary(saved(row));if(includePublication)AgentPublications.applySummary(item,row);items.add(item);
+  }
+  var result=ConfigurationStore.JSON.createObjectNode();result.set("items",items);result.putNull("nextCursor");if(records.size()>limit){var last=records.get(limit-1);result.put("nextCursor",Base64.getUrlEncoder().withoutPadding().encodeToString(json(Map.of("scope",scope,"time",text(last,"created_at"),"id",text(last,"agent_id"))).getBytes(java.nio.charset.StandardCharsets.UTF_8)));}return result;
  }
  JsonNode detail(Accounts.Actor actor,JsonNode saved)throws Exception{var result=ConfigurationStore.JSON.createObjectNode();result.set("application",summary(saved));var draft=result.putObject("draft").put("applicationId",saved.path("id").asText()).put("revision",saved.path("revision").asLong()).put("schemaVersion","agent-contract/0.1.0").put("definitionHash",saved.path("contentSha256").asText()).put("updatedAt",saved.path("createdAt").asText());draft.set("definition",definitions.workbench(actor,saved.path("definition")));return result;}
  JsonNode replay(Accounts.Actor a,String key,JsonNode input)throws Exception {var row=resources.db.read(c->one(c,"SELECT response_json FROM studio_v2_request WHERE tenant_id=? AND workspace_id=? AND user_id=? AND request_key=?",a.tenantId(),a.spaceId(),a.userId(),key));if(row==null)return null;var saved=ConfigurationStore.JSON.readTree(text(row,"response_json"));if(!saved.at("/definition/presentation/versionId").asText().equals(LegacyDefinitions.versionId(a,key,input)))throw fail(409,"IDEMPOTENCY_CONFLICT");return saved;}

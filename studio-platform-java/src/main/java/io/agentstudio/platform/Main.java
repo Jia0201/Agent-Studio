@@ -9,7 +9,17 @@ public final class Main {
         var config = new HikariConfig();
         config.setJdbcUrl(required("STUDIO_MYSQL_URL")); config.setUsername(required("STUDIO_MYSQL_USER")); config.setPassword(required("STUDIO_MYSQL_PASSWORD"));
         config.addDataSourceProperty("useLocalSessionState","true"); config.addDataSourceProperty("elideSetAutoCommits","true");
-        config.setMaximumPoolSize(8); config.setMinimumIdle(0); config.setConnectionTimeout(5000); config.setValidationTimeout(2000); config.setInitializationFailTimeout(5000); config.setPoolName("studio-platform");
+        String networkInterface=System.getenv("STUDIO_MYSQL_NETWORK_INTERFACE");
+        if(networkInterface!=null && !networkInterface.isBlank()){
+            var network=java.net.NetworkInterface.getByName(networkInterface);
+            if(network==null || !network.isUp())throw new IllegalStateException("Configured MySQL network interface is unavailable");
+            var address=network.inetAddresses().filter(java.net.Inet4Address.class::isInstance)
+                .findFirst().orElseThrow(()->new IllegalStateException("Configured MySQL network interface has no IPv4 address"));
+            config.addDataSourceProperty("socketFactory",DirectMysqlSocketFactory.class.getName());
+            config.addDataSourceProperty("localSocketAddress",address.getHostAddress());
+        }
+        boolean mysqlLogin = Boolean.parseBoolean(System.getenv("STUDIO_MYSQL_LOGIN_V1"));
+        config.setMaximumPoolSize(8); config.setMinimumIdle(mysqlLogin ? 1 : 0); config.setConnectionTimeout(5000); config.setValidationTimeout(2000); config.setInitializationFailTimeout(5000); config.setPoolName("studio-platform");
         if (!config.getJdbcUrl().startsWith("jdbc:mysql:")) throw new IllegalArgumentException("Platform requires MySQL");
         // Explicit bootstrap identities for the isolated development slice. No arbitrary identity headers.
         // Existing production account integration must be completed before exposing this listener.
@@ -29,7 +39,7 @@ public final class Main {
             var db=new Jdbc(pool);
             var origins=new HashSet<String>();account.path("origins").forEach(v->origins.add(v.asText()));
             var allowed=new HashSet<String>();account.path("testEndpoints").forEach(v->allowed.add(v.asText()));
-            accountApi=new AccountApi(new Accounts(db,false),new Resources(db,Base64.getDecoder().decode(account.path("encryptionKey").asText()),allowed),origins,account.path("secureCookie").asBoolean(true));
+            accountApi=new AccountApi(new Accounts(db,false,mysqlLogin),new Resources(db,Base64.getDecoder().decode(account.path("encryptionKey").asText()),allowed),origins,account.path("secureCookie").asBoolean(true));
         }
         if(accountApi==null && principals.isEmpty())throw new IllegalArgumentException("Configure account authentication or explicit isolated test identities");
         String assetFile=System.getenv("STUDIO_ASSET_CONFIG_FILE");

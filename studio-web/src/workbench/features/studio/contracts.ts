@@ -7,6 +7,8 @@ export type StudioOverview = {
   recentRuns:StudioRun[];recentRunsError?:string|null;recentRunsScope?:{complete:boolean};
   templates:{id:string;name:string;description:string}[];
 };
+export type StudioActivity = Pick<StudioOverview,'recentRuns'|'recentRunsError'|'recentRunsScope'>;
+export type HomeTotals = Pick<StudioOverview,'applications'> & {cards:{total:number;published:number}};
 export type GalleryApplication = { id:string;name:string;icon?:import('@agent-studio/contracts/legacy/agent/applications').AgentIcon;goal:string;applicationVersionId:string;releaseId:string;deploymentId:string;memberCount:number };
 export type StudioContext = import('@agent-studio/contracts/legacy/tenants').WorkspaceContext;
 export type StudioContexts = {platformAdmin:boolean;currentWorkspaceId:string;items:StudioContext[]};

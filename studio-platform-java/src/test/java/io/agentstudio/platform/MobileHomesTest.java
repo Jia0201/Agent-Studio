@@ -7,7 +7,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
 public class MobileHomesTest {
- public static String jsonValue(String value,String path)throws Exception{return ConfigurationStore.JSON.readTree(value).path(path.substring(2)).asText();}
+ public static String jsonValue(String value,String path)throws Exception{if(value==null)return null;return ConfigurationStore.JSON.readTree(value).path(path.substring(2)).asText();}
  Jdbc db;MobileHomes homes;Accounts.Actor actor;
  @BeforeEach void setup()throws Exception{
   var ds=new JdbcDataSource();ds.setURL("jdbc:h2:mem:"+UUID.randomUUID()+";MODE=MySQL;DB_CLOSE_DELAY=-1");db=new Jdbc(ds);db.read(c->{for(String file:List.of("V001__configuration.sql","V003__accounts_resources.sql","V005__agent_publications.sql"))for(String sql:new String(getClass().getResourceAsStream("/db/"+file).readAllBytes()).split(";"))if(!sql.isBlank())c.createStatement().execute(sql);c.createStatement().execute("CREATE ALIAS JSON_VALUE FOR 'io.agentstudio.platform.MobileHomesTest.jsonValue'");return null;});var accounts=new Accounts(db,true);var ids=accounts.bootstrap("19900000505","Controlled-home-only","首页测试");actor=new Accounts.Actor(ids.get("userId"),ids.get("workspaceId"),ids.get("tenantId"),"admin","admin",true,"","测试","19900000505","测试空间");homes=new MobileHomes(new Resources(db,new byte[32],Set.of()));

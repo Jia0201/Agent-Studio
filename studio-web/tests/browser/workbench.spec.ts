@@ -16,6 +16,7 @@ async function fixture(page:Page){
   if(path==='/deployments')return json([{id:'deployment-1',name:'受控测试模型',providerId:'provider-1',credentialId:'credential-1',version:1,config:{name:'受控测试模型',model:'controlled-model',providerId:'provider-1',credentialId:'credential-1',capabilities:{operations:['chat'],parameters:[],streaming:true},parameters:{}}}]);
   if(path==='/deployments/deployment-1/parameter-settings')return json({deploymentId:'deployment-1',operation:'chat',definitions:[{key:'temperature',label:'温度',support:'supported',type:'number',min:0,max:2,step:0.1,platformDefaultMode:'provider-default',advanced:false}],personalDefaults:{},resolvedParameters:{},omittedParameters:['temperature'],parameterDefinitionVersion:1});
   if(['/runs','/conversations','/experiments'].includes(path))return json([]);
+  if(path==='/studio/overview' && new URL(route.request().url()).searchParams.get('section')==='totals')return json({applications:{total:0,draft:0,published:0},cards:{total:0,published:0}});
   if(path==='/studio/overview')return json({counts:{applications:0,skills:0,mcp:0,runs:0},recentRuns:[],applications:[],resources:[]});
   if(path==='/agent-applications')return json({items:[],nextCursor:null});
   if(path==='/agent-model-options')return json({items:[]});

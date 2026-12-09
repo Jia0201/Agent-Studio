@@ -1,0 +1,745 @@
+/* Global UI polish: unified sizing, alignment, density, and clean product aesthetic */
+
+/* 1. Shell: sidebar density & non-clipping, header search width */
+.studio-nav {
+  padding: 10px 10px 14px;
+}
+.studio-nav-group + .studio-nav-group {
+  margin-top: 10px;
+}
+.studio-nav-group-title {
+  padding: 2px 12px 4px;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+}
+.studio-nav a {
+  height: 34px;
+  gap: 10px;
+  font-size: 13px;
+  border-radius: 8px;
+}
+.studio-global-search {
+  width: 300px;
+  min-width: 220px;
+  max-width: 360px;
+}
+@media (max-width: 1120px) and (min-width: 821px) {
+  .studio-global-search {
+    width: 210px;
+    min-width: 180px;
+  }
+  .studio-global-search > span,
+  .studio-global-search kbd {
+    display: inline;
+  }
+}
+
+/* 2. Home (P00): clean product creation bar instead of marketing hero */
+.studio-home-hero {
+  padding: 12px 0 22px;
+  min-height: 0;
+  text-align: center;
+}
+.studio-home-hero::before,
+.studio-hero-art {
+  display: none;
+}
+.studio-home-hero h1 {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.3px;
+  margin-bottom: 4px;
+}
+.studio-home-hero > p {
+  font-size: 13px;
+  color: #697078;
+}
+.studio-demand {
+  max-width: 720px;
+  margin: 14px auto 10px;
+  min-height: 48px;
+  padding: 6px 8px 6px 14px;
+  border-radius: 12px;
+  border: 1px solid #d5dae0;
+  box-shadow: 0 1px 2px rgba(22, 27, 38, 0.04);
+}
+.studio-demand:focus-within {
+  border-color: #53667d;
+  box-shadow: 0 0 0 2px rgba(83, 102, 125, 0.12);
+}
+.studio-demand > .btn {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  border-radius: 8px;
+}
+.studio-home-suggestions button {
+  min-height: 30px;
+  padding: 4px 11px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: #4e5661;
+}
+
+/* 3. Unified toolbar alignment & single-row desktop layout */
+.agent-applications-page .as-app-filters {
+  flex-wrap: nowrap;
+  gap: 8px;
+  padding: 12px 24px;
+  min-height: 60px;
+}
+.agent-applications-page .as-app-filters .as-segment {
+  margin-right: 4px;
+  flex: none;
+}
+.agent-applications-page .as-app-filters .as-search {
+  width: 210px;
+  min-width: 150px;
+  flex: 1 1 180px;
+  max-width: 260px;
+}
+.agent-applications-page .as-app-filters .select-trigger {
+  width: 108px;
+  height: 36px;
+  flex: none;
+}
+.agent-applications-page .as-app-actions {
+  flex: none;
+  margin-left: auto;
+  white-space: nowrap;
+}
+@media (max-width: 1180px) {
+  .agent-applications-page .as-app-filters {
+    flex-wrap: wrap;
+  }
+}
+
+/* Observability toolbar: keep single row at 1440px */
+.ob-toolbar {
+  gap: 12px;
+  padding: 12px 24px;
+  min-height: 60px;
+  flex-wrap: nowrap;
+}
+.ob-tabs .btn {
+  height: 34px;
+  padding-inline: 11px;
+  font-size: 13px;
+  border-radius: 8px;
+}
+.ob-current-controls {
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+.ob-current-controls .select-trigger {
+  height: 36px;
+  min-width: 112px;
+  max-width: 148px;
+  flex: 0 1 140px;
+}
+.ob-current-controls .studio-search-field {
+  width: 220px;
+  min-width: 160px;
+  flex: 1 1 180px;
+  max-width: 260px;
+}
+@media (max-width: 1500px) and (min-width: 1181px) {
+  .ob-toolbar {
+    flex-wrap: nowrap;
+  }
+  .ob-current-controls {
+    flex-wrap: nowrap;
+  }
+}
+@media (max-width: 1180px) {
+  .ob-toolbar {
+    flex-wrap: wrap;
+    gap: 8px 12px;
+  }
+  .ob-current-controls {
+    flex-wrap: wrap;
+  }
+}
+
+/* Inline warning / alert banner for observability & lists */
+.studio-inline-alert {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border: 1px solid #f0d7a8;
+  border-radius: 9px;
+  background: #fff9ed;
+  color: #855712;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* 4. Model Playground (#/playground/chat): Claude / ChatGPT-inspired clean studio */
+.studio-model-host .chat-topbar {
+  min-height: 52px;
+  padding: 6px 20px;
+  border-bottom: 1px solid #eef0f3;
+}
+.studio-model-host .studio-modality-tabs,
+.studio-model-host .studio-modality-tabs > button {
+  height: 36px;
+}
+.studio-model-host .chat-topbar .segment {
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 8px;
+}
+.studio-model-host .chat-topbar .segment button {
+  min-height: 28px;
+  height: 28px;
+  padding: 0 10px;
+}
+.studio-model-host .topbar-actions > .btn {
+  height: 34px;
+  min-height: 34px;
+  border-radius: 8px;
+}
+.studio-model-host .conversation-page .model-pickers {
+  padding: 10px 20px 6px;
+  gap: 12px;
+}
+.studio-model-host .conversation-page .model-picker-trigger {
+  height: 34px;
+  max-width: 480px;
+  padding: 0 12px;
+  background: #f6f7f9;
+  border: 1px solid #e6e8ec;
+  border-radius: 10px;
+  color: #202226;
+  font-weight: 500;
+  transition: background 140ms, border-color 140ms;
+}
+.studio-model-host .conversation-page .model-picker-trigger:hover {
+  background: #eff1f4;
+  border-color: #d5dae0;
+}
+.studio-model-host .conversation-page .side-tag {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  background: #23262b;
+  color: #fff;
+}
+
+/* Persistent chat stage with smooth FLIP glide from center to bottom */
+.chat-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+.chat-stage.is-empty {
+  justify-content: center;
+  align-items: center;
+  padding: 20px 20px 68px;
+  overflow-y: auto;
+}
+.chat-stage.is-active .chat-scroll,
+.chat-stage.is-active .dual-conversation {
+  animation: studio-fade-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.chat-empty-header {
+  width: 100%;
+  max-width: 760px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.chat-composer-shell {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  flex: none;
+  will-change: transform;
+}
+.chat-stage.is-empty .chat-composer-shell .floating-composer-wrap {
+  width: 100%;
+  max-width: 760px;
+  padding: 0;
+}
+.chat-empty-title {
+  margin: 0 0 8px;
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  color: #1d1f23;
+  text-align: center;
+}
+.chat-empty-sub {
+  margin: 0 0 26px;
+  font-size: 13px;
+  color: #767d86;
+  text-align: center;
+}
+.chat-empty-cta {
+  margin-bottom: 16px;
+}
+.chat-empty-chips {
+  max-width: 760px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+/* Media Studio (图像 / 音频 / 视频): clean split studio matching Claude/ChatGPT polish */
+.studio-model-host .chat-page.media-page {
+  padding-inline: 0;
+}
+.studio-model-host .media-page .chat-topbar {
+  padding-inline: 16px;
+  gap: 8px;
+}
+.studio-model-host .media-page .topbar-actions {
+  gap: 6px;
+  flex-shrink: 0;
+}
+.studio-model-host .media-studio {
+  border-top: 0;
+  grid-template-columns: 340px minmax(0, 1fr);
+}
+.studio-model-host .media-controls {
+  padding: 20px;
+  background: #fafbfc;
+  border-right: 1px solid #eceef2;
+  gap: 16px;
+}
+.studio-model-host .media-field-label,
+.studio-model-host .media-controls .field > span {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #374151;
+}
+.studio-model-host .media-controls .model-picker-trigger {
+  width: 100%;
+  height: 38px;
+  padding: 0 12px;
+  background: #fff;
+  border: 1px solid #dcdfe4;
+  border-radius: 10px;
+}
+.studio-model-host .media-controls > .field > .textarea {
+  min-height: 132px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid #dcdfe4;
+  background: #fff;
+  font-size: 13.5px;
+  line-height: 1.6;
+  resize: none;
+}
+.studio-model-host .media-upload {
+  border-radius: 12px;
+  border: 1px dashed #cfd5de;
+  background: #fff;
+  padding: 14px;
+}
+.studio-model-host .media-run {
+  height: 40px;
+  min-height: 40px;
+  border-radius: 10px;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.studio-model-host .media-run:disabled {
+  background: #e9ebee;
+  color: #9aa1ac;
+  opacity: 1;
+}
+.studio-model-host .media-output {
+  padding: 20px 28px;
+  background: #fff;
+}
+.studio-model-host .media-output-head {
+  padding-bottom: 14px;
+  border-bottom: 1px solid #f0f2f5;
+  margin-bottom: 18px;
+}
+.studio-model-host .media-output-head h2 {
+  font-size: 15px;
+  font-weight: 600;
+  color: #202226;
+}
+.studio-model-host .media-empty {
+  height: auto;
+  min-height: 220px;
+  max-width: 440px;
+  margin: 64px auto;
+  padding: 36px 28px;
+  border: 1px solid #eceef2;
+  border-radius: 16px;
+  background: #fafbfc;
+  gap: 10px;
+}
+.studio-model-host .media-empty > span {
+  font-size: 16px;
+  font-weight: 600;
+  color: #202226;
+}
+.studio-model-host .media-empty > p {
+  color: #697078;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.chat-empty-chips > button {
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid #e5e7eb;
+  border-radius: 999px;
+  background: #fff;
+  color: #4e5661;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: background 140ms, border-color 140ms, color 140ms;
+}
+.chat-empty-chips > button:hover {
+  background: #f6f7f9;
+  border-color: #cfd4dc;
+  color: #202226;
+}
+
+/* Two-row tactile composer card (Claude / ChatGPT style) */
+.floating-composer-wrap {
+  max-width: 780px;
+  padding: 10px 0 16px;
+}
+.floating-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 14px 10px 16px;
+  border: 1px solid #dcdfe4;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 4px 20px rgba(22, 27, 38, 0.05);
+  transition: border-color 150ms, box-shadow 150ms;
+}
+.floating-composer:focus-within {
+  border-color: #9aa2ae;
+  box-shadow: 0 6px 24px rgba(22, 27, 38, 0.08);
+}
+.composer-input-row {
+  display: flex;
+  align-items: flex-start;
+  min-height: 44px;
+}
+.composer-input-row > .textarea {
+  min-height: 44px;
+  max-height: 180px;
+  padding: 2px 2px;
+  font-size: 15px;
+  line-height: 1.6;
+  color: #1d1f23;
+}
+.composer-input-row > .textarea::placeholder {
+  color: #9299a4;
+}
+.composer-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 2px;
+}
+.composer-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.composer-add {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  color: #5c6470;
+}
+.composer-add:hover:not(:disabled) {
+  background: #f2f3f5;
+  color: #202226;
+}
+.composer-tool-btn {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: #5c6470;
+  gap: 5px;
+}
+.composer-tool-btn:hover:not(:disabled) {
+  background: #f2f3f5;
+  color: #202226;
+}
+.composer-submit-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.composer-inline-hint {
+  font-size: 11px;
+  color: #9aa1ac;
+  white-space: nowrap;
+}
+.composer-send {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  background: #1d1f23;
+  color: #fff;
+}
+.composer-send:disabled {
+  background: #e9ebee;
+  color: #a3aab5;
+  opacity: 1;
+}
+
+/* 5. Card titles: stop premature single-line ellipsis truncation */
+.studio-app-card h2,
+.agent-applications-page .as-app-card > strong,
+.rw-card-title .rw-name,
+.prompt-card-main strong {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: normal;
+  word-break: break-word;
+  line-height: 1.45;
+}
+.rw-card-title .rw-name .name-text,
+.studio-app-card h2 .name-text,
+.agent-applications-page .as-app-card > strong .name-text {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+/* Status pills for Agent cards and Tenant spaces */
+.as-status--published {
+  background: #eaf8f1;
+  color: #087a53;
+}
+.as-status--draft {
+  background: #f2f3f5;
+  color: #5c6470;
+}
+.as-status--archived {
+  background: #f6f7f8;
+  color: #838b95;
+}
+.studio-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  background: #f0f1f3;
+  color: #4e5661;
+  line-height: 1.6;
+}
+.studio-status-pill--current {
+  background: #eaf8f1;
+  color: #087a53;
+}
+
+/* 6. Tenant & Spaces table alignment */
+.studio-table th:last-child,
+.studio-table td:last-child {
+  text-align: right;
+}
+.tenant-row-actions {
+  justify-content: flex-end;
+}
+
+/* 7. Models (#/models): denser grid + clear action affordance */
+.configuration-page .provider-catalog-grid {
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 14px;
+}
+.configuration-page .provider-card-heading strong {
+  word-break: break-word;
+}
+.configuration-page .provider-card-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* 9. Input, textarea & composer focus polish: no harsh rectangular outline inside rounded containers */
+.studio-shell input:not([type='checkbox']):not([type='radio']):focus-visible,
+.studio-shell textarea:focus-visible,
+.agent-studio-feature input:not([type='checkbox']):not([type='radio']):focus-visible,
+.agent-studio-feature textarea:focus-visible {
+  outline: none;
+  border-color: #53667d;
+  box-shadow: 0 0 0 2px rgba(83, 102, 125, 0.14);
+}
+
+.as-agent-composer textarea:focus,
+.as-agent-composer textarea:focus-visible,
+.floating-composer .textarea:focus,
+.floating-composer .textarea:focus-visible,
+.studio-demand textarea:focus,
+.studio-demand textarea:focus-visible,
+.mh-phone-composer .textarea:focus,
+.mh-phone-composer .textarea:focus-visible,
+.as-search input:focus,
+.as-search input:focus-visible {
+  outline: none !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+.as-agent-composer {
+  border-radius: 14px;
+  border: 1px solid #d5dae0;
+  box-shadow: 0 1px 3px rgba(22, 27, 38, 0.05);
+  transition: border-color 140ms, box-shadow 140ms;
+}
+.as-agent-composer:focus-within {
+  border-color: #53667d;
+  box-shadow: 0 0 0 2px rgba(83, 102, 125, 0.14);
+}
+.as-agent-composer button {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+}
+
+.as-search:focus-within {
+  border-color: #53667d;
+  box-shadow: 0 0 0 2px rgba(83, 102, 125, 0.14);
+}
+.mh-phone-composer:focus-within {
+  border-color: #53667d;
+  box-shadow: 0 0 0 2px rgba(83, 102, 125, 0.14);
+}
+
+/* 10. Prompts page filterbar & responsive header, MCP empty state card */
+.prompts-page .prompt-list-content {
+  padding-top: 0;
+}
+.prompts-page .content-filterbar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #fff;
+  padding: 14px 0;
+  margin-bottom: 4px;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.prompts-page .content-filterbar > .input,
+.prompts-page .content-filterbar > .select-trigger {
+  height: 36px;
+}
+.prompts-page .chat-topbar {
+  flex-wrap: nowrap;
+  padding-inline: 24px;
+}
+.prompts-page .chat-topbar .topbar-primary {
+  min-width: 0;
+  flex: 1;
+}
+.prompts-page .chat-topbar .topbar-actions {
+  flex: none;
+}
+.rw-state {
+  min-height: 120px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 28px;
+  border: 1px solid #e9ebee;
+  border-radius: 12px;
+  color: #697078;
+  font-size: 13px;
+}
+
+/* 11. Smooth login-to-workspace transition */
+.login-entering {
+  display: grid;
+  place-items: center;
+  height: 100dvh;
+  background: #fff;
+  animation: studio-fade-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition: opacity 200ms ease, transform 200ms ease;
+}
+.login-entering.is-fading {
+  opacity: 0;
+  transform: scale(0.985);
+}
+.login-entering-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+.login-entering-mark {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: #f6f7f8;
+  border: 1px solid #e9ebee;
+  display: grid;
+  place-items: center;
+  color: #202226;
+  margin-bottom: 4px;
+}
+.login-entering-card strong {
+  font-size: 15px;
+  font-weight: 600;
+  color: #202226;
+}
+.login-entering-card span {
+  font-size: 12px;
+  color: #697078;
+}
+.login-entering-bar {
+  width: 168px;
+  height: 3px;
+  margin-top: 10px;
+  border-radius: 999px;
+  background: #ebedef;
+  overflow: hidden;
+}
+.login-entering-bar > i {
+  display: block;
+  height: 100%;
+  width: 100%;
+  border-radius: 999px;
+  background: #23262b;
+  transform-origin: left center;
+  animation: studio-enter-progress 620ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.studio-shell--entering {
+  animation: studio-workspace-enter 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes studio-fade-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes studio-enter-progress {
+  from { transform: scaleX(0.08); }
+  to { transform: scaleX(1); }
+}
+@keyframes studio-workspace-enter {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}

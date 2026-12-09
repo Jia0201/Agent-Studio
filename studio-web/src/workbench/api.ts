@@ -17,7 +17,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   if (init?.method && !['GET', 'HEAD'].includes(init.method)) { headers.set('X-Studio-Request', '1'); if (init.body != null && !(init.body instanceof FormData)) headers.set('Content-Type', 'application/json'); }
   const timeout=AbortSignal.timeout(!init?.method||['GET','HEAD'].includes(init.method)?20000:120000);
   const response = await fetch(`/api${path}`, { ...init, headers, credentials: 'same-origin',signal:init?.signal?AbortSignal.any([init.signal,timeout]):timeout });
-  if (!response.ok) { const error = await response.json().catch(() => ({ message: '服务暂时不可用，请稍后重试' })) as Record<string,unknown>; if (response.status === 401 && path !== '/auth/login/password' && path !== '/auth/me') window.dispatchEvent(new Event('studio:session-expired')); const code=typeof error.code==='string'?error.code:typeof error.error==='string'?error.error:undefined;throw new ApiError(typeof error.message==='string'?error.message:code??'请求未完成',response.status,code,error); }
+  if (!response.ok) { const error = await response.json().catch(() => ({ message: '服务暂时不可用，请稍后重试' })) as Record<string,unknown>; if (response.status === 401 && path !== '/auth/login/password' && path !== '/auth/me' && path !== '/studio/resource-entry') window.dispatchEvent(new Event('studio:session-expired')); const code=typeof error.code==='string'?error.code:typeof error.error==='string'?error.error:undefined;throw new ApiError(typeof error.message==='string'?error.message:code??'请求未完成',response.status,code,error); }
   return response.json() as Promise<T>;
 }
 export const post = <T>(path: string, body: unknown = {}) => api<T>(path, { method: 'POST', body: JSON.stringify(body) });

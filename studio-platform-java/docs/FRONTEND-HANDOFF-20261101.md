@@ -26,6 +26,8 @@
 ## 移动体验接口（实现中，尚未真实联调）
 
 - `POST /api/studio/mobile-homes/initialize`：按登录用户/空间幂等初始化五个真实持久化外观模板，不执行模型。
+- `GET /api/studio/resource-entry` 使用工作台会话返回 actor、Skills 和 MCP 的前 12 项、总数，以及不超过 12 项时的首页列表。首页多于 12 项时省略 homes。
+- `GET /api/studio/mobile-homes/:id` 按当前身份和空间直接读取首页记录，包含当前修订和发布版本。
 - `GET /api/studio/design-documents?kind=mobile_home`：`{items: MobileHomeRecord[]}`。
 - `POST /api/studio/design-documents`：当前接 `kind=mobile_home`，Idempotency-Key 必填。
 - `PATCH /api/studio/design-documents/:id`：If-Match 固定修订 + Idempotency-Key，保存不会修改发布指针。

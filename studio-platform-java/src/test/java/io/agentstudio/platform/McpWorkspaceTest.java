@@ -98,7 +98,7 @@ class McpWorkspaceTest {
         }finally{server.stop(0);}
     }
 
-    @Test void listHasConstantThreeQueriesForTwelveRowsPaginationAndSearchWithoutGatewayCalls()throws Exception {
+    @Test void listReadsPageAndTotalInOneQueryWithoutGatewayCalls()throws Exception {
         for(int i=0;i<13;i++)workspaces.save(owner,null,null,config("http").put("name","metadata_"+i),"metadata-"+i);
         var queries=new AtomicInteger();
         var source=(javax.sql.DataSource)java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),new Class<?>[]{javax.sql.DataSource.class},(proxy,method,args)->{
@@ -107,10 +107,10 @@ class McpWorkspaceTest {
             }catch(java.lang.reflect.InvocationTargetException failure){throw failure.getCause();}
         });
         var metadata=new McpWorkspace(new Resources(new Jdbc(source),new byte[32],Set.of()),gateway);
-        var first=metadata.list(owner,"","http","draft",1,12);assertEquals(13,first.path("total").asInt());assertEquals(12,first.path("items").size());assertEquals(3,queries.get(),"membership, total count, and one metadata page query");assertFalse(first.toString().contains("inputSchema"));assertFalse(first.toString().contains("tools.example"));
-        queries.set(0);assertEquals(1,metadata.list(owner,"","http","draft",2,12).path("items").size());assertEquals(3,queries.get());
-        queries.set(0);assertEquals(1,metadata.list(owner,"metadata_12","http","draft",1,12).path("total").asInt());assertEquals(3,queries.get());
-        queries.set(0);assertTrue(metadata.list(owner,"not_found","","",1,12).path("items").isEmpty());assertEquals(3,queries.get());
+        var first=metadata.list(owner,"","http","draft",1,12);assertEquals(13,first.path("total").asInt());assertEquals(12,first.path("items").size());assertEquals(1,queries.get(),"membership, total and metadata in one query");assertFalse(first.toString().contains("inputSchema"));assertFalse(first.toString().contains("tools.example"));
+        queries.set(0);assertEquals(1,metadata.list(owner,"","http","draft",2,12).path("items").size());assertEquals(1,queries.get());
+        queries.set(0);assertEquals(1,metadata.list(owner,"metadata_12","http","draft",1,12).path("total").asInt());assertEquals(1,queries.get());
+        queries.set(0);assertTrue(metadata.list(owner,"not_found","","",1,12).path("items").isEmpty());assertEquals(1,queries.get());
         assertEquals(0,gateway.discovers.get());assertEquals(0,gateway.prepares.get());assertEquals(0,gateway.calls.get());assertTrue(gateway.audit.isEmpty());
     }
     @Test void listPreservesStoredHashValidationWithoutPerRowReads()throws Exception {

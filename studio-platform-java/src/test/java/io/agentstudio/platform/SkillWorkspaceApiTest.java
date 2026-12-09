@@ -14,7 +14,7 @@ import org.junit.jupiter.api.*;
 class SkillWorkspaceApiTest {
  @org.junit.jupiter.api.io.TempDir Path pins;
  SkillPackagesApiTest fixture;SkillWorkspaceApi api;
- @BeforeEach void setup()throws Exception{fixture=new SkillPackagesApiTest();fixture.setup();fixture.db.read(c->{c.createStatement().execute("CREATE ALIAS JSON_VALUE FOR 'io.agentstudio.platform.MobileHomesTest.jsonValue'");return null;});api=new SkillWorkspaceApi(fixture.resources,fixture.api.blobs,new SkillWorkspaceChecks(null,Set.of()));}
+ @BeforeEach void setup()throws Exception{fixture=new SkillPackagesApiTest();fixture.setup();fixture.db.read(c->{c.createStatement().execute("CREATE ALIAS JSON_VALUE FOR 'io.agentstudio.platform.ExperienceApplicationsTest.jsonValue'");return null;});api=new SkillWorkspaceApi(fixture.resources,fixture.api.blobs,new SkillWorkspaceChecks(null,Set.of()));}
  ObjectNode doc(String type)throws Exception{var d=ConfigurationStore.JSON.createObjectNode().put("name","controlled_policy").put("description","用途").put("skillType",type);d.putArray("files").add(SkillWorkspaceFiles.file("SKILL.md","# Safe instructions\n".getBytes(StandardCharsets.UTF_8)));return d;}
  JsonNode save(JsonNode d,String key)throws Exception{return api.save(fixture.actor,null,d,key);}
  JsonNode detail(JsonNode saved)throws Exception{return api.detail(fixture.actor,saved.path("id").asText());}
@@ -53,6 +53,23 @@ class SkillWorkspaceApiTest {
   var page=api.list(fixture.actor,1,12,"","all");assertEquals(14,page.path("total").asLong());assertEquals(12,page.path("items").size());assertEquals(2,api.list(fixture.actor,2,12,"","all").path("items").size());assertEquals(6,api.list(fixture.actor,1,12,"","script").path("total").asInt());assertEquals(1,api.list(fixture.actor,1,12,"legacy","instruction").path("total").asInt());
   var state=api.detail(fixture.actor,legacy.path("id").asText());assertEquals("0",state.path("draftRevision").asText());var changed=SkillWorkspaceApi.extract(state);changed.put("expectedRevision","0").put("basePublishedRevision",state.path("publishedRevision").asText()).put("description","Updated draft only");api.save(fixture.actor,legacy.path("id").asText(),changed,"legacy-edit");assertEquals(14,api.list(fixture.actor,1,12,"","all").path("total").asInt());assertEquals(1,fixture.resources.list(fixture.actor,"agent-resource").size());
  }
+ @Test void directoryUsesLiveSessionScopeIncludingEmptyAndOverflowPages()throws Exception{
+  var db=fixture.db;var actor=fixture.actor;String token="a".repeat(64),hash=Passwords.digest(token);
+  var scope=WorkspaceDirectory.Scope.session(token);
+  long now=System.currentTimeMillis();
+  db.read(c->update(c,"INSERT INTO studio_v2_login_session VALUES (?,?,?,?,?,FALSE)",hash,actor.userId(),actor.spaceId(),now+600000,now-70000));
+  assertEquals(0,api.list(scope,1,12,"","all").path("total").asInt());
+  assertTrue(db.read(c->number(one(c,"SELECT last_seen FROM studio_v2_login_session WHERE token_hash=?",hash),"last_seen"))>=now);
+  save(doc("instruction"),"session-list");
+  assertEquals(1,api.list(scope,1,12,"","all").path("items").size());
+  var overflow=api.list(scope,2,12,"","all");
+  assertEquals(1,overflow.path("total").asInt());assertEquals(0,overflow.path("items").size());
+  db.read(c->update(c,"UPDATE studio_v2_space_member SET enabled=FALSE WHERE user_id=? AND space_id=?",actor.userId(),actor.spaceId()));
+  assertEquals(401,assertThrows(ConfigurationStore.Failure.class,()->api.list(scope,1,12,"","all")).status);
+  db.read(c->update(c,"UPDATE studio_v2_space_member SET enabled=TRUE WHERE user_id=? AND space_id=?",actor.userId(),actor.spaceId()));
+  db.read(c->update(c,"UPDATE studio_v2_login_session SET revoked=TRUE WHERE token_hash=?",hash));
+  assertEquals(401,assertThrows(ConfigurationStore.Failure.class,()->api.list(scope,2,12,"","all")).status);
+ }
  @Test void listingUsesConstantMetadataQueriesAndNeverReadsMinioBundles()throws Exception{
   for(int i=0;i<13;i++)save(doc("instruction").put("name","metadata_"+i),"metadata-"+i);
   var queries=new java.util.concurrent.atomic.AtomicInteger();
@@ -62,7 +79,7 @@ class SkillWorkspaceApiTest {
    }catch(java.lang.reflect.InvocationTargetException failure){throw failure.getCause();}
   });
   var metadata=new SkillWorkspaceApi(new Resources(new Jdbc(source),new byte[32],Set.of()),new SkillPackagesApi.Blobs(){public void put(String key,byte[] data){fail("List must not write MinIO");}public byte[] get(String key){fail("List must not read MinIO");return null;}},new SkillWorkspaceChecks(null,Set.of()));
-  var first=metadata.list(fixture.actor,1,12,"","all");assertEquals(12,first.path("items").size());assertEquals(3,queries.get(),"membership + count + paginated metadata query only");assertFalse(first.toString().contains("contentBase64"));queries.set(0);assertEquals(1,metadata.list(fixture.actor,2,12,"","all").path("items").size());assertEquals(3,queries.get());queries.set(0);assertEquals(1,metadata.list(fixture.actor,1,12,"metadata_12","instruction").path("total").asInt());assertEquals(3,queries.get());
+  var first=metadata.list(fixture.actor,1,12,"","all");assertEquals(12,first.path("items").size());assertEquals(1,queries.get(),"membership and paginated metadata with total in one query");assertFalse(first.toString().contains("contentBase64"));queries.set(0);assertEquals(1,metadata.list(fixture.actor,2,12,"","all").path("items").size());assertEquals(1,queries.get());queries.set(0);assertEquals(1,metadata.list(fixture.actor,1,12,"metadata_12","instruction").path("total").asInt());assertEquals(1,queries.get());
  }
  @Test void markdownWarningsDoNotRequireFrontMatterButMissingAndUnsupportedRuntimeReferencesBlockPublish()throws Exception{
   var checks=new SkillWorkspaceChecks(null,Set.of());var d=doc("instruction");d.set("files",ConfigurationStore.JSON.createArrayNode().add(SkillWorkspaceFiles.file("SKILL.md","# Header\n### Jump  \n".getBytes(StandardCharsets.UTF_8))));assertTrue(checks.validate(d,"a".repeat(64)).path("valid").asBoolean());

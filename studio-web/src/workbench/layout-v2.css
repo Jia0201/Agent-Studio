@@ -146,7 +146,7 @@
 .studio-model-host .chat-topbar .segment {padding:2px;border-radius:6px;}
 .studio-model-host .chat-topbar .segment button {min-height:28px;padding:3px 9px;font-size:13px;}
 .studio-model-host .topbar-actions {gap:6px;}
-.studio-model-host .topbar-actions>.btn {height:32px;padding-inline:10px;gap:5px;font-size:13px;}
+.studio-model-host .topbar-actions>.btn {height:32px;width:auto;min-width:32px;flex-shrink:0;padding-inline:10px;gap:5px;font-size:13px;}
 .studio-model-host .topbar-actions>.btn svg {width:14px;height:14px;}
 .studio-model-host .conversation-page .model-pickers {padding:4px 0;gap:16px;}
 .studio-model-host .conversation-page .model-picker {gap:6px;}

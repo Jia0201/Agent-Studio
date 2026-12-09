@@ -115,7 +115,14 @@ public class AccountsApiTest {
   var payload=new java.io.ByteArrayOutputStream();payload.write("--TESTBOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"avatar.png\"\r\nContent-Type: image/png\r\n\r\n".getBytes());payload.write(png.toByteArray());payload.write("\r\n--TESTBOUNDARY--\r\n".getBytes());
   var req=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+server.port()+"/api/me/avatar")).header("Origin","http://127.0.0.1:5180").header("X-Studio-Request","1").header("Content-Type","multipart/form-data; boundary=TESTBOUNDARY").POST(HttpRequest.BodyPublishers.ofByteArray(payload.toByteArray())).build();
   var response=ok(client.send(req,HttpResponse.BodyHandlers.ofString()));assertTrue(response.path("avatar").path("url").asText().startsWith("/api/me/avatar?v="));
-  assertEquals(200,call("GET","/me/avatar",null).statusCode());ok(call("DELETE","/me/avatar",null));assertEquals(404,call("GET","/me/avatar",null).statusCode());
+  var first=call("GET","/me/avatar",null);assertEquals(200,first.statusCode());
+  var conditional=HttpRequest.newBuilder(req.uri()).header("If-None-Match",first.headers().firstValue("ETag").orElseThrow()).GET().build();
+  assertEquals("private, no-cache",first.headers().firstValue("Cache-Control").orElseThrow());
+  var unchanged=client.send(conditional,HttpResponse.BodyHandlers.ofByteArray());
+  assertEquals(304,unchanged.statusCode());assertEquals(0,unchanged.body().length);
+  ok(client.send(req,HttpResponse.BodyHandlers.ofString()));assertEquals(200,client.send(conditional,HttpResponse.BodyHandlers.discarding()).statusCode());
+  ok(call("DELETE","/me/avatar",null));assertEquals(404,client.send(conditional,HttpResponse.BodyHandlers.discarding()).statusCode());
+  ok(call("POST","/auth/logout",Map.of()));assertEquals(401,client.send(conditional,HttpResponse.BodyHandlers.discarding()).statusCode());
   assertThrows(ConfigurationStore.Failure.class,()->AccountAssets.image("<svg/>".getBytes()));
  }
 }

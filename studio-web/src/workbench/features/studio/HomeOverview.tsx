@@ -1,32 +1,36 @@
 import { useState } from 'react';
-import { useQuery, type UseQueryResult } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { Activity, ArrowRight, BookOpenText, BriefcaseBusiness, Grid2X2, MessageSquareText, PanelLeft, Play } from 'lucide-react';
 import { Button, ErrorMessage } from '../../../workbench-ui';
+import {homeList} from './mobileHomeQueries';
 import { api, errorText } from '../../api';
 import type { StudioPageId } from '../../routes';
-import type { StudioOverview } from './contracts';
+import type { HomeTotals, StudioActivity } from './contracts';
 import { TemplateUseDialog, templateCategories, type ApplicationTemplateRecord } from './TemplateUseDialog';
 
 type PublishedRecord = { id: string; publishedVersionId: string | null };
 const templateIcons = { general: Grid2X2, customer_service: MessageSquareText, knowledge: BookOpenText, business: BriefcaseBusiness };
 
-export function HomeOverview({ active, overview, onNavigate, onHref }: { active: boolean; overview: UseQueryResult<StudioOverview>; onNavigate: (page: StudioPageId) => void; onHref: (href: string) => void }) {
+export function HomeOverview({ active, overview, onNavigate, onHref }: { active: boolean; overview: UseQueryResult<StudioActivity>; onNavigate: (page: StudioPageId) => void; onHref: (href: string) => void }) {
   // 与管理页面共享查询键。保存、发布及切换空间后沿用既有缓存失效逻辑。
-  const homes = useQuery({ queryKey: ['studio-design-documents', 'mobile_home'], queryFn: () => api<{ items: PublishedRecord[] }>('/studio/design-documents?kind=mobile_home'), enabled: active });
-  const cards = useQuery({ queryKey: ['studio-design-documents', 'result_card'], queryFn: () => api<{ items: PublishedRecord[] }>('/studio/design-documents?kind=result_card'), enabled: active });
+  const client=useQueryClient();
+  const homes=useQuery({...homeList(client),enabled:active});
+  const totals = useQuery({ queryKey: ['studio-overview','totals'], queryFn: () => api<HomeTotals>('/studio/overview?section=totals'), enabled: active });
   const templates = useQuery({ queryKey: ['studio-templates'], queryFn: () => api<{ items: ApplicationTemplateRecord[] }>('/studio/design-documents?kind=application_template'), enabled: active });
   const [selected, setSelected] = useState<ApplicationTemplateRecord>();
-  const publicationStats = (query: typeof homes, label: string) => [
+  const publicationStats = (query: UseQueryResult<{items:PublishedRecord[]}>, label: string) => [
     [label, query.isError ? undefined : query.data?.items.length],
     ['已发布', query.isError ? undefined : query.data?.items.filter(item => item.publishedVersionId).length],
     ['未发布', query.isError ? undefined : query.data?.items.filter(item => !item.publishedVersionId).length],
   ] as const;
   const data = overview.isError ? undefined : overview.data;
+  const counts=totals.isError?undefined:totals.data;
+  const cards=counts?.cards;
   const quickLinks = [
     { id: 'P18' as const, icon: PanelLeft, title: 'AI 对话首页', detail: '配置手机端首页与布局', stats: publicationStats(homes, '首页配置'), query: homes },
-    { id: 'P25' as const, icon: Grid2X2, title: '卡片配置', detail: '管理业务结果卡片', stats: publicationStats(cards, '卡片模板'), query: cards },
-    { id: 'P04' as const, icon: Play, title: 'Agent 操场', detail: '配置与调试 Agent', stats: [['我的 Agent', data?.applications.total], ['已发布', data?.applications.published], ['等待发布', data?.applications.draft]] as const, query: overview },
-    { id: 'P20' as const, icon: Activity, title: '运行观测', detail: '查看运行与会话记录', stats: [['最近记录', data?.recentRuns.length], ['其中失败', data?.recentRuns.filter(run => run.status === 'failed').length]] as const, query: overview },
+    { id: 'P25' as const, icon: Grid2X2, title: '卡片配置', detail: '管理业务结果卡片', stats: [['卡片模板',cards?.total],['已发布',cards?.published],['未发布',cards?cards.total-cards.published:undefined]] as const, query: totals },
+    { id: 'P04' as const, icon: Play, title: 'Agent 操场', detail: '配置与调试 Agent', stats: [['我的 Agent', counts?.applications.total], ['已发布', counts?.applications.published], ['等待发布', counts?.applications.draft]] as const, query: totals },
+    { id: 'P20' as const, icon: Activity, title: '运行观测', detail: '查看运行与会话记录', stats: [['最近记录', data?.recentRunsError?undefined:data?.recentRuns.length], ['其中失败', data?.recentRunsError?undefined:data?.recentRuns.filter(run => run.status === 'failed').length]] as const, query: overview },
   ];
   return <>
     <section className="studio-home-links" aria-label="管理入口">{quickLinks.map(item => <article className="studio-home-link" key={item.id}>

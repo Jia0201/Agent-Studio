@@ -50,7 +50,68 @@ final class AccountApi {
   if(mobileChannel!=null&&MobileChannelApi.owns(x.getRequestURI().getPath()))return mobileChannel.handleChannel(x);
   csrf(x);String path=x.getRequestURI().getPath().substring(4),method=x.getRequestMethod();Map<String,String> query=query(x.getRequestURI().getRawQuery());String[] p=path.split("/");
   if(path.equals("/auth/captcha")&&method.equals("GET")){var c=accounts.captcha(cookie(x,"studio_challenge"),cookie(x,"studio_browser"),x.getRemoteAddress().getAddress().getHostAddress());cookie(x,"studio_challenge",c.id(),120);cookie(x,"studio_browser",c.browser(),86400);return ok(Map.of("challengeId",c.id(),"image",c.image(),"expiresIn",120));}
-  if(path.equals("/auth/login/password")&&method.equals("POST")){cookie(x,"studio_challenge","",0);var login=accounts.login(PlatformServer.body(x),cookie(x,"studio_challenge"),cookie(x,"studio_browser"),cookie(x,"studio_session"),x.getRemoteAddress().getAddress().getHostAddress());cookie(x,"studio_session",login.token(),86400);return ok(Map.of("ok",true));}
+  if(path.equals("/auth/login/password")&&method.equals("POST")){
+   cookie(x,"studio_challenge","",0);
+   boolean include=Boolean.parseBoolean(System.getenv("STUDIO_MYSQL_LOGIN_ENTRY_V1"))
+       &&"1".equals(x.getRequestHeaders().getFirst("X-Studio-Resource-Entry"))&&skillWorkspaces!=null&&mcpWorkspaces!=null&&mobileExperience!=null;
+   var login=accounts.login(PlatformServer.body(x),cookie(x,"studio_challenge"),cookie(x,"studio_browser"),cookie(x,"studio_session"),x.getRemoteAddress().getAddress().getHostAddress(),include);
+   cookie(x,"studio_session",login.token(),86400);
+   var result=new LinkedHashMap<String,Object>();result.put("ok",true);result.put("actor",accounts.me(login.actor()));
+   if(!login.directory().isEmpty()){
+    var first=login.directory().get(0);var actor=login.actor();
+    if(actor.userId().equals(text(first,"user_id"))&&actor.tenantId().equals(text(first,"tenant_id"))&&actor.spaceId().equals(text(first,"space_id"))){
+     try{result.put("entry",ResourceEntry.present(this,actor,login.directory()));}
+     catch(Exception unavailable){System.err.println("login_directory unavailable");}
+    }
+   }
+   x.getResponseHeaders().set("Cache-Control","private, no-store");
+   return ok(result);
+  }
+  if(method.equals("GET")){
+   if(path.equals("/me")||path.equals("/me/avatar")){
+    var profile=accounts.profileRow(WorkspaceDirectory.Scope.session(cookie(x,"studio_session")));
+    if(path.equals("/me"))return ok(Accounts.profile(profile));
+    if(assets==null)throw fail(503,"ASSET_STORE_UNAVAILABLE");
+    return assets.read(x,profile);
+   }
+   String kind=switch(path){
+    case "/providers"->"provider";case "/credentials"->"credential";case "/deployments"->"deployment";
+    case "/agent-resources"->"agent-resource";
+    case "/studio/design-documents"->designDocuments==null?null:DesignDocumentsApi.KINDS.get(query.getOrDefault("kind","mobile_home"));
+    default->null;
+   };
+   if(kind!=null){
+    var items=resources.privateLists(WorkspaceDirectory.Scope.session(cookie(x,"studio_session")),kind).get(kind);
+    if(path.equals("/studio/design-documents"))return ok(Map.of("items",items.stream().map(designDocuments::record).toList()));
+    return ok(path.equals("/agent-resources")?Map.of("items",items):items);
+   }
+   if(agentApplications!=null && path.equals("/agent-applications"))
+    return ok(agentApplications.list(WorkspaceDirectory.Scope.session(cookie(x,"studio_session")),query,publications!=null));
+   if(path.equals("/agent-model-options"))return ok(resources.modelOptions(WorkspaceDirectory.Scope.session(cookie(x,"studio_session"))));
+   if(path.equals("/studio/overview") && studioDirectory!=null && "totals".equals(query.get("section")))
+    return ok(studioDirectory.homeTotals(WorkspaceDirectory.Scope.session(cookie(x,"studio_session"))));
+   if(path.equals("/studio/resource-entry") && skillWorkspaces!=null && mcpWorkspaces!=null && mobileExperience!=null){
+    x.getResponseHeaders().set("Cache-Control","private, no-store");
+    return ok(ResourceEntry.read(this,WorkspaceDirectory.Scope.session(cookie(x,"studio_session"))));
+   }
+   if(mobileExperience!=null && path.equals("/studio/design-documents") && query.getOrDefault("kind","mobile_home").equals("mobile_home")){
+    x.getResponseHeaders().set("Cache-Control","private, no-store");
+    return ok(Map.of("items",mobileExperience.homes.directory(WorkspaceDirectory.Scope.session(cookie(x,"studio_session")),null)));
+   }
+   if(mobileExperience!=null && p.length==5 && p[1].equals("studio") && p[2].equals("mobile-homes") && p[4].equals("versions")){
+    var scope=WorkspaceDirectory.Scope.session(cookie(x,"studio_session"));
+    return ok(Map.of("items",mobileExperience.homes.directory(scope,LegacyDefinitions.uuid(p[3]),true)));
+   }
+   if(mobileExperience!=null && p.length==4 && p[1].equals("studio") && p[2].equals("mobile-homes") && !p[3].equals("initialize")){
+    var scope=WorkspaceDirectory.Scope.session(cookie(x,"studio_session"));
+    x.getResponseHeaders().set("Cache-Control","private, no-store");
+    var items=mobileExperience.homes.directory(scope,LegacyDefinitions.uuid(p[3]));
+    if(items.isEmpty())throw fail(404,"RESOURCE_NOT_FOUND");
+    return ok(items.get(0));
+   }
+   if(skillWorkspaces!=null && path.equals("/skill-workspaces"))return skillWorkspaces.directory(x,WorkspaceDirectory.Scope.session(cookie(x,"studio_session")));
+   if(mcpWorkspaces!=null && path.equals("/studio/mcp-workspaces"))return mcpWorkspaces.directory(x,WorkspaceDirectory.Scope.session(cookie(x,"studio_session")));
+  }
   var a=actor(x);
   if(experienceConsumer!=null){var result=experienceConsumer.handleManagement(x,a);if(result!=null)return result;}
   if(experienceChannel!=null){var result=experienceChannel.management(x,a);if(result!=null)return result;}
@@ -70,8 +131,7 @@ final class AccountApi {
   if(modelApi!=null&&ModelApi.owns(path))return modelApi.handle(x,a);
   if(path.equals("/auth/me")&&method.equals("GET"))return ok(accounts.me(a));
   if(path.equals("/auth/logout")&&method.equals("POST")){accounts.logout(a);cookie(x,"studio_session","",0);return ok(Map.of("ok",true));}
-  if(path.equals("/me/avatar")){if(assets==null)throw fail(503,"ASSET_STORE_UNAVAILABLE");if(method.equals("GET"))return ok(new Binary(assets.read(a),"image/png"));if(method.equals("POST"))return ok(assets.upload(a,AccountAssets.multipart(x)));if(method.equals("DELETE"))return ok(assets.delete(a));}
-  if(path.equals("/me")&&method.equals("GET"))return ok(accounts.profile(a));
+  if(path.equals("/me/avatar")){if(assets==null)throw fail(503,"ASSET_STORE_UNAVAILABLE");if(method.equals("POST"))return ok(assets.upload(a,AccountAssets.multipart(x)));if(method.equals("DELETE"))return ok(assets.delete(a));}
   if(path.equals("/me/profile")&&method.equals("PATCH")){accounts.rename(a,PlatformServer.body(x));return ok(accounts.profile(a));}
   if(path.equals("/me/password")&&method.equals("POST")){var login=accounts.password(a,PlatformServer.body(x));cookie(x,"studio_session",login.token(),86400);return ok(Map.of("ok",true));}
   if(path.equals("/me/contexts")&&method.equals("GET"))return ok(accounts.contexts(a));
@@ -92,18 +152,17 @@ final class AccountApi {
   if(path.equals("/provider-catalog")&&method.equals("GET"))return ok(resources.catalog);
   if(p.length==4&&p[1].equals("provider-catalog")&&method.equals("POST")){var catalog=new ProviderCatalog(resources);if(p[3].equals("preview"))return ok(catalog.preview(p[2],PlatformServer.body(x)));if(p[3].equals("import"))return new Result(201,catalog.importConnection(a,p[2],PlatformServer.body(x)));}
   if(path.equals("/provider-connections/custom")&&method.equals("POST"))return new Result(201,resources.customConnection(a,PlatformServer.body(x)));
-  if(path.equals("/providers")){if(method.equals("GET"))return ok(resources.list(a,"provider"));if(method.equals("POST"))return new Result(201,resources.provider(a,null,PlatformServer.body(x)));}
+  if(path.equals("/providers")){if(method.equals("POST"))return new Result(201,resources.provider(a,null,PlatformServer.body(x)));}
   if(p.length==3&&p[1].equals("providers")&&method.equals("PUT"))return ok(resources.provider(a,p[2],PlatformServer.body(x)));
-  if(path.equals("/credentials")){if(method.equals("GET"))return ok(resources.list(a,"credential"));if(method.equals("POST"))return new Result(201,resources.credential(a,null,PlatformServer.body(x)));}
+  if(path.equals("/credentials")){if(method.equals("POST"))return new Result(201,resources.credential(a,null,PlatformServer.body(x)));}
   if(p.length==3&&p[1].equals("credentials")&&method.equals("PATCH"))return ok(resources.credential(a,p[2],PlatformServer.body(x)));
   if(p.length==4&&p[1].equals("credentials")&&p[3].equals("test")&&method.equals("POST")){accounts.rate("credential-test:"+a.userId(),10);return ok(CredentialProbe.test(resources,a,p[2]));}
-  if(path.equals("/deployments")){if(method.equals("GET"))return ok(resources.list(a,"deployment"));if(method.equals("POST"))return new Result(201,resources.deployment(a,null,PlatformServer.body(x)));}
+  if(path.equals("/deployments")){if(method.equals("POST"))return new Result(201,resources.deployment(a,null,PlatformServer.body(x)));}
   if(path.equals("/deployments/check")&&method.equals("POST"))return ok(resources.checkDeployment(a,PlatformServer.body(x)));
   if(p.length==3&&p[1].equals("deployments")&&method.equals("PUT"))return ok(resources.deployment(a,p[2],PlatformServer.body(x)));
   if(p.length==4&&p[1].equals("deployments")&&p[3].equals("parameter-settings")&&method.equals("GET"))return ok(resources.parameterSettings(a,p[2],query.getOrDefault("operation","chat")));
   if(p.length==4&&p[1].equals("deployments")&&p[3].equals("parameter-defaults")&&method.equals("PUT"))return ok(resources.parameterDefaults(a,p[2],PlatformServer.body(x)));
-  if(path.equals("/agent-model-options")&&method.equals("GET"))return ok(resources.modelOptions(a));
-  if(path.equals("/agent-resources")){if(method.equals("GET"))return ok(Map.of("items",resources.list(a,"agent-resource")));if(method.equals("POST"))return new Result(201,resources.agentResource(a,PlatformServer.body(x)));}
+  if(path.equals("/agent-resources")){if(method.equals("POST"))return new Result(201,resources.agentResource(a,PlatformServer.body(x)));}
   if(path.equals("/prompt-templates")){if(method.equals("POST"))return new Result(201,resources.prompt(a,null,PlatformServer.body(x)));if(method.equals("GET"))return ok(PromptListing.list(resources,a,query));}
   if(p.length>=3&&p[1].equals("prompt-templates")){if(p.length==4&&p[3].equals("versions")&&method.equals("GET"))return ok(resources.versions(a,"prompt",p[2]));if(p.length==3){if(method.equals("GET"))return ok(resources.get(a,"prompt",p[2]));if(method.equals("PATCH"))return ok(resources.prompt(a,p[2],PlatformServer.body(x)));if(method.equals("DELETE"))return ok(resources.delete(a,"prompt",p[2]));}}
   if(studioDirectory!=null){var result=studioDirectory.handle(x,a);if(result!=null)return result;}

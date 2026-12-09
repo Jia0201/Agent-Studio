@@ -43,6 +43,8 @@ Cookie 配置和 CSRF 同源白名单；`assets.json` 提供独立 MinIO 测试�
 
 单独部署平台时注入 `STUDIO_MYSQL_URL/USER/PASSWORD`、`STUDIO_ACCOUNT_CONFIG_FILE`、
 可选 `STUDIO_ASSET_CONFIG_FILE` 后运行 `java -jar target/studio-platform-java-0.1.0.jar`。
+
+可选环境变量 `STUDIO_MYSQL_NETWORK_INTERFACE` 让平台 MySQL 连接通过指定网卡直接建立 IPv4 套接字，跳过 JVM 的 SOCKS 代理。其他服务连接继续使用各自的网络配置。默认沿用系统路由。启动时会解析该网卡的当前地址，网卡不可用时启动报错。取消此变量并重启 Java 平台即可恢复默认路径。
 账户模式不要求测试 Bearer 身份。`STUDIO_PRINCIPALS_FILE` 只供明确启用的隔离测试使用。
 执行集成另外依赖 `STUDIO_OFFICIAL_INTEGRATION_FILE` 和 `STUDIO_MODEL_PIN_DIRECTORY`。
 主密钥必须稳定保管，改变它会导致已保存厂商凭据无法解密。

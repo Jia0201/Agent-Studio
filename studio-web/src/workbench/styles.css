@@ -51,17 +51,17 @@ a:focus-visible {
   outline: 2px solid #737373;
   outline-offset: 3px;
 }
-input:focus-visible {
-  outline: 2px solid #737373;
-  outline-offset: 3px;
-}
-select:focus-visible {
-  outline: 2px solid #737373;
-  outline-offset: 3px;
-}
+input:not([type='checkbox']):not([type='radio']):focus-visible,
 textarea:focus-visible {
-  outline: 2px solid #737373;
-  outline-offset: 3px;
+  outline: none;
+  border-color: #53667d;
+  box-shadow: 0 0 0 2px rgba(83, 102, 125, 0.14);
+}
+input[type='checkbox']:focus-visible,
+input[type='radio']:focus-visible,
+select:focus-visible {
+  outline: 2px solid #53667d;
+  outline-offset: 2px;
 }
 svg {
   width: 17px;
@@ -407,10 +407,16 @@ legend {
 }
 .boot-state {
   display: grid;
-  place-items: center;
+  place-content: center;
+  justify-items: center;
+  gap: 16px;
   height: 100dvh;
-  color: #888;
+  padding: 24px;
+  color: var(--muted, #697078);
   font-size: 14px;
+}
+.boot-state.auth-error button {
+  color: var(--ink, #202226);
 }
 .message-text {
   white-space: pre-wrap;

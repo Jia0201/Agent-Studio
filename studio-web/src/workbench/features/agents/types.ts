@@ -52,6 +52,8 @@ export type AgentMemberSummary = {
 };
 
 export type AgentMessageView = {
+  deliveryState?: import('../../SubmissionFeedback').SubmissionPhase;
+  deliveryMessage?: string;
   icon?: import('@agent-studio/contracts/legacy/agent/applications').AgentIcon;
   id: string;
   sequence: string;

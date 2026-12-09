@@ -22,10 +22,35 @@ final class StudioDirectoryApi implements AutoCloseable {
  AccountApi.Result handle(HttpExchange x,Accounts.Actor actor)throws Exception{
   if(!x.getRequestMethod().equals("GET"))return null;
   return switch(x.getRequestURI().getPath()){
-   case "/api/studio/overview"->AccountApi.ok(overview(actor));
+   case "/api/studio/overview"->AccountApi.ok("activity".equals(AccountApi.query(x.getRequestURI().getRawQuery()).get("section"))?cachedRuns(actor):overview(actor));
    case "/api/studio/gallery"->AccountApi.ok(gallery(actor));
    default->null;
   };
+ }
+ Object homeTotals(WorkspaceDirectory.Scope scope)throws Exception{
+  return db.read(c->{
+   long now=System.currentTimeMillis();
+   var args=new ArrayList<Object>();String authority=scope.authority(args,now);
+   // Aggregate each collection independently, so a page with many cards and agents stays linear.
+   String apps="SELECT sc.last_seen,'applications' AS part,COUNT(g.agent_id) AS total,COUNT(p.id) AS published,"
+       +"COUNT(CASE WHEN g.agent_id IS NOT NULL AND (p.id IS NULL OR p.configuration_revision<>g.current_revision) THEN 1 END) AS pending"
+       +" FROM ("+authority+") sc LEFT JOIN studio_v2_agent g ON g.tenant_id=sc.tenant_id AND g.workspace_id=sc.space_id AND g.created_by=sc.user_id"
+       +" LEFT JOIN studio_v2_agent_deployment d ON d.tenant_id=g.tenant_id AND d.space_id=g.workspace_id AND d.agent_id=g.agent_id AND d.user_id=g.created_by"
+       +" LEFT JOIN studio_v2_agent_publication p ON p.id=d.release_id AND p.tenant_id=d.tenant_id AND p.space_id=d.space_id AND p.user_id=d.user_id AND p.agent_id=g.agent_id GROUP BY sc.last_seen";
+   String cards="SELECT sc.last_seen,'cards' AS part,COUNT(r.id) AS total,"
+       +"COUNT(NULLIF(NULLIF(JSON_VALUE(v.body_json,'$.publishedVersionId'),''),'null')) AS published,0 AS pending"
+       +" FROM ("+scope.authority(args,now)+") sc LEFT JOIN (studio_v2_resource r JOIN studio_v2_resource_version v ON v.resource_id=r.id AND v.revision=r.revision)"
+       +" ON r.tenant_id=sc.tenant_id AND r.space_id=sc.space_id AND r.owner_id=sc.user_id AND r.kind='result-card' AND r.deleted=FALSE GROUP BY sc.last_seen";
+   var records=rows(c,apps+" UNION ALL "+cards,args.toArray());
+   scope.verify(c,records,now);
+   var result=ConfigurationStore.JSON.createObjectNode();
+   for(var row:records){
+    String part=text(row,"part");
+    var counts=result.putObject(part).put("total",number(row,"total")).put("published",number(row,"published"));
+    if(part.equals("applications"))counts.put("draft",number(row,"pending"));
+   }
+   return result;
+  });
  }
  Object overview(Accounts.Actor a)throws Exception{
   var result=ConfigurationStore.JSON.createObjectNode();

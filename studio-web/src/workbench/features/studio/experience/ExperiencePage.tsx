@@ -5,6 +5,7 @@ import type {H5Notice} from '@agent-studio/contracts/h5-control';
 import {api,errorText} from '../../../api';
 import {clientUuid} from '../../../uuid';
 import {commitStudioLocation,STUDIO_LOCATION_CHANGE} from '../../../routes';
+import {homeList} from '../mobileHomeQueries';
 import {LegacyH5Experience} from '../LegacyH5Experience';
 import {useNavigationGuard} from '../useNavigationGuard';
 import {ExperienceList} from './ExperienceList';
@@ -29,8 +30,8 @@ export function ExperiencePage({onHref=href=>commitStudioLocation(href)}:{onHref
  useEffect(()=>{if(searchInput===search)return;const timer=setTimeout(()=>navigate({search:searchInput,page:null},true),300);return()=>clearTimeout(timer);},[searchInput,search]);
  const list=useQuery({queryKey:['experiences',search,page],queryFn:()=>service.listExperiences(search,page),enabled:!legacyHome,staleTime:30000,retry:false});
  const caps=list.data?.capabilities??unavailableCapabilities;
- const homes=useQuery({queryKey:['h5-preview-homes'],queryFn:()=>api<{items:Omit<HomeChoice,'available'>[]}>('/studio/design-documents?kind=mobile_home'),staleTime:30000});
- const agents=useQuery({queryKey:['h5-preview-applications'],queryFn:()=>api<{items:Omit<AgentChoice,'available'>[]}>('/studio/gallery'),staleTime:30000});
+ const homes=useQuery(homeList(client));
+ const agents=useQuery({queryKey:['studio-gallery'],queryFn:()=>api<{items:Omit<AgentChoice,'available'>[]}>('/studio/gallery'),staleTime:30000});
  const homeChoices:HomeChoice[]=(homes.data?.items??[]).map(item=>({...item,available:Boolean(item.publishedVersionId)}));
  const agentChoices:AgentChoice[]=(agents.data?.items??[]).map(item=>({...item,available:true}));
  const detail=useQuery({queryKey:['experience',id],queryFn:()=>service.getExperience(id),enabled:!!id,retry:false});

@@ -2,7 +2,7 @@ import type {McpJson,McpOutputCandidate,McpSchema,McpWorkspaceConfiguration,McpW
 import {api} from '../../../api';
 const base='/studio/mcp-workspaces',at=(id:string)=>base+'/'+encodeURIComponent(id);
 const write=(body:unknown,key:string):RequestInit=>({method:'POST',headers:{'Idempotency-Key':key},body:JSON.stringify(body)});
-export const listMcp=(search:string,sourceType:string,status:string,page:number,pageSize:number)=>api<McpWorkspacePage>(base+'?'+new URLSearchParams({search,sourceType:sourceType==='all'?'':sourceType,status:status==='all'?'':status,page:String(page),pageSize:String(pageSize)}));
+export const listMcp=(search:string,sourceType:string,status:string,page:number,pageSize:number,signal?:AbortSignal)=>api<McpWorkspacePage>(base+'?'+new URLSearchParams({search,sourceType:sourceType==='all'?'':sourceType,status:status==='all'?'':status,page:String(page),pageSize:String(pageSize)}),{signal});
 export const getMcp=(id:string)=>api<McpWorkspaceDetail>(at(id));
 export const saveMcp=(id:string,configuration:McpWorkspaceConfiguration,revision:string,key:string)=>api<McpWorkspaceDetail>(id?at(id):base,{...write(configuration,key),method:id?'PATCH':'POST',headers:{'Idempotency-Key':key,...(id?{'If-Match':revision}:{})}});
 export const discoverMcp=(id:string,expectedRevision:string,key:string)=>api<McpWorkspaceDetail>(at(id)+'/discover',write({expectedRevision},key));

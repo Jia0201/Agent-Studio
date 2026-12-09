@@ -17,7 +17,7 @@ public class StudioDirectoryApiTest {
   var ids=new Accounts(db,true).bootstrap("19900000307","Controlled-directory-only","目录测试");actor=new Accounts.Actor(ids.get("userId"),ids.get("workspaceId"),ids.get("tenantId"),"admin","admin",true,"","目录测试","19900000307","测试空间");store=new ConfigurationStore(ds);resources=new Resources(db,new byte[32],Set.of());publications=new AgentPublications(store,resources,(p,s)->AgentPublicationsTest.receipt(s));agent=store.save(actor.principal(),null,null,"create",definition("Published name","bot")).path("id").asText();api=new StudioDirectoryApi(db,(a,s)->{reads.incrementAndGet();return ConfigurationStore.JSON.createArrayNode();},3000);
  }
  @AfterEach void close(){api.close();}
- public static String jsonValue(String value,String path)throws Exception{return ConfigurationStore.JSON.readTree(value).path(path.substring(2)).asText();}
+ public static String jsonValue(String value,String path)throws Exception{return value==null?null:ConfigurationStore.JSON.readTree(value).path(path.substring(2)).asText();}
  JsonNode definition(String name,String icon)throws Exception{var d=(ObjectNode)AgentPublicationsTest.definition(name);var presentation=d.putObject("presentation").put("versionId",UUID.randomUUID().toString()).put("kind","single").put("templateKey","single").put("goal","Frozen goal");presentation.putObject("members");presentation.putObject("icon").put("kind","builtin").put("name",icon);return d;}
  JsonNode publish(int revision,int pointer,String key)throws Exception{return publications.publish(actor,agent,node(Map.of("expectedRevision",revision,"expectedDeploymentRevision",pointer)),key);}
  void session(String id,Accounts.Actor owner)throws Exception{db.read(c->{update(c,"INSERT INTO studio_v2_session_link (tenant_id,workspace_id,user_id,session_id,agent_id,configuration_revision,engine,created_at,official_session_id) VALUES (?,?,?,?,?,1,'agentscope-service-java-2.0.4',?,?)",owner.tenantId(),owner.spaceId(),owner.userId(),id,agent,"2026-11-01T00:00:00Z","official-"+id);return null;});}
@@ -27,6 +27,25 @@ public class StudioDirectoryApiTest {
    {"seq":"3","type":"agent.message","payload":{"text":"Controlled answer"}},
    {"seq":"4","type":"session.status_idle","payload":{}}]
   """.formatted(id));}
+ @Test void firstPaintReadsOnlyAuthorizedCountsAndReflectsPublication()throws Exception{
+  var scope=WorkspaceDirectory.Scope.member(actor);
+  var draft=node(api.homeTotals(scope));
+  assertEquals(node(api.overview(actor)).get("applications"),draft.get("applications"));
+  assertEquals(0,draft.at("/cards/total").asInt(-1));
+  publish(1,0,"home-publish");
+  db.tx(c->resources.save(c,actor,"result-card",null,(ObjectNode)node(Map.of("publishedVersionId",UUID.randomUUID().toString())),null));
+  var view=node(api.homeTotals(scope));assertEquals(1,view.at("/applications/published").asInt());
+  assertEquals(1,view.at("/cards/published").asInt());assertEquals(1,view.at("/cards/total").asInt());
+  var listing=new AgentApplicationsApi(store,resources,null);
+  JsonNode item=node(listing.list(scope,Map.of(),true)).path("items").get(0);
+  var old=(ObjectNode)node(listing.list(actor,Map.of())).path("items").get(0);
+  publications.decorateAll(actor,List.of(old));assertEquals(old,item);
+  var cardList=resources.privateLists(scope,"result-card","application-template");
+  assertEquals(resources.list(actor,"result-card"),cardList.get("result-card"));assertTrue(cardList.get("application-template").isEmpty());
+  assertFalse(view.has("recentRuns"));assertEquals(0,reads.get());
+  var invalid=WorkspaceDirectory.Scope.session("a".repeat(64));
+  assertEquals(401,assertThrows(ConfigurationStore.Failure.class,()->api.homeTotals(invalid)).status);
+ }
  @Test void draftCountAndEmptyRunHistoryAreActualAndDoNotContactRuntime()throws Exception{var view=node(api.overview(actor));assertEquals(1,view.at("/applications/total").asInt());assertEquals(1,view.at("/applications/draft").asInt());assertEquals(0,view.at("/applications/published").asInt());assertTrue(view.path("recentRuns").isEmpty());assertFalse(view.has("recentRunsError"));assertEquals(0,reads.get());assertTrue(node(api.gallery(actor)).path("items").isEmpty());}
  @Test void galleryUsesPublishedSnapshotAndRollbackWhileDraftKeepsChanging()throws Exception{var first=publish(1,0,"p1");store.save(actor.principal(),agent,1L,"edit",definition("Pending name","headset"));var pending=node(api.overview(actor));assertEquals(1,pending.at("/applications/published").asInt());assertEquals(1,pending.at("/applications/draft").asInt());assertEquals("Published name",node(api.gallery(actor)).at("/items/0/name").asText());assertEquals("bot",node(api.gallery(actor)).at("/items/0/icon/name").asText());var second=publish(2,1,"p2");assertEquals("Pending name",node(api.gallery(actor)).at("/items/0/name").asText());publications.rollback(actor,second.at("/deployment/id").asText(),node(Map.of("releaseId",first.at("/release/id").asText(),"expectedRevision",2)),"rollback");assertEquals("Published name",node(api.gallery(actor)).at("/items/0/name").asText());assertEquals(2,store.get(actor.principal(),agent,null).path("revision").asInt());}
  @Test void countsExcludeDeletedResourcesAndNonResourceKinds()throws Exception{resources.agentResource(actor,node(Map.of("type","skill","name","Instructions","manifest",Map.of("name","instructions","executionMode","instruction_only","scriptsDeclared",false,"instructions","Controlled"))));var deleted=resources.agentResource(actor,node(Map.of("type","skill","name","Deleted","manifest",Map.of("name","deleted","executionMode","instruction_only","scriptsDeclared",false,"instructions","Controlled"))));resources.delete(actor,"agent-resource",deleted.path("id").asText());var view=node(api.overview(actor));assertEquals(1,view.at("/resources/skill").asInt());assertEquals(0,view.at("/resources/mcp").asInt());}

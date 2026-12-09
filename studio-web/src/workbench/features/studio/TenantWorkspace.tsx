@@ -7,6 +7,7 @@ import { api, errorText } from '../../api';
 import { clientUuid } from '../../uuid';
 import type { StudioContexts } from './contracts';
 import { StudioQueryError } from './StudioDirectory';
+import {useEditorGuard} from './useNavigationGuard';
 
 type Editor = { kind: 'tenant' | 'space' | 'rename' | 'member'; member?: TenantMemberView; space?: TenantWorkspaceView };
 export function TenantWorkspace() {
@@ -25,15 +26,17 @@ export function TenantWorkspace() {
   const [editor, setEditor] = useState<Editor | null>(null), [name, setName] = useState(''), [userId, setUserId] = useState('');
   const [phone, setPhone] = useState(''), [memberSearch, setMemberSearch] = useState('');
   const [role, setRole] = useState('member'), [enabled, setEnabled] = useState(true), [busy, setBusy] = useState(false), [error, setError] = useState('');
-  const keys = useRef(new Map<string, string>());
+  const keys = useRef(new Map<string, string>()),initial=useRef(''),requestLock=useRef(false);
+  const {requestLeave,guard}=useEditorGuard(Boolean(editor)&&JSON.stringify({name,userId,phone,role,enabled})!==initial.current);
   const candidates = useQuery({ queryKey: ['tenant-workspace-candidates', tenantId, workspace?.id], queryFn: () => api<{ items: TenantMemberView[] }>(`/tenants/${tenantId}/workspaces/${workspace!.id}/candidates`), enabled: editor?.kind === 'member' && !editor.member && Boolean(workspace) && canManageMembers });
   const open = (next: Editor) => {
+    initial.current=JSON.stringify({name:next.space?.name??'',userId:next.member?.userId??'',phone:'',role:next.member?.role??'member',enabled:next.member?.enabled??true});
     setError(''); setName(next.space?.name ?? ''); setUserId(next.member?.userId ?? ''); setPhone(''); setMemberSearch('');
     setRole(next.member?.role ?? 'member'); setEnabled(next.member?.enabled ?? true); setEditor(next);
   };
-  const close = () => { if (!busy) setEditor(null); };
+  const close = () => { if (!busy) requestLeave(()=>setEditor(null)); };
   const submit = async () => {
-    if (!editor || busy) return;
+    if (!editor || busy || requestLock.current) return;
     let path = `/tenants/${tenantId}`, method = 'POST', payload: Record<string, unknown>;
     if (editor.kind === 'tenant') { path = '/platform/tenants'; payload = { name, adminUserId: userId }; }
     else if (editor.kind === 'space') { path += '/workspaces'; payload = { name }; }
@@ -42,12 +45,12 @@ export function TenantWorkspace() {
     else { path += '/members'; payload = { phone, role }; }
     const body = JSON.stringify(payload), identity = `${method}:${path}:${body}`;
     if (!keys.current.has(identity)) keys.current.set(identity, clientUuid());
-    setBusy(true); setError('');
+    requestLock.current=true;setBusy(true); setError('');
     try {
       await api(path, { method, headers: { 'Idempotency-Key': keys.current.get(identity)! }, body });
       await Promise.all(['studio-contexts', 'platform-tenants', 'tenant-workspaces', 'tenant-members', 'tenant-workspace-candidates', 'auth'].map(key => client.invalidateQueries({ queryKey: [key] })));
       setEditor(null);
-    } catch (cause) { setError(errorText(cause)); } finally { setBusy(false); }
+    } catch (cause) { setError(errorText(cause)); } finally { requestLock.current=false;setBusy(false); }
   };
   const visibleSpaces = (spaces.data?.items ?? []).filter(item => item.name.toLowerCase().includes(query.toLowerCase()));
   const choices = (candidates.data?.items ?? []).filter(item => `${item.displayName ?? ''} ${item.phone}`.toLowerCase().includes(memberSearch.toLowerCase()));
@@ -59,10 +62,10 @@ export function TenantWorkspace() {
       <Select aria-label="选择租户" value={tenantId ?? ''} onValueChange={value => { setSelected(value); setWorkspace(null); setTab('spaces'); setQuery(''); }}>
         {!tenants.length && <option value="">租户归属待配置</option>}{tenants.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
       </Select>
-      <div className="studio-tab-group" role="group" aria-label="租户管理内容">
+      {tenantAdmin && <div className="studio-tab-group" role="group" aria-label="租户管理内容">
         <Button variant="ghost" aria-pressed={tab === 'spaces'} onClick={() => { setTab('spaces'); setWorkspace(null); setQuery(''); }}>项目空间</Button>
-        {tenantAdmin && <Button variant="ghost" aria-pressed={tab === 'members' && !workspace} onClick={() => { setTab('members'); setWorkspace(null); setQuery(''); }}>租户成员</Button>}
-      </div>
+        <Button variant="ghost" aria-pressed={tab === 'members' && !workspace} onClick={() => { setTab('members'); setWorkspace(null); setQuery(''); }}>租户成员</Button>
+      </div>}
       <label className="studio-search-field"><Search/><Input aria-label={tab === 'spaces' ? '搜索项目空间' : '搜索成员'} value={query} onChange={event => setQuery(event.target.value)} placeholder={tab === 'spaces' ? '搜索项目空间…' : '搜索姓名或手机号…'}/></label>
       <span className="studio-toolbar-spacer"/>
       {contexts.data?.platformAdmin && <Button onClick={() => open({ kind: 'tenant' })}>开通租户</Button>}
@@ -76,9 +79,9 @@ export function TenantWorkspace() {
             const mine = contexts.data?.items.find(context => context.workspaceId === item.id);
             const manage = item.canManageMembers === true || tenantAdmin;
             const ownRole = item.currentRole ?? mine?.workspaceRole;
-            return <tr key={item.id}><td><span className="studio-cell-label"><Building2/>{item.name}{item.isDefault && <small className="studio-status-pill">默认</small>}{item.id === contexts.data?.currentWorkspaceId && <small className="studio-muted">当前</small>}</span></td><td>{item.memberCount ?? '—'}</td><td>{ownRole === 'admin' ? '空间管理员' : ownRole === 'member' ? '空间成员' : '未加入'}</td><td>{tenants.find(tenant => tenant.id === item.tenantId)?.name}</td><td><div className="tenant-row-actions">{manage ? <><Button onClick={() => { setWorkspace(item); setTab('members'); setQuery(''); }}><Users/>成员与角色</Button><Button variant="ghost" aria-label={`修改空间名称：${item.name}`} onClick={() => open({ kind: 'rename', space: item })}><Pencil/></Button></> : <span className="studio-muted">由空间管理员管理成员</span>}</div></td></tr>;
+            return <tr key={item.id}><td><span className="studio-cell-label"><Building2/>{item.name}{item.isDefault && <small className="studio-status-pill">默认</small>}{item.id === contexts.data?.currentWorkspaceId && <small className="studio-status-pill studio-status-pill--current">当前</small>}</span></td><td>{item.memberCount ?? '—'}</td><td>{ownRole === 'admin' ? '空间管理员' : ownRole === 'member' ? '空间成员' : '未加入'}</td><td>{tenants.find(tenant => tenant.id === item.tenantId)?.name}</td><td><div className="tenant-row-actions">{manage ? <><Button onClick={() => { setWorkspace(item); setTab('members'); setQuery(''); }}><Users/>成员与角色</Button><Button variant="ghost" aria-label={`修改空间名称：${item.name}`} onClick={() => open({ kind: 'rename', space: item })}><Pencil/></Button></> : <span className="studio-muted">由空间管理员管理成员</span>}</div></td></tr>;
           })}</tbody>
-        </table>{!visibleSpaces.length && <div className="studio-empty-inline">没有符合条件的项目空间</div>}</div>}
+        </table>{!visibleSpaces.length && <div className="studio-empty-inline">{query ? '没有符合条件的项目空间' : '暂无项目空间'}</div>}</div>}
         <p className="studio-muted tenant-permission-note">一个项目一个空间。空间成员仅能访问获准资源；个人模型连接、凭据和历史记录不会自动共享。</p>
       </> : <>
         <div className="studio-content-toolbar"><strong>{workspace ? `${workspace.name} · 空间成员` : '租户成员'}</strong>{workspace && <Button variant="ghost" onClick={() => { setWorkspace(null); setTab('spaces'); setQuery(''); }}>返回空间列表</Button>}</div>
@@ -88,7 +91,7 @@ export function TenantWorkspace() {
     <Dialog open={Boolean(editor)} onOpenChange={value => { if (!value) close(); }}><DialogContent className="tenant-editor-dialog">
       <header className="studio-dialog-heading"><DialogTitle>{title}</DialogTitle><Button variant="ghost" size="icon" aria-label="关闭租户管理弹窗" disabled={busy} onClick={close}><X/></Button></header>
       <form onSubmit={event => { event.preventDefault(); void submit(); }}>
-        <div className="tenant-editor-body">
+        <fieldset className="tenant-editor-body interaction-fieldset" disabled={busy}>
           <DialogDescription>{editor?.kind === 'member' ? workspace ? '从当前租户中选择成员加入项目，空间权限不改变租户权限。' : '按已开通账号的手机号添加；启用后自动加入默认空间。' : editor?.kind === 'tenant' ? '仅平台管理员可开通租户；不复制个人凭据。' : '空间数据独立隔离，创建者可管理成员并分配角色。'}</DialogDescription>
           {editor?.kind !== 'member' && <Field label={editor?.kind === 'tenant' ? '租户名称' : '空间名称'}><Input aria-label={editor?.kind === 'tenant' ? '租户名称' : '空间名称'} value={name} required maxLength={editor?.kind === 'tenant' ? 120 : 80} onChange={event => setName(event.target.value)}/></Field>}
           {editor?.kind === 'tenant' && <Field label="管理员账户 ID"><Input aria-label="管理员账户 ID" value={userId} required onChange={event => setUserId(event.target.value.trim())}/></Field>}
@@ -103,9 +106,9 @@ export function TenantWorkspace() {
             {!enabled && <p role="alert">保存后将撤销此范围的访问权限及登录会话，不会删除历史数据。</p>}
           </>}
           <ErrorMessage message={error}/>
-        </div>
-        <footer className="dialog-actions"><Button disabled={busy} onClick={close}>取消</Button><Button variant="default" type="submit" disabled={busy || Boolean(memberInvalid)}>{busy ? '正在保存…' : '保存'}</Button></footer>
+        </fieldset>
+        <footer className="dialog-actions"><Button disabled={busy} onClick={close}>取消</Button><Button loading={busy} loadingLabel="保存中…" variant="default" type="submit" disabled={busy || Boolean(memberInvalid)}>{busy ? '正在保存…' : '保存'}</Button></footer>
       </form>
-    </DialogContent></Dialog>
+    </DialogContent></Dialog>{guard}
   </section>;
 }

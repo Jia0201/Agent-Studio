@@ -30,6 +30,7 @@ export async function uiFixture(page:Page){
   if(p===`/agent-applications/${appId}/releases`)return json({items:[{id:'r1',applicationVersionId:'v1',version:1},{id:'r0',applicationVersionId:'v0',version:0}],deployment:{id:'published',revision:1,releaseId:'r1',previousReleaseId:'r0',publishedVersion:2,configurationRevision:1},channels:{web:true,mobile:false,external:false}});
   if(p.endsWith('/publish'))return json({release:{version:2}});
   if(p.includes('/rollback'))return json({ok:true});
+  if(p==='/studio/overview' && new URL(route.request().url()).searchParams.get('section')==='totals')return json({applications:{total:1,draft:1,published:0},cards:{total:0,published:0}});
   if(p==='/studio/overview')return json({applications:{total:1,draft:1,published:0},resources:{skill:0,mcp:0,memory:1},templates:[],recentRuns:[{id:runId,applicationId:appId,applicationName:longName,sessionId,status:'succeeded',input:'查询订单配送情况',createdAt:'2026-11-01T08:00:00Z',completedAt:'2026-11-01T08:00:02Z'}]});
   if(p==='/studio/gallery')return json({items:[{id:appId,name:longName}],nextCursor:null});
   if(p==='/studio/design-documents')return json({items:[{id:homeId,publishedVersionId:'home-v1',document:{name:'售后服务首页',applicationId:appId}}]});

@@ -31,9 +31,46 @@ final class MobileHomes {
  ObjectNode record(JsonNode resource,JsonNode pointer){var out=ConfigurationStore.JSON.createObjectNode();for(String f:List.of("id","revision","versionId","createdAt","document","builtinTemplateKey"))if(resource.has(f))out.set(f,resource.get(f));out.put("resourceId",resource.path("id").asText());if(pointer==null)out.putNull("publishedVersionId");else out.set("publishedVersionId",pointer.path("versionIdPinned"));return out;}
  JsonNode get(Accounts.Actor a,String home)throws Exception{return resources.db.read(c->record(resources.get(c,a,KIND,home,null,false),pointer(c,a,home)));}
  Object list(Accounts.Actor a)throws Exception{
-  var pointers=new HashMap<String,JsonNode>();for(var p:resources.list(a,POINTER))pointers.put(p.path("homeId").asText(),p);var items=new ArrayList<JsonNode>();for(var home:resources.list(a,KIND))items.add(record(home,pointers.get(home.path("id").asText())));return Map.of("items",items);
+  return Map.of("items",directory(WorkspaceDirectory.Scope.member(a),null));
  }
- Object versions(Accounts.Actor a,String home)throws Exception{return resources.db.read(c->{resources.get(c,a,KIND,home,null,false);var p=pointer(c,a,home);var items=new ArrayList<JsonNode>();for(var row:rows(c,"SELECT revision FROM studio_v2_resource_version WHERE resource_id=? ORDER BY revision DESC",home))items.add(record(resources.get(c,a,KIND,home,number(row,"revision"),false),p));return Map.of("items",items);});}
+
+ List<JsonNode> directory(WorkspaceDirectory.Scope scope,String homeId)throws Exception {
+  return directory(scope,homeId,false);
+ }
+ List<JsonNode> directory(WorkspaceDirectory.Scope scope,String homeId,boolean history)throws Exception {
+  if(history && homeId==null)throw new IllegalArgumentException("History requires a home");
+  return resources.db.read(c->{
+   long now=System.currentTimeMillis();
+   var args=new ArrayList<Object>();
+   String authority=scope.authority(args,now);
+   String filter=homeId==null?"":" AND r.id=?";
+   if(homeId!=null)args.add(homeId);
+   var result=rows(c,"SELECT sc.last_seen,r.id,v.revision,r.created_at AS home_created_at,v.id AS version_id,v.body_json,pv.body_json AS publication"
+     +" FROM ("+authority+") sc LEFT JOIN (studio_v2_resource r JOIN studio_v2_resource_version v ON v.resource_id=r.id"+(history?"":" AND v.revision=r.revision")+")"
+     +" ON r.kind='mobile-home' AND r.tenant_id=sc.tenant_id AND r.space_id=sc.space_id AND r.owner_id=sc.user_id AND r.deleted=FALSE"+filter
+     +" LEFT JOIN (studio_v2_resource p JOIN studio_v2_resource_version pv ON pv.resource_id=p.id AND pv.revision=p.revision)"
+     +" ON p.kind='mobile-publication' AND p.tenant_id=r.tenant_id AND p.space_id=r.space_id AND p.owner_id=r.owner_id AND p.deleted=FALSE"
+     +" AND JSON_VALUE(pv.body_json,'$.homeId')=r.id ORDER BY "+(history?"v.revision DESC":"r.created_at,r.id"),args.toArray());
+   scope.verify(c,result,now);
+   var items=new ArrayList<JsonNode>();
+   for(var row:result){
+    if(row.get("id")==null)continue;
+    items.add(directoryRecord(row));
+   }
+   if(history && items.isEmpty())throw fail(404,"RESOURCE_NOT_FOUND");
+   return items;
+  });
+ }
+ JsonNode directoryRecord(Map<String,Object> row)throws Exception{
+    var body=(ObjectNode)ConfigurationStore.JSON.readTree(text(row,"body_json"));
+    body.put("id",text(row,"id")).put("revision",number(row,"revision")).put("versionId",text(row,"version_id"))
+        .put("createdAt",java.time.Instant.ofEpochMilli(number(row,"home_created_at")).toString());
+    var publication=row.get("publication")==null?null:ConfigurationStore.JSON.readTree(text(row,"publication"));
+    return record(body,publication);
+ }
+ Object versions(Accounts.Actor a,String home)throws Exception{
+  return Map.of("items",directory(WorkspaceDirectory.Scope.member(a),home,true));
+ }
  JsonNode publish(Accounts.Actor a,String home,String key,JsonNode input)throws Exception{
   fields(input,"versionId","expectedRevision");String version=required(input,"versionId",64);long expected=input.path("expectedRevision").asLong(-1);if(expected<1)throw fail(400,"EXPECTED_REVISION_REQUIRED");
   return once(a,"home-publish:"+home,key,input,c->{var current=resources.get(c,a,KIND,home,null,true);if(current.path("revision").asLong()!=expected)throw fail(409,"RESOURCE_VERSION_CONFLICT");var row=one(c,"SELECT revision FROM studio_v2_resource_version WHERE resource_id=? AND id=?",home,version);if(row==null)throw fail(404,"HOME_VERSION_NOT_FOUND");var fixed=resources.get(c,a,KIND,home,number(row,"revision"),false);validate(c,a,fixed.path("document"));var prior=pointer(c,a,home);var body=node(Map.of("homeId",home,"versionIdPinned",version,"revisionPinned",number(row,"revision")));var p=prior!=null&&prior.path("versionIdPinned").asText().equals(version)?prior:resources.save(c,a,POINTER,prior==null?null:prior.path("id").asText(),body,prior==null?null:prior.path("revision").asLong());return record(current,p);});

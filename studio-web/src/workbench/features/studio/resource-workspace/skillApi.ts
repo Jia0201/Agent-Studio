@@ -2,7 +2,7 @@ import type {SkillDocument,SkillWorkspaceDetail,SkillWorkspacePage,SkillDraftSav
 import {api} from '../../../api';
 const base='/skill-workspaces',at=(id:string)=>`${base}/${encodeURIComponent(id)}`;
 const write=(body:unknown,key:string):RequestInit=>({method:'POST',headers:{'Idempotency-Key':key},body:JSON.stringify(body)});
-export const listSkills=(search:string,type:string,page:number,pageSize:number)=>api<SkillWorkspacePage>(base+'?'+new URLSearchParams({search,type,page:String(page),pageSize:String(pageSize)}));
+export const listSkills=(search:string,type:string,page:number,pageSize:number,signal?:AbortSignal)=>api<SkillWorkspacePage>(base+'?'+new URLSearchParams({search,type,page:String(page),pageSize:String(pageSize)}),{signal});
 export const getSkill=(id:string)=>api<SkillWorkspaceDetail>(at(id));
 export const saveSkill=(id:string,document:SkillDocument,revision:string,key:string,basePublishedRevision?:string)=>api<SkillDraftSaved>(id?at(id):base,{...write({...document,...(id?{expectedRevision:revision,...(revision==='0'&&basePublishedRevision?{basePublishedRevision}:{})}:{})},key),method:id?'PUT':'POST'});
 export const validateSkill=(id:string,digest:string)=>api<SkillValidation>(at(id)+'/validate',{method:'POST',body:JSON.stringify({contentDigest:digest})});

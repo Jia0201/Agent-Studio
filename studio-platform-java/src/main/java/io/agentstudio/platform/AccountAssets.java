@@ -25,6 +25,26 @@ final class AccountAssets {
   String type=Objects.toString(x.getRequestHeaders().getFirst("Content-Type"),"");var match=java.util.regex.Pattern.compile("^multipart/form-data;\\s*boundary=(?:\"([^\"]+)\"|([^;\\s]+))$").matcher(type);if(!match.matches())throw fail(400,"INVALID_MULTIPART");String boundary=match.group(1)!=null?match.group(1):match.group(2);if(boundary.length()>100)throw fail(400,"INVALID_MULTIPART");byte[] bytes=x.getRequestBody().readNBytes(5*1024*1024+8193);if(bytes.length>5*1024*1024+8192)throw fail(413,"AVATAR_TOO_LARGE");String raw=new String(bytes,StandardCharsets.ISO_8859_1),prefix="--"+boundary+"\r\n",end="\r\n--"+boundary+"--";int header=raw.indexOf("\r\n\r\n"),last=raw.indexOf(end);if(!raw.startsWith(prefix)||header<0||header>4096||last<header||!raw.substring(last+end.length()).isBlank())throw fail(400,"INVALID_MULTIPART");String headers=raw.substring(prefix.length(),header);if(!headers.matches("(?s).*Content-Disposition: form-data;[^\r\n]*name=\"file\"[^\r\n]*.*")||raw.substring(header+4,last).contains("\r\n--"+boundary))throw fail(400,"SINGLE_FILE_REQUIRED");return Arrays.copyOfRange(bytes,header+4,last);
  }
  Object upload(Accounts.Actor a,byte[] source)throws Exception{accounts.rate("avatar:"+a.userId(),10);byte[] clean=image(source);String id=id(),key="accounts/"+a.userId()+"/avatars/"+id+".png";blobs.put(key,clean);accounts.db.tx(c->{update(c,"UPDATE studio_v2_user SET avatar_json=? WHERE id=?",json(Map.of("id",id,"key",key)),a.userId());audit(c,a,"avatar.updated",id);return null;});return accounts.profile(a);}
- byte[] read(Accounts.Actor a)throws Exception{String value=accounts.db.read(c->text(one(c,"SELECT avatar_json FROM studio_v2_user WHERE id=?",a.userId()),"avatar_json"));if(value.isEmpty())throw fail(404,"AVATAR_NOT_FOUND");var stored=ConfigurationStore.JSON.readTree(value);String key=stored.path("key").asText();if(!key.startsWith("accounts/"+a.userId()+"/avatars/"))throw fail(403,"AVATAR_FORBIDDEN");return blobs.get(key);}
+ // Only immutable PNG bytes are reused. Every GET still verifies the current session and avatar pointer.
+ final Map<String,byte[]> images=new LinkedHashMap<>(16,.75f,true);
+ AccountApi.Result read(HttpExchange exchange,Map<String,Object> profile)throws Exception{
+  String value=text(profile,"avatar_json");if(value.isEmpty())throw fail(404,"AVATAR_NOT_FOUND");
+  var stored=ConfigurationStore.JSON.readTree(value);
+  String key=stored.path("key").asText(),id=stored.path("id").asText();
+  if(id.isBlank()||!key.equals("accounts/"+text(profile,"user_id")+"/avatars/"+id+".png"))throw fail(403,"AVATAR_FORBIDDEN");
+  String etag="\""+id+"\"";
+  var headers=exchange.getResponseHeaders();headers.set("ETag",etag);headers.set("Cache-Control","private, no-cache");headers.set("Vary","Cookie");
+  String conditional=exchange.getRequestHeaders().getFirst("If-None-Match");
+  if(conditional!=null)for(String tag:conditional.split(",")){
+   String candidate=tag.trim();if(candidate.equals(etag)||candidate.equals("W/"+etag)||candidate.equals("*"))return new AccountApi.Result(304,null);
+  }
+  byte[] bytes;
+  synchronized(images){bytes=images.get(key);}
+  if(bytes==null){
+   bytes=blobs.get(key);
+   synchronized(images){if(images.size()>=16)images.remove(images.keySet().iterator().next());images.put(key,bytes);}
+  }
+  return AccountApi.ok(new AccountApi.Binary(bytes,"image/png"));
+ }
  Object delete(Accounts.Actor a)throws Exception{accounts.db.tx(c->{update(c,"UPDATE studio_v2_user SET avatar_json=NULL WHERE id=?",a.userId());audit(c,a,"avatar.removed",a.userId());return null;});return accounts.profile(a);}
 }

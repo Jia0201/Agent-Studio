@@ -13,7 +13,8 @@ final class Jdbc {
     <T>T tx(Work<T> work)throws Exception{try(var c=source.getConnection()){c.setAutoCommit(false);try{T value=work.run(c);c.commit();return value;}catch(Exception e){c.rollback();throw e;}}}
     static PreparedStatement statement(Connection c,String sql,Object...args)throws SQLException{var s=c.prepareStatement(sql);s.setQueryTimeout(10);for(int i=0;i<args.length;i++)s.setObject(i+1,args[i]);return s;}
     static int update(Connection c,String sql,Object...args)throws SQLException{try(var s=statement(c,sql,args)){return s.executeUpdate();}}
-    static List<Map<String,Object>> rows(Connection c,String sql,Object...args)throws SQLException{try(var s=statement(c,sql,args);var r=s.executeQuery()){var out=new ArrayList<Map<String,Object>>();var md=r.getMetaData();while(r.next()){var row=new LinkedHashMap<String,Object>();for(int i=1;i<=md.getColumnCount();i++)row.put(md.getColumnLabel(i).toLowerCase(Locale.ROOT),r.getObject(i));out.add(row);}return out;}}
+    static List<Map<String,Object>> rows(Connection c,String sql,Object...args)throws SQLException{try(var s=statement(c,sql,args);var r=s.executeQuery()){return rows(r);}}
+    static List<Map<String,Object>> rows(ResultSet r)throws SQLException{var out=new ArrayList<Map<String,Object>>();var md=r.getMetaData();while(r.next()){var row=new LinkedHashMap<String,Object>();for(int i=1;i<=md.getColumnCount();i++)row.put(md.getColumnLabel(i).toLowerCase(Locale.ROOT),r.getObject(i));out.add(row);}return out;}
     static Map<String,Object> one(Connection c,String sql,Object...args)throws SQLException{var rows=rows(c,sql,args);return rows.isEmpty()?null:rows.get(0);}
     static String text(Map<String,Object> row,String key){return row==null||row.get(key)==null?"":row.get(key).toString();}
     static long number(Map<String,Object> row,String key){return ((Number)row.get(key)).longValue();}

@@ -1,20 +1,20 @@
 import {useEffect,useRef,useState} from 'react';
-import {useQuery} from '@tanstack/react-query';
+import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {ExternalLink,RefreshCw} from 'lucide-react';
 import {Button,Select} from '../../../workbench-ui';
 import {api,errorText} from '../../api';
 import {NameText} from '../../NameText';
 import './h5-experience.css';
+import {homeList} from './mobileHomeQueries';
 
-type Home={id:string;publishedVersionId?:string|null;document:{name:string;applicationId?:string|null}};
 type App={id:string;name:string};
 export function h5Url(raw:string,parentOrigin:string,homeId:string,applicationId?:string){
  const url=new URL(raw);if(!['http:','https:'].includes(url.protocol)||url.username||url.password||url.hash||[...url.searchParams.keys()].some(key=>/key|token|ticket|secret|auth/i.test(key)))throw new Error('H5 连接配置无效');
  url.searchParams.set('parentOrigin',parentOrigin);url.searchParams.set('mode','preview');url.searchParams.set('home',homeId);if(applicationId)url.searchParams.set('application',applicationId);return url;
 }
 export function LegacyH5Experience(){
- const homes=useQuery({queryKey:['h5-preview-homes'],queryFn:()=>api<{items:Home[]}>('/studio/design-documents?kind=mobile_home')});
- const applications=useQuery({queryKey:['h5-preview-applications'],queryFn:()=>api<{items:App[]}>('/studio/gallery')});
+ const homes=useQuery(homeList(useQueryClient()));
+ const applications=useQuery({queryKey:['studio-gallery'],queryFn:()=>api<{items:App[]}>('/studio/gallery')});
  const [homeId,setHomeId]=useState(()=>new URLSearchParams(window.location.hash.split('?')[1]).get('home')??''),[appId,setAppId]=useState(()=>new URLSearchParams(window.location.hash.split('?')[1]).get('application')??''),[reload,setReload]=useState(0),[status,setStatus]=useState('waiting'),[error,setError]=useState(''),[opening,setOpening]=useState(false);
  const frame=useRef<HTMLIFrameElement>(null),popup=useRef<Window|null>(null),nonces=useRef(new Set<string>());
  const raw=import.meta.env.VITE_STUDIO_H5_URL??'',available=(homes.data?.items??[]).filter(home=>home.publishedVersionId),home=available.find(item=>item.id===homeId),application=appId||home?.document.applicationId||'';
