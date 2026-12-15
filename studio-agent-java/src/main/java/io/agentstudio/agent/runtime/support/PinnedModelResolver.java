@@ -1,0 +1,148 @@
+package io.agentstudio.agent.runtime.support;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import io.agentstudio.agent.model.ModelPinClient;
+import io.agentstudio.agent.runtime.spi.RuntimeModelConfig;
+
+import java.net.InetAddress;
+import java.net.URI;
+import java.time.Duration;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+/**
+ * Resolves Studio pinned model configurations (studio:<sha256>) for Pi and Google ADK runtimes
+ * with the same SHA-256 integrity, platform credential broker, and endpoint checks as AgentScope.
+ */
+public final class PinnedModelResolver {
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    private final ModelPinClient pins;
+    private final Set<String> allowedEndpoints;
+
+    public PinnedModelResolver() {
+        this(
+                parseAllowedEndpoints(
+                        System.getenv().getOrDefault("STUDIO_MODEL_ALLOWED_ENDPOINTS", "")),
+                System::getenv);
+    }
+
+    public PinnedModelResolver(
+            Set<String> allowedEndpoints, Function<String, String> env) {
+        this.pins = new ModelPinClient(env);
+        this.allowedEndpoints =
+                allowedEndpoints == null ? Set.of() : Set.copyOf(allowedEndpoints);
+    }
+
+    public static Set<String> parseAllowedEndpoints(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return Set.of();
+        }
+        return Arrays.stream(raw.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .collect(Collectors.toUnmodifiableSet());
+    }
+
+    public boolean supports(String modelId) {
+        return modelId != null && modelId.matches("studio:[a-f0-9]{64}");
+    }
+
+    public RuntimeModelConfig resolve(String modelId) {
+        if (!supports(modelId)) {
+            throw new IllegalArgumentException("Invalid pinned model identifier");
+        }
+        try {
+            String fingerprint = modelId.substring(7);
+            JsonNode config = pins.read(fingerprint);
+            if (config.has("studioExecution"))
+                throw new IllegalArgumentException("EXECUTION_STRATEGY_REQUIRES_AGENTSCOPE");
+            String protocol = config.path("protocol").asText("openai-chat");
+            // The auxiliary runtimes append a Chat Completions path. Never reinterpret an
+            // exact, fingerprinted URL or issue credentials for a different protocol.
+            if ("openai-responses".equals(protocol) || "openai-chat-full".equals(protocol))
+                throw new IllegalArgumentException("MODEL_PROTOCOL_REQUIRES_AGENTSCOPE");
+            String endpoint = config.path("baseUrl").asText("");
+            validateEndpoint(endpoint);
+            String reference = config.path("credentialRef").asText("");
+            String apiKey = pins.resolveCredential(fingerprint, reference, endpoint, allowedEndpoints);
+            long timeoutMs = config.path("requestTimeoutMs").asLong(120_000);
+            if (timeoutMs < 1000 || timeoutMs > 300_000) {
+                throw new IllegalArgumentException("Invalid model request timeout");
+            }
+            JsonNode params = config.path("parameters");
+            Double temperature =
+                    params.has("temperature") && params.path("temperature").isNumber()
+                            ? params.path("temperature").doubleValue()
+                            : null;
+            Double topP =
+                    params.has("top_p") && params.path("top_p").isNumber()
+                            ? params.path("top_p").doubleValue()
+                            : null;
+            Integer maxTokens =
+                    params.has("max_tokens") && params.path("max_tokens").isInt()
+                            ? params.path("max_tokens").intValue()
+                            : null;
+            Map<String, Object> extra = new LinkedHashMap<>();
+            if (params.isObject()) {
+                params.fields()
+                        .forEachRemaining(
+                                entry -> {
+                                    String k = entry.getKey();
+                                    if (!Set.of("temperature", "top_p", "max_tokens").contains(k)) {
+                                        extra.put(k, JSON.convertValue(entry.getValue(), Object.class));
+                                    }
+                                });
+            }
+            return new RuntimeModelConfig(
+                    modelId,
+                    config.path("modelName").asText(""),
+                    endpoint,
+                    apiKey,
+                    protocol,
+                    Duration.ofMillis(timeoutMs),
+                    temperature,
+                    topP,
+                    maxTokens,
+                    extra);
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Pinned model configuration unavailable");
+        }
+    }
+
+    private void validateEndpoint(String endpoint) throws Exception {
+        URI uri = URI.create(endpoint);
+        String scheme = uri.getScheme();
+        String host = uri.getHost();
+        if (host == null
+                || !Set.of("http", "https").contains(scheme)
+                || uri.getRawUserInfo() != null
+                || uri.getRawQuery() != null
+                || uri.getRawFragment() != null) {
+            throw new IllegalArgumentException("Invalid model endpoint URI");
+        }
+        if (allowedEndpoints.contains(endpoint)) {
+            return;
+        }
+        if (!"https".equals(scheme)) {
+            throw new IllegalArgumentException("Public model endpoints must use HTTPS");
+        }
+        for (InetAddress addr : InetAddress.getAllByName(host)) {
+            if (addr.isAnyLocalAddress()
+                    || addr.isLoopbackAddress()
+                    || addr.isLinkLocalAddress()
+                    || addr.isSiteLocalAddress()
+                    || addr.isMulticastAddress()) {
+                throw new IllegalArgumentException("Private network model endpoint denied");
+            }
+        }
+    }
+}

@@ -1,0 +1,65 @@
+package io.agentstudio.platform.resources;
+
+import static io.agentstudio.platform.persistence.Jdbc.fail;
+
+import com.fasterxml.jackson.databind.JsonNode;
+
+import java.net.URI;
+
+/** The same immutable deployment route is checked at compilation and credential issuance. */
+public record AgentModelEndpoint(String url, String protocol) {
+    private static String adapter(JsonNode provider, JsonNode config) {
+        return config.at("/endpointConfig/chat/adapter").asText(provider.path("protocol").asText());
+    }
+
+    public static boolean supports(JsonNode provider, JsonNode config) {
+        String adapter = adapter(provider, config);
+        return "openai".equals(adapter) || "openai-responses".equals(adapter);
+    }
+
+    static AgentModelEndpoint resolve(Resources resources, JsonNode provider, JsonNode config) {
+        var endpoint = config.at("/endpointConfig/chat");
+        if (!supports(provider, config)) {
+            throw fail(
+                    422,
+                    endpoint.hasNonNull("adapter")
+                            ? "AGENT_MODEL_ADAPTER_UNSUPPORTED"
+                            : "AGENT_MODEL_PROTOCOL_UNSUPPORTED");
+        }
+        boolean chat = false;
+        for (var operation : config.at("/capabilities/operations"))
+            if (operation.asText().equals("chat")) chat = true;
+        if (!chat) throw fail(422, "AGENT_CHAT_MODEL_REQUIRED");
+        String mode = endpoint.path("addressMode").asText("inherit");
+        String providerUrl = provider.path("baseUrl").asText();
+        boolean responses = "openai-responses".equals(adapter(provider, config));
+        String url =
+                switch (mode) {
+                    case "inherit" -> providerUrl;
+                    case "model-base" -> endpoint.path("baseUrlOverride").asText();
+                    case "full-url" -> endpoint.path("requestUrl").asText();
+                    default -> throw fail(422, "AGENT_FULL_URL_ENDPOINT_UNSUPPORTED");
+                };
+        resources.modelEndpoint(url);
+        if ("full-url".equals(mode)) {
+            if (URI.create(url).getRawPath().length() < 2)
+                throw fail(422, "AGENT_FULL_URL_ENDPOINT_UNSUPPORTED");
+            return new AgentModelEndpoint(url, responses ? "openai-responses" : "openai-chat-full");
+        }
+        if (responses) {
+            String target = url.replaceAll("/+$", "") + "/responses";
+            resources.modelEndpoint(target);
+            return new AgentModelEndpoint(target, "openai-responses");
+        }
+        // Legacy Chat pins use a base address and have no protocol field. Keep their hash stable.
+        return new AgentModelEndpoint(url, null);
+    }
+
+    boolean matches(JsonNode pin) {
+        if (!url.equals(pin.path("baseUrl").asText())) return false;
+        String actual = pin.path("protocol").asText("");
+        return protocol == null
+                ? actual.isEmpty() || "openai-chat".equals(actual) || "openai".equals(actual)
+                : protocol.equals(actual);
+    }
+}

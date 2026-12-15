@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["baseUrl", "modelName", "credentialRef"],
+  "properties": {
+    "baseUrl": {"type":"string", "pattern":"^https?://[^/?#@\\s]+(/[^?#\\s]*)?$"},
+    "modelName": {"type":"string", "minLength":1},
+    "credentialRef": {"type":"string", "pattern":"^(platform-version|[A-Z][A-Z0-9_]{0,63})$"},
+    "protocol": {"type":"string", "minLength":1,
+      "description":"openai-responses and openai-chat-full use the verified, complete platform URL in baseUrl. Legacy Chat pins use a base URL."},
+    "requestTimeoutMs": {"type":"integer", "minimum":1000, "maximum":300000},
+    "parameters": {"type":"object"},
+    "studioExecution": {
+      "type":"object","additionalProperties":false,
+      "required":["mode","collaboration","leader","replan","showProgress","shareProgress","discussion","review","reassign","maxIterations","timeoutSeconds","maxTokens","steps","replans","parallelism","rounds","entryMemberKey","allowTargets"],
+      "properties":{
+        "mode": {"enum":["react","plan"]},
+        "collaboration": {"enum":["single","supervisor","teams"]},
+        "leader": {"type":"string","pattern":"^[A-Za-z0-9_-]{0,57}$"},
+        "replan": {"type":"boolean"},
+        "showProgress": {"type":"boolean"},
+        "shareProgress": {"type":"boolean"},
+        "discussion": {"type":"boolean"},
+        "review": {"type":"boolean"},
+        "reassign": {"type":"boolean"},
+        "maxIterations": {"anyOf":[{"type":"integer","minimum":1,"maximum":32},{"const":""}]},
+        "timeoutSeconds": {"anyOf":[{"type":"integer","minimum":1,"maximum":300},{"const":""}]},
+        "maxTokens": {"anyOf":[{"type":"integer","minimum":0,"maximum":2147483647},{"const":""}]},
+        "steps": {"anyOf":[{"type":"integer","minimum":1,"maximum":100},{"const":""}]},
+        "replans": {"anyOf":[{"type":"integer","minimum":0,"maximum":20},{"const":""}]},
+        "parallelism": {"anyOf":[{"type":"integer","minimum":1,"maximum":8},{"const":""}]},
+        "rounds": {"anyOf":[{"type":"integer","minimum":1,"maximum":10},{"const":""}]},
+        "entryMemberKey": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,64}$"},
+        "allowTargets": {"type":"array","maxItems":15,"uniqueItems":true,"items":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,64}$"}}
+      }
+    },
+    "source": {
+      "type":"object", "additionalProperties":false,
+      "required":["tenantId","workspaceId","userId","deploymentId","deploymentRevision",
+        "providerId","providerRevision","credentialId","credentialRevision"],
+      "properties":{
+        "tenantId":{"type":"string","minLength":1},
+        "workspaceId":{"type":"string","minLength":1},
+        "userId":{"type":"string","minLength":1},
+        "deploymentId":{"type":"string","minLength":1},
+        "deploymentRevision":{"type":"integer","minimum":1},
+        "providerId":{"type":"string","minLength":1},
+        "providerRevision":{"type":"integer","minimum":1},
+        "credentialId":{"type":"string","minLength":1},
+        "credentialRevision":{"type":"integer","minimum":1}
+      }
+    },
+    "owner": {
+      "type":"object", "additionalProperties":false,
+      "required":["tenantId","workspaceId","userId"],
+      "properties":{
+        "tenantId":{"type":"string","minLength":1},
+        "workspaceId":{"type":"string","minLength":1},
+        "userId":{"type":"string","minLength":1}
+      }
+    }
+  },
+  "allOf":[{
+    "if":{"required":["protocol"],"properties":{"protocol":{"enum":["openai-responses","openai-chat-full"]}}},
+    "then":{"properties":{"credentialRef":{"const":"platform-version"},"baseUrl":{"pattern":"^https?://[^/?#@\\s]+/[^?#\\s]+"}}}
+  }],
+  "if":{"properties":{"credentialRef":{"const":"platform-version"}}},
+  "then":{"required":["source"],"properties":{"owner":false}},
+  "else":{"properties":{"source":false}}
+}
