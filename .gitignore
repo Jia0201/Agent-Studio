@@ -1,5 +1,8 @@
-# Local toolchains, reversible Git metadata backups and editor state
-/.local/
+# Private configuration, toolchains and local artifacts in every project
+.local/
+output/
+
+# Editor state
 .DS_Store
 .idea/
 *.iml
@@ -10,7 +13,6 @@ target/
 dist/
 build/
 coverage/
-output/
 data/
 runtime-data/
 test-results/
@@ -31,3 +33,25 @@ __pycache__/
 *.key
 *.p12
 *.pfx
+
+# Local authentication state, runtime dumps and deployment secrets
+*.jks
+*.keystore
+*.hprof
+*.sql.gz
+*.env.local
+*.env.private
+**/connections.json
+**/workbench-account.json
+**/accounts.json
+**/service-identity.json
+**/web-identity.json
+**/principals.json
+**/official-integration.json
+**/model-pins/
+**/platform-resource-key
+**/resource-key
+
+# Historical verification material in the protocol worktree stays local.
+/studio-deploy/evidence/
+/studio-agent-java/verification/

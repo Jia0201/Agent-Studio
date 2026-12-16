@@ -1,12 +1,13 @@
 # 软件工程目录
 
 所有现有及后续软件项目统一放在本目录，以 `project/` 为唯一 Git 仓库根目录。
-沿用原 `studio` 的 Git 历史和远程配置，当前改造分支为 `studio-v2`。
+沿用原 `studio` 的 Git 历史和远程配置。主工程分支为 `studio-v2`，协议开发工作树使用 `wip/agent-protocols`。
 各项目仍独立构建和部署，但不再创建嵌套 Git 仓库；依赖和运行数据不纳入版本管理。
 
 ```text
 project/
-├── .git/                   原 studio 的完整 Git 历史及远程配置
+├── spce/                   工程规范与本机目录管理
+├── output/                 本机验证脚本、报告和归档，不提交 Git
 ├── studio/                 现有平台，保留源码和本机环境
 ├── studio-contracts/       G1 合同初稿、JSON Schema、样例与测试
 ├── studio-mcp/             Java MCP 网关、管理接口与受控调用实现
@@ -15,13 +16,15 @@ project/
 ├── studio-web/             独立 React 完整工作台前端及独立 Java 验证入口
 ├── studio-deploy/          本地隔离启动、验证及旧部署保护
 ├── deploy-ai-studio.sh     已禁用的历史部署入口，执行即退出
-└── .local/toolchains/      本机验证工具，不提交 Git
+└── .local/                 本机私密配置、工具链和运行状态，不提交 Git
 ```
 
 `studio-mobile`、`studio-sandbox`、`studio-knowledge` 的独立承接尚未完成。
 目录存在、构建通过和业务验收是不同状态；各工程仍需按阶段验收。
 
 ## 工作入口
+
+见[本机目录规范](spce/README.md)。本工作树的旧报告路径仅在原验证机上可用，新克隆无需下载历史产物。
 
 - 现有平台：进入 `studio/`，遵循其已有 README；当前目录迁移不等于重启或部署。
 - 合同：进入 `studio-contracts/`，`npm ci --ignore-scripts` 后 `npm test`。

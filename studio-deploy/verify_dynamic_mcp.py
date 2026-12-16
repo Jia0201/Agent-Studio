@@ -40,6 +40,9 @@ def main():
     assert request(path,token,dict(call,tool='delete_order'))[0]==403
     assert request('/v1/bindings/other/1/calls',token,call)[0]==403
     report={'at':datetime.now(timezone.utc).isoformat(),'mode':'controlled remote MCP fixture through Java SDK gateway','result':'pass','bindingId':marker,'checks':['service-only registration','independent operator read-only approval','binding-scoped consumer cannot manage or cross binding','actual lookup_order call','duplicate operation not repeated','changed request conflicts','unauthorized tool denied']}
-    output=ROOT/'studio-deploy/evidence'/('dynamic-mcp-'+marker+'.json');output.parent.mkdir(exist_ok=True);output.write_text(json.dumps(report,indent=2)+'\n');print(json.dumps({'result':'pass','evidence':str(output)}))
+    output = ROOT / 'output/runs/mcp' / ('dynamic-mcp-' + marker + '.json')
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(report,indent=2)+'\n')
+    print(json.dumps({'result': 'pass', 'evidence': str(output)}))
 
 if __name__=='__main__':main()

@@ -10,3 +10,5 @@
 src/**/__pycache__/
 src/**/*.py[cod]
 src/**/.env*
+**/output
+**/.local
