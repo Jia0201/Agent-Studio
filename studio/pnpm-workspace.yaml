@@ -1,9 +1,0 @@
-packages:
-  - apps/*
-  - packages/*
-onlyBuiltDependencies:
-  - esbuild
-  - sharp
-overrides:
-  '@esbuild-kit/core-utils>esbuild': 0.28.2
-  'tsup>esbuild': 0.28.2

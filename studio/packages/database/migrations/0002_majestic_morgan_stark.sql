@@ -1,1 +1,0 @@
-ALTER TABLE `usage_events` ADD `correction_of` varchar(36);

@@ -1,9 +1,0 @@
-import { mysqlTable, varchar, mediumtext, json, int, timestamp, index, uniqueIndex } from 'drizzle-orm/mysql-core';
-import type { PromptVariable } from '../contracts/prompts';
-const contentFields=()=>({name:varchar('name',{length:120}).notNull(),description:varchar('description',{length:500}).notNull(),content:mediumtext('content').notNull(),category:varchar('category',{length:50}).notNull(),supportedOperations:json('supported_operations').$type<string[]>().notNull(),variables:json('variables').$type<PromptVariable[]>().notNull(),tags:json('tags').$type<string[]>().notNull()});
-export const promptTemplates=mysqlTable('prompt_templates',{
-  id:varchar('id',{length:36}).primaryKey(),workspaceId:varchar('workspace_id',{length:36}).notNull(),createdByUserId:varchar('created_by_user_id',{length:36}).notNull(),...contentFields(),currentVersion:int('current_version').default(1).notNull(),createdAt:timestamp('created_at',{fsp:3}).defaultNow().notNull(),updatedAt:timestamp('updated_at',{fsp:3}).defaultNow().notNull(),deletedAt:timestamp('deleted_at',{fsp:3}),
-},t=>[index('prompt_ws_deleted').on(t.workspaceId,t.deletedAt),index('prompt_ws_category').on(t.workspaceId,t.category),index('prompt_ws_updated').on(t.workspaceId,t.updatedAt),index('prompt_creator').on(t.createdByUserId)]);
-export const promptTemplateVersions=mysqlTable('prompt_template_versions',{
-  id:varchar('id',{length:36}).primaryKey(),templateId:varchar('template_id',{length:36}).notNull(),workspaceId:varchar('workspace_id',{length:36}).notNull(),version:int('version').notNull(),...contentFields(),createdByUserId:varchar('created_by_user_id',{length:36}).notNull(),createdAt:timestamp('created_at',{fsp:3}).defaultNow().notNull(),
-},t=>[uniqueIndex('prompt_template_version').on(t.templateId,t.version),index('prompt_version_workspace').on(t.workspaceId,t.templateId)]);

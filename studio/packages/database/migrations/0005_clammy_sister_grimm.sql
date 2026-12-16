@@ -1,1 +1,0 @@
-ALTER TABLE `artifacts` MODIFY COLUMN `updated_at` timestamp(3) NOT NULL DEFAULT (now());

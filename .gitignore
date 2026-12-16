@@ -31,3 +31,29 @@ __pycache__/
 *.key
 *.p12
 *.pfx
+
+# Only the indexed historical archive is shared. Tool outputs and local evidence stay private.
+!/output/
+/output/*
+!/output/README.md
+!/output/archive/
+/output/archive/*
+!/output/archive/2026-12-12/
+
+# Local authentication state, runtime dumps and deployment secrets
+*.jks
+*.keystore
+*.hprof
+*.sql.gz
+*.env.local
+*.env.private
+**/connections.json
+**/workbench-account.json
+**/accounts.json
+**/service-identity.json
+**/web-identity.json
+**/principals.json
+**/official-integration.json
+**/model-pins/
+**/platform-resource-key
+**/resource-key

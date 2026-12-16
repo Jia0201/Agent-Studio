@@ -1,1 +1,0 @@
-ALTER TABLE `experiments` ADD `user_id` varchar(36);

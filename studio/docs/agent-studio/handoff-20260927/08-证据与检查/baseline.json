@@ -1,9 +1,0 @@
-{
-  "source": "Agent-Studio-Skills-Package.html",
-  "file_id": "file_00000000d44c82068d7e813efec9b74b",
-  "sha256": "f9918224d32b3afda0c3916136188e7eaa22e704abbae626bba2017290269749",
-  "source_bytes": 817199,
-  "baseline_date": "2026-09-27",
-  "zip_verified_equal": true,
-  "policy": "仅整理，不修改基准业务源码；source 为按顺序拆分的同一 HTML"
-}

@@ -1,2 +1,0 @@
-ALTER TABLE `public_model_upgrade_records` DROP INDEX `public_model_upgrade_once`;--> statement-breakpoint
-CREATE INDEX `public_model_upgrade_target` ON `public_model_upgrade_records` (`deployment_id`,`to_public_model_version_id`);
