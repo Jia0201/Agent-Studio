@@ -1,0 +1,27 @@
+.session-file-notice, .session-file-downloads {
+  min-width: 0; font-size: 11.5px; line-height: 1.6; color: #626e7e; white-space: normal;
+}
+.session-file-notice { margin: 0 2px 7px; }
+.session-file-notice [role=alert], .session-file-downloads [role=alert] {
+  display: block; color: #ab322c; overflow-wrap: anywhere;
+}
+.session-file-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; min-width: 0; }
+.session-file-notice .session-file-list { max-height: 112px; overflow: auto; }
+.session-file-list .session-file-chip, button.session-file-picker {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px; flex: none;
+  border-radius: 8px; color: #354359; font-size: 12px; line-height: 1.4; cursor: pointer;
+}
+button.session-file-picker { border: 0; padding: 6px 8px; background: #f2f5f9; }
+.session-file-list .session-file-chip {
+  min-width: 0; max-width: min(100%, 280px); height: 32px; padding: 4px 8px;
+  border: 1px solid #d9e0e9; background: white;
+}
+.session-file-list .session-file-chip bdi { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.session-file-chip small { flex: none; color: #627289; font-size: 11px; }
+.session-file-chip svg, .session-file-picker svg { width: 15px; height: 15px; flex: none; }
+.session-file-chip:hover:not(:disabled), .session-file-picker:hover:not(:disabled) { background: #eaf0f9; }
+.session-file-chip:disabled, .session-file-picker:disabled { opacity: .6; cursor: default; }
+.conversation > .session-file-notice { width: min(900px, calc(100% - 48px)); margin: 0 auto; }
+.conversation .composer .session-file-picker { width: auto; height: 36px; padding: 0 9px; border-radius: 8px; background: #f2f5f9; color: #354359; }
+.conversation .composer textarea { min-width: 0; }
+.ab-composer:has(.session-file-picker) > div { flex-wrap: wrap; }

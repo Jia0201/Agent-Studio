@@ -20,7 +20,7 @@ const session: Session = {
   id, revision: 1, mode: 'smart', builderDeploymentId: assistant, draft,
   turns: [{input:'需求', reply:'请提供业务范围', state:'answered', summary:[]}],
 };
-type Write = {url: string; key: string; body: Command & {revision: number}};
+type Write = {url: string; key: string; accept: string | null; body: Command & {revision: number}};
 let writes: Write[];
 let reads: string[];
 let index: SessionIndex;
@@ -55,15 +55,22 @@ function serve(post: (request: Write) => Response|Promise<Response>, read = () =
   vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
     if (init?.method === 'POST') {
       const headers = new Headers(init.headers);
-      const request = { url: input, key: headers.get('Idempotency-Key')!, body: JSON.parse(String(init.body)) };
+      const request = { url: input, accept:headers.get('Accept'), key: headers.get('Idempotency-Key')!, body: JSON.parse(String(init.body)) };
       writes.push(request);
       return post(request);
     }
     reads.push(input);
     if (input === path) return Response.json(index);
+    if (input === '/api/agent-session-files') return Response.json({enabled:true,scriptFiles:true});
     if (input.startsWith(path + '/')) return read();
+    if (input === '/api/knowledge-bases') return Response.json({
+      items:[{id:'11111111-1111-4111-8111-111111111111',revision:'3',name:'售后政策',documentCount:2,canManage:false}],
+      scripts:[],sandboxEnabled:false,
+    });
     if (input === '/api/agent-resources') return Response.json({items: [
       {id:'orders', versionId:mcp, type:'mcp', name:'订单查询', currentRevision:1},
+      {id:'shipping', versionId:'shipping-v2', type:'skill', name:'物流追踪', currentRevision:2},
+      {id:'preference', versionId:'pref-v1', type:'memory', name:'客户偏好', currentRevision:1},
     ]});
     if (input === '/api/deployments') return Response.json(models.map(m => ({
       ...m, config: {model: m.model, capabilities: { operations: ['chat'] }},
@@ -116,6 +123,273 @@ function fill(name: string, value: string) {
 }
 
 describe('首页正式创建会话', () => {
+  it.each(['start', 'message'])('%s 在终态前流式显示中文，不提前应用配置或重复追加', async action => {
+    let output!: ReadableStreamDefaultController<Uint8Array>;
+    const encoder = new TextEncoder();
+    const push = (data:unknown) => output.enqueue(encoder.encode('data: '+JSON.stringify(data)+'\r\n\r\n'));
+    serve(() => new Response(new ReadableStream<Uint8Array>({start(controller) {output=controller;}}),
+      {headers:{'Content-Type':'text/event-stream; charset=utf-8'}}));
+    const initial = action==='start';
+    await mount(initial ? undefined : session);
+    await fill(initial ? '描述 Agent 创建需求' : '补充 Agent 创建要求', '创建售后助手');
+    await click(initial ? '创建 Agent' : '发送补充要求');
+    expect(writes[0].accept).toBe('text/event-stream');
+    const at = '2026-12-15T05:03:08Z';
+    const records = [{step:'accepted',at},{step:'catalog',at,models:2,skills:1,mcp:1,memory:0}];
+    await flush(() => push({type:'progress',record:records[0]}));
+    expect(host.textContent).toContain('收到，我会先核对当前配置和可用资源。');
+    expect(host.textContent).not.toContain('请先处理上方的变更');
+    expect(field('补充 Agent 创建要求').placeholder).toBe('创建助手回复中…');
+    await flush(() => push({type:'progress',record:{...records[1],internal:'PRIVATE'}}));
+    expect(host.textContent).toContain('模型 2 · Skills 1 · MCP 1 · 记忆 0');
+    expect(host.textContent).not.toContain('PRIVATE');
+    expect(host.textContent).not.toContain('已调用模型');
+    expect(host.textContent).not.toContain('未执行脚本');
+    const part = encoder.encode(': keep-alive\n\ndata: {"type":"delta","text":"售后"}\n\n');
+    await flush(() => output.enqueue(part.slice(0,-6)));
+    expect(host.querySelector('.ab-reply-stream')).toBeNull();
+    await flush(() => output.enqueue(part.slice(-6)));
+    expect(host.querySelector('.ab-reply-stream')?.textContent).toBe('售后');
+    await flush(() => push({type:'delta',text:'专员'}));
+    expect(host.querySelector('.ab-reply-stream')?.textContent).toBe('售后专员');
+    expect(field('Agent 名称').value).toBe(initial ? '' : draft.name);
+    const done = {...session,id:writes[0].url.split('/').pop(),revision:initial ? 1 : 2,lastRequestKey:writes[0].key,
+      draft:{...draft,name:'新助手'},turns:[{input:'创建售后助手',reply:'售后专员处理咨询',state:'applied',summary:[],
+        records:[...records,{step:'reply',at},{step:'validated',at}],environment:'agentscope',tools:[],scripts:[]}]};
+    await flush(() => push({type:'done',session:done}));
+    expect(field('Agent 名称').value).toBe('新助手');
+    expect(host.querySelector('details.ab-records')?.hasAttribute('open')).toBe(false);
+    expect(host.textContent).toContain('执行记录 · 4');
+    expect(host.textContent).toContain('本轮未执行脚本');
+    expect(host.querySelector('.ab-log')?.textContent?.split('售后专员')).toHaveLength(2);
+    expect(host.querySelector('.ab-reply-stream')).toBeNull();
+    expect(writes).toHaveLength(1);
+  });
+
+  it.each(['required','execution'] as const)('只有本轮核验后的进度才显示 %s，收到关闭回执再回看 Harness 执行记录', async mode => {
+    index.sandboxMode = mode;
+    const environment = mode === 'execution' ? 'execution' : 'sandbox';
+    const isolation = mode === 'execution' ? '仅执行时隔离' : '整会话隔离';
+    const active = mode === 'execution' ? '网关会话' : '隔离会话';
+    let output!: ReadableStreamDefaultController<Uint8Array>;
+    const push = (data:unknown) => flush(() =>
+      output.enqueue(new TextEncoder().encode('data: '+JSON.stringify(data)+'\n\n')));
+    serve(() => new Response(new ReadableStream<Uint8Array>({start(controller) { output=controller; }}),
+      {headers:{'Content-Type':'text/event-stream'}}));
+    await mount(session);
+    await flush();
+    const picker = host.querySelector<HTMLInputElement>('[aria-label="选择本轮附件"]');
+    expect(picker?.accept).toContain('.pdf');
+    expect(picker?.accept).not.toContain('.xlsx');
+    await fill('补充 Agent 创建要求', '继续');
+    await click('发送补充要求');
+    expect(writes[0].body).toMatchObject({fileAccess:true});
+    const at = '2026-12-15T05:03:08Z';
+    const records = [{step:'accepted',at},{step:'runtime',at,environment,runner:'harness'},
+      {step:'submitted',at},{step:'reply',at},{step:'sandbox_closed',at},{step:'validated',at}];
+    await push({type:'progress',record:records[0]});
+    expect(host.textContent).not.toContain('已确认'+isolation);
+    await push({type:'progress',record:{...records[1],internal:'PRIVATE'}});
+    expect(host.textContent).toContain('已确认'+isolation);
+    expect(host.textContent).not.toContain('PRIVATE');
+    for (const record of records.slice(2,4)) await push({type:'progress',record});
+    expect(host.textContent).toContain('正在确认'+active+'关闭');
+    expect(host.textContent).not.toContain('已确认'+active+'关闭');
+    for (const record of records.slice(4)) await push({type:'progress',record});
+    const turn = {input:'继续',reply:'已处理',state:'answered',summary:[],records,
+      environment,runner:'harness',tools:[],scripts:[]};
+    await push({type:'done',session:{...session,revision:2,lastRequestKey:writes[0].key,turns:[...session.turns,turn]}});
+    expect(host.querySelector('.ab-records footer')?.textContent).toContain('AgentScope Harness · '+isolation);
+    expect(host.textContent).toContain('已确认'+active+'关闭');
+    if (mode === 'execution') expect(host.textContent).not.toContain('整会话隔离');
+    expect(host.textContent).toContain('本轮未执行脚本');
+    expect(host.textContent).not.toContain('核对结果');
+    expect(writes).toHaveLength(1);
+  });
+
+  it.each(['runner','order','receipt','replay'])('拒绝无效的隔离证明 %s，保留原草稿供核对', async reason => {
+    const at = '2026-12-15T05:03:08Z';
+    const runtime = {step:'runtime',at,environment:'sandbox',runner:'harness'};
+    const records = reason === 'order' ? [runtime,{step:'sandbox_closed',at}] :
+      [{...runtime,runner:reason === 'runner' ? 'PRIVATE' : 'harness'}];
+    serve(({key}) => {
+      const done = {type:'done',session:{...session,revision:2,lastRequestKey:key,draft:{...draft,name:'修改后'},
+        turns:[{...session.turns[0],environment:'sandbox',runner:'harness',records}]}};
+      if (reason === 'replay') return Response.json(done.session);
+      const events = [...records.map(record => ({type:'progress',record})),done];
+      return new Response(events.map(data => 'data: '+JSON.stringify(data)+'\n\n').join(''),
+        {headers:{'Content-Type':'text/event-stream'}});
+    });
+    await mount(session);
+    await fill('补充 Agent 创建要求', '改名称');
+    await click('发送补充要求');
+    expect(button('核对结果')).toBeTruthy();
+    expect(field('Agent 名称').value).toBe(draft.name);
+    expect(host.textContent).not.toContain('PRIVATE');
+    expect(writes).toHaveLength(1);
+  });
+
+  it.each(['disconnected','wrongKey','error','badRecord','invalidCount','sandbox','cleanup','failed'])('回复流异常 %s 保留原输入，不重放请求', async reason => {
+    serve(() => {
+      const frame = reason==='wrongKey' ? {type:'done',session:{...session,lastRequestKey:'another'}} :
+        reason==='sandbox' ? {type:'error',status:503,error:'BUILDER_SESSION_SANDBOX_UNAVAILABLE'} :
+        reason==='cleanup' ? {type:'error',status:502,error:'BUILDER_SANDBOX_CLEANUP_UNCONFIRMED'} :
+        reason==='failed' ? {type:'error',status:502,error:'BUILDER_SANDBOX_EXECUTION_FAILED'} :
+        reason==='badRecord' ? {type:'progress',record:{step:'PRIVATE',at:'2026-12-15T05:03:08Z'}} :
+        reason==='invalidCount' ? {type:'progress',record:{step:'catalog',at:'2026-12-15T05:03:08Z',skills:-1}} :
+        reason==='error' ? {type:'error',status:502,error:'BUILDER_INVALID_PROPOSAL'} : {type:'delta',text:'片段'};
+      return new Response('data: '+JSON.stringify(frame)+'\n\n',{headers:{'Content-Type':'text/event-stream'}});
+    });
+    await mount(session);
+    await fill('补充 Agent 创建要求','添加物流专员');
+    await click('发送补充要求');
+    await advance(5000);
+    expect(field('补充 Agent 创建要求').value).toBe('添加物流专员');
+    if (reason==='error') expect(host.textContent).toContain('修改建议无法应用');
+    else if (reason==='sandbox') {
+      expect(host.textContent).toContain('当前没有可用的沙箱节点');
+      expect(host.textContent).not.toContain('核对结果');
+    }
+    else if (reason==='cleanup') {
+      expect(host.textContent).toContain('尚未确认隔离会话已关闭');
+      expect(button('核对结果')).toBeTruthy();
+      expect(button('发送补充要求').disabled).toBe(true);
+    }
+    else if (reason==='failed') {
+      expect(host.textContent).toContain('在隔离会话中执行失败');
+      expect(host.textContent).not.toContain('核对结果');
+    }
+    else expect(button('核对结果')).toBeTruthy();
+    expect(writes).toHaveLength(1);
+  });
+
+  it('AI Teams 切换负责人后，各成员的挂载仍随成员展示，独立于主智能体', async () => {
+    serve(() => { throw Error('预览不能写入'); });
+    const current = {...draft, runtime:'agentscope' as const, skillVersionIds:['shipping-v2'],
+      execution:{...initialExecution(),collaboration:'teams' as const,leader:'shipping',members:[
+        {id:'shipping',name:'配送客服',role:'跟踪配送',deploymentId:'',mcpConnectionIds:[mcp]},
+        {id:'order',name:'订单客服',role:'核对商品',deploymentId:assistant},
+      ]}};
+    await mount({...session,draft:current});
+    await click('预览');
+    const rows = [...document.querySelectorAll('.ab-roster li')].map(node => node.textContent);
+    expect(rows[0]).toContain('配送客服团队负责人');
+    expect(rows[0]).toContain('订单查询');
+    expect(rows[0]).not.toContain('物流追踪');
+    expect(rows[1]).toContain('物流追踪');
+    expect(rows[1]).not.toContain('订单查询');
+    expect(rows[2]).toContain('Skills未挂载MCP未挂载');
+    expect(writes).toEqual([]);
+  });
+
+  it('已选底座与协作方式冲突时不静默降级，禁用保存并保留选择', async () => {
+    serve(() => { throw Error('不能提交'); });
+    const current = {...draft, runtime:'pi' as const, execution:{...initialExecution(),collaboration:'supervisor' as const}};
+    await mount({...session,draft:current});
+    expect(button('应用执行底座').textContent).toContain('Pi');
+    expect(host.textContent).toContain('Pi 不支持多智能体协作');
+    expect(button('保存 Agent').disabled).toBe(true);
+    expect(draftChanged({...session,draft:{...draft,runtime:'pi'},saved:draft})).toBe(true);
+    expect(writes).toEqual([]);
+  });
+
+  it('知识库挂载只保存标识和修订号，预览展示真实名称', async () => {
+    serve(({body, key}) => {
+      if (body.action !== 'save') throw Error('意外操作');
+      return Response.json({...session, revision:2, lastRequestKey:key, draft:body.draft, saved:body.draft});
+    });
+    await mount({...session, saved:draft});
+    await click('知识库');
+    await advance(30);
+    await flush(() => field('挂载 售后政策').click());
+    expect(host.querySelector('.binding-picker__count')?.textContent).toContain('已关联 1 项');
+    await click('预览');
+    await advance(30);
+    expect(document.querySelector('.ab-preview-knowledge')?.textContent).toContain('售后政策');
+    await click('继续编辑');
+    await click('保存 Agent');
+    expect(writes.map(w => w.body)).toEqual([{action:'save',revision:1,draft:{...draft,
+      execution:initialExecution(), knowledgeBindings:[{id:'11111111-1111-4111-8111-111111111111',revision:'3'}]}}]);
+  });
+
+  it('预览最新主从草稿和实际挂载项，不额外提交修改', async () => {
+    serve(() => { throw Error('不应写入'); });
+    const current = {...draft, skillVersionIds:['shipping-v2'], memoryResourceIds:['preference'],
+      mcpConnectionIds:[mcp, 'retired-mcp'], execution:{...initialExecution(),collaboration:'supervisor' as const,
+        members:[{id:'shipping',name:'配送客服',role:'跟踪配送',deploymentId:''},{id:'order',name:'订单客服',role:'核对商品',deploymentId:assistant}]}};
+    await mount({...session,draft:current});
+    expect(host.querySelector('[aria-label="创建会话"]')).toBeNull();
+    expect(host.querySelector('.ab-shortcuts')).toBeNull();
+    expect(Array.from(host.querySelectorAll('.ab-tabs button'), button => button.textContent?.replace(/\d+$/, ''))).toEqual(['Agent 配置','Skills','MCP','知识库']);
+    await fill('Agent 名称', '最新客服');
+    await click('预览');
+    const dialog = document.querySelector('[role="dialog"]')!;
+    for (const text of ['共 3 个智能体','主从协作','最新客服','订单客服','配送客服','跟踪配送','物流追踪','订单查询','客户偏好','资源暂不可用','知识库','未挂载'])
+      expect(dialog.textContent).toContain(text);
+    expect(dialog.textContent).not.toContain('retired-mcp');
+    expect([...dialog.querySelectorAll('.ab-roster small')].map(n=>n.textContent)).toEqual(['B','B','A']);
+    await click('继续编辑');
+    expect(field('Agent 名称').value).toBe('最新客服');
+    expect(writes).toEqual([]);
+  });
+
+  it.each([true, false])('重新打开已保存的主从草稿时按原授权提示，原授权为 %s', async granted => {
+    serve(() => { throw Error('预览不应提交'); });
+    const execution = {...initialExecution(), collaboration:'supervisor' as const,
+      members:[{id:'shipping', name:'配送客服', role:'查询包裹', deploymentId:''}]};
+    const saved = {...draft, execution};
+    const application = {application:{id:'saved'},draft:{definition:{
+      execution:{collaboration:'supervisor'},
+      members:[{key:'main',allowTargets:granted ? ['member_shipping'] : []},{key:'member_shipping'}],
+    }}} as Session['application'];
+    await mount({...session, saved, draft:saved, application});
+    await click('预览');
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain('配送客服');
+    expect(dialog.textContent?.includes('委派授权')).toBe(!granted);
+    expect(writes).toEqual([]);
+  });
+
+  it('助手提出主从协作时先显示职责，确认后才纳入预览', async () => {
+    const execution = {...initialExecution(), collaboration:'supervisor' as const,
+      members:[{id:'shipping', name:'配送客服', role:'查询包裹', deploymentId:''}]};
+    const pending:Session = {...session, pending:{execution}, turns:[{input:'增加配送客服',reply:'',state:'pending',summary:['待确认 · 主从协作']}]};
+    serve(({key}) => Response.json({...session, revision:2, draft:{...draft,execution}, lastRequestKey:key}));
+    await mount(pending);
+    expect(host.querySelector('.ab-summary')?.textContent).toContain('配送客服 · 查询包裹 · 跟随主模型');
+    await click('预览');
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('共 1 个智能体');
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('待确认的修改尚未应用');
+    await click('关闭预览');
+    await click('确认修改');
+    await click('预览');
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('共 2 个智能体');
+    expect(writes.map(w => w.body.action)).toEqual(['approve']);
+  });
+
+  it('主从成员通过手动同步和保存一起提交，成员模型可跟随主模型', async () => {
+    let synced = {...session};
+    serve(({key,body}) => {
+      if (body.action !== 'edit' && body.action !== 'save') throw Error('意外请求');
+      synced = {...synced, revision:body.revision+1, draft:body.draft ?? synced.draft, lastRequestKey:key};
+      return Response.json(synced);
+    });
+    await mount(session);
+    await flush(() => host.querySelector<HTMLInputElement>('[aria-label="主从协作"]')!.click());
+    for (const [i, name] of ['客服一','客服二'].entries()) {
+      await click('添加子智能体');
+      await fill('子智能体 '+(i+1)+' 名称', name);
+      await fill('子智能体 '+(i+1)+' 职责', '解答'+name+'负责的问题');
+    }
+    await advance(1000);
+    await click('保存 Agent');
+    expect(writes.map(w => w.body.action)).toEqual(['edit','save']);
+    const expected = { collaboration:'supervisor',leader:'',members:[{name:'客服一',deploymentId:''},{name:'客服二',deploymentId:''}] };
+    expect(writes[0].body).toMatchObject({draft:{execution:expected}});
+    expect(writes[1].body).toEqual({action:'save',revision:2});
+    expect(synced.draft.execution).toMatchObject(expected);
+  });
+
   it('助手名称与模型 ID 相同时只显示一次，同名模型仍可按不同模型 ID 选择', async () => {
     index.models = [
       { id: assistant, name: 'gpt-6-astra', model: 'gpt-6-astra' },
@@ -347,7 +621,9 @@ describe('首页正式创建会话', () => {
     expect(button('保存 Agent').disabled).toBe(true);
     expect(field('Agent 名称').disabled).toBe(true);
     await click('确认修改');
-    expect(host.textContent).toContain('订单查询');
+    await click('预览');
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('订单查询');
+    await click('继续编辑');
     await click('撤销本次修改');
     expect(writes.slice(1).map(w => w.body)).toEqual([{action:'approve',revision:2},{action:'undo',revision:3}]);
     expect(new Set(writes.map(w => w.key)).size).toBe(3);
@@ -514,6 +790,18 @@ describe('首页正式创建会话', () => {
     expect(field('Agent 名称').value).toBe(draft.name);
     expect(writes).toHaveLength(1);
     expect(reads.filter(url => url === writes[0].url)).toHaveLength(2);
+  });
+
+  it.each(['required','execution','off',undefined])('内置助手只读页只展示隔离策略 %s，不推断当前可用性', async sandboxMode => {
+    vi.stubGlobal('fetch', async () => Response.json({name:'创建助手',engine:'AgentScope',sandboxMode,
+      models,version:'1.0',systemPrompt:'配置建议',tools:[],activity:[]}));
+    await flush(() => root.render(<QueryClientProvider client={client}><BuiltinAgents/></QueryClientProvider>));
+    await flush();
+    expect(host.textContent).toContain('创建助手隔离策略');
+    expect(host.textContent).toContain(sandboxMode === 'required' ? '平台统一强制隔离'
+      : sandboxMode === 'execution' ? '仅执行时隔离' : sandboxMode === 'off' ? '未启用' : '策略未确认');
+    expect(host.textContent).not.toContain('已确认整会话隔离');
+    expect(host.querySelector('input,select,button')).toBeNull();
   });
 
   it('管理员只读页查询运行环境，拒绝访问时不展示模拟信息', async () => {

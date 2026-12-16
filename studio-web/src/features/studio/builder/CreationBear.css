@@ -1,0 +1,96 @@
+.creation-bear {
+  --look-x: 0;
+  --look-y: 0;
+  --turn: 0;
+  --rise: 0;
+  --swing: 0;
+  --lift: 0px;
+  position: absolute;
+  z-index: 1;
+  bottom: 0;
+  left: max(20px, 50% - 345px);
+  width: 62px;
+  aspect-ratio: 88 / 66;
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 45% 45% 0 0;
+  background: transparent;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.creation-bear > svg { display: block; width: 100%; height: 100%; overflow: visible; transform: scaleX(var(--heading, 1)); }
+.creation-bear:focus-visible { outline: 2px solid #5892da; outline-offset: 1px; }
+.cub-lift { transform: translateY(var(--lift)); }
+.cub-foot-near { transform: translate(var(--near-x, 31px), var(--near-y, 108px)); }
+.cub-foot-far { transform: translate(var(--far-x, 57px), var(--far-y, 108px)); fill: #c27a48; }
+.cub-bob { transform: translateY(var(--bob, 0px)); }
+.cub-belly { transform: translateX(calc(var(--rise) * 9px)); }
+.cub-tail, .cub-scarf { opacity: var(--rise); }
+.cub-scarf { transform-origin: 25px 76px; transform: rotate(calc(var(--swing) * 12deg)); }
+.cub-paw-near {
+  transform: translate(calc(20px * var(--rise) - 9px * var(--swing)), calc(-23px * var(--rise)));
+}
+.cub-paw-far {
+  transform: translate(calc(-6px * var(--rise) + 10px * var(--swing)), calc(-24px * var(--rise)));
+}
+/* The body leads the walk. Keep the head at a three-quarter angle. */
+.cub-ear:nth-child(2) {
+  transform-origin: 71px 21px;
+  transform: translate(calc(-5px * var(--turn)), calc(-1px * var(--turn))) scale(calc(1 - .1 * var(--turn)));
+}
+.cub-eyes > g:first-child { transform: translateX(calc(16px * var(--turn))); }
+.cub-eyes > g:last-child {
+  transform-origin: 61px 43px;
+  transform: translateX(calc(9px * var(--turn))) scale(calc(1 - .23 * var(--turn)), calc(1 - .09 * var(--turn)));
+}
+.cub-cheeks > ellipse:first-child { transform: translateX(calc(14px * var(--turn))); }
+.cub-cheeks > ellipse:last-child {
+  transform-origin: 68px 52px;
+  transform: translateX(calc(5px * var(--turn))) scaleX(calc(1 - .44 * var(--turn)));
+}
+.cub-muzzle {
+  transform-origin: 44px 55px;
+  transform: translateX(calc(14px * var(--turn))) scaleX(calc(1 - .1 * var(--turn)));
+}
+.cub-head {
+  transform-origin: 44px 52px;
+  rotate: calc(var(--look-x) * 7deg);
+  transition: rotate .16s ease-out;
+  transform: translateX(calc(var(--rise) * 4px)) rotate(calc(var(--rise) * 3deg)) translateY(calc(var(--look-y) * 2px));
+}
+.cub-face {
+  transform: translate(calc(var(--look-x) * (4px - 2px * var(--turn))), calc(var(--look-y) * 2px));
+  transition: transform .14s ease-out;
+}
+.cub-cheeks { opacity: .72; transition: opacity .2s; }
+.cub-eyes { transform-origin: 44px 43px; animation: cub-blink 5.4s infinite; }
+.cub-heart { opacity: 0; pointer-events: none; animation: cub-love 1.2s ease-out; transform-origin: 44px 3px; }
+.creation-bear:is(:hover, :focus-visible) .cub-ear {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: cub-wiggle .55s ease-in-out 2 alternate;
+}
+.creation-bear:is(:hover, :focus-visible) .cub-cheeks { opacity: 1; }
+.creation-bear:active .cub-head { transform: translateY(4px) scaleY(.94); }
+.creation-bear[data-paused], .creation-bear[data-paused] * { animation-play-state: paused; }
+
+@keyframes cub-wiggle { 45% { scale: 1 .72; } }
+@keyframes cub-blink {
+  0%, 42%, 46%, 90%, 94%, 100% { transform: scaleY(1); }
+  44%, 92% { transform: scaleY(.08); }
+}
+@keyframes cub-love {
+  0% { opacity: 0; transform: scale(.2); }
+  18% { opacity: 1; transform: translateY(-5px) scale(1.24); }
+  70% { opacity: 1; transform: translateY(-17px); }
+  100% { opacity: 0; transform: translateY(-25px) scale(.85); }
+}
+@container (max-width: 560px) {
+  .creation-bear { width: 50px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .creation-bear, .creation-bear * { animation: none !important; transition: none; }
+  .creation-bear .cub-heart { animation: cub-love-still 1.2s !important; }
+  @keyframes cub-love-still { 0%, 75% { opacity: 1; } 100% { opacity: 0; } }
+}

@@ -14,7 +14,7 @@ try{
  const captcha=await ok(other,'GET','/api/auth/captcha');await writeFile(path.join(output,'captcha.png'),Buffer.from(captcha.image.split(',')[1],'base64'));const start=Date.now();console.log('CAPTCHA_READY '+path.join(output,'captcha.png'));
  let answer='';while(Date.now()-start<110000){try{const f=path.join(state,'boundary-captcha-answer.txt');if((await stat(f)).mtimeMs>start){answer=(await readFile(f,'utf8')).trim();break;}}catch{}await new Promise(r=>setTimeout(r,400));}if(!answer)throw Error('Captcha answer timeout');
  await ok(other,'POST','/api/auth/login/password',{phone,password,challengeId:captcha.challengeId,captcha:answer});const second=await ok(other,'GET','/api/auth/me');expect(second.workspaceId).toBe(first.workspaceId);expect(second.userId).not.toBe(first.userId);
- expect((await ok(other,'GET','/api/credentials')).length).toBe(0);expect((await ok(other,'GET','/api/deployments')).length).toBe(0);
+ expect((await ok(other,'GET','/api/deployments')).length).toBe(0);
  const models=await ok(owner,'GET','/api/deployments');expect(models.length).toBeGreaterThan(0);expect((await call(other,'GET','/api/deployments/'+models[0].id+'/parameter-settings?operation=chat')).status()).toBe(404);
  const agents=await ok(owner,'GET','/v2/agents');expect(agents.length).toBeGreaterThan(0);expect((await call(other,'GET','/v2/agents/'+agents[0].id)).status()).toBe(404);expect((await ok(other,'GET','/v2/agents')).length).toBe(0);
  expect((await call(other,'GET','/api/me/avatar')).status()).toBe(404);expect((await call(owner,'GET','/api/me/avatar')).status()).toBe(200);

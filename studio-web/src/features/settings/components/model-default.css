@@ -1,0 +1,44 @@
+.model-default {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 16px;
+  margin: 0 0 20px;
+  border: 1px solid #e1e6ed;
+  border-radius: 12px;
+}
+.model-default-info {
+  flex: 1 1 300px;
+  min-width: 0;
+}
+.model-default-info strong,
+.model-default-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.model-default-info strong {
+  margin-bottom: 4px;
+  font-size: 14px;
+}
+.model-default-info svg {
+  width: 15px;
+  height: 15px;
+}
+.model-default-actions {
+  flex: 1 1 310px;
+  max-width: 430px;
+  min-width: 0;
+}
+.model-default-actions .select-trigger {
+  min-width: 0;
+  flex: 1;
+}
+.model-default-actions .btn {
+  flex: none;
+}
+.model-default > .form-error {
+  flex-basis: 100%;
+  margin: 0;
+}

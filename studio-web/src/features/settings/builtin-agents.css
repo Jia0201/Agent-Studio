@@ -1,0 +1,34 @@
+.builtin-agents { max-width:890px; font-size:13px; }
+.builtin-agents header, .builtin-agents h3, .builtin-agents header span, .builtin-agents summary { display:flex; align-items:center; gap:9px; }
+.builtin-agents header h2 { margin:0; font-size:18px; }
+.builtin-agents header span { margin-left:auto; background:#f3f5f7; border-radius:7px; padding:4px 9px; color:#606b76; font-size:12px; gap:5px; }
+.builtin-agents svg { width:16px; height:16px; }
+.builtin-agents header span svg { width:13px; }
+.builtin-agents p { margin:5px 0 0; color:#697482; font-size:13px; }
+.builtin-agents article { margin-top:21px; border:1px solid #e2e6eb; border-radius:15px; padding:0 23px; }
+.builtin-agents article header { padding:21px 0; gap:14px; }
+.builtin-agents article header>div:first-child { display:grid; place-items:center; flex:none; width:46px; height:46px; background:#f2f4f6; border-radius:13px; }
+.builtin-agents .studio-brand-mark { width:26px; height:26px; }
+.builtin-agents h3,.builtin-agents summary { font-size:14px; font-weight:600; }
+.builtin-agents header h3 { font-size:16px; flex-wrap:wrap; }
+.builtin-agents small { font-size:13px; font-weight:400; color:#707c89; }
+.builtin-agents dl { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); padding:18px 22px; gap:17px; background:#f8f9fb; border-radius:10px; margin:0 0 7px; }
+.builtin-agents dt { color:#687381; margin-bottom:3px; font-size:12px; }
+.builtin-section { padding:18px 0; }
+.builtin-agents details { border-top:1px solid #e7eaf0; }
+.builtin-agents summary { cursor:pointer; }
+.builtin-agents summary::after { content:''; margin-left:auto; width:7px; height:7px; transform:rotate(45deg); border:solid #647080; border-width:0 1px 1px 0; }
+.builtin-agents [open] summary::after { transform:rotate(225deg); }
+.builtin-mode { margin-top:13px; display:flex; gap:20px; color:#616b77; }
+.builtin-mode strong { color:#343b44; font-weight:500; flex:none; }
+@media(max-width:650px) {
+ .builtin-agents article { padding:0 15px; }
+ .builtin-agents dl { grid-template-columns:1fr; }
+ .studio-settings-content:has(.builtin-agents) { padding:18px 14px; }
+}
+.builtin-agents article { overflow-wrap:anywhere; }
+.builtin-section h4 { margin:16px 0 4px; font-size:13px; }
+.builtin-section pre { padding:14px; background:#f8f9fb; border-radius:9px; white-space:pre-wrap; font:inherit; font-size:13px; line-height:1.75; max-height:320px; overflow:auto; }
+.builtin-activity { display:flex; flex-wrap:wrap; gap:6px 14px; padding-top:13px; font-size:13px; }
+.builtin-activity time { color:#687381; }
+.builtin-activity small { width:100%; font-size:11px; }

@@ -2,10 +2,10 @@ import {test,expect,type Page} from '@playwright/test';
 import {mkdir} from 'node:fs/promises';
 import {uiFixture,appId,homeId,longName} from './ui-fixtures';
 // Controlled data validates UI states, not vendor execution or production deployment.
-const output='output/ui-redesign/screenshots';
+const output=process.env.UI_SCREENSHOT_DIR || 'output/ui-redesign/screenshots';
 async function shot(page:Page,name:string){await expect.poll(()=>page.locator('.workarea,.debug-inner').evaluateAll(nodes=>nodes.flatMap(node=>node.getAnimations()).filter(a=>a.playState==='running').length)).toBe(0);await mkdir(output,{recursive:true});await page.screenshot({path:`${output}/${name}-1920.png`});}
 const toolbar=(page:Page)=>page.locator('.as-header');
-async function openPreview(page:Page){await page.goto('/#/agents');await page.locator('.as-app-card').click();await expect(page).toHaveURL(/agents\/overview/);await expect(toolbar(page).getByRole('button',{name:'编排',exact:true})).toBeVisible();await expect(page.getByText('只读预览',{exact:true})).toHaveCount(0);}
+async function openPreview(page:Page){await page.goto('/agents');await page.locator('.as-app-card').click();await expect(page).toHaveURL(/agents\/overview/);await expect(toolbar(page).getByRole('button',{name:'编排',exact:true})).toBeVisible();await expect(page.getByText('只读预览',{exact:true})).toHaveCount(0);}
 test('模型工具栏同排、双模型独立与固定操作不重复',async({page})=>{
  await uiFixture(page);await page.goto('/#/playground/chat');
  const bar=page.getByTestId('chat-topbar');await expect(bar).toBeVisible();
@@ -19,9 +19,8 @@ test('模型工具栏同排、双模型独立与固定操作不重复',async({pa
  await page.getByRole('navigation',{name:'模型实验类型'}).getByRole('button',{name:'图像',exact:true}).click();await expect(page.getByRole('button',{name:'双模型',exact:true})).toHaveCount(0);
 });
 test('Agent 默认只读预览、长名称和版本抽屉',async({page})=>{
- await uiFixture(page);await openPreview(page);await expect(page.getByLabel('成员名称',{exact:true})).toHaveCount(0);await expect(page.locator('.as-tabs')).toHaveCount(0);await expect(toolbar(page).getByRole('button',{name:'运行记录',exact:true})).toBeVisible();await shot(page,'agent-preview');
- await toolbar(page).getByRole('button',{name:'运行记录',exact:true}).click();await expect(page.getByRole('dialog')).toBeVisible();await shot(page,'agent-preview-runs');await page.getByRole('button',{name:'关闭运行记录'}).click();await expect(page).toHaveURL(/agents\/overview/);
- await toolbar(page).getByRole('button',{name:'版本',exact:true}).click();await expect(page.getByRole('dialog')).toContainText('正式版本');const box=await page.getByRole('dialog').boundingBox();expect(Math.abs(box!.x+box!.width/2-960)).toBeLessThan(2);expect(Math.abs(box!.y+box!.height/2-540)).toBeLessThan(2);await shot(page,'versions-published');await page.getByRole('button',{name:'关闭版本'}).click();
+ await uiFixture(page);await openPreview(page);await expect(page.getByLabel('成员名称',{exact:true})).toHaveCount(0);await expect(page.locator('.as-tabs')).toHaveCount(0);await expect(toolbar(page).getByRole('button',{name:'运行记录',exact:true})).toHaveCount(0);await shot(page,'agent-preview');
+ await toolbar(page).getByRole('button',{name:'版本与发布',exact:true}).click();await expect(page.getByRole('dialog')).toContainText('正式版本');const box=await page.getByRole('dialog').boundingBox();expect(Math.abs(box!.x+box!.width/2-960)).toBeLessThan(2);expect(Math.abs(box!.y+box!.height/2-540)).toBeLessThan(2);await shot(page,'versions-published');await page.getByRole('button',{name:'关闭版本与发布'}).click();
  const name=page.locator('.as-header h1 .name-text');await name.focus();await expect(page.getByRole('tooltip')).toHaveText(longName);await page.keyboard.press('Escape');
 });
 test('编排直接进入成员配置主页面，基础配置优先且保存保留输入',async({page})=>{
@@ -29,13 +28,14 @@ test('编排直接进入成员配置主页面，基础配置优先且保存保�
  const views=page.getByRole('group',{name:'预览视图'});await expect(views).toBeVisible();await expect(toolbar(page).getByRole('button',{name:'关系画布',exact:true})).toHaveCount(0);
  await page.getByRole('button',{name:'放大画布'}).click();await views.getByRole('button',{name:'成员列表',exact:true}).click();await shot(page,'agent-preview-member-list');await views.getByRole('button',{name:'关系画布',exact:true}).click();
  await toolbar(page).getByRole('button',{name:'编排',exact:true}).click();await expect(page).toHaveURL(/agents\/members/);await expect(page.locator('.as-member-config--page')).toBeVisible();await expect(page.locator('.as-editing-layout')).toBeHidden();await expect(page.locator('.as-member-drawer')).toHaveCount(0);
- await expect(toolbar(page).getByRole('button',{name:'运行记录',exact:true})).toHaveCount(0);await expect(page.getByRole('button',{name:'JSON 配置',exact:true})).toHaveCount(0);await expect(page.getByText('测试对比',{exact:true})).toHaveCount(0);await expect(page.getByLabel('最大轮次',{exact:true})).toHaveCount(0);
+ await expect(toolbar(page).getByRole('button',{name:'运行记录',exact:true})).toHaveCount(0);await expect(page.getByRole('button',{name:'JSON 配置',exact:true})).toHaveCount(0);await expect(page.getByText('测试对比',{exact:true})).toHaveCount(0);await expect(page.getByLabel('最大轮次',{exact:true})).toBeHidden();
  await page.getByLabel('成员名称',{exact:true}).fill('主智能体改名');await expect(page.getByText('未保存',{exact:true})).toBeVisible();await shot(page,'agent-member-page-unsaved');
  await page.locator('.as-member-list button').filter({hasText:'客户服务智能体'}).click();await expect(page.getByLabel('系统提示词',{exact:true})).toHaveValue('回答售后政策问题。');await page.locator('.as-member-list button').filter({hasText:'主智能体改名'}).click();await expect(page.getByLabel('成员名称',{exact:true})).toHaveValue('主智能体改名');
- await page.getByText('上下文与运行限制',{exact:true}).click();await expect(page.getByLabel('最大轮次',{exact:true})).toBeVisible();await shot(page,'agent-member-advanced');await page.getByText('上下文与运行限制',{exact:true}).click();
+ const categories=page.getByRole('navigation',{name:'配置分类'});
+ await categories.getByRole('button',{name:'高级设置'}).click();await expect(page.getByLabel('最大轮次',{exact:true})).toBeVisible();await shot(page,'agent-member-advanced');await categories.getByRole('button',{name:'Agent 配置'}).click();
  control.failSave=true;await toolbar(page).getByRole('button',{name:'保存',exact:true}).click();await expect(page.locator('.as-route-warning')).toContainText('配置保存失败');await expect(page.getByLabel('成员名称',{exact:true})).toHaveValue('主智能体改名');await shot(page,'agent-member-save-failed');
  control.failSave=false;await toolbar(page).getByRole('button',{name:'保存',exact:true}).click();await expect(page.getByRole('status').filter({hasText:'已保存'})).toBeVisible();await expect(page).toHaveURL(/agents\/members/);await expect(page.getByLabel('成员名称',{exact:true})).toHaveValue('主智能体改名');expect((control.savedBodies.at(-1) as any).definition.members[0].memoryResourceIds).toEqual(['99999999-9999-4999-8999-999999999999']);
- await toolbar(page).getByRole('button',{name:'返回',exact:true}).click();await expect(page.getByRole('button',{name:'重置画布缩放'})).toHaveText('110%');await toolbar(page).getByRole('button',{name:'编排',exact:true}).click();
+ await toolbar(page).getByRole('button',{name:'概览',exact:true}).click();await expect(page.getByRole('button',{name:'重置画布缩放'})).toHaveText('110%');await toolbar(page).getByRole('button',{name:'编排',exact:true}).click();
  await page.getByLabel('成员名称',{exact:true}).fill('调试前未保存');await toolbar(page).getByRole('button',{name:'调试',exact:true}).click();await expect(page.getByRole('dialog')).toContainText('保存修改后调试');await page.getByRole('button',{name:'取消',exact:true}).click();await expect(page.getByLabel('成员名称',{exact:true})).toHaveValue('调试前未保存');await toolbar(page).getByRole('button',{name:'调试',exact:true}).click();await page.getByRole('button',{name:'保存并调试',exact:true}).click();await expect(page).toHaveURL(/agents\/debug/);await expect(page.getByRole('textbox',{name:'给 Agent 发送消息'})).toBeVisible();await shot(page,'agent-debug-empty');
 });
 for(const status of ['running','succeeded','failed'])test(`网页调试 ${status} 保留真实状态反馈和继续发送`,async({page})=>{

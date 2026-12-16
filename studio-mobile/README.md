@@ -71,7 +71,7 @@ POST 均携带 `X-Studio-Request:1`，Origin 必须与后端签发的渠道 audi
 
 类型检查、单元测试和生产构建通过。用户最新规定：所有浏览器测试必须使用 **Codex 内置浏览器**，不得启动、关闭或操作本地 Google Chrome。
 
-`pnpm test:browser` 已改为明确说明限制后非零退出，不执行浏览器，也不伪装通过。`tests/channel-browser.mjs` 为历史受控组件验证脚本，保留用于审计，**不得执行**；它曾通过 `channel:'chrome'` 启动本地 Chrome，因此其既有截图和结果不能算作本轮内置浏览器验收。
+`pnpm test:browser` 已改为明确说明限制后非零退出，不执行浏览器，也不伪装通过。[已归档的 channel-browser.mjs](../output/README.md) 为历史受控组件验证脚本，保留用于审计，**不得执行**；它曾通过 `channel:'chrome'` 启动本地 Chrome，因此其既有截图和结果不能算作本轮内置浏览器验收。
 
 历史输出 `output/channel-browser/` 标识为受控组件合同验证，使用受控宿主页和拦截 API，未调用 Java/真实 Agent/模型/MCP。最新历史记录 `2026-11-01T14-19-09.074Z` 包含 iframe/popup 握手、未知提交同键核对和 1440×900、390×844 截图。此前失败记录完整保留。
 

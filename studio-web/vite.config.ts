@@ -1,17 +1,104 @@
-import {defineConfig} from 'vite';
+import { fileURLToPath } from 'node:url';
+import { defineConfig } from 'vite';
+import { skillOcrAssets } from './config/skill-ocr.ts';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
-import {readFileSync} from 'node:fs';
-import {fileURLToPath} from 'node:url';
+import {
+  createDevProxy,
+  createSameOriginGuardPlugin,
+  resolveDevBridge,
+} from './config/vite-dev-bridge.ts';
+
+const rootDir = fileURLToPath(new URL('.', import.meta.url));
+const srcDir = fileURLToPath(new URL('./src', import.meta.url));
 
 // Local controlled-test bridge only. Credentials never enter the browser bundle.
 // Production serving requires the platform's account/channel identity integration.
-export default defineConfig(({command})=>{
-  const identity=command==='serve' && process.env.STUDIO_LOCAL_IDENTITY_FILE ? JSON.parse(readFileSync(process.env.STUDIO_LOCAL_IDENTITY_FILE,'utf8')) : null;
-  const compatibilityApi=process.env.STUDIO_COMPAT_API_URL;
-  if(compatibilityApi){const target=new URL(compatibilityApi);if(target.protocol!=='http:'||target.hostname!=='127.0.0.1'||target.username||target.password||target.pathname!=='/')throw new Error('Compatibility API must be an explicitly configured loopback HTTP origin');}
-  return {root:fileURLToPath(new URL('.',import.meta.url)),envDir:false,plugins:[react(),tailwindcss(),{name:'local-same-origin-guard',configureServer(server){server.middlewares.use((req,res,next)=>{
-    if(!compatibilityApi&&(req.url?.startsWith('/api/')||req.url?.startsWith('/agent/chat_stream/'))){res.statusCode=503;res.setHeader('Content-Type','application/json');res.end(JSON.stringify({code:'PLATFORM_API_UNAVAILABLE',message:'服务暂不可用，请稍后重试。'}));return;}
-    if(req.url?.startsWith('/v2') && (req.headers['sec-fetch-site']==='cross-site' || (req.headers.origin && req.headers.origin!=='http://127.0.0.1:5180'))){res.statusCode=403;res.end('Cross-origin request denied');return;}next();
-  });}}],server:{host:'127.0.0.1',port:5180,strictPort:true,watch:{ignored:['**/output/**','**/.playwright-cli/**','**/dist/**']},proxy:{...(compatibilityApi?{'/api':{target:compatibilityApi},'/agent/chat_stream':{target:compatibilityApi}}:{}),'/v2':{target:'http://127.0.0.1:18100',timeout:95000,proxyTimeout:90000,configure(proxy){if(identity)proxy.on('proxyReq',(req, incoming)=>{if(incoming.headers['x-studio-controlled-entry']==='1'&&!incoming.headers.cookie)req.setHeader('Authorization','Bearer '+identity.platformToken);});}}}},build:{outDir:'dist',rollupOptions:{input:{workbench:fileURLToPath(new URL('index.html',import.meta.url)),java:fileURLToPath(new URL('java.html',import.meta.url))}}}};
+export default defineConfig(({ command }) => {
+  const bridge = resolveDevBridge(command);
+
+  return {
+    root: rootDir,
+    envDir: false,
+    // The local TypeScript package changes without a lockfile/version bump.
+    // Serving it as ESM avoids stale named exports in Vite's dependency cache.
+    optimizeDeps: {
+      exclude: ['@agent-studio/contracts'],
+    },
+    resolve: {
+      alias: {
+        '@': srcDir,
+      },
+    },
+    plugins: [
+      react(),
+      skillOcrAssets(),
+      tailwindcss(),
+      createSameOriginGuardPlugin(bridge.compatibilityApi),
+    ],
+    server: {
+      host: '127.0.0.1',
+      port: 5180,
+      strictPort: true,
+      watch: {
+        ignored: ['**/output/**', '**/.playwright-cli/**', '**/dist/**'],
+      },
+      proxy: createDevProxy(bridge),
+    },
+    build: {
+      outDir: 'dist',
+      rolldownOptions: {
+        input: {
+          workbench: fileURLToPath(new URL('index.html', import.meta.url)),
+          java: fileURLToPath(new URL('java.html', import.meta.url)),
+        },
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: 'vendor-react',
+                test: /[\\/]node_modules[\\/](react|react-dom|react-router|scheduler)[\\/]/,
+                priority: 40,
+              },
+              {
+                name: 'vendor-query',
+                test: /[\\/]node_modules[\\/](@tanstack[\\/]react-query|react-hook-form)[\\/]/,
+                priority: 35,
+              },
+              {
+                name: 'vendor-radix',
+                test: /[\\/]node_modules[\\/]@radix-ui[\\/]/,
+                priority: 30,
+              },
+              {
+                name: 'vendor-icons',
+                test: /[\\/]node_modules[\\/]lucide-react[\\/]/,
+                priority: 25,
+              },
+              {
+                name: 'vendor-markdown',
+                test: /[\\/]node_modules[\\/](react-markdown|remark-|rehype-|unified|mdast-|hast-|micromark|unist-|vfile|property-information|comma-separated-tokens|space-separated-tokens|decode-named-character-reference|character-entities)/,
+                priority: 20,
+              },
+              {
+                name: 'vendor-codemirror-core',
+                test: /[\\/]node_modules[\\/](@codemirror[\\/](view|state|commands|language)|style-mod|w3c-keyname|crelt)[\\/]/,
+                priority: 24,
+              },
+              {
+                name: 'vendor-codemirror-langs',
+                test: /[\\/]node_modules[\\/](@codemirror[\\/]lang-|@lezer[\\/])/,
+                priority: 20,
+              },
+              {
+                name: 'vendor-contracts',
+                test: /[\\/]node_modules[\\/](@agent-studio[\\/]contracts|zod)[\\/]|[\\/]studio-contracts[\\/]/,
+                priority: 15,
+              },
+            ],
+          },
+        },
+      },
+    },
+  };
 });

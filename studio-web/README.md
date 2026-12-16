@@ -59,11 +59,6 @@ pnpm dev
 本地受控 Java 栈可用 `python3 ../studio-deploy/local_stack.py stop --components web`
 单独停用验证前端，不影响旧任务。
 
-## 真实页面联调
+## 浏览器验收与历史脚本
 
-`tests/account-live-probe.mjs` 通过真实验证码和私密测试账号登录；
-`tests/resource-live-probe.mjs` 验证头像读取/401、目录、厂商和模型表单；
-`tests/permissions-resources-live.mjs` 验证提示词历史、分页、API Key 管理、
-指令 Skill、MCP 配置、空间切换隔离和空闲请求。后两者使用前一项保存的私密 Cookie。
-这些脚本会在独立测试库创建明确标识的测试资源，不调用 Live 模型，也不连接测试配置中的示例厂商地址。
-新尝试分别写入 `output/resources/<timestamp>` 与 `output/permissions/<timestamp>`，失败不能被后一次成功覆盖。
+现有工作台测试入口见 `package.json`。使用内置浏览器验收页面，单元测试与历史截图分开记录。旧版直接启动本机 Chrome 的脚本已[归档](../output/README.md)，仅供核对历史流程，禁止执行。请求级检查 `tests/account-boundary-live.mjs` 和 `tests/pagination-live.mjs` 仍保留。执行前核实测试身份、环境与写入范围。

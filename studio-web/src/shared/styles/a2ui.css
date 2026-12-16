@@ -1,0 +1,67 @@
+.a2ui-message-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.a2ui-surface-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.a2ui-surface-host {
+  min-width: 0;
+  max-width: 100%;
+  --a2ui-color-primary: #2563eb;
+  --a2ui-color-on-primary: #ffffff;
+  --a2ui-color-surface: #ffffff;
+  --a2ui-color-surface-container: #f8fafc;
+  --a2ui-color-on-surface: #0f172a;
+  --a2ui-color-on-surface-variant: #475569;
+  --a2ui-color-outline: #cbd5e1;
+  --a2ui-color-outline-variant: #e2e8f0;
+  --a2ui-border-radius: 12px;
+  --a2ui-font-family: inherit;
+}
+
+.a2ui-surface-host a2ui-card {
+  display: block;
+  max-width: 100%;
+}
+
+.a2ui-surface-pending {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px dashed #cbd5e1;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 12px;
+}
+
+.a2ui-surface-error {
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  color: #991b1b;
+  font-size: 12px;
+}
+
+.a2ui-inline-markdown .markdown-message {
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.a2ui-inline-markdown .markdown-message > p:first-child {
+  margin-top: 0;
+}
+
+.a2ui-inline-markdown .markdown-message > p:last-child {
+  margin-bottom: 0;
+}

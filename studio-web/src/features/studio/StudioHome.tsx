@@ -11,6 +11,8 @@ import type { StudioPageId } from '@/router';
 import { runHref, runStatusLabels, type StudioActivity, type StudioRun } from './contracts';
 import { useAgentResources } from '@/features/agents/components/ResourceBinding';
 import { Composer } from './builder/Composer';
+import { CreationOrbit } from './builder/CreationOrbit';
+import { CreationBear } from './builder/CreationBear';
 import { BuilderWorkspace, BuilderNotice, SessionHistory } from './builder/BuilderWorkspace';
 import type { Session } from './builder/session';
 import { useBuilder } from './builder/useBuilder';
@@ -45,15 +47,18 @@ export function StudioHome({ onNavigate, onHref, deployments, active, initialSes
       <section className="studio-home-hero ab-hero" aria-label="从需求创建 Agent">
         <h1>创建 Agent 应用</h1>
         <p>描述你的业务需求，在对话中完善 Agent 配置。</p>
-        <Composer initial value={builder.input} onValue={setInput} focusToken={focus} onSend={builder.start}
-          mode={builder.preference} onMode={builder.onMode} disabled={locked} blocked={loadingDefault || !modelId || index.isError}>
-          {models.length > 0 && <div className="ab-model">
-            <Select aria-label="创建助手模型" disabled={locked} value={modelId} onValueChange={builder.selectModel}>
-              <option value="" disabled>选择创建助手模型</option>
-              {models.map(m => <option key={m.id} value={m.id}>助手 · {chatModelLabel(m.name, m.model)}</option>)}
-            </Select>
-          </div>}
-        </Composer>
+        <div className="creation-stage">
+          {active && <div className="creation-scene"><CreationOrbit /><CreationBear /></div>}
+          <Composer initial value={builder.input} onValue={setInput} focusToken={focus} onSend={builder.start} files={builder.files}
+            mode={builder.preference} onMode={builder.onMode} disabled={locked} blocked={loadingDefault || !modelId || index.isError}>
+            {models.length > 0 && <div className="ab-model">
+              <Select aria-label="创建助手模型" disabled={locked} value={modelId} onValueChange={builder.selectModel}>
+                <option value="" disabled>选择创建助手模型</option>
+                {models.map(m => <option key={m.id} value={m.id}>助手 · {chatModelLabel(m.name, m.model)}</option>)}
+              </Select>
+            </div>}
+          </Composer>
+        </div>
         <BuilderNotice builder={builder}/>
         {index.isPending || loadingDefault ? <div role="status" className="ab-hint">正在读取创建助手模型…</div> :
           !index.isError && modelId ? <div className="ab-hint">创建助手和新 Agent 优先使用个人默认模型。这里可单独切换本次创建助手的模型。</div> :

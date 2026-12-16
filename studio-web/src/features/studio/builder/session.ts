@@ -1,10 +1,13 @@
 import type { AgentApplicationDetail } from '@agent-studio/contracts/legacy/agent/applications';
 import { executionErrorText } from '@/features/agents/creation/executionErrors';
-import { api, ApiError } from '@/shared/api/client';
+import { apiResponse, ApiError } from '@/shared/api/client';
 import { chatModelErrors } from '@/shared/api/modelDefault';
 import type { RuntimeResource } from '@/features/agents/components/ResourceBinding';
+import { checkedReceipt, readBuilderReply, type BuilderRecord } from './replyStream';
 import { hashKey } from '@tanstack/react-query';
+import type { AgentRuntimeId } from '@/shared/api/runtimeApi';
 import type { ExecutionDraft } from '@/features/agents/creation/execution';
+import type { SessionFileInput, SessionFileResult, SessionIsolationMode } from '@agent-studio/contracts/legacy/agent/sandbox';
 
 export const modes = {
   auto: { label: '自动修改', help: '直接更新草稿，最后由你保存' },
@@ -17,6 +20,8 @@ export const resourceFields = {
 } as const;
 export const resourceId = (r: RuntimeResource) => r.type === 'memory' ? r.id : r.versionId;
 export type Draft = {
+  runtime?: AgentRuntimeId;
+  knowledgeBindings?: import('@/features/knowledge/api').Pin[];
   name: string; deploymentId: string | null; systemPrompt: string;
   skillVersionIds: string[]; mcpConnectionIds: string[]; memoryResourceIds: string[];
   execution?: ExecutionDraft;
@@ -24,7 +29,11 @@ export type Draft = {
 export const emptyDraft = (): Draft => ({
   name: '', deploymentId: null, systemPrompt: '', skillVersionIds: [], mcpConnectionIds: [], memoryResourceIds: [],
 });
-export type Turn = {
+export type { BuilderRecord };
+export type Turn = SessionFileResult & {
+  runId?: string;
+  records?: BuilderRecord[]; environment?: 'agentscope' | 'sandbox' | 'execution'; runner?: 'harness';
+  tools?: string[]; scripts?: string[];
   input: string; goal?: string; reply?: string; summary: string[];
   state: 'pending' | 'applied' | 'rejected' | 'undone' | 'answered';
 };
@@ -33,7 +42,8 @@ export type Session = {
   draft: Draft; turns: Turn[]; pending?: Partial<Draft>; undo?: Draft; application?: AgentApplicationDetail; saved?: Draft;
 };
 export type ModelOptions = {
-  models: { id: string; name: string; model: string }[];
+  models: { id: string; name: string; model: string; runtimes?: AgentRuntimeId[] }[];
+  sandboxMode?: SessionIsolationMode;
   defaultDeploymentId: string | null;
 };
 export type SessionIndex = ModelOptions & {
@@ -41,8 +51,8 @@ export type SessionIndex = ModelOptions & {
   preference: Mode;
 };
 export type Command =
-  | { action: 'start'; input: string; mode: Mode; builderDeploymentId: string }
-  | { action: 'message'; input: string; draft?: Draft }
+  | (SessionFileInput & { action: 'start'; input: string; mode: Mode; builderDeploymentId: string })
+  | (SessionFileInput & { action: 'message'; input: string; draft?: Draft })
   | { action: 'edit'; draft: Draft }
   | { action: 'mode'; mode: Mode }
   | { action: 'approve' | 'reject' | 'undo' }
@@ -50,15 +60,22 @@ export type Command =
 
 export const sessionsPath = '/agent-builder/sessions';
 export const sessionPath = (id: string) => sessionsPath + '/' + encodeURIComponent(id);
-export function submitCommand(id: string, revision: number, key: string, command: Command, signal: AbortSignal) {
-  return api<Session>(sessionPath(id), {
-    method: 'POST', headers: { 'Idempotency-Key': key }, signal,
+export async function submitCommand(id: string, revision: number, key: string, command: Command,
+  signal: AbortSignal, onText: (text: string) => void, onRecord: (record: BuilderRecord) => void) {
+  const streaming = command.action === 'start' || command.action === 'message';
+  const response = await apiResponse(sessionPath(id), {
+    method: 'POST', headers: { 'Idempotency-Key': key, Accept: streaming ? 'text/event-stream' : 'application/json' }, signal,
     body: JSON.stringify({ revision, ...command }),
   });
+  if (streaming && response.headers.get('content-type')?.split(';')[0].trim() === 'text/event-stream') {
+    return readBuilderReply(response, key, onText, onRecord);
+  }
+  const result: Session = await response.json();
+  return streaming ? checkedReceipt(result) : result;
 }
 
 // Compare fields explicitly because JSON object keys can change order on a database round trip.
-const fields = [...Object.keys(emptyDraft()), 'execution'] as (keyof Draft)[];
+const fields = [...Object.keys(emptyDraft()), 'execution', 'runtime', 'knowledgeBindings'] as (keyof Draft)[];
 export function changedFields(base: Draft, draft: Draft) {
   return fields.filter(key => hashKey([base[key]]) !== hashKey([draft[key]]));
 }
@@ -78,6 +95,10 @@ const errors: Record<string, string> = {
   BUILDER_PREVIEW_ONLY: '当前服务还不支持保存此执行策略。修改已保留，请确认平台版本。',
   BUILDER_SCHEMA_REQUIRED: '创建助手所需的数据库表尚未就绪，请联系平台管理员。',
   BUILDER_RUNTIME_REQUIRES_ISOLATED_SCOPE: '创建助手需要独立的运行环境，请联系平台管理员检查配置。',
+  BUILDER_SESSION_SANDBOX_UNAVAILABLE: '已要求整会话隔离，当前没有可用的沙箱节点。请联系平台管理员。',
+  BUILDER_SANDBOX_CLEANUP_UNCONFIRMED: '尚未确认隔离会话已关闭，请勿重复发送。',
+  BUILDER_SANDBOX_EXECUTION_FAILED: '创建助手在隔离会话中执行失败，本轮未应用修改。',
+  BUILDER_UNEXPECTED_TOOL_ACTIVITY: '检测到创建助手授权范围外的工具活动，本轮未应用修改。请联系平台管理员。',
   BUILDER_PENDING_CONFIRMATION: '本会话有待确认的变更，请先确认或拒绝。',
   BUILDER_SESSION_NOT_FOUND: '当前空间中未找到此创建会话。',
   BUILDER_DELIVERY_RESULT_UNKNOWN: '尚未收到创建助手的处理结果。',
@@ -94,7 +115,8 @@ export function builderError(error: unknown) {
 export function needsVerification(error: unknown) {
   if (!(error instanceof ApiError)) return true;
   const code = codeOf(error);
-  if (['BUILDER_DELIVERY_RESULT_UNKNOWN', 'BUILDER_OPERATION_IN_PROGRESS', 'BUILDER_RESULT_TIMEOUT',
+  if (['BUILDER_DELIVERY_RESULT_UNKNOWN', 'BUILDER_SANDBOX_CLEANUP_UNCONFIRMED',
+    'BUILDER_OPERATION_IN_PROGRESS', 'BUILDER_RESULT_TIMEOUT',
     'REVISION_CONFLICT', 'BUILDER_PENDING_CONFIRMATION', 'BUILDER_NOT_PENDING', 'BUILDER_NOTHING_TO_UNDO'].includes(code)) return true;
   return !errors[code] && (error.status >= 500 || [408, 409].includes(error.status));
 }

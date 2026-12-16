@@ -1,0 +1,503 @@
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { Operation, RunView, Submit } from '@agent-studio/contracts/legacy/index';
+import type { AgentView } from '@/features/agents/types';
+import { homeList } from '@/features/experience/api/mobileHomeQueries';
+import { useRuns } from '@/features/playground/useRuns';
+import { mcpQuery, skillsQuery } from '@/features/resources/api/directoryQueries';
+import {
+  readAppearancePreferences,
+  type AppearancePreferences,
+} from '@/features/settings/appearance';
+import { AgentSidebar } from '@/layout/AgentSidebar';
+import { StudioHeader, useNarrowViewport } from '@/layout/StudioHeader';
+import { A2uiThemeProvider } from '@/shared/ui/A2uiMessage';
+import {
+  STUDIO_LOCATION_CHANGE,
+  WorkbenchRoutes,
+  agentHref,
+  modelHref,
+  readStudioLocation,
+  studioHref,
+  studioPages,
+  type Route,
+  type StudioPageId,
+} from '@/router';
+import {
+  api,
+  errorText,
+  type Actor,
+  type Deployment,
+} from '@/shared/api/client';
+import { ENABLE_VECTOR } from '@/shared/config/features';
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '@/shared/ui';
+
+const Workbench = lazy(() =>
+  import('@/features/playground/Workbench').then((m) => ({
+    default: m.Workbench,
+  }))
+);
+const Records = lazy(() =>
+  import('@/features/records/Records').then((m) => ({ default: m.Records }))
+);
+const ObservationWorkspace = lazy(() =>
+  import('@/features/records/ObservationWorkspace').then((m) => ({
+    default: m.ObservationWorkspace,
+  }))
+);
+const AgentStudioRoute = lazy(() =>
+  import('@/features/agents').then((m) => ({ default: m.AgentStudioRoute }))
+);
+
+const operationRoute = (operation: Operation): Route =>
+  operation === 'chat'
+    ? 'chat'
+    : operation === 'tts' || operation === 'asr'
+      ? 'audio'
+      : operation === 'embedding' || operation === 'rerank'
+        ? 'vector'
+        : operation === 'video'
+          ? 'video'
+          : 'image';
+
+const moduleFallback = (
+  <div className="boot-state" role="status" aria-busy="true">
+    正在加载页面…
+  </div>
+);
+
+// Keep a visited stateful editor mounted so tab switching preserves unsaved drafts.
+function useVisited(active: boolean) {
+  const [visited, setVisited] = useState(active);
+  useEffect(() => {
+    if (active) setVisited(true);
+  }, [active]);
+  return active || visited;
+}
+
+export interface StudioLayoutProps {
+  actor: Actor;
+  logout: () => void;
+  justEntered?: boolean;
+}
+
+export function StudioLayout({
+  actor,
+  logout,
+  justEntered = false,
+}: StudioLayoutProps) {
+  const client = useQueryClient();
+  const routerLocation = useLocation();
+  const routerNavigate = useNavigate();
+
+  const routeLocation = useMemo(
+    () =>
+      readStudioLocation(
+        routerLocation.pathname,
+        routerLocation.search,
+        ENABLE_VECTOR
+      ),
+    [routerLocation.pathname, routerLocation.search]
+  );
+
+  // Sync legacy/standalone commitStudioLocation events into React Router state.
+  useEffect(() => {
+    const syncExternal = (event: Event) => {
+      const detail = (event as CustomEvent<{ href?: string; replace?: boolean }>)
+        .detail;
+      const target =
+        detail?.href ?? `${window.location.pathname}${window.location.search}`;
+      const current = `${routerLocation.pathname}${routerLocation.search}`;
+      if (target && target !== current) {
+        void routerNavigate(target, { replace: Boolean(detail?.replace) });
+      }
+    };
+    window.addEventListener(STUDIO_LOCATION_CHANGE, syncExternal);
+    return () =>
+      window.removeEventListener(STUDIO_LOCATION_CHANGE, syncExternal);
+  }, [routerLocation.pathname, routerLocation.search, routerNavigate]);
+
+  // Normalize non-canonical paths (e.g. trailing slash or disabled vector route).
+  useEffect(() => {
+    if (routeLocation.canonicalPath) {
+      void routerNavigate(routeLocation.canonicalPath, { replace: true });
+    }
+  }, [routeLocation.canonicalPath, routerNavigate]);
+
+  const { route, page, navigationPage } = routeLocation;
+  const agentView = routeLocation.agentView as AgentView;
+
+  const [currentApplication, setCurrentApplication] = useState<{
+    name: string;
+    id: string;
+  } | null>(null);
+  const onApplicationChange = useCallback(
+    (name: string, id: string) => setCurrentApplication({ name, id }),
+    []
+  );
+  const agentNavigation = useRef<((view: AgentView) => void) | null>(null);
+  const registerAgentNavigation = useCallback(
+    (handler: ((view: AgentView) => void) | null) => {
+      agentNavigation.current = handler;
+    },
+    []
+  );
+
+  const narrow = useNarrowViewport();
+  const [sidebarOpen, setSidebarOpen] = useState(() => {
+    const saved = localStorage.getItem('studio:sidebar-open');
+    return saved === null
+      ? !matchMedia('(max-width:820px)').matches
+      : saved === 'true' && !matchMedia('(max-width:820px)').matches;
+  });
+  const [preferences, setPreferences] = useState(readAppearancePreferences);
+  useEffect(() => {
+    document.documentElement.dataset.studioMotion = preferences.motion
+      ? 'on'
+      : 'off';
+    return () => {
+      delete document.documentElement.dataset.studioMotion;
+    };
+  }, [preferences.motion]);
+  const changePreferences = (value: AppearancePreferences) => {
+    setPreferences(value);
+    localStorage.setItem('studio:appearance', JSON.stringify(value));
+  };
+
+  const [notice, setNotice] = useState('');
+  const [restore, setRestore] = useState<{
+    conversationId: string;
+    runs: RunView[];
+    nonce: number;
+  }>();
+  const [replay, setReplay] = useState<{ snapshot: Submit; nonce: number }>();
+  const [inspect, setInspect] = useState<{
+    run: RunView;
+    attemptId?: string;
+    nonce: number;
+  }>();
+  const { runs, upsert, reconnecting } = useRuns();
+
+  const working = ['chat', 'text', 'image', 'audio', 'video', 'decision', 'vector'].includes(
+    route
+  );
+  const showModelWorkbench = useVisited(working);
+  const showAgentWorkbench = useVisited(route === 'agent');
+  const needsModelSettings = working || route === 'models';
+  const needsModelFilters =
+    route === 'studio' &&
+    page === 'P20' &&
+    routeLocation.observationTab === 'usage';
+
+  const deployments = useQuery({
+    queryKey: ['deployments'],
+    enabled: needsModelSettings || needsModelFilters,
+    queryFn: () => api<Deployment[]>('/deployments'),
+  });
+
+  const navigateHref = useCallback(
+    (href: string) => {
+      const normalized = href.startsWith('/') ? href : `/${href}`;
+      const proceed = () => {
+        const next = readStudioLocation(normalized, '', ENABLE_VECTOR);
+        void routerNavigate(next.href);
+        if (matchMedia('(max-width:820px)').matches) setSidebarOpen(false);
+      };
+      const event = new CustomEvent('studio:before-navigate', {
+        cancelable: true,
+        detail: { href: normalized, proceed },
+      });
+      if (window.dispatchEvent(event)) proceed();
+    },
+    [routerNavigate]
+  );
+
+  const navigate = useCallback(
+    (next: Route) =>
+      navigateHref(
+        modelHref(next === 'vector' && !ENABLE_VECTOR ? 'chat' : next)
+      ),
+    [navigateHref]
+  );
+
+  const navigateAgent = useCallback(
+    (view: AgentView, params?: URLSearchParams, owner?: StudioPageId) => {
+      navigateHref(agentHref(view, params, owner));
+    },
+    [navigateHref]
+  );
+
+  const navigatePage = useCallback(
+    (target: StudioPageId) => {
+      const item = studioPages.find((candidate) => candidate.id === target);
+      if (!item) return;
+      const next = readStudioLocation(item.href, '', ENABLE_VECTOR);
+      if (next.route === 'agent' && agentNavigation.current) {
+        agentNavigation.current(next.agentView as AgentView);
+        return;
+      }
+      navigateHref(item.href);
+    },
+    [navigateHref]
+  );
+
+  useEffect(() => {
+    document.title = `${routeLocation.label} · AgentStudio`;
+  }, [routeLocation.label]);
+  useEffect(() => {
+    if (!narrow) localStorage.setItem('studio:sidebar-open', String(sidebarOpen));
+  }, [sidebarOpen, narrow]);
+  useEffect(() => {
+    if (narrow) setSidebarOpen(false);
+  }, [narrow]);
+  useEffect(() => {
+    if (!notice) return;
+    const timeout = setTimeout(() => setNotice(''), 5000);
+    return () => clearTimeout(timeout);
+  }, [notice]);
+
+  const refresh = async () => {
+    await client.invalidateQueries({ queryKey: ['deployments'] });
+  };
+
+  const lastModelRoute = useRef<Route>('chat');
+  if (working) lastModelRoute.current = route as Route;
+  const environment =
+    actor.environment === 'test'
+      ? '测试环境'
+      : actor.environment === 'production'
+        ? '正式环境'
+        : '开发环境';
+
+  const topbar = {
+    sidebarOpen: true,
+    openSidebar: () => setSidebarOpen(true),
+    environment: '',
+    mockEnabled: false,
+  };
+
+  const prefetchDirectory = (target: StudioPageId) => {
+    if (target === 'P13') void client.prefetchQuery(skillsQuery(client));
+    if (target === 'P15') void client.prefetchQuery(mcpQuery(client));
+    if (target === 'P18') void client.prefetchQuery(homeList(client));
+  };
+
+  const sidebar = (
+    <AgentSidebar
+      onDirectoryIntent={prefetchDirectory}
+      page={navigationPage}
+      onNavigate={navigatePage}
+      close={() => setSidebarOpen(false)}
+      expanded={sidebarOpen}
+      applicationName={currentApplication?.name}
+      applicationHref={
+        currentApplication
+          ? agentHref('preview', { application: currentApplication.id })
+          : undefined
+      }
+      onCurrentApplication={() => agentNavigation.current?.('preview')}
+    />
+  );
+
+  return (
+    <div
+      className={`studio-shell ${sidebarOpen ? 'studio-sidebar-open' : 'studio-sidebar-collapsed'} studio-density-${preferences.density} ${preferences.motion ? '' : 'studio-reduced-motion'} ${justEntered ? 'studio-shell--entering' : ''}`}
+    >
+      {narrow ? (
+        <Dialog open={sidebarOpen} onOpenChange={setSidebarOpen}>
+          <DialogContent
+            className="studio-mobile-sidebar"
+            onOpenAutoFocus={(event) => {
+              event.preventDefault();
+              document
+                .querySelector<HTMLAnchorElement>(
+                  '.studio-mobile-sidebar .studio-sidebar-brand>a'
+                )
+                ?.focus();
+            }}
+          >
+            <DialogTitle className="sr-only">工作台导航</DialogTitle>
+            <DialogDescription className="sr-only">
+              选择页面后关闭侧边栏；不会停止正在运行的任务。
+            </DialogDescription>
+            {sidebar}
+          </DialogContent>
+        </Dialog>
+      ) : (
+        sidebar
+      )}
+      <div className="studio-workspace">
+        <StudioHeader
+          actor={actor}
+          page={page}
+          routeLocation={routeLocation}
+          sidebarOpen={sidebarOpen}
+          toggleSidebar={() => setSidebarOpen((value) => !value)}
+          logout={logout}
+          onNavigate={navigatePage}
+          onHref={navigateHref}
+        />
+        <A2uiThemeProvider>
+        <div className="studio-page-viewport">
+          <WorkbenchRoutes
+            actor={actor}
+            topbar={topbar}
+            deployments={deployments.data ?? []}
+            refreshModels={refresh}
+            notify={setNotice}
+            preferences={preferences}
+            onPreferences={changePreferences}
+            onNavigatePage={navigatePage}
+            onHref={navigateHref}
+          />
+          <Suspense fallback={moduleFallback}>
+            {showModelWorkbench && (
+              <div className="studio-model-host" hidden={!working}>
+                <div className="workbench-host">
+                  <Workbench
+                    modalities={
+                      <nav
+                        className="studio-modality-tabs"
+                        aria-label="模型实验类型"
+                      >
+                        {(
+                          [
+                            ['chat', '语言'],
+                            ['text', '视觉'],
+                            ['image', '图像'],
+                            ['audio', '音频'],
+                            ['video', '视频'],
+                            ['decision', '决策 JEV'],
+                          ] as const
+                        ).map(([id, label]) => (
+                          <button
+                            type="button"
+                            key={id}
+                            aria-current={route === id ? 'page' : undefined}
+                            onClick={() => navigate(id)}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </nav>
+                    }
+                    route={lastModelRoute.current}
+                    visible={working}
+                    isAdmin={actor.role === 'admin'}
+                    sidebarOpen
+                    environment=""
+                    onOpenSidebar={() => setSidebarOpen(true)}
+                    role={actor.role === 'admin' ? '管理员' : '成员'}
+                    mockEnabled={false}
+                    deployments={deployments.data ?? []}
+                    runs={runs}
+                    upsert={upsert}
+                    reconnecting={reconnecting}
+                    notify={setNotice}
+                    restore={restore}
+                    replay={replay}
+                    inspect={inspect}
+                    onConfigure={() => navigate('models')}
+                  />
+                </div>
+              </div>
+            )}
+            <ObservationWorkspace
+              active={route === 'studio' && page === 'P20'}
+              location={routeLocation}
+              onHref={navigateHref}
+              records={(recordRoute, options) => (
+                <Records
+                  {...options}
+                  topbar={topbar}
+                  route={recordRoute}
+                  deployments={deployments.data ?? []}
+                  notify={setNotice}
+                  onRestore={(id, loaded) => {
+                    upsert(loaded);
+                    setRestore({
+                      conversationId: id,
+                      runs: loaded,
+                      nonce: Date.now(),
+                    });
+                    navigate('chat');
+                  }}
+                  onReplay={(snapshot) => {
+                    setReplay({ snapshot, nonce: Date.now() });
+                    navigate(
+                      snapshot.operation === 'chat'
+                        ? 'text'
+                        : snapshot.operation === 'tts' ||
+                            snapshot.operation === 'asr'
+                          ? 'audio'
+                          : snapshot.operation === 'embedding' ||
+                              snapshot.operation === 'rerank'
+                            ? 'vector'
+                            : snapshot.operation === 'video'
+                              ? 'video'
+                              : 'image'
+                    );
+                  }}
+                  onInspect={(run, attemptId) => {
+                    upsert([run]);
+                    setInspect({ run, attemptId, nonce: Date.now() });
+                    navigate(
+                      ENABLE_VECTOR ||
+                        !['embedding', 'rerank'].includes(
+                          run.snapshot.operation
+                        )
+                        ? operationRoute(run.snapshot.operation)
+                        : 'text'
+                    );
+                  }}
+                />
+              )}
+            />
+            {showAgentWorkbench && (
+              <div
+                className="agent-workbench-host"
+                hidden={route !== 'agent'}
+              >
+                <AgentStudioRoute
+                  active={route === 'agent'}
+                  sidebarOpen
+                  openSidebar={() => setSidebarOpen(true)}
+                  view={agentView}
+                  navigationPage={navigationPage}
+                  onBackToModule={() => navigateHref(studioHref(navigationPage))}
+                  onViewChange={navigateAgent}
+                  workspaceName={actor.workspaceName}
+                  environment={environment}
+                  onApplicationChange={onApplicationChange}
+                  registerNavigation={registerAgentNavigation}
+                />
+              </div>
+            )}
+          </Suspense>
+        </div>
+        </A2uiThemeProvider>
+        {deployments.error && (
+          <div className="connection-error" role="alert">
+            配置加载失败：
+            {errorText(deployments.error)}{' '}
+            <Button variant="ghost" onClick={() => void refresh()}>
+              重新加载
+            </Button>
+          </div>
+        )}
+      </div>
+      {notice && (
+        <div className="toast" role="status">
+          {notice}
+        </div>
+      )}
+    </div>
+  );
+}

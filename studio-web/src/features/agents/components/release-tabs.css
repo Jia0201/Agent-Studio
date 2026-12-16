@@ -1,0 +1,93 @@
+.as-release-page.as-release-tabs {
+  min-width: 0;
+  overscroll-behavior: contain;
+}
+
+/* The modal body owns vertical scrolling, including long release lists. */
+.as-release-tabs > * {
+  flex: none;
+  min-width: 0;
+}
+
+.as-release-tabs .as-release-identity > div,
+.as-release-tabs .as-release-banner > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.as-release-tabs .as-release-member-chip .as-member-avatar,
+.as-release-tabs .as-release-banner > button {
+  flex-shrink: 0;
+}
+
+.as-release-tabs .as-release-overview > :only-child {
+  grid-column: 1 / -1;
+}
+
+.as-release-tabs .as-release-diff-picker,
+.as-release-tabs .as-release-diff-picker .select-trigger {
+  max-width: 100%;
+}
+
+.as-release-tabs .as-diff-pane .as-code {
+  max-height: min(520px, 52dvh);
+}
+
+@media (max-width: 700px) {
+  .as-version-modal > .as-release-page.as-release-tabs {
+    padding: 12px;
+    gap: 12px;
+  }
+
+  .as-release-tabs .as-version-diff {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .as-release-tabs .as-release-card__head,
+  .as-release-tabs .as-diff-pane__head {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .as-release-tabs .as-release-table {
+    display: block;
+    min-width: 0;
+  }
+
+  .as-release-tabs .as-release-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .as-release-tabs .as-release-table tbody {
+    display: block;
+  }
+
+  .as-release-tabs .as-release-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .as-release-tabs .as-release-table td {
+    display: flex;
+    align-items: center;
+    border: 0;
+    padding: 6px 12px;
+    white-space: normal;
+  }
+
+  .as-release-tabs .as-release-table td:nth-child(3) {
+    grid-area: 1 / 2;
+  }
+
+  .as-release-tabs .as-release-table td:nth-child(n+3) {
+    justify-content: flex-end;
+  }
+
+  .as-release-tabs .as-release-table tr + tr {
+    border-top: 1px solid #edf0f5;
+  }
+}

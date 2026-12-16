@@ -1,0 +1,25 @@
+/* 隔离策略与执行底座 */
+.as-runtime-selector__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.as-sandbox-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #eaf8f1;
+  border: 1px solid #cce8db;
+  color: #087a53;
+  font-size: 11px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.as-sandbox-badge svg { width: 12px; height: 12px; flex: none; }
+.as-sandbox-badge[data-isolation=execution] { background: #eef4ff; border-color: #d7e5fa; color: #20549a; }
+.as-sandbox-badge[data-isolation=off] { background: #f3f5f7; border-color: #e6eaef; color: #586574; }
+.as-runtime-selector .as-debug-muted { white-space: nowrap; }

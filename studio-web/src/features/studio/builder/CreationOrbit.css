@@ -1,0 +1,35 @@
+.creation-stage {
+  position: relative;
+  isolation: isolate;
+  container-type: inline-size;
+  margin: 18px auto 13px;
+}
+
+.creation-stage > .ab-composer.ab-initial {
+  position: relative;
+  margin-block: 0;
+  background: linear-gradient(15deg, white 46%, #ffffffeb 74%, #ffffff80);
+}
+
+/* Anchor both pieces to the top border, independent of the textarea height. */
+.creation-scene {
+  height: 0;
+  position: relative;
+  pointer-events: none;
+}
+
+.creation-orbit {
+  position: absolute;
+  pointer-events: none;
+  z-index: -1;
+  width: min(50% - 28px, 590px);
+  height: 236px;
+  top: -104px;
+  right: max(0px, 50% - 616px);
+  background: radial-gradient(ellipse 21% 46% at 79% 48%, #cef1ff67, transparent);
+}
+
+@container (max-width: 560px) {
+  .creation-scene { margin-top: 48px; }
+  .creation-orbit { height: 120px; top: -53px; width: 53%; }
+}
