@@ -10,7 +10,7 @@ import java.util.*;
 import java.util.function.Consumer;
 
 /** Translates only model I/O. AgentScope still owns tools, authorization, history and the agent loop. */
-final class ResponsesCodec {
+final class ResponsesCodec extends ModelWireCodec {
     private static final ObjectMapper JSON = new ObjectMapper()
             .enable(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY)
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);

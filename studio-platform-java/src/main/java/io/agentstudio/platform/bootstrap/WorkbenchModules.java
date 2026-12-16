@@ -41,6 +41,7 @@ import io.agentstudio.platform.observability.ObservabilityApi;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 import io.agentstudio.platform.resources.AgentIconsApi;
 import io.agentstudio.platform.resources.ExecutionResources;
+import io.agentstudio.platform.resources.ExternalAgentConnectionsApi;
 import io.agentstudio.platform.resources.InternalSkillAccess;
 import io.agentstudio.platform.resources.McpManagementApi;
 import io.agentstudio.platform.resources.McpWorkspace;
@@ -63,11 +64,12 @@ import io.agentstudio.platform.http.KnowledgeApi;
 
 import java.nio.file.*;
 import java.util.*;
+import java.util.concurrent.ThreadPoolExecutor;
 
 /** Owns the lifecycle of background tasks created by the workbench. */
 record WorkbenchModules(
         WorkbenchApi api, AgentTestingApi testing, ModelApi models, StudioDirectoryApi directory,
-        InternalSkillAccess skillAccess, SessionFiles sessionFiles)
+        InternalSkillAccess skillAccess, SessionFiles sessionFiles, ThreadPoolExecutor maintenance)
         implements AutoCloseable {
 
     static WorkbenchModules create(
@@ -109,6 +111,7 @@ record WorkbenchModules(
             PlatformConfiguration config,
             StudioExecutors pools)
             throws Exception {
+        boolean recoverModels = config.modelRecoveryEnabled();
         var scripts = SkillScripts.configured(config);
         var packages = packages(asset);
         var archive = new SkillPackagesApi(resources, packages, scripts);
@@ -131,13 +134,6 @@ record WorkbenchModules(
         if (compiler != null) compiler.knowledge(knowledge);
         store.freezeWith(new ExecutionResources(resources, scripts)::freezeDefinition);
         var avatars = avatars(accounts, asset);
-        var identity =
-                new AccountApi(
-                        accounts,
-                        origins,
-                        secureCookie,
-                        avatars,
-                        true);
         var applications = new AgentApplicationsApi(store, resources, execution);
         var publication =
                 new PublicationApi(
@@ -173,7 +169,9 @@ record WorkbenchModules(
         var models = new ModelApi(resources, accounts, pools);
         var testing = new AgentTestingApi(resources, store, execution, pools);
         var directory = new StudioDirectoryApi(resources, store, execution, pools);
+        var maintenance = pools.workers(StudioExecutors.Lane.CHALLENGE_CLEANUP);
         try {
+            var identity = new AccountApi(accounts, origins, secureCookie, avatars, true, maintenance);
             models.models.setModelAssets(media);
             var pages =
                     new DirectoryRoutes(
@@ -194,6 +192,7 @@ record WorkbenchModules(
                             channels.routes.consumers()::handleManagement,
                             channels.routes.experience()::management,
                             channels.applications::handle,
+                            new ExternalAgentConnectionsApi(resources)::handle,
                             new ModelDefaultApi(resources)::handle,
                             new AgentBuilderApi(applications, config.value("STUDIO_BUILDER_MODEL"), builderSandbox)
                                     ::handle,
@@ -231,9 +230,10 @@ record WorkbenchModules(
                             routes,
                             models,
                             new ExternalAgentApi(resources, published, accounts));
-            models.models.recover();
-            return new WorkbenchModules(api, testing, models, directory, access, files);
+            if (recoverModels) models.models.recover();
+            return new WorkbenchModules(api, testing, models, directory, access, files, maintenance);
         } catch (Exception error) {
+            StudioExecutors.stop(maintenance);
             testing.close();
             models.close();
             directory.close();
@@ -363,6 +363,7 @@ record WorkbenchModules(
 
     @Override
     public void close() {
+        StudioExecutors.stop(maintenance);
         testing.close();
         models.close();
         directory.close();

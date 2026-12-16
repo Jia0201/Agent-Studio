@@ -52,6 +52,16 @@ public final class PlatformConfiguration {
         throw new IllegalArgumentException("Expected true or false for " + name);
     }
 
+    /** Isolated previews can opt out of scanning and recovering previous model runs. */
+    public boolean modelRecoveryEnabled() {
+        return switch (env.getOrDefault("STUDIO_MODEL_RECOVERY_ENABLED", "true")) {
+            case "true" -> true;
+            case "false" -> false;
+            default -> throw new IllegalArgumentException(
+                    "STUDIO_MODEL_RECOVERY_ENABLED must be true or false");
+        };
+    }
+
     public long slowRequestMillis() {
         String raw = value("STUDIO_SLOW_REQUEST_MS");
         if (raw == null) return 500;

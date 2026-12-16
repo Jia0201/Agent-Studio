@@ -374,7 +374,7 @@ public final class ModelConversations implements AutoCloseable {
                                         epoch,
                                         now);
                                 ModelAttempts.start(c, a, run, attempt, now, snapshot);
-                                event(c, run, attempt, "queued", object());
+                                ModelEventShards.initialQueued(c, run, attempt);
                                 result.add(view(row(c, a, run, false)));
                                 ids.add(run);
                             }

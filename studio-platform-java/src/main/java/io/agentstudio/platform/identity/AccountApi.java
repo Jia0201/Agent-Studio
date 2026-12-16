@@ -10,6 +10,7 @@ import io.agentstudio.platform.transport.HttpApi;
 import io.agentstudio.platform.transport.HttpApi.Result;
 
 import java.util.*;
+import java.util.concurrent.Executor;
 
 /** Account, session and tenant endpoints. Consumer identities use their own channel handlers. */
 public final class AccountApi {
@@ -18,6 +19,7 @@ public final class AccountApi {
         Object read(WorkspaceScope scope) throws Exception;
     }
 
+    private final ChallengeCleanup cleanup;
     private final Accounts accounts;
     private final Tenants tenants;
     private final Set<String> origins;
@@ -30,13 +32,15 @@ public final class AccountApi {
             Set<String> origins,
             boolean secureCookie,
             AccountAssets assets,
-            boolean loginEntryEnabled) {
+            boolean loginEntryEnabled,
+            Executor maintenance) {
         this.accounts = accounts;
         this.tenants = new Tenants(accounts.db);
         this.origins = Set.copyOf(origins);
         this.secureCookie = secureCookie;
         this.assets = assets;
         this.loginEntryEnabled = loginEntryEnabled;
+        cleanup = new ChallengeCleanup(accounts.db, maintenance, System.currentTimeMillis());
     }
 
     public void csrf(HttpExchange x) {
@@ -74,6 +78,7 @@ public final class AccountApi {
                             HttpApi.cookie(x, "studio_challenge"),
                             HttpApi.cookie(x, "studio_browser"),
                             x.getRemoteAddress().getAddress().getHostAddress());
+            cleanup.onIssued(System.currentTimeMillis());
             cookie(x, "studio_challenge", c.id(), 120);
             cookie(x, "studio_browser", c.browser(), 86400);
             return ok(Map.of("challengeId", c.id(), "image", c.image(), "expiresIn", 120));

@@ -6,15 +6,28 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
+import io.agentscope.core.ReActAgent;
+import io.agentscope.core.agent.RuntimeContext;
+import io.agentscope.core.event.AgentResultEvent;
 import io.agentscope.core.message.*;
+import io.agentscope.core.tool.AgentTool;
+import io.agentscope.core.tool.ToolCallParam;
+import io.agentscope.core.tool.Toolkit;
 import io.agentscope.core.model.*;
+import io.agentstudio.agent.runtime.spi.RuntimeModelConfig;
+import io.agentstudio.agent.runtime.support.OpenAiCompatibleClient.ChatMessage;
+import io.agentstudio.agent.runtime.support.OpenAiCompatibleClient.ToolDefinition;
+import io.agentstudio.agent.runtime.support.PinnedModelResolver;
+import io.agentstudio.agent.runtime.support.SessionCall;
 import java.net.InetSocketAddress;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.*;
+import reactor.core.publisher.Mono;
 
 class PinnedEndpointTest {
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -32,6 +45,9 @@ class PinnedEndpointTest {
     private final List<JsonNode> lookups = new CopyOnWriteArrayList<>();
     private final List<String> paths = new CopyOnWriteArrayList<>();
     private HttpServer server;
+    private String endpoint;
+    private String modelId;
+    private PinnedModelResolver resolver;
 
     @AfterEach
     void close() {
@@ -45,7 +61,7 @@ class PinnedEndpointTest {
     private Model model(String protocol, boolean knowledge) throws Exception {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         var origin = "http://127.0.0.1:" + server.getAddress().getPort();
-        var endpoint = origin + PATH;
+        endpoint = origin + PATH;
         var pin = JSON.createObjectNode().put("protocol", protocol).put("baseUrl", endpoint)
                 .put("credentialRef", "platform-version").put("modelName", "controlled")
                 .put("requestTimeoutMs", 5000);
@@ -78,7 +94,13 @@ class PinnedEndpointTest {
         server.createContext("/", exchange -> {
             try (exchange) {
                 paths.add(exchange.getRequestURI().toString());
-                if (!("Bearer " + CREDENTIAL).equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
+                var headers = exchange.getRequestHeaders();
+                boolean authorized = "anthropic".equals(protocol)
+                        ? List.of(CREDENTIAL).equals(headers.get("x-api-key"))
+                                && List.of("2023-06-01").equals(headers.get("anthropic-version"))
+                                && !headers.containsKey("Authorization")
+                        : ("Bearer " + CREDENTIAL).equals(headers.getFirst("Authorization"));
+                if (!authorized) {
                     exchange.sendResponseHeaders(401, -1);
                     return;
                 }
@@ -86,6 +108,7 @@ class PinnedEndpointTest {
                 var reply = replies.remove();
                 var bytesOut = reply.body.getBytes(UTF_8);
                 if (reply.status == 307) exchange.getResponseHeaders().set("Location", origin + "/never");
+                if (reply.status == 503) exchange.getResponseHeaders().set("Retry-After", "0");
                 exchange.getResponseHeaders().set("Content-Type", reply.type);
                 exchange.sendResponseHeaders(reply.status, bytesOut.length);
                 exchange.getResponseBody().write(bytesOut);
@@ -93,7 +116,9 @@ class PinnedEndpointTest {
         });
         server.start();
         var env = Map.of("STUDIO_PLATFORM_RESOURCE_TOKEN",token, "STUDIO_PLATFORM_RESOURCE_URL",origin);
-        return new PinnedModelProvider(Set.of(endpoint), env::get).create("studio:" + digest);
+        modelId = "studio:" + digest;
+        resolver = new PinnedModelResolver(Set.of(endpoint), env::get);
+        return new PinnedModelProvider(Set.of(endpoint), env::get).create(modelId);
     }
 
     private static List<ChatResponse> invoke(Model model, List<Msg> input, List<ToolSchema> tools) {
@@ -262,5 +287,152 @@ class PinnedEndpointTest {
         assertEquals(List.of(PATH), paths);
         assertTrue(requests.get(0).has("messages"));
         assertFalse(requests.get(0).has("input"));
+    }
+
+    private static final String START = """
+            {"type":"message_start","message":{"id":"msg_a","type":"message","role":"assistant",
+            "content":[],"usage":{"input_tokens":11,"output_tokens":1}}}""".replace("\n", "");
+    private static final String END_BLOCK = """
+            {"type":"content_block_stop","index":0}""";
+    private static final String STOP = """
+            {"type":"message_stop"}""";
+    private static final String TOOL = """
+            {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"t_1","name":"lookup","input":{}}}""";
+    private static final String ARGUMENTS = """
+            {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\\"id\\":0}"}}""";
+    private static final String TOOL_END = """
+            {"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":6}}""";
+    private static final String ANSWER = """
+            {"type":"message","id":"msg_b","role":"assistant","stop_reason":"end_turn","content":[{"type":"text","text":"found"}]}""";
+    private static final String TEXT = """
+            {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}""";
+    private static final String TEXT_END = """
+            {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}""";
+
+    private static String delta(String text) {
+        var frame = JSON.createObjectNode().put("type", "content_block_delta").put("index", 0);
+        frame.putObject("delta").put("type", "text_delta").put("text", text);
+        return frame.toString();
+    }
+
+    @Test void anthropicNativeToolRoundTripAndUsage() throws Exception {
+        var model = model("anthropic");
+        stream(START, TOOL, ARGUMENTS, END_BLOCK, TOOL_END, STOP);
+        var events = invoke(model, INPUT, TOOLS);
+        var usage = events.get(events.size() - 1).getUsage();
+        assertEquals(11, usage.getInputTokens());
+        assertEquals(6, usage.getOutputTokens());
+        var calls = events.stream().flatMap(e -> e.getContent().stream())
+                .filter(ToolUseBlock.class::isInstance).map(ToolUseBlock.class::cast).toList();
+        assertEquals(1, calls.size());
+        var call = calls.get(0);
+        assertEquals("lookup", call.getName());
+        assertEquals("t_1", call.getId());
+        assertEquals(0, call.getInput().get("id"));
+        var first = requests.get(0);
+        assertEquals("guide", first.path("system").asText());
+        assertEquals("user", first.at("/messages/0/role").asText());
+        assertEquals("lookup", first.at("/tools/0/name").asText());
+        assertEquals("object", first.at("/tools/0/input_schema/type").asText());
+        assertEquals(200, first.path("max_tokens").asInt());
+        assertEquals(0, first.path("temperature").asDouble(-1));
+        assertFalse(first.has("stream_options") || first.toString().contains(CREDENTIAL));
+        var next = new ArrayList<>(INPUT);
+        next.add(Msg.builder().role(MsgRole.ASSISTANT).name("assistant").content(call).build());
+        next.add(Msg.builder().role(MsgRole.TOOL).name("lookup").content(
+                ToolResultBlock.text("tool value").withIdAndName(call.getId(), call.getName())).build());
+        replies.add(new Reply(200, "application/json", ANSWER));
+        assertEquals(List.of("found"), parts(invoke(model, next, TOOLS)));
+        var second = requests.get(1);
+        assertEquals("tool_use", second.at("/messages/1/content/0/type").asText());
+        assertEquals("t_1", second.at("/messages/1/content/0/id").asText());
+        assertEquals("user", second.at("/messages/2/role").asText());
+        assertEquals("t_1", second.at("/messages/2/content/0/tool_use_id").asText());
+        assertEquals("tool value", second.at("/messages/2/content/0/content").asText());
+        assertEquals(List.of(PATH, PATH), paths);
+    }
+
+    @Test void officialReActExecutesOnlyTheRequestedReadOnlyToolAndReceivesItsResult() throws Exception {
+        var model = model("anthropic");
+        var lookups = new AtomicInteger();
+        var toolkit = new Toolkit();
+        toolkit.registerAgentTool(new AgentTool() {
+            @Override public String getName() { return "lookup"; }
+            @Override public String getDescription() { return "Controlled local read"; }
+            @Override public boolean isReadOnly() { return true; }
+            @Override public Map<String, Object> getParameters() {
+                return Map.of("type", "object", "properties", Map.of("id", Map.of("type", "integer")));
+            }
+            @Override public Mono<ToolResultBlock> callAsync(ToolCallParam input) {
+                lookups.incrementAndGet();
+                return Mono.just(ToolResultBlock.text("order-" + input.getInput().get("id")));
+            }
+        });
+        stream(START, TOOL, ARGUMENTS, END_BLOCK, TOOL_END, STOP);
+        stream(START, TEXT, delta("found"), END_BLOCK, TEXT_END, STOP);
+        var agent = ReActAgent.builder().name("main").sysPrompt("test").maxIters(3)
+                .model(model).toolkit(toolkit).build();
+        var events = agent.streamEvents("look it up", RuntimeContext.empty())
+                .collectList().block(Duration.ofSeconds(10));
+        assertEquals(1, lookups.get());
+        assertEquals(List.of(PATH, PATH), paths);
+        assertTrue(requests.get(1).path("messages").toString().contains("order-0"));
+        assertTrue(events.stream().anyMatch(event -> event instanceof AgentResultEvent done
+                && "found".equals(done.getResult().getTextContent())));
+    }
+
+    @Test void anthropicHarnessUsesSameHeadersEndpointToolsAndVerifiedAttachments() throws Exception {
+        model("anthropic");
+        assertThrows(IllegalArgumentException.class, () -> resolver.resolve(modelId));
+        RuntimeModelConfig pin = resolver.resolve(modelId, true);
+        var input = List.of(ChatMessage.system("guide"), ChatMessage.user("ask"));
+        var tools = List.of(new ToolDefinition("lookup", "test", JSON.readTree("{\"type\":\"object\"}")));
+        var media = JSON.readTree("""
+                [{"mimeType":"image/png","contentBase64":"cG5n"},{"mimeType":"application/pdf","name":"q.pdf","contentBase64":"cGRm"}]""");
+        stream(START, TOOL, ARGUMENTS, END_BLOCK, TOOL_END, STOP);
+        var result = SessionModelProxy.complete(pin, Set.of(endpoint), input, tools, new SessionCall(), null, false, media);
+        assertEquals("t_1", result.toolCalls().get(0).id());
+        assertEquals("{\"id\":0}", result.toolCalls().get(0).argumentsJson());
+        assertEquals("image", requests.get(0).at("/messages/0/content/1/type").asText());
+        assertEquals("document", requests.get(0).at("/messages/0/content/2/type").asText());
+        assertEquals("application/pdf", requests.get(0).at("/messages/0/content/2/source/media_type").asText());
+        stream(START, TEXT, delta("你"), delta("好"), END_BLOCK, TEXT_END, STOP);
+        var followup = new ArrayList<>(input);
+        followup.add(ChatMessage.assistant("", result.toolCalls()));
+        followup.add(ChatMessage.tool("t_1", "lookup", "done"));
+        var answer = SessionModelProxy.complete(pin, Set.of(endpoint), followup, tools, new SessionCall(), null);
+        assertEquals("你好", answer.text());
+        assertEquals("done", requests.get(1).at("/messages/2/content/0/content").asText());
+        assertEquals(List.of(PATH, PATH), paths);
+    }
+
+    @Test void anthropicIncompleteUnauthorizedAndUncertainCallsAreNeverReplayed() throws Exception {
+        var model = model("anthropic");
+        stream(START, TOOL, ARGUMENTS, END_BLOCK, TOOL_END);
+        stream(START, TOOL.replace("lookup", "unknown"), ARGUMENTS, END_BLOCK, TOOL_END, STOP);
+        stream(START, TOOL, ARGUMENTS.replace("0}", "0"), END_BLOCK, TOOL_END, STOP);
+        stream(START, TOOL, ARGUMENTS, END_BLOCK, TEXT_END, STOP);
+        stream(START, TEXT, delta(CREDENTIAL.substring(0, 5)), delta(CREDENTIAL.substring(5)), END_BLOCK, TEXT_END, STOP);
+        stream(START, "{\"type\":\"error\",\"error\":{\"message\":\"private\"}}");
+        stream(START, TEXT, delta("test"), END_BLOCK, "[DONE]");
+        replies.add(new Reply(503, "text/plain", "private"));
+        replies.add(new Reply(307, "text/plain", "private"));
+        int count = replies.size();
+        for (int i = 0; i < count; i++) {
+            var ex = assertThrows(RuntimeException.class, () -> invoke(model, INPUT, TOOLS));
+            for (Throwable t = ex; t != null; t = t.getCause())
+                assertFalse(t.toString().contains("private") || t.toString().contains(CREDENTIAL));
+            assertEquals(i + 1, paths.size());
+        }
+        var pin = resolver.resolve(modelId, true);
+        stream(START, TOOL, ARGUMENTS, END_BLOCK, TOOL_END);
+        replies.add(new Reply(503, "text/plain", "private"));
+        for (int i = 1; i <= 2; i++) {
+            assertThrows(java.io.IOException.class, () -> SessionModelProxy.complete(
+                    pin, Set.of(endpoint), List.of(ChatMessage.user("ask")),
+                    List.of(new ToolDefinition("lookup", "test", JSON.createObjectNode())),
+                    new SessionCall(), null));
+            assertEquals(count + i, paths.size());
+        }
     }
 }

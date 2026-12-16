@@ -7,7 +7,7 @@
 ## 当前资源绑定
 
 1. Java 平台保存 Agent 配置时，冻结每个模型的 deployment、provider、credential 版本。客户端请求幂等回执先检查，再解析依赖，重试不会切换版本。
-2. 平台产生带 SHA-256 指纹的模型配置文件；文件只包含配置与固定凭据引用，没有模型 API Key。`PinnedModelProvider` 通过官方 `ModelProvider` SPI 加载它。
+2. 平台将固定模型快照写入 MySQL。快照含配置与固定凭据引用，不含 API Key。网关与官方 `ModelProvider` SPI 通过[内部模型接口](../studio-contracts/docs/internal-model-pin.md)读取快照并核对 SHA-256 指纹。
 3. SPI 用独立内部服务身份调用平台 `/internal/agent-models/{fingerprint}`。平台校验既存指纹、租户/空间/用户归属、固定版本及当前撤销状态后返回凭据；浏览器登录态不能调用该接口。
 4. 指令型 Skills 通过官方 Workspace API 写入 `skills/{name}/SKILL.md`，发布不可变 Workspace revision 后绑定官方 Agent。仅在创建请求中增加 `definitionFiles` 不会生效，因此平台实际完成 Workspace 文件写入和发布。
 5. MCP 通过独立 Java 网关授予的绑定级消费身份调用。上游端点与只读工具必须经过网关服务端审批；管理员凭据不下发给 Agent。运行定义固定资源版本与工具目录，不能绕过网关直连上游。
@@ -44,7 +44,12 @@
 
 定向单测验证了配置指纹、参数零值、内部凭据接口鉴权、固定 DNS、私网拒绝以及禁用重定向/自动重试。受控整链及浏览器结果以本轮 `studio-deploy` 验证报告为准；这些测试不代表 Live 厂商联调或公网部署成功。
 
-当前适配支持 OpenAI Chat 兼容协议及 temperature、top_p、max_tokens；其他协议或参数不能视为已经迁移。固定主从团队已增加受控装配，详见下节；其他拓扑、自定义上下文压缩、完整记忆资源接入和单 Agent 整次运行总预算/超时尚未完整承接。指令型 Skill 的加载不代表代码型 Skill 沙箱已完成；默认框架策略也不等同旧平台的全部自定义策略。
+AgentScope 的模型协议包括 OpenAI Chat、Responses 和 [Anthropic Messages](https://platform.claude.com/docs/en/api/messages/create)。平台端固定模型、凭据版本和最终地址，详见[模型快照约定](../studio-contracts/docs/agent-builder.md#创建助手和-agentscope-的模型协议)。支持模型声明允许的 `temperature`、`top_p` 和 `max_tokens`。
+
+- Messages 通过 AgentScope 现有模型 SPI 和隔离网关共用的传输适配器发送。平台配置基础地址时应包含版本路径，例如 `https://api.anthropic.com/v1`。未指定 `max_tokens` 时采用 4096。Pi、ADK 仍拒绝此协议。
+- Messages 仅处理文本、受控内联图片和 PDF、普通函数工具及结果。收到 [message_stop](https://platform.claude.com/docs/en/build-with-claude/streaming) 前不得执行工具。流中断、超过输出上限、未授权调用、签名思考块和服务端工具按失败处理。保留用户原始请求，不自动重发。
+
+固定主从团队已增加受控装配，详见下节；其他拓扑、自定义上下文压缩、完整记忆资源接入和单 Agent 整次运行总预算/超时尚未完整承接。指令型 Skill 的加载不代表代码型 Skill 沙箱已完成；默认框架策略也不等同旧平台的全部自定义策略。
 
 ## 模型观测适配
 

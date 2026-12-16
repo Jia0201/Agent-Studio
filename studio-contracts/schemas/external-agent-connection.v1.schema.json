@@ -1,0 +1,155 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/configuration",
+  "$defs": {
+    "configuration": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "\\S"
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048,
+          "pattern": "^https?://[^\\s/?#@]+(?:/[^\\s?#]*)?$"
+        },
+        "observationMode": {
+          "enum": [
+            "basic",
+            "enhanced"
+          ]
+        },
+        "credentialAlias": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9_.:-]*$"
+        },
+        "timeoutSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600
+        },
+        "goal": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "pattern": "\\S"
+        }
+      },
+      "required": [
+        "name",
+        "url",
+        "goal",
+        "observationMode",
+        "credentialAlias",
+        "timeoutSeconds"
+      ],
+      "additionalProperties": false
+    },
+    "record": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "versionId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "configuration": {
+          "$ref": "#/$defs/configuration"
+        },
+        "configurationStatus": {
+          "const": "draft"
+        },
+        "configurationValidation": {
+          "const": "valid"
+        },
+        "connectionStatus": {
+          "const": "not_tested"
+        },
+        "authenticationStatus": {
+          "const": "not_tested"
+        },
+        "capabilitiesStatus": {
+          "const": "not_tested"
+        },
+        "executionEnabled": {
+          "const": false
+        },
+        "contentSha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "minLength": 1
+        },
+        "updatedAt": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "id",
+        "revision",
+        "versionId",
+        "configuration",
+        "configurationStatus",
+        "configurationValidation",
+        "connectionStatus",
+        "authenticationStatus",
+        "capabilitiesStatus",
+        "executionEnabled",
+        "contentSha256",
+        "createdAt",
+        "updatedAt"
+      ],
+      "additionalProperties": false
+    },
+    "list": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/record"
+          }
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "additionalProperties": false
+    },
+    "validation": {
+      "type": "object",
+      "properties": {
+        "valid": {
+          "const": true
+        },
+        "configuration": {
+          "$ref": "#/$defs/configuration"
+        },
+        "networkTested": {
+          "const": false
+        }
+      },
+      "required": [
+        "valid",
+        "configuration",
+        "networkTested"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

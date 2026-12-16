@@ -1,5 +1,19 @@
 # studio-contracts
 
+2026-12-16 增加工作台私有外部 Agent 连接草稿。[配置与回执](schemas/external-agent-connection.v1.schema.json)、[TypeScript 类型](typescript/external-agent-connections.ts)和[共享正反例](fixtures/external-agent-connections.json)描述的是接入外部服务时保存的配置。已发布应用对外提供的对话 API 另见下文。
+
+工作台登录后使用 `/api/studio/external-agent-connections`，作用域来自当前会话，不接受查询参数。写操作沿用工作台的来源和 CSRF 检查。
+
+| 方法及相对路径 | 结果 |
+|---|---|
+| GET 根路径、GET `/{id}` | 本人当前租户与空间的草稿列表或单条详情 |
+| POST `/validate` | 仅检查配置，返回 `networkTested=false` |
+| POST 根路径 | 创建连接草稿，返回 201 与首个修订 |
+| PATCH `/{id}` | 提交完整配置。用单个 `If-Match` 传当前修订号的十进制正整数，冲突返回 409 |
+| GET `/{id}/versions`、GET `/{id}/versions/{revision}` | 按修订号倒序返回历史列表，或返回指定修订 |
+
+创建、修改须提供单个 `Idempotency-Key`，取值为 1 到 64 位字母、数字、下划线或短横线。同一用户在同一租户、空间及操作下复用该键，内容相同返回原回执，内容不同返回 409。只接收凭据别名，禁止填写密钥。保存后为 `draft`，连接、身份验证和能力均为 `not_tested`，`executionEnabled=false`。
+
 2026-12-16 新增[已发布智能体对话 API](docs/external-agent-v1.md)。[合同](schemas/external-agent.v1.schema.json)和[共享正反例](fixtures/external-agent-v1.json)覆盖默认 SSE、非流式 JSON、幂等重连和文件元数据。
 
 2026-12-15 新增[仅执行时隔离](docs/execution-isolation-v1.md)，平台和网关默认采用 execution。[会话模式正反例](fixtures/execution-isolation-v1.json)覆盖两种受控模式的回执和会话 ID 校验。

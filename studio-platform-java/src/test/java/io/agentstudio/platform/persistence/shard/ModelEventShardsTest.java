@@ -4,6 +4,7 @@ import static io.agentstudio.platform.persistence.Jdbc.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import io.agentstudio.platform.commons.logging.JdbcTiming;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 import io.agentstudio.platform.persistence.Jdbc;
@@ -68,6 +69,21 @@ final class ModelEventShardsTest {
                     }
                     return null;
                 });
+        // Roll back the synthetic first event so the chronology test begins at sequence zero.
+        try (var metrics = JdbcTiming.begin(); var c = db.connection()) {
+            c.setAutoCommit(false);
+            ModelEventShards.initialQueued(c, "demo-run", "a");
+            assertEquals(2, metrics.statements());
+            assertThrows(ConfigurationStore.Failure.class,
+                    () -> ModelEventShards.initialQueued(c, "demo-run", "a"));
+            assertEquals("queued", ModelEventShards.events(c, actor("s"), "demo-run", 0).get(0)
+                    .path("type").asText());
+            c.rollback();
+        }
+        assertThrows(ConfigurationStore.Failure.class, () -> db.tx(c -> {
+            ModelEventShards.initialQueued(c, "demo-run", "other");
+            return null;
+        }));
         var body =
                 ConfigurationStore.JSON.readTree(
                         """

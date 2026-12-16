@@ -8,7 +8,7 @@
     "modelName": {"type":"string", "minLength":1},
     "credentialRef": {"type":"string", "pattern":"^(platform-version|[A-Z][A-Z0-9_]{0,63})$"},
     "protocol": {"type":"string", "minLength":1,
-      "description":"openai-responses and openai-chat-full use the verified, complete platform URL in baseUrl. Legacy Chat pins use a base URL."},
+      "description":"anthropic, openai-responses and openai-chat-full use the verified, complete platform URL in baseUrl. Legacy Chat pins use a base URL."},
     "requestTimeoutMs": {"type":"integer", "minimum":1000, "maximum":300000},
     "parameters": {"type":"object"},
     "studioKnowledge": {"type":"string","pattern":"^[a-f0-9]{64}$"},
@@ -66,7 +66,7 @@
     "if":{"required":["studioKnowledge"]},
     "then":{"anyOf":[{"required":["owner"]},{"required":["source"]}]}
   },{
-    "if":{"required":["protocol"],"properties":{"protocol":{"enum":["openai-responses","openai-chat-full"]}}},
+    "if":{"required":["protocol"],"properties":{"protocol":{"enum":["openai-responses","openai-chat-full","anthropic"]}}},
     "then":{"properties":{"credentialRef":{"const":"platform-version"},"baseUrl":{"pattern":"^https?://[^/?#@\\s]+/[^?#\\s]+"}}}
   }],
   "if":{"properties":{"credentialRef":{"const":"platform-version"}}},

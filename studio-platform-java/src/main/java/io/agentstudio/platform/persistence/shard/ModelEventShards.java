@@ -91,6 +91,20 @@ public final class ModelEventShards {
             throw new IllegalStateException("Incomplete model_event shard topology");
     }
 
+    /** The caller just inserted the run and its first attempt in this transaction. */
+    public static void initialQueued(Connection c, String run, String attempt) throws Exception {
+        if (c.getAutoCommit()) throw new IllegalStateException("model_event requires transaction");
+        // Claim only a fresh cursor. A retry, obsolete attempt or duplicate cannot advance it.
+        if (update(c, "UPDATE studio_model_run_view SET event_seq=1 WHERE id=? AND attempt_id=?"
+                + " AND event_seq=0 AND EXISTS (SELECT 1 FROM studio_model_attempt"
+                + " WHERE run_id=? AND attempt_id=? AND archived_status IS NULL)",
+                run, attempt, run, attempt) != 1)
+            throw fail(409, "MODEL_ATTEMPT_CONFLICT");
+        EventFields.write(c, table(c.getCatalog(), run),
+                new Event(run, 1, attempt, "queued", System.currentTimeMillis(),
+                        ConfigurationStore.JSON.createObjectNode()));
+    }
+
     /** The main run cursor and its event share a single connection and InnoDB transaction. */
     public static void append(Connection c, String run, String attempt, String type, JsonNode body)
             throws Exception {

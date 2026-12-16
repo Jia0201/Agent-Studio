@@ -79,7 +79,9 @@ class RuntimeSelectionTest {
                 assertThrows(Failure.class, () -> RuntimePolicy.validateProtocol(pinned, "openai-responses"))
                         .getMessage());
         assertThrows(Failure.class, () -> RuntimePolicy.validateProtocol(pinned, "openai-chat-full"));
+        assertThrows(Failure.class, () -> RuntimePolicy.validateProtocol(pinned, "anthropic"));
         RuntimePolicy.validateProtocol(pinned, null);
         RuntimePolicy.validateProtocol(pinned.put("runtime", "agentscope"), "openai-responses");
+        RuntimePolicy.validateProtocol(pinned, "anthropic");
     }
 }

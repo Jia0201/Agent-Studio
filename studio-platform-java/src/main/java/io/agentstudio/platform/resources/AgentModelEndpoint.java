@@ -14,12 +14,14 @@ public record AgentModelEndpoint(String url, String protocol) {
 
     public static boolean supports(JsonNode provider, JsonNode config) {
         String adapter = adapter(provider, config);
-        return "openai".equals(adapter) || "openai-responses".equals(adapter);
+        return "openai".equals(adapter) || "openai-responses".equals(adapter)
+                || "anthropic".equals(adapter);
     }
 
     /** Protocol recorded in a supported chat pin, independent of any credential or URL. */
     public static String pinProtocol(JsonNode provider, JsonNode config) {
-        if ("openai-responses".equals(adapter(provider, config))) return "openai-responses";
+        String adapter = adapter(provider, config);
+        if ("openai-responses".equals(adapter) || "anthropic".equals(adapter)) return adapter;
         // Legacy Chat pins use a base address and have no protocol field. Keep their hash stable.
         return "full-url".equals(config.at("/endpointConfig/chat/addressMode").asText())
                 ? "openai-chat-full" : null;
@@ -52,8 +54,9 @@ public record AgentModelEndpoint(String url, String protocol) {
         if ("full-url".equals(mode)) {
             if (URI.create(url).getRawPath().length() < 2)
                 throw fail(422, "AGENT_FULL_URL_ENDPOINT_UNSUPPORTED");
-        } else if ("openai-responses".equals(protocol)) {
-            url = url.replaceAll("/+$", "") + "/responses";
+        } else if ("openai-responses".equals(protocol) || "anthropic".equals(protocol)) {
+            String suffix = "anthropic".equals(protocol) ? "/messages" : "/responses";
+            url = url.replaceAll("/+$", "") + suffix;
             resources.modelEndpoint(url);
         }
         return new AgentModelEndpoint(url, protocol);

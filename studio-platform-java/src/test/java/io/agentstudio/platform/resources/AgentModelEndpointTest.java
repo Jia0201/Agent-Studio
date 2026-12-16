@@ -11,14 +11,21 @@ import io.agentstudio.platform.models.ProviderCatalog;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 class AgentModelEndpointTest {
-    @Test
-    void fullResponseRouteIsBoundToTheDeploymentAndCheckedAgainForCredentials() throws Exception {
+    @ParameterizedTest
+    @CsvSource({
+        "openai,gpt-6-astra,openai-responses,https://api.openai.com/v1/responses",
+        "anthropic,claude-sonnet-5,anthropic,https://api.anthropic.com/v1/messages"
+    })
+    void exactRouteIsBoundToTheDeploymentAndCheckedAgainForCredentials(
+            String provider, String model, String protocol, String url) throws Exception {
         var fixture = new AgentApplicationsApiTest();
         fixture.setup();
         var execution = new ExecutionResources(fixture.resources);
@@ -27,17 +34,17 @@ class AgentModelEndpointTest {
                 JSON.createObjectNode()
                         .put("idempotencyKey", UUID.randomUUID().toString())
                         .put("apiKey", secret);
-        spec.putArray("modelIds").add("gpt-6-astra");
+        spec.putArray("modelIds").add(model);
         var selected =
                 node(
                         new ProviderCatalog(fixture.resources)
-                                .importConnection(fixture.actor, "openai", spec));
+                                .importConnection(fixture.actor, provider, spec));
         String id = selected.at("/deploymentIds/0").asText();
         var pin =
                 execution.model(fixture.actor.principal(), node(Map.of("id", id, "revision", "1")));
-        assertEquals("gpt-6-astra", pin.path("modelName").asText());
-        assertEquals("openai-responses", pin.path("protocol").asText());
-        assertEquals("https://api.openai.com/v1/responses", pin.path("baseUrl").asText());
+        assertEquals(model, pin.path("modelName").asText());
+        assertEquals(protocol, pin.path("protocol").asText());
+        assertEquals(url, pin.path("baseUrl").asText());
         assertFalse(pin.toString().contains(secret));
         String wire = JSON.writeValueAsString(pin);
         assertEquals(
@@ -79,7 +86,18 @@ class AgentModelEndpointTest {
         assertEquals(
                 new AgentModelEndpoint("https://example.org/v1/", null),
                 AgentModelEndpoint.resolve(resources, provider, config));
-        chat.put("adapter", "openai-responses");
+        provider.put("protocol", "anthropic");
+        assertEquals(
+                new AgentModelEndpoint("https://example.org/v1/messages", "anthropic"),
+                AgentModelEndpoint.resolve(resources, provider, config));
+        provider.put("protocol", "openai");
+        chat.put("adapter", "anthropic")
+                .put("addressMode", "model-base")
+                .put("baseUrlOverride", "https://example.org/claude/v1");
+        assertEquals(
+                new AgentModelEndpoint("https://example.org/claude/v1/messages", "anthropic"),
+                AgentModelEndpoint.resolve(resources, provider, config));
+        chat.put("adapter", "openai-responses").put("addressMode", "inherit");
         assertEquals(
                 new AgentModelEndpoint("https://example.org/v1/responses", "openai-responses"),
                 AgentModelEndpoint.resolve(resources, provider, config));

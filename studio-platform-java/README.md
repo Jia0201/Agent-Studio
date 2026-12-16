@@ -18,6 +18,14 @@ Spring Boot 4.0.4 平台服务，管理平台配置、账户、租户/空间、�
 
 容器和本地预览使用 Boot JarLauncher 加载 `io.agentstudio.platform.bootstrap.PlatformApplication`。旧 Main 仅为源码兼容入口。配置、线程池、访问日志和诊断命令见[平台运行说明](../docs/changes/2026-12-13-platform-boot.md)。
 
+## 模型恢复与请求诊断
+
+`STUDIO_MODEL_RECOVERY_ENABLED` 默认 `true`，仅接受小写 `true` 或 `false`。独立预览进程可设为 `false` 跳过工作台启动时的模型任务恢复。承担恢复职责的实例保持开启。结果未知的请求不会自动重发。
+
+验证码发放成功后按需清理过期记录，每个工作台实例每分钟至多触发一次，每次最多清理 128 条。清理线程和队列容量分别由 `STUDIO_POOL_CHALLENGE_CLEANUP_THREADS`、`STUDIO_POOL_CHALLENGE_CLEANUP_QUEUE` 控制，默认均为 1。队列满时跳过本次清理，已发放的验证码仍有效。
+
+访问日志中 `dbScope=handler` 统计当前处理线程的 JDBC 借用、连接等待与持有时间、执行次数、失败、提交和回滚尝试。批量执行一次记为一次，后台任务单独运行。池状态是采样时的全池值，缺少指标时显示 `dbPool=not_collected`。这些字段不记录 SQL 原文、参数或登录内容。
+
 ## 可观测只读代理
 
 三个环境默认关闭代理。开启时通过 `studio-deploy/run_backend.py platform` 的私密环境文件或服务进程变量设置以下项。独立观测服务采用 MySQL 和[观测访问合同](../studio-contracts/docs/observability-access.md)，平台不读取观测库。
@@ -100,6 +108,7 @@ STUDIO_MODEL_PIN_DIRECTORY="$VERIFIED" java -jar "$JAR" model-snapshots apply-fr
 | 范围 | HTTP 接口 | 约束 |
 |---|---|---|
 | 账户 | `/api/auth/captcha`、`login/password`、`me`、`logout` | 验证码一次性且浏览器绑定；Argon2id；Cookie/CSRF |
+| 外部 Agent 连接 | [草稿、版本和配置校验](../studio-contracts/README.md) | 按租户、空间和用户隔离。保存不发起网络请求，执行保持关闭 |
 | 资料与安全 | `/api/me`、`profile`、`password`、`avatar` | 密码改变撤销旧会话；头像仅本人读取 |
 | 空间 | `/api/me/contexts`、`context` | 切换空间轮换 Cookie，检查新空间成员资格 |
 | 管理 | `/api/platform/tenants`、`/api/tenants/:id/workspaces`、`members`、空间成员与候选人 | 平台/租户/空间管理员分离；最后管理员保护 |

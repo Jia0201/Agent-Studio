@@ -82,7 +82,7 @@ public final class WorkbenchFixture implements AutoCloseable {
         if (publishedChannels != null) routes.add(publishedChannels::handle);
         if (mobileChannel != null) routes.add(mobileChannel::bootstrap);
         return new WorkbenchApi(
-                new AccountApi(accounts, origins, secure, assets, false),
+                new AccountApi(accounts, origins, secure, assets, false, Runnable::run),
                 new DirectoryRoutes(
                         resources,
                         agentApplications,

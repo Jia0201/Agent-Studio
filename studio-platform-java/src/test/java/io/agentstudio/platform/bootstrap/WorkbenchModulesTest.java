@@ -69,6 +69,7 @@ class WorkbenchModulesTest {
                                 "skill-workspaces",
                                 "knowledge-bases",
                                 "studio/mcp-workspaces",
+                                "studio/external-agent-connections",
                                 "studio/resource-entry");
                 for (String path : paths)
                     assertEquals(401, get(client, api.resolve(path)).statusCode(), path);
@@ -101,6 +102,7 @@ class WorkbenchModulesTest {
                         client.send(login, HttpResponse.BodyHandlers.discarding()).statusCode());
                 for (String path : paths)
                     assertEquals(200, get(client, api.resolve(path)).statusCode(), path);
+                verifyConnectionDraft(client, api.resolve("studio/external-agent-connections"));
                 assertEquals(503, get(client, observations).statusCode());
                 var noCsrf =
                         HttpRequest.newBuilder(api.resolve("deployments"))
@@ -111,6 +113,53 @@ class WorkbenchModulesTest {
                         client.send(noCsrf, HttpResponse.BodyHandlers.discarding()).statusCode());
             }
         }
+    }
+
+    private void verifyConnectionDraft(HttpClient client, URI url) throws Exception {
+        var config = Jdbc.node(Map.of(
+                "name", "Orders", "url", "https://orders.example.invalid/agent",
+                "goal", "Read orders", "observationMode", "basic",
+                "credentialAlias", "", "timeoutSeconds", 30));
+        var data = HttpRequest.BodyPublishers.ofString(Jdbc.json(config));
+        var blocked = HttpRequest.newBuilder(url).POST(data).build();
+        assertEquals(403, client.send(blocked, HttpResponse.BodyHandlers.discarding()).statusCode());
+        var check = write(URI.create(url + "/validate")).POST(data).build();
+        var result = client.send(check, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, result.statusCode());
+        assertEquals(false, ConfigurationStore.JSON.readTree(result.body()).get("networkTested").asBoolean());
+        var duplicate = write(url).header("Idempotency-Key", "first")
+                .header("Idempotency-Key", "second").POST(data).build();
+        assertEquals(400, client.send(duplicate, HttpResponse.BodyHandlers.discarding()).statusCode());
+        var create = write(url).header("Idempotency-Key", "draft-key").POST(data).build();
+        var first = client.send(create, HttpResponse.BodyHandlers.ofString());
+        assertEquals(201, first.statusCode());
+        var saved = ConfigurationStore.JSON.readTree(first.body());
+        assertEquals(config, saved.get("configuration"));
+        assertEquals(saved, ConfigurationStore.JSON.readTree(
+                client.send(create, HttpResponse.BodyHandlers.ofString()).body()));
+        assertEquals(saved, ConfigurationStore.JSON.readTree(get(client, url).body()).at("/items/0"));
+        URI detail = URI.create(url + "/" + saved.get("id").asText());
+        var patch = write(detail).header("Idempotency-Key", "edit-key");
+        assertEquals(400, client.send(patch.method("PATCH", data).build(),
+                HttpResponse.BodyHandlers.discarding()).statusCode());
+        var ambiguous = patch.copy().header("If-Match", "1").header("If-Match", "2").build();
+        assertEquals(400, client.send(ambiguous, HttpResponse.BodyHandlers.discarding()).statusCode());
+        var updated = client.send(patch.header("If-Match", "1").build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, updated.statusCode());
+        assertEquals(2, ConfigurationStore.JSON.readTree(updated.body()).get("revision").asInt());
+        var versions = URI.create(detail + "/versions");
+        assertEquals(2, ConfigurationStore.JSON.readTree(get(client, versions).body()).get("items").size());
+        assertEquals(saved, ConfigurationStore.JSON.readTree(
+                get(client, URI.create(versions + "/1")).body()));
+        assertEquals(400, get(client, URI.create(url + "?spaceId=other")).statusCode());
+    }
+
+    private HttpRequest.Builder write(URI uri) {
+        return HttpRequest.newBuilder(uri)
+                .header("Origin", ORIGIN)
+                .header("X-Studio-Request", "1")
+                .header("Content-Type", "application/json");
     }
 
     private HttpResponse<String> get(HttpClient client, URI uri) throws Exception {

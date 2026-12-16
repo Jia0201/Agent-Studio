@@ -20,6 +20,8 @@ import { useSessionFiles } from '@/shared/ui/SessionFiles';
 import { AgentConversationWorkspace } from './components/ConversationWorkspace';
 import { DebugInspectorPanel } from './components/DebugInspectorPanel';
 import { AgentAvatar, AgentIconPicker } from './components/AgentIconPicker';
+import type { ExternalAgentConnectionRecord as Connection } from '@agent-studio/contracts/external-agent-connections';
+import { connectionKey } from './lib/externalConnections';
 import { ExternalAgentDialog } from './components/ExternalAgentDialog';
 import { AgentWorkspaceShell } from '@/shared/ui/AgentWorkspaceShell';
 import { NameText } from '@/shared/ui/NameText';
@@ -81,6 +83,34 @@ export function AgentStudioRoute({active=true,sidebarOpen,openSidebar,view:contr
   const isolation=runtimeCatalog.data?.connected ? isolationPolicy(runtimeCatalog.data.payload) : undefined;
   const creating = active && view === 'create';
   const actor = client.getQueryData<Actor>(['actor']);
+  const [connection, setConnection] = useState<Connection>();
+  const draftKey = connectionKey(actor);
+  const closeExternal = () => {
+    setConnection(undefined);
+    setExternalOpen(false);
+    if (view === 'external') performNavigation('applications');
+  };
+  const savedExternal = (saved: Connection) => {
+    if (client.getQueryState(draftKey)?.status === 'success') {
+      void client.cancelQueries({queryKey:draftKey});
+      client.setQueryData<Connection[]>(draftKey, previous => {
+        if (!previous || previous.some(row => row.id === saved.id && row.revision > saved.revision)) return previous;
+        return [saved, ...previous.filter(row => row.id !== saved.id)];
+      });
+    } else {
+      // A create can finish before the first list read. Do not trust that in-flight snapshot.
+      void client.cancelQueries({queryKey:draftKey});
+      void client.invalidateQueries({queryKey:draftKey});
+    }
+    setNotice('连接草稿已保存，可在「外部接入」中查看。');
+    closeExternal();
+  };
+  useEffect(() => {
+    if (!active) {
+      setConnection(undefined);
+      setExternalOpen(false);
+    }
+  }, [active]);
   const preference = useQuery({ ...modelDefaultQuery(actor), enabled: creating && !!actor });
   const preferred = preference.isSuccess && !preference.isFetching
     ? selectedModel(preference.data)?.id : undefined;
@@ -217,7 +247,7 @@ export function AgentStudioRoute({active=true,sidebarOpen,openSidebar,view:contr
     setNotice('已删除智能体');
   };
   let content:React.ReactNode;
-  if(view==='applications'||view==='external')content=<AgentApplicationList state={applications.isPending?'loading':applications.isError?'error':'ready'} applications={applications.data??[]} query={query} onQueryChange={setQuery} onCreate={()=>navigate('create')} actions={actions.map(action=><Button key={action.label} variant={action.kind==='primary'?'default':'outline'} onClick={action.onClick}>{action.icon}{action.label}</Button>)} onOpen={openApplication} onDelete={deleteApplication} onRetry={()=>void applications.refetch()} error={applications.error?errorText(applications.error):undefined}/>;
+  if(view==='applications'||view==='external')content=<AgentApplicationList draftKey={active && actor ? draftKey : undefined} onEditConnection={item=>{setConnection(item);setExternalOpen(true);}} state={applications.isPending?'loading':applications.isError?'error':'ready'} applications={applications.data??[]} query={query} onQueryChange={setQuery} onCreate={()=>navigate('create')} actions={actions.map(action=><Button key={action.label} variant={action.kind==='primary'?'default':'outline'} onClick={action.onClick}>{action.icon}{action.label}</Button>)} onOpen={openApplication} onDelete={deleteApplication} onRetry={()=>void applications.refetch()} error={applications.error?errorText(applications.error):undefined}/>;
   else if(view==='create')content=<AgentApplicationCreate deployments={deployments.data??[]} deploymentsLoading={deployments.isPending} deploymentsError={deployments.error?errorText(deployments.error):undefined} value={createValue} errors={errors} submitting={saving} workspaceName={workspaceName} onChange={setCreateValue} onSubmit={()=>void submitCreate()} onCancel={()=>navigate('applications')} onExternal={()=>setExternalOpen(true)}/>;
   else if(inside&&!applicationId)content=<AgentDataState state="empty" title="先选择一个应用" description="请从列表选择需要编排或调试的应用。" action={{label:'选择应用',onClick:()=>navigate('applications')}}/>;
   else if(inside&&detail.isPending)content=<AgentSkeleton rows={4}/>;
@@ -271,7 +301,10 @@ export function AgentStudioRoute({active=true,sidebarOpen,openSidebar,view:contr
   </div>{notice&&<div className="as-save-notice" role="status">{notice}</div>}</>;
   const discard=()=>{dirtyRef.current=false;setDraft(savedDraft);setApplicationName(detail.data?.application.name??'');setCreateValue(emptyCreateValue);};
   return <>{inside?<AgentWorkspaceShell title={displayName} avatar={<AgentAvatar icon={appIcon}/>} leading={<Button variant="ghost" className="as-header-back" aria-label={fromGallery?'返回 Agent 广场':'返回'} onClick={()=>{if(fromGallery&&onBackToModule)onBackToModule();else navigate('applications');}}><ArrowLeft/><span>{fromGallery?'返回 Agent 广场':'返回'}</span></Button>} status={headerStatus} center={headerSwitcher} toolbar={headerActions}>{body}</AgentWorkspaceShell>:(view==='applications'||view==='external')?<section className="agent-studio-feature agent-applications-page"><div className="as-workspace"><main className="as-workspace__main">{body}</main></div></section>:['skills','mcp'].includes(view)?<section className="agent-studio-feature as-resources-page"><div className="as-workspace"><main className="as-workspace__main">{body}</main></div></section>:<AgentStudioFeature view={view} actions={actions} onNavigate={navigate}>{body}</AgentStudioFeature>}
-    <ExternalAgentDialog open={externalOpen||view==='external'} onOpenChange={open=>{setExternalOpen(open);if(!open&&view==='external')performNavigation('applications');}}/>
+    {active && (externalOpen || view === 'external') && (
+      <ExternalAgentDialog draft={connection} onClose={closeExternal} onSaved={savedExternal}
+        refreshList={() => void client.invalidateQueries({queryKey:draftKey})} />
+    )}
     <Dialog open={versionsOpen || view === 'releases'} onOpenChange={open => { if(!open) closeRelease(); }}>
       <DialogContent className="agent-studio-feature as-version-modal" data-section={releaseTab}>
         <header>

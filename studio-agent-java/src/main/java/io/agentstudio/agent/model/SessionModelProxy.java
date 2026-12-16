@@ -12,7 +12,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Set;
 import io.agentstudio.agent.runtime.support.SessionCall;
-import okhttp3.Request;
 
 /** The credential and the destination come only from a freshly resolved platform pin. */
 public final class SessionModelProxy {
@@ -34,21 +33,22 @@ public final class SessionModelProxy {
     public static CompletionResult complete(RuntimeModelConfig model, Set<String> approved,
             List<ChatMessage> messages, List<ToolDefinition> tools, SessionCall transport,
             StreamListener listener, boolean builder, JsonNode media) throws Exception {
-        boolean responses = "openai-responses".equals(model.protocol());
+        var codec = ModelWireCodec.forProtocol(model.protocol(), model.apiKey());
+        boolean responses = codec instanceof ResponsesCodec;
         boolean stream = !responses || builder;
-        String url = responses || "openai-chat-full".equals(model.protocol()) ? model.baseUrl()
+        String url = codec != null || "openai-chat-full".equals(model.protocol()) ? model.baseUrl()
                 : OpenAiCompatibleClient.chatCompletionsUri(model.baseUrl()).toString();
         var http = PinnedModelTransport.client(model.baseUrl(), approved, model.requestTimeout(),
                 name -> List.of(InetAddress.getAllByName(name)));
         var body = OpenAiCompatibleClient.requestBody(model, messages, tools, stream);
         KnowledgeMessages.apply(body, model);
-        var codec = responses ? new ResponsesCodec(model.apiKey()) : null;
-        String raw = codec == null ? body.toString() : codec.request(body.toString(), stream);
-        if (media != null && !media.isEmpty()) raw = attach(raw, media, responses);
-        Request request = new Request.Builder().url(url)
-                .header("Authorization", "Bearer " + model.apiKey())
-                .header("Accept", stream ? "text/event-stream" : "application/json")
-                .post(SessionCall.once(raw.getBytes(StandardCharsets.UTF_8))).build();
+        // Anthropic consumes the verified Chat media blocks, Responses uses its own input format.
+        boolean attachments = media != null && !media.isEmpty();
+        String raw = body.toString();
+        if (attachments && !responses) raw = attach(raw, media, false);
+        if (codec != null) raw = codec.request(raw, stream);
+        if (attachments && responses) raw = attach(raw, media, true);
+        var request = ModelWireCodec.outgoing(model.protocol(), url, model.apiKey(), raw, stream);
         var cancel = transport.cancelled();
         if (cancel.get()) throw new InterruptedException();
         var call = http.newCall(request);
@@ -57,8 +57,8 @@ public final class SessionModelProxy {
             if (response.code() != 200 || response.body() == null) throw new IOException("Model unavailable");
             var input = new Limited(response.body().byteStream());
             if (stream && response.header("Content-Type", "").startsWith("text/event-stream")) {
-                if (responses) return OpenAiCompatibleClient.parseStream(
-                        model, cancel, listener, input, new ResponsesFrames(codec));
+                if (codec != null) return OpenAiCompatibleClient.parseStream(
+                        model, cancel, listener, input, new ProviderFrames(codec));
                 return OpenAiCompatibleClient.parseStream(model, cancel, listener, input);
             }
             String json = new String(input.readAllBytes(), StandardCharsets.UTF_8);
@@ -102,13 +102,13 @@ public final class SessionModelProxy {
         throw new IOException("Missing user message");
     }
 
-    /** Only the codec's verified response.completed can finish a Responses stream. */
-    static final class ResponsesFrames implements StreamFrames {
-        private final ResponsesCodec codec;
+    /** Only the provider's verified completion event can finish a stream. */
+    static final class ProviderFrames implements StreamFrames {
+        private final ModelWireCodec codec;
         private boolean completed;
         private String chunk;
 
-        ResponsesFrames(ResponsesCodec codec) {
+        ProviderFrames(ModelWireCodec codec) {
             this.codec = codec;
         }
 

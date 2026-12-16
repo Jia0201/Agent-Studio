@@ -1,6 +1,9 @@
 import { NameText } from '@/shared/ui/NameText';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Check, Copy, Link2, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import type { ExternalAgentConnectionRecord as Connection } from '@agent-studio/contracts/external-agent-connections';
+import { listConnections } from '../lib/externalConnections';
 import { AgentAvatar } from './AgentIconPicker';
 import {
   Button,
@@ -27,6 +30,8 @@ export function AgentApplicationList({
   onRetry,
   error,
   actions,
+  draftKey,
+  onEditConnection,
 }: {
   state: DataState;
   applications: AgentApplicationSummary[];
@@ -38,6 +43,8 @@ export function AgentApplicationList({
   onRetry?: () => void;
   error?: string;
   actions?: ReactNode;
+  draftKey?: readonly unknown[];
+  onEditConnection: (connection: Connection) => void;
 }) {
   const [source, setSource] = useState('all');
   const [status, setStatus] = useState('all');
@@ -48,9 +55,28 @@ export function AgentApplicationList({
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
 
-  const items = useMemo(
-    () =>
-      applications
+  // Private connection drafts only appear on the external tab. They are not runnable applications.
+  const showDrafts = !!draftKey && source === 'external' && (status === 'all' || status === 'pending_publish');
+  const drafts = useQuery({
+    queryKey: draftKey ?? ['external-connections-disabled'],
+    queryFn: ({signal}) => listConnections(signal),
+    enabled: showDrafts,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const items = useMemo(() => {
+      const connections = showDrafts && drafts.isSuccess ? drafts.data.map(connection => ({
+        connection,
+        name: connection.configuration.name,
+        goal: connection.configuration.goal,
+        source: 'external' as const,
+        status: 'draft' as const,
+        updatedAt: connection.updatedAt,
+      })) : [];
+      return [...applications, ...connections]
         .filter(
           (app) =>
             (source === 'all' ||
@@ -68,9 +94,8 @@ export function AgentApplicationList({
           sort === 'name'
             ? a.name.localeCompare(b.name, 'zh')
             : b.updatedAt.localeCompare(a.updatedAt)
-        ),
-    [applications, query, source, status, sort]
-  );
+        );
+  }, [applications, query, source, status, sort, showDrafts, drafts.data, drafts.isSuccess]);
 
   const copyId = async (id: string) => {
     try {
@@ -128,7 +153,7 @@ export function AgentApplicationList({
         </label>
         <Select aria-label="应用状态" value={status} onValueChange={setStatus}>
           <option value="all">全部状态</option>
-          <option value="pending_publish">等待发布</option>
+          <option value="pending_publish">{source === 'external' ? '草稿及等待发布' : '等待发布'}</option>
           <option value="published">已发布</option>
           <option value="archived">已归档</option>
         </Select>
@@ -148,11 +173,19 @@ export function AgentApplicationList({
             action={onRetry ? { label: '重新加载', onClick: onRetry } : undefined}
           />
         )}
+        {showDrafts && drafts.isPending && <AgentSkeleton rows={1} />}
+        {showDrafts && drafts.isError && (
+          <AgentDataState state="error" title="连接草稿加载失败"
+            action={{label:'重新加载', onClick:() => void drafts.refetch()}} />
+        )}
         {(state === 'empty' || state === 'ready') &&
           (items.length ? (
             <>
               <div className="as-card-grid">
-                {items.map((application) => (
+                {items.map((application) => 'connection' in application ? (
+                  <ConnectionCard key={'draft-' + application.connection.id}
+                    draft={application.connection} onOpen={onEditConnection} />
+                ) : (
                   <article className="as-app-card" key={application.id}>
                     <button
                       type="button"
@@ -278,8 +311,11 @@ export function AgentApplicationList({
                   </article>
                 ))}
               </div>
-              <div className="as-list-count">共 {items.length} 个应用</div>
+              <div className="as-list-count">共 {items.length} {source === 'external' ? '项' : '个应用'}</div>
             </>
+          ) : showDrafts && !drafts.isSuccess ? null : source === 'external' ? (
+            <AgentDataState state="empty" title="暂无匹配的外部接入"
+              description="可调整筛选条件，或选择「接入外部 Agent」保存连接草稿。" />
           ) : (
             <AgentDataState
               state="empty"
@@ -349,5 +385,37 @@ export function AgentApplicationList({
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+function ConnectionCard({draft, onOpen}: {
+  draft: Connection;
+  onOpen: (draft: Connection) => void;
+}) {
+  const {name, goal} = draft.configuration;
+  return (
+    <article className="as-app-card">
+      <button className="as-app-card__body" type="button" onClick={() => onOpen(draft)}
+        aria-label={'编辑连接草稿 ' + name}>
+        <span className="as-app-card__top">
+          <span className="as-app-card__identity">
+            <span className="as-app-card__icon"><Link2 aria-hidden="true" /></span>
+            <span className="as-app-card__title-wrap">
+              <strong title={name}><NameText name={name} focusable={false} /></strong>
+              <span className="as-app-card__sub">外部连接 · 未验证</span>
+            </span>
+          </span>
+          <span className="as-status as-status--draft">草稿</span>
+        </span>
+        <span className="as-app-card__goal" title={goal}>{goal}</span>
+      </button>
+      <footer className="as-app-card__footer">
+        <span className="as-app-card__time">
+          修订 {draft.revision} · <time dateTime={draft.updatedAt}>{formatDate(draft.updatedAt)}</time>
+        </span>
+        <button type="button" className="as-card-action-btn" onClick={() => onOpen(draft)}
+          aria-label={'修改连接 ' + name}><Pencil /></button>
+      </footer>
+    </article>
   );
 }

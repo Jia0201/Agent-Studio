@@ -11,7 +11,8 @@ export function fitsRuntime(runtime: Draft['runtime'], model?: Deployment, direc
   if (supported) return supported.includes(runtime);
   // Older directories only supplied model names. Check the explicit route when available.
   const endpoint = model.config.endpointConfig?.chat;
-  return endpoint?.adapter !== 'openai-responses' && endpoint?.addressMode !== 'full-url';
+  const protocol = endpoint?.adapter ?? model.protocol;
+  return protocol !== 'openai-responses' && protocol !== 'anthropic' && endpoint?.addressMode !== 'full-url';
 }
 
 export function runtimeConstraint(draft: Draft) {

@@ -24,7 +24,7 @@ class ModelCredentialScopeTest {
 
     @Test void auxiliaryRuntimesNeverAppendChatPathsToExactPins() throws Exception {
         var resolver = new PinnedModelResolver(APPROVED, broker.environment(k -> null));
-        for (var protocol : Set.of("openai-responses", "openai-chat-full")) {
+        for (var protocol : Set.of("openai-responses", "openai-chat-full", "anthropic")) {
             String id = broker.register(("""
                     {"baseUrl":"%s","modelName":"controlled","protocol":"%s","credentialRef":"platform-version"}
                     """).formatted(URL, protocol).getBytes(java.nio.charset.StandardCharsets.UTF_8));

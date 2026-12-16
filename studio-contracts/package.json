@@ -13,6 +13,7 @@
     "./a2ui": "./typescript/a2ui.ts",
     "./mcp/workspace": "./typescript/mcp/workspace.ts",
     "./h5-control": "./typescript/h5-control.ts",
+    "./external-agent-connections": "./typescript/external-agent-connections.ts",
     "./experience-applications": "./typescript/experience-applications.ts",
     "./legacy": "./typescript/legacy/index.ts",
     "./legacy/agent": "./typescript/legacy/agent/index.ts",

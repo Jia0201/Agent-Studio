@@ -75,14 +75,16 @@ class PlatformStreamAuthorizationTest {
                         update(
                                 c,
                                 "INSERT INTO studio_agent_session_view"
-                                    + " (tenant_id,workspace_id,user_id,session_id,agent_id,configuration_revision,official_session_id,engine,created_at)"
-                                    + " VALUES (?,?,?,?,?,1,?,'controlled',?)",
+                                    + " (tenant_id,workspace_id,user_id,session_id,agent_id,configuration_revision,"
+                                    + "official_session_id,official_runtime_session_id,engine,created_at)"
+                                    + " VALUES (?,?,?,?,?,1,?,?,'controlled',?)",
                                 actor.tenantId(),
                                 actor.spaceId(),
                                 actor.userId(),
                                 session,
                                 saved.path("id").asText(),
                                 "official-session",
+                                "official-runtime-session",
                                 java.time.Instant.now().toString());
                         return null;
                     });

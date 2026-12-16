@@ -5,6 +5,7 @@ import com.sun.net.httpserver.*;
 import io.agentstudio.platform.channels.ExternalAgentApi;
 import io.agentstudio.platform.commons.concurrent.StudioExecutors;
 import io.agentstudio.platform.commons.concurrent.StudioExecutors.Lane;
+import io.agentstudio.platform.commons.logging.JdbcTiming;
 import io.agentstudio.platform.commons.logging.RequestLog;
 import io.agentstudio.platform.context.WorkspacePrincipal;
 import io.agentstudio.platform.execution.ExecutionLinks;
@@ -151,7 +152,8 @@ public final class PlatformServer implements AutoCloseable {
             (stream ? streams : executor)
                     .execute(
                             () -> {
-                                try (var ignored = MDC.putCloseable("requestId", request.id())) {
+                                try (var ignored = MDC.putCloseable("requestId", request.id());
+                                        var database = JdbcTiming.begin()) {
                                     request.dequeued();
                                     var admission =
                                             ingress.admit(
@@ -169,7 +171,7 @@ public final class PlatformServer implements AutoCloseable {
                                         exchange.close();
                                     } finally {
                                         ingress.finish(admission, exchange.getResponseCode());
-                                        request.finish(exchange.getResponseCode());
+                                        request.finish(exchange.getResponseCode(), database);
                                     }
                                 }
                             });

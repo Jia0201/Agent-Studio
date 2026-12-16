@@ -1,0 +1,403 @@
+{
+  "cases": [
+    {
+      "name": "draft",
+      "definition": "configuration",
+      "value": {
+        "name": "Orders",
+        "url": "https://orders.example.invalid/agent",
+        "observationMode": "basic",
+        "credentialAlias": "orders-service",
+        "timeoutSeconds": 30,
+        "goal": "Look up an order"
+      },
+      "valid": true
+    },
+    {
+      "name": "timeoutSeconds-0",
+      "definition": "configuration",
+      "value": {
+        "name": "Orders",
+        "url": "https://orders.example.invalid/agent",
+        "observationMode": "basic",
+        "credentialAlias": "orders-service",
+        "timeoutSeconds": 0,
+        "goal": "Look up an order"
+      },
+      "valid": false
+    },
+    {
+      "name": "timeoutSeconds-3601",
+      "definition": "configuration",
+      "value": {
+        "name": "Orders",
+        "url": "https://orders.example.invalid/agent",
+        "observationMode": "basic",
+        "credentialAlias": "orders-service",
+        "timeoutSeconds": 3601,
+        "goal": "Look up an order"
+      },
+      "valid": false
+    },
+    {
+      "name": "timeoutSeconds-1",
+      "definition": "configuration",
+      "value": {
+        "name": "Orders",
+        "url": "https://orders.example.invalid/agent",
+        "observationMode": "basic",
+        "credentialAlias": "orders-service",
+        "timeoutSeconds": 1,
+        "goal": "Look up an order"
+      },
+      "valid": true
+    },
+    {
+      "name": "timeoutSeconds-3600",
+      "definition": "configuration",
+      "value": {
+        "name": "Orders",
+        "url": "https://orders.example.invalid/agent",
+        "observationMode": "basic",
+        "credentialAlias": "orders-service",
+        "timeoutSeconds": 3600,
+        "goal": "Look up an order"
+      },
+      "valid": true
+    },
+    {
+      "name": "timeoutSeconds-1.5",
+      "definition": "configuration",
+      "value": {
+        "name": "Orders",
+        "url": "https://orders.example.invalid/agent",
+        "observationMode": "basic",
+        "credentialAlias": "orders-service",
+        "timeoutSeconds": 1.5,
+        "goal": "Look up an order"
+      },
+      "valid": false
+    },
+    {
+      "name": "observationMode-enhanced",
+      "definition": "configuration",
+      "value": {
+        "name": "Orders",
+        "url": "https://orders.example.invalid/agent",
+        "observationMode": "enhanced",
+        "credentialAlias": "orders-service",
+        "timeoutSeconds": 30,
+        "goal": "Look up an order"
+      },
+      "valid": true
+    },
+    {
+      "name": "observationMode-automatic",
+      "definition": "configuration",
+      "value": {
+        "name": "Orders",
+        "url": "https://orders.example.invalid/agent",
+        "observationMode": "automatic",
+        "credentialAlias": "orders-service",
+        "timeoutSeconds": 30,
+        "goal": "Look up an order"
+      },
+      "valid": false
+    },
+    {
+      "name": "apiKey-must-not-store",
+      "definition": "configuration",
+      "value": {
+        "name": "Orders",
+        "url": "https://orders.example.invalid/agent",
+        "observationMode": "basic",
+        "credentialAlias": "orders-service",
+        "timeoutSeconds": 30,
+        "apiKey": "invalid",
+        "goal": "Look up an order"
+      },
+      "valid": false
+    },
+    {
+      "name": "executionEnabled-True",
+      "definition": "configuration",
+      "value": {
+        "name": "Orders",
+        "url": "https://orders.example.invalid/agent",
+        "observationMode": "basic",
+        "credentialAlias": "orders-service",
+        "timeoutSeconds": 30,
+        "executionEnabled": true,
+        "goal": "Look up an order"
+      },
+      "valid": false
+    },
+    {
+      "name": "saved-unverified-record",
+      "definition": "record",
+      "value": {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "versionId": "00000000-0000-4000-8000-000000000002",
+        "revision": 1,
+        "configuration": {
+          "name": "Orders",
+          "url": "https://orders.example.invalid/agent",
+          "observationMode": "basic",
+          "credentialAlias": "orders-service",
+          "timeoutSeconds": 30,
+          "goal": "Look up an order"
+        },
+        "configurationStatus": "draft",
+        "configurationValidation": "valid",
+        "connectionStatus": "not_tested",
+        "authenticationStatus": "not_tested",
+        "capabilitiesStatus": "not_tested",
+        "executionEnabled": false,
+        "contentSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "createdAt": "2026-11-07T00:00:00Z",
+        "updatedAt": "2026-11-07T00:00:00Z"
+      },
+      "valid": true
+    },
+    {
+      "name": "cannot-claim-health",
+      "definition": "record",
+      "value": {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "versionId": "00000000-0000-4000-8000-000000000002",
+        "revision": 1,
+        "configuration": {
+          "name": "Orders",
+          "url": "https://orders.example.invalid/agent",
+          "observationMode": "basic",
+          "credentialAlias": "orders-service",
+          "timeoutSeconds": 30,
+          "goal": "Look up an order"
+        },
+        "configurationStatus": "draft",
+        "configurationValidation": "valid",
+        "connectionStatus": "healthy",
+        "authenticationStatus": "not_tested",
+        "capabilitiesStatus": "not_tested",
+        "executionEnabled": false,
+        "contentSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "createdAt": "2026-11-07T00:00:00Z",
+        "updatedAt": "2026-11-07T00:00:00Z"
+      },
+      "valid": false
+    },
+    {
+      "name": "cannot-claim-executable",
+      "definition": "record",
+      "value": {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "versionId": "00000000-0000-4000-8000-000000000002",
+        "revision": 1,
+        "configuration": {
+          "name": "Orders",
+          "url": "https://orders.example.invalid/agent",
+          "observationMode": "basic",
+          "credentialAlias": "orders-service",
+          "timeoutSeconds": 30,
+          "goal": "Look up an order"
+        },
+        "configurationStatus": "draft",
+        "configurationValidation": "valid",
+        "connectionStatus": "not_tested",
+        "authenticationStatus": "not_tested",
+        "capabilitiesStatus": "not_tested",
+        "executionEnabled": true,
+        "contentSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "createdAt": "2026-11-07T00:00:00Z",
+        "updatedAt": "2026-11-07T00:00:00Z"
+      },
+      "valid": false
+    },
+    {
+      "name": "missing-goal",
+      "definition": "configuration",
+      "value": {
+        "name": "Orders",
+        "url": "https://orders.example.invalid/agent",
+        "observationMode": "basic",
+        "credentialAlias": "orders-service",
+        "timeoutSeconds": 30
+      },
+      "valid": false
+    },
+    {
+      "name": "empty-goal",
+      "definition": "configuration",
+      "value": {
+        "name": "Orders",
+        "url": "https://orders.example.invalid/agent",
+        "observationMode": "basic",
+        "credentialAlias": "orders-service",
+        "timeoutSeconds": 30,
+        "goal": "   "
+      },
+      "valid": false
+    },
+    {
+      "name": "long-goal",
+      "definition": "configuration",
+      "value": {
+        "name": "Orders",
+        "url": "https://orders.example.invalid/agent",
+        "observationMode": "basic",
+        "credentialAlias": "orders-service",
+        "timeoutSeconds": 30,
+        "goal": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "valid": false
+    },
+    {
+      "name": "no-credential",
+      "definition": "configuration",
+      "value": {
+        "name": "Orders",
+        "url": "https://orders.example.invalid/agent",
+        "observationMode": "basic",
+        "credentialAlias": "",
+        "timeoutSeconds": 30,
+        "goal": "Look up an order"
+      },
+      "valid": true
+    },
+    {
+      "name": "url-query",
+      "definition": "configuration",
+      "value": {
+        "name": "Orders",
+        "url": "https://orders.example.invalid/agent?q=1",
+        "observationMode": "basic",
+        "credentialAlias": "orders-service",
+        "timeoutSeconds": 30,
+        "goal": "Look up an order"
+      },
+      "valid": false
+    },
+    {
+      "name": "url-user",
+      "definition": "configuration",
+      "value": {
+        "name": "Orders",
+        "url": "https://user@orders.example.invalid/agent",
+        "observationMode": "basic",
+        "credentialAlias": "orders-service",
+        "timeoutSeconds": 30,
+        "goal": "Look up an order"
+      },
+      "valid": false
+    },
+    {
+      "name": "credential-not-alias",
+      "definition": "configuration",
+      "value": {
+        "name": "Orders",
+        "url": "https://orders.example.invalid/agent",
+        "observationMode": "basic",
+        "credentialAlias": "not a reference",
+        "timeoutSeconds": 30,
+        "goal": "Look up an order"
+      },
+      "valid": false
+    },
+    {
+      "name": "validate-True",
+      "definition": "validation",
+      "value": {
+        "valid": true,
+        "configuration": {
+          "name": "Orders",
+          "url": "https://orders.example.invalid/agent",
+          "observationMode": "basic",
+          "credentialAlias": "orders-service",
+          "timeoutSeconds": 30,
+          "goal": "Look up an order"
+        },
+        "networkTested": false
+      },
+      "valid": true
+    },
+    {
+      "name": "list-True",
+      "definition": "list",
+      "value": {
+        "items": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "versionId": "00000000-0000-4000-8000-000000000002",
+            "revision": 1,
+            "configuration": {
+              "name": "Orders",
+              "url": "https://orders.example.invalid/agent",
+              "observationMode": "basic",
+              "credentialAlias": "orders-service",
+              "timeoutSeconds": 30,
+              "goal": "Look up an order"
+            },
+            "configurationStatus": "draft",
+            "configurationValidation": "valid",
+            "connectionStatus": "not_tested",
+            "authenticationStatus": "not_tested",
+            "capabilitiesStatus": "not_tested",
+            "executionEnabled": false,
+            "contentSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+            "createdAt": "2026-11-07T00:00:00Z",
+            "updatedAt": "2026-11-07T00:00:00Z"
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "name": "validate-False",
+      "definition": "validation",
+      "value": {
+        "valid": true,
+        "configuration": {
+          "name": "Orders",
+          "url": "https://orders.example.invalid/agent",
+          "observationMode": "basic",
+          "credentialAlias": "orders-service",
+          "timeoutSeconds": 30,
+          "goal": "Look up an order"
+        },
+        "networkTested": true
+      },
+      "valid": false
+    },
+    {
+      "name": "list-False",
+      "definition": "list",
+      "value": {
+        "items": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "versionId": "00000000-0000-4000-8000-000000000002",
+            "revision": 1,
+            "configuration": {
+              "name": "Orders",
+              "url": "https://orders.example.invalid/agent",
+              "observationMode": "basic",
+              "credentialAlias": "orders-service",
+              "timeoutSeconds": 30,
+              "goal": "Look up an order"
+            },
+            "configurationStatus": "draft",
+            "configurationValidation": "valid",
+            "connectionStatus": "healthy",
+            "authenticationStatus": "not_tested",
+            "capabilitiesStatus": "not_tested",
+            "executionEnabled": false,
+            "contentSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+            "createdAt": "2026-11-07T00:00:00Z",
+            "updatedAt": "2026-11-07T00:00:00Z"
+          }
+        ]
+      },
+      "valid": false
+    }
+  ]
+}

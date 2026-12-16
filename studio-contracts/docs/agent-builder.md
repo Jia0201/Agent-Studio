@@ -63,8 +63,9 @@ POST /agent-runs 返回 accepted、sessionId、receipt、run。receipt.studio.re
 
 ## 创建助手和 AgentScope 的模型协议
 
-[模型快照](../schemas/model-pin.v1.schema.json) 只从已授权的固定部署、厂商和凭据版本生成。优先使用部署的聊天适配器，未配置时使用厂商协议。旧版 Chat Completions 快照保持原格式。平台凭据快照新增以下两种取值，见[正反例](../fixtures/model-pin.json)。
+[模型快照](../schemas/model-pin.v1.schema.json) 只从已授权的固定部署、厂商和凭据版本生成。优先使用部署的聊天适配器，未配置时使用厂商协议。旧版 Chat Completions 快照保持原格式。平台凭据快照支持以下取值，见[正反例](../fixtures/model-pin.json)。
 
 - `protocol=openai-responses` 的 `baseUrl` 是最终请求地址。使用继承地址或模型基础地址时，平台补一次 `/responses`。完整地址按已授权配置发送。
 - `protocol=openai-chat-full` 的 `baseUrl` 也是最终请求地址，使用 Chat Completions 请求体。
-- 两种协议均要求 `credentialRef=platform-version`，平台在签发凭据时再核对协议、模型和地址。数据面禁止拼接第二段路径、自动重试和跨协议回退。聊天输入、模型回复和工具结果不能覆盖请求地址。
+- `protocol=anthropic` 使用 [Messages](https://platform.claude.com/docs/en/api/messages/create)。继承或覆盖基础地址时追加 `/messages`，完整地址保持原样。只有 AgentScope 可用。使用固定版本凭据发送单个 `x-api-key` 和 `anthropic-version`。流必须以 `message_stop` 完成，结束前不交付工具调用。缺失用量保持未知。
+- 三种协议均要求 `credentialRef=platform-version`，平台在签发凭据时再核对协议、模型和地址。数据面禁止拼接第二段路径、自动重试和跨协议回退。聊天输入、模型回复和工具结果不能覆盖请求地址。

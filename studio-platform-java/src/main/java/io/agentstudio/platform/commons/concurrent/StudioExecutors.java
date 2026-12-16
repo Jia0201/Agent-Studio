@@ -21,6 +21,7 @@ public final class StudioExecutors {
         TEST_SUBMIT(2, 8),
         TEST_READ(4, 80),
         DIRECTORY(4, 24),
+        CHALLENGE_CLEANUP(1, 1),
         OBSERVABILITY(2, 128),
         MODEL_POLL(2, 0),
         STREAM_AUTH(1, 0);

@@ -94,7 +94,7 @@ public final class PinnedModelResolver {
             String endpoint = config.path("baseUrl").asText("");
             validateEndpoint(endpoint);
             String reference = config.path("credentialRef").asText("");
-            if ("openai-responses".equals(protocol) || "openai-chat-full".equals(protocol)) {
+            if (Set.of("openai-responses", "openai-chat-full", "anthropic").contains(protocol)) {
                 if (!allowHarnessProtocol || !"platform-version".equals(reference)
                         || URI.create(endpoint).getRawPath().length() <= 1)
                     throw new IllegalArgumentException("MODEL_PROTOCOL_REQUIRES_AGENTSCOPE");

@@ -7,9 +7,6 @@ import io.agentscope.core.model.transport.OkHttpTransport;
 import java.io.IOException;
 import java.util.Locale;
 import okhttp3.Call;
-import okhttp3.MediaType;
-import okhttp3.Request;
-import okhttp3.RequestBody;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
 import reactor.core.publisher.Flux;
@@ -23,31 +20,28 @@ final class PinnedEndpointTransport implements HttpTransport {
     private final OkHttpTransport transport;
     private final String endpoint;
     private final String key;
-    private final boolean responses;
+    private final String protocol;
 
-    PinnedEndpointTransport(OkHttpTransport transport, String endpoint, String key, boolean responses) {
+    PinnedEndpointTransport(OkHttpTransport transport, String endpoint, String key, String protocol) {
         this.transport = transport;
         this.endpoint = endpoint;
         this.key = key;
-        this.responses = responses;
+        this.protocol = protocol;
     }
 
-    private Call call(HttpRequest request, boolean streaming, ResponsesCodec codec) throws IOException {
-        String body = responses ? codec.request(request.getBody(), streaming) : request.getBody();
-        var outgoing = new Request.Builder().url(endpoint)
-                .header("Authorization", "Bearer " + key)
-                .header("Accept", streaming ? "text/event-stream" : "application/json")
-                .post(RequestBody.create(body, MediaType.get("application/json"))).build();
+    private Call call(HttpRequest request, boolean streaming, ModelWireCodec codec) throws IOException {
+        String body = codec == null ? request.getBody() : codec.request(request.getBody(), streaming);
+        var outgoing = ModelWireCodec.outgoing(protocol, endpoint, key, body, streaming);
         // The existing client enforces checked DNS, disabled redirects, one attempt and call timeout.
         return transport.getClient().newCall(outgoing);
     }
 
     @Override
     public HttpResponse execute(HttpRequest request) {
-        var codec = responses ? new ResponsesCodec(key) : null;
+        var codec = ModelWireCodec.forProtocol(protocol, key);
         try (var response = call(request, false, codec).execute()) {
             var result = json(body(response));
-            if (responses) result = codec.complete(result, false);
+            if (codec != null) result = codec.complete(result, false);
             return HttpResponse.builder().statusCode(200).body(result).build();
         } catch (Exception ex) {
             throw unavailable();
@@ -58,7 +52,7 @@ final class PinnedEndpointTransport implements HttpTransport {
     public Flux<String> stream(HttpRequest request) {
         return Flux.<String>create(sink -> {
             try {
-                var codec = responses ? new ResponsesCodec(key) : null;
+                var codec = ModelWireCodec.forProtocol(protocol, key);
                 var call = call(request, true, codec);
                 sink.onCancel(call::cancel);
                 if (sink.isCancelled()) return;
@@ -67,7 +61,7 @@ final class PinnedEndpointTransport implements HttpTransport {
                     if (response.header("Content-Type", "").toLowerCase(Locale.ROOT).contains("json")) {
                         // Some gateways return a complete JSON document even for stream=true.
                         var result = json(body);
-                        sink.next(responses ? codec.complete(result, true) : result);
+                        sink.next(codec != null ? codec.complete(result, true) : result);
                     } else {
                         readEvents(body, codec, sink);
                     }
@@ -90,7 +84,7 @@ final class PinnedEndpointTransport implements HttpTransport {
         return body.source().readUtf8();
     }
 
-    private static void readEvents(ResponseBody body, ResponsesCodec codec, FluxSink<String> sink)
+    private static void readEvents(ResponseBody body, ModelWireCodec codec, FluxSink<String> sink)
             throws IOException {
         var source = body.source();
         var data = new StringBuilder();
@@ -115,7 +109,7 @@ final class PinnedEndpointTransport implements HttpTransport {
                 if (data.length() > MAX_EVENT) throw new IOException();
             }
         }
-        // An EOF or [DONE] cannot replace a Responses response.completed event.
+        // An EOF or [DONE] cannot replace a provider completion event.
         if (codec != null && !sink.isCancelled()) throw new IOException();
     }
 

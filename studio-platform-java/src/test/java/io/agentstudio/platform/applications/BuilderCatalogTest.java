@@ -71,6 +71,19 @@ class BuilderCatalogTest {
                         "endpointConfig", Map.of("chat", chat))));
     }
 
+    @Test
+    void anthropicDeploymentCanBePickedForAgentScopeButNeverForPiOrAdk() {
+        var catalog = new BuilderCatalog(Map.of(
+                "provider", List.of(node(Map.of("id", "p", "protocol", "anthropic"))),
+                "credential", List.of(node(Map.of("id", "c", "enabled", true, "providerId", "p"))),
+                "deployment", List.of(deployment(model, "controlled", Map.of()))));
+        assertEquals(node(List.of("agentscope")), catalog.models.at("/0/runtimes"));
+        assertEquals(model, catalog.availableModel(model, node(Map.of("runtime", "agentscope"))));
+        for (var runtime : List.of("pi", "google-adk"))
+            assertNull(catalog.availableModel(model, node(Map.of("runtime", runtime))));
+        assertFalse(catalog.usesResponses(model));
+    }
+
     private BuilderCatalog runtimeCatalog(String compatible) {
         // The provider defaults to Responses. An explicit per-deployment override takes priority.
         return new BuilderCatalog(Map.of(

@@ -11,5 +11,8 @@
   {"name":"scoped environment reference","valid":true,"input":{"baseUrl":"https://example.org/v1","modelName":"example","credentialRef":"MODEL_KEY","owner":{"tenantId":"t","workspaceId":"w","userId":"u"}}},
   {"name":"missing source","valid":false,"input":{"baseUrl":"https://example.org/v1","modelName":"example","credentialRef":"platform-version"}},
   {"name":"embedded credential","valid":false,"input":{"baseUrl":"https://example.org/v1","modelName":"example","credentialRef":"MODEL_KEY","apiKey":"forbidden"}},
+  {"name":"anthropic exact endpoint","valid":true,"input":{"baseUrl":"https://example.org/v1/messages","modelName":"example","parameters":{"temperature":0},"credentialRef":"platform-version","source":{"tenantId":"t","workspaceId":"w","userId":"u","deploymentId":"m","deploymentRevision":1,"providerId":"p","providerRevision":1,"credentialId":"c","credentialRevision":1},"protocol":"anthropic"}},
+  {"name":"anthropic requires a path","valid":false,"input":{"baseUrl":"https://example.org","modelName":"example","parameters":{"temperature":0},"credentialRef":"platform-version","source":{"tenantId":"t","workspaceId":"w","userId":"u","deploymentId":"m","deploymentRevision":1,"providerId":"p","providerRevision":1,"credentialId":"c","credentialRevision":1},"protocol":"anthropic"}},
+  {"name":"anthropic refuses environment credentials","valid":false,"input":{"baseUrl":"https://example.org/v1/messages","modelName":"example","parameters":{"temperature":0},"credentialRef":"MODEL_KEY","protocol":"anthropic"}},
   {"name":"embedded user info","valid":false,"input":{"baseUrl":"https://user@example.org/v1","modelName":"example","credentialRef":"MODEL_KEY"}}
 ]

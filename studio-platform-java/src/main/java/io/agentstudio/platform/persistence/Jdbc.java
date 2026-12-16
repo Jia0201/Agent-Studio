@@ -2,6 +2,8 @@ package io.agentstudio.platform.persistence;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
+import io.agentstudio.platform.commons.logging.JdbcTiming;
+
 import java.sql.*;
 import java.util.*;
 
@@ -35,7 +37,7 @@ public final class Jdbc {
     public Connection connection() throws SQLException {
         long start = System.nanoTime();
         try {
-            return source.getConnection();
+            return JdbcTiming.borrow(source);
         } finally {
             timing("acquire", start);
         }
@@ -52,7 +54,21 @@ public final class Jdbc {
     }
 
     public <T> T tx(Work<T> work) throws Exception {
+        return txAfter(null, work);
+    }
+
+    @FunctionalInterface
+    public interface Admission {
+        void check(Connection c) throws Exception;
+    }
+
+    /** Reuse the connection, but commit admission counters independently of the business write. */
+    public <T> T txAfter(Admission admission, Work<T> work) throws Exception {
         try (var c = connection()) {
+            if (admission != null) {
+                if (!c.getAutoCommit()) throw new SQLException("Admission requires autocommit");
+                admission.check(c);
+            }
             c.setAutoCommit(false);
             try {
                 T value = work.run(c);

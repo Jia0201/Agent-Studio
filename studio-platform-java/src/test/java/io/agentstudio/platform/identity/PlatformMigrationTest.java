@@ -11,6 +11,7 @@ import com.zaxxer.hikari.HikariDataSource;
 import io.agentstudio.contracts.ContractValidator;
 import io.agentstudio.platform.applications.AgentPublications;
 import io.agentstudio.platform.applications.AgentPublicationsTest;
+import io.agentstudio.platform.commons.logging.JdbcTiming;
 import io.agentstudio.platform.migration.PlatformBaseline;
 import io.agentstudio.platform.compilation.CompiledSnapshots;
 import io.agentstudio.platform.persistence.*;
@@ -127,22 +128,18 @@ public class PlatformMigrationTest {
 
     private static Accounts.Login login(Accounts accounts, String phone, String password)
             throws Exception {
-        var ch = accounts.captcha(null, null, "local");
-        return accounts.login(
-                node(
-                        Map.of(
-                                "phone",
-                                phone,
-                                "password",
-                                password,
-                                "challengeId",
-                                ch.id(),
-                                "captcha",
-                                "T3ST")),
-                ch.id(),
-                ch.browser(),
-                null,
-                "local");
+        Accounts.Challenge ch;
+        try (var timing = JdbcTiming.begin()) {
+            ch = accounts.captcha(null, null, "local");
+            assertEquals(1, timing.borrows());
+        }
+        var body = node(Map.of("phone", phone, "password", password,
+                "challengeId", ch.id(), "captcha", "T3ST"));
+        try (var timing = JdbcTiming.begin()) {
+            var login = accounts.login(body, ch.id(), ch.browser(), null, "local");
+            assertEquals(2, timing.borrows());
+            return login;
+        }
     }
 
     private static long count(Jdbc db, String source) throws Exception {

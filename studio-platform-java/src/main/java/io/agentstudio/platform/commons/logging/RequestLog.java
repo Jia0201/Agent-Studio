@@ -27,6 +27,7 @@ public final class RequestLog {
                     "agent-applications",
                     "skill-workspaces",
                     "mcp-workspaces",
+                    "external-agent-connections",
                     "experience",
                     "iam",
                     "roles",
@@ -97,19 +98,23 @@ public final class RequestLog {
     }
 
     public void finish(int status) {
+        finish(status, null);
+    }
+
+    public void finish(int status, JdbcTiming database) {
         long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - received);
         long queue = started == 0 ? elapsed : TimeUnit.NANOSECONDS.toMillis(started - received);
         var event =
                 status >= 500
                         ? ACCESS.atError()
                         : elapsed >= slowMillis ? ACCESS.atWarn() : ACCESS.atInfo();
-        event.log(
-                "platform_request id={} method={} route={} status={} queueMs={} durationMs={}",
-                id,
-                method,
-                route,
-                status,
-                queue,
-                elapsed);
+        event.addArgument(id)
+                .addArgument(method)
+                .addArgument(route)
+                .addArgument(status)
+                .addArgument(queue)
+                .addArgument(elapsed)
+                .addArgument(() -> database == null ? " dbScope=not_collected" : database.fields())
+                .log("platform_request id={} method={} route={} status={} queueMs={} durationMs={}{}");
     }
 }

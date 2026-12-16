@@ -35,7 +35,7 @@ class BuilderResponsesStreamTest {
     private String read(String raw) throws Exception {
         var config = new RuntimeModelConfig("builder", "fixture", "https://example.org/v1/responses",
                 credential, "openai-responses", Duration.ofSeconds(5), null, null, null, Map.of());
-        var frames = new SessionModelProxy.ResponsesFrames(new ResponsesCodec(credential));
+        var frames = new SessionModelProxy.ProviderFrames(new ResponsesCodec(credential));
         var listener = new StreamListener() {
             @Override public void onTextDelta(String text) { deltas.add(text); }
         };

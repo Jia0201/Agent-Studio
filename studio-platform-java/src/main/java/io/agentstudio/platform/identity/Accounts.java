@@ -119,51 +119,35 @@ public final class Accounts {
     }
 
     public void rate(String key, int limit) throws Exception {
+        db.read(c -> {
+            rate(c, key, limit);
+            return null;
+        });
+    }
+
+    private static void rate(Connection c, String key, int limit) throws Exception {
         long bucket = System.currentTimeMillis() / 60000;
         String id = Passwords.digest(key);
-        // A single guarded autocommit update handles the common case across all replicas.
-        // Never reset a newer bucket when an older request arrives late.
-        boolean accepted =
-                db.read(
-                        c -> {
-                            String sql =
-                                    "UPDATE studio_auth_rate SET hits=CASE WHEN rate_bucket=?"
-                                            + " THEN hits+1 ELSE 1 END, rate_bucket=? WHERE"
-                                            + " auth_rate_id=? AND (rate_bucket<? OR (rate_bucket=?"
-                                            + " AND hits<?))";
-                            if (update(c, sql, bucket, bucket, id, bucket, bucket, limit) == 1)
-                                return true;
-                            if (one(
-                                            c,
-                                            "SELECT 1 FROM studio_auth_rate WHERE auth_rate_id=?"
-                                                + " AND rate_bucket>=? AND hits>=?",
-                                            id,
-                                            bucket,
-                                            limit)
-                                    != null) return false;
-                            try {
-                                return update(
-                                                c,
-                                                "INSERT INTO studio_auth_rate"
-                                                        + " (auth_rate_id,rate_bucket,hits) VALUES"
-                                                        + " (?,?,1)",
-                                                id,
-                                                bucket)
-                                        == 1;
-                            } catch (java.sql.SQLIntegrityConstraintViolationException ex) {
-                                if (ex.getErrorCode() != 1062 && !"23505".equals(ex.getSQLState()))
-                                    throw ex;
-                                // Another request initialized the same bucket. Recheck the
-                                // limit atomically.
-                                return update(c, sql, bucket, bucket, id, bucket, bucket, limit)
-                                        == 1;
-                            }
-                        });
-        if (!accepted) throw fail(429, "RATE_LIMITED");
+        // Guard the common case with a single autocommit update, including across replicas.
+        String sql = "UPDATE studio_auth_rate SET hits=CASE WHEN rate_bucket=?"
+                + " THEN hits+1 ELSE 1 END, rate_bucket=? WHERE auth_rate_id=?"
+                + " AND (rate_bucket<? OR (rate_bucket=? AND hits<?))";
+        if (update(c, sql, bucket, bucket, id, bucket, bucket, limit) == 1) return;
+        if (one(c, "SELECT 1 FROM studio_auth_rate WHERE auth_rate_id=?"
+                + " AND rate_bucket>=? AND hits>=?", id, bucket, limit) != null)
+            throw fail(429, "RATE_LIMITED");
+        try {
+            if (update(c, "INSERT INTO studio_auth_rate (auth_rate_id,rate_bucket,hits)"
+                    + " VALUES (?,?,1)", id, bucket) == 1) return;
+        } catch (java.sql.SQLIntegrityConstraintViolationException ex) {
+            if (ex.getErrorCode() != 1062 && !"23505".equals(ex.getSQLState())) throw ex;
+            // Concurrent first use or a newer time bucket. Never reset a newer counter.
+            if (update(c, sql, bucket, bucket, id, bucket, bucket, limit) == 1) return;
+        }
+        throw fail(429, "RATE_LIMITED");
     }
 
     Challenge captcha(String previous, String browser, String ip) throws Exception {
-        rate("captcha:" + ip, 30);
         String id = Passwords.token(),
                 binding =
                         browser != null && browser.matches("[a-f0-9]{64}")
@@ -174,7 +158,8 @@ public final class Accounts {
             answer += alphabet.charAt(Passwords.RANDOM.nextInt(alphabet.length()));
         if (testCaptcha) answer = "T3ST";
         String finalAnswer = answer;
-        db.tx(
+        db.txAfter(
+                c -> rate(c, "captcha:" + ip, 30),
                 c -> {
                     if (previous != null)
                         update(
@@ -227,51 +212,43 @@ public final class Accounts {
                 password = secret(body, "password", 128),
                 id = required(body, "challengeId", 64),
                 answer = required(body, "captcha", 8).toUpperCase(Locale.ROOT);
-        try {
-            rate("login-ip:" + ip, 20);
-            rate("login-phone:" + phone, 8);
-        } catch (ConfigurationStore.Failure e) {
-            new AccountSecurity(db).rejected("rate_limited");
-            throw e;
-        }
-        var challenge =
-                db.tx(
-                        c -> {
-                            var r =
-                                    one(
-                                            c,
-                                            "SELECT binding_hash,answer_hash,expires_at FROM"
-                                                    + " studio_auth_challenge WHERE challenge_id=?"
-                                                    + " AND is_consumed=0 FOR UPDATE",
-                                            id);
-                            if (r != null)
-                                update(
-                                        c,
-                                        "UPDATE studio_auth_challenge SET is_consumed=1"
-                                                + " WHERE challenge_id=?",
-                                        id);
-                            return r;
-                        });
-        if (challenge == null
-                || !id.equals(challengeCookie)
-                || number(challenge, "expires_at") < System.currentTimeMillis()
-                || !text(challenge, "binding_hash")
-                        .equals(Passwords.digest(browser == null ? "" : browser))
-                || !text(challenge, "answer_hash").equals(Passwords.digest(id + ":" + answer))) {
-            new AccountSecurity(db).rejected("invalid_captcha");
-            throw fail(400, "CAPTCHA_INVALID");
-        }
-        var user =
-                db.read(
-                        c ->
-                                one(
-                                        c,
-                                        "SELECT id,password_hash,disabled FROM studio_iam_user_view"
-                                            + " WHERE phone=?",
-                                        phone));
-        String expected = user == null ? dummy : text(user, "password_hash");
+        Map<String, Object> user = db.txAfter(
+                c -> {
+                    try {
+                        rate(c, "login-ip:" + ip, 20);
+                        rate(c, "login-phone:" + phone, 8);
+                    } catch (ConfigurationStore.Failure denied) {
+                        AccountSecurity.event(c, null, null, "rate_limited");
+                        throw denied;
+                    }
+                },
+                c -> {
+                    var challenge = one(c, "SELECT binding_hash,answer_hash,expires_at FROM"
+                            + " studio_auth_challenge WHERE challenge_id=?"
+                            + " AND is_consumed=0 FOR UPDATE", id);
+                    if (challenge != null)
+                        update(c, "UPDATE studio_auth_challenge SET is_consumed=1"
+                                + " WHERE challenge_id=?", id);
+                    if (challenge == null
+                            || !id.equals(challengeCookie)
+                            || number(challenge, "expires_at") < System.currentTimeMillis()
+                            || !text(challenge, "binding_hash")
+                                    .equals(Passwords.digest(browser == null ? "" : browser))
+                            || !text(challenge, "answer_hash").equals(Passwords.digest(id + ":" + answer))) {
+                        // Commit consumption and the audit record before reporting rejection.
+                        AccountSecurity.event(c, null, null, "invalid_captcha");
+                        return null;
+                    }
+                    var candidate = one(c, "SELECT id,password_hash,disabled"
+                            + " FROM studio_iam_user_view WHERE phone=?", phone);
+                    // Use an empty row for an unknown phone so it still takes the password hash path.
+                    return candidate == null ? Map.of() : candidate;
+                });
+        if (user == null) throw fail(400, "CAPTCHA_INVALID");
+        // Never hold the connection while doing the slow password verification.
+        String expected = user.isEmpty() ? dummy : text(user, "password_hash");
         boolean valid = Passwords.verify(expected, password);
-        if (user == null) {
+        if (user.isEmpty()) {
             new AccountSecurity(db).rejected("login_failed");
             throw fail(401, "LOGIN_FAILED");
         }

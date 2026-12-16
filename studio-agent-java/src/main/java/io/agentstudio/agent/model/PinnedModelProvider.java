@@ -56,7 +56,7 @@ public final class PinnedModelProvider implements ModelProvider {
             String reference = config.path("credentialRef").asText();
             String protocol = config.path("protocol").asText("openai-chat");
             boolean exact = switch (protocol) {
-                case "openai-chat-full", "openai-responses" -> true;
+                case "openai-chat-full", "openai-responses", "anthropic" -> true;
                 case "openai", "openai-chat" -> false;
                 default -> throw new IllegalArgumentException("Unsupported pinned model protocol");
             };
@@ -89,7 +89,7 @@ public final class PinnedModelProvider implements ModelProvider {
                     .stream(true)
                     .httpTransport(new KnowledgeTransport(exact
                             ? new PinnedEndpointTransport(
-                                    transport, endpoint, key, "openai-responses".equals(protocol))
+                                    transport, endpoint, key, protocol)
                             : transport, pins, config.has("studioKnowledge") ? fingerprint : null))
                     .generateOptions(options.build())
                     .build();
