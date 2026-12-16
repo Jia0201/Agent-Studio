@@ -1,10 +1,10 @@
 import { BindingNames } from '@/features/knowledge/KnowledgeBinding';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Check, CircleCheck, CircleDashed, History, MessageSquareText, Plus, Undo2 } from 'lucide-react';
-import { api, formatDate, type Deployment } from '@/shared/api/client';
+import { ArrowLeft, CircleCheck, CircleDashed, MessageSquareText, Plus, Undo2 } from 'lucide-react';
+import { api, type Deployment } from '@/shared/api/client';
 import { SessionDownloads } from '@/shared/ui/SessionFiles';
-import { Button, Popover, PopoverContent, PopoverTrigger } from '@/shared/ui';
+import { Button } from '@/shared/ui';
 import { StudioBrandMark } from '@/layout/AgentSidebar';
 import type { RuntimeResource, useAgentResources } from '@/features/agents/components/ResourceBinding';
 import { executionError } from '@/features/agents/creation/execution';
@@ -12,32 +12,13 @@ import { Composer } from './Composer';
 import {fitsRuntime, runtimeConstraint, runtimeNames} from './BuilderRuntimeField';
 import { BuilderEditor } from './BuilderEditor';
 import { BuilderRecords } from './BuilderRecords';
-import { builderError, draftChanged, modes, resourceFields, resourceId, type Draft, type Session } from './session';
+import { builderError, draftChanged, resourceFields, resourceId, type Draft, type Session } from './session';
 import type { Builder } from './useBuilder';
-
-export function SessionHistory({ builder }: { builder: Builder }) {
-  const [open, setOpen] = useState(false);
-  const sessions = builder.index.data?.items;
-  if (!sessions?.length) return null;
-  return <Popover open={open} onOpenChange={setOpen}>
-    <PopoverTrigger asChild><Button disabled={builder.locked} variant="ghost" aria-label="创建会话"><History/><span>会话</span></Button></PopoverTrigger>
-    <PopoverContent className="ab-mode-list" align="end" collisionPadding={10}>
-      <strong>最近的创建会话</strong>
-      {sessions.map(s => <button key={s.id} aria-pressed={s.id === builder.session?.id} onClick={() => {
-        void builder.openSession(s.id); setOpen(false);
-      }}>
-        <MessageSquareText/><span>{s.name || '未命名 Agent'}<small>{modes[s.mode].label} · {formatDate(s.updatedAt)}</small></span>
-        {s.id === builder.session?.id && <Check/>}
-      </button>)}
-      <p>最多展示当前空间内最近的 50 个会话。</p>
-    </PopoverContent>
-  </Popover>;
-}
 
 export function BuilderNotice({ builder: b }: { builder: Builder }) {
   return <>
     {b.index.isError && <div className="ab-error" role="alert">
-      创建会话列表读取失败。{builderError(b.index.error)}
+      创建助手配置读取失败。{builderError(b.index.error)}
       <Button size="sm" onClick={() => void b.index.refetch()}>重新加载</Button>
     </div>}
     {b.busy?.action === 'read' && <div className="ab-hint" role="status">正在读取会话…</div>}

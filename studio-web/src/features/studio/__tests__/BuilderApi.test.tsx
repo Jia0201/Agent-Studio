@@ -87,11 +87,18 @@ async function flush(action?: () => void) {
     else await new Promise(resolve => setTimeout(resolve, 15));
   });
 }
-async function mount(initialSession?: Session) {
+async function renderHome(initialSession?: Session) {
   await flush(() => root.render(<QueryClientProvider client={client}>
     <StudioHome active onHref={onHref} onNavigate={() => {}} deployments={[]} initialSession={initialSession}/>
   </QueryClientProvider>));
   await flush();
+}
+async function openSessionLink(sessionId: string) {
+  window.history.replaceState(null, '', '/home?builder=' + sessionId);
+  await renderHome();
+}
+async function mount(initialSession?: Session) {
+  await renderHome(initialSession);
   vi.useFakeTimers({toFake:['setTimeout','clearTimeout']});
 }
 function advance(ms=1000) {
@@ -123,6 +130,30 @@ function fill(name: string, value: string) {
 }
 
 describe('首页正式创建会话', () => {
+  it('首页仅保留创建操作、管理入口和精选模板，附件仍可添加与移除', async () => {
+    index.sandboxMode = 'required';
+    serve(() => { throw Error('不应提交创建请求'); });
+    await mount();
+    await flush();
+    expect(host.querySelector('[aria-label="创建会话"]')).toBeNull();
+    expect(host.querySelector('[aria-label="本轮文件权限"]')).toBeNull();
+    expect(host.textContent).not.toContain('创建助手和新 Agent 优先使用个人默认模型');
+    expect(host.textContent).not.toContain('最近的执行记录');
+    expect(host.textContent).toContain('运行观测');
+    expect(host.textContent).toContain('精选模板');
+    expect(button('添加附件').disabled).toBe(false);
+    const picker = field('选择本轮附件');
+    const file = Object.assign(new File(['abc'], '需求.txt'), {arrayBuffer: async () => new Uint8Array([97,98,99]).buffer});
+    await flush(() => {
+      Object.defineProperty(picker, 'files', {value:[file]});
+      picker.dispatchEvent(new Event('change', {bubbles:true}));
+    });
+    expect(host.textContent).not.toContain('仅本轮可读写文件');
+    await click('移除附件 需求.txt');
+    expect(host.querySelector('[aria-label="本轮文件权限"]')).toBeNull();
+    expect(writes).toHaveLength(0);
+  });
+
   it.each(['start', 'message'])('%s 在终态前流式显示中文，不提前应用配置或重复追加', async action => {
     let output!: ReadableStreamDefaultController<Uint8Array>;
     const encoder = new TextEncoder();
@@ -552,8 +583,7 @@ describe('首页正式创建会话', () => {
     await flush(()=>first.resolve(Response.json({...session,revision:2,draft:{...draft,name:'早期输入'},lastRequestKey:writes[0].key})));
     expect(writes[1].body).toEqual({action:'edit',revision:2,draft:{...draft,name:'最后输入'}});
     expect(writes.every(w=>w.url===path+'/'+id)).toBe(true);
-    await click('创建会话');
-    await flush(()=>[...document.querySelectorAll('button')].find(b=>b.textContent?.startsWith('新会话助手'))!.click());
+    await openSessionLink(nextId);
     await advance(3000);
     expect(field('Agent 名称').value).toBe('新会话助手');
     expect(writes).toHaveLength(2);
@@ -693,8 +723,7 @@ describe('首页正式创建会话', () => {
     await click('新建会话');
     expect(button('草稿修改方式，自动修改')).toBeTruthy();
     expect(writes.map(w => w.body)).toEqual([{action:'mode',revision:1,mode:'auto'},{action:'edit',revision:2,draft:edited}]);
-    await click('创建会话');
-    await flush(() => [...document.querySelectorAll('button')].find(b => b.textContent?.startsWith(draft.name))!.click());
+    await openSessionLink(id);
     expect(field('Agent 名称').value).toBe('人工修改');
     expect(field('补充 Agent 创建要求').value).toBe('稍后发送');
   });

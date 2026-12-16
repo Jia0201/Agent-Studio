@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, ChartNoAxesCombined, Headphones, Layers, Network, NotebookPen } from 'lucide-react';
-import { Button, ErrorMessage, Select } from '@/shared/ui';
-import { api, errorText, formatDate, type Deployment } from '@/shared/api/client';
+import { ChartNoAxesCombined, Headphones, Layers, Network, NotebookPen } from 'lucide-react';
+import { Button, Select } from '@/shared/ui';
+import { api, formatDate, type Deployment } from '@/shared/api/client';
 import { chatModelLabel } from '@/shared/api/modelDefault';
 import { useNavigationGuard } from './useNavigationGuard';
 import { HomeOverview } from './HomeOverview';
@@ -13,7 +13,7 @@ import { useAgentResources } from '@/features/agents/components/ResourceBinding'
 import { Composer } from './builder/Composer';
 import { CreationOrbit } from './builder/CreationOrbit';
 import { CreationBear } from './builder/CreationBear';
-import { BuilderWorkspace, BuilderNotice, SessionHistory } from './builder/BuilderWorkspace';
+import { BuilderWorkspace, BuilderNotice } from './builder/BuilderWorkspace';
 import type { Session } from './builder/session';
 import { useBuilder } from './builder/useBuilder';
 import './builder/builder.css';
@@ -61,7 +61,6 @@ export function StudioHome({ onNavigate, onHref, deployments, active, initialSes
         </div>
         <BuilderNotice builder={builder}/>
         {index.isPending || loadingDefault ? <div role="status" className="ab-hint">正在读取创建助手模型…</div> :
-          !index.isError && modelId ? <div className="ab-hint">创建助手和新 Agent 优先使用个人默认模型。这里可单独切换本次创建助手的模型。</div> :
           !index.isError && !modelId && <div role="status" className="ab-hint">{models.length ?
             '请先选择创建助手使用的模型，目标 Agent 的模型可在配置中单独指定。' :
             <>当前空间没有可供创建助手使用的对话模型。<Button variant="ghost" onClick={() => void index.refetch()}>刷新模型</Button></>}</div>}
@@ -69,11 +68,9 @@ export function StudioHome({ onNavigate, onHref, deployments, active, initialSes
           {([['创建一个客服 Agent', Headphones], ['生成营销内容工作流', NotebookPen], ['分析我的业务数据', ChartNoAxesCombined]] as const).map(([text, Icon]) =>
             <button type="button" disabled={locked} key={text} onClick={() => { setInput(text); setFocus(n => n+1); }}><Icon/>{text}</button>)}
           <button type="button" onClick={() => onNavigate('P26')}><Layers/>从模板创建应用</button>
-          <SessionHistory builder={builder}/>
         </div>
       </section>
       <HomeOverview active={active} overview={overview} onNavigate={onNavigate} onHref={onHref}/>
-      <section className="studio-home-section"><header><h2>最近的执行记录</h2><Button variant="ghost" onClick={()=>onNavigate('P20')}><ArrowRight/>查看全部</Button></header>{overview.isPending?<div className="studio-loading" role="status">正在读取真实运行记录…</div>:overview.isError?<div className="studio-error"><ErrorMessage message={errorText(overview.error)}/><Button onClick={()=>void overview.refetch()}>重新加载</Button></div>:overview.data?.recentRunsError&&!overview.data.recentRuns.length?<div role="alert" className="studio-error"><ErrorMessage message={overview.data.recentRunsError}/><Button onClick={()=>void overview.refetch()}>重新加载</Button></div>:overview.data?.recentRuns.length?<StudioRunsTable runs={overview.data.recentRuns.slice(0,5)} onHref={onHref}/>:<div className="studio-empty-inline studio-home-empty"><strong>暂无运行记录</strong><small>应用运行后，这里会显示实际保存的任务与状态。</small><Button onClick={()=>onNavigate('P04')}>进入 Agent 操场</Button></div>}</section>
     </div>}
     {guard}
   </section>;

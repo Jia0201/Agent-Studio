@@ -23,7 +23,7 @@
 | Java 平台启动与运行 | [Spring Boot、线程池、日志和验收](changes/2026-12-13-platform-boot.md) |
 | 工作台登录 | [2026-12-13 验证码过期后随鼠标操作刷新](changes/2026-12-13-login-captcha.md) |
 | Skill 智能创建 | [2026-12-16 独立助手、流式执行、草稿调试与发布版评测](changes/2026-12-16-skill-builder-live.md) · [2026-12-15 对话生成、预览、沙箱验证和版本升级](changes/2026-12-15-skill-builder.md) |
-| 首页创建助手 | [流式回复、执行底座和成员挂载](changes/2026-12-15-builder-stream-runtime-bindings.md) · [主从协作与配置预览](changes/2026-12-15-builder-supervisor-preview.md) · [2026-12-15 Responses 协议与真实草稿验证](changes/2026-12-15-builder-responses.md) · [手动编辑同步与个人默认模型](changes/2026-12-14-builder-sync.md) · [默认模型数据库增量](changes/2026-12-14-user-model-defaults-db.md) · [2026-12-14 数据库、内置助手与操场联调](changes/2026-12-14-builder-runtime.md) · [2026-12-13 对话创建、会话权限与内置智能体只读页](changes/2026-12-13-builder.md) |
+| 首页创建助手 | [2026-12-16 精简首页提示和入口](changes/2026-12-16-home-simplify.md) · [流式回复、执行底座和成员挂载](changes/2026-12-15-builder-stream-runtime-bindings.md) · [主从协作与配置预览](changes/2026-12-15-builder-supervisor-preview.md) · [2026-12-15 Responses 协议与真实草稿验证](changes/2026-12-15-builder-responses.md) · [手动编辑同步与个人默认模型](changes/2026-12-14-builder-sync.md) · [默认模型数据库增量](changes/2026-12-14-user-model-defaults-db.md) · [2026-12-14 数据库、内置助手与操场联调](changes/2026-12-14-builder-runtime.md) · [2026-12-13 对话创建、会话权限与内置智能体只读页](changes/2026-12-13-builder.md) |
 | 智能体创建 | [团队委派确认与独立预览](changes/2026-12-14-agent-tool-confirmation.md) · [执行策略入库与验证](changes/2026-12-14-agent-strategy-storage.md) · [早期交互预览](changes/2026-12-14-agent-creation.md) |
 | 附件与图片识别 | [2026-12-15 私有附件管理、按需 OCR 与视觉问答](changes/2026-12-15-asset-analysis.md) |
 | 智能体验 | [2026-12-13 独立 H5 预览与已发布首页绑定](changes/2026-12-13-h5.md) |

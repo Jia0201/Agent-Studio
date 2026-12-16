@@ -64,7 +64,7 @@ export function Composer({ initial, value, onValue, mode, onMode, onSend, disabl
     event.preventDefault();
     if (!disabled && !blocked && !reading && !files?.reading && value.trim()) { setError(''); onSend(value.trim()); }
   }}>
-    <SessionFileNotice draft={files} disabled={disabled || reading}/>
+    <SessionFileNotice draft={files} disabled={disabled || reading} showGuidance={!initial}/>
     <textarea ref={input} aria-label={initial ? '描述 Agent 创建需求' : '补充 Agent 创建要求'}
       placeholder={saving ? '正在保存…' : generating ? '创建助手回复中…' : initial ? '例如：创建能查询订单和物流的客服 Agent' : disabled ? '请先处理上方的变更…' : '继续补充要求，或直接编辑配置…'}
       rows={2} maxLength={limit} value={value} disabled={disabled || reading}

@@ -69,8 +69,11 @@ export function SessionFilePicker({draft, disabled}: {draft?: SessionFileDraft; 
   </>;
 }
 
-export function SessionFileNotice({draft, disabled}: {draft?: SessionFileDraft; disabled?: boolean}) {
+export function SessionFileNotice({draft, disabled, showGuidance = true}: {
+  draft?: SessionFileDraft; disabled?: boolean; showGuidance?: boolean;
+}) {
   if (!draft?.enabled) return null;
+  if (!showGuidance && !draft.files.length && !draft.reading && !draft.error) return null;
   return <section className="session-file-notice" aria-label="本轮文件权限">
     {!!draft.files.length && <div className="session-file-list">{draft.files.map((file, i) =>
       <button type="button" className="session-file-chip" key={file.name} title={file.name}
@@ -78,8 +81,8 @@ export function SessionFileNotice({draft, disabled}: {draft?: SessionFileDraft; 
         onClick={() => void draft.replace(draft.files.filter((_, index) => i !== index))}>
         <FileText/><bdi>{file.name}</bdi><small>{sizeLabel(file.size)}</small><X/>
       </button>)}</div>}
-    <span>仅本轮可读写文件。{draft.files.length ? '图片、PDF 和读取的文本' : '读取的文本'}{draft.scriptFiles ? '及获批脚本输出' : ''}会发送给当前模型。</span>
-    {!!draft.files.length && <span> Office、ZIP 和 BIN 需已授权的文件工具。{draft.scriptFiles && '脚本仅在一次性沙箱内执行。'}最多 8 个，单个 1 MiB，合计 2 MiB。</span>}
+    {showGuidance && <span>仅本轮可读写文件。{draft.files.length ? '图片、PDF 和读取的文本' : '读取的文本'}{draft.scriptFiles ? '及获批脚本输出' : ''}会发送给当前模型。</span>}
+    {showGuidance && !!draft.files.length && <span> Office、ZIP 和 BIN 需已授权的文件工具。{draft.scriptFiles && '脚本仅在一次性沙箱内执行。'}最多 8 个，单个 1 MiB，合计 2 MiB。</span>}
     {draft.reading && <span role="status"> 正在读取文件…</span>}
     {draft.error && <span role="alert">{draft.error}</span>}
   </section>;

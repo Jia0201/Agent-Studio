@@ -237,7 +237,7 @@ export function useBuilder(active: boolean, initialSession?: Session) {
   useEffect(() => {
     if (routeId && routeId !== current?.id) {
       if (/^[a-zA-Z0-9_-]{1,64}$/.test(routeId)) void read(routeId);
-      else setError('会话编号无效，请从会话列表选择。');
+      else setError('会话编号无效，请检查会话链接。');
     }
     if (!routeId && current && !initialSession && currentPathname() === HOME_HREF) {
       setCurrent(undefined);
