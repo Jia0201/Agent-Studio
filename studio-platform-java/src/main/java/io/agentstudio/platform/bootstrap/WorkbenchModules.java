@@ -25,6 +25,7 @@ import io.agentstudio.platform.channels.PublishedExecution;
 import io.agentstudio.platform.commons.concurrent.StudioExecutors;
 import io.agentstudio.platform.compilation.DefinitionCompiler;
 import io.agentstudio.platform.config.PlatformConfiguration;
+import io.agentstudio.platform.evaluation.EvaluationApi;
 import io.agentstudio.platform.execution.ExecutionLinks;
 import io.agentstudio.platform.http.ConsumerRoutes;
 import io.agentstudio.platform.http.DirectoryRoutes;
@@ -189,6 +190,7 @@ record WorkbenchModules(
                     List.<WorkbenchApi.AuthenticatedRoute>of(
                             new KnowledgeApi(knowledge)::handle,
                             new ObservabilityApi(config)::handle,
+                            new EvaluationApi(config)::handle,
                             channels.routes.consumers()::handleManagement,
                             channels.routes.experience()::management,
                             channels.applications::handle,

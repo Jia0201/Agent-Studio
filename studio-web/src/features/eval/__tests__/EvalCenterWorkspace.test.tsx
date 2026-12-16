@@ -31,6 +31,7 @@ afterEach(async () => {
   });
   host.remove();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('EvalCenterWorkspace (Agent Evals + Skills Evals + Templates)', () => {
@@ -48,7 +49,7 @@ describe('EvalCenterWorkspace (Agent Evals + Skills Evals + Templates)', () => {
         if (url.includes('/api/skill-workspaces')) {
           return new Response(JSON.stringify({ items: [], total: 0 }));
         }
-        if (url.includes('/eval-api/v1/skills/suites')) {
+        if (url.includes('/api/eval/v1/skills/suites')) {
           return new Response(
             JSON.stringify({
               items: [
@@ -85,7 +86,7 @@ describe('EvalCenterWorkspace (Agent Evals + Skills Evals + Templates)', () => {
             })
           );
         }
-        if (url.includes('/eval-api/v1/skills/runs')) {
+        if (url.includes('/api/eval/v1/skills/runs')) {
           return new Response(
             JSON.stringify({
               items: [
@@ -181,7 +182,7 @@ describe('EvalCenterWorkspace (Agent Evals + Skills Evals + Templates)', () => {
             })
           );
         }
-        if (url.includes('/eval-api/v1/templates')) {
+        if (url.includes('/api/eval/v1/templates')) {
           return new Response(
             JSON.stringify({
               items: [
@@ -197,7 +198,7 @@ describe('EvalCenterWorkspace (Agent Evals + Skills Evals + Templates)', () => {
             })
           );
         }
-        if (url.includes('/eval-api/v1/graders')) {
+        if (url.includes('/api/eval/v1/graders')) {
           return new Response(
             JSON.stringify({
               items: [
@@ -211,7 +212,7 @@ describe('EvalCenterWorkspace (Agent Evals + Skills Evals + Templates)', () => {
             })
           );
         }
-        if (url.includes('/eval-api/v1/suites')) {
+        if (url.includes('/api/eval/v1/suites')) {
           return new Response(
             JSON.stringify({
               items: [
@@ -244,7 +245,7 @@ describe('EvalCenterWorkspace (Agent Evals + Skills Evals + Templates)', () => {
             })
           );
         }
-        if (url.includes('/eval-api/v1/experiments')) {
+        if (url.includes('/api/eval/v1/experiments')) {
           return new Response(
             JSON.stringify({
               items: [
@@ -366,6 +367,9 @@ describe('EvalCenterWorkspace (Agent Evals + Skills Evals + Templates)', () => {
     expect(host.textContent).toContain('评测中心');
     expect(host.textContent).toContain('订单回归集');
     expect(host.textContent).toContain('pass@3');
+    expect(host.querySelector('a[download]')?.getAttribute('href')).toBe(
+      '/api/eval/v1/suites/suite-1/export?format=promptfoo_yaml'
+    );
 
     const traceBtn = [...host.querySelectorAll('button')].find((b) =>
       b.textContent?.includes('查看 Trace')
@@ -431,5 +435,12 @@ describe('EvalCenterWorkspace (Agent Evals + Skills Evals + Templates)', () => {
     expect(host.textContent).toContain('模型记录');
     expect(host.textContent).toContain('模型统计');
     expect(host.textContent).not.toContain('Agent 运行');
+    const demo = [...host.querySelectorAll('button')].find(b => b.textContent?.includes('写入示例 Trace'));
+    expect(demo?.disabled).toBe(true);
+    expect(demo?.textContent).toContain('只读');
+    await flush(() => demo!.click());
+    expect(vi.mocked(fetch).mock.calls.map(([url]) => url)).toEqual([
+      '/api/observability/v1/metrics/overview', '/api/observability/v1/traces',
+    ]);
   });
 });

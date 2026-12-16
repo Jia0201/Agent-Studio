@@ -2,6 +2,7 @@ package io.agentstudio.eval.config;
 
 import com.zaxxer.hikari.HikariConfig;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
@@ -89,7 +90,11 @@ public final class EvalProperties {
     }
 
     public boolean emitTelemetry() {
-        return enabled("STUDIO_EVAL_EMIT_TELEMETRY", true);
+        return enabled("STUDIO_EVAL_EMIT_TELEMETRY", false);
+    }
+
+    public String observationReadSecret() {
+        return secret("STUDIO_OBS_PROXY_SECRET");
     }
 
     public String authTokenSha256() {
@@ -145,8 +150,13 @@ public final class EvalProperties {
         if (snowflakeNode() < 1) {
             throw new IllegalArgumentException("STUDIO_SNOWFLAKE_NODE must be 1..1023");
         }
-        if (production() && !authTokenSha256().matches("[a-fA-F0-9]{64}")) {
-            throw new IllegalArgumentException("Invalid production evaluation configuration");
+        String readSecret = observationReadSecret();
+        if ((production() || !readSecret.isEmpty()) && !authTokenSha256().matches("[a-fA-F0-9]{64}")) {
+            throw new IllegalArgumentException("Evaluation service authentication required");
+        }
+        if (!readSecret.isEmpty() && (readSecret.strip().getBytes(StandardCharsets.UTF_8).length < 32
+                || readSecret.equals(observabilityToken()))) {
+            throw new IllegalArgumentException("Separate observation read signing key required (32+ bytes)");
         }
     }
 

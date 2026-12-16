@@ -1,3 +1,4 @@
+import { workbenchScope } from '@/shared/api/workbenchServices';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Dialog, DialogContent, DialogDescription, DialogTitle, Select } from '@/shared/ui';
@@ -53,21 +54,22 @@ export function TestWorkspace({
   onRun: (id: string, sessionId?: string) => void;
 }) {
   const queryClient = useQueryClient();
+  const scope = workbenchScope(queryClient);
 
   const suites = useQuery({
-    queryKey: ['studio-eval-suites', applicationId],
+    queryKey: ['studio-eval-suites', ...scope, applicationId],
     queryFn: () => listEvalSuites(applicationId),
     retry: false,
   });
 
   const experiments = useQuery({
-    queryKey: ['studio-eval-experiments', applicationId],
+    queryKey: ['studio-eval-experiments', ...scope, applicationId],
     queryFn: () => listEvalExperiments(applicationId),
     retry: false,
   });
 
   const versions = useQuery({
-    queryKey: ['agent-versions', applicationId],
+    queryKey: ['agent-versions', ...scope, applicationId],
     queryFn: () => api<{ items: { id: string; version: number }[] }>(`/agent-applications/${applicationId}/versions`),
     retry: false,
   });
@@ -95,7 +97,7 @@ export function TestWorkspace({
   const currentExperiment = activeExp ?? experiments.data?.items[0] ?? null;
 
   const reviews = useQuery({
-    queryKey: ['studio-eval-reviews', currentExperiment?.id],
+    queryKey: ['studio-eval-reviews', ...scope, currentExperiment?.id],
     queryFn: () => listHumanReviews(currentExperiment!.id),
     enabled: Boolean(currentExperiment?.id),
     retry: false,
@@ -175,7 +177,7 @@ export function TestWorkspace({
       setSuiteId(saved.id);
       setEditor(null);
       setNotice(`已保存评测集「${saved.name}」v${saved.revision}`);
-      await queryClient.invalidateQueries({ queryKey: ['studio-eval-suites', applicationId] });
+      await queryClient.invalidateQueries({ queryKey: ['studio-eval-suites', ...scope, applicationId] });
     } catch (cause) {
       setError(errorText(cause));
     } finally {
@@ -200,7 +202,7 @@ export function TestWorkspace({
       setImportOpen(false);
       setImportContent('');
       setNotice(`成功导入评测集「${saved.name}」(${saved.cases.length} 条用例)`);
-      await queryClient.invalidateQueries({ queryKey: ['studio-eval-suites', applicationId] });
+      await queryClient.invalidateQueries({ queryKey: ['studio-eval-suites', ...scope, applicationId] });
     } catch (cause) {
       setError(errorText(cause));
     } finally {
@@ -226,8 +228,9 @@ export function TestWorkspace({
       setActiveExp(result);
       setSelectedCaseId(result.case_stats[0]?.case_id ?? '');
       setConfirmOpen(false);
-      setNotice('评测实验已完成，并已自动上报 OTLP Span 与 gen_ai.evaluation.result 至可观测中心。');
-      await queryClient.invalidateQueries({ queryKey: ['studio-eval-experiments', applicationId] });
+      if (result.status === 'failed') setError('评测实验执行失败，请查看实验记录。');
+      else setNotice(result.status === 'completed' ? '评测实验已完成。' : '评测实验正在运行。');
+      await queryClient.invalidateQueries({ queryKey: ['studio-eval-experiments', ...scope, applicationId] });
     } catch (cause) {
       setError(errorText(cause));
     } finally {
@@ -250,7 +253,7 @@ export function TestWorkspace({
         comment: reviewComment.trim() || (passed ? '人工复核通过' : '人工复核不通过'),
       });
       setReviewComment('');
-      await queryClient.invalidateQueries({ queryKey: ['studio-eval-reviews', currentExperiment.id] });
+      await queryClient.invalidateQueries({ queryKey: ['studio-eval-reviews', ...scope, currentExperiment.id] });
       setNotice('已提交人工校准结果，已更新模型-人工一致性指标。');
     } catch (cause) {
       setError(errorText(cause));
@@ -280,11 +283,11 @@ export function TestWorkspace({
 
   return (
     <section className="as-release-page" aria-label="智能体评测工作台">
-      {suites.isError && (
+      {(suites.error || experiments.error || reviews.error) && (
         <div className="eval-banner eval-banner--warn" role="alert">
           <div>
-            <strong>独立评测服务 (`studio-eval-java`, 18117) 未连接</strong>：请启动{' '}
-            <code>java -jar project/studio-eval-java/target/studio-eval-java-0.1.0.jar</code>
+            <strong>评测数据读取失败</strong>
+            <span>{errorText(suites.error ?? experiments.error ?? reviews.error)}</span>
           </div>
         </div>
       )}

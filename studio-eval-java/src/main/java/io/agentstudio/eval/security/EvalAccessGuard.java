@@ -24,7 +24,6 @@ public final class EvalAccessGuard {
             Pattern.compile("(?i)^Bearer\\s+([a-zA-Z0-9._~+/-]+=*)$");
 
     private final byte[] expectedDigest;
-    private final boolean production;
     private final Set<InetAddress> ingress;
 
     public EvalAccessGuard(String expectedSha256Hex) {
@@ -32,7 +31,6 @@ public final class EvalAccessGuard {
     }
 
     public EvalAccessGuard(String expectedSha256Hex, boolean production, String addresses) {
-        this.production = production;
         var peers = new HashSet<InetAddress>();
         if (!addresses.isBlank()) {
             for (var field : addresses.split(",", -1)) {
@@ -69,12 +67,10 @@ public final class EvalAccessGuard {
             return true;
         }
         Headers headers = exchange.getRequestHeaders();
-        if (production) {
+        if (expectedDigest != null) {
             var remote = exchange.getRemoteAddress();
             if (remote == null || remote.getAddress() == null || !trusted(remote.getAddress(), headers))
                 return false;
-        }
-        if (expectedDigest != null) {
             List<String> auth = headers.get("Authorization");
             if (auth == null || auth.size() != 1) return false;
             Matcher m = BEARER.matcher(auth.get(0).trim());
@@ -93,10 +89,11 @@ public final class EvalAccessGuard {
         return addr.isLoopbackAddress();
     }
 
-    /** Only an authenticated platform peer can assert the scope. Never accept scope defaults in production. */
+    /** Authenticated previews use the same explicit server-side scope as production. */
     boolean trusted(InetAddress peer, Headers headers) {
         if (!peer.isLoopbackAddress() && !ingress.contains(peer)) return false;
-        if (headers.containsKey("Origin")) return false;
+        if (headers.containsKey("Origin") || headers.containsKey("Forwarded")
+                || headers.containsKey("X-Forwarded-For")) return false;
         for (String key : List.of("X-Studio-Tenant-Id", "X-Studio-Space-Id", "X-Studio-User-Id")) {
             var values = headers.get(key);
             if (values == null || values.size() != 1 || !values.get(0).matches("[A-Za-z0-9_.:@-]{1,64}"))

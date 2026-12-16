@@ -39,7 +39,7 @@ beforeEach(() => {
       return Response.json({...body,id:'suite',revision:1});
     }
     if (url === versionPath) return read(init.signal!);
-    if (url === '/eval-api/v1/skills/suites') {
+    if (url === '/api/eval/v1/skills/suites') {
       const saved = writes.find(write=>write.url===url);
       return Response.json({items:saved ? [{...saved.body,id:'suite',revision:1}] : []});
     }
@@ -97,7 +97,7 @@ it('固定发布版本，导入并填写功能用例期间不保存也不执行'
   expect(writes).toHaveLength(0);
   await flush(() => button('保存 Skills 评测集').click());
   expect(writes).toHaveLength(1);
-  expect(writes[0]).toMatchObject({url:'/eval-api/v1/skills/suites',body:{
+  expect(writes[0]).toMatchObject({url:'/api/eval/v1/skills/suites',body:{
     skill:{skill_id:id,name:release.name,skill_type:'script',skill_markdown:markdown},
     benchmark_cases:[{prompt:'订单金额为 -1',expected_assertions:['拒绝','金额,负值']}],
   }});
@@ -105,7 +105,7 @@ it('固定发布版本，导入并填写功能用例期间不保存也不执行'
   expect(host.textContent).toContain('当前评测集有 1 个功能用例');
   expect(writes).toHaveLength(1);
   await flush(()=>button('运行 Skills 评测').click());
-  expect(writes[1]).toMatchObject({url:'/eval-api/v1/skills/runs',body:{suite_id:'suite',run_benchmark:true}});
+  expect(writes[1]).toMatchObject({url:'/api/eval/v1/skills/runs',body:{suite_id:'suite',run_benchmark:true}});
 });
 
 it.each([

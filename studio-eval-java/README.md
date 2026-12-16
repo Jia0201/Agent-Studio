@@ -50,7 +50,7 @@
   - MyBatis-Plus 强制使用 `NoLoggingImpl`，`logback.xml` 抑制底层 JDBC/SQL 参数日志。
   - 所有入库数据、HTTP 响应与 OTLP 遥测属性在持久化/导出前均经过 `SecretScrubber` 自动脱敏（`[REDACTED]`）。
   - 请求级临时 `api_key` 仅存于内存调用，绝不写入日志、数据库或响应体。
-- **访问边界防护**：`EvalAccessGuard` 支持 `STUDIO_EVAL_AUTH_TOKEN_SHA256` 常量时间 SHA-256 Bearer 校验；未配置时仅允许本地回环访问且拒绝伪造的 `Forwarded` / `X-Forwarded-For` 头。
+- **访问边界防护**。生产和已配置服务令牌的预览都校验 Bearer 摘要、受信对端及三项单值身份头。未配置服务令牌的本地开发仅限回环，无法启用观测签名读取。
 - **SSRF 与明文凭据防护**：`EndpointGuard` 拒绝含 userinfo/query/fragment 的外部 URL，且禁止通过非 HTTPS 向非回环地址发送凭据。
 - **反序列化与 DoS 防护**：SnakeYAML 强制使用 `SafeConstructor` + 深度/别名限制防御 YAML Gadget 注入与 YAML 炸弹；HTTP 请求体强制 2 MiB 上限；响应头强制 `Cache-Control: private, no-store` 与 `X-Content-Type-Options: nosniff`。
 
@@ -58,7 +58,13 @@
 
 ## 生产接入
 
-生产环境使用独立评测库和专用账号。平台经内部服务凭据访问，网关必须移除客户端传入的身份头，按服务端已授权的身份重新生成 `X-Studio-Tenant-Id`、`X-Studio-Space-Id` 和 `X-Studio-User-Id`。业务接口拒绝带 Origin 的浏览器直连。只接受回环或 `STUDIO_EVAL_TRUSTED_INGRESS_ADDRESSES` 指定的对端 IP。健康检查无需令牌。开发模式的回环放行不可用于生产。
+生产环境使用独立评测库和专用账号。平台经内部服务凭据访问，网关必须移除客户端传入的身份头，按服务端已授权的身份重新生成 `X-Studio-Tenant-Id`、`X-Studio-Space-Id` 和 `X-Studio-User-Id`。业务接口拒绝带 Origin、Forwarded 或 X-Forwarded-For 的请求。只接受回环或 `STUDIO_EVAL_TRUSTED_INGRESS_ADDRESSES` 指定的对端 IP。健康检查无需令牌。开发模式的回环放行不可用于生产。
+
+### 从观测服务读取 Trace
+
+`POST /v1/datasets/from-traces` 与 `trace_replay` 使用当前请求的租户、空间、用户，按[观测访问合同](../studio-contracts/docs/observability-access.md)签名读取 `GET /v1/traces/{trace_id}`。每次请求使用新的 nonce，仅接受带有匹配租户、空间和只读标记的 JSON 成功响应，同时检查 Trace 与所有 Span 的归属。跨空间或不存在的记录返回 404。读取未配置返回 503，响应身份或记录不符返回 502。读取失败不会生成占位用例，不会回退到写入令牌。
+
+导入评测集时传递单个 `Idempotency-Key`。同租户、空间、用户重复导入时会重新核对读取范围，使用相同键和相同评测集内容只返回同一评测集。相同键对应的内容变化时返回 409。
 
 ## 构建和运行
 
@@ -69,7 +75,10 @@
 | `STUDIO_EVAL_DB_URL` | 专库地址，例如 `jdbc:mysql://db.example:3306/studio_eval_test?sslMode=VERIFY_IDENTITY`。库名使用 `studio_eval` 或 `studio_eval_` 前缀。开发和测试允许 `sslMode=REQUIRED`，生产强制 `VERIFY_IDENTITY` |
 | `STUDIO_EVAL_DB_USER`、`STUDIO_EVAL_DB_PASSWORD` | 单独的运行账号及密码，授权范围仅限评测库的 SELECT、INSERT、UPDATE、DELETE，不授予 DDL 或平台、观测库权限 |
 | `STUDIO_SNOWFLAKE_NODE` | 独占节点号，范围 1 到 1023 |
-| `STUDIO_EVAL_AUTH_TOKEN_SHA256` | 生产必填，64 位十六进制摘要 |
+| `STUDIO_EVAL_AUTH_TOKEN_SHA256` | 生产及启用观测读取时必填，评测服务 Bearer 令牌的 64 位十六进制摘要 |
+| `STUDIO_OBSERVABILITY_URL` | 受信观测源站，默认 `http://127.0.0.1:18116`，非回环地址必须用 HTTPS |
+| `STUDIO_OBS_PROXY_SECRET` | 只读 HMAC 签名密钥，至少 32 字节，与观测服务对应，仅经私有配置传入 |
+| `STUDIO_EVAL_EMIT_TELEMETRY` 与 `STUDIO_OBSERVABILITY_TOKEN` | 默认关闭发射。显式启用时须提供独立采集令牌，并校验该令牌预期的租户和空间 |
 
 ```bash
 cd project

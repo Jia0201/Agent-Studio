@@ -1,3 +1,5 @@
+import { evalFetch, serviceId } from '@/shared/api/workbenchServices';
+
 export type TrajectoryMatchMode = 'EXACT' | 'IN_ORDER' | 'ANY_ORDER';
 export type EvalRunnerType = 'local_simulator' | 'studio_platform' | 'openai_compatible' | 'trace_replay';
 
@@ -162,24 +164,8 @@ export interface HumanReviewSummary {
   };
 }
 
-async function evalFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`/eval-api${path}`, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {}),
-    },
-    credentials: 'same-origin',
-  });
-  if (!response.ok) {
-    const detail = await response.json().catch(() => ({}));
-    throw new Error(
-      typeof detail?.detail === 'string'
-        ? detail.detail
-        : `评测服务响应异常 (${response.status})`
-    );
-  }
-  return response.json() as Promise<T>;
+export function evalSuiteExportUrl(id: string) {
+  return `/api/eval/v1/suites/${serviceId(id)}/export?format=promptfoo_yaml`;
 }
 
 export function listEvalSuites(applicationId?: string) {
@@ -201,12 +187,10 @@ export function saveEvalSuite(params: {
     cases: EvalCaseItem[];
   };
 }) {
-  return evalFetch<EvalSuiteRecord>(params.id ? `/v1/suites/${params.id}` : '/v1/suites', {
+  return evalFetch<EvalSuiteRecord>(params.id ? `/v1/suites/${serviceId(params.id)}` : '/v1/suites', {
     method: params.id ? 'PATCH' : 'POST',
-    headers: {
-      'Idempotency-Key': params.idempotencyKey,
-      ...(params.id && params.revision ? { 'If-Match': String(params.revision) } : {}),
-    },
+    key: params.idempotencyKey,
+    revision: params.id ? params.revision : undefined,
     body: JSON.stringify(params.payload),
   });
 }
@@ -310,8 +294,8 @@ export function listEvalTemplates() {
 export function instantiateEvalTemplate(templateId: string, applicationId?: string) {
   const qs = applicationId ? `?application_id=${encodeURIComponent(applicationId)}` : '';
   return evalFetch<{ kind: 'agent' | 'skill'; suite: EvalSuiteRecord | SkillEvalSuiteRecord }>(
-    `/v1/templates/${encodeURIComponent(templateId)}/instantiate${qs}`,
-    { method: 'POST' }
+    `/v1/templates/${serviceId(templateId)}/instantiate${qs}`,
+    { method: 'POST', body: '{}' }
   );
 }
 
@@ -467,7 +451,7 @@ export function saveSkillEvalSuite(
   payload: Omit<SkillEvalSuiteRecord, 'id' | 'revision' | 'created_at' | 'updated_at'>,
   id?: string
 ) {
-  return evalFetch<SkillEvalSuiteRecord>(id ? `/v1/skills/suites/${id}` : '/v1/skills/suites', {
+  return evalFetch<SkillEvalSuiteRecord>(id ? `/v1/skills/suites/${serviceId(id)}` : '/v1/skills/suites', {
     method: id ? 'PUT' : 'POST',
     body: JSON.stringify(payload),
   });

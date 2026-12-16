@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import io.agentstudio.eval.config.EvalProperties;
+import io.agentstudio.eval.persistence.EvalScope;
 import io.agentstudio.eval.security.EndpointGuard;
 import io.agentstudio.eval.security.SecretScrubber;
 
@@ -38,12 +39,13 @@ public class RunnerEngine {
     }
 
     public ObjectNode runTrial(
-            JsonNode evalCase, JsonNode targetConfig, String applicationId, String versionId, int trialIndex) {
+            EvalScope scope, JsonNode evalCase, JsonNode targetConfig,
+            String applicationId, String versionId, int trialIndex) {
         String runner = targetConfig.path("runner").asText("local_simulator").trim().toLowerCase(Locale.ROOT);
         return switch (runner) {
             case "studio_platform" -> runStudioPlatform(evalCase, targetConfig, applicationId, versionId);
             case "openai_compatible" -> runOpenAiCompatible(evalCase, targetConfig);
-            case "trace_replay" -> runTraceReplay(evalCase);
+            case "trace_replay" -> runTraceReplay(scope, evalCase);
             default -> runLocalSimulator(evalCase, targetConfig, versionId, trialIndex);
         };
     }
@@ -256,42 +258,38 @@ public class RunnerEngine {
         }
     }
 
-    private ObjectNode runTraceReplay(JsonNode evalCase) {
+    private ObjectNode runTraceReplay(EvalScope scope, JsonNode evalCase) {
         String sourceTraceId = evalCase.path("source_trace_id").asText("");
-        JsonNode detail = telemetry.fetchTrace(sourceTraceId);
-        if (detail == null || !detail.isObject()) {
-            return errorTranscript("Trace not found in observability store for replay.");
-        }
-        String output = "";
+        JsonNode detail = telemetry.fetchTrace(scope, sourceTraceId);
+        JsonNode summary = detail.path("trace");
+        String output = summary.path("output_preview").asText("");
         ArrayNode tools = JSON.createArrayNode();
-        double latency = 0.0;
-        int tokens = 0;
         for (JsonNode sp : detail.path("spans")) {
             JsonNode attrs = sp.path("attributes");
-            if (!attrs.path("gen_ai.output.messages").asText("").isBlank()) {
-                output = SecretScrubber.scrubText(attrs.path("gen_ai.output.messages").asText(""));
+            String result = sp.path("output_preview").asText(attrs.path("gen_ai.output.messages").asText(""));
+            if (!result.isBlank() && !summary.path("output_preview").isTextual()) {
+                output = result;
             }
-            if (!attrs.path("gen_ai.tool.name").asText("").isBlank()) {
+            String tool = sp.path("tool_name").asText(attrs.path("gen_ai.tool.name").asText(""));
+            if (!tool.isBlank()) {
                 ObjectNode tc = JSON.createObjectNode();
-                tc.put("name", attrs.path("gen_ai.tool.name").asText());
+                tc.put("name", tool);
                 tc.set("arguments", JSON.createObjectNode());
-                tc.put("status", "ok");
+                tc.put("status", sp.path("status").asText("unset"));
                 tools.add(tc);
             }
-            latency += sp.path("duration_ms").asDouble(0.0);
-            tokens += attrs.path("gen_ai.usage.input_tokens").asInt(0) + attrs.path("gen_ai.usage.output_tokens").asInt(0);
         }
         ObjectNode tr = JSON.createObjectNode();
-        tr.put("run_id", "replay-" + shortId());
-        tr.put("session_id", "replay-sess-" + shortId());
+        tr.set("run_id", summary.get("run_id"));
+        tr.set("session_id", summary.get("session_id"));
         tr.put("trace_id", sourceTraceId);
-        tr.put("output_text", output);
+        tr.put("output_text", SecretScrubber.scrubText(output));
         tr.set("tool_calls", tools);
         tr.set("outcome", JSON.createObjectNode());
-        tr.put("latency_ms", latency);
-        tr.put("total_tokens", tokens);
-        tr.put("cost_usd", 0.0);
-        tr.put("status", "completed");
+        tr.set("latency_ms", summary.get("duration_ms"));
+        tr.set("total_tokens", summary.get("total_tokens"));
+        tr.set("cost_usd", summary.get("cost_usd"));
+        tr.put("status", "ok".equals(summary.path("status").asText()) ? "completed" : "error");
         return tr;
     }
 

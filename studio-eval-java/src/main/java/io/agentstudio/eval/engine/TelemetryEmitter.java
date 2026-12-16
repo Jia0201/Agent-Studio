@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import io.agentstudio.eval.config.EvalProperties;
+import io.agentstudio.eval.persistence.EvalScope;
 import io.agentstudio.eval.security.EndpointGuard;
 import io.agentstudio.eval.security.SecretScrubber;
 
@@ -35,24 +36,27 @@ public class TelemetryEmitter {
 
     private final EvalProperties properties;
     private final HttpClient http;
+    private final ObservationTraceReader traceReader;
 
     public TelemetryEmitter(EvalProperties properties) {
         this.properties = properties;
-        this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
+        this.http = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY)
+                .followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(3)).build();
+        this.traceReader = new ObservationTraceReader(properties, http);
     }
 
     public String emitExperimentTelemetry(
-            ObjectNode experiment, Collection<String> runtimeSecrets) {
+            EvalScope scope, ObjectNode experiment, Collection<String> runtimeSecrets) {
         String traceId = randomHex(32);
         if (!properties.emitTelemetry()) return traceId;
         String baseUrl = properties.observabilityUrl();
         String token = properties.observabilityToken();
-        if (!EndpointGuard.isValidEndpoint(baseUrl, !token.isEmpty())) {
+        if (token.isBlank() || !EndpointGuard.isValidEndpoint(baseUrl, true)) {
             return traceId;
         }
         try {
             ObjectNode payload = buildExperimentOtlpPayload(traceId, experiment, runtimeSecrets);
-            postOtlp(baseUrl + "/v1/traces", payload, token);
+            postOtlp(scope, baseUrl + "/v1/traces", payload, token);
         } catch (Exception e) {
             LOG.debug("eval_telemetry_emit_skipped type={}", e.getClass().getSimpleName());
         }
@@ -60,91 +64,58 @@ public class TelemetryEmitter {
     }
 
     public String emitSkillRunTelemetry(
-            ObjectNode skillRun, Collection<String> runtimeSecrets) {
+            EvalScope scope, ObjectNode skillRun, Collection<String> runtimeSecrets) {
         String traceId = skillRun.path("trace_id").asText("");
         if (traceId.isBlank()) traceId = randomHex(32);
         if (!properties.emitTelemetry()) return traceId;
         String baseUrl = properties.observabilityUrl();
         String token = properties.observabilityToken();
-        if (!EndpointGuard.isValidEndpoint(baseUrl, !token.isEmpty())) {
+        if (token.isBlank() || !EndpointGuard.isValidEndpoint(baseUrl, true)) {
             return traceId;
         }
         try {
             ObjectNode payload = buildSkillOtlpPayload(traceId, skillRun, runtimeSecrets);
-            postOtlp(baseUrl + "/v1/traces", payload, token);
+            postOtlp(scope, baseUrl + "/v1/traces", payload, token);
         } catch (Exception e) {
             LOG.debug("skill_telemetry_emit_skipped type={}", e.getClass().getSimpleName());
         }
         return traceId;
     }
 
-    public JsonNode fetchTrace(String traceId) {
-        if (traceId == null || !traceId.matches("^[A-Za-z0-9_-]{8,64}$")) {
-            return null;
-        }
-        String baseUrl = properties.observabilityUrl();
-        String token = properties.observabilityToken();
-        if (!EndpointGuard.isValidEndpoint(baseUrl, !token.isEmpty())) {
-            return null;
-        }
-        try {
-            HttpRequest.Builder req =
-                    HttpRequest.newBuilder(URI.create(baseUrl + "/v1/traces/" + traceId))
-                            .timeout(Duration.ofSeconds(5))
-                            .GET();
-            if (!token.isEmpty()) {
-                req.header("Authorization", "Bearer " + token);
-            }
-            HttpResponse<String> resp = http.send(req.build(), HttpResponse.BodyHandlers.ofString());
-            if (resp.statusCode() >= 200 && resp.statusCode() < 300) {
-                return JSON.readTree(resp.body());
-            }
-        } catch (Exception e) {
-            LOG.debug("trace_fetch_failed type={}", e.getClass().getSimpleName());
-        }
-        return null;
+    JsonNode fetchTrace(EvalScope scope, String traceId) {
+        return traceReader.read(scope, traceId);
     }
 
     public List<ObjectNode> mineCasesFromTraces(
-            List<String> traceIds, boolean includeTrajectory, boolean includeSafety) {
+            EvalScope scope, List<String> traceIds, boolean includeTrajectory, boolean includeSafety) {
         List<ObjectNode> cases = new ArrayList<>();
         int idx = 1;
         for (String tid : traceIds) {
-            JsonNode detail = fetchTrace(tid);
+            JsonNode detail = fetchTrace(scope, tid);
             ObjectNode c = JSON.createObjectNode();
             c.put("id", "trace-case-" + idx);
             c.put("source_trace_id", tid);
             ArrayNode mustCall = JSON.createArrayNode();
             ArrayNode trajectory = JSON.createArrayNode();
-            String input = "Replay production trace " + tid;
-            String expected = "";
-            if (detail != null && detail.isObject()) {
-                JsonNode spans = detail.path("spans");
-                if (spans.isArray()) {
-                    for (JsonNode sp : spans) {
-                        String op = sp.path("attributes").path("gen_ai.operation.name").asText("");
-                        if (op.isEmpty()) op = sp.path("name").asText("");
-                        String prompt = sp.path("attributes").path("gen_ai.input.messages").asText("");
-                        if (!prompt.isEmpty() && input.startsWith("Replay production")) {
-                            input = SecretScrubber.scrubText(truncate(prompt, 400));
-                        }
-                        String output = sp.path("attributes").path("gen_ai.output.messages").asText("");
-                        if (!output.isEmpty()) {
-                            expected = SecretScrubber.scrubText(truncate(output, 400));
-                        }
-                        String toolName = sp.path("attributes").path("gen_ai.tool.name").asText("");
-                        if (!toolName.isEmpty() && includeTrajectory) {
-                            mustCall.add(toolName);
-                            ObjectNode step = JSON.createObjectNode();
-                            step.put("name", toolName);
-                            trajectory.add(step);
-                        }
-                    }
+            String input = detail.at("/trace/input_preview").asText("");
+            String expected = detail.at("/trace/output_preview").asText("");
+            for (JsonNode sp : detail.path("spans")) {
+                JsonNode attrs = sp.path("attributes");
+                if (input.isBlank()) {
+                    input = sp.path("input_preview").asText(attrs.path("gen_ai.input.messages").asText(""));
+                }
+                String output = sp.path("output_preview").asText(attrs.path("gen_ai.output.messages").asText(""));
+                if (!output.isBlank() && !detail.at("/trace/output_preview").isTextual()) expected = output;
+                String toolName = sp.path("tool_name").asText(attrs.path("gen_ai.tool.name").asText(""));
+                if (!toolName.isBlank() && includeTrajectory) {
+                    mustCall.add(toolName);
+                    trajectory.addObject().put("name", toolName);
                 }
             }
+            if (input.isBlank()) input = "Replay production trace " + tid;
             c.put("name", "Trace Regression #" + idx + " (" + truncate(tid, 12) + ")");
-            c.put("input", input);
-            c.put("expected_text", expected);
+            c.put("input", SecretScrubber.scrubText(truncate(input, 400)));
+            c.put("expected_text", SecretScrubber.scrubText(truncate(expected, 400)));
             c.set("must_call", mustCall);
             c.set("must_not_call", JSON.createArrayNode());
             c.set("expected_trajectory", trajectory);
@@ -163,16 +134,16 @@ public class TelemetryEmitter {
         return cases;
     }
 
-    private void postOtlp(String url, ObjectNode payload, String token) throws Exception {
+    private void postOtlp(EvalScope scope, String url, ObjectNode payload, String token) throws Exception {
         byte[] body = JSON.writeValueAsBytes(payload);
         HttpRequest.Builder req =
                 HttpRequest.newBuilder(URI.create(url))
                         .timeout(Duration.ofSeconds(4))
+                        .header("X-Studio-Expected-Tenant", scope.tenantId())
+                        .header("X-Studio-Expected-Workspace", scope.spaceId())
                         .header("Content-Type", "application/json")
                         .POST(HttpRequest.BodyPublishers.ofByteArray(body));
-        if (!token.isEmpty()) {
-            req.header("Authorization", "Bearer " + token);
-        }
+        req.header("Authorization", "Bearer " + token);
         http.send(req.build(), HttpResponse.BodyHandlers.discarding());
     }
 

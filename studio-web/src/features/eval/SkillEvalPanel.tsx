@@ -1,3 +1,4 @@
+import { workbenchScope } from '@/shared/api/workbenchServices';
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -10,7 +11,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Select } from '@/shared/ui';
-import { errorText, type Actor } from '@/shared/api/client';
+import { errorText } from '@/shared/api/client';
 import { useEditorGuard } from '@/features/studio/useNavigationGuard';
 import { clientUuid } from '@/shared/lib/uuid';
 import { listSkills } from '@/features/resources/api/skillApi';
@@ -83,8 +84,7 @@ export function SkillEvalPanel({
   onHref: (href: string) => void;
 }) {
   const queryClient = useQueryClient();
-  const actor = queryClient.getQueryData<Actor>(['actor']);
-  const scope = [actor?.workspaceId, actor?.userId];
+  const scope = workbenchScope(queryClient);
   const [railTab, setRailTab] = useState<'suites' | 'runs'>('suites');
   const [selectedRunId, setSelectedRunId] = useState('');
   const [reportTab, setReportTab] = useState<'triggers' | 'benchmark' | 'audit'>('triggers');
@@ -168,8 +168,8 @@ export function SkillEvalPanel({
   }
 
   const refresh = async () => {
-    await queryClient.invalidateQueries({ queryKey: ['studio-skill-eval-suites'] });
-    await queryClient.invalidateQueries({ queryKey: ['studio-skill-eval-runs'] });
+    await queryClient.invalidateQueries({ queryKey: ['studio-skill-eval-suites', ...scope] });
+    await queryClient.invalidateQueries({ queryKey: ['studio-skill-eval-runs', ...scope] });
   };
 
   const handleLoadTemplate = async () => {
@@ -285,7 +285,7 @@ export function SkillEvalPanel({
       setSelectedRunId(result.id);
       setQuickAudit(null);
       setSelectedBenchCaseId(result.benchmark?.cases[0]?.case_id ?? '');
-      setNotice('Skills 全量评测完成（规范体检 + 触发矩阵 + With/Without-Skill 增益），已同步至观测中心。');
+      setNotice('Skills 全量评测完成（规范体检 + 触发矩阵 + With/Without-Skill 增益）。');
       await refresh();
     } catch (cause) {
       setError(errorText(cause));
@@ -406,6 +406,11 @@ export function SkillEvalPanel({
       {/* Right Stage */}
       <main className="evalc-panel">
         <div className="evalc-stage">
+          {(suites.error || runs.error) && (
+            <div className="obs-alert-card obs-alert-card--critical" role="alert">
+              {errorText(suites.error ?? runs.error)}
+            </div>
+          )}
           {error && !editor && (
             <div className="obs-alert-card obs-alert-card--critical" role="alert">
               {error}

@@ -9,7 +9,7 @@
 | 来源 | 绑定方式 | 权限 |
 | --- | --- | --- |
 | 采集器、评测或管理服务 | 服务端挂载 `STUDIO_OBS_PRINCIPALS_FILE`，按 Bearer 的 SHA-256 摘要匹配一条记录 | 仅记录内明确授予的权限 |
-| 平台读取代理 | `STUDIO_OBS_PROXY_SECRET` 签名，仅服务间持有 | 仅 `read` |
+| 平台读取代理、[评测回溯](evaluation-access.md) | `STUDIO_OBS_PROXY_SECRET` 签名，仅服务间持有 | 仅 `read` |
 
 文件为非空 JSON 数组。每项执行[主体校验](../schemas/observability-principal.v1.schema.json)，一个令牌摘要只能出现一次。每个主体使用独立随机令牌，避免复用账号令牌或数据库凭据。文件只存令牌的 UTF-8 字节计算出的 SHA-256 小写十六进制摘要。更换密钥或授权后重启服务。样例均为合成测试数据，不可用于部署。
 
@@ -28,7 +28,7 @@ MySQL 下拒绝通过 `/v1/sync/platform-session` 借用全局平台凭据拉取
 
 Java 平台将 `/api/observability/v1/…` 中的白名单 GET 转给观测服务的 `/v1/…`。平台端通过 `STUDIO_OBS_PROXY_ENABLED=true` 显式启用，设置 `STUDIO_OBS_URL`。非回环目标额外要求 `STUDIO_TRUSTED_OBS_ORIGIN` 精确匹配。访问者须是当前空间管理员或租户管理员，签名时使用实际发送给观测服务的路径。
 
-只代理上表 read 路由，禁止任意 URL、自动重定向、客户端透传身份头或登录凭据。代理和采集器使用同一份至少 32 字节的 UTF-8 服务密钥。每次 GET 都生成新 nonce，以下头各一次，不能与 Authorization 混用。
+只代理上表 read 路由，禁止任意 URL、自动重定向、客户端透传身份头或登录凭据。平台和观测服务共享至少 32 字节的 UTF-8 只读签名密钥。开启评测回溯时，受信评测服务也使用该密钥签名。采集写入使用单独的空间凭据。每次 GET 都生成新 nonce，以下头各一次，不能与 Authorization 混用。
 
 | Header | 值 |
 | --- | --- |
@@ -64,7 +64,7 @@ MySQL 身份校验通过的业务 GET 返回 `X-Studio-Tenant`、`X-Studio-Works
 - MySQL 下 `STUDIO_OBS_CAPTURE_CONTENT` 默认关闭。禁用后移除正文预览、错误内容、事件和自定义属性、日志正文、评测说明及标签，保留 IDs、服务名、操作名、工具名、模型名、数值和时间。上游不得将正文或机密写入标识符和名称。
 - `STUDIO_OBS_REDACT_PII` 默认开启。历史数据不会被覆盖，关闭采集时同步隐藏历史预览和详情正文。
 
-[签名向量](../fixtures/observability-proxy.json)和[主体正反例](../fixtures/observability-principal.json)供多语言实现共用。执行 `node --test test/observability-principal.test.mjs` 及观测工程的 `python -m pytest tests/test_scope.py`。
+[签名向量](../fixtures/observability-proxy.json)和[主体正反例](../fixtures/observability-principal.json)供多语言实现共用。从仓库根目录执行 `node --test studio-contracts/test/observability-principal.test.mjs` 和 `./mvnw -f studio-observability/pom.xml test`。
 
 ## 日志及指标回读
 

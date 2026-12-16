@@ -1,5 +1,6 @@
 """Synthetic inputs only. No developer credentials, database or running service required."""
 
+import hashlib
 import json
 import secrets
 import tempfile
@@ -62,6 +63,21 @@ class PersistentPreviewTest(unittest.TestCase):
         env = self.env("eval", {})
         self.assertEqual(env["STUDIO_EVAL_DB_USER"], "evaluator")
         self.assertNotIn("STUDIO_OBS_DB_PASSWORD", env)
+
+    def test_signed_trace_reads_and_evaluation_trust_are_checked_before_launch(self):
+        secret = secrets.token_urlsafe(40)
+        token = secrets.token_urlsafe(40)
+        digest = hashlib.sha256(token.encode()).hexdigest()
+        settings = self.values | {"STUDIO_OBS_PROXY_SECRET": secret, "STUDIO_EVAL_AUTH_TOKEN_SHA256": digest}
+        services = {role: self.env(role, settings) for role in ("observability", "eval")}
+        self.assertEqual(services["eval"]["STUDIO_OBS_PROXY_SECRET"], secret)
+        self.assertNotIn("STUDIO_EVAL_AUTH_TOKEN_SHA256", services["observability"])
+        services["platform"] = {"STUDIO_EVAL_SERVICE_TOKEN": token, "STUDIO_OBS_PROXY_SECRET": secret}
+        check_persistent_identities(services)
+        for key in ("STUDIO_OBS_PROXY_SECRET", "STUDIO_EVAL_SERVICE_TOKEN"):
+            invalid = services["platform"] | {key: secrets.token_urlsafe(40)}
+            with self.assertRaises(ValueError):
+                check_persistent_identities(services | {"platform": invalid})
 
     def test_service_accounts_and_nodes_are_distinct(self):
         for name, key in (("eval", "STUDIO_EVAL_DB_USER"), ("observability", "STUDIO_OBS_DB_USER")):
@@ -133,6 +149,42 @@ class PreviewEnvironmentTest(unittest.TestCase):
             java_home="/jdk",
             initialize_schema=initialize,
         )
+
+    def test_platform_links_are_private_and_use_fixed_local_destinations(self):
+        self.assertEqual(self.component("platform")["STUDIO_OBS_PROXY_ENABLED"], "false")
+        path = self.state / "preview-platform.env"
+        path.write_text("STUDIO_OBS_PROXY_SECRET=" + secrets.token_urlsafe(40)
+                        + "\nSTUDIO_EVAL_SERVICE_TOKEN=" + secrets.token_urlsafe(40) + "\n")
+        path.chmod(0o600)
+        platform = self.component("platform")
+        self.assertEqual(platform["STUDIO_OBS_URL"], "http://127.0.0.1:18116")
+        self.assertEqual(platform["STUDIO_EVAL_URL"], "http://127.0.0.1:18117")
+        self.assertEqual(platform["STUDIO_EVAL_PROXY_ENABLED"], "true")
+        self.assertEqual(platform["STUDIO_OBS_PROXY_ENABLED"], "true")
+        self.assertEqual(platform["STUDIO_OBS_RUN_EXPORT_ENABLED"], "false")
+        for name in ("web", "mobile", "mcp", "fixtures", "control", "data", "scheduler", "gateway"):
+            env = self.component(name)
+            self.assertNotIn("STUDIO_EVAL_SERVICE_TOKEN", env)
+            self.assertNotIn("STUDIO_OBS_PROXY_SECRET", env)
+        with path.open("a") as file:
+            file.write("STUDIO_EVAL_URL=https://untrusted.invalid/\n")
+        with self.assertRaises(ValueError):
+            self.component("platform")
+
+    def test_export_needs_a_private_workspace_binding_file(self):
+        links = self.state / "preview-platform.env"
+        bindings = self.state / "preview-obs-ingest.json"
+        links.write_text("STUDIO_OBS_PROXY_SECRET=" + secrets.token_urlsafe(40)
+                         + "\nSTUDIO_OBS_INGEST_FILE=" + str(bindings) + "\n")
+        links.chmod(0o600)
+        bindings.write_text("[]")
+        bindings.chmod(0o644)
+        with self.assertRaises(ValueError):
+            self.component("platform")
+        bindings.chmod(0o600)
+        self.assertEqual(self.component("platform")["STUDIO_OBS_RUN_EXPORT_ENABLED"], "true")
+        self.assertNotIn("STUDIO_OBS_INGEST_FILE", self.component("web"))
+        self.assertNotIn("STUDIO_OBS_INGEST_FILE", self.component("mobile"))
 
     def test_local_responses_approval_is_optional_and_exact(self):
         key = "STUDIO_MODEL_ALLOWED_ENDPOINTS"

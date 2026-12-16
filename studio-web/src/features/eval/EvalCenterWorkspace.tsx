@@ -1,3 +1,4 @@
+import { workbenchScope } from '@/shared/api/workbenchServices';
 import { useState, useSyncExternalStore } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -16,6 +17,7 @@ import { api, errorText, type Actor } from '@/shared/api/client';
 import { clientUuid } from '@/shared/lib/uuid';
 import { currentFullPath, currentSearchParams, subscribeLocationChange } from '@/router';
 import {
+  evalSuiteExportUrl,
   importEvalSuite,
   listEvalExperiments,
   listEvalSuites,
@@ -72,6 +74,7 @@ export function EvalCenterWorkspace({ onHref }: { onHref: (href: string) => void
 
 function EvalCenter({ onHref }: { onHref: (href: string) => void }) {
   const queryClient = useQueryClient();
+  const scope = workbenchScope(queryClient);
   const initialParams = currentSearchParams();
   const initialSuiteParam = initialParams.get('suite') ?? '';
   const initialModeParam = initialParams.get('mode');
@@ -109,7 +112,7 @@ function EvalCenter({ onHref }: { onHref: (href: string) => void }) {
   const [notice, setNotice] = useState('');
 
   const applications = useQuery({
-    queryKey: ['eval-center-applications'],
+    queryKey: ['eval-center-applications', ...scope],
     queryFn: () =>
       api<{ items?: Array<{ id: string; name: string }> } | Array<{ id: string; name: string }>>(
         '/agent-applications'
@@ -118,19 +121,19 @@ function EvalCenter({ onHref }: { onHref: (href: string) => void }) {
   });
 
   const suites = useQuery({
-    queryKey: ['studio-eval-suites', scopeAppId || 'all'],
+    queryKey: ['studio-eval-suites', ...scope, scopeAppId || 'all'],
     queryFn: () => listEvalSuites(scopeAppId || undefined),
     retry: false,
   });
 
   const experiments = useQuery({
-    queryKey: ['studio-eval-experiments', scopeAppId || 'all'],
+    queryKey: ['studio-eval-experiments', ...scope, scopeAppId || 'all'],
     queryFn: () => listEvalExperiments(scopeAppId || undefined),
     retry: false,
   });
 
   const obsTraces = useQuery({
-    queryKey: ['eval-center-mine-traces'],
+    queryKey: ['eval-center-mine-traces', ...scope],
     queryFn: () => fetchOtelTraces({}),
     enabled: mineOpen,
     retry: false,
@@ -147,24 +150,24 @@ function EvalCenter({ onHref }: { onHref: (href: string) => void }) {
     expList[0];
 
   const reviews = useQuery({
-    queryKey: ['studio-eval-reviews', activeExperiment?.id],
+    queryKey: ['studio-eval-reviews', ...scope, activeExperiment?.id],
     queryFn: () => listHumanReviews(activeExperiment!.id),
     enabled: Boolean(activeExperiment?.id),
     retry: false,
   });
 
-  const serviceOffline = suites.isError && experiments.isError;
+  const loadError = suites.error ?? experiments.error ?? reviews.error;
 
   const refreshAll = async () => {
     if (evalMode === 'skills') {
       await Promise.all(['studio-skill-eval-suites', 'studio-skill-eval-runs', 'skill-eval-platform-skills']
-        .map(key => queryClient.invalidateQueries({ queryKey: [key] })));
+        .map(key => queryClient.invalidateQueries({ queryKey: [key, ...scope] })));
       return;
     }
-    await queryClient.invalidateQueries({ queryKey: ['studio-eval-suites'] });
-    await queryClient.invalidateQueries({ queryKey: ['studio-eval-experiments'] });
+    await queryClient.invalidateQueries({ queryKey: ['studio-eval-suites', ...scope] });
+    await queryClient.invalidateQueries({ queryKey: ['studio-eval-experiments', ...scope] });
     if (activeExperiment?.id) {
-      await queryClient.invalidateQueries({ queryKey: ['studio-eval-reviews', activeExperiment.id] });
+      await queryClient.invalidateQueries({ queryKey: ['studio-eval-reviews', ...scope, activeExperiment.id] });
     }
   };
 
@@ -267,7 +270,8 @@ function EvalCenter({ onHref }: { onHref: (href: string) => void }) {
       });
       setSelectedExpId(result.id);
       setSelectedCaseId(result.case_stats[0]?.case_id ?? '');
-      setNotice('评测实验已完成，并已自动向观测中心写入 OTLP Trace 与 gen_ai.evaluation.result 评分。');
+      if (result.status === 'failed') setError('评测实验执行失败，请查看实验记录。');
+      else setNotice(result.status === 'completed' ? '评测实验已完成。' : '评测实验正在运行。');
       await refreshAll();
     } catch (cause) {
       setError(errorText(cause));
@@ -342,7 +346,7 @@ function EvalCenter({ onHref }: { onHref: (href: string) => void }) {
       });
       setReviewComment('');
       setNotice('已提交人工校准记录并刷新一致率指标。');
-      await queryClient.invalidateQueries({ queryKey: ['studio-eval-reviews', activeExperiment.id] });
+      await queryClient.invalidateQueries({ queryKey: ['studio-eval-reviews', ...scope, activeExperiment.id] });
     } catch (cause) {
       setError(errorText(cause));
     } finally {
@@ -365,9 +369,9 @@ function EvalCenter({ onHref }: { onHref: (href: string) => void }) {
           <h1>评测中心</h1>
         </div>
 
-        <span className={`obs-heartbeat ${serviceOffline ? 'obs-heartbeat--offline' : ''}`}>
+        <span className={`obs-heartbeat ${loadError ? 'obs-heartbeat--offline' : ''}`}>
           <span className="obs-heartbeat__dot" />
-          {serviceOffline ? 'Eval 离线' : 'Eval 18117 在线'}
+          {loadError ? '读取失败' : suites.isPending || experiments.isPending ? '读取中' : '评测已连接'}
         </span>
 
         <nav className="obs-segmented" role="tablist" aria-label="评测类型切换">
@@ -441,11 +445,11 @@ function EvalCenter({ onHref }: { onHref: (href: string) => void }) {
             if (kind === 'skill') {
               setSelectedSkillSuiteId(suiteId);
               setEvalMode('skills');
-              void queryClient.invalidateQueries({ queryKey: ['studio-skill-eval-suites'] });
+              void queryClient.invalidateQueries({ queryKey: ['studio-skill-eval-suites', ...scope] });
             } else {
               setSelectedSuiteId(suiteId);
               setEvalMode('agents');
-              void queryClient.invalidateQueries({ queryKey: ['studio-eval-suites'] });
+              void queryClient.invalidateQueries({ queryKey: ['studio-eval-suites', ...scope] });
             }
           }}
         />
@@ -544,13 +548,10 @@ function EvalCenter({ onHref }: { onHref: (href: string) => void }) {
         {/* Main Stage: Runner + Release Gate Report */}
         <main className="evalc-panel">
           <div className="evalc-stage">
-            {serviceOffline && (
+            {loadError && (
               <div className="obs-alert-card obs-alert-card--critical" role="alert">
-                <strong>独立评测服务 (`studio-eval-java`, 18117) 未连接</strong>
-                <span>
-                  启动命令：
-                  <code>java -jar project/studio-eval-java/target/studio-eval-java-0.1.0.jar</code>
-                </span>
+                <strong>评测数据读取失败</strong>
+                <span>{errorText(loadError)}</span>
               </div>
             )}
 
@@ -616,7 +617,7 @@ function EvalCenter({ onHref }: { onHref: (href: string) => void }) {
 
                 <a
                   className="btn"
-                  href={`/eval-api/v1/suites/${activeSuite.id}/export?format=promptfoo_yaml`}
+                  href={evalSuiteExportUrl(activeSuite.id)}
                   download={`${activeSuite.name}.yaml`}
                 >
                   <Download /> 导出 YAML
@@ -1048,7 +1049,7 @@ function EvalCenter({ onHref }: { onHref: (href: string) => void }) {
             })}
             {!obsTraces.isPending && !(obsTraces.data?.items?.length) && (
               <p style={{ fontSize: 12, color: '#6b7280' }}>
-                可观测平台暂无 Trace，可先在「观测中心」写入示例 Trace 或接入 OTLP 上报。
+                {obsTraces.isError ? errorText(obsTraces.error) : '当前空间暂无可用于评测的链路。'}
               </p>
             )}
           </div>

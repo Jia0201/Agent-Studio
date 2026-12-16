@@ -17,9 +17,10 @@ import {
   fetchOtelTraces,
   fetchOtlpSnippets,
   promoteTraceToEvalSuite,
-  sendDemoOtlpTrace,
   type OtelSpanRecord,
 } from './client';
+import { errorText } from '@/shared/api/client';
+import { workbenchScope } from '@/shared/api/workbenchServices';
 import './telemetry.css';
 
 function spanDepth(span: OtelSpanRecord, spans: OtelSpanRecord[], seen = new Set<string>()): number {
@@ -42,7 +43,7 @@ export function TelemetryObservabilityPanel({
   initialTraceId?: string;
   onHref?: (href: string) => void;
 }) {
-  const queryClient = useQueryClient();
+  const scope = workbenchScope(useQueryClient());
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<'all' | 'ok' | 'error'>('all');
   const [anomaliesOnly, setAnomaliesOnly] = useState(false);
@@ -55,14 +56,14 @@ export function TelemetryObservabilityPanel({
   const [busy, setBusy] = useState(false);
 
   const overview = useQuery({
-    queryKey: ['otel-overview', refreshSignal],
+    queryKey: ['otel-overview', ...scope, refreshSignal],
     queryFn: fetchOtelOverview,
     enabled: active,
     retry: false,
   });
 
   const traces = useQuery({
-    queryKey: ['otel-traces', search, status, anomaliesOnly, refreshSignal],
+    queryKey: ['otel-traces', ...scope, search, status, anomaliesOnly, refreshSignal],
     queryFn: () => fetchOtelTraces({ q: search, status, hasAnomalies: anomaliesOnly }),
     enabled: active,
     retry: false,
@@ -70,16 +71,16 @@ export function TelemetryObservabilityPanel({
 
   const activeTraceId = selectedTraceId || initialTraceId || traces.data?.items[0]?.trace_id || '';
   const detail = useQuery({
-    queryKey: ['otel-trace-detail', activeTraceId, refreshSignal],
+    queryKey: ['otel-trace-detail', ...scope, activeTraceId, refreshSignal],
     queryFn: () => fetchOtelTraceDetail(activeTraceId),
     enabled: active && Boolean(activeTraceId),
     retry: false,
   });
 
   const snippets = useQuery({
-    queryKey: ['otel-snippets'],
+    queryKey: ['otel-snippets', ...scope],
     queryFn: fetchOtlpSnippets,
-    enabled: snippetsOpen,
+    enabled: active && snippetsOpen,
     retry: false,
   });
 
@@ -108,22 +109,6 @@ export function TelemetryObservabilityPanel({
     };
   }, [overview.data]);
 
-  const handleSendDemo = async () => {
-    setBusy(true);
-    setNotice('');
-    setPromotedSuiteId('');
-    try {
-      await sendDemoOtlpTrace();
-      await queryClient.invalidateQueries({ queryKey: ['otel-overview'] });
-      await queryClient.invalidateQueries({ queryKey: ['otel-traces'] });
-      setNotice('已通过标准 OTLP/HTTP 写入一条示例 Trace（含 Agent、LLM 与 Tool Span）。');
-    } catch (err) {
-      setNotice(err instanceof Error ? err.message : '写入示例 Trace 失败');
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const handlePromoteToEval = async () => {
     if (!detail.data) return;
     setBusy(true);
@@ -148,20 +133,16 @@ export function TelemetryObservabilityPanel({
     }
   };
 
-  const serviceOffline = overview.isError && traces.isError;
+  const loadError = overview.error ?? traces.error;
   const signalCount = (detail.data?.evaluations.length ?? 0) + (detail.data?.anomalies.length ?? 0);
 
   return (
     <div className="obs-stage">
-      {/* Compact service offline notice */}
-      {serviceOffline && (
+      {loadError && (
         <div className="obs-banner obs-banner--err" role="alert">
           <div className="obs-banner__text">
-            <strong>可观测服务（18116）未连接</strong>
-            <span>
-              请先在 <code>project/</code> 下启动 Java 服务：
-              <code>java -jar studio-observability/target/studio-observability-0.1.0.jar</code>
-            </span>
+            <strong>观测数据读取失败</strong>
+            <span>{errorText(loadError)}</span>
           </div>
           <Button variant="outline" onClick={() => setSnippetsOpen(true)}>
             接入指引
@@ -238,9 +219,8 @@ export function TelemetryObservabilityPanel({
         </section>
       )}
 
-      {/* Action notice (when demo trace sent or promoted to eval) */}
       {notice && (
-        <div className="obs-banner obs-banner--ok" role="status">
+        <div className={`obs-banner ${promotedSuiteId ? 'obs-banner--ok' : 'obs-banner--err'}`} role={promotedSuiteId ? 'status' : 'alert'}>
           <span>{notice}</span>
           {promotedSuiteId && onHref && (
             <Button
@@ -294,16 +274,16 @@ export function TelemetryObservabilityPanel({
 
           <span className="obs-spacer" />
 
-          <span className={`obs-status-indicator ${serviceOffline ? 'is-offline' : ''}`}>
+          <span className={`obs-status-indicator ${loadError ? 'is-offline' : ''}`}>
             <i />
-            {serviceOffline ? '18116 离线' : 'OTel 18116 在线'}
+            {loadError ? '读取失败' : overview.isPending || traces.isPending ? '读取中' : '观测只读'}
           </span>
 
           <Button variant="outline" onClick={() => setSnippetsOpen(true)}>
             <Terminal /> 接入配置
           </Button>
-          <Button disabled={busy} onClick={() => void handleSendDemo()}>
-            <Play /> 写入示例 Trace
+          <Button disabled title="工作台仅有观测读取权限，不能写入示例链路">
+            <Play /> 写入示例 Trace（只读）
           </Button>
         </div>
 
@@ -346,11 +326,11 @@ export function TelemetryObservabilityPanel({
                   </div>
                 </button>
               ))}
-              {!traces.isPending && !(traces.data?.items?.length) && (
+              {traces.isSuccess && !traces.data?.items?.length && (
                 <div className="obs-empty">
                   <Activity aria-hidden="true" />
                   <strong>暂无链路记录</strong>
-                  <span>点击右上角「写入示例 Trace」或通过 OTLP 上报数据。</span>
+                  <span>此空间可通过已授权的运行服务或 OTLP 采集链路。</span>
                 </div>
               )}
             </div>
@@ -428,7 +408,7 @@ export function TelemetryObservabilityPanel({
                 </div>
               ) : (
                 <div className="obs-empty">
-                  <span>选择左侧 Trace 查看 Agent / LLM / Tool 执行瀑布流</span>
+                  <span>{detail.isError ? errorText(detail.error) : '选择左侧 Trace 查看 Agent / LLM / Tool 执行瀑布流'}</span>
                 </div>
               )}
             </section>
@@ -604,10 +584,7 @@ export function TelemetryObservabilityPanel({
             </div>
           ) : (
             <div className="obs-io-box">
-              <span className="obs-io-box__label">默认 OTLP HTTP 接收地址</span>
-              <pre className="obs-pre">
-                {'export OTEL_EXPORTER_OTLP_PROTOCOL=http/json\nexport OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:18116'}
-              </pre>
+              <span>{snippets.isError ? errorText(snippets.error) : '正在读取接入配置…'}</span>
             </div>
           )}
         </DialogContent>

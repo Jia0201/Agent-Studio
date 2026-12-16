@@ -150,7 +150,7 @@ test('发送即进入对话，流式生成后反复调试预览，保存并独�
     if (path.startsWith('/api/agent-session-files/') && path.endsWith('/'+runId+'/'+attachment.id)) {
       return route.fulfill({body:generated,headers:{'Content-Disposition':'attachment'}});
     }
-    if (!path.startsWith(skills) && !path.startsWith('/eval-api/')) return route.fallback();
+    if (!path.startsWith(skills) && !path.startsWith('/api/eval/')) return route.fallback();
     if (req.method() === 'GET') {
       reads.push(path);
       if (path === detail) return json(released ? published : draft);

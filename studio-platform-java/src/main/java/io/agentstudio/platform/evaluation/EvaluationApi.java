@@ -1,0 +1,121 @@
+package io.agentstudio.platform.evaluation;
+
+import static io.agentstudio.platform.persistence.Jdbc.fail;
+
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.sun.net.httpserver.Headers;
+import com.sun.net.httpserver.HttpExchange;
+
+import io.agentstudio.platform.config.PlatformConfiguration;
+import io.agentstudio.platform.identity.Accounts;
+import io.agentstudio.platform.transport.HttpApi;
+
+import java.net.URI;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+/** Authenticated workbench routes only. The normal session and CSRF checks run before dispatch. */
+public final class EvaluationApi {
+    private static final String PREFIX = "/api/eval";
+    private static final String ID = "(?!\\.{1,2}(?:/|$))[A-Za-z0-9_.:@-]{1,128}";
+    private static final Pattern UPDATE = Pattern.compile("/v1/suites/" + ID);
+    private static final Pattern SKILL = Pattern.compile("/v1/skills/suites/" + ID);
+    private static final Pattern EXPORT = Pattern.compile("/v1/suites/" + ID + "/export");
+    private static final Pattern TEMPLATE = Pattern.compile("/v1/templates/" + ID + "/instantiate");
+    private static final Set<String> CREATE = Set.of(
+            "/v1/suites", "/v1/suites/import", "/v1/datasets/from-traces", "/v1/experiments",
+            "/v1/reviews", "/v1/skills/suites", "/v1/skills/runs", "/v1/skills/audit");
+    private static final int MAX_BODY = 2 * 1024 * 1024;
+    private final EvaluationClient client;
+
+    public EvaluationApi(PlatformConfiguration config) {
+        this(config.enabled("STUDIO_EVAL_PROXY_ENABLED") ? EvaluationClient.configured(config) : null);
+    }
+
+    EvaluationApi(EvaluationClient client) {
+        this.client = client;
+    }
+
+    public HttpApi.Result handle(HttpExchange exchange, Accounts.Actor actor) throws Exception {
+        URI uri = exchange.getRequestURI();
+        String method = exchange.getRequestMethod();
+        if (!uri.getPath().startsWith(PREFIX + "/")) return null;
+        if (!"admin".equals(actor.role()) && !"admin".equals(actor.tenantRole()))
+            throw fail(403, "SPACE_ADMIN_REQUIRED");
+        URI route = route(method, uri);
+        if (client == null) throw fail(503, "EVALUATION_NOT_CONFIGURED");
+        String path = route.getPath();
+        String key = null;
+        String revision = null;
+        if (method.equals("PATCH") || method.equals("POST") && path.equals("/v1/suites")
+                || !method.equals("GET") && exchange.getRequestHeaders().containsKey("Idempotency-Key"))
+            key = required(exchange.getRequestHeaders(), "Idempotency-Key", "[A-Za-z0-9_.:-]{1,120}");
+        if (method.equals("PATCH")) {
+            revision = required(exchange.getRequestHeaders(), "If-Match", "[1-9][0-9]{0,9}");
+            if (Long.parseLong(revision) > Integer.MAX_VALUE) throw fail(400, "INVALID_EVAL_REVISION");
+        }
+        ObjectNode body = null;
+        var headers = exchange.getRequestHeaders();
+        boolean emptyTemplate = TEMPLATE.matcher(path).matches()
+                && !headers.containsKey("Transfer-Encoding")
+                && headers.getOrDefault("Content-Length", List.of("0")).equals(List.of("0"));
+        if (!method.equals("GET") && !emptyTemplate) {
+            body = (ObjectNode) HttpApi.body(exchange, MAX_BODY);
+            if (TEMPLATE.matcher(path).matches() && !body.isEmpty())
+                throw fail(400, "EVALUATION_BODY_NOT_ALLOWED");
+            for (var field : List.of("tenantId", "tenant_id", "spaceId", "space_id", "workspaceId",
+                    "workspace_id", "userId", "user_id", "authorization", "credentials", "api_key"))
+                if (body.has(field)) throw fail(400, "INVALID_EVALUATION_FIELD");
+            if (path.equals("/v1/reviews")) body.put("reviewer", actor.userId());
+        } else if (exchange.getRequestBody().read() != -1) {
+            throw fail(400, "EVALUATION_BODY_NOT_ALLOWED");
+        }
+        var result = client.forward(method, route, actor.principal(), body, key, revision);
+        if (result.body() instanceof HttpApi.Binary)
+            exchange.getResponseHeaders().set("Content-Disposition", "attachment; filename=promptfoo.yaml");
+        return result;
+    }
+
+    private static String required(Headers headers, String name, String format) {
+        var values = headers.get(name);
+        if (values == null || values.size() != 1 || !values.get(0).matches(format))
+            throw fail(400, "INVALID_EVALUATION_HEADER");
+        return values.get(0);
+    }
+
+    static URI route(String method, URI uri) {
+        if (uri.isAbsolute() || uri.getRawAuthority() != null || uri.getRawFragment() != null
+                || !uri.getRawPath().startsWith(PREFIX + "/v1/")
+                || !uri.getRawPath().replace("%40", "@").replace("%3A", ":").equals(uri.getPath()))
+            throw fail(400, "INVALID_EVALUATION_ROUTE");
+        String path = uri.getPath().substring(PREFIX.length());
+        String query = uri.getRawQuery();
+        if (query != null && (query.isEmpty() || query.length() > 512 || query.contains("&")))
+            throw fail(400, "INVALID_EVALUATION_QUERY");
+        Map<String, String> fields = HttpApi.query(query);
+        boolean valid = switch (method) {
+            case "GET" -> switch (path) {
+                case "/v1/graders", "/v1/templates", "/v1/skills/suites" -> fields.isEmpty();
+                case "/v1/suites", "/v1/experiments" -> optional(fields, "application_id");
+                case "/v1/skills/runs" -> optional(fields, "suite_id");
+                case "/v1/reviews" -> !fields.isEmpty() && optional(fields, "experiment_id");
+                default -> EXPORT.matcher(path).matches()
+                        && Map.of("format", "promptfoo_yaml").equals(fields);
+            };
+            case "POST" -> TEMPLATE.matcher(path).matches()
+                    ? optional(fields, "application_id")
+                    : CREATE.contains(path) && fields.isEmpty();
+            case "PATCH" -> UPDATE.matcher(path).matches() && fields.isEmpty();
+            case "PUT" -> SKILL.matcher(path).matches() && fields.isEmpty();
+            default -> throw fail(405, "METHOD_NOT_ALLOWED");
+        };
+        if (!valid) throw fail(400, "INVALID_EVALUATION_ROUTE");
+        return URI.create(path + (query == null ? "" : "?" + query));
+    }
+
+    private static boolean optional(Map<String, String> fields, String key) {
+        return fields.isEmpty() || fields.size() == 1 && fields.getOrDefault(key, "").matches(ID);
+    }
+}

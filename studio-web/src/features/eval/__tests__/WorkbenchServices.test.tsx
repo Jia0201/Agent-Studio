@@ -1,0 +1,89 @@
+import { QueryClient } from '@tanstack/react-query';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { workbenchScope } from '@/shared/api/workbenchServices';
+import {
+  evalSuiteExportUrl, importEvalSuite, instantiateEvalTemplate, listEvalSuites,
+  runSkillEval, saveEvalSuite, saveSkillEvalSuite, startEvalExperiment, submitHumanReview,
+} from '@/features/agents/eval/client';
+import {
+  fetchOtelOverview, fetchOtelTraceDetail, fetchOtelTraces, fetchOtlpSnippets, promoteTraceToEvalSuite,
+} from '@/features/records/observability/client';
+
+beforeEach(() => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ items: [] })));
+});
+afterEach(() => vi.unstubAllGlobals());
+
+it('uses only the active session and query scope for evaluation and read-only telemetry', async () => {
+  const client = new QueryClient();
+  client.setQueryData(['actor'], { workspaceId: 'space-a', userId: 'user-a', role: 'admin' });
+  const initial = workbenchScope(client);
+  client.setQueryData(['actor'], { workspaceId: 'space-b', userId: 'user-a', role: 'admin' });
+  expect(workbenchScope(client)).not.toEqual(initial);
+  client.setQueryData(['actor'], { workspaceId: 'space-a', userId: 'user-b', role: 'admin' });
+  expect(workbenchScope(client)).not.toEqual(initial);
+  client.clear();
+  await fetchOtelOverview();
+  await fetchOtelTraces({ q: 'a&space_id=x', status: 'ok', hasAnomalies: true });
+  await fetchOtelTraceDetail('trace-1');
+  await fetchOtlpSnippets();
+  await listEvalSuites('app-2');
+  const requests = vi.mocked(fetch).mock.calls;
+  expect(requests.map(([url]) => url)).toEqual([
+    '/api/observability/v1/metrics/overview',
+    '/api/observability/v1/traces?q=a%26space_id%3Dx&status=ok&has_anomalies=true',
+    '/api/observability/v1/traces/trace-1',
+    '/api/observability/v1/config/otlp-snippets',
+    '/api/eval/v1/suites?application_id=app-2',
+  ]);
+  for (const [, init] of requests) {
+    expect(init).toMatchObject({ method: 'GET', credentials: 'same-origin', cache: 'no-store', redirect: 'error' });
+    expect(Array.from(new Headers(init?.headers).keys())).toEqual([]);
+  }
+  expect(() => evalSuiteExportUrl('../other')).toThrow();
+  expect(() => fetchOtelTraceDetail('..')).toThrow();
+});
+
+it('keeps the edit key and revision, generates independent keys for other writes and sets CSRF', async () => {
+  await saveEvalSuite({ id: 'suite', revision: 3, idempotencyKey: 'keep-this-key',
+    payload: { application_id: 'agent', name: 'suite', description: '', cases: [], default_graders: [] } });
+  await importEvalSuite({ application_id: 'agent', format: 'studio_json', content: '{}' });
+  await instantiateEvalTemplate('tp', 'agent');
+  await startEvalExperiment({ suite_id: 'suite', candidate_version_id: 'v', trials: 1,
+    candidate_target: { runner: 'trace_replay' } });
+  await submitHumanReview({ experiment_id: 'exp', case_id: 'case', trial_index: 0, reviewer: 'user',
+    passed: false, score: 0, comment: '' });
+  await saveSkillEvalSuite({
+    name: 'test', description: '', skill: { name: 's', description: '', skill_type: 'instruction',
+      skill_markdown: '# test', files: [] }, trigger_queries: [], benchmark_cases: [],
+  }, 'skill-1');
+  await runSkillEval({ suite_id: 'skill-1' });
+  await promoteTraceToEvalSuite({ traceId: 'trace', applicationId: 'agent', suiteName: 'suite' });
+  const requests = vi.mocked(fetch).mock.calls;
+  expect(requests.map(([url, init]) => `${init?.method} ${url}`)).toEqual([
+    'PATCH /api/eval/v1/suites/suite', 'POST /api/eval/v1/suites/import',
+    'POST /api/eval/v1/templates/tp/instantiate?application_id=agent',
+    'POST /api/eval/v1/experiments', 'POST /api/eval/v1/reviews',
+    'PUT /api/eval/v1/skills/suites/skill-1', 'POST /api/eval/v1/skills/runs',
+    'POST /api/eval/v1/datasets/from-traces',
+  ]);
+  const keys = requests.map(([, init]) => {
+    expect(init).toMatchObject({ credentials: 'same-origin', redirect: 'error' });
+    const headers = new Headers(init?.headers);
+    expect(headers.get('X-Studio-Request')).toBe('1');
+    expect(headers.has('Authorization')).toBe(false);
+    expect(headers.get('Idempotency-Key')).toBeTruthy();
+    return headers.get('Idempotency-Key');
+  });
+  expect(keys[0]).toBe('keep-this-key');
+  expect(new Headers(requests[0][1]?.headers).get('If-Match')).toBe('3');
+  expect(new Set(keys).size).toBe(requests.length);
+});
+
+it('distinguishes insufficient permission from unknown submission and does not retry', async () => {
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ code: 'SPACE_ADMIN_REQUIRED' }, { status: 403 }));
+  await expect(fetchOtelOverview()).rejects.toThrow('没有此空间');
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ code: 'EVALUATION_RESULT_UNKNOWN' }, { status: 503 }));
+  await expect(runSkillEval({ suite_id: 'suite' })).rejects.toThrow('提交结果未知');
+  expect(fetch).toHaveBeenCalledTimes(2);
+});

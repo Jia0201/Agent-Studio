@@ -214,6 +214,10 @@ public class EvalHttpHandler implements HttpHandler {
 
         // --- Trace-to-Dataset Flywheel ---
         if ("POST".equals(method) && "/v1/datasets/from-traces".equals(path)) {
+            var keys = exchange.getRequestHeaders().get("Idempotency-Key");
+            if (keys != null && (keys.size() != 1 || keys.get(0).isBlank())) {
+                throw new EvalApiException(400, "Expected one Idempotency-Key");
+            }
             ObjectNode body = readJsonObject(exchange);
             List<String> traceIds = new ArrayList<>();
             for (JsonNode n : body.path("trace_ids")) {
@@ -222,7 +226,7 @@ public class EvalHttpHandler implements HttpHandler {
             if (traceIds.isEmpty()) throw new EvalApiException(400, "trace_ids must contain at least one trace ID");
             boolean includeTraj = body.path("include_trajectory").asBoolean(true);
             boolean includeSafety = body.path("include_safety_grader").asBoolean(true);
-            List<ObjectNode> minedCases = telemetryEmitter.mineCasesFromTraces(traceIds, includeTraj, includeSafety);
+            List<ObjectNode> minedCases = telemetryEmitter.mineCasesFromTraces(scope, traceIds, includeTraj, includeSafety);
 
             ObjectNode suitePayload = JSON.createObjectNode();
             suitePayload.put("application_id", body.path("application_id").asText("default"));
@@ -237,7 +241,8 @@ public class EvalHttpHandler implements HttpHandler {
             minedCases.forEach(casesArr::add);
             suitePayload.set("cases", casesArr);
 
-            sendJson(exchange, 201, repository.createSuite(scope, suitePayload, null, runtimeSecrets));
+            sendJson(exchange, 201, repository.createSuite(
+                    scope, suitePayload, header(exchange, "Idempotency-Key"), runtimeSecrets));
             return;
         }
 
@@ -480,6 +485,7 @@ public class EvalHttpHandler implements HttpHandler {
                         properties.judgeApiKey(),
                         properties.platformToken(),
                         properties.observabilityToken(),
+                        properties.observationReadSecret(),
                         properties.secret("STUDIO_EVAL_DB_PASSWORD"))) {
             if (s != null && !s.isEmpty()) list.add(s);
         }

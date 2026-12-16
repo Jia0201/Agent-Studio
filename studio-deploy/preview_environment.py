@@ -1,5 +1,7 @@
 """Build per-process environments for the isolated loopback preview."""
 
+import hashlib
+import hmac
 import os
 from pathlib import Path
 import re
@@ -92,6 +94,32 @@ def _private_settings(name, state):
     return {}
 
 
+def _platform_links(state):
+    """Only the local Java platform may receive the trust material for the two proxies."""
+    links = _private_settings("platform", state)
+    if links.keys() - {"STUDIO_OBS_PROXY_SECRET", "STUDIO_EVAL_SERVICE_TOKEN", "STUDIO_OBS_INGEST_FILE"}:
+        raise ValueError("Unknown private preview platform link")
+    for key in ("STUDIO_OBS_PROXY_SECRET", "STUDIO_EVAL_SERVICE_TOKEN"):
+        if key in links and not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", links[key]):
+            raise ValueError("Invalid preview link secret")
+    if "STUDIO_OBS_PROXY_SECRET" in links:
+        links.update(STUDIO_OBS_PROXY_ENABLED="true", STUDIO_OBS_URL="http://127.0.0.1:18116")
+    if "STUDIO_EVAL_SERVICE_TOKEN" in links:
+        if links.get("STUDIO_OBS_PROXY_SECRET") == links["STUDIO_EVAL_SERVICE_TOKEN"]:
+            raise ValueError("Independent service keys required")
+        links.update(STUDIO_EVAL_PROXY_ENABLED="true", STUDIO_EVAL_URL="http://127.0.0.1:18117")
+    if "STUDIO_OBS_INGEST_FILE" in links:
+        path = Path(links["STUDIO_OBS_INGEST_FILE"])
+        if path != state / "preview-obs-ingest.json" or "STUDIO_OBS_PROXY_SECRET" not in links:
+            raise ValueError("Invalid observation ingest file setting")
+        info = path.lstat()
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                or info.st_mode & 0o077 or info.st_nlink != 1):
+            raise ValueError("Unsafe observation ingest file")
+        links["STUDIO_OBS_RUN_EXPORT_ENABLED"] = "true"
+    return links
+
+
 def sandbox_settings(inherited, state):
     settings = _private_settings("sandbox", state)
     if settings.keys() - SANDBOX_KEYS:
@@ -132,7 +160,7 @@ def persistent_preview_environment(name, inherited, *, state, java_home):
         env.update(STUDIO_OBS_AUTO_INIT_SCHEMA="false", STUDIO_OBS_VERIFY_SCHEMA="true",
                    STUDIO_OBS_CAPTURE_CONTENT="false", STUDIO_OBS_REDACT_PII="true")
     else:
-        service_keys = ("STUDIO_EVAL_AUTH_TOKEN_SHA256", "STUDIO_OBSERVABILITY_TOKEN")
+        service_keys = ("STUDIO_EVAL_AUTH_TOKEN_SHA256", "STUDIO_OBSERVABILITY_TOKEN", "STUDIO_OBS_PROXY_SECRET")
         env.update(STUDIO_EVAL_DB_AUTO_INIT="false", STUDIO_OBSERVABILITY_URL="http://127.0.0.1:18116")
     for key in service_keys:
         if key in inherited or key in settings:
@@ -145,6 +173,16 @@ def persistent_preview_environment(name, inherited, *, state, java_home):
 
 def check_persistent_identities(services):
     obs, evaluation = services.get("observability"), services.get("eval")
+    platform = services.get("platform", {})
+    if obs is not None:
+        for caller in (platform, evaluation or {}):
+            key = caller.get("STUDIO_OBS_PROXY_SECRET")
+            if key and not hmac.compare_digest(key.encode(), obs.get("STUDIO_OBS_PROXY_SECRET", "").encode()):
+                raise ValueError("Observation signing keys do not match")
+    if evaluation is not None and "STUDIO_EVAL_SERVICE_TOKEN" in platform:
+        expected = hashlib.sha256(platform["STUDIO_EVAL_SERVICE_TOKEN"].encode()).hexdigest()
+        if not hmac.compare_digest(expected, evaluation.get("STUDIO_EVAL_AUTH_TOKEN_SHA256", "").lower()):
+            raise ValueError("Evaluation service credentials do not match")
     if obs and evaluation and obs["STUDIO_OBS_DB_USER"] == evaluation["STUDIO_EVAL_DB_USER"]:
         raise ValueError("Separate MySQL users required for observability and eval")
     nodes = [
@@ -193,6 +231,7 @@ def component_environment(
     validate_databases(db)
     if name == "platform":
         env.update({k: inherited[k] for k in PLATFORM_OVERRIDES if k in inherited})
+        env.update(_platform_links(state))
         env.update(
             {
                 "STUDIO_MYSQL_URL": db["mysqlUrl"],

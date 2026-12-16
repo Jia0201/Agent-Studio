@@ -81,6 +81,7 @@ public class ExperimentEngine {
         Map<String, GraderAgg> graderAggs = new LinkedHashMap<>();
 
         runVersion(
+                scope,
                 suite,
                 appId,
                 candidateVer,
@@ -94,6 +95,7 @@ public class ExperimentEngine {
 
         if (!baselineVer.isEmpty()) {
             runVersion(
+                    scope,
                     suite,
                     appId,
                     baselineVer,
@@ -197,12 +199,13 @@ public class ExperimentEngine {
         // Persist scrubbed experiment
         ObjectNode saved = repository.saveExperiment(scope, exp, secrets);
         if (request.path("emit_to_observability").asBoolean(true)) {
-            telemetry.emitExperimentTelemetry(saved, secrets);
+            telemetry.emitExperimentTelemetry(scope, saved, secrets);
         }
         return saved;
     }
 
     private void runVersion(
+            EvalScope scope,
             ObjectNode suite,
             String appId,
             String versionId,
@@ -231,7 +234,7 @@ public class ExperimentEngine {
 
             for (int t = 0; t < trials; t++) {
                 // Run target -> grade BEFORE scrubbing so safety_guardrail detects leaks -> then scrub!
-                ObjectNode rawTranscript = runner.runTrial(evalCase, targetConfig, appId, versionId, t);
+                ObjectNode rawTranscript = runner.runTrial(scope, evalCase, targetConfig, appId, versionId, t);
                 List<ObjectNode> graderResults = grader.gradeAll(evalCase, rawTranscript, graders);
                 ObjectNode cleanTranscript = (ObjectNode) SecretScrubber.scrubJson(rawTranscript, secrets);
 

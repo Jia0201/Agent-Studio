@@ -1,5 +1,6 @@
+import { workbenchScope } from '@/shared/api/workbenchServices';
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, BookOpenCheck, Sparkles } from 'lucide-react';
 import { Button } from '@/shared/ui';
 import { errorText } from '@/shared/api/client';
@@ -17,6 +18,7 @@ export function EvalTemplatesPanel({
   applicationId?: string;
   onCreated: (kind: 'agent' | 'skill', suiteId: string, name: string) => void;
 }) {
+  const scope = workbenchScope(useQueryClient());
   const [busyId, setBusyId] = useState('');
   const [error, setError] = useState('');
 
@@ -47,6 +49,11 @@ export function EvalTemplatesPanel({
 
   return (
     <div className="evalc-templates-stage">
+      {(templates.error || graders.error) && (
+        <div className="obs-alert-card obs-alert-card--critical" role="alert">
+          {errorText(templates.error ?? graders.error)}
+        </div>
+      )}
       {error && (
         <div className="obs-alert-card obs-alert-card--critical" role="alert">
           {error}

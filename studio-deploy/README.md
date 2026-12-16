@@ -43,6 +43,16 @@ node --test studio-deploy/tests/legacy-entry.test.mjs
 
 默认后端启动同时包含观测与评测。两者要求独立的 MySQL 8 库、账号和节点号，缺少配置会在启动前报错。单独启动使用 `python3 -B studio-deploy/local_stack.py start --components observability,eval`。首次初始化、验证和回退见[专库切换说明](../docs/changes/2026-12-15-observation-evaluation-mysql.md)。只启动工作台和平台时使用上方显式组件列表。
 
+工作台统一走平台的 `/api/observability/v1/` 和 `/api/eval/v1/`。本机联调使用以下三个独立文件，置于 `.local/v2-runtime/`，属主为运行用户，权限 0600。平台只向本机 18116 和 18117 转发。配置变更后需重启对应进程。
+
+| 私有文件 | 用途 |
+|---|---|
+| `preview-platform.env` | `STUDIO_OBS_PROXY_SECRET` 启用观测只读代理，`STUDIO_EVAL_SERVICE_TOKEN` 启用评测代理。两个值分别随机生成，使用 32 至 128 位 Base64URL 无填充字符。可选 `STUDIO_OBS_INGEST_FILE` 必须指向本目录的 `preview-obs-ingest.json` 绝对路径 |
+| `preview-observability.env` | 观测库连接与节点号、同一只读签名密钥、按空间绑定的 `STUDIO_OBS_PRINCIPALS_FILE`。采集身份只授权 ingest，配置中保存其令牌摘要 |
+| `preview-eval.env` | 评测库连接与节点号、`STUDIO_EVAL_AUTH_TOKEN_SHA256` 作为评测服务令牌的十六进制摘要。签名回溯另需同一 `STUDIO_OBS_PROXY_SECRET` |
+
+私有配置不进入前端、镜像或 Git。签名读取、采集写入和评测服务使用不同凭据。新增空间的采集需要单独绑定。完整验证和回退见[工作台联调记录](../docs/changes/2026-12-16-eval-observation-preview.md)。
+
 ### 智能体验与独立 H5
 
 从全停状态运行 `python3 studio-deploy/local_stack.py start --components runtime,platform,mobile,web`。已有服务先用 `status --components runtime,platform,mobile,web` 检查，只启动缺少的组件。

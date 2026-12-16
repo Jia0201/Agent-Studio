@@ -4,6 +4,7 @@
 
 | 内容 | 入口 |
 |---|---|
+| 评测与观测联调 | [2026-12-16 工作台鉴权、MySQL 专库与重启回读](changes/2026-12-16-eval-observation-preview.md) |
 | 工作树差异补齐 | [2026-12-16 外部 Agent 草稿、Anthropic 与数据库访问](changes/2026-12-16-worktree-integration.md) |
 | 本地产物与配置 | [2026-12-16 停止跟踪 output，隔离本机私密配置](changes/2026-12-16-local-artifacts.md) |
 | Agent 编排与发布 | [2026-12-16 配置校验、资源选择、版本与发布](changes/2026-12-16-agent-editor-release.md) · [开放接口调用说明](../studio-contracts/docs/external-agent-v1.md) |

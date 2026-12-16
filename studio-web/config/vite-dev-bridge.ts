@@ -8,8 +8,6 @@ interface LocalIdentity {
 export interface DevBridgeConfig {
   compatibilityApi?: string;
   agentRuntimeApi: string;
-  observabilityApi: string;
-  evalApi: string;
   identity: LocalIdentity | null;
 }
 
@@ -55,28 +53,7 @@ export function resolveDevBridge(command: 'serve' | 'build'): DevBridgeConfig {
     );
   }
 
-  const observabilityApi =
-    process.env.STUDIO_OBSERVABILITY_URL || 'http://127.0.0.1:18116';
-  const evalApi =
-    process.env.STUDIO_EVAL_URL || 'http://127.0.0.1:18117';
-  for (const [label, origin] of [
-    ['Observability API', observabilityApi],
-    ['Evaluation API', evalApi],
-  ] as const) {
-    const parsed = new URL(origin);
-    if (
-      parsed.protocol !== 'http:' ||
-      parsed.hostname !== '127.0.0.1' ||
-      parsed.username ||
-      parsed.password
-    ) {
-      throw new Error(
-        `${label} must be an explicitly configured loopback HTTP origin`
-      );
-    }
-  }
-
-  return { compatibilityApi, agentRuntimeApi, observabilityApi, evalApi, identity };
+  return { compatibilityApi, agentRuntimeApi, identity };
 }
 
 export function createSameOriginGuardPlugin(
@@ -105,8 +82,8 @@ export function createSameOriginGuardPlugin(
         if (
           (req.url?.startsWith('/v2') ||
             req.url?.startsWith('/agent-runtime') ||
-            req.url?.startsWith('/obs-api') ||
-            req.url?.startsWith('/eval-api')) &&
+            req.url?.startsWith('/api/observability/') ||
+            req.url?.startsWith('/api/eval/')) &&
           (req.headers['sec-fetch-site'] === 'cross-site' ||
             (req.headers.origin && req.headers.origin !== LOOPBACK_ORIGIN))
         ) {
@@ -124,8 +101,6 @@ export function createSameOriginGuardPlugin(
 export function createDevProxy({
   compatibilityApi,
   agentRuntimeApi,
-  observabilityApi,
-  evalApi,
   identity,
 }: DevBridgeConfig): Record<string, ProxyOptions> {
   const proxy: Record<string, ProxyOptions> = {
@@ -134,18 +109,6 @@ export function createDevProxy({
       timeout: 30_000,
       proxyTimeout: 30_000,
       rewrite: (path: string) => path.replace(/^\/agent-runtime/, ''),
-    },
-    '/obs-api': {
-      target: observabilityApi,
-      timeout: 30_000,
-      proxyTimeout: 30_000,
-      rewrite: (path: string) => path.replace(/^\/obs-api/, ''),
-    },
-    '/eval-api': {
-      target: evalApi,
-      timeout: 120_000,
-      proxyTimeout: 120_000,
-      rewrite: (path: string) => path.replace(/^\/eval-api/, ''),
     },
     '/v2': {
       target: 'http://127.0.0.1:18100',

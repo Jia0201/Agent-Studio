@@ -26,6 +26,14 @@ Spring Boot 4.0.4 平台服务，管理平台配置、账户、租户/空间、�
 
 访问日志中 `dbScope=handler` 统计当前处理线程的 JDBC 借用、连接等待与持有时间、执行次数、失败、提交和回滚尝试。批量执行一次记为一次，后台任务单独运行。池状态是采样时的全池值，缺少指标时显示 `dbPool=not_collected`。这些字段不记录 SQL 原文、参数或登录内容。
 
+## 评测工作台代理
+
+默认关闭。测试预览需同时设置 `STUDIO_EVAL_PROXY_ENABLED=true`、`STUDIO_EVAL_URL=http://127.0.0.1:18117` 和私密的 `STUDIO_EVAL_SERVICE_TOKEN`。生成至少 32 字符的随机令牌，评测端只配置对应 SHA-256 摘要。浏览器不接触令牌。停用时关闭开关并重启平台。
+
+工作台登录后，当前空间或租户管理员经 `/api/eval/v1/` 访问评测集、实验、审核、模板和 Skills 评测。写入沿用来源和 `X-Studio-Request: 1` 检查。平台按会话重建用户、租户和空间，审核人取当前用户。导出只允许 `GET /api/eval/v1/suites/{id}/export?format=promptfoo_yaml`。不转发浏览器 Cookie、授权头或自报身份。
+
+新建及修改 Agent 评测集需提供 `Idempotency-Key`，修改另传正整数 `If-Match`。其他写接口的幂等保障以评测服务支持范围为准。请求体上限 2 MiB，响应上限 8 MiB，调用总时限 115 秒。超时、断流或上游异常时不自动重放写入，`EVALUATION_RESULT_UNKNOWN` 需先核对记录。评测数据归独立评测服务持有，平台不访问其数据库。
+
 ## 可观测只读代理
 
 三个环境默认关闭代理。开启时通过 `studio-deploy/run_backend.py platform` 的私密环境文件或服务进程变量设置以下项。独立观测服务采用 MySQL 和[观测访问合同](../studio-contracts/docs/observability-access.md)，平台不读取观测库。
@@ -35,7 +43,7 @@ Spring Boot 4.0.4 平台服务，管理平台配置、账户、租户/空间、�
 | `STUDIO_OBS_PROXY_ENABLED` | 设为 `true` 后启动时检查地址与密钥 |
 | `STUDIO_OBS_URL` | 只填服务源地址。回环地址 `127.0.0.1`、`localhost` 允许 HTTP，其他主机要求 HTTPS |
 | `STUDIO_TRUSTED_OBS_ORIGIN` | 非回环地址必须与上项精确匹配 |
-| `STUDIO_OBS_PROXY_SECRET` | 两端使用同一随机密钥，UTF-8 至少 32 字节。仅注入平台和观测服务 |
+| `STUDIO_OBS_PROXY_SECRET` | 只读签名密钥，UTF-8 至少 32 字节。由平台和观测服务使用。启用评测回溯时，受信评测服务也参与签名，不得下发浏览器 |
 
 当前空间管理员或当前租户管理员登录后，可用站内会话访问 `GET /api/observability/v1/traces?limit=10` 等合同中的只读路径。平台依据有效会话签名，拒绝客户端提供租户或空间参数，校验响应中的范围和只读标志。写入、告警管理和外部通知不经过此代理。关闭开关并重启平台即停用代理，不改变采集端和历史数据。
 

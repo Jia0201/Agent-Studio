@@ -8,12 +8,20 @@ import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpContext;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpPrincipal;
+import com.sun.net.httpserver.HttpServer;
 
 import io.agentstudio.eval.bootstrap.EvalApplication;
 import io.agentstudio.eval.config.EvalProperties;
+import io.agentstudio.eval.engine.ExperimentEngine;
+import io.agentstudio.eval.engine.GraderEngine;
+import io.agentstudio.eval.engine.SkillEvalEngine;
+import io.agentstudio.eval.engine.TelemetryEmitter;
+import io.agentstudio.eval.engine.TemplateCatalog;
 import io.agentstudio.eval.http.EvalHttpHandler;
 import io.agentstudio.eval.http.EvalServer;
+import io.agentstudio.eval.persistence.EvalRepository;
 import io.agentstudio.eval.persistence.EvalSchemaInitializer;
+import io.agentstudio.eval.security.EvalAccessGuard;
 import io.agentstudio.eval.security.SecretScrubber;
 
 import org.h2.jdbcx.JdbcDataSource;
@@ -35,6 +43,7 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -85,6 +94,81 @@ class EvalSpringBootIntegrationTest {
         TestResponse ready = send("GET", "/readyz", null, Map.of());
         assertEquals(200, ready.status());
         assertEquals("ok", JSON.readTree(ready.body()).path("db").asText());
+    }
+
+    @Test
+    void authenticatedPreviewRequiresExactlyOneServerAssertionPerScopeField() {
+        String token = UUID.randomUUID().toString();
+        var guard = new EvalAccessGuard(EvalAccessGuard.sha256Hex(token), false, "");
+        var exchange = new InMemoryHttpExchange("GET", "/v1/suites", null,
+                Map.of("Authorization", "Bearer " + token));
+        var headers = exchange.getRequestHeaders();
+        assertFalse(guard.isAuthorized(exchange));
+        headers.set("X-Studio-Tenant-Id", "tenant");
+        headers.set("X-Studio-Space-Id", "space");
+        assertFalse(guard.isAuthorized(exchange));
+        headers.set("X-Studio-User-Id", "operator");
+        assertTrue(guard.isAuthorized(exchange));
+        for (String key : List.of("Forwarded", "X-Forwarded-For", "Origin")) {
+            headers.set(key, "untrusted");
+            assertFalse(guard.isAuthorized(exchange));
+            headers.remove(key);
+        }
+        headers.add("X-Studio-Space-Id", "other");
+        assertFalse(guard.isAuthorized(exchange));
+    }
+
+    @Test
+    void traceDatasetReusesItsScopedReceiptAndRejectsDifferentContent() throws Exception {
+        var upstream = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        upstream.createContext("/v1/traces/trace-123", x -> {
+            try (x) {
+                var headers = x.getResponseHeaders();
+                headers.set("Content-Type", "application/json");
+                headers.set("X-Studio-Tenant", "tenant-trace");
+                headers.set("X-Studio-Workspace", "space-trace");
+                headers.set("X-Studio-Read-Only", "1");
+                byte[] payload = """
+                        {"trace":{"trace_id":"trace-123"},"spans":[{"trace_id":"trace-123","tool_name":"lookup"}]}
+                        """.getBytes(StandardCharsets.UTF_8);
+                x.sendResponseHeaders(200, payload.length);
+                x.getResponseBody().write(payload);
+            }
+        });
+        upstream.start();
+        try {
+            String token = UUID.randomUUID().toString();
+            var config = new EvalProperties(Map.of(
+                    "STUDIO_OBSERVABILITY_URL", "http://127.0.0.1:" + upstream.getAddress().getPort(),
+                    "STUDIO_OBS_PROXY_SECRET", UUID.randomUUID().toString(),
+                    "STUDIO_EVAL_AUTH_TOKEN_SHA256", EvalAccessGuard.sha256Hex(token)));
+            var api = new EvalHttpHandler(config, new EvalAccessGuard(config.authTokenSha256()),
+                    ctx.getBean(EvalRepository.class), ctx.getBean(GraderEngine.class),
+                    ctx.getBean(ExperimentEngine.class), ctx.getBean(SkillEvalEngine.class),
+                    ctx.getBean(TemplateCatalog.class), new TelemetryEmitter(config));
+            var headers = Map.of("Authorization", "Bearer " + token, "X-Studio-Tenant-Id", "tenant-trace",
+                    "X-Studio-Space-Id", "space-trace", "X-Studio-User-Id", "user-trace",
+                    "Idempotency-Key", UUID.randomUUID().toString());
+            String id = null;
+            for (var name : List.of("synthetic", "synthetic", "changed")) {
+                var request = new InMemoryHttpExchange("POST", "/v1/datasets/from-traces",
+                        """
+                        {"trace_ids":["trace-123"],"suite_name":"%s"}
+                        """.formatted(name), headers);
+                api.handle(request);
+                if (name.equals("changed")) {
+                    assertEquals(409, request.statusCode);
+                } else {
+                    assertEquals(201, request.statusCode);
+                    var body = JSON.readTree(request.responseBody.toByteArray());
+                    if (id == null) id = body.get("id").asText();
+                    assertEquals(id, body.get("id").asText());
+                    assertEquals("lookup", body.at("/cases/0/must_call/0").asText());
+                }
+            }
+        } finally {
+            upstream.stop(0);
+        }
     }
 
     @Test

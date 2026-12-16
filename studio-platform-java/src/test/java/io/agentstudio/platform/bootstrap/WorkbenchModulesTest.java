@@ -75,6 +75,8 @@ class WorkbenchModulesTest {
                     assertEquals(401, get(client, api.resolve(path)).statusCode(), path);
                 var observations = api.resolve("observability/v1/traces");
                 assertEquals(401, get(client, observations).statusCode());
+                var evaluation = api.resolve("eval/v1/suites");
+                assertEquals(401, get(client, evaluation).statusCode());
                 var captcha =
                         ConfigurationStore.JSON.readTree(
                                 get(client, api.resolve("auth/captcha")).body());
@@ -104,6 +106,10 @@ class WorkbenchModulesTest {
                     assertEquals(200, get(client, api.resolve(path)).statusCode(), path);
                 verifyConnectionDraft(client, api.resolve("studio/external-agent-connections"));
                 assertEquals(503, get(client, observations).statusCode());
+                assertEquals(503, get(client, evaluation).statusCode());
+                assertEquals(403, client.send(HttpRequest.newBuilder(evaluation)
+                        .POST(HttpRequest.BodyPublishers.ofString("{}")).build(),
+                        HttpResponse.BodyHandlers.discarding()).statusCode());
                 var noCsrf =
                         HttpRequest.newBuilder(api.resolve("deployments"))
                                 .POST(HttpRequest.BodyPublishers.noBody())

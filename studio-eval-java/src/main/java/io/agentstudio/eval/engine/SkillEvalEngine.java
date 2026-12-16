@@ -550,7 +550,7 @@ public class SkillEvalEngine {
 
         ObjectNode saved = repository.saveSkillRun(scope, run, runtimeSecrets);
         if (request.path("emit_to_observability").asBoolean(true)) {
-            telemetry.emitSkillRunTelemetry(saved, runtimeSecrets);
+            telemetry.emitSkillRunTelemetry(scope, saved, runtimeSecrets);
         }
         return saved;
     }

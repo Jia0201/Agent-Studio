@@ -41,7 +41,7 @@ describe('TestWorkspace (studio-eval-java integration)', () => {
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
-        if (url.includes('/eval-api/v1/suites')) {
+        if (url.includes('/api/eval/v1/suites')) {
           return new Response(
             JSON.stringify({
               items: [
@@ -74,7 +74,7 @@ describe('TestWorkspace (studio-eval-java integration)', () => {
             })
           );
         }
-        if (url.includes('/eval-api/v1/experiments')) {
+        if (url.includes('/api/eval/v1/experiments')) {
           return new Response(
             JSON.stringify({
               items: [
@@ -177,7 +177,7 @@ describe('TestWorkspace (studio-eval-java integration)', () => {
             })
           );
         }
-        if (url.includes('/eval-api/v1/reviews')) {
+        if (url.includes('/api/eval/v1/reviews')) {
           return new Response(
             JSON.stringify({
               items: [],
