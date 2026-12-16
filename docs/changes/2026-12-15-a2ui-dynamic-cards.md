@@ -38,3 +38,9 @@
 - 回退方式：
   - 单个智能体只需在编排配置中关闭 `a2uiEnabled` 即可立即退回纯文本/Markdown 描述，无需改动任何业务数据工具。
   - 代码级回退可通过 Git 还原上述模块变更并重新执行 `pnpm install`。
+
+## 2026-12-16 卡片保存与验证补充
+
+- `A2uiCardsApi` 在写入事务内按租户、空间和用户查询已有设置。创建或更新卡片范例时，携带幂等键的重复请求返回原回执，同键不同内容返回冲突。该回执机制仅适用于卡片范例。沿用现有资源和回执表。
+- `A2uiCardsApiTest` 与 `A2uiCompilationTest` 共 5 项通过，使用隔离测试数据。工作台 `CardsPage` 与 `A2uiMessage` 组件测试共 5 项通过，`pnpm typecheck` 通过。运行 `node --test studio-contracts/test/a2ui.test.mjs` 通过 9 项。
+- 本次未连接实际 MySQL 或模型，未进行浏览器验收。需要回退本次增量时一并回退卡片接口和新增测试，保留已保存的配置与历史回执。

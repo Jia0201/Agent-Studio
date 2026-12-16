@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpExchange;
 
 import io.agentstudio.platform.identity.Accounts;
+import io.agentstudio.platform.identity.Passwords;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 import io.agentstudio.platform.resources.Resources;
 import io.agentstudio.platform.transport.HttpApi;
@@ -190,14 +191,23 @@ public final class A2uiCardsApi {
         var clean = validateSettings(input);
         return resources.db.tx(
                 c -> {
-                    var existing = resources.list(a, SETTINGS_KIND);
-                    String id = existing.isEmpty() ? null : existing.get(0).path("id").asText();
+                    var existing =
+                            one(
+                                    c,
+                                    "SELECT id,revision FROM studio_res_item_view WHERE kind=?"
+                                            + " AND tenant_id=? AND space_id=? AND owner_id=?"
+                                            + " AND deleted=FALSE ORDER BY created_at,id LIMIT 1",
+                                    SETTINGS_KIND,
+                                    a.tenantId(),
+                                    a.spaceId(),
+                                    a.userId());
+                    String id = existing == null ? null : text(existing, "id");
                     Long rev =
                             id == null
                                     ? null
                                     : (expectedRevision != null
                                             ? expectedRevision
-                                            : existing.get(0).path("revision").asLong());
+                                            : number(existing, "revision"));
                     var body = ConfigurationStore.JSON.createObjectNode();
                     body.put("name", "A2UI Workspace Settings");
                     body.set("settings", clean);
@@ -347,15 +357,68 @@ public final class A2uiCardsApi {
         var doc = validateCardGuide(input);
         if (id != null && (revision == null || revision < 1))
             throw fail(400, "EXPECTED_REVISION_REQUIRED");
+        var body = ConfigurationStore.JSON.createObjectNode();
+        body.put("name", doc.path("name").asText());
+        body.put("description", doc.path("description").asText());
+        body.put("category", doc.path("category").asText());
+        body.set("document", doc);
+        if (key != null && !key.isBlank()) {
+            RequestFields.requestKey(key);
+            String scopeKey =
+                    Passwords.digest(
+                            a.tenantId()
+                                    + ":"
+                                    + a.spaceId()
+                                    + ":a2ui-card-save:"
+                                    + Objects.toString(id, "new"));
+            String digest =
+                    Passwords.digest(
+                            json(
+                                    node(
+                                            Map.of(
+                                                    "expectedRevision",
+                                                    revision == null ? 0L : revision,
+                                                    "document",
+                                                    doc))));
+            return (ObjectNode)
+                    resources.db.tx(
+                            c -> {
+                                resources.writeContext(c, a);
+                                var prev =
+                                        one(
+                                                c,
+                                                "SELECT digest,response_json FROM"
+                                                        + " studio_biz_request_view WHERE"
+                                                        + " actor_id=? AND scope_id=? AND"
+                                                        + " request_key=?",
+                                                a.userId(),
+                                                scopeKey,
+                                                key);
+                                if (prev != null) {
+                                    if (!text(prev, "digest").equals(digest))
+                                        throw fail(409, "IDEMPOTENCY_CONFLICT");
+                                    return ConfigurationStore.JSON.readTree(
+                                            text(prev, "response_json"));
+                                }
+                                var saved =
+                                        cardRecord(
+                                                resources.save(
+                                                        c, a, GUIDE_KIND, id, body, revision));
+                                update(
+                                        c,
+                                        "INSERT INTO studio_biz_request_view"
+                                                + " (actor_id,scope_id,request_key,digest,response_json)"
+                                                + " VALUES (?,?,?,?,?)",
+                                        a.userId(),
+                                        scopeKey,
+                                        key,
+                                        digest,
+                                        document(c, json(saved)));
+                                return saved;
+                            });
+        }
         return resources.db.tx(
-                c -> {
-                    var body = ConfigurationStore.JSON.createObjectNode();
-                    body.put("name", doc.path("name").asText());
-                    body.put("description", doc.path("description").asText());
-                    body.put("category", doc.path("category").asText());
-                    body.set("document", doc);
-                    return cardRecord(resources.save(c, a, GUIDE_KIND, id, body, revision));
-                });
+                c -> cardRecord(resources.save(c, a, GUIDE_KIND, id, body, revision)));
     }
 
     public Map<String, Object> deleteCard(Accounts.Actor a, String id) throws Exception {
