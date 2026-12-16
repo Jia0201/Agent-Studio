@@ -1,13 +1,13 @@
 # 10 Python开发规范
 
-- 沙箱、观测和评测服务分别维护 `pyproject.toml`、`uv.lock` 与 `tests/`。按各自声明的 Python 版本运行，禁止依赖全局安装。
+- 沙箱服务维护 `pyproject.toml`、`uv.lock` 与 `tests/`。按工程声明的 Python 版本运行，禁止依赖全局安装。
 - HTTP 入口负责解析和校验。外部请求需设置超时，异步处理避免阻塞。上传脚本只交给获批的独立沙箱执行。
 - FastAPI 校验失败不得回传原始 `input`、请求体或异常上下文，响应按模型筛选字段。启动子进程显式列出允许继承的环境变量，使用参数数组，禁止拼接外部输入执行 Shell。参见[防御性编程规范](16-防御性编程规范.md)。
 
-**示例**　按锁文件运行评测模块测试。
+**示例**　按锁文件运行沙箱模块测试。
 
 ```sh
-(cd studio-eval && uv run --frozen pytest -q)
+(cd studio-sandbox && uv run --frozen pytest -q)
 ```
 
 **验收**　在所改工程复测有效输入、无效输入和外部依赖异常。单元测试使用隔离数据。

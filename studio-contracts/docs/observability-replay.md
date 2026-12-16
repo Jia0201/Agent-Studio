@@ -1,6 +1,8 @@
 # 评测只读回溯 v1
 
-在 `studio-eval` 目录用 `python -m studio_eval.observability_replay` 按一次运行或一条 Trace 读取已采集的证据。它不启动评测实验、不触发模型、工具或评分器、不上报或写入任何数据。现有实验与样本导入 HTTP 路由尚未提供可验证的调用方空间，不能向这些路由注入本凭据。
+本文保留按 Run 或 Trace 读取已采集证据的只读合同。旧 Python 命令行客户端已退役。下文的环境变量、标准输出和退出码仅约定独立只读客户端的行为。
+
+当前[Java 评测服务](../../studio-eval-java/README.md)提供 `trace_replay` 评测和 `POST /v1/datasets/from-traces` 导入。后者会创建评测集。两者均不能替代只读核验，也不得复用本合同的专用凭据。只读核验不得启动实验、触发模型、工具或评分器、上报或写入数据。
 
 ## 绑定一个空间
 
@@ -13,13 +15,7 @@
 | `STUDIO_EVAL_REPLAY_TENANT_ID` | 预期租户 ID |
 | `STUDIO_EVAL_REPLAY_WORKSPACE_ID` | 预期空间 ID |
 
-```sh
-cd studio-eval
-uv run --frozen python -m studio_eval.observability_replay --run-id run-child
-uv run --frozen python -m studio_eval.observability_replay --trace-id trace-a
-```
-
-以上 ID 取自[合成样例](../fixtures/observability-replay.json)。联调时使用获准访问的真实 ID。两个参数互斥。程序接口为 `await ReplayClient.from_env().fetch({"trace_id": "trace-a"})`。
+查询须在 `run_id` 和 `trace_id` 中二选一，见[合成样例](../fixtures/observability-replay.json)。在仓库根目录运行 `node --test studio-contracts/test/observability-replay.test.mjs` 可离线验证合同。
 
 ## 交互与校验
 

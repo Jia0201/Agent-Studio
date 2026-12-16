@@ -141,7 +141,7 @@ export function TelemetryObservabilityPanel({
       setNotice(
         err instanceof Error
           ? err.message
-          : '转为评测集失败，请确认 studio-eval (18117) 已启动'
+          : '转为评测集失败，请检查评测服务是否可用'
       );
     } finally {
       setBusy(false);

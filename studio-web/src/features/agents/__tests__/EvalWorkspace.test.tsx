@@ -32,7 +32,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-describe('TestWorkspace (studio-eval integration)', () => {
+describe('TestWorkspace (studio-eval-java integration)', () => {
   it('renders versioned suites, pass@k/pass^k experiment KPIs, grader chips, and release gate', async () => {
     const appId = '11111111-1111-4111-8111-111111111111';
     const onRun = vi.fn();

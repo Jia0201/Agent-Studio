@@ -71,6 +71,6 @@ project/
 | [pi-mono](https://github.com/badlogic/pi-mono) 与 [pi-mono-java](https://github.com/MarcelLeon/pi-mono-java) | `studio-agent-java` Pi 并存底座（MIT 参考）借鉴 `pi-agent-core` 多轮循环、Steering 队列、工具钩子及可分支 JSONL 会话树架构。详见 [模块致谢](studio-agent-java/README.md#开源项目与致谢)。 |
 | [PyMySQL](https://github.com/PyMySQL/PyMySQL) | 观测服务使用 PyMySQL 1.1.2 连接独立 MySQL 8.0 观测库，感谢项目维护者。详见[分表与回溯](studio-observability/README.md)。 |
 | [OpenTelemetry Python](https://github.com/open-telemetry/opentelemetry-python)、[OpenInference](https://github.com/Arize-ai/openinference) 与 [OpenAI Agents SDK](https://github.com/openai/openai-agents-python) | 可观测服务采用 OpenTelemetry 协议和工具，参考智能体追踪约定。详见[模块致谢](studio-observability/README.md)。 |
-| [Google ADK](https://github.com/google/adk-python)、[OpenAI Evals](https://github.com/openai/evals)、[Inspect AI](https://github.com/UKGovernmentBEIS/inspect_ai)、[DeepEval](https://github.com/confident-ai/deepeval) 与 [Promptfoo](https://github.com/promptfoo/promptfoo) | 评测模块参考了工具轨迹、评分器、回归集和声明式配置的设计。详见[评测模块致谢](studio-eval/README.md)。 |
+| [Google ADK](https://github.com/google/adk-python)、[OpenAI Evals](https://github.com/openai/evals)、[Inspect AI](https://github.com/UKGovernmentBEIS/inspect_ai)、[DeepEval](https://github.com/confident-ai/deepeval) 与 [Promptfoo](https://github.com/promptfoo/promptfoo) | 评测模块参考了工具轨迹、评分器、回归集和声明式配置的设计。详见[评测模块致谢](studio-eval-java/README.md)。 |
 
 以上列举直接关联的项目与参考资料。各项目适用自身的许可证和声明，分发时按对应版本保留所需的许可和署名文件。

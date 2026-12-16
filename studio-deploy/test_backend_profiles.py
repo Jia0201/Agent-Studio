@@ -26,6 +26,16 @@ class ProfilesTest(unittest.TestCase):
             self.assertEqual(result["STUDIO_MCP_BIND_ADDRESS"], "127.0.0.1")
             self.assertEqual(environment("mcp", "test", private, {})["CUSTOM"], "a=b")
 
+    def test_evaluation_has_one_service_and_no_embedded_database_default(self):
+        root = Path(__file__).resolve().parents[1]
+        self.assertEqual(CONFIG["eval"], "studio-eval-java/config")
+        self.assertTrue((root / "studio-eval-java/pom.xml").is_file())
+        self.assertFalse((root / "studio-eval/pom.xml").exists())
+        for profile in ("development", "test", "production"):
+            with self.subTest(profile=profile):
+                settings = environment("eval", profile, None, {})
+                self.assertNotIn("STUDIO_EVAL_DB_URL", settings)
+
     def test_evaluation_needs_a_separate_production_database(self):
         settings = environment("eval", "production", None, {})
         self.assertEqual(settings["STUDIO_EVAL_DB_AUTO_INIT"], "false")

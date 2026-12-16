@@ -6,6 +6,7 @@
 |---|---|
 | Agent 编排与发布 | [2026-12-16 配置校验、资源选择、版本与发布](changes/2026-12-16-agent-editor-release.md) · [开放接口调用说明](../studio-contracts/docs/external-agent-v1.md) |
 | 工程和服务边界 | [0001 后端依赖、配置与归档](decisions/0001-backend-boundaries.md) |
+| 评测服务 | [2026-12-16 统一使用 studio-eval-java](changes/2026-12-16-eval-service.md) |
 | A2UI 动态卡片 | [2026-12-15 接入官方 @a2ui/react 与动态拼装开关](changes/2026-12-15-a2ui-dynamic-cards.md) |
 | 轻量知识库 | [2026-12-15 租户共享、文本检索、脚本分析和引用](changes/2026-12-15-knowledge.md) |
 | 部署后验收 | [项目与三底座沙箱检查清单](changes/2026-12-14-post-deployment.md) · [可填写的验收记录表](changes/2026-12-14-post-deployment.csv) |

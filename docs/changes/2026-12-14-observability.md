@@ -1,5 +1,7 @@
 # 2026-12-14 观测采集分表与评测回溯
 
+> 本页记录当时的 Python 实现。当前构建和启动请使用[观测与评测 MySQL 切换说明](2026-12-15-observation-evaluation-mysql.md)，[评测工程已统一](2026-12-16-eval-service.md)。
+
 工作基线为 studio-v2 的 8b5e892 及当前工作树。采用 [0003 观测数据独立存储](../decisions/0003-observability-shards.md)。本次没有发布、推送、切换共享预览或修改平台数据库。
 
 ## 数据和调用关系
@@ -17,7 +19,7 @@
 | --- | --- |
 | [studio-observability](../../studio-observability/README.md) | 新增 backend、database、schema、sharding、fields、mysql_store、mysql_queries、summary、restore、migrate、auth、alerts 模块及 sql 模板。调整 app、config、models、normalizer、anomalies、storage、sdk、integrations、环境配置及 Dockerfile。新增 PyMySQL 1.1.2 并锁定 uv.lock。 |
 | [studio-platform-java](../../studio-platform-java/README.md) | ObservabilityApi / ObservabilityClient 只读代理，OfficialRunExport 和 ExecutionLinks 在已有读取路径旁路上报，WorkbenchModules、PlatformApplication、ServiceOrigins、StudioExecutors 负责装配、地址策略、线程隔离与关闭。开关默认关闭。没有新业务表。 |
-| [studio-eval](../../studio-eval/studio_eval/observability_replay.py) | 按 Run ID 或 Trace ID 获取当前空间证据，核验只读权限和响应归属。 |
+| 旧 Python 评测客户端（[只读合同](../../studio-contracts/docs/observability-replay.md)） | 按 Run ID 或 Trace ID 获取当前空间证据，核验只读权限和响应归属。 |
 | studio-contracts | [鉴权和信号](../../studio-contracts/docs/observability-access.md)、[告警](../../studio-contracts/docs/observability-alerts.md)、[只读回溯](../../studio-contracts/docs/observability-replay.md)及配套 Schema、样例、Node 测试。 |
 | studio-deploy | run_backend 增加独立的 observability 配置，补环境测试和后端说明。 |
 
