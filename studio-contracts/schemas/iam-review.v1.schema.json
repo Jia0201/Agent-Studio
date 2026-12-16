@@ -1,0 +1,18 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "title":"Scoped role definitions for auditors",
+  "type":"object",
+  "required":["scope","items"],
+  "additionalProperties":false,
+  "properties":{
+    "scope":{"enum":["platform","tenant","space"]},
+    "items":{"type":"array","items":{
+      "type":"object","additionalProperties":false,
+      "required":["name","permissions"],
+      "properties":{
+        "name":{"type":"string","minLength":1,"maxLength":80},
+        "permissions":{"type":"array","uniqueItems":true,"items":{"type":"string","pattern":"^[a-z][a-z.-]+$"}}
+      }
+    }}
+  }
+}

@@ -1,9 +1,12 @@
 """Build per-process environments for the isolated loopback preview."""
 
+import os
 from pathlib import Path
+import re
+import stat
 from urllib.parse import quote, urlsplit
 
-from run_backend import environment
+from run_backend import SANDBOX_KEYS, environment, profile_values, read_env, service_environment, session_mode
 
 WEB_PORT = 5180
 MOBILE_PORT = 5181
@@ -26,12 +29,15 @@ PLATFORM_OVERRIDES = {
     "STUDIO_MYSQL_POOL_TIMEOUT_MS",
     "STUDIO_FIXED_TEAM_ENABLED",
     "STUDIO_EXECUTION_STRATEGIES_ENABLED",
+    "STUDIO_BUILDER_SESSION_SANDBOX_REQUIRED",
     "STUDIO_CONFIRM_TEAM_DELEGATION",
     "STUDIO_FIXED_MEMORY_ENABLED",
     "STUDIO_SKILL_REFERENCES_ENABLED",
     "STUDIO_SKILL_RUFF_PATH",
     "STUDIO_ASSET_MAX_BYTES",
     "STUDIO_ASSET_ACCOUNT_MAX_BYTES",
+    "STUDIO_ASSET_OCR_NODE",
+    "STUDIO_ASSET_OCR_MODULES",
     "ASSET_MAX_BYTES",
     "ASSET_ACCOUNT_MAX_BYTES",
 }
@@ -74,6 +80,82 @@ def validate_databases(db):
         raise ValueError("Refusing non-test database configuration")
 
 
+def _private_settings(name, state):
+    path = state / f"preview-{name}.env"
+    if path.exists() or path.is_symlink():
+        info = path.lstat()
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                or info.st_mode & 0o077 or info.st_nlink != 1):
+            raise ValueError(f"Unsafe preview configuration for {name}")
+        return read_env(path)
+    return {}
+
+
+def sandbox_settings(inherited, state):
+    settings = _private_settings("sandbox", state)
+    if settings.keys() - SANDBOX_KEYS:
+        raise ValueError("Unknown preview sandbox setting")
+    return settings | {key: inherited[key] for key in SANDBOX_KEYS if key in inherited}
+
+
+def persistent_preview_environment(name, inherited, *, state, java_home):
+    """The persistent launcher must never substitute the H2 unit-test database."""
+    prefix, schema, node_key = {
+        "observability": ("STUDIO_OBS", "studio_obs_test", "STUDIO_OBS_NODE_ID"),
+        "eval": ("STUDIO_EVAL", "studio_eval_test", "STUDIO_SNOWFLAKE_NODE"),
+    }[name]
+    settings = _private_settings(name, state)
+
+    keys = [prefix + suffix for suffix in ("_DB_URL", "_DB_USER", "_DB_PASSWORD")] + [node_key]
+    values = {key: inherited.get(key, settings.get(key, "")) for key in keys}
+    for key, value in values.items():
+        if not value.strip():
+            raise ValueError(f"{name} requires {key} for persistent MySQL preview")
+    user = values[prefix + "_DB_USER"]
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,32}", user) or user.lower() in {"root", "sa"}:
+        raise ValueError(f"{name} requires a dedicated MySQL user")
+    # Only accept explicit TLS and a single, dedicated test schema, never an application URL.
+    match = re.fullmatch(
+        r"jdbc:mysql://[A-Za-z0-9.-]+(?::([0-9]{1,5}))?/" + schema
+        + r"\?sslMode=(?:VERIFY_IDENTITY|REQUIRED)", values[prefix + "_DB_URL"]
+    )
+    if not match or not 1 <= int(match[1] or "3306") <= 65535:
+        raise ValueError(f"Expected a TLS MySQL URL for {schema}")
+    if not re.fullmatch(r"[1-9][0-9]{0,3}", values[node_key]) or int(values[node_key]) > 1023:
+        raise ValueError(f"Invalid {node_key}")
+    env = environment(name, "test", None, {k: inherited[k] for k in SYSTEM if k in inherited})
+    env.update(values)
+    env["JAVA_HOME"] = java_home
+    if name == "observability":
+        service_keys = ("STUDIO_OBS_PRINCIPALS_FILE", "STUDIO_OBS_PROXY_SECRET", "STUDIO_OBS_INGEST_TOKEN_SHA256")
+        env.update(STUDIO_OBS_AUTO_INIT_SCHEMA="false", STUDIO_OBS_VERIFY_SCHEMA="true",
+                   STUDIO_OBS_CAPTURE_CONTENT="false", STUDIO_OBS_REDACT_PII="true")
+    else:
+        service_keys = ("STUDIO_EVAL_AUTH_TOKEN_SHA256", "STUDIO_OBSERVABILITY_TOKEN")
+        env.update(STUDIO_EVAL_DB_AUTO_INIT="false", STUDIO_OBSERVABILITY_URL="http://127.0.0.1:18116")
+    for key in service_keys:
+        if key in inherited or key in settings:
+            value = inherited.get(key, settings.get(key))
+            if not value.strip():
+                raise ValueError(f"Empty {key}")
+            env[key] = value
+    return env
+
+
+def check_persistent_identities(services):
+    obs, evaluation = services.get("observability"), services.get("eval")
+    if obs and evaluation and obs["STUDIO_OBS_DB_USER"] == evaluation["STUDIO_EVAL_DB_USER"]:
+        raise ValueError("Separate MySQL users required for observability and eval")
+    nodes = [
+        env[key] for name, key in (("observability", "STUDIO_OBS_NODE_ID"),
+                                  ("eval", "STUDIO_SNOWFLAKE_NODE"),
+                                  ("platform", "STUDIO_SNOWFLAKE_NODE"))
+        if (env := services.get(name)) and key in env
+    ]
+    if len(nodes) != len(set(nodes)):
+        raise ValueError("Separate Snowflake node IDs required for each service")
+
+
 def component_environment(
     name, inherited, *, root: Path, state: Path, identity, db, java_home, initialize_schema=False
 ):
@@ -97,7 +179,8 @@ def component_environment(
         raise ValueError("Unknown preview component")
 
     role = "dataplane" if name == "data" else name
-    env = environment(role, "test", None, common)
+    # Assemble the platform's gateway integration before validating the complete role.
+    env = (profile_values if role == "platform" else environment)(role, "test", None, common)
     if name != "control":
         env["JAVA_HOME"] = java_home
     if name == "mcp":
@@ -131,11 +214,17 @@ def component_environment(
         for key, filename in (
             ("STUDIO_ACCOUNT_CONFIG_FILE", "accounts.json"),
             ("STUDIO_ASSET_CONFIG_FILE", "assets.json"),
-            ("STUDIO_OFFICIAL_INTEGRATION_FILE", "official-integration.json"),
         ):
             if (state / filename).is_file():
                 env[key] = str(state / filename)
-        return env
+        env.update(sandbox_settings(inherited, state))
+        if session_mode(env) != "off":
+            from preview_runtime import isolated_integration
+
+            env.update(isolated_integration(state, identity))
+        elif (state / "official-integration.json").is_file():
+            env["STUDIO_OFFICIAL_INTEGRATION_FILE"] = str(state / "official-integration.json")
+        return service_environment("platform", env)
 
     env["BUILDER_JWT_SECRET"] = identity["jwt"]
     env["BUILDER_INTERNAL_TOKEN"] = identity["internal"]

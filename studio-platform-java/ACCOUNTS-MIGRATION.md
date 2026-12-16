@@ -1,3 +1,5 @@
+> 历史记录。旧库脚本已退役。当前安装和运行请使用[正式库说明](../studio-deploy/TEST-DATABASES.md)。
+
 # V003 账户、空间与资源迁移
 
 目标仅为用户已授权的 MySQL agent_studio_v2_test。原平台和原库保持不动。

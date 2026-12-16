@@ -1,0 +1,137 @@
+{
+  "valid": [
+    {
+      "pin": {
+        "id": "11111111-1111-4111-8111-111111111111",
+        "sessionId": "22222222-2222-4222-8222-222222222222",
+        "versionId": "33333333-3333-4333-8333-333333333333",
+        "revision": 2,
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "mode": "ocr",
+      "requestId": "44444444-4444-4444-8444-444444444444"
+    },
+    {
+      "pin": {
+        "id": "11111111-1111-4111-8111-111111111111",
+        "sessionId": "22222222-2222-4222-8222-222222222222",
+        "versionId": "33333333-3333-4333-8333-333333333333",
+        "revision": 2,
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "mode": "vision",
+      "requestId": "44444444-4444-4444-8444-444444444444",
+      "deploymentId": "55555555-5555-4555-8555-555555555555",
+      "prompt": "描述图中内容"
+    },
+    {
+      "pin": {
+        "id": "11111111-1111-4111-8111-111111111111",
+        "sessionId": "22222222-2222-4222-8222-222222222222",
+        "versionId": "33333333-3333-4333-8333-333333333333",
+        "revision": 2,
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "mode": "both",
+      "requestId": "44444444-4444-4444-8444-444444444444",
+      "deploymentId": "55555555-5555-4555-8555-555555555555",
+      "prompt": "描述图中内容"
+    }
+  ],
+  "invalid": [
+    {
+      "pin": {
+        "id": "11111111-1111-4111-8111-111111111111",
+        "sessionId": "22222222-2222-4222-8222-222222222222",
+        "versionId": "33333333-3333-4333-8333-333333333333",
+        "revision": 2,
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "mode": "auto",
+      "requestId": "44444444-4444-4444-8444-444444444444"
+    },
+    {
+      "pin": {
+        "id": "11111111-1111-4111-8111-111111111111",
+        "sessionId": "22222222-2222-4222-8222-222222222222",
+        "versionId": "33333333-3333-4333-8333-333333333333",
+        "revision": 2,
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "mode": "vision",
+      "requestId": "44444444-4444-4444-8444-444444444444"
+    },
+    {
+      "pin": {
+        "id": "11111111-1111-4111-8111-111111111111",
+        "sessionId": "22222222-2222-4222-8222-222222222222",
+        "versionId": "33333333-3333-4333-8333-333333333333",
+        "revision": 2,
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "mode": "both",
+      "requestId": "44444444-4444-4444-8444-444444444444",
+      "deploymentId": "55555555-5555-4555-8555-555555555555",
+      "prompt": " "
+    },
+    {
+      "pin": {
+        "id": "11111111-1111-4111-8111-111111111111",
+        "sessionId": "22222222-2222-4222-8222-222222222222",
+        "versionId": "33333333-3333-4333-8333-333333333333",
+        "revision": 2,
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "mode": "ocr",
+      "requestId": "44444444-4444-4444-8444-444444444444",
+      "deploymentId": "55555555-5555-4555-8555-555555555555",
+      "prompt": "描述图中内容"
+    },
+    {
+      "pin": {
+        "id": "11111111-1111-4111-8111-111111111111",
+        "sessionId": "22222222-2222-4222-8222-222222222222",
+        "versionId": "33333333-3333-4333-8333-333333333333",
+        "revision": 0,
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "mode": "ocr",
+      "requestId": "44444444-4444-4444-8444-444444444444"
+    },
+    {
+      "pin": {
+        "id": "11111111-1111-4111-8111-111111111111",
+        "sessionId": "22222222-2222-4222-8222-222222222222",
+        "versionId": "33333333-3333-4333-8333-333333333333",
+        "revision": 2,
+        "sha256": "bad"
+      },
+      "mode": "ocr",
+      "requestId": "44444444-4444-4444-8444-444444444444"
+    },
+    {
+      "pin": {
+        "id": "11111111-1111-4111-8111-111111111111",
+        "sessionId": "22222222-2222-4222-8222-222222222222",
+        "versionId": "33333333-3333-4333-8333-333333333333",
+        "revision": 2,
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "objectKey": "forbidden"
+      },
+      "mode": "ocr",
+      "requestId": "44444444-4444-4444-8444-444444444444"
+    },
+    {
+      "pin": {
+        "id": "11111111-1111-4111-8111-111111111111",
+        "sessionId": "22222222-2222-4222-8222-222222222222",
+        "versionId": "33333333-3333-4333-8333-333333333333",
+        "revision": 2,
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "mode": "ocr",
+      "requestId": "44444444-4444-4444-8444-444444444444",
+      "userId": "other"
+    }
+  ]
+}

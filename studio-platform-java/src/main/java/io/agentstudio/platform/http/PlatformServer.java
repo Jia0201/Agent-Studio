@@ -1,0 +1,554 @@
+package io.agentstudio.platform.http;
+
+import com.sun.net.httpserver.*;
+
+import io.agentstudio.platform.channels.ExternalAgentApi;
+import io.agentstudio.platform.commons.concurrent.StudioExecutors;
+import io.agentstudio.platform.commons.concurrent.StudioExecutors.Lane;
+import io.agentstudio.platform.commons.logging.RequestLog;
+import io.agentstudio.platform.context.WorkspacePrincipal;
+import io.agentstudio.platform.execution.ExecutionLinks;
+import io.agentstudio.platform.execution.InternalModelAccess;
+import io.agentstudio.platform.parameters.ModelParameters;
+import io.agentstudio.platform.persistence.ConfigurationStore;
+import io.agentstudio.platform.resources.InternalSkillAccess;
+import io.agentstudio.platform.resources.SessionFileAccess;
+import io.agentstudio.platform.transport.HttpApi;
+
+import org.slf4j.MDC;
+
+import java.net.InetSocketAddress;
+import java.net.InetAddress;
+import java.util.function.Predicate;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.*;
+import java.util.concurrent.*;
+
+/** Independently executable platform API. No model execution or ReAct implementation. */
+public final class PlatformServer implements AutoCloseable {
+    private final HttpServer server;
+    private final Predicate<InetAddress> trustedIngress;
+    private final long slowRequestMillis;
+    private final ExecutorService transport, executor, streams;
+    private final ScheduledExecutorService streamChecks;
+    private final ConfigurationStore store;
+    private final Map<String, WorkspacePrincipal> principals;
+    private final ExecutionLinks execution;
+    private final WorkbenchApi workbench;
+    private final IngressPolicy ingress = new IngressPolicy();
+
+    public PlatformServer(
+            int port, ConfigurationStore store, Map<String, WorkspacePrincipal> principals)
+            throws Exception {
+        this(port, store, principals, null);
+    }
+
+    public PlatformServer(
+            int port,
+            ConfigurationStore store,
+            Map<String, WorkspacePrincipal> principals,
+            ExecutionLinks execution)
+            throws Exception {
+        this(port, store, principals, execution, null);
+    }
+
+    public PlatformServer(
+            int port,
+            ConfigurationStore store,
+            Map<String, WorkspacePrincipal> principals,
+            ExecutionLinks execution,
+            WorkbenchApi workbench)
+            throws Exception {
+        this("127.0.0.1", port, store, principals, execution, workbench);
+    }
+
+    public PlatformServer(
+            String address,
+            int port,
+            ConfigurationStore store,
+            Map<String, WorkspacePrincipal> principals,
+            ExecutionLinks execution,
+            WorkbenchApi workbench)
+            throws Exception {
+        this(address, port, store, principals, execution, workbench, StudioExecutors.defaults());
+    }
+
+    public PlatformServer(
+            String address,
+            int port,
+            ConfigurationStore store,
+            Map<String, WorkspacePrincipal> principals,
+            ExecutionLinks execution,
+            WorkbenchApi workbench,
+            StudioExecutors pools)
+            throws Exception {
+        this(address, port, store, principals, execution, workbench, pools, 500);
+    }
+
+    public PlatformServer(
+            String address,
+            int port,
+            ConfigurationStore store,
+            Map<String, WorkspacePrincipal> principals,
+            ExecutionLinks execution,
+            WorkbenchApi workbench,
+            StudioExecutors pools,
+            long slowRequestMillis)
+            throws Exception {
+        this(address, port, store, principals, execution, workbench, pools, slowRequestMillis, peer -> true);
+    }
+
+    public PlatformServer(
+            String address, int port, ConfigurationStore store,
+            Map<String, WorkspacePrincipal> principals, ExecutionLinks execution,
+            WorkbenchApi workbench, StudioExecutors pools, long slowRequestMillis,
+            Predicate<InetAddress> trustedIngress) throws Exception {
+        this.trustedIngress = Objects.requireNonNull(trustedIngress);
+        this.slowRequestMillis = slowRequestMillis;
+        this.store = store;
+        this.principals = Map.copyOf(principals);
+        this.execution = execution;
+        this.workbench = workbench;
+        server = HttpServer.create(new InetSocketAddress(address, port), 64);
+        transport = pools.workers(Lane.TRANSPORT);
+        executor = pools.workers(Lane.HTTP);
+        streams = pools.workers(Lane.STREAM);
+        streamChecks = pools.scheduler(Lane.STREAM_AUTH);
+        server.setExecutor(transport);
+        server.createContext("/", exchange -> dispatch(exchange, this::handle));
+    }
+
+    // Long-lived streams must not consume login or resource-list workers.
+    private void dispatch(HttpExchange exchange, HttpHandler handler) {
+        IngressPolicy.protect(exchange.getResponseHeaders());
+        String path = exchange.getRequestURI().getPath();
+        boolean stream =
+                ExternalAgentApi.owns(path)
+                        || ("POST".equals(exchange.getRequestMethod())
+                                && (path.matches("/api/agent-builder/sessions/[0-9a-fA-F-]{36}")
+                                        || path.equals("/api/skill-builder/generate"))
+                                && HttpApi.acceptsEvents(exchange.getRequestHeaders()))
+                        || ("GET".equals(exchange.getRequestMethod())
+                                && (path.matches("/api/runs/[A-Za-z0-9_-]{1,64}/events")
+                                        || path.matches(
+                                                "/v2/sessions/[A-Za-z0-9_-]{1,64}/events/stream")));
+        var request = RequestLog.begin(exchange, slowRequestMillis);
+        // The internal resolver authenticates its own data-plane socket peer and service token.
+        if (!(handler instanceof InternalModelAccess)
+                && !(handler instanceof InternalSkillAccess)
+                && !trustedIngress.test(exchange.getRemoteAddress().getAddress())) {
+            try {
+                exchange.getResponseHeaders().set("Connection", "close");
+                reply(exchange, 403, Map.of("error", "INGRESS_DENIED"), request.id());
+            } finally {
+                request.finish(403);
+                exchange.close();
+            }
+            return;
+        }
+        try {
+            (stream ? streams : executor)
+                    .execute(
+                            () -> {
+                                try (var ignored = MDC.putCloseable("requestId", request.id())) {
+                                    request.dequeued();
+                                    var admission =
+                                            ingress.admit(
+                                                    exchange.getRemoteAddress().getAddress(),
+                                                    path,
+                                                    exchange.getRequestHeaders());
+                                    try {
+                                        if (admission.status() != 0) {
+                                            refuse(exchange, admission, request.id());
+                                            return;
+                                        }
+                                        handler.handle(exchange);
+                                    } catch (java.io.IOException disconnected) {
+                                        request.failure(disconnected);
+                                        exchange.close();
+                                    } finally {
+                                        ingress.finish(admission, exchange.getResponseCode());
+                                        request.finish(exchange.getResponseCode());
+                                    }
+                                }
+                            });
+        } catch (RejectedExecutionException overloaded) {
+            try {
+                reply(exchange, 503, Map.of("error", "PLATFORM_BUSY"), request.id());
+            } finally {
+                request.finish(503);
+                exchange.close();
+            }
+        }
+    }
+
+    private static void refuse(
+            HttpExchange exchange, IngressPolicy.Admission admission, String requestId) {
+        try {
+            var headers = exchange.getResponseHeaders();
+            if (admission.retrySeconds() > 0)
+                headers.set("Retry-After", Long.toString(admission.retrySeconds()));
+            headers.set("Connection", "close");
+            reply(
+                    exchange,
+                    admission.status(),
+                    Map.of(
+                            "error", admission.error(),
+                            "code", admission.error(),
+                            "message", errorMessage(admission.error())),
+                    requestId);
+        } finally {
+            exchange.close();
+        }
+    }
+
+    public void start() {
+        server.start();
+    }
+
+    public int port() {
+        return server.getAddress().getPort();
+    }
+
+    public void modelCredentials(InternalModelAccess handler) {
+        server.createContext("/internal/agent-models/", exchange -> dispatch(exchange, handler));
+        server.createContext(SessionFileAccess.PATH, exchange -> dispatch(exchange, handler));
+    }
+
+    public void skillExecution(InternalSkillAccess handler) {
+        server.createContext(InternalSkillAccess.PATH, exchange -> dispatch(exchange, handler));
+        server.createContext(io.agentstudio.platform.resources.PythonAnalysis.PATH,
+                exchange -> dispatch(exchange, handler));
+    }
+
+    private void handle(HttpExchange exchange) {
+        String requestId = MDC.get("requestId");
+        int status = 500;
+        try {
+            String path = exchange.getRequestURI().getPath();
+            String method = exchange.getRequestMethod();
+            Object response;
+            if (ExternalAgentApi.owns(path)) {
+                if (workbench == null || workbench.externalAgents() == null)
+                    throw new ConfigurationStore.Failure(503, "AGENT_RUNTIME_UNAVAILABLE");
+                workbench.externalAgents().stream(exchange);
+                status = exchange.getResponseCode();
+                return;
+            }
+            if (path.equals("/healthz") && method.equals("GET")) {
+                status = 200;
+                response = Map.of("status", "up", "service", "studio-platform-java");
+            } else if (path.startsWith("/api/")) {
+                if (workbench == null)
+                    throw new ConfigurationStore.Failure(503, "ACCOUNT_SERVICE_NOT_CONFIGURED");
+                if (workbench.models() != null
+                        && path.matches("/api/runs/[A-Za-z0-9_-]{1,64}/events")
+                        && method.equals("GET")) {
+                    workbench.identity().csrf(exchange);
+                    var actor = workbench.identity().actor(exchange);
+                    status = 200;
+                    workbench.models().events(exchange, actor, path.split("/")[3]);
+                    return;
+                }
+                var result = workbench.handle(exchange);
+                status = result.status();
+                response = result.body();
+            } else {
+                String bearer = exchange.getRequestHeaders().getFirst("Authorization");
+                WorkspacePrincipal principal = authenticate(bearer);
+                boolean accountAuthentication = bearer == null;
+                if (accountAuthentication && workbench != null) {
+                    workbench.identity().csrf(exchange);
+                    principal = workbench.identity().actor(exchange).principal();
+                }
+                if (principal == null) throw new ConfigurationStore.Failure(401, "UNAUTHENTICATED");
+                if (path.matches("/v2/sessions/[A-Za-z0-9_-]{1,64}/events/stream")
+                        && method.equals("GET")) {
+                    requireExecution();
+                    String query = exchange.getRequestURI().getRawQuery();
+                    if (query != null && !query.matches("after=[0-9]{1,18}"))
+                        throw new ConfigurationStore.Failure(400, "INVALID_CURSOR");
+                    long after = Long.parseLong(query == null ? "0" : query.substring(6));
+                    String last = exchange.getRequestHeaders().getFirst("Last-Event-ID");
+                    if (last != null) {
+                        if (!last.matches("[0-9]{1,18}"))
+                            throw new ConfigurationStore.Failure(400, "INVALID_CURSOR");
+                        after = Math.max(after, Long.parseLong(last));
+                    }
+                    WorkspacePrincipal initialPrincipal = principal;
+                    AuthorizedStreamRelay.Authorization authorization =
+                            accountAuthentication
+                                    ? () ->
+                                            workbench
+                                                    .identity()
+                                                    .actor(exchange)
+                                                    .principal()
+                                                    .equals(initialPrincipal)
+                                    : null;
+                    try (var stream =
+                            execution.stream(principal, path.split("/")[3], Long.toString(after))) {
+                        if (authorization != null && !authorization.valid())
+                            throw new ConfigurationStore.Failure(401, "UNAUTHENTICATED");
+                        status = 200;
+                        exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
+                        exchange.getResponseHeaders().set("Cache-Control", "no-store");
+                        exchange.sendResponseHeaders(200, 0);
+                        try {
+                            AuthorizedStreamRelay.copy(
+                                    stream,
+                                    exchange.getResponseBody(),
+                                    authorization,
+                                    streamChecks,
+                                    15000);
+                        } catch (java.io.IOException disconnected) {
+                            /* Never re-dispatch a run after disconnect. */
+                        }
+                    }
+                    return;
+                }
+                if (path.equals("/v2/agents") && method.equals("POST")) {
+                    response =
+                            store.save(
+                                    principal,
+                                    null,
+                                    null,
+                                    exchange.getRequestHeaders().getFirst("Idempotency-Key"),
+                                    HttpApi.body(exchange));
+                    status = 201;
+                } else if (path.equals("/v2/agents") && method.equals("GET")) {
+                    response = store.list(principal);
+                    status = 200;
+                } else if (path.equals("/v2/resources") && method.equals("GET")) {
+                    requireExecution();
+                    String query = exchange.getRequestURI().getRawQuery();
+                    if (query != null && !query.matches("agentId=[A-Za-z0-9_-]{1,64}"))
+                        throw new ConfigurationStore.Failure(400, "INVALID_AGENT_ID");
+                    response =
+                            execution.resources(
+                                    principal, query == null ? null : query.substring(8));
+                    status = 200;
+                } else if (path.matches(
+                        "/v2/agents/[A-Za-z0-9_-]{1,64}(/revisions/[1-9][0-9]{0,18})?")) {
+                    String[] segments = path.split("/");
+                    String id = segments[3];
+                    if (method.equals("GET")) {
+                        response =
+                                store.get(
+                                        principal,
+                                        id,
+                                        segments.length == 6 ? Long.valueOf(segments[5]) : null);
+                        status = 200;
+                    } else if (method.equals("PUT") && segments.length == 4) {
+                        String query = exchange.getRequestURI().getRawQuery();
+                        if (query == null || !query.matches("expectedRevision=[1-9][0-9]{0,17}"))
+                            throw new ConfigurationStore.Failure(400, "EXPECTED_REVISION_REQUIRED");
+                        response =
+                                store.save(
+                                        principal,
+                                        id,
+                                        Long.valueOf(query.substring(17)),
+                                        exchange.getRequestHeaders().getFirst("Idempotency-Key"),
+                                        HttpApi.body(exchange));
+                        status = 200;
+                    } else throw new ConfigurationStore.Failure(405, "METHOD_NOT_ALLOWED");
+                } else if (path.equals("/v2/sessions") && method.equals("POST")) {
+                    requireExecution();
+                    var input = HttpApi.body(exchange);
+                    String revision = input.path("configurationRevision").asText();
+                    if (!revision.matches("[1-9][0-9]{0,17}")
+                            || !input.path("agentId").asText().matches("[A-Za-z0-9_-]{1,64}"))
+                        throw new ConfigurationStore.Failure(400, "INVALID_SESSION_CONFIGURATION");
+                    response =
+                            execution.createSession(
+                                    principal,
+                                    input.path("agentId").asText(),
+                                    Long.parseLong(revision),
+                                    exchange.getRequestHeaders().getFirst("Idempotency-Key"));
+                    status = 201;
+                } else if (path.matches(
+                        "/v2/sessions/[A-Za-z0-9_-]{1,64}(/(events|messages|cancel|evidence))?")) {
+                    requireExecution();
+                    String[] segments = path.split("/");
+                    String id = segments[3];
+                    if (segments.length == 4 && method.equals("GET")) {
+                        response = execution.session(principal, id);
+                        status = 200;
+                    } else if (segments.length == 4 && method.equals("DELETE")) {
+                        response = execution.closeSandbox(principal, id);
+                        status = 200;
+                    } else if (segments.length == 5
+                            && segments[4].equals("evidence")
+                            && method.equals("GET")) {
+                        response = execution.evidence(principal, id);
+                        status = 200;
+                    } else if (segments.length == 5
+                            && segments[4].equals("events")
+                            && method.equals("GET")) {
+                        String query = exchange.getRequestURI().getRawQuery();
+                        if (query != null && !query.matches("after=[0-9]{1,18}"))
+                            throw new ConfigurationStore.Failure(400, "INVALID_CURSOR");
+                        response =
+                                execution.events(
+                                        principal, id, query == null ? null : query.substring(6));
+                        status = 200;
+                    } else if (segments.length == 5
+                            && segments[4].equals("messages")
+                            && method.equals("POST")) {
+                        var message = HttpApi.body(exchange, 4 << 20);
+                        response =
+                                execution.send(
+                                        principal,
+                                        id,
+                                        exchange.getRequestHeaders().getFirst("Idempotency-Key"),
+                                        message.path("text").asText(), execution.files(message));
+                        status = 202;
+                    } else if (segments.length == 5
+                            && segments[4].equals("cancel")
+                            && method.equals("POST")) {
+                        response =
+                                execution.cancel(
+                                        principal,
+                                        id,
+                                        HttpApi.body(exchange).path("runId").asText());
+                        status = 202;
+                    } else throw new ConfigurationStore.Failure(405, "METHOD_NOT_ALLOWED");
+                } else throw new ConfigurationStore.Failure(404, "NOT_FOUND");
+            }
+            if (status == 304) {
+                exchange.sendResponseHeaders(304, -1);
+            } else if (response instanceof HttpApi.EventStream stream) {
+                stream.write(exchange, () -> workbench.identity().actor(exchange).principal());
+            } else if (response instanceof HttpApi.StreamBinary stream) {
+                writeStream(exchange, status, stream);
+            } else if (response instanceof HttpApi.Binary binary) {
+                exchange.getResponseHeaders().set("Content-Type", binary.type());
+                if (!exchange.getResponseHeaders().containsKey("Cache-Control"))
+                    exchange.getResponseHeaders().set("Cache-Control", "private, no-store");
+                exchange.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
+                exchange.sendResponseHeaders(status, binary.bytes().length);
+                exchange.getResponseBody().write(binary.bytes());
+            } else reply(exchange, status, response, requestId);
+        } catch (ConfigurationStore.Failure e) {
+            status = e.status;
+            if (status == 413) exchange.getResponseHeaders().set("Connection", "close");
+            var error = ConfigurationStore.JSON.createObjectNode()
+                    .put("error", e.getMessage())
+                    .put("code", e.getMessage());
+            if (e instanceof ModelParameters.MemberFailure member) {
+                error.put("memberIndex", member.memberIndex())
+                        .put("parameterLabel", member.parameterLabel())
+                        .put("message", member.guidance());
+            } else {
+                error.put("message", errorMessage(e.getMessage()));
+            }
+            reply(exchange, status, error, requestId);
+        } catch (Exception e) {
+            status = 500;
+            reply(exchange, status, Map.of("error", "PLATFORM_UNAVAILABLE"), requestId);
+            RequestLog.error(e);
+        } finally {
+            exchange.close();
+        }
+    }
+
+    private static void writeStream(
+            HttpExchange exchange, int status, HttpApi.StreamBinary response) throws Exception {
+        try (response) {
+            exchange.getResponseHeaders().set("Content-Type", response.type());
+            exchange.getResponseHeaders().set("Cache-Control", "private, no-store");
+            exchange.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
+            exchange.sendResponseHeaders(status, response.length());
+            long remaining = response.length();
+            byte[] buffer = new byte[65536];
+            while (remaining > 0) {
+                int count =
+                        response.stream().read(buffer, 0, (int) Math.min(buffer.length, remaining));
+                if (count < 0) throw new java.io.EOFException("ASSET_READ_INCOMPLETE");
+                if (count == 0) continue;
+                exchange.getResponseBody().write(buffer, 0, count);
+                remaining -= count;
+            }
+        }
+    }
+
+    private void requireExecution() {
+        if (execution == null)
+            throw new ConfigurationStore.Failure(503, "OFFICIAL_SERVICE_NOT_CONFIGURED");
+    }
+
+    private WorkspacePrincipal authenticate(String authorization) {
+        if (authorization == null || !authorization.startsWith("Bearer ")) return null;
+        byte[] candidate = authorization.substring(7).getBytes(StandardCharsets.UTF_8);
+        for (var entry : principals.entrySet())
+            if (MessageDigest.isEqual(candidate, entry.getKey().getBytes(StandardCharsets.UTF_8)))
+                return entry.getValue();
+        return null;
+    }
+
+    static String errorMessage(String code) {
+        return switch (code) {
+            case "CANCEL_RESULT_UNKNOWN" -> "取消请求结果未知，请查看运行状态；不会重复发送取消指令";
+            case "DELIVERY_RESULT_UNKNOWN" -> "提交结果未知，请核对原请求；不会自动重复执行";
+            case "UNAUTHENTICATED" -> "请登录后继续";
+            case "LOGIN_FAILED" -> "手机号或密码错误";
+            case "CAPTCHA_INVALID" -> "验证码错误、已使用或已过期，请刷新后重试";
+            case "API_NOT_MIGRATED" -> "此功能服务尚未接入";
+            case "RATE_LIMITED" -> "请求过于频繁，请稍后重试";
+            case "LAST_ADMIN_REQUIRED" -> "必须保留至少一名启用的管理员";
+            case "RESOURCE_NOT_FOUND" -> "资源不存在或无权访问";
+            case "RESOURCE_VERSION_CONFLICT" -> "内容已被修改，请刷新后重试";
+            case "PARAMETER_UNSUPPORTED" -> "当前模型不支持所选参数，请检查模型参数或恢复默认。";
+            case "PARAMETER_DISABLED" -> "当前模式下不能使用所选参数，请检查其他参数设置。";
+            case "PARAMETER_TYPE", "PARAMETER_RANGE", "PARAMETER_STEP", "INVALID_PARAMETER_VALUE" ->
+                    "参数值无效，请检查参数类型、范围和步长。";
+            case "ACCOUNT_EXISTS" -> "账号已存在，不会覆盖密码";
+            case "CROSS_ORIGIN_DENIED" -> "跨源请求已拒绝";
+            default -> "操作未完成（" + code + "）";
+        };
+    }
+
+    private static void discardPendingUpload(HttpExchange exchange) throws java.io.IOException {
+        // Never wait for a full rejected upload. Only read buffered, fixed-length bytes.
+        if (!exchange.getRequestHeaders().containsKey("Content-Length")) return;
+        var input = exchange.getRequestBody();
+        if (input.available() == 0) return;
+        byte[] buffer = new byte[16384];
+        int budget = 2 * 1024 * 1024;
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(25);
+        while (budget > 0 && System.nanoTime() - deadline < 0) {
+            int available = Math.min(input.available(), Math.min(buffer.length, budget));
+            if (available <= 0) break;
+            int consumed = input.read(buffer, 0, available);
+            if (consumed <= 0) break;
+            budget -= consumed;
+        }
+    }
+
+    private static void reply(
+            HttpExchange exchange, int status, Object response, String requestId) {
+        try {
+            byte[] bytes = ConfigurationStore.JSON.writeValueAsBytes(response);
+            exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+            exchange.getResponseHeaders().set("Cache-Control", "no-store");
+            exchange.getResponseHeaders().set("X-Request-ID", requestId);
+            exchange.sendResponseHeaders(status, bytes.length);
+            var responseBody = exchange.getResponseBody();
+            responseBody.write(bytes);
+            if (status == 413) {
+                // Send the rejection before closing a socket that may still have upload data in
+                // flight.
+                responseBody.flush();
+                discardPendingUpload(exchange);
+            }
+        } catch (java.io.IOException ignored) {
+            /* Client disconnect is not a reason to repeat a mutation. */
+        }
+    }
+
+    @Override
+    public void close() {
+        server.stop(0);
+        StudioExecutors.stop(transport, executor, streams, streamChecks);
+    }
+}

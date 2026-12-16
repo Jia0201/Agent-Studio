@@ -11,6 +11,7 @@
       "description":"openai-responses and openai-chat-full use the verified, complete platform URL in baseUrl. Legacy Chat pins use a base URL."},
     "requestTimeoutMs": {"type":"integer", "minimum":1000, "maximum":300000},
     "parameters": {"type":"object"},
+    "studioKnowledge": {"type":"string","pattern":"^[a-f0-9]{64}$"},
     "studioExecution": {
       "type":"object","additionalProperties":false,
       "required":["mode","collaboration","leader","replan","showProgress","shareProgress","discussion","review","reassign","maxIterations","timeoutSeconds","maxTokens","steps","replans","parallelism","rounds","entryMemberKey","allowTargets"],
@@ -62,6 +63,9 @@
     }
   },
   "allOf":[{
+    "if":{"required":["studioKnowledge"]},
+    "then":{"anyOf":[{"required":["owner"]},{"required":["source"]}]}
+  },{
     "if":{"required":["protocol"],"properties":{"protocol":{"enum":["openai-responses","openai-chat-full"]}}},
     "then":{"properties":{"credentialRef":{"const":"platform-version"},"baseUrl":{"pattern":"^https?://[^/?#@\\s]+/[^?#\\s]+"}}}
   }],

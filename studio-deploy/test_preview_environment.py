@@ -1,12 +1,80 @@
 """Synthetic inputs only. No developer credentials, database or running service required."""
 
 import json
+import secrets
 import tempfile
 import unittest
 from pathlib import Path
 
 from local_stack import write_web_identity
-from preview_environment import component_environment
+from preview_environment import check_persistent_identities, component_environment, persistent_preview_environment
+
+
+class PersistentPreviewTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.state = Path(directory.name)
+        self.values = {
+            "STUDIO_OBS_DB_URL": "jdbc:mysql://localhost/studio_obs_test?sslMode=VERIFY_IDENTITY",
+            "STUDIO_OBS_DB_USER": "observer",
+            "STUDIO_OBS_DB_PASSWORD": "fixture",
+            "STUDIO_OBS_NODE_ID": "201",
+            "STUDIO_EVAL_DB_URL": "jdbc:mysql://localhost:3306/studio_eval_test?sslMode=REQUIRED",
+            "STUDIO_EVAL_DB_USER": "evaluator",
+            "STUDIO_EVAL_DB_PASSWORD": "fixture",
+            "STUDIO_SNOWFLAKE_NODE": "202",
+        }
+
+    def env(self, name, values):
+        return persistent_preview_environment(name, values, state=self.state, java_home="/jdk")
+
+    def test_never_auto_init_or_forward_another_database(self):
+        obs = self.env("observability", self.values | {"STUDIO_OBS_AUTO_INIT_SCHEMA": "true"})
+        evaluation = self.env("eval", self.values | {"STUDIO_EVAL_DB_AUTO_INIT": "true"})
+        self.assertEqual(obs["STUDIO_OBS_DB_URL"], self.values["STUDIO_OBS_DB_URL"])
+        self.assertEqual(evaluation["STUDIO_EVAL_DB_URL"], self.values["STUDIO_EVAL_DB_URL"])
+        self.assertEqual(obs["STUDIO_OBS_AUTO_INIT_SCHEMA"], "false")
+        self.assertEqual(obs["STUDIO_OBS_VERIFY_SCHEMA"], "true")
+        self.assertEqual(evaluation["STUDIO_EVAL_DB_AUTO_INIT"], "false")
+        self.assertNotIn("STUDIO_OBS_DB_PASSWORD", evaluation)
+        self.assertNotIn("STUDIO_EVAL_DB_PASSWORD", obs)
+
+    def test_missing_or_misrouted_credentials_do_not_fall_back(self):
+        for name in ("observability", "eval"):
+            with self.assertRaises(ValueError):
+                self.env(name, {})
+        for invalid in ("jdbc:h2:mem:test", self.values["STUDIO_EVAL_DB_URL"],
+                        "jdbc:mysql://localhost/agent_studio_test?sslMode=REQUIRED",
+                        "jdbc:mysql://localhost/studio_obs_test?sslMode=DISABLED"):
+            with self.assertRaises(ValueError):
+                self.env("observability", self.values | {"STUDIO_OBS_DB_URL": invalid})
+        with self.assertRaises(ValueError):
+            self.env("eval", self.values | {"STUDIO_SNOWFLAKE_NODE": "0"})
+
+    def test_private_file_permissions_and_role_filtering(self):
+        path = self.state / "preview-eval.env"
+        path.write_text("".join(f"{k}={v}\n" for k, v in self.values.items()))
+        path.chmod(0o644)
+        with self.assertRaises(ValueError):
+            self.env("eval", {})
+        path.chmod(0o600)
+        env = self.env("eval", {})
+        self.assertEqual(env["STUDIO_EVAL_DB_USER"], "evaluator")
+        self.assertNotIn("STUDIO_OBS_DB_PASSWORD", env)
+
+    def test_service_accounts_and_nodes_are_distinct(self):
+        for name, key in (("eval", "STUDIO_EVAL_DB_USER"), ("observability", "STUDIO_OBS_DB_USER")):
+            for invalid in ("ROOT", "sa", "user@other"):
+                with self.assertRaises(ValueError):
+                    self.env(name, self.values | {key: invalid})
+        pair = {n: self.env(n, self.values) for n in ("observability", "eval")}
+        check_persistent_identities(pair)
+        with self.assertRaises(ValueError):
+            check_persistent_identities(pair | {"platform": {"STUDIO_SNOWFLAKE_NODE": "202"}})
+        for key, val in (("STUDIO_EVAL_DB_USER", "observer"), ("STUDIO_SNOWFLAKE_NODE", "201")):
+            with self.assertRaises(ValueError):
+                check_persistent_identities(pair | {"eval": pair["eval"] | {key: val}})
 
 
 class PreviewEnvironmentTest(unittest.TestCase):
@@ -15,7 +83,7 @@ class PreviewEnvironmentTest(unittest.TestCase):
         self.addCleanup(workspace.cleanup)
         self.state = Path(workspace.name)
         self.identity = {
-            key: f"test-{key}"
+            key: secrets.token_urlsafe(48)
             for key in (
                 "modelResourceToken",
                 "platformToken",
@@ -42,9 +110,12 @@ class PreviewEnvironmentTest(unittest.TestCase):
             "STUDIO_ENV": "production",
             "STUDIO_FIXED_TEAM_ENABLED": "true",
             "STUDIO_EXECUTION_STRATEGIES_ENABLED": "true",
+            "STUDIO_BUILDER_SESSION_SANDBOX_REQUIRED": "true",
             "STUDIO_CONFIRM_TEAM_DELEGATION": "true",
             "STUDIO_SNOWFLAKE_NODE": "7",
             "STUDIO_MYSQL_NETWORK_INTERFACE": "en0",
+            "STUDIO_ASSET_OCR_NODE": "/opt/node/bin/node",
+            "STUDIO_ASSET_OCR_MODULES": "/opt/studio/node_modules",
             "STUDIO_MYSQL_PASSWORD": "ignored",
             "STUDIO_PLATFORM_BIND_ADDRESS": "0.0.0.0",
             "VITE_STUDIO_H5_URL": "https://untrusted.invalid/",
@@ -94,9 +165,12 @@ class PreviewEnvironmentTest(unittest.TestCase):
             "STUDIO_MYSQL_PASSWORD": {"platform"},
             "STUDIO_FIXED_TEAM_ENABLED": {"platform"},
             "STUDIO_EXECUTION_STRATEGIES_ENABLED": {"platform"},
+            "STUDIO_BUILDER_SESSION_SANDBOX_REQUIRED": {"platform"},
             "STUDIO_CONFIRM_TEAM_DELEGATION": {"platform"},
             "STUDIO_SNOWFLAKE_NODE": {"platform"},
             "STUDIO_MYSQL_NETWORK_INTERFACE": {"platform"},
+            "STUDIO_ASSET_OCR_NODE": {"platform"},
+            "STUDIO_ASSET_OCR_MODULES": {"platform"},
             "STUDIO_MCP_PLATFORM_TOKEN": {"platform"},
             "STUDIO_PLATFORM_RESOURCE_TOKEN": {"platform", "data"},
             "STUDIO_MCP_CONFIG_FILE": {"mcp"},

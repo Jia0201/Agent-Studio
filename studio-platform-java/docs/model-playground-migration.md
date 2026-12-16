@@ -1,3 +1,5 @@
+> 历史记录。旧库脚本已退役。当前安装和运行请使用[正式库说明](../../studio-deploy/TEST-DATABASES.md)。
+
 # V004 model playground migration
 
 V004 adds six `studio_v2_model_*` tables only. Java Platform is their single writer. They are unrelated to native Agent execution, whose authority remains official AgentScope Service. No legacy table is read or modified and no Python checkpoint is imported.

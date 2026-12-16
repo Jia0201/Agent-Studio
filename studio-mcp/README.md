@@ -1,24 +1,23 @@
 # studio-mcp
 
-Agent Studio 的独立 Java MCP 服务，使用锁定的官方 Java MCP SDK 2.1.0、Tomcat 11.0.27。独立构建和启动；不实现 Agent ReAct，不读平台业务表，不需要新增数据库。
+Agent Studio 的独立 Java MCP 服务，使用锁定的官方 Java MCP SDK 2.1.0、Tomcat 11.0.27。独立构建和启动；不实现 Agent ReAct，不读平台业务表，独立关系存储使用现有 MySQL 8.0 实例内专用逻辑库。
 
 当前源码包含真实 Streamable HTTP 发现、固定目录、受限工具调用和持久操作账本；不再是 Maven 空工程。受控 HTTP 测试与正式厂商/业务接入、部署验收分别记录，不能互相替代。
 
 ## 构建与启动
 
 ```sh
-cd /Users/ahs/project/Agents/AI-Studio/project
-JAVA_HOME=/usr/local/opt/openjdk@23/libexec/openjdk.jdk/Contents/Home \
- .local/toolchains/mcp-java/apache-maven-3.9.11/bin/mvn -o \
- -s .local/toolchains/mcp-java/settings.xml \
- -Dmaven.repo.local=/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository \
- -f studio-mcp/pom.xml test package
-STUDIO_MCP_CONFIG_FILE=/absolute/path/to/private-mcp-config.json \
- /usr/local/opt/openjdk@23/libexec/openjdk.jdk/Contents/Home/bin/java \
- -jar studio-mcp/target/studio-mcp-0.1.0.jar
+# 在 project/ 根目录运行
+./mvnw -pl studio-mcp -am clean verify
+STUDIO_MCP_CONFIG_FILE="$PWD/studio-mcp/config/service.example.json" \
+STUDIO_MCP_STORAGE_DIRECTORY="$PWD/.local/mcp-ledger" \
+  python3 studio-deploy/run_backend.py mcp --profile development -- \
+  java -jar studio-mcp/target/studio-mcp-0.1.0.jar
 ```
 
-配置文件由运维提供，不能提交真实 token。字段沿用 `Main`：`port`（默认 18105）、`storageDirectory`、`timeoutMs`、`allowedEndpoints`、`principals`、`platformServiceToken`、`approvedReadOnlyPolicies`。服务只监听 `127.0.0.1`；健康检查 `GET /healthz`。端点精确匹配 allowlist，无代理/重定向；默认只接受 HTTPS 与明确允许的本机受控 HTTP。
+示例策略允许启动和查询健康状态。接入工具时，由管理员在独立的配置文件中提供身份、端点和授权。
+
+配置文件由运维提供，不能提交真实 token。启动前检查端口范围、超时、授权列表类型和身份冲突。平台服务令牌不能与管理或消费令牌复用。配置由 `McpConfiguration` 加载，字段包括：`port`（默认 18105）、`storageDirectory`、`timeoutMs`、`allowedEndpoints`、`principals`、`platformServiceToken`、`approvedReadOnlyPolicies`。本地默认监听 `127.0.0.1`，容器可通过 `STUDIO_MCP_BIND_ADDRESS` 配置监听地址。健康检查 `GET /healthz`。端点精确匹配 allowlist，无代理/重定向；默认只接受 HTTPS 与明确允许的本机受控 HTTP。
 
 `platformServiceToken` 是内部管理身份。`approvedReadOnlyPolicies` 是网关管理员独立批准的 endpoint→工具名集合；平台资源的白名单以及上游 `readOnlyHint` 均不能自行扩大这份策略。正式 Agent 的消费身份只能使用已绑定的资源版本。
 
@@ -56,7 +55,7 @@ STUDIO_MCP_CONFIG_FILE=/absolute/path/to/private-mcp-config.json \
 
 ## 验证范围
 
-`ManagementTestsTest` 使用受控本机 MCP HTTP 上游验证真实 SDK 调用、0 值、重复提交、scope 隔离、purpose token 隔离、未知结果重启不重放、目录漂移、权限撤销、schema、脱敏和有界审计。保留原 Gateway、Capability、ServiceBoundary 测试。
+`ManagementCallsTest` 使用受控本机 MCP HTTP 上游验证真实 SDK 调用、0 值、重复提交、scope 隔离、purpose token 隔离、未知结果重启不重放、目录漂移、权限撤销、schema、脱敏和有界审计。保留原 Gateway、Capability、ServiceBoundary 测试。
 
 共享合同位于 `studio-contracts/schemas/mcp-management-*.v1.schema.json`，同一批 18 个正反例供 Java 和 JavaScript 验证：
 
@@ -85,3 +84,32 @@ HTTP 独立授权字段为 `approvedHttpToolDigests`，缺省空集合。摘要�
 工作区跨语言 wire 合同在 `studio-contracts/schemas/mcp-workspace-*.schema.json`，同一批 16 个正反例供 Node 与 Java；可运行 `node --test studio-contracts/test/mcp-workspaces.test.mjs`。平台凭据/正式绑定测试为 `McpWorkspaceCredentialApiTest`，平台统一构建负责其最终结果。
 
 停用本增量时保留工作区与全部操作记录，停止新 HTTP 来源绑定即可。旧原生 MCP 绑定可继续运行；已经创建的 HTTP/sourceConfiguration 绑定依赖本版适配器，不能假设旧 JAR 能消费新格式。不要删除 unknown 账本以制造重试。此增量尚不支持 OAuth 流程、异步任务型 HTTP 接口、流式 HTTP 上游、多副本网关账本或自动恢复已丢失的凭据缓存。
+
+### 旧管理端的上游凭据
+
+只有在旧的 /v1/discover 或 /v1/bindings 使用 credentialRef 时才需要迁移配置。过去把请求中的引用作为任意系统环境变量名读取，现改为运维在服务配置内逐项授权。
+
+```json
+{
+  "approvedCredentialBindings": [
+    {"tenantId":"tenant-a","workspaceId":"workspace-a","applicationId":"agent-a",
+     "endpoint":"https://example.invalid/mcp","credentialRef":"ORDERS"}
+  ]
+}
+```
+
+该地址还须列入 allowedEndpoints。仅 MCP 进程读取私密环境变量 STUDIO_MCP_UPSTREAM_ORDERS，引用与租户、空间、应用、完整端点精确匹配。无凭据接入及平台 UUID 凭据修订的请求格式保持不变。不要在配置示例、模型上下文或日志内加入密钥。
+
+### 绑定与幂等回执迁移
+
+使用独立逻辑库 `studio_mcp_*`，可在现有 MySQL 8.0 实例内建立。只迁移 MCP 自管运行绑定、管理绑定、操作回执及管理索引。平台业务库和 AgentScope 自管库不参与。当前默认文件模式，禁止服务启动时自动迁移或降级。以下均需在审批通过的维护窗口执行。
+
+1. 停止 MCP 新请求并排空，在源目录离线制作只读备份，包含 operations、management-tests 和 binding-*.json。保存备份摘要及当前构建和配置。数据库管理员另行备份目标库。整个迁移期间保持唯一写入方停机。
+2. 将专用目标库的连接配置通过私密环境注入 STUDIO_MCP_JDBC_URL、STUDIO_MCP_JDBC_USER、STUDIO_MCP_JDBC_PASSWORD，并分配 1–1023 唯一 STUDIO_MCP_NODE_ID。URL 格式为 `jdbc:mysql://host:3306/studio_mcp_test?sslMode=VERIFY_IDENTITY`。先执行 `src/main/resources/db/mcp-v1.sql` 在空库建表。服务账号只授予本库必需读写权限。
+3. 在打包目录执行 `java -cp studio-mcp-0.1.0.jar io.agentstudio.mcp.migration.McpMigration inspect /backup/mcp`，核对数量、来源和 SHA-256。确认后执行 `java -cp studio-mcp-0.1.0.jar io.agentstudio.mcp.migration.McpMigration apply /backup/mcp SHA256`。只接受空目标。历史缺失的 scope 不自行猜测，运行回执保留原始派发键。未知结果不重发。首次无历史才允许显式使用 apply-empty。迁移中每条回读校验，最后同一事务写入切换记录。连接异常时先核实切换记录，不自动重跑。
+4. 将 STUDIO_MCP_STORAGE_BACKEND 设为 mysql，STUDIO_MCP_MIGRATION_SHA256 设为核对后的摘要。未迁移、摘要不符或连接失败均拒绝启动。切换后验证固定绑定、历史回执、重复调用和结果未知。新模式仍需 storageDirectory 供 Tomcat 临时目录使用。
+5. 回退前停止写入。尚未在新库产生新记录时可恢复备份和旧配置。产生新记录后须先对账并恢复所有新增绑定和回执，尤其 unknown 记录，禁止直接切回旧副本。保留两侧数据，勿删除原表、文件或自动重放操作。
+
+生产配置和对应 Docker 镜像使用 `STUDIO_ENV=production`。必须显式设置 `STUDIO_MCP_STORAGE_BACKEND=mysql`、完整连接属性和已审核的迁移摘要。连接 URL 只允许指定目标库和校验证书选项，不接受账号密码。开发和测试环境未配置数据库时可保留文件模式。
+
+新回执及迁移写入的历史回执对入参、结果中的常见凭据字段和 Bearer 内容脱敏，包括工具返回的内嵌 JSON 文本。保留原备份、操作键、原始指纹和状态，按脱敏后的内容逐条回读核对。请单独限制未脱敏原备份的访问。

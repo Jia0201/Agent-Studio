@@ -1,0 +1,7 @@
+**
+!pyproject.toml
+!uv.lock
+!studio_sandbox/
+!studio_sandbox/*.py
+!guest/
+!guest/*.py

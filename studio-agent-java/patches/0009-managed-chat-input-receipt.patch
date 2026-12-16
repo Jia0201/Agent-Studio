@@ -1,0 +1,178 @@
+diff --git a/agentscope-service/aistio/internal/httpapi/chat_handler.go b/agentscope-service/aistio/internal/httpapi/chat_handler.go
+--- a/agentscope-service/aistio/internal/httpapi/chat_handler.go
++++ b/agentscope-service/aistio/internal/httpapi/chat_handler.go
+@@ -28,6 +28,7 @@
+ 
+ 	controlmodel "github.com/spring-ai-alibaba/aistio/internal/controlplane/model"
+ 	"github.com/spring-ai-alibaba/aistio/internal/conversation"
++	"github.com/spring-ai-alibaba/aistio/internal/product"
+ 	"github.com/spring-ai-alibaba/aistio/internal/store"
+ )
+ 
+@@ -217,17 +218,25 @@
+ 		c.JSON(http.StatusConflict, ErrorResponse{Error: "Chat runtime session is unavailable"})
+ 		return
+ 	}
+-	if err = s.sendAgentConversationTurn(c, session, strings.TrimSpace(req.Message), "chat", value.ID.String()); err != nil {
++	ctx, receipt := product.WithManagedInputReceipt(c)
++	if err = s.sendAgentConversationTurn(ctx, session, strings.TrimSpace(req.Message), "chat", value.ID.String()); err != nil {
+ 		writeConversationTurnError(c, err)
+ 		return
+ 	}
+ 	_ = s.store.Chats().Touch(c, value.ID)
+-	c.JSON(http.StatusAccepted, gin.H{
++	response := gin.H{
+ 		"chatId": value.ID, "status": "running", "sessionId": session.ID,
+ 		"runtimeSessionId": session.SessionID, "bindingId": session.BindingID,
+ 		"eventsUrl":      "/api/v1/sessions/" + session.ID.String() + "/events?chatId=" + value.ID.String(),
+ 		"eventStreamUrl": "/api/v1/sessions/" + session.ID.String() + "/events/stream?chatId=" + value.ID.String(),
+-	})
++	}
++	if receipt.Seq != "" {
++		response["inputEventSeq"] = receipt.Seq
++		if receipt.ID != "" {
++			response["inputEventId"] = receipt.ID
++		}
++	}
++	c.JSON(http.StatusAccepted, response)
+ }
+ 
+ // Delete removes a Chat from the personal list while retaining its Session and
+diff --git a/agentscope-service/aistio/internal/product/handlers_internal.go b/agentscope-service/aistio/internal/product/handlers_internal.go
+--- a/agentscope-service/aistio/internal/product/handlers_internal.go
++++ b/agentscope-service/aistio/internal/product/handlers_internal.go
+@@ -457,6 +457,48 @@
+ 	return nil
+ }
+ 
++// ManagedInputReceipt contains only identifiers for the single durable input event.
++type ManagedInputReceipt struct {
++	Seq string
++	ID  string
++}
++
++type managedInputReceiptKey struct{}
++
++// WithManagedInputReceipt scopes capture to one synchronous managed Chat send.
++func WithManagedInputReceipt(ctx context.Context) (context.Context, *ManagedInputReceipt) {
++	receipt := &ManagedInputReceipt{}
++	return context.WithValue(ctx, managedInputReceiptKey{}, receipt), receipt
++}
++
++func captureManagedInputReceipt(ctx context.Context, sessionID string, body io.Reader) {
++	receipt, ok := ctx.Value(managedInputReceiptKey{}).(*ManagedInputReceipt)
++	if !ok {
++		return
++	}
++	// A missing, ambiguous or unreadable receipt must never trigger another send.
++	const limit = 2 << 20
++	raw, err := io.ReadAll(io.LimitReader(body, limit+1))
++	if err != nil || len(raw) > limit {
++		return
++	}
++	var events []struct {
++		ID        string `json:"id"`
++		SessionID string `json:"sessionId"`
++		Seq       int64  `json:"seq"`
++		Type      string `json:"type"`
++	}
++	if json.Unmarshal(raw, &events) != nil || len(events) != 1 {
++		return
++	}
++	event := events[0]
++	if event.Type != "user.message" || event.SessionID != sessionID || event.Seq <= 0 {
++		return
++	}
++	receipt.Seq = strconv.FormatInt(event.Seq, 10)
++	receipt.ID = strings.TrimSpace(event.ID)
++}
++
+ // PostSessionWakeEvent posts a user.message to the data plane to start a managed turn.
+ // Requires BUILDER_DATA_URL and InternalToken.
+ func (s *Server) PostSessionWakeEvent(ctx context.Context, sessionID, ownerID, text string) error {
+@@ -517,6 +559,7 @@
+ 			_ = resp.Body.Close()
+ 			return fmt.Errorf("wake event %s: %s", resp.Status, string(msg))
+ 		}
++		captureManagedInputReceipt(ctx, sessionID, resp.Body)
+ 		_ = resp.Body.Close()
+ 		log.Printf("managed AgentTask wake posted session=%s status=%d", sessionID, resp.StatusCode)
+ 		return nil
+diff --git a/agentscope-service/aistio/internal/product/studio_managed_input_test.go b/agentscope-service/aistio/internal/product/studio_managed_input_test.go
+new file mode 100644
+--- /dev/null
++++ b/agentscope-service/aistio/internal/product/studio_managed_input_test.go
+@@ -0,0 +1,73 @@
++package product
++
++import (
++	"io"
++	"net/http"
++	"net/http/httptest"
++	"strings"
++	"sync/atomic"
++	"testing"
++)
++
++func TestStudioManagedInputReceipt(t *testing.T) {
++	const valid = `{"id":"in-1","sessionId":"session","seq":9007199254740993,"type":"user.message","payload":{"text":"omitted"}}`
++	for _, test := range []struct{ name, body, seq, id string }{
++		{"durable", "[" + valid + "]", "9007199254740993", "in-1"},
++		{"no id", `[{"sessionId":"session","seq":1,"type":"user.message"}]`, "1", ""},
++		{"unknown", "", "", ""},
++		{"invalid", "[]", "", ""},
++		{"multiple", "[" + valid + "," + valid + "]", "", ""},
++		{"trailing", "[" + valid + "]{}", "", ""},
++		{"different session", `[{"sessionId":"other","seq":2,"type":"user.message"}]`, "", ""},
++		{"different type", `[{"sessionId":"session","seq":3,"type":"agent.message"}]`, "", ""},
++		{"no sequence", `[{"sessionId":"session","type":"user.message"}]`, "", ""},
++		{"oversized", "[" + valid + "]" + strings.Repeat(" ", 2<<20), "", ""},
++	} {
++		t.Run(test.name, func(t *testing.T) {
++			ctx, receipt := WithManagedInputReceipt(t.Context())
++			captureManagedInputReceipt(ctx, "session", strings.NewReader(test.body))
++			if receipt.Seq != test.seq || receipt.ID != test.id {
++				t.Fatal("unexpected input receipt")
++			}
++		})
++	}
++}
++
++func TestStudioManagedInputCaptureOnlyOnSuccessfulWake(t *testing.T) {
++	var calls atomic.Int32
++	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		if r.Header.Get("X-Builder-Internal-Token") != "fixture" || r.Header.Get("X-Builder-Internal-User") != "owner" {
++			t.Error("wake authorization changed")
++		}
++		switch calls.Add(1) {
++		case 1:
++			w.WriteHeader(http.StatusConflict)
++		case 2:
++			w.WriteHeader(http.StatusOK)
++			_, _ = io.WriteString(w, `[{"id":"accepted","sessionId":"sid","type":"user.message","seq":9}]`)
++			return
++		case 3:
++			w.WriteHeader(http.StatusAccepted)
++			return
++		default:
++			w.WriteHeader(http.StatusServiceUnavailable)
++		}
++		_, _ = io.WriteString(w, `[{"id":"wrong","sessionId":"sid","type":"user.message","seq":8}]`)
++	}))
++	defer server.Close()
++	s := &Server{cfg: Config{DataURL: server.URL, InternalToken: "fixture"}}
++	for i := 0; i < 3; i++ {
++		ctx, receipt := WithManagedInputReceipt(t.Context())
++		err := s.PostSessionWakeEvent(ctx, "sid", "owner", "message")
++		if (err != nil) != (i == 2) || calls.Load() != int32(i+2) {
++			t.Fatal("unexpected wake status or replay")
++		}
++		if i == 0 {
++			if receipt.Seq != "9" || receipt.ID != "accepted" {
++				t.Fatal("missing accepted receipt")
++			}
++		} else if receipt.Seq != "" || receipt.ID != "" {
++			t.Fatal("unexpected receipt")
++		}
++	}
++}

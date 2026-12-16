@@ -1,0 +1,256 @@
+"""固定 argv 启动 gVisor；隔离不可用时拒绝，绝不退回宿主 Python。"""
+
+import asyncio
+import json
+import os
+import platform
+import re
+import shutil
+import tempfile
+from pathlib import Path
+
+from .contracts import ApprovedExecutionSpec, ExecutionSpec, unique_object
+from .gateway import ApprovedGateway, SandboxRejected
+
+
+class GVisorExecutor:
+    runtime = "runsc"
+    socket = "unix:///var/run/docker.sock"
+
+    def __init__(self, approved_images: set[str]):
+        self.approved_images = approved_images
+        self.docker = shutil.which("docker")
+
+    async def command(self, *args, timeout=10):
+        if not self.docker:
+            raise SandboxRejected("SANDBOX_DOCKER_UNAVAILABLE")
+        process = await asyncio.create_subprocess_exec(
+            self.docker, "--host", self.socket, *args,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+            env={"PATH": os.defpath},
+        )
+        try:
+            stdout, _stderr = await asyncio.wait_for(process.communicate(), timeout)
+        except BaseException:
+            if process.returncode is None:
+                process.kill()
+            await process.wait()
+            raise
+        if process.returncode != 0:
+            raise SandboxRejected("SANDBOX_ENGINE_COMMAND_FAILED")
+        if len(stdout) > 1024 * 1024:
+            raise SandboxRejected("SANDBOX_ENGINE_RESPONSE_TOO_LARGE")
+        return stdout.decode().strip()
+
+    async def preflight(self, spec):
+        if platform.system() != "Linux":
+            raise SandboxRejected("SANDBOX_REQUIRES_LINUX_GVISOR")
+        if spec.image not in self.approved_images:
+            raise SandboxRejected("SANDBOX_ENVIRONMENT_NOT_APPROVED")
+        runtimes = json.loads(await self.command("info", "--format", "{{json .Runtimes}}"))
+        runtime = runtimes.get("runsc")
+        if not runtime or Path(str(runtime.get("path", ""))).name != "runsc":
+            raise SandboxRejected("SANDBOX_GVISOR_UNAVAILABLE")
+        arguments = runtime.get("runtimeArgs", runtime.get("args", [])) or []
+        if not isinstance(arguments, list) or not all(isinstance(value, str) for value in arguments):
+            raise SandboxRejected("SANDBOX_RUNTIME_CONFIG_INVALID")
+        if any(argument in {"--network=host", "-network=host"}
+               or (argument in {"--network", "-network"} and index + 1 < len(arguments) and arguments[index + 1] == "host")
+               for index, argument in enumerate(arguments)):
+            raise SandboxRejected("SANDBOX_HOST_NETWORK_FORBIDDEN")
+        await self.check_image(spec.image)
+
+    async def check_image(self, image):
+        # --pull=never 保证任务不能现场下载未经审核的依赖环境。
+        configuration = json.loads(await self.command("image", "inspect", image, "--format", "{{json .Config}}"))
+        # Dockerfile VOLUME 会额外挂可写匿名卷，绕过只读根目录和 /tmp 容量限制。
+        if not isinstance(configuration, dict) or configuration.get("Volumes"):
+            raise SandboxRejected("SANDBOX_IMAGE_VOLUMES_FORBIDDEN")
+
+    @classmethod
+    def isolated_create_arguments(cls, name, *, nofile=128):
+        return ["create", "--pull=never", "--runtime=" + cls.runtime, "--name", name,
+            "--network=none", "--read-only", "--cap-drop=ALL",
+            "--security-opt=no-new-privileges:true", "--user=10001:10001",
+            "--pids-limit=64", "--memory=512m", "--memory-swap=512m", "--cpus=1",
+            f"--ulimit=nofile={nofile}:{nofile}", "--ulimit=core=0:0", "--log-driver=none",
+            "--tmpfs=/tmp:rw,nosuid,nodev,noexec,size=67108864,mode=1777"]
+
+    def create_arguments(self, spec, package_path, name):
+        args = self.isolated_create_arguments(name)
+        for target, source in self.script_mounts(spec, package_path).items():
+            args.extend(["--mount", f"type=bind,source={source},target={target},readonly"])
+        return [*args, "--entrypoint=python", "-i", spec.image, "-I", "-B", "/opt/studio/runner.py"]
+
+    @staticmethod
+    def script_mounts(spec, package_path):
+        mounts = {"/skill": package_path}
+        if isinstance(spec, ApprovedExecutionSpec) and spec.attachments:
+            mounts["/attachments"] = package_path.parent / "attachments"
+        return mounts
+
+    @staticmethod
+    def stage_attachments(spec, directory):
+        entries = []
+        if spec.attachments:
+            directory.mkdir()
+            for index, part in enumerate(spec.attachments):
+                # IDs, display names and user input never become file paths.
+                path = directory / f"{index}.bin"
+                with path.open("xb") as out:
+                    out.write(part.content())
+                path.chmod(0o444)
+                entries.append({"id": part.id, "name": part.name, "size": part.size, "sha256": part.sha256,
+                                "path": "/attachments/" + path.name})
+            directory.chmod(0o555)
+        return entries
+
+    def check_script_mounts(self, row, cid, expected):
+        actual = row.get("Mounts")
+        if (row.get("Id") != cid or not isinstance(actual, list) or len(actual) != len(expected)
+                or {m.get("Destination") for m in actual} != set(expected)):
+            raise SandboxRejected("SANDBOX_ISOLATION_NOT_APPLIED")
+        for mount in actual:
+            source = str(expected[mount["Destination"]])
+            if mount.get("Type") != "bind" or mount.get("RW") is not False or mount.get("Source") != source:
+                raise SandboxRejected("SANDBOX_ISOLATION_NOT_APPLIED")
+
+    async def execute(self, spec: ExecutionSpec, report, save_artifact=None):
+        await self.preflight(spec)
+        gateway = ApprovedGateway(spec.network, report)
+        name = f"studio-skill-{spec.execution_id}"
+        container_id = None
+        process = None
+        output = {"stdout": bytearray(), "stderr": bytearray()}
+        total_output = 0
+        tasks = []
+        collect = isinstance(spec, ApprovedExecutionSpec) and spec.collect_artifacts
+        with tempfile.TemporaryDirectory(prefix="studio-skill-package-") as directory:
+            package_path = Path(directory).resolve() / "package"
+            attachments = package_path.parent / "attachments"
+            envelope = {"entrypoint": spec.entrypoint, "input": spec.input}
+            if collect:
+                envelope["attachments"] = self.stage_attachments(spec, attachments)
+            package_path.mkdir()
+            for file in spec.files:
+                path = package_path / file.path
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(file.content())
+                path.chmod(0o444)
+            for path in package_path.rglob("*"):
+                if path.is_dir():
+                    path.chmod(0o555)
+            package_path.chmod(0o555)
+            try:
+                container_id = await self.command(*self.create_arguments(spec, package_path, name))
+                if not re.fullmatch(r"[a-f0-9]{64}", container_id):
+                    raise SandboxRejected("SANDBOX_CONTAINER_ID_INVALID")
+                if collect:
+                    row = json.loads(await self.command("inspect", container_id, "--format", "{{json .}}"))
+                    self.check_script_mounts(row, container_id, self.script_mounts(spec, package_path))
+                    config = row["HostConfig"]
+                else:
+                    config = json.loads(await self.command("inspect", container_id, "--format", "{{json .HostConfig}}"))
+                if (config.get("Runtime") != self.runtime or config.get("NetworkMode") != "none"
+                        or not config.get("ReadonlyRootfs") or config.get("Privileged")):
+                    raise SandboxRejected("SANDBOX_ISOLATION_NOT_APPLIED")
+                await report({"type": "script.started", "runtime": self.runtime, "network": "none",
+                    "resourceVersionId": str(spec.resource_version_id), "packageHash": spec.package_hash,
+                    "environmentVersionId": str(spec.environment_version_id)})
+                process = await asyncio.create_subprocess_exec(
+                    self.docker, "--host", self.socket, "start", "--attach", "--interactive", container_id,
+                    stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                    env={"PATH": os.defpath}, limit=1500000,
+                )
+                process.stdin.write((json.dumps(envelope) + "\n").encode())
+                await process.stdin.drain()
+
+                def append(channel, chunk):
+                    nonlocal total_output
+                    total_output += len(chunk)
+                    if total_output > spec.max_output_bytes:
+                        raise SandboxRejected("SANDBOX_OUTPUT_LIMIT_EXCEEDED")
+                    output[channel].extend(chunk)
+
+                async def consume_stdout():
+                    while line := await process.stdout.readline():
+                        if line.startswith(b"\x1eSTUDIO:"):
+                            request = json.loads(line[8:].decode(), object_pairs_hook=unique_object)
+                            if (not isinstance(request, dict) or set(request) not in (
+                                    {"id", "url", "method"}, {"id", "outputKey", "contentBase64", "sha256"})
+                                    or not isinstance(request["id"], str) or len(request["id"]) > 40):
+                                raise SandboxRejected("SANDBOX_GATEWAY_FRAME_INVALID")
+                            try:
+                                if "outputKey" in request:
+                                    if save_artifact is None:
+                                        raise SandboxRejected("SANDBOX_ARTIFACTS_NOT_CONFIGURED")
+                                    response = await save_artifact({k: v for k, v in request.items() if k != "id"})
+                                    if not collect:
+                                        await report({"type": "artifact.saved", "assetId": response["assetId"],
+                                            "outputKey": request["outputKey"], "bytes": response["bytes"]})
+                                else:
+                                    response = await gateway.request({k: v for k, v in request.items() if k != "id"})
+                            except (SandboxRejected, ValueError) as error:
+                                if collect and "outputKey" in request:
+                                    raise SandboxRejected("SANDBOX_ARTIFACT_REJECTED") from None
+                                response = {"error": str(error) if isinstance(error, SandboxRejected) else "EGRESS_INVALID_REQUEST"}
+                            process.stdin.write((json.dumps({"id": request["id"], **response}) + "\n").encode())
+                            await process.stdin.drain()
+                        else:
+                            append("stdout", line)
+
+                async def consume_stderr():
+                    while chunk := await process.stderr.read(8192):
+                        append("stderr", chunk)
+
+                async with asyncio.timeout(spec.timeout_seconds):
+                    async with asyncio.TaskGroup() as group:
+                        tasks = [group.create_task(consume_stdout()), group.create_task(consume_stderr())]
+                        await process.wait()
+                result = {"status": "succeeded" if process.returncode == 0 else "failed",
+                    "exitCode": process.returncode,
+                    "stdout": output["stdout"].decode(errors="replace"),
+                    "stderr": output["stderr"].decode(errors="replace")}
+                await report({"type": "script.completed", "status": result["status"], "exitCode": result["exitCode"]})
+                return result
+            except TimeoutError:
+                return {"status": "timed_out", "errorCode": "SANDBOX_TIMEOUT",
+                    "stdout": output["stdout"].decode(errors="replace"), "stderr": output["stderr"].decode(errors="replace")}
+            finally:
+                for task in tasks:
+                    task.cancel()
+                if process is not None and process.returncode is None:
+                    process.kill()
+                    await process.wait()
+                if container_id and re.fullmatch(r"[a-f0-9]{64}", container_id):
+                    # 精确删除本任务创建的容器；不执行 prune，不清理共享目录。
+                    if await self.command("rm", "--force", container_id) != container_id:
+                        raise SandboxRejected("SANDBOX_CLEANUP_FAILED")
+                # 只恢复本任务临时包目录权限，以便 TemporaryDirectory 回收。
+                for path in package_path.rglob("*"):
+                    if path.is_dir():
+                        path.chmod(0o700)
+                package_path.chmod(0o700)
+                if attachments.exists():
+                    attachments.chmod(0o700)
+
+
+class LocalTestExecutor(GVisorExecutor):
+    """Only constructed by the loopback-only development/test admission gate."""
+
+    runtime = "runc"
+
+    def __init__(self, approved_images):
+        super().__init__(approved_images)
+        if platform.system() == "Darwin":
+            self.socket = "unix://" + str(Path.home() / ".docker/run/docker.sock")
+
+    async def preflight(self, spec):
+        if (os.getenv("STUDIO_SESSION_SANDBOX_LOCAL_DOCKER") != "true"
+                or os.getenv("STUDIO_ENV") not in {"development", "test"}
+                or spec.image not in self.approved_images or not re.fullmatch("sha256:[0-9a-f]{64}", spec.image)):
+            raise SandboxRejected("SANDBOX_ENVIRONMENT_NOT_APPROVED")
+        runtimes = json.loads(await self.command("info", "--format", "{{json .Runtimes}}"))
+        if not isinstance(runtimes.get("runc"), dict):
+            raise SandboxRejected("SANDBOX_RUNTIME_CONFIG_INVALID")
+        await self.check_image(spec.image)

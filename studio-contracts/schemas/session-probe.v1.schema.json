@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Offline Agent session probe, one JSON object per line",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "runtime", "slot"],
+  "properties": {
+    "version": {"const": "session-probe/v1"},
+    "runtime": {"enum": ["agentscope", "pi", "google-adk"]},
+    "slot": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "nonce": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+    "turns": {"type": "integer", "const": 2},
+    "proof": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+  },
+  "oneOf": [
+    {"required": ["nonce"], "not": {"anyOf": [{"required": ["turns"]}, {"required": ["proof"]}]}},
+    {"required": ["turns", "proof"], "not": {"required": ["nonce"]}}
+  ]
+}

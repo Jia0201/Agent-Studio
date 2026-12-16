@@ -119,6 +119,40 @@ class AgentBuilderTest {
     }
 
     @Test
+    void supervisorProposalResolvesOnlyCatalogModelsAndRequiresAVisibleMembershipChange()
+            throws Exception {
+        var session = fresh("smart");
+        var execution = (ObjectNode) JSON.readTree("""
+                {"collaboration":"supervisor","leader":"","members":[
+                  {"id":"orders","name":"订单","role":"核对订单","deploymentId":""},
+                  {"id":"delivery","name":"配送","role":"核对运单","deploymentId":"model1"}
+                ]}
+                """);
+        change(session, Map.of("execution", execution));
+        assertEquals("single", session.at("/draft/execution/collaboration").asText());
+        assertEquals("", session.at("/pending/execution/members/0/deploymentId").asText());
+        assertEquals(model, session.at("/pending/execution/members/1/deploymentId").asText());
+        BuilderProposal.decide(session, "approve");
+        var current = session.at("/draft/execution");
+        assertEquals("supervisor", current.path("collaboration").asText());
+        var context = BuilderProposal.context(session, catalog, "追加成员");
+        assertFalse(context.contains(model));
+        assertEquals(execution.path("members"), JSON.readTree(context).at("/draft/execution/members"));
+        change(session, Map.of("execution", Map.of("mode", "plan")));
+        assertEquals(current.get("members"), session.at("/pending/execution/members"));
+        BuilderProposal.decide(session, "reject");
+        for (var patch : List.of(
+                Map.of("leader", "orders"),
+                Map.of("collaboration", "teams"),
+                Map.of("collaboration", "single", "members", execution.get("members")))) {
+            assertEquals("BUILDER_INVALID_PROPOSAL", assertThrows(Failure.class,
+                    () -> change(session.deepCopy(), Map.of("execution", patch))).getMessage());
+        }
+        ((ObjectNode) execution.at("/members/1")).put("deploymentId", "model2");
+        assertThrows(Failure.class, () -> change(fresh("auto"), Map.of("execution", execution)));
+    }
+
+    @Test
     void untrustedPlansCannotApproveOrSelectForeignResources() {
         for (var raw :
                 List.of(

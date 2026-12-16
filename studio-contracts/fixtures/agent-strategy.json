@@ -1,0 +1,24 @@
+{
+  "base": {
+    "mode": "plan", "collaboration": "teams", "leader": "",
+    "steps": 20, "replans": 3, "parallelism": 4, "rounds": 3,
+    "replan": true, "showProgress": false, "shareProgress": true,
+    "discussion": true, "review": true, "reassign": false,
+    "timeoutSeconds": "", "maxIterations": 8, "maxTokens": 0
+  },
+  "cases": [
+    {"name":"independent progress flags and zero budget","valid":true,"patch":{}},
+    {"name":"inherit limits","valid":true,"patch":{"maxIterations":"","steps":"","maxTokens":""}},
+    {"name":"no automatic replanning","valid":true,"patch":{"replans":0,"replan":false}},
+    {"name":"invalid strategy","valid":false,"patch":{"mode":"other"}},
+    {"name":"zero iterations","valid":false,"patch":{"maxIterations":0}},
+    {"name":"zero parallelism","valid":false,"patch":{"parallelism":0}},
+    {"name":"oversized timeout","valid":false,"patch":{"timeoutSeconds":301}},
+    {"name":"unbounded steps","valid":false,"patch":{"steps":101}},
+    {"name":"negative budget","valid":false,"patch":{"maxTokens":-1}},
+    {"name":"unbounded rounds","valid":false,"patch":{"rounds":11}},
+    {"name":"invalid leader","valid":false,"patch":{"leader":"a/b"}},
+    {"name":"no duplicate member authority","valid":false,"patch":{"members":[]}},
+    {"name":"no auto approval","valid":false,"patch":{"autoApprove":true}}
+  ]
+}

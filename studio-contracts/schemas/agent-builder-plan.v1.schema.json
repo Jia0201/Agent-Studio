@@ -1,0 +1,47 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "title":"Agent Builder model proposal v1",
+  "type":"object","required":["reply","changes"],"additionalProperties":false,
+  "properties":{
+    "reply":{"type":"string","minLength":1,"maxLength":2000,"pattern":"\\S"},
+    "changes":{
+      "type":"object","additionalProperties":false,
+      "properties":{
+        "execution":{"$ref":"#/$defs/execution"},
+        "name":{"type":"string","minLength":1,"maxLength":80,"pattern":"\\S"},
+        "systemPrompt":{"type":"string","minLength":1,"maxLength":32000,"pattern":"\\S"},
+        "deploymentId":{"type":"string","pattern":"^model[0-9]+$"},
+        "skillVersionIds":{"$ref":"#/$defs/ids"},
+        "knowledgeBindings":{"type":"array","maxItems":8,"uniqueItems":true,"items":{"type":"string","pattern":"^knowledge[0-9]+$"}},
+        "mcpConnectionIds":{"$ref":"#/$defs/ids"},
+        "memoryResourceIds":{"$ref":"#/$defs/ids","maxItems":8}
+      }
+    }
+  },
+  "$defs":{
+    "execution":{
+      "type":"object","additionalProperties":false,"minProperties":1,
+      "properties":{
+        "mode": {"enum":["react","plan"]},
+        "collaboration": {"enum":["single","supervisor","teams"]},
+        "leader": {"type":"string","pattern":"^[A-Za-z0-9_-]{0,57}$"},
+        "replan": {"type":"boolean"},
+        "showProgress": {"type":"boolean"},
+        "shareProgress": {"type":"boolean"},
+        "discussion": {"type":"boolean"},
+        "review": {"type":"boolean"},
+        "reassign": {"type":"boolean"},
+        "maxIterations": {"anyOf":[{"type":"integer","minimum":1,"maximum":32},{"const":""}]},
+        "timeoutSeconds": {"anyOf":[{"type":"integer","minimum":1,"maximum":300},{"const":""}]},
+        "maxTokens": {"anyOf":[{"type":"integer","minimum":0,"maximum":2147483647},{"const":""}]},
+        "steps": {"anyOf":[{"type":"integer","minimum":1,"maximum":100},{"const":""}]},
+        "replans": {"anyOf":[{"type":"integer","minimum":0,"maximum":20},{"const":""}]},
+        "parallelism": {"anyOf":[{"type":"integer","minimum":1,"maximum":8},{"const":""}]},
+        "rounds": {"anyOf":[{"type":"integer","minimum":1,"maximum":10},{"const":""}]},
+        "members": {"type":"array","maxItems":15,"items":{"type":"object","additionalProperties":false,"required":["id","name","role","deploymentId"],"properties":{"skillVersionIds":{"$ref":"#/$defs/skills"},"mcpConnectionIds":{"$ref":"#/$defs/mcps"},"id":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,57}$"},"name":{"type":"string","maxLength":80,"minLength":1,"pattern":"\\S"},"role":{"type":"string","maxLength":240},"deploymentId":{"type":"string","pattern":"^(model[0-9]+)?$"}}}}
+      }
+    },
+    "skills":{"type":"array","maxItems":32,"uniqueItems":true,"items":{"type":"string","pattern":"^skill[0-9]+$"}},
+    "mcps":{"type":"array","maxItems":32,"uniqueItems":true,"items":{"type":"string","pattern":"^mcp[0-9]+$"}},
+    "ids":{"type":"array","maxItems":32,"uniqueItems":true,"items":{"type":"string","pattern":"^(skill|mcp|memory)[0-9]+$"}}}
+}

@@ -1,0 +1,596 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:agent-studio:contracts:knowledge:1",
+  "$defs": {
+    "create": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "description": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        }
+      }
+    },
+    "upload": {
+      "type": "object",
+      "required": [
+        "name",
+        "contentBase64"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "folder": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 180
+        },
+        "contentBase64": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 69905068
+        }
+      }
+    },
+    "search": {
+      "type": "object",
+      "required": [
+        "query"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        },
+        "mode": {
+          "enum": [
+            "text",
+            "hybrid",
+            "auto"
+          ]
+        }
+      }
+    },
+    "analyze": {
+      "type": "object",
+      "required": [
+        "skillId",
+        "revision",
+        "startIndex",
+        "count",
+        "question"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "skillId": {
+          "$ref": "#/$defs/id"
+        },
+        "revision": {
+          "$ref": "#/$defs/revision"
+        },
+        "startIndex": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2047
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "question": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000
+        }
+      }
+    },
+    "bindings": {
+      "type": "array",
+      "maxItems": 8,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "revision"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/id"
+          },
+          "revision": {
+            "$ref": "#/$defs/revision"
+          }
+        }
+      }
+    },
+    "citation": {
+      "type": "object",
+      "required": [
+        "number",
+        "baseId",
+        "documentId",
+        "name",
+        "revision",
+        "chunk"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "number": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "baseId": {
+          "$ref": "#/$defs/id"
+        },
+        "documentId": {
+          "$ref": "#/$defs/id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "revision": {
+          "$ref": "#/$defs/revision"
+        },
+        "chunk": {
+          "type": "object",
+          "required": [
+            "index",
+            "page",
+            "startLine",
+            "endLine",
+            "heading"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "index": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2047
+            },
+            "page": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "startLine": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            },
+            "endLine": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            },
+            "heading": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 200
+            }
+          }
+        }
+      }
+    },
+    "chunk": {
+      "type": "object",
+      "required": [
+        "index",
+        "page",
+        "startLine",
+        "endLine",
+        "heading",
+        "text"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "index": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2047
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "startLine": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "endLine": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "heading": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 800
+        }
+      }
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "revision": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]{0,18}$"
+    },
+    "base": {
+      "type": "object",
+      "required": [
+        "id",
+        "revision",
+        "name",
+        "description",
+        "visibility",
+        "canManage",
+        "documentCount",
+        "updatedAt"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "revision": {
+          "$ref": "#/$defs/revision"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "description": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "visibility": {
+          "const": "tenant"
+        },
+        "canManage": {
+          "type": "boolean"
+        },
+        "documentCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 256
+        },
+        "updatedAt": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "document": {
+      "type": "object",
+      "required": [
+        "id",
+        "revision",
+        "name",
+        "folder",
+        "size",
+        "chunkCount",
+        "updatedAt"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "revision": {
+          "$ref": "#/$defs/revision"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "folder": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 180
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 52428800
+        },
+        "chunkCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2048
+        },
+        "updatedAt": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "script": {
+      "type": "object",
+      "required": [
+        "id",
+        "revision",
+        "name"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "revision": {
+          "$ref": "#/$defs/revision"
+        },
+        "name": {
+          "type": "string"
+        }
+      }
+    },
+    "directory": {
+      "type": "object",
+      "required": [
+        "items",
+        "sandboxEnabled",
+        "scripts"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/base"
+          }
+        },
+        "sandboxEnabled": {
+          "type": "boolean"
+        },
+        "scripts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/script"
+          }
+        }
+      }
+    },
+    "detail": {
+      "type": "object",
+      "required": [
+        "base",
+        "documents"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "base": {
+          "$ref": "#/$defs/base"
+        },
+        "documents": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/document"
+          },
+          "maxItems": 256
+        }
+      }
+    },
+    "original": {
+      "type": "object",
+      "required": [
+        "document",
+        "chunks"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "document": {
+          "$ref": "#/$defs/document"
+        },
+        "chunks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/chunk"
+          },
+          "maxItems": 2048
+        }
+      }
+    },
+    "hit": {
+      "type": "object",
+      "required": [
+        "baseId",
+        "documentId",
+        "revision",
+        "name",
+        "chunk",
+        "score",
+        "bm25",
+        "similarity",
+        "lexicalRank",
+        "characterRank",
+        "exact"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "baseId": {
+          "$ref": "#/$defs/id"
+        },
+        "documentId": {
+          "$ref": "#/$defs/id"
+        },
+        "revision": {
+          "$ref": "#/$defs/revision"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "chunk": {
+          "$ref": "#/$defs/chunk"
+        },
+        "score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "bm25": {
+          "type": "number",
+          "minimum": 0
+        },
+        "similarity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "lexicalRank": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "characterRank": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "exact": {
+          "type": "boolean"
+        }
+      }
+    },
+    "searchResult": {
+      "type": "object",
+      "required": [
+        "mode",
+        "tookMs",
+        "hits"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "enum": [
+            "hybrid",
+            "text"
+          ]
+        },
+        "tookMs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hit"
+          },
+          "maxItems": 20
+        }
+      }
+    },
+    "analysisResult": {
+      "type": "object",
+      "required": [
+        "operationId",
+        "output"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "operationId": {
+          "$ref": "#/$defs/id"
+        },
+        "output": {
+          "type": "string"
+        }
+      }
+    },
+    "uploadMetadata": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/upload/properties/name"
+        },
+        "folder": {
+          "$ref": "#/$defs/upload/properties/folder"
+        }
+      }
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/create"
+    },
+    {
+      "$ref": "#/$defs/upload"
+    },
+    {
+      "$ref": "#/$defs/search"
+    },
+    {
+      "$ref": "#/$defs/analyze"
+    },
+    {
+      "$ref": "#/$defs/bindings"
+    },
+    {
+      "$ref": "#/$defs/citation"
+    },
+    {
+      "$ref": "#/$defs/chunk"
+    },
+    {
+      "$ref": "#/$defs/base"
+    },
+    {
+      "$ref": "#/$defs/document"
+    },
+    {
+      "$ref": "#/$defs/directory"
+    },
+    {
+      "$ref": "#/$defs/detail"
+    },
+    {
+      "$ref": "#/$defs/original"
+    },
+    {
+      "$ref": "#/$defs/searchResult"
+    },
+    {
+      "$ref": "#/$defs/analysisResult"
+    }
+  ]
+}

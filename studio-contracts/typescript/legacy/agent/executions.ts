@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { sessionFileInputShape } from './sandbox';
 import { agentEventSchema } from './index';
 import { agentContextPolicySchema, agentIconSchema } from './applications';
 
@@ -6,6 +7,7 @@ export const AGENT_EXECUTION_SCHEMA_VERSION = 'agent-execution/0.1.0' as const;
 export const agentRunStatusSchema = z.enum(['queued', 'dispatching', 'running', 'waiting_input', 'waiting_tool_confirmation', 'cancel_requested', 'succeeded', 'failed', 'cancelled', 'timed_out', 'unknown']);
 export const compileAgentSchema = z.object({ expectedRevision: z.number().int().positive() }).strict();
 export const createAgentRunSchema = z.object({
+  ...sessionFileInputShape,
   applicationVersionId: z.uuid(), sessionId: z.uuid().optional(), input: z.string().min(1).max(50_000),
 }).strict();
 export const registerAgentExecutionSchema = z.object({
@@ -47,11 +49,19 @@ export const frozenAgentSnapshotSchema = z.object({
 }).strict();
 export type FrozenAgentSnapshot = z.infer<typeof frozenAgentSnapshotSchema>;
 export type AgentRunStatus = z.infer<typeof agentRunStatusSchema>;
-export type AgentRunView = {
+export const toolDecisionSchema = z.object({decision:z.enum(['approve','reject'])}).strict();
+export type ToolDecisionReceipt = {accepted:true; confirmationId:string};
+export type ToolConfirmationView = {
+  id:string; toolName:string; expiresAt:string; canDecide:boolean; inputSha256?:string; targetMemberName?:string;
+};
+export type AgentRunView = import('./sandbox').SessionFileResult & {
+  toolConfirmations?: ToolConfirmationView[];
   engine?: string;
   /** Actual official identifiers only; older events may not have collected them. */
   attemptId?: string; turnId?: string; agentTaskId?: string; dispatchGeneration?: string;
   startSequence?: string;
+  /** Persisted input event, never inferred from a Run start or session watermark. */
+  inputEventSeq?: string; inputEventId?: string;
   startedAt?: string; endedAt?: string; durationMs?: number;
   capture?: { attempt: 'captured' | 'not_captured'; input: 'captured' | 'not_captured'; startedAt: 'captured' | 'not_captured'; endedAt: 'captured' | 'not_captured' };
   presentation?: FrozenAgentSnapshot['presentation'];

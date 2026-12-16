@@ -1,0 +1,73 @@
+# Build from project/. Choose runtime, control, scheduler, gateway, or dataplane.
+FROM python:3.12.14-bookworm AS source
+COPY studio-agent-java/components.lock.json /lock/components.lock.json
+COPY studio-agent-java/patches /lock/patches
+COPY studio-agent-java/docker/checkout.py /checkout.py
+RUN python /checkout.py /lock/components.lock.json /upstream
+
+FROM node:24.18.0-bookworm-slim AS console
+WORKDIR /src/agentscope-service/frontend
+COPY --from=source /upstream/agentscope-service/frontend ./
+RUN npm ci && npm run build
+
+FROM golang:1.26.10-bookworm AS go-build
+WORKDIR /src
+COPY --from=source /upstream/agentscope-service/aistio ./
+RUN --mount=type=cache,target=/go/pkg/mod CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags="-s -w" -o /aistiod ./cmd/aistiod
+
+FROM debian:bookworm-slim AS control
+COPY --chmod=0555 studio-agent-java/docker/entrypoint.sh /entrypoint
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/* && mkdir -p /data/artifacts /data/workspaces && chown -R 10001:10001 /data
+COPY --from=go-build /aistiod /usr/local/bin/aistiod
+COPY --from=console /src/agentscope-service/aistio/ui /ui
+ENV AISTIO_STATIC_DIR=/ui AISTIO_WORKSPACE_ROOT=/data/workspaces AISTIO_ARTIFACT_ROOT=/data/artifacts AISTIO_HTTP_BIND=0.0.0.0:18101
+USER 10001:10001
+EXPOSE 18101
+ENTRYPOINT ["/entrypoint","control","aistiod","--storage-driver=postgres","--log-format=json"]
+
+FROM maven:3.9.11-eclipse-temurin-21 AS java-build
+WORKDIR /upstream
+COPY --from=source /upstream ./
+COPY pom.xml /studio/pom.xml
+COPY studio-agent-java/pom.xml /studio/studio-agent-java/pom.xml
+COPY studio-agent-java/src/main /studio/studio-agent-java/src/main
+# Preserve the locked Studio patches in the two patched Java modules. Check upstream formatting elsewhere.
+RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp -am \
+    -pl agentscope-service/service-gateway,agentscope-service/service-dataplane,agentscope-service/service-scheduler,agentscope-extensions/agentscope-extensions-model/agentscope-extensions-model-openai \
+    '-DspotlessFiles=^(?!.*(agentscope-harness|service-dataplane)/).*' \
+    -Dmaven.test.skip=true -Dgpg.skip=true -Dmaven.javadoc.skip=true install && \
+    mvn -B -ntp -f /studio/studio-agent-java/pom.xml -Dmaven.test.skip=true package
+
+FROM eclipse-temurin:21.0.9_10-jre-jammy AS java-runtime
+COPY --chmod=0555 studio-agent-java/docker/entrypoint.sh /entrypoint
+RUN mkdir -p /data/workspaces /data/artifacts && chown -R 10001:10001 /data
+ENV BUILDER_WORKSPACE_ROOT=/data/workspaces BUILDER_JPA_DDL_AUTO=validate
+USER 10001:10001
+WORKDIR /opt/studio
+
+FROM java-runtime AS scheduler
+COPY --from=java-build /upstream/agentscope-service/service-scheduler/target/service-scheduler-2.0.5.jar ./app.jar
+ENV BUILDER_SCHEDULER_PORT=18103
+EXPOSE 18103
+ENTRYPOINT ["/entrypoint","scheduler","java","-jar","app.jar"]
+
+FROM java-runtime AS gateway
+COPY --from=java-build /upstream/agentscope-service/service-gateway/target/service-gateway-2.0.5.jar ./app.jar
+ENV BUILDER_GATEWAY_PORT=18104
+EXPOSE 18104
+ENTRYPOINT ["/entrypoint","gateway","java","-jar","app.jar"]
+
+FROM java-runtime AS dataplane
+COPY --from=java-build /studio/studio-agent-java/target/studio-agent-java-0.1.0.jar ./extensions/studio-agent.jar
+COPY --from=java-build /studio/studio-agent-java/target/extensions/agentscope-extensions-model-openai-2.0.5.jar ./extensions/openai.jar
+COPY --from=java-build /upstream/agentscope-service/service-dataplane/target/service-dataplane-2.0.5.jar ./app.jar
+ENV STUDIO_ENV=production BUILDER_DATA_PORT=18102
+EXPOSE 18102
+ENTRYPOINT ["/entrypoint","dataplane","java","-Dloader.path=/opt/studio/extensions/","-cp","app.jar","org.springframework.boot.loader.launch.PropertiesLauncher"]
+
+FROM java-runtime AS runtime
+COPY --from=java-build /studio/studio-agent-java/target/studio-agent-java-0.1.0.jar ./studio-agent-java.jar
+COPY --from=java-build /studio/studio-agent-java/target/runtime-libs ./runtime-libs
+ENV STUDIO_ENV=production STUDIO_AGENT_RUNTIME=agentscope STUDIO_AGENT_ENABLED_RUNTIMES=agentscope,pi,google-adk STUDIO_AGENT_RUNTIME_HOST=0.0.0.0 STUDIO_AGENT_RUNTIME_PORT=18108
+EXPOSE 18108
+ENTRYPOINT ["/entrypoint","runtime","java","-cp","/opt/studio/studio-agent-java.jar:/opt/studio/runtime-libs/*","io.agentstudio.agent.runtime.gateway.AgentRuntimeMain"]

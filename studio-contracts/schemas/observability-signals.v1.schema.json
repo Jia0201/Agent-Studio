@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:agent-studio:observability-signals:v1",
+  "title": "Scoped trace signal page",
+  "type": "object",
+  "required": ["items", "next_after"],
+  "additionalProperties": false,
+  "properties": {
+    "items": {
+      "type": "array",
+      "maxItems": 500,
+      "items": {
+        "type": "object",
+        "required": ["id", "kind", "data"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"$ref": "#/$defs/snowflake"},
+          "kind": {"enum": ["log", "metric"]},
+          "data": {"type": "object"}
+        },
+        "if": {"properties": {"kind": {"const": "log"}}},
+        "then": {"properties": {"data": {"$ref": "#/$defs/log"}}},
+        "else": {"properties": {"data": {"$ref": "#/$defs/metric"}}}
+      }
+    },
+    "next_after": {"oneOf": [{"$ref": "#/$defs/snowflake"}, {"type": "null"}]}
+  },
+  "if": {"properties": {"items": {"type": "array", "maxItems": 0}}},
+  "then": {"properties": {"next_after": {"type": "null"}}},
+  "else": {"properties": {"next_after": {"$ref": "#/$defs/snowflake"}}},
+  "$defs": {
+    "snowflake": {"type": "string", "pattern": "^[1-9][0-9]{0,18}$"},
+    "log": {
+      "type": "object",
+      "required": ["timestamp_ms", "severity", "body", "event_name", "trace_id", "span_id", "service_name", "attributes"],
+      "additionalProperties": false,
+      "properties": {
+        "timestamp_ms": {"type": "integer"},
+        "severity": {"type": "string"},
+        "body": {"type": "string"},
+        "event_name": {"type": ["string", "null"]},
+        "trace_id": {"type": ["string", "null"]},
+        "span_id": {"type": ["string", "null"]},
+        "service_name": {"type": "string"},
+        "attributes": {"type": "object"}
+      }
+    },
+    "metric": {
+      "type": "object",
+      "required": ["timestamp_ms", "name", "unit", "value", "service_name", "attributes"],
+      "additionalProperties": false,
+      "properties": {
+        "timestamp_ms": {"type": "integer"},
+        "name": {"type": "string"},
+        "unit": {"type": ["string", "null"]},
+        "value": {"type": "number"},
+        "service_name": {"type": "string"},
+        "attributes": {"type": "object"}
+      }
+    }
+  }
+}

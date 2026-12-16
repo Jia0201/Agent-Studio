@@ -1,1 +1,2 @@
-io.agentstudio.agent.ModelEvidenceMiddleware
+io.agentstudio.agent.observability.ModelEvidenceMiddleware
+io.agentstudio.agent.strategy.ExecutionMiddleware

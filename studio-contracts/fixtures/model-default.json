@@ -1,0 +1,9 @@
+{
+  "cases": [
+    {"name":"select by deployment", "input":{"deploymentId":"12345678-1234-4234-8234-123456789abc"}, "valid":true},
+    {"name":"clear explicitly", "input":{"deploymentId":null}, "valid":true},
+    {"name":"missing value", "input":{}, "valid":false},
+    {"name":"model label", "input":{"deploymentId":"chat-model"}, "valid":false},
+    {"name":"forged owner", "input":{"userId":"other","deploymentId":null}, "valid":false}
+  ]
+}

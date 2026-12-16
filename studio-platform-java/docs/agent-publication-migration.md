@@ -1,3 +1,5 @@
+> 历史记录。旧库脚本已退役。当前安装和运行请使用[正式库说明](../../studio-deploy/TEST-DATABASES.md)。
+
 # V005 Agent publication migration
 
 Java Platform exclusively owns business Agent configuration, immutable formal release records, and the current/previous publication pointer. Official AgentScope Service owns executable definitions, sessions and execution. Publishing registers and reads back a fixed official definition; it does not run the model or create a chat session.

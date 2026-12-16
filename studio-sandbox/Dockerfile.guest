@@ -1,0 +1,9 @@
+# 依赖环境由平台离线构建审核，交付时必须以镜像 digest 加入执行器允许列表。
+ARG PYTHON_IMAGE=python:3.12.14-slim-bookworm
+FROM ${PYTHON_IMAGE}
+RUN groupadd --gid 10001 skill && useradd --uid 10001 --gid 10001 --no-create-home skill
+COPY guest/ /opt/studio/
+USER 10001:10001
+WORKDIR /tmp
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ENTRYPOINT ["python"]

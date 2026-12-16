@@ -1,0 +1,18 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "type":"object",
+  "additionalProperties":false,
+  "required":["turnId","questionSha256"],
+  "properties":{
+    "turnId":{"type":"string","pattern":"^[0-9a-f]{64}$"},
+    "questionSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"}
+  },
+  "$defs":{
+    "result":{
+      "type":"object",
+      "required":["context"],
+      "additionalProperties":false,
+      "properties":{"context":{"type":"string","minLength":1,"maxLength":32768}}
+    }
+  }
+}

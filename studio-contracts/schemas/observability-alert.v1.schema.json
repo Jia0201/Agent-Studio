@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Observability alert management command",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "body"],
+      "properties": {
+        "kind": {"enum": ["tool_loop", "tool_error_cascade", "high_latency", "token_spike", "cost_spike", "excessive_depth", "pii_redacted"]},
+        "body": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["expected_version", "enabled", "min_severity"],
+          "properties": {
+            "expected_version": {"type": "integer", "minimum": 0, "maximum": 2147483646},
+            "enabled": {"type": "boolean"},
+            "min_severity": {"enum": ["info", "warning", "critical"]}
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["alert_id", "body"],
+      "properties": {
+        "alert_id": {"type": "string", "pattern": "^[1-9][0-9]{0,18}$"},
+        "body": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status"],
+          "properties": {
+            "status": {"enum": ["acknowledged", "closed"]}
+          }
+        }
+      }
+    }
+  ]
+}

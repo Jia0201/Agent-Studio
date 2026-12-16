@@ -1,8 +1,8 @@
 {
   "route": "official-complete-service",
   "upstream": "https://github.com/agentscope-ai/agentscope-java.git",
-  "tag": "v2.0.4",
-  "commit": "0b6743b263ba8e39eb417e35048026f1e0196548",
+  "tag": "v2.0.5",
+  "commit": "5df96ea7262e9d2e50953cdb1ac01061ff6e6002",
   "components": [
     "aistiod",
     "service-dataplane",
@@ -45,6 +45,14 @@
     {
       "file": "patches/0008-run-attempt-correlation.patch",
       "sha256": "91ec899075be748aad1bfef44862a71c6db6e961b3fee0c8feda6e0027557019"
+    },
+    {
+      "file": "patches/0009-managed-chat-input-receipt.patch",
+      "sha256": "41d6a57d206e5f831001cc94ceb5df1924fe20c4d3106b3e8af57ab89eba089a"
+    },
+    {
+      "file": "patches/0010-builder-no-memory-hooks.patch",
+      "sha256": "d82bc40b0f8179479c22f1c03b247cdc9f3465b09894e416b533a350606ee4fe"
     }
   ]
 }

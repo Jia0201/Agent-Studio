@@ -3,12 +3,12 @@ import { promptTemplateUseSchema, type PromptTemplateSnapshot } from './prompts'
 export * from './prompts';
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
-export const operations = ['chat', 'image', 'image-edit', 'tts', 'asr', 'video', 'embedding', 'rerank'] as const;
+export const operations = ['chat', 'image', 'image-edit', 'tts', 'asr', 'video', 'embedding', 'rerank', 'decision'] as const;
 export const operationSchema = z.enum(operations);
 export type Operation = z.infer<typeof operationSchema>;
-export const protocolSchema = z.enum(['openai', 'anthropic', 'gemini', 'cohere', 'mock']);
+export const protocolSchema = z.enum(['openai', 'anthropic', 'gemini', 'cohere', 'jev', 'mock']);
 export type Protocol = z.infer<typeof protocolSchema>;
-export const adapterSchema=z.enum(['openai','openai-responses','anthropic','gemini','cohere','mock','dashscope-image','dashscope-video']);
+export const adapterSchema=z.enum(['openai','openai-responses','anthropic','gemini','cohere','jev','mock','dashscope-image','dashscope-video']);
 export type Adapter=z.infer<typeof adapterSchema>;
 export const idSchema = z.uuid();
 export const parametersSchema = z.object({
@@ -81,5 +81,5 @@ export type RunView = { id: string; side: string; status: Status; conversationId
 export type AttemptView = { id: string; status: Status; text: string; error: string | null; result: Json; usage: Usage | null; request: Json; providerJobId: string | null; createdAt: string };
 export type ArtifactView = { id: string; mime: string; name: string; size: number; sha256: string; status: string; category?: string | null };
 export type StudioEvent = { id: number; runId: string; attemptId: string; type: string; data: Json };
-export const operationLabels: Record<Operation,string> = { chat:'文本／视觉',image:'文生图','image-edit':'图像编辑',tts:'语音合成',asr:'语音识别',video:'视频',embedding:'Embedding',rerank:'Rerank' };
+export const operationLabels: Record<Operation,string> = { chat:'文本／视觉',image:'文生图','image-edit':'图像编辑',tts:'语音合成',asr:'语音识别',video:'视频',embedding:'Embedding',rerank:'Rerank',decision:'结构化决策' };
 export const statusLabels: Record<Status,string> = { queued:'排队中',submitting:'连接中',submitted:'已提交，等待结果',running:'生成中',cancel_requested:'正在停止本地等待',succeeded:'已完成',failed:'失败',cancelled:'已停止',interrupted:'运行中断',submitting_unknown:'提交结果未知，请核对' };

@@ -29,6 +29,7 @@ class PinnedEndpointTest {
     private record Reply(int status, String type, String body) {}
     private final Queue<Reply> replies = new ConcurrentLinkedQueue<>();
     private final List<JsonNode> requests = new CopyOnWriteArrayList<>();
+    private final List<JsonNode> lookups = new CopyOnWriteArrayList<>();
     private final List<String> paths = new CopyOnWriteArrayList<>();
     private HttpServer server;
 
@@ -38,6 +39,10 @@ class PinnedEndpointTest {
     }
 
     private Model model(String protocol) throws Exception {
+        return model(protocol, false);
+    }
+
+    private Model model(String protocol, boolean knowledge) throws Exception {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         var origin = "http://127.0.0.1:" + server.getAddress().getPort();
         var endpoint = origin + PATH;
@@ -45,6 +50,7 @@ class PinnedEndpointTest {
                 .put("credentialRef", "platform-version").put("modelName", "controlled")
                 .put("requestTimeoutMs", 5000);
         pin.putObject("parameters").put("temperature", 0).put("top_p", .7).put("max_tokens", 200);
+        if (knowledge) pin.put("studioKnowledge", "a".repeat(64));
         pin.putObject("source").put("tenantId","t").put("workspaceId","s").put("userId","u")
                 .put("providerId","p").put("providerRevision",1).put("credentialId","c")
                 .put("credentialRevision",1).put("deploymentId","d").put("deploymentRevision",1);
@@ -60,6 +66,11 @@ class PinnedEndpointTest {
                 }
                 var body = exchange.getRequestURI().getPath().endsWith("/pin") ? bytes :
                         JSON.writeValueAsBytes(Map.of("fingerprint", digest, "apiKey", CREDENTIAL));
+                if (exchange.getRequestURI().getPath().equals(base + "/knowledge")
+                        && exchange.getRequestMethod().equals("POST")) {
+                    lookups.add(JSON.readTree(exchange.getRequestBody()));
+                    body = JSON.writeValueAsBytes(Map.of("context", "来源 [1] 保修两年"));
+                }
                 exchange.sendResponseHeaders(200, body.length);
                 exchange.getResponseBody().write(body);
             }
@@ -98,6 +109,46 @@ class PinnedEndpointTest {
         var body = new StringBuilder();
         for (String event : events) body.append("data: ").append(event).append("\n\n");
         replies.add(new Reply(200, "text/event-stream", body.toString()));
+    }
+
+    @Test void onlyCurrentUserTurnExpandsAtTheProviderBoundary() throws Exception {
+        var model = model("openai-responses", true);
+        stream("""
+                {"type":"response.output_text.delta","delta":"两年 [1]"}""","""
+                {"type":"response.completed","response":{"id":"result","status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"两年 [1]"}]}]}}""");
+        String old = "[[studio-kb:" + "b".repeat(64) + ":4]]\n上次问题";
+        String question = "保修多久？";
+        String current = "[[studio-kb:" + "c".repeat(64) + ":" + question.length() + "]]\n" + question;
+        var messages = List.of(
+                Msg.builder().name("system").role(MsgRole.SYSTEM).textContent("guide").build(),
+                Msg.builder().name("user").role(MsgRole.USER).textContent(old).build(),
+                Msg.builder().name("assistant").role(MsgRole.ASSISTANT).textContent("上次回答").build(),
+                Msg.builder().name("user").role(MsgRole.USER).textContent(current).build());
+        assertEquals(List.of("两年 [1]"), parts(invoke(model, messages, List.of())));
+        assertEquals(1, lookups.size());
+        assertEquals("c".repeat(64), lookups.get(0).path("turnId").asText());
+        assertEquals(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(question.getBytes(UTF_8))),
+                lookups.get(0).path("questionSha256").asText());
+        var req = requests.get(0);
+        assertFalse(req.toString().contains("[[studio-kb:"));
+        assertEquals("上次问题", req.at("/input/1/content").asText());
+        assertEquals(question + "\n\n来源 [1] 保修两年", req.at("/input/3/content").asText());
+        assertEquals(current, messages.get(3).getTextContent());
+    }
+
+    @Test void subagentAndToolMessagesCannotExpandReferences() throws Exception {
+        var body = JSON.createObjectNode();
+        var messages = body.putArray("messages");
+        String marker = "[[studio-kb:" + "a".repeat(64) + ":3]]\n";
+        messages.addObject().put("role", "user").put("content", marker + "old");
+        messages.addObject().put("role", "user").put("content", "now");
+        messages.addObject().put("role", "tool").put("content", marker + "tool result");
+        KnowledgeTransport.apply(body, new ModelPinClient(key -> null), "a".repeat(64));
+        assertFalse(body.toString().contains("[[studio-kb:"));
+        messages.addObject().put("role", "user").putArray("content").addObject()
+                .put("type", "text").put("text", marker + "child");
+        KnowledgeTransport.apply(body, new ModelPinClient(key -> null), null);
+        assertEquals("child", body.at("/messages/3/content/0/text").asText());
     }
 
     @Test void streamedTextAndUsageReachOfficialModelOnce() throws Exception {

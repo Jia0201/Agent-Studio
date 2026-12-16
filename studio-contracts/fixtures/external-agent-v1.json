@@ -1,0 +1,117 @@
+{
+  "idempotencyKey": {
+    "valid": [
+      "1",
+      "client-01.v1:_20261216"
+    ],
+    "invalid": [
+      "",
+      "bad key",
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+  },
+  "cursor": {
+    "valid": [
+      "0",
+      "000092",
+      "999999999999999999"
+    ],
+    "invalid": [
+      "",
+      "1.0",
+      "-1",
+      "1000000000000000000"
+    ]
+  },
+  "request": {
+    "valid": [
+      {"input":"分析上传的表格"},
+      {"input":"分析上传的表格","sessionId":null,"stream":false,"after":0},
+      {"sessionId":"10000000-0000-4000-8000-000000000001","input":"分析上传的表格","after":"123456789012345678","stream":true,"fileAccess":true},
+      {"input":"分析上传的表格","attachments":[{"name":"sales.csv","contentBase64":"YQoxCg=="}]},
+      {"input":"请读取附件并汇总订单金额。","stream":false,"fileAccess":true,"attachments":[{"name":"orders.csv","contentBase64":"b3JkZXJJZCxhbW91bnQKQTAwMSwwCg=="}]},
+      {"input":"分析上传的表格","attachments":[{"name":"empty.txt","contentBase64":""}]}
+    ],
+    "invalid": [
+      {},
+      {"input":"   "},
+      {"input":"分析上传的表格","stream":"false"},
+      {"input":"分析上传的表格","stream":null},
+      {"input":"分析上传的表格","stream":1},
+      {"input":"分析上传的表格","sessionId":"private-id"},
+      {"input":"分析上传的表格","tenantId":"example"},
+      {"input":"分析上传的表格","fileAccess":false},
+      {"input":"分析上传的表格","after":1.5},
+      {"input":"分析上传的表格","after":-1},
+      {"input":"分析上传的表格","after":"0x1"},
+      {"input":"分析上传的表格","after":null},
+      {"input":"分析上传的表格","after":1000000000000000000},
+      {"input":"分析上传的表格","attachments":[{"name":"../sales.csv","contentBase64":"YQoxCg=="}]},
+      {"input":"分析上传的表格","attachments":[{"name":"a:b.txt","contentBase64":"YQoxCg=="}]},
+      {"input":"分析上传的表格","attachments":[{"name":"sales.csv","contentBase64":"data:text/csv;base64,YQoxCg=="}]},
+      {"input":"分析上传的表格","attachments":[{"name":"sales.csv","contentBase64":"YQoxCg==","id":"30000000-0000-4000-8000-000000000003"}]},
+      {"input":"分析上传的表格","attachments":[{"name":"sales.csv","contentBase64":"YQoxCg=="},{"name":"sales.csv","contentBase64":"YQoxCg=="}]}
+    ]
+  },
+  "fileCapabilities": {
+    "valid": [
+      {"enabled":false,"scriptFiles":false},
+      {"enabled":true,"scriptFiles":false},
+      {"enabled":true,"scriptFiles":true}
+    ],
+    "invalid": [
+      {"enabled":true},
+      {"enabled":false,"scriptFiles":true},
+      {"enabled":true,"scriptFiles":true,"bucket":"private"}
+    ]
+  },
+  "jsonResult": {
+    "valid": [
+      {"sessionId":"10000000-0000-4000-8000-000000000001","runId":"20000000-0000-4000-8000-000000000002","status":"succeeded","text":"已汇总","nextCursor":"4","generatedFiles":[{"id":"30000000-0000-4000-8000-000000000003","name":"summary.txt","size":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}],"attachments":[]},
+      {"sessionId":"10000000-0000-4000-8000-000000000001","status":"pending","code":"RUN_PENDING","message":"请使用原幂等键重连","nextCursor":"4"},
+      {"sessionId":"10000000-0000-4000-8000-000000000001","status":"pending","code":"RUN_PENDING","message":"请使用原幂等键重连","runId":"20000000-0000-4000-8000-000000000002","nextCursor":"4"},
+      {"sessionId":"10000000-0000-4000-8000-000000000001","runId":"20000000-0000-4000-8000-000000000002","status":"failed","code":"RUN_FAILED","message":"运行未成功","nextCursor":"4"},
+      {"sessionId":"10000000-0000-4000-8000-000000000001","runId":"20000000-0000-4000-8000-000000000002","status":"timed_out","code":"RUN_TIMED_OUT","message":"运行未成功","nextCursor":"4"},
+      {"sessionId":"10000000-0000-4000-8000-000000000001","runId":"20000000-0000-4000-8000-000000000002","status":"cancelled","code":"RUN_CANCELLED","message":"运行未成功","nextCursor":"4"},
+      {"sessionId":"10000000-0000-4000-8000-000000000001","runId":"20000000-0000-4000-8000-000000000002","status":"unknown","code":"RUN_UNKNOWN","message":"运行未成功","nextCursor":"4"}
+    ],
+    "invalid": [
+      {"sessionId":"10000000-0000-4000-8000-000000000001","runId":"20000000-0000-4000-8000-000000000002","status":"succeeded","text":"已汇总"},
+      {"sessionId":"10000000-0000-4000-8000-000000000001","runId":"20000000-0000-4000-8000-000000000002","status":"succeeded","text":"已汇总","nextCursor":42},
+      {"sessionId":"10000000-0000-4000-8000-000000000001","runId":"20000000-0000-4000-8000-000000000002","status":"succeeded","text":"已汇总","nextCursor":"4","officialEvent":{}},
+      {"sessionId":"10000000-0000-4000-8000-000000000001","runId":"20000000-0000-4000-8000-000000000002","status":"succeeded","text":"已汇总","nextCursor":"4","attachments":[{"id":"30000000-0000-4000-8000-000000000003","name":"summary.txt","size":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","contentBase64":""}]},
+      {"sessionId":"10000000-0000-4000-8000-000000000001","runId":"20000000-0000-4000-8000-000000000002","status":"succeeded","text":"已汇总","nextCursor":"4","generatedFiles":[{"id":"30000000-0000-4000-8000-000000000003","name":"summary.txt","size":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","path":"/tmp"}]},
+      {"sessionId":"10000000-0000-4000-8000-000000000001","runId":"20000000-0000-4000-8000-000000000002","status":"succeeded","text":"已汇总","nextCursor":"4","generatedFiles":[{"id":"30000000-0000-4000-8000-000000000003","name":"summary.txt","size":0,"sha256":"invalid"}]},
+      {"sessionId":"10000000-0000-4000-8000-000000000001","runId":"20000000-0000-4000-8000-000000000002","status":"unknown","code":"RUN_UNKNOWN","message":"运行未成功","nextCursor":"4","text":"不可采信"},
+      {"sessionId":"10000000-0000-4000-8000-000000000001","runId":"20000000-0000-4000-8000-000000000002","status":"cancelled","code":"RUN_FAILED","message":"运行未成功","nextCursor":"4"},
+      {"sessionId":"10000000-0000-4000-8000-000000000001","status":"pending","code":"RUN_PENDING","message":"请使用原幂等键重连","nextCursor":"4","text":"不可采信"},
+      {"sessionId":"10000000-0000-4000-8000-000000000001","status":"pending","code":"RUN_PENDING","message":"请使用原幂等键重连","nextCursor":"4","runId":null}
+    ]
+  },
+  "sseEvent": {
+    "valid": [
+      {"event":"run.accepted","data":{"sessionId":"10000000-0000-4000-8000-000000000001","accepted":true}},
+      {"id":"0","event":"run.pending","data":{"sessionId":"10000000-0000-4000-8000-000000000001","message":"已接收"}},
+      {"id":"1","event":"run.started","data":{"sessionId":"10000000-0000-4000-8000-000000000001","runId":"20000000-0000-4000-8000-000000000002"}},
+      {"id":"1","event":"run.progress","data":{"sessionId":"10000000-0000-4000-8000-000000000001","runId":"20000000-0000-4000-8000-000000000002","status":"waiting_tool_confirmation"}},
+      {"id":"3","event":"message.completed","data":{"output":"已汇总"}},
+      {"id":"3","event":"message.completed","data":{}},
+      {"id":"4","event":"run.completed","data":{"sessionId":"10000000-0000-4000-8000-000000000001","runId":"20000000-0000-4000-8000-000000000002","status":"succeeded","text":"已汇总","generatedFiles":[{"id":"30000000-0000-4000-8000-000000000003","name":"summary.txt","size":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}]}},
+      {"id":"4","event":"run.failed","data":{"sessionId":"10000000-0000-4000-8000-000000000001","runId":"20000000-0000-4000-8000-000000000002","status":"unknown","code":"RUN_UNKNOWN","message":"运行未成功"}},
+      {"id":"2","event":"run.pending","data":{"sessionId":"10000000-0000-4000-8000-000000000001","status":"pending","code":"RUN_PENDING","message":"请使用原幂等键重连","runId":"20000000-0000-4000-8000-000000000002"}},
+      {"event":"stream.error","data":{"message":"连接中断","code":"STREAM_UNAVAILABLE"}}
+    ],
+    "invalid": [
+      {"id":"0","event":"run.accepted","data":{"sessionId":"10000000-0000-4000-8000-000000000001","accepted":true}},
+      {"event":"run.started","data":{"sessionId":"10000000-0000-4000-8000-000000000001","runId":"20000000-0000-4000-8000-000000000002"}},
+      {"id":"4","event":"run.completed","data":{"sessionId":"10000000-0000-4000-8000-000000000001","runId":"20000000-0000-4000-8000-000000000002","status":"succeeded","text":"已汇总","nextCursor":"4"}},
+      {"id":"4","event":"run.completed","data":{"sessionId":"10000000-0000-4000-8000-000000000001","runId":"20000000-0000-4000-8000-000000000002","status":"failed","code":"RUN_FAILED","message":"运行未成功"}},
+      {"id":"4","event":"run.failed","data":{"sessionId":"10000000-0000-4000-8000-000000000001","runId":"20000000-0000-4000-8000-000000000002","status":"succeeded","text":"已汇总"}},
+      {"id":"4","event":"run.progress","data":{"sessionId":"10000000-0000-4000-8000-000000000001","runId":"20000000-0000-4000-8000-000000000002","status":"succeeded"}},
+      {"id":"-1","event":"run.pending","data":{"sessionId":"10000000-0000-4000-8000-000000000001","status":"pending","code":"RUN_PENDING","message":"请使用原幂等键重连"}},
+      {"id":"3","event":"message.completed","data":{"output":"结果","trace":"internal"}},
+      {"id":"2","event":"tool.call","data":{}},
+      {"event":"stream.error","data":{"sessionId":"10000000-0000-4000-8000-000000000001","runId":"20000000-0000-4000-8000-000000000002","status":"failed","code":"RUN_FAILED","message":"运行未成功"}}
+    ]
+  }
+}

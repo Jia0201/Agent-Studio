@@ -1,0 +1,22 @@
+[project]
+name = "agent-studio-sandbox"
+version = "0.1.0"
+requires-python = "==3.12.*"
+dependencies = [
+    "fastapi==0.117.1",
+    "httpx==0.28.1",
+    "pydantic==2.11.9",
+    "uvicorn==0.37.0",
+]
+
+[dependency-groups]
+dev = ["pytest==8.4.2", "pytest-asyncio==1.2.0"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"

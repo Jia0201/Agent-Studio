@@ -1,0 +1,34 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import Ajv from 'ajv/dist/2020.js';
+
+const load = path => JSON.parse(readFileSync(new URL('../' + path, import.meta.url)));
+const validate = new Ajv().compile(load('schemas/observability-replay.v1.schema.json'));
+const { example, invalidLookups, officialEvidence, invalidEvidenceOverrides } =
+  load('fixtures/observability-replay.json');
+
+test('official root evidence is optional, closed and does not assert zero usage', () => {
+  assert.ok(validate({ ...example, evidence: officialEvidence }));
+  const { attempt_id, ...withoutAttempt } = officialEvidence;
+  assert.ok(validate({ ...example, evidence: withoutAttempt }));
+  for (const override of [...invalidEvidenceOverrides, { unexpected: 'invalid' }]) {
+    assert.equal(validate({ ...example, evidence: { ...officialEvidence, ...override } }), false);
+  }
+  const { usage_captured, ...incomplete } = officialEvidence;
+  assert.equal(validate({ ...example, evidence: incomplete }), false);
+});
+
+test('evaluation can replay by exactly one run or trace identifier', () => {
+  assert.ok(validate(example), JSON.stringify(validate.errors));
+  assert.ok(validate({ ...example, lookup: { trace_id: 'trace-a' } }));
+  for (const lookup of invalidLookups) assert.equal(validate({ ...example, lookup }), false);
+});
+
+test('replay output omits raw payloads, credentials and unexpected fields', () => {
+  assert.equal(validate({ ...example, token: 'invalid' }), false);
+  assert.equal(validate({ ...example, spans: [] }), false);
+  assert.equal(validate({ ...example, trace: { ...example.trace, output_preview: 'example' } }), false);
+  assert.equal(validate({ ...example, spans: [{ ...example.spans[0], attributes: {} }] }), false);
+  assert.equal(validate({ ...example, workspace_id: '' }), false);
+});

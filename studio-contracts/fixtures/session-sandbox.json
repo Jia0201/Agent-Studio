@@ -1,0 +1,85 @@
+[
+  {
+    "valid": true,
+    "frame": {
+      "op": "turn",
+      "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "runtime": "pi",
+      "text": "hi",
+      "init": {
+        "systemPrompt": "reply",
+        "maxIters": 5,
+        "tools": []
+      }
+    }
+  },
+  {
+    "valid": true,
+    "frame": {
+      "op": "model",
+      "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hi",
+          "toolCallId": null,
+          "name": null,
+          "toolCalls": []
+        }
+      ]
+    }
+  },
+  {
+    "valid": true,
+    "frame": {
+      "op": "result",
+      "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "value": {
+        "text": "ok",
+        "reasoning": "",
+        "toolCalls": [],
+        "finishReason": "stop"
+      }
+    }
+  },
+  {
+    "valid": true,
+    "frame": {
+      "op": "tool",
+      "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "name": "lookup",
+      "arguments": {}
+    }
+  },
+  {
+    "valid": true,
+    "frame": {
+      "op": "result",
+      "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "value": "result"
+    }
+  },
+  {
+    "valid": true,
+    "frame": {
+      "op": "done",
+      "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "output": "ok"
+    }
+  },
+  {
+    "valid": true,
+    "frame": {
+      "op": "failed",
+      "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  },
+  {
+    "valid": false,
+    "frame": {
+      "op": "unknown",
+      "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "url": "forbidden"
+    }
+  }
+]

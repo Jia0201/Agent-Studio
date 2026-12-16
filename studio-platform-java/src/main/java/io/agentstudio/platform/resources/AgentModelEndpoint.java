@@ -17,6 +17,14 @@ public record AgentModelEndpoint(String url, String protocol) {
         return "openai".equals(adapter) || "openai-responses".equals(adapter);
     }
 
+    /** Protocol recorded in a supported chat pin, independent of any credential or URL. */
+    public static String pinProtocol(JsonNode provider, JsonNode config) {
+        if ("openai-responses".equals(adapter(provider, config))) return "openai-responses";
+        // Legacy Chat pins use a base address and have no protocol field. Keep their hash stable.
+        return "full-url".equals(config.at("/endpointConfig/chat/addressMode").asText())
+                ? "openai-chat-full" : null;
+    }
+
     static AgentModelEndpoint resolve(Resources resources, JsonNode provider, JsonNode config) {
         var endpoint = config.at("/endpointConfig/chat");
         if (!supports(provider, config)) {
@@ -32,7 +40,7 @@ public record AgentModelEndpoint(String url, String protocol) {
         if (!chat) throw fail(422, "AGENT_CHAT_MODEL_REQUIRED");
         String mode = endpoint.path("addressMode").asText("inherit");
         String providerUrl = provider.path("baseUrl").asText();
-        boolean responses = "openai-responses".equals(adapter(provider, config));
+        String protocol = pinProtocol(provider, config);
         String url =
                 switch (mode) {
                     case "inherit" -> providerUrl;
@@ -44,15 +52,11 @@ public record AgentModelEndpoint(String url, String protocol) {
         if ("full-url".equals(mode)) {
             if (URI.create(url).getRawPath().length() < 2)
                 throw fail(422, "AGENT_FULL_URL_ENDPOINT_UNSUPPORTED");
-            return new AgentModelEndpoint(url, responses ? "openai-responses" : "openai-chat-full");
+        } else if ("openai-responses".equals(protocol)) {
+            url = url.replaceAll("/+$", "") + "/responses";
+            resources.modelEndpoint(url);
         }
-        if (responses) {
-            String target = url.replaceAll("/+$", "") + "/responses";
-            resources.modelEndpoint(target);
-            return new AgentModelEndpoint(target, "openai-responses");
-        }
-        // Legacy Chat pins use a base address and have no protocol field. Keep their hash stable.
-        return new AgentModelEndpoint(url, null);
+        return new AgentModelEndpoint(url, protocol);
     }
 
     boolean matches(JsonNode pin) {

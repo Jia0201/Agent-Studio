@@ -1,0 +1,18 @@
+<configuration>
+  <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder>
+      <pattern>%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level [%thread] %logger{32} - %msg%n</pattern>
+    </encoder>
+  </appender>
+
+  <!-- Suppress verbose JDBC/MyBatis/HTTP logs that could accidentally echo parameters or headers -->
+  <logger name="com.zaxxer.hikari" level="WARN" />
+  <logger name="org.apache.ibatis" level="WARN" />
+  <logger name="com.baomidou.mybatisplus" level="WARN" />
+  <logger name="org.springframework" level="WARN" />
+  <logger name="io.agentstudio.eval" level="INFO" />
+
+  <root level="WARN">
+    <appender-ref ref="CONSOLE" />
+  </root>
+</configuration>

@@ -1,0 +1,14 @@
+[
+  {"name":"request","input":{"version":"session-probe/v1","runtime":"agentscope","slot":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","nonce":"11111111111111111111111111111111"},"valid":true},
+  {"name":"pi","input":{"version":"session-probe/v1","runtime":"pi","slot":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","nonce":"11111111111111111111111111111111"},"valid":true},
+  {"name":"google-adk","input":{"version":"session-probe/v1","runtime":"google-adk","slot":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","nonce":"11111111111111111111111111111111"},"valid":true},
+  {"name":"response","input":{"version":"session-probe/v1","runtime":"agentscope","slot":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","turns":2,"proof":"b0c71bca4f5d1451a18d28962a14fd4f6f8c6b7e4775b3d5456f4ef688491818"},"valid":true},
+  {"name":"unexpected identity","input":{"version":"session-probe/v1","runtime":"agentscope","slot":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","nonce":"11111111111111111111111111111111","userId":"someone"},"valid":false},
+  {"name":"runtime invalid","input":{"version":"session-probe/v1","runtime":"unknown","slot":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","nonce":"11111111111111111111111111111111"},"valid":false},
+  {"name":"missing slot","input":{"version":"session-probe/v1","runtime":"agentscope","nonce":"11111111111111111111111111111111"},"valid":false},
+  {"name":"invalid slot","input":{"version":"session-probe/v1","runtime":"agentscope","slot":"short","nonce":"11111111111111111111111111111111"},"valid":false},
+  {"name":"no second turn","input":{"version":"session-probe/v1","runtime":"agentscope","slot":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","turns":1,"proof":"2222222222222222222222222222222222222222222222222222222222222222"},"valid":false},
+  {"name":"bad nonce","input":{"version":"session-probe/v1","runtime":"agentscope","slot":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","nonce":""},"valid":false},
+  {"name":"mixed frames","input":{"version":"session-probe/v1","runtime":"agentscope","slot":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","turns":2,"proof":"2222222222222222222222222222222222222222222222222222222222222222","nonce":"11111111111111111111111111111111"},"valid":false},
+  {"name":"no raw command","input":{"version":"session-probe/v1","runtime":"agentscope","slot":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","nonce":"11111111111111111111111111111111","command":"example"},"valid":false}
+]

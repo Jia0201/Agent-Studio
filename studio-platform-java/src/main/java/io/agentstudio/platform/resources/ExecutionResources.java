@@ -8,15 +8,22 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.agentstudio.platform.context.WorkspacePrincipal;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.persistence.ConfigurationStore;
+import io.agentstudio.platform.validation.RuntimePolicy;
 
 import java.util.*;
 
 /** Versioned platform resources, resolved only for their authenticated owner. No execution loop. */
 public final class ExecutionResources {
     private final Resources resources;
+    private final SkillScripts scripts;
 
     public ExecutionResources(Resources resources) {
+        this(resources, null);
+    }
+
+    public ExecutionResources(Resources resources, SkillScripts scripts) {
         this.resources = resources;
+        this.scripts = scripts;
     }
 
     private Accounts.Actor actor(WorkspacePrincipal p) throws Exception {
@@ -52,6 +59,20 @@ public final class ExecutionResources {
         return resources.db.read(c -> resources.get(c, a, kind, id, null, false));
     }
 
+    public List<JsonNode> listResources(WorkspacePrincipal p, String kind) throws Exception {
+        var a = actor(p);
+        return resources.list(a, kind);
+    }
+
+    public JsonNode optionalResource(WorkspacePrincipal p, String kind, String id) throws Exception {
+        try {
+            return currentResource(p, kind, id);
+        } catch (ConfigurationStore.Failure e) {
+            if (e.status == 404) return null;
+            throw e;
+        }
+    }
+
     public List<JsonNode> list(WorkspacePrincipal p, String kind) throws Exception {
         return resources.list(actor(p), kind);
     }
@@ -68,6 +89,14 @@ public final class ExecutionResources {
             AgentIconsApi.validate(resources, a, icon);
         }
         for (var member : frozen.path("members")) {
+            for (var pin : member.path("skills")) {
+                var skill = resource(p, "agent-resource", pin);
+                if (!"skill".equals(skill.path("type").textValue()))
+                    throw fail(422, "SKILL_EXECUTION_MODE_NOT_AUTHORIZED");
+                if ("sandbox".equals(skill.at("/manifest/executionMode").textValue())) {
+                    SkillScripts.require(scripts, frozen).policy(p, skill);
+                }
+            }
             var memoryIds =
                     frozen.path("presentation")
                             .path("members")
@@ -113,6 +142,11 @@ public final class ExecutionResources {
                                                                     supplied.path("revision")
                                                                             .asText()),
                                                     false);
+                                    if (kind.equals("provider") && !RuntimePolicy.agentScope(frozen)) {
+                                        var route = AgentModelEndpoint.resolve(
+                                                resources, resource, deployment.path("config"));
+                                        RuntimePolicy.validateProtocol(frozen, route.protocol());
+                                    }
                                     result.putObject(kind)
                                             .put("id", id)
                                             .put("revision", resource.path("revision").asText());

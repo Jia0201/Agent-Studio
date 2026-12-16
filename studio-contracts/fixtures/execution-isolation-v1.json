@@ -1,0 +1,31 @@
+{
+  "valid": [
+    {
+      "sessionIsolation": "execution",
+      "isolation": "execution",
+      "sessionId": "exec_12345678123456781234567812345678"
+    },
+    {
+      "sessionIsolation": "required",
+      "isolation": "session",
+      "sessionId": "sbx_12345678123456781234567812345678"
+    }
+  ],
+  "invalid": [
+    {
+      "sessionIsolation": "execution",
+      "isolation": "session",
+      "sessionId": "sbx_12345678123456781234567812345678"
+    },
+    {
+      "sessionIsolation": "required",
+      "isolation": "session",
+      "sessionId": "exec_12345678123456781234567812345678"
+    },
+    {
+      "sessionIsolation": "execution",
+      "isolation": "execution",
+      "sessionId": "exec_123"
+    }
+  ]
+}

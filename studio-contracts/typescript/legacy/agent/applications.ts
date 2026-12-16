@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { agentExecutionSchema, agentCreationExecutionSchema } from './strategy';
+export { agentExecutionSchema, agentCreationExecutionSchema } from './strategy';
 import { parameterSettingsSchema } from '../index';
 
 // 草稿编辑合同；不代表草稿已编译、模型已验证或资源可执行。
@@ -23,9 +25,12 @@ export const agentDraftMemberSchema = z.object({
   deploymentId: z.uuid().nullable(),
   skillVersionIds: z.array(z.uuid()).max(32),
   mcpConnectionIds: z.array(z.uuid()).max(32),
+  knowledgeBindings: z.array(z.object({ id: z.uuid(), revision: z.string().regex(/^[1-9][0-9]{0,18}$/) }).strict()).max(8).optional(),
   toolIds: z.array(z.literal('application_context')).max(1).optional(),
   memoryResourceIds: z.array(z.uuid()).max(8).optional(),
   memoryWrite: z.enum(['off', 'append_reply']).optional(),
+  a2uiEnabled: z.boolean().optional(),
+  a2uiCardIds: z.array(z.uuid()).max(12).optional(),
   parameterSettings: parameterSettingsSchema.optional(),
   contextPolicy: agentContextPolicySchema.optional(),
   allowTargets: z.array(z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,79}$/)).max(31).optional(),
@@ -33,7 +38,10 @@ export const agentDraftMemberSchema = z.object({
 }).strict();
 const compatibleTemplate = (value: { kind: 'single' | 'multi'; templateKey: string }) =>
   (value.kind === 'single') === (value.templateKey === 'single');
+const runtimeSchema = z.enum(['agentscope', 'pi', 'google-adk']);
 export const createAgentApplicationSchema = z.object({
+  runtime: runtimeSchema.optional(),
+  execution: agentCreationExecutionSchema.optional(),
   name: agentApplicationNameSchema,
   goal: z.string().trim().max(500).default(''),
   deploymentId: z.uuid().nullable().optional(),
@@ -42,6 +50,8 @@ export const createAgentApplicationSchema = z.object({
   templateKey: agentTemplateKeySchema,
 }).strict().refine(compatibleTemplate, { path: ['templateKey'], message: '单 Agent 与多 Agent 的模板类型不匹配' });
 export const agentDraftDefinitionSchema = z.object({
+  runtime: runtimeSchema.optional(),
+  execution: agentExecutionSchema.optional(),
   icon: agentIconSchema.optional(),
   kind: z.enum(['single', 'multi']),
   templateKey: agentTemplateKeySchema,
@@ -51,6 +61,9 @@ export const agentDraftDefinitionSchema = z.object({
   if (value.kind === 'single' && value.members.length !== 1) context.addIssue({ code: 'custom', path: ['members'], message: '单 Agent 只允许一个成员' });
   if (new Set(value.members.map(member => member.key)).size !== value.members.length) context.addIssue({ code: 'custom', path: ['members'], message: '成员标识不能重复' });
   for (const [index, member] of value.members.entries()) {
+    const pins = member.knowledgeBindings ?? [];
+    if ((index !== 0 && pins.length) || new Set(pins.map(pin => pin.id)).size !== pins.length)
+      context.addIssue({ code: 'custom', path: ['members', index, 'knowledgeBindings'], message: '仅入口成员可以绑定知识库，不能重复绑定' });
     const targets = member.allowTargets ?? [];
     if (new Set(targets).size !== targets.length) context.addIssue({ code: 'custom', path: ['members', index, 'allowTargets'], message: '委派目标不能重复' });
     for (const target of targets) {

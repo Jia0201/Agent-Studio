@@ -2,17 +2,16 @@
 
 当前提供迁移保护、隔离新栈本地启动和验证工具，不是已部署的生产全栈。
 
-根目录 `deploy-ai-studio.sh` 已改为始终退出 64 的保护入口。原脚本完整归档在
-`legacy/deploy-ai-studio.sh.disabled`，移除了可执行位，不应直接以 bash 执行。
-它仍假设旧 main 的单应用根目录，并包含自动远程迁移和重启，不适用于 studio-v2。
+现行后端的 Maven、环境配置和容器构建命令见 [后端工程说明](BACKENDS.md)。
+
+旧根部署入口保留退出码 64 的保护。已退休的远程部署脚本可从 Git 历史读取。
 
 | 对象 | 迁移后位置／要求 |
 |---|---|
 | Git checkout | `project/`；服务器部署目录由运维明确配置 |
-| 旧应用工作目录 | checkout 下 `studio/`，依赖安装和构建都在此运行 |
-| 构建产物 | `studio/dist/api/main.js`、`studio/dist/worker/main.js`、`studio/dist/web/` |
-| 现有私密环境 | 保留在原应用目录，运行时注入，不移动或覆盖 |
-| systemd WorkingDirectory | 必须指向服务器 checkout 下 `studio/`，不可仍指向 checkout 根 |
+| 构建产物 | Java 各模块的 `target/` 目录，独立前端按各自 README 构建 |
+| 现有私密环境 | 按服务独立注入，不移动或覆盖 |
+| systemd WorkingDirectory | 按实际服务、制品和配置位置设置，不能套用旧应用目录 |
 | systemd ExecStart/EnvironmentFile | 必须与上述工作目录、构建产物及私密配置一致，待目标配置核对 |
 | 新 Java 项目 | 独立构建及服务进程，不借旧平台构建成功声称完成 |
 | 数据库变更 | 独立审阅、备份、验证和回退，不在通用启动中执行迁移 |
@@ -25,20 +24,32 @@
 node --test studio-deploy/tests/legacy-entry.test.mjs
 ```
 
-旧平台仍从 `studio/` 启动；依赖首次安装后，日常启动只运行 `pnpm dev:test`。
+旧平台 `studio/` 的启动说明仅适用于包含该工程的历史版本。
 远程测试配置必须通过既有隔离和 TLS 检查，未通过时不绕过安全校验。
 本目录不会关闭旧进程或接管现有队列。
 
 ## 独立 Java 平台与工作台
 
-从 project 根目录执行 `python3 studio-deploy/local_stack.py start --components platform,web`。
-只启动新 Java 18100 与工作台 5180；已运行时先 status，不重复启动。
-其余官方服务/MCP 组件按独立组件清单启动，账户资源页面无需启动旧 Node API/Worker/Python。
+普通对话默认使用[仅执行时隔离](BACKENDS.md#三底座会话隔离)。从已完成构建和测试库配置的 `project/` 根目录执行 `python3 studio-deploy/local_stack.py start --components runtime,platform,web`。运行网关使用 18108，Java 平台使用 18100，工作台使用 5180。启动器不会启动 Docker 或隔离节点。
+
+已运行时先检查 `status --components runtime,platform,web`，只启动缺少的组件。仅查看账户或资源页面可选择 `platform,web`。受控测试模型、MCP 或显式 `off` 所需的官方组件按需另选。启用 Python 或 Skill 脚本前单独配置并验证[脚本节点](../studio-sandbox/OPERATIONS.md)。
 私密连接配置均在 Git 忽略的 `.local/v2-runtime`；启动不会迁移 MySQL 或初始化账号/桶。
 当前账户/资源迁移说明与构建命令见 `../studio-platform-java/README.md`。
 
-停止使用同一脚本 `stop --components platform,web`，等待旧 PID 退出后才重新 start。
+停止时使用同一脚本并仅选择本次启动的组件，例如 `stop --components runtime,platform,web`。等待旧 PID 退出后才重新 start。
 不会执行根目录历史部署入口，也不会修改远程 systemd 或生产数据库。
+
+### 观测与评测
+
+默认后端启动同时包含观测与评测。两者要求独立的 MySQL 8 库、账号和节点号，缺少配置会在启动前报错。单独启动使用 `python3 -B studio-deploy/local_stack.py start --components observability,eval`。首次初始化、验证和回退见[专库切换说明](../docs/changes/2026-12-15-observation-evaluation-mysql.md)。只启动工作台和平台时使用上方显式组件列表。
+
+### 智能体验与独立 H5
+
+从全停状态运行 `python3 studio-deploy/local_stack.py start --components runtime,platform,mobile,web`。已有服务先用 `status --components runtime,platform,mobile,web` 检查，只启动缺少的组件。
+
+本地启动器给工作台注入 `VITE_STUDIO_H5_URL=http://127.0.0.1:5181/`，H5 允许的父页面为 `http://127.0.0.1:5180`。从工作台的「智能体验」或已发布首页进入，票据通过授权握手传递。直接打开 H5 根地址不会获得工作台身份。
+
+Vite 启动时读取该配置。旧的工作台进程需单独重启。生产构建时按实际域名配置 H5 地址、父页面来源和平台票据受众，不能沿用本地回环地址。
 
 ## 构建与运行隔离
 

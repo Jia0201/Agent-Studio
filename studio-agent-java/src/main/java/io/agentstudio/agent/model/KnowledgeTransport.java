@@ -1,0 +1,56 @@
+package io.agentstudio.agent.model;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.agentscope.core.model.transport.HttpRequest;
+import io.agentscope.core.model.transport.HttpResponse;
+import io.agentscope.core.model.transport.HttpTransport;
+import io.agentstudio.agent.runtime.spi.RuntimeModelConfig;
+import reactor.core.publisher.Flux;
+import reactor.core.scheduler.Schedulers;
+
+/** Expand a platform turn handle exclusively on the provider-bound copy of the messages. */
+public final class KnowledgeTransport implements HttpTransport {
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final String PREFIX = KnowledgeMessages.PREFIX;
+    private final HttpTransport delegate;
+    private final ModelPinClient pins;
+    private final String fingerprint;
+
+    KnowledgeTransport(HttpTransport delegate, ModelPinClient pins, String fingerprint) {
+        this.delegate = delegate;
+        this.pins = pins;
+        this.fingerprint = fingerprint;
+    }
+
+    public static void apply(ObjectNode body, RuntimeModelConfig model) {
+        KnowledgeMessages.apply(body, model);
+    }
+
+    static void apply(ObjectNode body, ModelPinClient pins, String fingerprint) {
+        KnowledgeMessages.apply(body, pins, fingerprint);
+    }
+
+    private HttpRequest prepare(HttpRequest request) {
+        if (!request.getBody().contains(PREFIX)) return request;
+        try {
+            var body = (ObjectNode) JSON.readTree(request.getBody());
+            apply(body, pins, fingerprint);
+            return HttpRequest.builder().url(request.getUrl()).method(request.getMethod())
+                    .headers(request.getHeaders()).body(JSON.writeValueAsString(body)).build();
+        } catch (Exception failure) {
+            throw new IllegalStateException("KNOWLEDGE_CONTEXT_UNAVAILABLE");
+        }
+    }
+
+    @Override public HttpResponse execute(HttpRequest request) {
+        return delegate.execute(prepare(request));
+    }
+
+    @Override public Flux<String> stream(HttpRequest request) {
+        if (!request.getBody().contains(PREFIX)) return delegate.stream(request);
+        return Flux.defer(() -> delegate.stream(prepare(request))).subscribeOn(Schedulers.boundedElastic());
+    }
+
+    @Override public void close() { delegate.close(); }
+}

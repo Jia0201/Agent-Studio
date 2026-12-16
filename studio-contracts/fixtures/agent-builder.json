@@ -1,0 +1,16 @@
+{"cases":[
+ {"name":"start","valid":true,"input":{"action":"start","revision":0,"mode":"smart","builderDeploymentId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","input":"创建一个客服助手"}},
+ {"name":"edit","valid":true,"input":{"action":"edit","revision":1,"draft":{"name":"订单助手","deploymentId":null,"systemPrompt":"只回答订单查询","skillVersionIds":[],"mcpConnectionIds":[],"memoryResourceIds":[]}}},
+ {"name":"supervisor with two children","valid":true,"input":{"action":"edit","revision":1,"draft":{"name":"订单助手","deploymentId":null,"systemPrompt":"分派并汇总","skillVersionIds":[],"mcpConnectionIds":[],"memoryResourceIds":[],"execution":{"collaboration":"supervisor","leader":"","members":[{"id":"orders","name":"订单专员","role":"核对订单","deploymentId":""},{"id":"shipping","name":"配送专员","role":"查询物流","deploymentId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}]}}}},
+ {"name":"child cannot grant delegation","valid":false,"input":{"action":"edit","revision":1,"draft":{"name":"订单助手","deploymentId":null,"systemPrompt":"","skillVersionIds":[],"mcpConnectionIds":[],"memoryResourceIds":[],"execution":{"collaboration":"supervisor","members":[{"id":"orders","name":"订单专员","role":"核对订单","deploymentId":"","allowTargets":["main"]}]}}}},
+ {"name":"message","valid":true,"input":{"action":"message","revision":3,"input":"补充说明"}},
+ {"name":"approve","valid":true,"input":{"action":"approve","revision":2}},
+ {"name":"missing revision","valid":false,"input":{"action":"approve"}},
+ {"name":"empty message","valid":false,"input":{"action":"message","revision":3,"input":" "}},
+ {"name":"overwrite while approving","valid":false,"input":{"action":"approve","revision":2,"mode":"auto"}},
+ {"name":"scope override","valid":false,"input":{"action":"save","revision":2,"tenantId":"other"}},
+ {"name":"invalid mode","valid":false,"input":{"action":"mode","revision":4,"mode":"silent"}},
+ {"name":"no client-supplied changes on undo","valid":false,"input":{"action":"undo","revision":3,"draft":{"name":"订单助手","deploymentId":null,"systemPrompt":"","skillVersionIds":[],"mcpConnectionIds":[],"memoryResourceIds":[]}}},
+ {"name":"new session must start","valid":false,"input":{"action":"save","revision":0}},
+ {"name":"no publish","valid":false,"input":{"action":"publish","revision":2}}
+]}

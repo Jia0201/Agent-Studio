@@ -4,17 +4,24 @@
 
 | 内容 | 入口 |
 |---|---|
+| Agent 编排与发布 | [2026-12-16 配置校验、资源选择、版本与发布](changes/2026-12-16-agent-editor-release.md) · [开放接口调用说明](../studio-contracts/docs/external-agent-v1.md) |
 | 工程和服务边界 | [0001 后端依赖、配置与归档](decisions/0001-backend-boundaries.md) |
+| A2UI 动态卡片 | [2026-12-15 接入官方 @a2ui/react 与动态拼装开关](changes/2026-12-15-a2ui-dynamic-cards.md) |
+| 轻量知识库 | [2026-12-15 租户共享、文本检索、脚本分析和引用](changes/2026-12-15-knowledge.md) |
 | 部署后验收 | [项目与三底座沙箱检查清单](changes/2026-12-14-post-deployment.md) · [可填写的验收记录表](changes/2026-12-14-post-deployment.csv) |
 | AgentScope Java | [2026-12-13 升级到 2.0.5、构建与会话兼容](changes/2026-12-13-agentscope-2.0.5.md) |
-| 会话沙箱 | [2026-12-14 三底座离线验证、Linux 节点验收与未接入项](changes/2026-12-14-session-sandbox.md) |
-| 观测数据 | [0003 独立观测库与 100 张明细分表](decisions/0003-observability-shards.md) · [2026-12-14 分表验证、采集与评测回溯](changes/2026-12-14-observability.md) |
+| 会话文件 | [2026-12-15 附件、模型输入与生成文件](changes/2026-12-15-session-files.md) |
+| 对话脚本 | [2026-12-15 按需执行、单次审批和沙箱文件回传](changes/2026-12-15-agent-python.md) |
+| 会话沙箱 | [2026-12-15 默认仅执行时隔离](changes/2026-12-15-execution-isolation.md) · [2026-12-15 在线隔离、脚本审批、验收与回退](changes/2026-12-15-session-sandbox.md) · [2026-12-14 三底座离线验证](changes/2026-12-14-session-sandbox.md) |
+| 观测数据 | [观测与评测 MySQL 启动及切换](changes/2026-12-15-observation-evaluation-mysql.md) · [0003 独立观测库与 100 张明细分表](decisions/0003-observability-shards.md) · [2026-12-14 分表验证、采集与评测回溯](changes/2026-12-14-observability.md) |
 | 安全与数据迁移 | [凭据保护与平台边界](changes/2026-12-14-credential-storage.md) · [历史凭据及回执](changes/2026-12-14-credential-masks.md) · [Skill 归档](changes/2026-12-14-skill-archive.md) · [评测存储](changes/2026-12-14-eval-storage.md) |
 | 平台 MySQL | [正式结构切换](changes/2026-12-15-platform-cutover.md) · [0002 分库迁移与权限边界](decisions/0002-platform-mysql.md) · [早期表和接口](changes/2026-12-13-platform-mysql.md) · [MySQL 8.0 演练与回退](changes/2026-12-13-mysql8-exercise.md) |
 | Java 平台启动与运行 | [Spring Boot、线程池、日志和验收](changes/2026-12-13-platform-boot.md) |
 | 工作台登录 | [2026-12-13 验证码过期后随鼠标操作刷新](changes/2026-12-13-login-captcha.md) |
-| 首页创建助手 | [2026-12-15 Responses 协议与真实草稿验证](changes/2026-12-15-builder-responses.md) · [手动编辑同步与个人默认模型](changes/2026-12-14-builder-sync.md) · [默认模型数据库增量](changes/2026-12-14-user-model-defaults-db.md) · [2026-12-14 数据库、内置助手与操场联调](changes/2026-12-14-builder-runtime.md) · [2026-12-13 对话创建、会话权限与内置智能体只读页](changes/2026-12-13-builder.md) |
+| Skill 智能创建 | [2026-12-16 独立助手、流式执行、草稿调试与发布版评测](changes/2026-12-16-skill-builder-live.md) · [2026-12-15 对话生成、预览、沙箱验证和版本升级](changes/2026-12-15-skill-builder.md) |
+| 首页创建助手 | [流式回复、执行底座和成员挂载](changes/2026-12-15-builder-stream-runtime-bindings.md) · [主从协作与配置预览](changes/2026-12-15-builder-supervisor-preview.md) · [2026-12-15 Responses 协议与真实草稿验证](changes/2026-12-15-builder-responses.md) · [手动编辑同步与个人默认模型](changes/2026-12-14-builder-sync.md) · [默认模型数据库增量](changes/2026-12-14-user-model-defaults-db.md) · [2026-12-14 数据库、内置助手与操场联调](changes/2026-12-14-builder-runtime.md) · [2026-12-13 对话创建、会话权限与内置智能体只读页](changes/2026-12-13-builder.md) |
 | 智能体创建 | [团队委派确认与独立预览](changes/2026-12-14-agent-tool-confirmation.md) · [执行策略入库与验证](changes/2026-12-14-agent-strategy-storage.md) · [早期交互预览](changes/2026-12-14-agent-creation.md) |
+| 附件与图片识别 | [2026-12-15 私有附件管理、按需 OCR 与视觉问答](changes/2026-12-15-asset-analysis.md) |
 | 智能体验 | [2026-12-13 独立 H5 预览与已发布首页绑定](changes/2026-12-13-h5.md) |
 | 本地预览 | [2026-12-13 重启与临时端口](changes/2026-12-13-preview.md) |
 | 开发规范 | [2026-12-14 防御性编程与凭据保护](changes/2026-12-14-spce-security.md) · [2026-12-12 分主题整理开发规范](changes/2026-12-12-spce.md) |

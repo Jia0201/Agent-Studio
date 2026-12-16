@@ -1,0 +1,12 @@
+[
+  {"name":"workspace reader","valid":true,"input":{"token_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","tenant_id":"tenant-01","workspace_id":"space-02","subject_id":"user-03","permissions":["read"]}},
+  {"name":"explicit permissions","valid":true,"input":{"token_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","tenant_id":"tenant-01","workspace_id":"space-02","subject_id":"user-03","permissions":["admin","ingest"]}},
+  {"name":"missing binding","valid":false,"input":{"token_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","tenant_id":"tenant-01","subject_id":"user-03","permissions":["read"]}},
+  {"name":"wildcard binding","valid":false,"input":{"token_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","tenant_id":"*","workspace_id":"space-02","subject_id":"user-03","permissions":["read"]}},
+  {"name":"invalid subject","valid":false,"input":{"token_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","tenant_id":"tenant-01","workspace_id":"space-02","subject_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","permissions":["read"]}},
+  {"name":"unknown permission","valid":false,"input":{"token_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","tenant_id":"tenant-01","workspace_id":"space-02","subject_id":"user-03","permissions":["write"]}},
+  {"name":"no permission","valid":false,"input":{"token_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","tenant_id":"tenant-01","workspace_id":"space-02","subject_id":"user-03","permissions":[]}},
+  {"name":"duplicate permission","valid":false,"input":{"token_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","tenant_id":"tenant-01","workspace_id":"space-02","subject_id":"user-03","permissions":["admin","admin"]}},
+  {"name":"plaintext bearer","valid":false,"input":{"token_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","tenant_id":"tenant-01","workspace_id":"space-02","subject_id":"user-03","permissions":["read"],"token":"not-a-credential"}},
+  {"name":"malformed digest","valid":false,"input":{"token_sha256":"zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz","tenant_id":"tenant-01","workspace_id":"space-02","subject_id":"user-03","permissions":["read"]}}
+]

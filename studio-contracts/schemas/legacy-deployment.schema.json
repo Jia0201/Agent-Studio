@@ -38,7 +38,8 @@
               "asr",
               "video",
               "embedding",
-              "rerank"
+              "rerank",
+              "decision"
             ]
           }
         },
@@ -250,7 +251,8 @@
           "asr",
           "video",
           "embedding",
-          "rerank"
+          "rerank",
+          "decision"
         ]
       },
       "additionalProperties": {
@@ -264,6 +266,7 @@
               "anthropic",
               "gemini",
               "cohere",
+              "jev",
               "mock",
               "dashscope-image",
               "dashscope-video"

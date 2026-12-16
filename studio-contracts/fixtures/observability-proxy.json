@@ -1,0 +1,11 @@
+{
+  "key": "not-a-credential-interop-test-vector",
+  "path": "/v1/traces",
+  "query": "q=%E6%99%BA%E8%83%BD%20Agent%2B&offset=0&limit=10",
+  "tenantId": "tenant-01",
+  "workspaceId": "space-02",
+  "subjectId": "user-03",
+  "timestamp": "1798800000",
+  "nonce": "338f4ac4-2065-4554-81d0-777c794f0de1",
+  "signature": "cc85893272861142bd060eb8f7b0180b4e071348d217386e497f92b993a7e263"
+}

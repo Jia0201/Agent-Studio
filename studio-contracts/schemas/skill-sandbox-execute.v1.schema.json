@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Skill sandbox execution v1 gateway to platform request",
+  "description": "POST /internal/agent-skills/execute. The platform verifies ownership, approval, the frozen revision and the unique operation receipt before dispatch.",
+  "type": "object", "additionalProperties": false,
+  "required": ["tenantId", "workspaceId", "userId", "officialRuntimeSessionId", "memberKey",
+    "resourceVersionId", "runId", "operationId", "input"],
+  "properties": {
+    "tenantId": {"$ref": "#/$defs/actorId"},
+    "workspaceId": {"$ref": "#/$defs/actorId"},
+    "userId": {"$ref": "#/$defs/actorId"},
+    "officialRuntimeSessionId": {"type": "string", "pattern": "^(?:sbx|exec)_[a-f0-9]{32}$"},
+    "memberKey": {"$ref": "#/$defs/identifier"},
+    "resourceVersionId": {"$ref": "#/$defs/identifier"},
+    "runId": {"$ref": "#/$defs/identifier"},
+    "operationId": {"$ref": "#/$defs/uuid"},
+    "input": {"$ref": "#/$defs/input"},
+    "fileAccess": {"const": true}
+  },
+  "$defs": {
+    "actorId": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"},
+    "identifier": {"type": "string", "maxLength": 128, "pattern": "^\\S(?:[\\s\\S]*\\S)?$"},
+    "uuid": {"type": "string", "pattern": "^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$"},
+    "hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "input": {
+      "type": "object",
+      "description": "The platform validates nested keys for secrets and enforces a serialized size of at most 65536 bytes."
+    },
+    "bindings": {
+      "title": "Frozen studio/skill-scripts.json",
+      "type": "array", "minItems": 1, "uniqueItems": true,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["memberKey", "name", "resourceVersionId", "packageHash", "description"],
+        "properties": {
+          "memberKey": {"$ref": "#/$defs/identifier"},
+          "name": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$", "not": {"const": "load_skill_through_path"}},
+          "resourceVersionId": {"$ref": "#/$defs/identifier"},
+          "packageHash": {"$ref": "#/$defs/hash"},
+          "description": {"type": "string", "pattern": "\\S"}
+        }
+      }
+    },
+    "attachment": {"type":"object","additionalProperties":false,"required":["id","name","size","sha256","contentBase64"],"properties":{"id":{"$ref":"#/$defs/uuid"},"name":{"type":"string","minLength":1,"maxLength":128,"pattern":"^(?![. ])[^/\\\\:\\u0000-\\u001f]+$"},"size":{"type":"integer","minimum":0,"maximum":1048576},"sha256":{"$ref":"#/$defs/hash"},"contentBase64":{"type":"string","contentEncoding":"base64","maxLength":1398104}}},
+    "artifact": {"type":"object","additionalProperties":false,"required":["name","size","sha256","contentBase64"],"properties":{"name":{"type":"string","minLength":1,"maxLength":128,"pattern":"^(?![. ])[^/\\\\:\\u0000-\\u001f]+$"},"size":{"type":"integer","minimum":0,"maximum":1048576},"sha256":{"$ref":"#/$defs/hash"},"contentBase64":{"type":"string","contentEncoding":"base64","maxLength":1398104}}},
+    "metadata": {"type":"object","additionalProperties":false,"required":["id","name","size","sha256"],"properties":{"id":{"$ref":"#/$defs/uuid"},"name":{"type":"string","minLength":1,"maxLength":128,"pattern":"^(?![. ])[^/\\\\:\\u0000-\\u001f]+$"},"size":{"type":"integer","minimum":0,"maximum":1048576},"sha256":{"$ref":"#/$defs/hash"}}},
+    "response": {
+      "type": "object", "additionalProperties": false, "required": ["output"],
+      "properties": {"output": {"type": "string", "maxLength": 1048576},
+        "artifacts": {"type":"array","maxItems":8,"items":{"$ref":"#/$defs/metadata"}}}
+    },
+    "path": {
+      "type": "string", "maxLength": 240,
+      "pattern": "^(?!\\.)(?!.*\\/\\.)[^/\\\\:\\r\\n\\u0000]+(?:/[^/\\\\:\\r\\n\\u0000]+)*$"
+    },
+    "file": {
+      "type": "object", "additionalProperties": false,
+      "required": ["path", "contentBase64", "sha256"],
+      "properties": {
+        "path": {"$ref": "#/$defs/path"},
+        "contentBase64": {"type": "string", "contentEncoding": "base64", "maxLength": 1400000},
+        "sha256": {"$ref": "#/$defs/hash"}
+      }
+    },
+    "network": {
+      "type": "object", "additionalProperties": false,
+      "required": ["versionId", "mode", "allowedHosts", "maxRequests", "maxResponseBytes"],
+      "properties": {
+        "versionId": {"$ref": "#/$defs/uuid"},
+        "mode": {"const": "deny"},
+        "allowedHosts": {"const": []},
+        "maxRequests": {"type": "integer", "minimum": 0, "maximum": 32},
+        "maxResponseBytes": {"type": "integer", "minimum": 1, "maximum": 1048576}
+      }
+    },
+    "execution": {
+      "description": "Frozen platform payload. The node checks the package and file digests, decoded sizes, path conflicts, entrypoint membership and image approval.",
+      "type": "object", "additionalProperties": false,
+      "dependentRequired":{"attachments":["collectArtifacts"],"collectArtifacts":["attachments"]},
+      "required": ["schemaVersion", "executionId", "operationId", "leaseEpoch", "tenantId", "workspaceId",
+        "ownerUserId", "runId", "memberKey", "resourceVersionId", "packageHash", "environmentVersionId",
+        "image", "entrypoint", "files", "input", "timeoutSeconds", "maxOutputBytes", "network"],
+      "properties": {
+        "schemaVersion": {"const": "skill-sandbox/0.1.0"},
+        "executionId": {"$ref": "#/$defs/uuid"},
+        "operationId": {"$ref": "#/$defs/uuid"},
+        "leaseEpoch": {"type": "integer", "const": 1},
+        "tenantId": {"$ref": "#/$defs/uuid"},
+        "workspaceId": {"$ref": "#/$defs/uuid"},
+        "ownerUserId": {"$ref": "#/$defs/uuid"},
+        "runId": {"$ref": "#/$defs/uuid"},
+        "memberKey": {"$ref": "#/$defs/identifier", "type": "string", "maxLength": 80},
+        "resourceVersionId": {"$ref": "#/$defs/uuid"},
+        "packageHash": {"$ref": "#/$defs/hash"},
+        "environmentVersionId": {"$ref": "#/$defs/uuid"},
+        "image": {"type": "string", "maxLength": 300},
+        "entrypoint": {"$ref": "#/$defs/path", "type": "string", "pattern": "\\.py$"},
+        "files": {"type": "array", "minItems": 1, "maxItems": 128, "uniqueItems": true, "items": {"$ref": "#/$defs/file"}},
+        "input": {"$ref": "#/$defs/input"},
+        "timeoutSeconds": {"type": "integer", "minimum": 1, "maximum": 300},
+        "maxOutputBytes": {"type": "integer", "minimum": 1024, "maximum": 1048576},
+        "attachments": {"type":"array","maxItems":8,"items":{"$ref":"#/$defs/attachment"}},
+        "collectArtifacts": {"const":true},
+        "network": {"$ref": "#/$defs/network"}
+      }
+    },
+    "approved": {
+      "title": "POST /internal/sandbox/approved-executions",
+      "$ref": "#/$defs/execution", "type": "object",
+      "properties": {"image": {"type": "string", "pattern": "^[A-Za-z0-9./:_-]+@sha256:[a-f0-9]{64}$"}}
+    },
+    "approvedLocal": {
+      "title": "Loopback development or test node with local Docker explicitly enabled",
+      "$ref": "#/$defs/execution", "type": "object",
+      "properties": {"image": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"}}
+    },
+    "succeeded": {
+      "type": "object", "additionalProperties": false,
+      "required": ["status", "exitCode", "stdout"],
+      "properties": {
+        "status": {"const": "succeeded"}, "exitCode": {"type": "integer", "const": 0},
+        "artifacts": {"type":"array","maxItems":8,"items":{"$ref":"#/$defs/artifact"}},
+        "stdout": {"type": "string", "maxLength": 1048576}
+      }
+    }
+  }
+}

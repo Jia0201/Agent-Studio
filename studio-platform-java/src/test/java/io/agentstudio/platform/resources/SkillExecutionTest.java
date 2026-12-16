@@ -1,0 +1,350 @@
+package io.agentstudio.platform.resources;
+
+import static io.agentstudio.platform.persistence.ConfigurationStore.JSON;
+import static io.agentstudio.platform.persistence.Jdbc.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.sun.net.httpserver.HttpServer;
+
+import io.agentstudio.platform.config.PlatformConfiguration;
+import io.agentstudio.platform.config.SessionMode;
+import io.agentstudio.platform.http.PlatformServer;
+import io.agentstudio.platform.persistence.ConfigurationStore;
+
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.http.*;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
+
+/** A private H2 fixture, in-memory packages and a synthetic node. No script or container runs. */
+class SkillExecutionTest {
+    private final SkillRuntimeFilesTest runtime = new SkillRuntimeFilesTest();
+    private SkillPackagesApiTest fixture;
+    private SkillPackagesApi packages;
+    private SkillScripts scripts;
+    private ObjectNode policyFile, input, request;
+    private JsonNode saved;
+    private final AtomicInteger calls = new AtomicInteger();
+
+    @BeforeEach
+    void setup() throws Exception {
+        runtime.setup();
+        fixture = runtime.fixture;
+        input = fixture.input();
+        policyFile = JSON.createObjectNode();
+        policyFile.putArray("policies").add(fixture.policy);
+        policyFile.putArray("approvals").addObject().put("userId", fixture.actor.userId())
+                .put("policyVersionId", fixture.policy.path("id").asText())
+                .put("entrypoint", input.path("entrypoint").asText())
+                .put("packageHash", input.path("packageHash").asText());
+        scripts = new SkillScripts(policyFile);
+        packages = new SkillPackagesApi(fixture.resources, runtime.storage, scripts);
+        var released = (ObjectNode) packages.create(fixture.actor, input);
+        released.put("version", "1");
+        saved = runtime.configuration(released, "bound");
+        var owner = fixture.actor.principal();
+        request = JSON.createObjectNode().put("tenantId", owner.tenantId())
+                .put("workspaceId", owner.workspaceId()).put("userId", owner.userId())
+                .put("officialRuntimeSessionId", "exec_" + "a".repeat(32))
+                .put("runId", "run_1").put("operationId", id()).put("memberKey", "main")
+                .put("resourceVersionId", released.path("versionId").asText());
+        request.putObject("input").put("sample", "test");
+        fixture.db.tx(c -> update(c, """
+                INSERT INTO studio_agent_session_view
+                    (tenant_id,workspace_id,user_id,session_id,official_session_id,official_runtime_session_id,
+                     agent_id,configuration_revision,engine,created_at)
+                VALUES (?,?,?,?,?,?,?,?,?,?)
+                """, owner.tenantId(), owner.workspaceId(), owner.userId(), id(),
+                request.path("officialRuntimeSessionId").asText(), request.path("officialRuntimeSessionId").asText(),
+                saved.path("id").asText(), 1L, "pi-agent-java-0.1.0", Instant.now().toString()));
+    }
+
+    @AfterEach
+    void close() throws Exception {
+        runtime.closeDatabase();
+    }
+
+    @Test
+    void frozenDefinitionCarriesOnlyToolMetadataAndCannotOutliveAnApproval() throws Exception {
+        var owner = fixture.actor.principal();
+        var definition = saved.path("definition");
+        assertThrows(ConfigurationStore.Failure.class,
+                () -> new ExecutionResources(fixture.resources).freezeDefinition(owner, definition));
+        var enabled = new ExecutionResources(fixture.resources, scripts);
+        assertEquals(definition, enabled.freezeDefinition(owner, definition));
+        var team = (ObjectNode) definition.deepCopy();
+        team.withArray("members").add(team.at("/members/0").deepCopy());
+        assertThrows(ConfigurationStore.Failure.class, () -> enabled.freezeDefinition(owner, team));
+        var compiler = runtime.compiler().skillScripts(scripts);
+        var compiled = compiler.compile(owner, saved);
+        assertEquals(1, compiled.path("definitionFiles").size());
+        var bindings = JSON.readTree(compiled.path("definitionFiles").path(SkillScripts.FILE).asText());
+        assertEquals(1, bindings.size());
+        assertEquals(5, bindings.get(0).size());
+        assertEquals(request.path("resourceVersionId"), bindings.at("/0/resourceVersionId"));
+        assertEquals(input.path("packageHash"), bindings.at("/0/packageHash"));
+        assertEquals("order_policy", bindings.at("/0/name").asText());
+        assertTrue(compiled.path("skills").isEmpty());
+        for (var tool : compiled.at("/tools/0/configs")) assertFalse(tool.path("enabled").asBoolean());
+        assertEquals(compiled, compiler.compile(owner, saved));
+        assertThrows(ConfigurationStore.Failure.class, () -> runtime.compiler().compile(owner, saved));
+        fixture.policy.put("timeoutSeconds", 20);
+        var changed = new SkillScripts(policyFile);
+        assertThrows(ConfigurationStore.Failure.class,
+                () -> runtime.compiler().skillScripts(changed).compile(owner, saved));
+        assertTrue(runtime.compiler().catalog(owner, null).path("skills").isEmpty());
+        assertEquals(1, compiler.catalog(owner, null).path("skills").size());
+    }
+
+    @Test
+    void workspacePublishesOnlyReviewedBytesAndReadsBackTheSamePackage() throws Exception {
+        String tool = System.getProperty("studio.test.ruff", "");
+        Assumptions.assumeFalse(tool.isBlank(), "Pinned Ruff path required for workspace publication");
+        var checks = new SkillWorkspaceChecks(Path.of(tool), Set.of("STUDIO_INPUT"), true);
+        var workspace = new SkillWorkspaceApi(fixture.resources, runtime.storage, checks, scripts);
+        var doc = input.deepCopy();
+        doc.remove(List.of("instructions", "packageHash", "idempotencyKey"));
+        doc.put("skillType", "script").put("pythonTarget", "py311");
+        var draft = workspace.save(fixture.actor, null, doc, "draft");
+        String skill = draft.path("id").asText();
+        var state = workspace.detail(fixture.actor, skill);
+        assertEquals(input.path("packageHash"), state.path("packageHash"));
+        var publish = JSON.createObjectNode().put("expectedRevision", "1")
+                .put("contentDigest", state.path("contentDigest").asText());
+        var result = workspace.publish(fixture.actor, skill, publish, "publish");
+        assertEquals("sandbox", result.path("executionMode").asText());
+        assertEquals(result, workspace.publish(fixture.actor, skill, publish, "publish"));
+        var archive = packages.get(fixture.actor, result.path("versionId").asText());
+        assertEquals(input.path("files"), archive.path("files"));
+        assertEquals(input.path("packageHash"), archive.path("packageHash"));
+        assertEquals("py311", workspace.history(fixture.actor, skill, 1L).path("pythonTarget").asText());
+        doc.withArray("files").set(1, fixture.file("scripts/main.py", "print(1)\n"));
+        var changed = workspace.save(fixture.actor, null, doc, "changed");
+        publish.set("contentDigest", changed.path("contentDigest"));
+        assertEquals("SKILL_VALIDATION_FAILED", assertThrows(ConfigurationStore.Failure.class, () ->
+                workspace.publish(fixture.actor, changed.path("id").asText(), publish, "reject")).getMessage());
+    }
+
+    @Test
+    void rechecksScopeVersionAndEntryBeforeDispatchAndAfterRevocation() throws Exception {
+        var execution = new SkillExecution(packages, scripts, spec -> {
+            calls.incrementAndGet();
+            return "ok";
+        });
+        for (String field : List.of("tenantId", "workspaceId", "userId", "officialRuntimeSessionId",
+                "memberKey", "resourceVersionId", "image")) {
+            var other = request.deepCopy().put(field, id());
+            assertThrows(ConfigurationStore.Failure.class, () -> execution.execute(other));
+        }
+        var strict = new SkillScripts(policyFile, false, SessionMode.REQUIRED);
+        assertEquals("SKILL_SESSION_FORBIDDEN", assertThrows(ConfigurationStore.Failure.class,
+                () -> new SkillExecution(packages, strict, spec -> fail("mode mismatch")).execute(request)).getMessage());
+        var other = request.deepCopy();
+        other.putObject("input").put("apiKey", id());
+        assertThrows(ConfigurationStore.Failure.class, () -> execution.execute(other));
+        var changed = input.deepCopy().put("idempotencyKey", id());
+        changed.withArray("files").set(1, fixture.file("scripts/main.py", "print(42)\n"));
+        changed.put("packageHash", SkillPackagesApi.packageHash(changed.path("files")));
+        assertThrows(ConfigurationStore.Failure.class, () -> packages.create(fixture.actor, changed));
+        assertEquals(0, calls.get());
+        assertEquals("ok", execution.execute(request));
+        fixture.resources.delete(fixture.actor, "agent-resource",
+                saved.at("/definition/members/0/skills/0/id").asText());
+        assertThrows(ConfigurationStore.Failure.class, () -> execution.execute(request));
+        assertEquals(1, calls.get());
+    }
+
+    @Test
+    void idempotencySurvivesRestartAndUnknownDispatchIsNeverRetried() throws Exception {
+        var seen = new AtomicReference<JsonNode>();
+        String marker = id();
+        SkillExecution.Sandbox node = spec -> {
+            seen.set(spec);
+            calls.incrementAndGet();
+            return marker;
+        };
+        assertEquals(marker, new SkillExecution(packages, scripts, node).execute(request));
+        int reads = runtime.reads.get();
+        assertEquals(marker, new SkillExecution(packages, scripts, node).execute(request));
+        assertEquals(reads, runtime.reads.get());
+        assertEquals(1, calls.get());
+        assertEquals(input.path("files"), seen.get().path("files"));
+        assertEquals(fixture.policy.path("image"), seen.get().path("image"));
+        assertEquals("deny", seen.get().at("/network/mode").asText());
+        assertEquals(request.path("input"), seen.get().path("input"));
+        UUID.fromString(seen.get().path("runId").asText());
+        var receipt = fixture.db.read(c -> one(c, "SELECT response_json FROM studio_biz_request_view"
+                + " WHERE request_key=?", request.path("operationId").asText()));
+        assertFalse(text(receipt, "response_json").contains(marker));
+        var conflict = request.deepCopy();
+        conflict.putObject("input");
+        assertEquals("IDEMPOTENCY_CONFLICT", assertThrows(ConfigurationStore.Failure.class,
+                () -> new SkillExecution(packages, scripts, node).execute(conflict)).getMessage());
+        var unknown = request.deepCopy().put("operationId", id());
+        var failing = new SkillExecution(packages, scripts, spec -> {
+            calls.incrementAndGet();
+            throw new java.io.IOException();
+        });
+        assertEquals("SKILL_EXECUTION_UNKNOWN", assertThrows(ConfigurationStore.Failure.class,
+                () -> failing.execute(unknown)).getMessage());
+        assertEquals("SKILL_EXECUTION_UNKNOWN", assertThrows(ConfigurationStore.Failure.class,
+                () -> new SkillExecution(packages, scripts, node).execute(unknown)).getMessage());
+        assertEquals(2, calls.get());
+    }
+
+    @Test
+    void concurrentReplayCannotClaimAnInFlightOperation() throws Exception {
+        var started = new CountDownLatch(1);
+        var finish = new CountDownLatch(1);
+        var execution = new SkillExecution(packages, scripts, spec -> {
+            calls.incrementAndGet();
+            started.countDown();
+            if (!finish.await(15, TimeUnit.SECONDS)) throw new TimeoutException();
+            return "done";
+        });
+        var pool = Executors.newSingleThreadExecutor();
+        try {
+            var first = pool.submit(() -> execution.execute(request));
+            assertTrue(started.await(10, TimeUnit.SECONDS));
+            assertEquals("SKILL_EXECUTION_UNKNOWN", assertThrows(ConfigurationStore.Failure.class,
+                    () -> execution.execute(request)).getMessage());
+            finish.countDown();
+            assertEquals("done", first.get(10, TimeUnit.SECONDS));
+            assertEquals("done", execution.execute(request));
+            assertEquals(1, calls.get());
+        } finally {
+            finish.countDown();
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void acceptsOnlyTheSharedWireContract() throws Exception {
+        var examples = JSON.readTree(Files.readString(
+                Path.of("../studio-contracts/fixtures/skill-sandbox-execute-v1.json")));
+        for (var example : examples) {
+            var body = example.path("request");
+            if (example.path("valid").asBoolean()) SkillExecution.validate(body);
+            else assertThrows(ConfigurationStore.Failure.class, () -> SkillExecution.validate(body));
+        }
+    }
+
+    @Test
+    void onlyAuthenticatedGatewayCanDispatchOnceAndNoNodeErrorIsForwarded() throws Exception {
+        var node = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        String gatewayToken = id(), nodeToken = id(), privateError = id();
+        var authenticated = new AtomicBoolean();
+        node.createContext("/internal/sandbox/approved-executions", exchange -> {
+            try (exchange) {
+                var headers = exchange.getRequestHeaders();
+                var spec = JSON.readTree(exchange.getRequestBody());
+                authenticated.set(("Bearer " + nodeToken).equals(headers.getFirst("Authorization"))
+                        && "runsc".equals(headers.getFirst("X-Required-Runtime"))
+                        && spec.path("packageHash").equals(input.path("packageHash"))
+                        && !spec.toString().contains(gatewayToken) && !spec.toString().contains(nodeToken));
+                int attempt = calls.incrementAndGet();
+                var reply = JSON.createObjectNode().put("status", "succeeded").put("exitCode", 0)
+                        .put("stdout", "ok");
+                if (attempt > 1) reply.put("stderr", privateError);
+                if (attempt == 2) exchange.getResponseHeaders().set("Retry-After", "0");
+                exchange.getResponseHeaders().set("X-Sandbox-Runtime", "runsc");
+                byte[] bytes = JSON.writeValueAsBytes(reply);
+                exchange.sendResponseHeaders(attempt == 2 ? 503 : 200, bytes.length);
+                exchange.getResponseBody().write(bytes);
+            }
+        });
+        node.start();
+        try (var platform = new PlatformServer(0, new ConfigurationStore(fixture.db.source), Map.of())) {
+            var config = new PlatformConfiguration(Map.of("STUDIO_SKILL_SANDBOX_ENABLED", "true",
+                    "STUDIO_SKILL_EXECUTION_TOKEN", gatewayToken, "SKILL_SANDBOX_AUTH_KEY", nodeToken,
+                    "SKILL_SANDBOX_URL", "http://127.0.0.1:" + node.getAddress().getPort()));
+            platform.skillExecution(new InternalSkillAccess(config, packages, scripts));
+            platform.start();
+            var endpoint = URI.create("http://127.0.0.1:" + platform.port() + InternalSkillAccess.PATH);
+            assertEquals(401, send(endpoint, nodeToken).statusCode());
+            assertEquals(0, calls.get());
+            var result = send(endpoint, gatewayToken);
+            assertEquals(200, result.statusCode());
+            assertEquals(node(Map.of("output", "ok")), JSON.readTree(result.body()));
+            assertTrue(authenticated.get());
+            assertEquals(200, send(endpoint, gatewayToken).statusCode());
+            assertEquals(1, calls.get());
+            request.put("operationId", id());
+            assertEquals(502, send(endpoint, gatewayToken).statusCode());
+            assertEquals(409, send(endpoint, gatewayToken).statusCode());
+            assertEquals(2, calls.get());
+            request.put("operationId", id());
+            var rejected = send(endpoint, gatewayToken);
+            assertEquals(502, rejected.statusCode());
+            assertFalse(rejected.body().contains(privateError));
+            assertEquals(3, calls.get());
+        } finally {
+            node.stop(0);
+        }
+    }
+
+    private HttpResponse<String> send(URI endpoint, String caller) throws Exception {
+        var http = HttpRequest.newBuilder(endpoint).header("Authorization", "Bearer " + caller)
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(json(request))).build();
+        return HttpClient.newHttpClient().send(http, HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
+    void nodeOriginsAndTokensAreServiceSpecific() throws Exception {
+        for (String origin : List.of("http://node.invalid", "https://user@node.invalid",
+                "https://node.invalid/path", "https://node.invalid?q=x", "https://node.invalid:0")) {
+            var origins = new PlatformConfiguration(Map.of("SKILL_SANDBOX_URL", origin)).origins();
+            assertThrows(IllegalArgumentException.class, origins::skillSandbox);
+        }
+        var peer = java.net.InetAddress.getByName("192.0.2.11");
+        var origins = new PlatformConfiguration(Map.of("STUDIO_TRUSTED_GATEWAY_ORIGIN",
+                "https://192.0.2.11")).origins();
+        assertTrue(origins.acceptsSkillCaller(peer));
+        assertFalse(origins.acceptsModelCaller(peer));
+        var shared = id();
+        var config = new PlatformConfiguration(Map.of("STUDIO_SKILL_SANDBOX_ENABLED", "true",
+                "STUDIO_SKILL_EXECUTION_TOKEN", shared,
+                "SKILL_SANDBOX_AUTH_KEY", shared, "SKILL_SANDBOX_URL", "http://127.0.0.1:8000"));
+        assertThrows(IllegalArgumentException.class, () -> new InternalSkillAccess(config, packages, scripts));
+    }
+
+    @Test
+    void policyActivationRequiresScopedSessionsAndImmutableImages(@TempDir Path temp) throws Exception {
+        var env = new HashMap<String,String>();
+        assertNull(SkillScripts.configured(new PlatformConfiguration(env)));
+        env.put("STUDIO_SKILL_SANDBOX_ENABLED", "true");
+        assertThrows(IllegalArgumentException.class, () -> SkillScripts.configured(new PlatformConfiguration(env)));
+        var file = temp.resolve("policies.json");
+        Files.writeString(file, json(policyFile));
+        env.put("STUDIO_SKILL_SANDBOX_POLICY_FILE", file.toString());
+        assertEquals(SessionMode.EXECUTION, SkillScripts.configured(new PlatformConfiguration(env)).mode);
+        env.put("STUDIO_SESSION_SANDBOX_MODE", "off");
+        assertThrows(IllegalArgumentException.class, () -> SkillScripts.configured(new PlatformConfiguration(env)));
+        env.put("STUDIO_SESSION_SANDBOX_MODE", "required");
+        assertEquals(SessionMode.REQUIRED, SkillScripts.configured(new PlatformConfiguration(env)).mode);
+        ((ObjectNode) fixture.policy.path("network")).put("mode", "approved_https");
+        Files.writeString(file, json(policyFile));
+        assertThrows(IllegalArgumentException.class, () -> SkillScripts.configured(new PlatformConfiguration(env)));
+        ((ObjectNode) fixture.policy.path("network")).put("mode", "deny");
+        fixture.policy.put("image", "sha256:" + "a".repeat(64));
+        Files.writeString(file, json(policyFile));
+        assertThrows(IllegalArgumentException.class, () -> SkillScripts.configured(new PlatformConfiguration(env)));
+        env.put("STUDIO_SESSION_SANDBOX_LOCAL_DOCKER", "true");
+        env.put("STUDIO_ENV", "test");
+        env.put("SKILL_SANDBOX_URL", "http://127.0.0.1:8000");
+        assertTrue(SkillScripts.configured(new PlatformConfiguration(env)).local());
+        env.put("STUDIO_ENV", "production");
+        assertThrows(IllegalArgumentException.class, () -> SkillScripts.configured(new PlatformConfiguration(env)));
+    }
+}

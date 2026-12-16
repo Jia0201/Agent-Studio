@@ -1,0 +1,9 @@
+{
+  "storageDirectory": "/var/lib/studio/mcp",
+  "timeoutMs": 10000,
+  "allowedEndpoints": [],
+  "approvedCredentialBindings": [],
+  "principals": [],
+  "approvedReadOnlyPolicies": {},
+  "approvedHttpToolDigests": []
+}

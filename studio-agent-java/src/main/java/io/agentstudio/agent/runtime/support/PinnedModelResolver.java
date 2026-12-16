@@ -25,6 +25,7 @@ public final class PinnedModelResolver {
 
     private final ModelPinClient pins;
     private final Set<String> allowedEndpoints;
+    private final String isolatedModel;
 
     public PinnedModelResolver() {
         this(
@@ -36,8 +37,23 @@ public final class PinnedModelResolver {
     public PinnedModelResolver(
             Set<String> allowedEndpoints, Function<String, String> env) {
         this.pins = new ModelPinClient(env);
+        this.isolatedModel = null;
         this.allowedEndpoints =
                 allowedEndpoints == null ? Set.of() : Set.copyOf(allowedEndpoints);
+    }
+
+    /** A single opaque model served by an injected worker callback. No URL, key or I/O. */
+    public static PinnedModelResolver isolated(String modelId) {
+        return new PinnedModelResolver(modelId);
+    }
+
+    private PinnedModelResolver(String modelId) {
+        if (modelId == null || !modelId.matches("studio:[a-f0-9]{64}")) {
+            throw new IllegalArgumentException("Invalid isolated model identifier");
+        }
+        isolatedModel = modelId;
+        pins = null;
+        allowedEndpoints = Set.of();
     }
 
     public static Set<String> parseAllowedEndpoints(String raw) {
@@ -51,12 +67,21 @@ public final class PinnedModelResolver {
     }
 
     public boolean supports(String modelId) {
-        return modelId != null && modelId.matches("studio:[a-f0-9]{64}");
+        return isolatedModel != null ? isolatedModel.equals(modelId)
+                : modelId != null && modelId.matches("studio:[a-f0-9]{64}");
     }
 
     public RuntimeModelConfig resolve(String modelId) {
+        return resolve(modelId, false);
+    }
+
+    public RuntimeModelConfig resolve(String modelId, boolean allowHarnessProtocol) {
         if (!supports(modelId)) {
             throw new IllegalArgumentException("Invalid pinned model identifier");
+        }
+        if (isolatedModel != null) {
+            return new RuntimeModelConfig(modelId, "isolated", "", "", "stdio",
+                    Duration.ofSeconds(300), null, null, null, Map.of());
         }
         try {
             String fingerprint = modelId.substring(7);
@@ -66,11 +91,16 @@ public final class PinnedModelResolver {
             String protocol = config.path("protocol").asText("openai-chat");
             // The auxiliary runtimes append a Chat Completions path. Never reinterpret an
             // exact, fingerprinted URL or issue credentials for a different protocol.
-            if ("openai-responses".equals(protocol) || "openai-chat-full".equals(protocol))
-                throw new IllegalArgumentException("MODEL_PROTOCOL_REQUIRES_AGENTSCOPE");
             String endpoint = config.path("baseUrl").asText("");
             validateEndpoint(endpoint);
             String reference = config.path("credentialRef").asText("");
+            if ("openai-responses".equals(protocol) || "openai-chat-full".equals(protocol)) {
+                if (!allowHarnessProtocol || !"platform-version".equals(reference)
+                        || URI.create(endpoint).getRawPath().length() <= 1)
+                    throw new IllegalArgumentException("MODEL_PROTOCOL_REQUIRES_AGENTSCOPE");
+            } else if (allowHarnessProtocol && !Set.of("openai", "openai-chat").contains(protocol)) {
+                throw new IllegalArgumentException("Unsupported model protocol");
+            }
             String apiKey = pins.resolveCredential(fingerprint, reference, endpoint, allowedEndpoints);
             long timeoutMs = config.path("requestTimeoutMs").asLong(120_000);
             if (timeoutMs < 1000 || timeoutMs > 300_000) {
@@ -100,6 +130,8 @@ public final class PinnedModelResolver {
                                     }
                                 });
             }
+            extra.remove("studioKnowledge");
+            if (config.has("studioKnowledge")) extra.put("studioKnowledge", true);
             return new RuntimeModelConfig(
                     modelId,
                     config.path("modelName").asText(""),

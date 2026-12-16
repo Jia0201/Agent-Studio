@@ -52,4 +52,4 @@ JAVA_HOME=/usr/local/opt/openjdk@23/libexec/openjdk.jdk/Contents/Home \
 
 未设置生成结果持久目录时 TTS 不可用，ASR 仍需要对象存储和固定输入资产；embedding/rerank 不依赖图片/音频资产。停用这批操作可禁用对应模型部署的操作能力，不需要删表或删除旧运行。切换运行服务由根任务按授权安排，不能从源码或测试结果推断运行实例已经更新。
 
-最终合并快照、91项package、故障修复和停用边界见 [模型能力合并验收](MODEL-OPERATIONS-VERIFICATION-20261102.md)。
+最终合并快照、91项package、故障修复和停用边界见 [模型能力合并验收](../../docs/history/2026-11/MODEL-OPERATIONS-VERIFICATION-20261102.md)。

@@ -21,7 +21,7 @@
 
 ## 数据归属与隔离
 
-所有数据使用现有 MySQL `studio_v2_resource`、`studio_v2_resource_version` 与 `studio_v2_business_request`。无新增表或数据库迁移。种类分别为 integration-key、consumer-ticket、consumer-access；数据归属配置 owner，但运行主体始终是独立 consumer UUID。
+所有数据使用现有 MySQL `studio_res_item`、`studio_res_version` 与 `studio_biz_request`。无新增表或数据库迁移。种类分别为 integration-key、consumer-ticket、consumer-access；数据归属配置 owner，但运行主体始终是独立 consumer UUID。
 
 客户身份 UUID 由租户、体验、integration key ID、外部用户标识确定。相同接入密钥下同一用户再次出票复用身份，不同客户用户、体验或密钥不会共享会话。轮换密钥目前创建新的接入身份范围，不能承诺自动合并旧历史。外部用户原始标识不写入凭据资源；只用于派生身份与请求摘要。
 

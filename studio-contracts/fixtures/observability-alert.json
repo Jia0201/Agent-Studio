@@ -1,0 +1,14 @@
+[
+  {"name":"create","valid":true,"input":{"kind":"high_latency","body":{"enabled":true,"min_severity":"warning","expected_version":0}}},
+  {"name":"disable","valid":true,"input":{"kind":"tool_loop","body":{"enabled":false,"min_severity":"info","expected_version":3}}},
+  {"name":"acknowledge","valid":true,"input":{"alert_id":"864000700201234001","body":{"status":"acknowledged"}}},
+  {"name":"close","valid":true,"input":{"alert_id":"864000700201234001","body":{"status":"closed"}}},
+  {"name":"forged workspace","valid":false,"input":{"alert_id":"182","body":{"status":"closed","workspace_id":"different"}}},
+  {"name":"no unbound channel","valid":false,"input":{"kind":"token_spike","body":{"expected_version":0,"enabled":true,"min_severity":"warning","webhook":"http://example.invalid"}}},
+  {"name":"unknown kind","valid":false,"input":{"kind":"unknown","body":{"expected_version":0,"enabled":true,"min_severity":"warning"}}},
+  {"name":"missing revision","valid":false,"input":{"kind":"tool_loop","body":{"enabled":true,"min_severity":"critical"}}},
+  {"name":"version type","valid":false,"input":{"kind":"tool_loop","body":{"expected_version":"0","enabled":false,"min_severity":"critical"}}},
+  {"name":"invalid severity","valid":false,"input":{"kind":"excessive_depth","body":{"expected_version":1,"enabled":true,"min_severity":"debug"}}},
+  {"name":"reopen","valid":false,"input":{"alert_id":"123","body":{"status":"open"}}},
+  {"name":"unsafe number","valid":false,"input":{"alert_id":123,"body":{"status":"closed"}}}
+]

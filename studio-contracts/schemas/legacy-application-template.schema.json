@@ -194,6 +194,7 @@
                   "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                 }
               },
+              "knowledgeBindings":{"type":"array","maxItems":8,"uniqueItems":true,"items":{"type":"object","required":["id","revision"],"additionalProperties":false,"properties":{"id":{"type":"string","pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},"revision":{"type":"string","pattern":"^[1-9][0-9]{0,18}$"}}}},
               "mcpConnectionIds": {
                 "maxItems": 32,
                 "type": "array",

@@ -1,0 +1,6 @@
+{
+  "preview":{"code":"print(sum([2, 3]))","inputSha256":"ec51fda0b7a3767d565d1814cb89e3553979a2a03e7cae9da8d9070ad09db320","approvalId":"30000000-0000-4000-8000-000000000005","runId":"20000000-0000-4000-8000-000000000004"},
+  "invalidPreviews":[{"inputSha256":"wrong"},{"code":""},{"runId":null},{"approvalId":"other"},{"attachments":[]}],
+  "valid":{"tenantId":"10000000-0000-4000-8000-000000000001","workspaceId":"10000000-0000-4000-8000-000000000002","userId":"10000000-0000-4000-8000-000000000003","officialRuntimeSessionId":"sbx_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","requestKey":"sample-analysis","runId":"20000000-0000-4000-8000-000000000004","grantId":"20000000-0000-4000-8000-000000000004","operationId":"20000000-0000-4000-8000-000000000004","code":"print(sum([2, 3]))"},
+  "invalidOverrides":[{"code":"  "},{"code":"x\u0000"},{"code":false},{"scriptMode":"full"},{"requestKey":"../bad"},{"officialRuntimeSessionId":"legacy"},{"attachments":[]},{"image":"other"},{"operationId":"ABC"}]
+}

@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentstudio.local/contracts/skill-builder/1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["deploymentId", "input"],
+  "properties": {
+    "deploymentId": {"$ref": "#/$defs/uuid"},
+    "input": {"$ref": "#/$defs/message"},
+    "history": {
+      "type": "array", "maxItems": 6,
+      "items": {
+        "type": "object", "required": ["input", "reply"], "additionalProperties": false,
+        "properties": {"input": {"$ref": "#/$defs/message"}, "reply": {"$ref": "#/$defs/message"}}
+      }
+    },
+    "materials": {
+      "type": "array", "maxItems": 6,
+      "items": {
+        "type": "object", "required": ["name", "content"], "additionalProperties": false,
+        "properties": {
+          "name": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[^/\\\\\\u0000-\\u001f\\u007f]+$"},
+          "content": {"type": "string", "minLength": 1, "maxLength": 16000}
+        }
+      }
+    },
+    "source": {
+      "type": "object", "required": ["id", "contentDigest"], "additionalProperties": false,
+      "properties": {"id": {"$ref": "#/$defs/uuid"}, "contentDigest": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}
+    },
+    "draft": {
+      "description": "Validated separately against skill-workspace-document.schema.json without revision controls.",
+      "type": "object", "required": ["name", "description", "skillType", "files"],
+      "not": {"anyOf": [{"required": ["expectedRevision"]}, {"required": ["basePublishedRevision"]}]}
+    }
+  },
+  "$defs": {
+    "uuid": {"type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},
+    "message": {"type": "string", "minLength": 1, "maxLength": 4000, "pattern": "\\S"}
+  }
+}

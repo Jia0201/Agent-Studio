@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentstudio.local/contracts/asset-analysis/1",
+  "$defs": {
+    "uuid": {"type":"string","pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},
+    "pin": {
+      "type":"object", "additionalProperties":false,
+      "required":["id","sessionId","versionId","revision","sha256"],
+      "properties":{
+        "id":{"$ref":"#/$defs/uuid"}, "sessionId":{"$ref":"#/$defs/uuid"},
+        "versionId":{"$ref":"#/$defs/uuid"},
+        "revision":{"type":"integer","minimum":1,"maximum":9007199254740991},
+        "sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"}
+      }
+    },
+    "options": {
+      "type":"object","additionalProperties":false,"required":["mode","requestId"],
+      "properties":{
+        "requestId":{"$ref":"#/$defs/uuid"},"mode":{"enum":["ocr","vision","both"]},
+        "deploymentId":{"$ref":"#/$defs/uuid"},
+        "prompt":{"type":"string","minLength":1,"maxLength":4000,"pattern":"\\S"}
+      },
+      "if":{"properties":{"mode":{"const":"ocr"}}},
+      "then":{"properties":{"deploymentId":false,"prompt":false}},
+      "else":{"required":["deploymentId","prompt"]}
+    },
+    "cancel": {
+      "type":"object","additionalProperties":false,"required":["pin","requestId"],
+      "properties":{"pin":{"$ref":"#/$defs/pin"},"requestId":{"$ref":"#/$defs/uuid"}}
+    }
+  },
+  "type":"object","additionalProperties":false,"required":["pin","mode","requestId"],
+  "properties":{
+    "pin":{"$ref":"#/$defs/pin"},"requestId":{"$ref":"#/$defs/uuid"},
+    "mode":{"enum":["ocr","vision","both"]},
+    "deploymentId":{"$ref":"#/$defs/uuid"},
+    "prompt":{"type":"string","minLength":1,"maxLength":4000,"pattern":"\\S"}
+  },
+  "if":{"properties":{"mode":{"const":"ocr"}}},
+  "then":{"properties":{"deploymentId":false,"prompt":false}},
+  "else":{"required":["deploymentId","prompt"]}
+}

@@ -1,0 +1,78 @@
+[
+  {
+    "valid": true,
+    "request": {
+      "tenantId": "10000000-0000-4000-8000-000000000001",
+      "workspaceId": "10000000-0000-4000-8000-000000000002",
+      "userId": "10000000-0000-4000-8000-000000000003",
+      "officialRuntimeSessionId": "sbx_0123456789abcdef0123456789abcdef",
+      "memberKey": "main",
+      "resourceVersionId": "10000000-0000-4000-8000-000000000004",
+      "operationId": "12345678-1234-4321-8123-123456789abc",
+      "runId": "11111111-2222-4321-8123-123456789abc",
+      "input": {}
+    },
+    "bindings": [{
+      "name": "run_report",
+      "memberKey": "main",
+      "resourceVersionId": "10000000-0000-4000-8000-000000000004",
+      "packageHash": "c347c8b96759812bfe98df72e2c6e76e1c0ff0eb3e1415d9a173c8d4bbae1b34",
+      "description": "Generate a sample report"
+    }],
+    "approved": {
+      "schemaVersion": "skill-sandbox/0.1.0",
+      "executionId": "10000000-0000-4000-8000-000000000005",
+      "operationId": "12345678-1234-4321-8123-123456789abc",
+      "leaseEpoch": 1,
+      "tenantId": "10000000-0000-4000-8000-000000000001",
+      "workspaceId": "10000000-0000-4000-8000-000000000002",
+      "ownerUserId": "10000000-0000-4000-8000-000000000003",
+      "runId": "11111111-2222-4321-8123-123456789abc",
+      "memberKey": "main",
+      "resourceVersionId": "10000000-0000-4000-8000-000000000004",
+      "packageHash": "c347c8b96759812bfe98df72e2c6e76e1c0ff0eb3e1415d9a173c8d4bbae1b34",
+      "environmentVersionId": "10000000-0000-4000-8000-000000000006",
+      "image": "studio/fixture@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "entrypoint": "scripts/report.py",
+      "files": [{
+        "path": "scripts/report.py",
+        "sha256": "41424c8dbcd84fdb4d29ffb8d9c2536591ba0ac2759de35fac71ae9b8490876f",
+        "contentBase64": "cHJpbnQoIk9LIikK"
+      }],
+      "input": {},
+      "timeoutSeconds": 30,
+      "maxOutputBytes": 4096,
+      "network": {
+        "versionId": "10000000-0000-4000-8000-000000000007",
+        "mode": "deny",
+        "allowedHosts": [],
+        "maxRequests": 0,
+        "maxResponseBytes": 4096
+      }
+    },
+    "succeeded": {"status": "succeeded", "exitCode": 0, "stdout": "OK\n"},
+    "response": {"output": "OK\n"}
+  },
+  {
+    "valid": false,
+    "request": {
+      "tenantId": "test",
+      "workspaceId": "space",
+      "userId": "owner",
+      "officialRuntimeSessionId": "sbx_0123456789abcdef0123456789abcdef",
+      "memberKey": "main",
+      "resourceVersionId": "v1",
+      "operationId": "12345678-1234-4321-8123-123456789abc",
+      "runId": "run_1",
+      "input": {},
+      "image": "forbidden"
+    }
+  },
+  {
+    "valid": false,
+    "request": {
+      "input": {},
+      "image": "forbidden"
+    }
+  }
+]

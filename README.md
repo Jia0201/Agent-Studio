@@ -1,4 +1,4 @@
-# 软件工程目录
+# Agent Studio
 
 所有现有及后续软件项目统一放在本目录，以 `project/` 为唯一 Git 仓库根目录。
 沿用原 `studio` 的 Git 历史和远程配置，当前改造分支为 `studio-v2`。
@@ -6,69 +6,71 @@
 
 ```text
 project/
-├── .git/                   原 studio 的完整 Git 历史及远程配置
-├── studio/                 现有平台，保留源码和本机环境
-├── studio-contracts/       G1 合同初稿、JSON Schema、样例与测试
+├── agent.md                协作入口
+├── docs/                   项目决策、修改和变更记录
+├── spce/                   团队开发规范与验收方法
+├── output/                 退役脚本、历史测试产物和隔离输出
+├── pom.xml                 Java 多模块构建与依赖管理
+├── studio-contracts/       跨服务合同、JSON Schema、样例与测试
 ├── studio-mcp/             Java MCP 网关、管理接口与受控调用实现
 ├── studio-platform-java/   Java 平台配置版本与官方对象映射（业务模块尚未全部迁移）
 ├── studio-agent-java/      官方完整 Service 集成、模型 SPI 与显式补丁
+├── studio-mobile/          独立 H5 及正式渠道接入
 ├── studio-web/             独立 React 完整工作台前端及独立 Java 验证入口
+├── studio-sandbox/         三底座会话节点、获批脚本执行器和离线验收探针
+├── studio-observability/   独立观测服务
+├── studio-eval-java/       独立 Java 评测服务
 ├── studio-deploy/          本地隔离启动、验证及旧部署保护
 ├── deploy-ai-studio.sh     已禁用的历史部署入口，执行即退出
 └── .local/toolchains/      本机验证工具，不提交 Git
 ```
 
-`studio-mobile`、`studio-sandbox`、`studio-knowledge` 的独立承接尚未完成。
+三套底座默认[仅执行时隔离](studio-contracts/docs/execution-isolation-v1.md)，普通对话在网关进程中运行，Python 和 Skill 脚本按次进入沙箱。可显式开启[整会话隔离](docs/changes/2026-12-15-session-sandbox.md)。独立沙箱源码位于 `studio-sandbox/`。[轻量知识库](docs/changes/2026-12-15-knowledge.md) 在平台进程内进行文本混合检索，同一租户的多个智能体可以挂载共享资料。
 目录存在、构建通过和业务验收是不同状态；各工程仍需按阶段验收。
+
+后端的统一构建、环境选择、Dockerfile 和启动命令见 [后端工程说明](studio-deploy/BACKENDS.md)。
+
+## 协作与变更
+
+先读 [agent.md](agent.md) 和 [开发约定](spce/README.md)。在 [docs](docs/README.md) 检索项目决策和改动。旧脚本和报告按原路径归档，详见 [output](output/README.md)。[2026 年 11 月的仓库和测试库决策](docs/history/2026-11/REPOSITORY-AND-DB-DECISIONS.md) 保留当时的背景。
 
 ## 工作入口
 
-- 现有平台：进入 `studio/`，遵循其已有 README；当前目录迁移不等于重启或部署。
+- 平台和服务的构建、配置与启动见 [后端工程说明](studio-deploy/BACKENDS.md)。旧版 `studio/` 的构建命令仅适用于对应历史版本。
 - 合同：进入 `studio-contracts/`，`npm ci --ignore-scripts` 后 `npm test`。
 - Java MCP：进入 `studio-mcp/`，已有 Java 服务源码；受控测试工具不代表真实业务 MCP 已联调。
 - 独立工作台：见 `studio-web/README.md`。默认入口保留原页面；Java 验证入口为 `/java.html`，不能当完整平台替代品。
-- 历史部署脚本：`deploy-ai-studio.sh` 已增加退出保护；原脚本归档于 `studio-deploy/legacy/`，不执行远程迁移。
+- 历史部署脚本：`deploy-ai-studio.sh` 已增加退出保护；原远程脚本保存在 Git 历史中。
 - 多项目编辑：打开外层 `../agent-studio.code-workspace`。
 - 本轮方案：`../design/agent-studio-split-20261101/`。
 - UI 基准：`../UI物料/Agent-Studio-Dev-Handoff-20260927/`。
 
-## PostgreSQL 接入决策
+## 开源项目与致谢
 
-2026-11-01 用户明确要求官方完整 AgentScope Service 直接使用 `postgres` 管理员账户，
-本阶段不以另建专用账户作为启动前提。管理员权限会扩大配置错误和数据库操作的影响范围。
-连接密码只通过受保护的运行时配置注入，不写入源码、Git、日志或交付材料。
-此决定不授权清库、重建 schema 或对既有数据执行未审查迁移；数据库变更仍先提供备份、
-验证及回退步骤，生产执行仍须明确授权。
+感谢以下项目的贡献者。引入或借鉴其他开源项目时，请在同一次变更中补充仓库链接、用途和适用的许可说明。
 
-官方完整 Service 已在独立测试 PostgreSQL 上本地启动，Java 平台使用另行获准的独立
-MySQL 测试库；原 Python 运行服务仍保留。受控模型与只读工具链路通过不代表 Live
-厂商、生产部署、全部平台模块或 H5 完成。当前不启动旧平台，不切换其数据和会话。
+| 项目 | 在 Agent Studio 中的用途 |
+|---|---|
+| [PDF.js](https://github.com/mozilla/pdf.js) | Skills 物料的 PDF 文字提取和扫描页渲染，Apache-2.0。 |
+| [Apache PDFBox](https://github.com/apache/pdfbox) | Java 平台按页提取知识库 PDF 中的文字并保留页码，Apache-2.0。 |
+| [zip.js](https://github.com/gildas-lormeau/zip.js) | 浏览器内解包 ZIP、DOCX 和 XLSX，BSD-3-Clause。 |
+| [Tesseract.js](https://github.com/naptha/tesseract.js)、[WASM 核心](https://github.com/naptha/tesseract.js-core) 和 [tessdata](https://github.com/naptha/tessdata) | Skills 图片和扫描页的本地中英文识别。引擎 Apache-2.0，语言数据 npm 包标注 MIT。 |
+| [阿里巴巴 P3C](https://github.com/alibaba/p3c) | 参考《Java 开发手册》黄山版 MySQL 建表与索引规约。感谢原作者和维护者，未复制手册或引入其运行时代码。 |
+| [AgentScope Java](https://github.com/agentscope-ai/agentscope-java) | 官方执行服务、Java 扩展和组件装配，版本、提交与本地补丁见 [组件清单](studio-agent-java/components.lock.json)。 |
+| [Model Context Protocol Java SDK](https://github.com/modelcontextprotocol/java-sdk) | MCP 客户端、服务传输和工具协议实现。 |
+| [Apache Maven](https://github.com/apache/maven) 与 [Maven Wrapper](https://github.com/apache/maven-wrapper) | 多模块构建及固定工具版本。参考 [贡献指南](https://github.com/apache/maven/blob/master/CONTRIBUTING.md) 组织分模块测试和完整回归。 |
+| [Spring Boot](https://github.com/spring-projects/spring-boot) | Java 平台启动、配置、Bean 生命周期和可执行包，另参考其贡献指南。 |
+| [MyBatis-Plus](https://github.com/baomidou/mybatis-plus) | Java 平台资源明细映射、条件构造与 MySQL 分页。 |
+| [Logback](https://github.com/qos-ch/logback) 与 [SLF4J](https://github.com/qos-ch/slf4j) | 请求关联、分级记录、文件滚动和异步访问日志。 |
+| [MADR](https://github.com/adr/madr/blob/develop/template/adr-template-minimal.md) | 参考其决策记录结构，补充验证与回退。 |
+| [google-java-format](https://github.com/google/google-java-format) | 用 AOSP 风格统一 Java 源码格式。 |
+| [Ruff](https://github.com/astral-sh/ruff) | Skills 的 Python 静态检查与格式化。 |
+| [OWASP Cheat Sheet Series](https://github.com/OWASP/CheatSheetSeries) | 感谢 OWASP 社区提供凭据保管、授权与接口保护指南，供安全检查与部署设计参考。 |
+| [Google ADK Java](https://github.com/google/adk-java) | `studio-agent-java` 通过 Maven 依赖 `com.google.adk:google-adk:1.16.0`（Apache-2.0）接入的并存执行底座（`LlmAgent` / `InMemoryRunner` / `BaseLlm` / `BaseTool`），详见 [模块致谢](studio-agent-java/README.md#开源项目与致谢)。 |
+| [A2UI (Agent-to-User Interface)](https://github.com/a2ui-project/a2ui) | `studio-web` 与 `studio-mobile` 通过官方 `@a2ui/react` 与 `@a2ui/web_core`（Apache-2.0）实现声明式动态交互卡片渲染与 `userAction` 回传，详见 [A2UI 动态卡片变更记录](docs/changes/2026-12-15-a2ui-dynamic-cards.md)。 |
+| [pi-mono](https://github.com/badlogic/pi-mono) 与 [pi-mono-java](https://github.com/MarcelLeon/pi-mono-java) | `studio-agent-java` Pi 并存底座（MIT 参考）借鉴 `pi-agent-core` 多轮循环、Steering 队列、工具钩子及可分支 JSONL 会话树架构。详见 [模块致谢](studio-agent-java/README.md#开源项目与致谢)。 |
+| [PyMySQL](https://github.com/PyMySQL/PyMySQL) | 观测服务使用 PyMySQL 1.1.2 连接独立 MySQL 8.0 观测库，感谢项目维护者。详见[分表与回溯](studio-observability/README.md)。 |
+| [OpenTelemetry Python](https://github.com/open-telemetry/opentelemetry-python)、[OpenInference](https://github.com/Arize-ai/openinference) 与 [OpenAI Agents SDK](https://github.com/openai/openai-agents-python) | 可观测服务采用 OpenTelemetry 协议和工具，参考智能体追踪约定。详见[模块致谢](studio-observability/README.md)。 |
+| [Google ADK](https://github.com/google/adk-python)、[OpenAI Evals](https://github.com/openai/evals)、[Inspect AI](https://github.com/UKGovernmentBEIS/inspect_ai)、[DeepEval](https://github.com/confident-ai/deepeval) 与 [Promptfoo](https://github.com/promptfoo/promptfoo) | 评测模块参考了工具轨迹、评分器、回归集和声明式配置的设计。详见[评测模块致谢](studio-eval/README.md)。 |
 
-## 迁移边界
-
-2026-11-01 从外层同名目录原地移动，未复制替换 `.git`，未删除任何业务配置或数据库数据。
-旧路径 `/Users/ahs/project/Agents/AI-Studio/studio` 已改为
-`/Users/ahs/project/Agents/AI-Studio/project/studio`，没有留下旧目录兼容符号链接。
-已关闭的终端、IDE 收藏和外部自动化如仍记住旧绝对路径，需要改用新入口。
-历史报告正文中的旧路径是当时记录，不应直接作为新启动命令。
-
-## Git 根目录调整（2026-11-01）
-
-按最新 D01 决策，原 `studio/.git` 已移至本目录。原 HEAD
-`680e5f9fc600bb43eeb4ff928239e220b4a0dcd6`、分支、标签及远程配置保持不变；
-没有重写历史。原有 1067 个跟踪文件按 `studio/` 前缀记录为移动，
-同时保留交接脚本的路径修正。本次按用户要求将目录迁移、合同初稿及 MCP 依赖准备
-提交到 `studio-v2`；这不代表 Java MCP 服务或完整 AgentScope Service 已实现。
-
-`studio-contracts` 和 `studio-mcp` 原本没有提交历史，其 Git 元数据可恢复备份位于
-`.local/git-migration-backups/root-20261101-14T4sP/`，同处保存迁移前的索引。
-该目录被忽略，不得提交或发布；新项目文件现在由本仓库统一管理。
-
-以下仅适用于尚未提交的原始迁移现场；提交后不可用旧索引覆盖当前工作区。
-在尚未新增提交、暂存内容或其他改动的前提下，回退本次 Git 根目录调整可将
-根目录 `.git` 移回 `studio/.git`，恢复备份中的 `original-index`，再将
-`contracts.git`、`mcp.git` 分别移回原项目的 `.git`。如已有后续工作，先保存并核对差异，
-不要直接覆盖索引。业务文件无需搬动，不涉及数据库回滚。
-
-注意：历史提交仍采用原仓库根布局。查看旧版优先使用 `git show` 或单独 worktree，
-不要在当前目录直接切换旧版并期待仍保持 `studio/` 子目录布局。
+以上列举直接关联的项目与参考资料。各项目适用自身的许可证和声明，分发时按对应版本保留所需的许可和署名文件。

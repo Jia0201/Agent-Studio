@@ -87,10 +87,10 @@ public final class PinnedModelProvider implements ModelProvider {
                     .baseUrl(endpoint)
                     .apiKey(key)
                     .stream(true)
-                    .httpTransport(exact
+                    .httpTransport(new KnowledgeTransport(exact
                             ? new PinnedEndpointTransport(
                                     transport, endpoint, key, "openai-responses".equals(protocol))
-                            : transport)
+                            : transport, pins, config.has("studioKnowledge") ? fingerprint : null))
                     .generateOptions(options.build())
                     .build();
             return config.has("studioExecution")

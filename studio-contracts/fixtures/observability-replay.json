@@ -1,0 +1,38 @@
+{
+  "example": {
+    "tenant_id": "demo", "workspace_id": "workspace",
+    "lookup": {"run_id": "run-child"},
+    "trace": {
+      "trace_id": "trace-a", "run_id": "run-root", "status": "error", "span_count": 2,
+      "duration_ms": 25.5, "input_tokens": 0, "output_tokens": 0, "total_tokens": 0, "cost_usd": 0
+    },
+    "spans": [
+      {"trace_id":"trace-a","span_id":"s1","parent_span_id":null,"run_id":"run-root","kind":"agent","status":"error","start_time_ms":10,"duration_ms":25.5,"model":null,"tool_name":null},
+      {"trace_id":"trace-a","span_id":"s2","parent_span_id":"s1","run_id":"run-child","kind":"tool","status":"error","start_time_ms":15,"duration_ms":10,"model":null,"tool_name":"inventory"}
+    ],
+    "evaluations": [
+      {"trace_id":"trace-a","id":"evaluation-1","span_id":"s2","score_value":0,"passed":false}
+    ],
+    "anomalies": [
+      {"trace_id":"trace-a","id":"alert-1","span_id":"s2","kind":"high_latency","severity":"warning"}
+    ]
+  },
+  "officialEvidence": {
+    "observation_source": "official_run_window",
+    "run_status": "failed",
+    "engine": "agentscope-service-java-2.0.5",
+    "configuration_revision": "9007199254740993",
+    "usage_captured": false,
+    "attempt_id": "bb420e9a-6350-456c-8deb-38cb6c0f02b8"
+  },
+  "invalidEvidenceOverrides": [
+    {"configuration_revision": 7}, {"configuration_revision": "0"}, {"engine": "other"},
+    {"run_status": "unknown"}, {"attempt_id": "malformed"}, {"usage_captured": true},
+    {"usage_captured": 0}, {"observation_source": "other"}
+  ],
+  "invalidLookups": [
+    {}, {"run_id":"","trace_id":"trace-a"}, {"trace_id":"unsafe/segment"},
+    {"trace_id":".."}, {"run_id":"%2F"}, {"run_id":"run-child","trace_id":"trace-a"},
+    {"run_id":"run-child","workspace_id":"other"}, {"trace_id":null}
+  ]
+}

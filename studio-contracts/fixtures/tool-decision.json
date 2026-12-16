@@ -1,0 +1,8 @@
+{"cases":[
+  {"name":"approve once","input":{"decision":"approve"},"valid":true},
+  {"name":"deny once","input":{"decision":"reject"},"valid":true},
+  {"name":"missing","input":{},"valid":false},
+  {"name":"do not accept a truthy value","input":{"decision":true},"valid":false},
+  {"name":"no permanent grant","input":{"decision":"always_allow"},"valid":false},
+  {"name":"no injected target","input":{"decision":"approve","toolUseId":"other"},"valid":false}
+]}

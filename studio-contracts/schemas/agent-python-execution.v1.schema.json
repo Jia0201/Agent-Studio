@@ -1,0 +1,33 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "$id":"https://agentstudio.local/contracts/agent-python-execution/1",
+  "type":"object","additionalProperties":false,
+  "required":["tenantId","workspaceId","userId","officialRuntimeSessionId","runId","requestKey","grantId","operationId","code"],
+  "$defs":{
+    "uuid":{"type":"string","pattern":"^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"},
+    "key":{"type":"string","pattern":"^[a-zA-Z0-9_-]{1,64}$"},
+    "source":{"type":"string","maxLength":16384,"pattern":"\\S","not":{"pattern":"\\u0000"}},
+    "preview":{
+      "type":"object","additionalProperties":false,
+      "required":["runId","approvalId","inputSha256","code"],
+      "properties":{
+        "runId":{"$ref":"#/$defs/uuid"},
+        "approvalId":{"$ref":"#/$defs/uuid"},
+        "inputSha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},
+        "code":{"$ref":"#/$defs/source"}
+      }
+    }
+  },
+  "properties":{
+    "tenantId":{"$ref":"#/$defs/uuid"},
+    "workspaceId":{"$ref":"#/$defs/uuid"},
+    "userId":{"$ref":"#/$defs/uuid"},
+    "officialRuntimeSessionId":{"type":"string","pattern":"^(?:sbx|exec)_[a-f0-9]{32}$"},
+    "runId":{"$ref":"#/$defs/uuid"},
+    "requestKey":{"$ref":"#/$defs/key"},
+    "grantId":{"$ref":"#/$defs/uuid"},
+    "operationId":{"$ref":"#/$defs/uuid"},
+    "approvalId":{"$ref":"#/$defs/uuid"},
+    "code":{"$ref":"#/$defs/source"}
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "generate": {
+    "deploymentId": "10000000-0000-4000-9000-000000000001",
+    "input": "按样例补充字段校验",
+    "materials": [{"name":"订单.csv","content":"id,total\n1,0"}],
+    "history": [{"input":"创建订单检查","reply":"需要校验哪些字段？"}]
+  },
+  "source": {"id":"10000000-0000-4000-9000-000000000002","contentDigest":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"},
+  "run": {"expectedRevision":"3","contentDigest":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","input":{"total":0}},
+  "stream": {
+    "requestKey": "10000000-0000-4000-9000-000000000003",
+    "reply": "已整理规则",
+    "environment": "execution",
+    "runner": "harness",
+    "records": [
+      {"step":"accepted","at":"2026-12-16T00:00:00Z"},
+      {"step":"runtime","at":"2026-12-16T00:00:01Z","environment":"execution","runner":"harness"},
+      {"step":"submitted","at":"2026-12-16T00:00:02Z"},
+      {"step":"model","at":"2026-12-16T00:00:03Z"},
+      {"step":"write_text","at":"2026-12-16T00:00:04Z"},
+      {"step":"reply","at":"2026-12-16T00:00:05Z"},
+      {"step":"sandbox_closed","at":"2026-12-16T00:00:06Z"},
+      {"step":"validated","at":"2026-12-16T00:00:07Z"}
+    ]
+  },
+  "exportRecord": {"step":"exported","at":"2026-12-16T00:00:06Z"},
+  "previewPatches": [
+    {"field":"name","value":"时间提取"},
+    {"path":"SKILL.md","text":"# 时间","complete":false},
+    {"path":"SKILL.md","text":"提取","complete":true}
+  ],
+  "invalidPatches": [
+    {"field":"policyVersionId","value":"hidden"},
+    {"path":"../untitled.md","text":"text","complete":false},
+    {"path":"SKILL.md","text":"text","complete":"false"}
+  ],
+  "invalidStream": [
+    {"requestKey":"10000000-0000-4000-9000-000000000004"},
+    {"environment":"sandbox"},
+    {"runner":"other"},
+    {"records":[]},
+    {"generatedFiles":[{"name":"unknown.txt"}]}
+  ],
+  "invalidGenerate": [{"input":" "},{"userId":"other"},{"materials":[{"name":"../a.py","content":"invalid"}]},{"source":{"id":"unscoped"}},{"draft":{"expectedRevision":"3"}}],
+  "invalidRun": [{"input":[]},{"expectedRevision":"0"},{"contentDigest":"old"},{"approved":true},{"entrypoint":"run.py"}]
+}

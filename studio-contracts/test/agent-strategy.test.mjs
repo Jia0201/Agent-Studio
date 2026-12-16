@@ -1,0 +1,41 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import Ajv2020 from 'ajv/dist/2020.js';
+const load = file => JSON.parse(readFileSync(new URL('../' + file, import.meta.url)));
+const {base, cases} = load('fixtures/agent-strategy.json');
+const schema = load('schemas/agent-definition.v1.schema.json');
+const validate = new Ajv2020({strict:true}).compile(schema.$defs.execution);
+for (const sample of cases)
+  test('agent strategy ' + sample.name, () => {
+    assert.equal(validate({...base, ...sample.patch}), sample.valid, JSON.stringify(validate.errors));
+  });
+test('the builder model proposes only scoped references and no commands', () => {
+  const propose = new Ajv2020({strict:false}).compile(load('schemas/agent-builder-plan.v1.schema.json'));
+  const member = {name:'审核',role:'复核证据',id:'reviewer',deploymentId:'model2'};
+  const valid = execution => propose({reply:'调整',changes:{execution}});
+  assert.ok(valid({mode:'plan',members:[member]}));
+  assert.equal(valid({members:[{...member,deploymentId:'external'}]}),false);
+  assert.equal(valid({resources:{skill:[]}}),false);
+  assert.equal(valid({autoApprove:true}),false);
+  const draft = load('schemas/agent-builder.v1.schema.json').$defs.execution;
+  for (const [key, definition] of Object.entries(schema.$defs.execution.properties)) {
+    assert.deepEqual(draft.properties[key], definition);
+    assert.deepEqual(load('schemas/agent-builder-plan.v1.schema.json').$defs.execution.properties[key], definition);
+  }
+});
+test('TypeScript input validator agrees with Java and canonical wire cases', async () => {
+  const {execFileSync} = await import('node:child_process');
+  const {fileURLToPath} = await import('node:url');
+  const helper = fileURLToPath(new URL('./helpers/agent-strategy-zod.mjs', import.meta.url));
+  const result = execFileSync(process.execPath,['--experimental-strip-types', helper],{encoding:'utf8',timeout:30000});
+  assert.deepEqual(JSON.parse(result),cases.map(item => item.valid));
+});
+test('the execution pin carries the same policy and only the frozen root targets', () => {
+  const pin = load('schemas/model-pin.v1.schema.json').properties.studioExecution;
+  const {entryMemberKey, allowTargets, ...policy} = pin.properties;
+  assert.deepEqual(policy, schema.$defs.execution.properties);
+  assert.deepEqual(pin.required,[...schema.$defs.execution.required,'entryMemberKey','allowTargets']);
+  assert.equal(allowTargets.uniqueItems, true);
+  assert.deepEqual(entryMemberKey,schema.$defs.key);
+});

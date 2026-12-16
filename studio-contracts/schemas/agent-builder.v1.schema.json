@@ -1,0 +1,69 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "title":"Agent Builder user command v1",
+  "type":"object",
+  "required":["action","revision"],
+  "additionalProperties":false,
+  "properties":{
+    "action":{"enum":["start","message","edit","approve","reject","mode","undo","save"]},
+    "revision":{"type":"integer","minimum":0,"maximum":2147483646},
+    "mode":{"enum":["auto","smart","step"]},
+    "input":{"type":"string","minLength":1,"maxLength":4000,"pattern":"\\S"},
+    "fileAccess":{"const":true},
+    "attachments":{"type":"array","maxItems":8,"items":{"type":"object","additionalProperties":false,"required":["name","contentBase64"],"properties":{"name":{"type":"string","minLength":1,"maxLength":128},"contentBase64":{"type":"string","maxLength":1398104}}}},
+    "builderDeploymentId":{"$ref":"#/$defs/id"},
+    "draft":{"$ref":"#/$defs/draft"}
+  },
+  "if":{"properties":{"action":{"enum":["start","message"]}}},
+  "else":{"properties":{"fileAccess":false,"attachments":false}},
+  "oneOf":[
+    {"properties":{"action":{"const":"start"},"revision":{"const":0},"input":{"maxLength":500},"draft":false},"required":["input","builderDeploymentId","mode"]},
+    {"properties":{"action":{"const":"message"},"revision":{"minimum":1},"builderDeploymentId":false,"mode":false},"required":["input"]},
+    {"properties":{"action":{"const":"mode"},"revision":{"minimum":1},"input":false,"draft":false,"builderDeploymentId":false},"required":["mode"]},
+    {"properties":{"action":{"const":"edit"},"revision":{"minimum":1},"input":false,"mode":false,"builderDeploymentId":false},"required":["draft"]},
+    {"properties":{"action":{"const":"save"},"revision":{"minimum":1},"input":false,"mode":false,"builderDeploymentId":false}},
+    {"properties":{"action":{"enum":["approve","reject","undo"]},"revision":{"minimum":1},"input":false,"mode":false,"draft":false,"builderDeploymentId":false}}
+  ],
+  "$defs":{
+    "id":{"type":"string","pattern":"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"},
+    "ids":{"type":"array","maxItems":32,"uniqueItems":true,"items":{"$ref":"#/$defs/id"}},
+    "execution":{
+      "type":"object","additionalProperties":false,
+      "properties":{
+        "mode": {"enum":["react","plan"]},
+        "collaboration": {"enum":["single","supervisor","teams"]},
+        "leader": {"type":"string","pattern":"^[A-Za-z0-9_-]{0,57}$"},
+        "replan": {"type":"boolean"},
+        "showProgress": {"type":"boolean"},
+        "shareProgress": {"type":"boolean"},
+        "discussion": {"type":"boolean"},
+        "review": {"type":"boolean"},
+        "reassign": {"type":"boolean"},
+        "maxIterations": {"anyOf":[{"type":"integer","minimum":1,"maximum":32},{"const":""}]},
+        "timeoutSeconds": {"anyOf":[{"type":"integer","minimum":1,"maximum":300},{"const":""}]},
+        "maxTokens": {"anyOf":[{"type":"integer","minimum":0,"maximum":2147483647},{"const":""}]},
+        "steps": {"anyOf":[{"type":"integer","minimum":1,"maximum":100},{"const":""}]},
+        "replans": {"anyOf":[{"type":"integer","minimum":0,"maximum":20},{"const":""}]},
+        "parallelism": {"anyOf":[{"type":"integer","minimum":1,"maximum":8},{"const":""}]},
+        "rounds": {"anyOf":[{"type":"integer","minimum":1,"maximum":10},{"const":""}]},
+        "resources": {"type":"object","additionalProperties":false,"properties":{"skill":{"$ref":"#/$defs/ids"},"mcp":{"$ref":"#/$defs/ids"},"memory":{"$ref":"#/$defs/ids","maxItems":8}}},
+        "members": {"type":"array","maxItems":15,"items":{"type":"object","additionalProperties":false,"required":["id","name","role","deploymentId"],"properties":{"skillVersionIds":{"$ref":"#/$defs/ids"},"mcpConnectionIds":{"$ref":"#/$defs/ids"},"id":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,57}$"},"name":{"type":"string","maxLength":80},"role":{"type":"string","maxLength":240},"deploymentId":{"anyOf":[{"const":""},{"$ref":"#/$defs/id"}]}}}}
+      }
+    },
+    "draft":{
+      "type":"object","additionalProperties":false,
+      "required":["name","deploymentId","systemPrompt","skillVersionIds","mcpConnectionIds","memoryResourceIds"],
+      "properties":{
+        "runtime":{"enum":["agentscope","pi","google-adk"]},
+        "name":{"type":"string","maxLength":80},
+        "deploymentId":{"anyOf":[{"type":"null"},{"$ref":"#/$defs/id"}]},
+        "systemPrompt":{"type":"string","maxLength":32000},
+        "skillVersionIds":{"$ref":"#/$defs/ids"},
+        "knowledgeBindings":{"type":"array","maxItems":8,"uniqueItems":true,"items":{"type":"object","required":["id","revision"],"additionalProperties":false,"properties":{"id":{"type":"string","pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},"revision":{"type":"string","pattern":"^[1-9][0-9]{0,18}$"}}}},
+        "mcpConnectionIds":{"$ref":"#/$defs/ids"},
+        "memoryResourceIds":{"$ref":"#/$defs/ids","maxItems":8},
+        "execution":{"$ref":"#/$defs/execution"}
+      }
+    }
+  }
+}

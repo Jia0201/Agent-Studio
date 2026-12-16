@@ -1,6 +1,8 @@
 # Agent Studio 官方执行集成
 
-本工程是官方 AgentScope Java 2.0.4 / 完整 AgentScope Service 的适配扩展，不是另一套 ReAct 服务。官方源码、组件与补丁版本见 `components.lock.json`；控制面、数据面、队列、会话和运行事件仍由完整 Service 管理。
+默认[仅执行时隔离](../studio-contracts/docs/execution-isolation-v1.md)。网关进程内运行 AgentScope Java 2.0.5 Harness、Pi 或 Google ADK，普通对话无需 Docker。选择 [整会话隔离](../docs/changes/2026-12-15-session-sandbox.md) 后会话由独立节点执行。两种模式都固定底座、身份和修订，通过网关校验模型和工具权限，脚本只在独立节点的一次性容器运行。手动设置 off 可使用下述原生 Service 集成。具体开关见[部署说明](../studio-deploy/BACKENDS.md#三底座会话隔离)。
+
+本工程适配 AgentScope Java 2.0.5 和完整的 AgentScope Service。控制面、数据面、队列、会话和运行事件由官方 Service 管理。源码版本与补丁见 [组件锁文件](components.lock.json)，本地构建、会话兼容与回退见 [2.0.5 升级记录](../docs/changes/2026-12-13-agentscope-2.0.5.md)。
 
 ## 当前资源绑定
 
@@ -23,18 +25,17 @@
 要求：JDK 17 及以上、Maven 3.9.11，以及已锁定的官方依赖。
 
 ```sh
-cd /Users/ahs/project/Agents/AI-Studio/project/studio-agent-java
-mvn test
-mvn package
+# 在 project/ 根目录运行
+./mvnw -pl studio-agent-java -am clean verify
 ```
 
-产物为 `target/studio-agent-java-0.1.0.jar`，需加载到官方 Service 数据面的 classpath；本 JAR 不提供独立替代 ReAct 的启动入口。完整受控栈的本地启动使用 `../studio-deploy` 中的脚本，并保持旧平台关闭。
+产物为 `studio-agent-java/target/studio-agent-java-0.1.0.jar`，需加载到官方 Service 数据面的 classpath；本 JAR 不提供独立替代 ReAct 的启动入口。完整受控栈的本地启动使用 `../studio-deploy` 中的脚本，并保持旧平台关闭。
 
 运行环境需提供：
 
-- `STUDIO_MODEL_PIN_DIRECTORY`：平台产生的私有模型配置目录。
+- AgentScope、Pi 和 Google ADK 通过[内部模型接口](../studio-contracts/docs/internal-model-pin.md)按 SHA-256 读取快照，无法读取时停止本次解析。运行时无需挂载历史目录。
 - `STUDIO_MODEL_ALLOWED_ENDPOINTS`：逗号分隔的精确隔离测试端点。
-- `STUDIO_PLATFORM_RESOURCE_URL`：回环地址上的 Java 平台。
+- `STUDIO_PLATFORM_RESOURCE_URL` 指向 Java 平台。非回环地址须同时设置完全一致的 `STUDIO_TRUSTED_PLATFORM_ORIGIN`。
 - `STUDIO_PLATFORM_RESOURCE_TOKEN`：独立内部服务令牌；不写入仓库或日志。
 
 关闭新数据面及新网页入口即可停用新链路，不删除旧工程、旧会话或旧数据库记录。旧 Python 状态不能作为 Java 检查点加载。
@@ -59,7 +60,7 @@ mvn package
 
 真实成员边界持久为 `span.agent.start/end`，保留实际 `reply_id`、成员、子会话、source 和事件时间。重复委派使用不同官方子会话；文本缓冲按 source 隔离。子结果/推理存为 `agent.child_message/thinking`，根结果仍为 `agent.message`，公开聊天不混入子成员最终输出。当前没有采集根工具调用 ID 与子调用的直接关联字段，不补造该字段。
 
-验证以 `verification/fixed-team-build-20261101.json` 为准。受控测试使用进程内确定性模型和本机临时 HTTP MCP，覆盖实际官方主 Agent → 指定子 Agent → 指令 Skill 加载 → HTTP 只读工具 → 根最终结果；不代表远程正式 Service、Live 厂商或浏览器多成员验收通过。
+验证以 `../output/archive/2026-12-12/studio-agent-java/verification/fixed-team-build-20261101.json` 为准。受控测试使用进程内确定性模型和本机临时 HTTP MCP，覆盖实际官方主 Agent → 指定子 Agent → 指令 Skill 加载 → HTTP 只读工具 → 根最终结果；不代表远程正式 Service、Live 厂商或浏览器多成员验收通过。
 
 ## 固定 Skill 包参考文件（0006，尚未加载到共享服务）
 
@@ -69,7 +70,7 @@ mvn package
 
 官方默认 WebClient 缓冲不足以接收合法 1 MiB 二进制文件编码后的配置。补丁只把内部 session resolve 响应缓冲设为 16 MiB，超过时明确返回 502；其他官方客户端路径保持默认。平台另执行聚合 `definitionFiles` 序列化后 8 MiB 总预算，单文件解码后 1 MiB、单 Skill 包解码后 2 MiB 限制不变。默认 JDBC DefinitionStore 使用 PostgreSQL TEXT；CP 的独立 KV HTTP 1 MiB 限额不是此默认存储路径。
 
-`verification/skill-package-build-20261102.json` 记录实际命令、退出码、时间、补丁及隔离 JAR 哈希。隔离官方 reactor 的 **10 项测试通过并成功打包**：其中 2 项官方加载工具测试、2 项固定仓库测试、3 项实际主从/MCP及 deadline 回归、3 项真实本机 HTTP 配置大小测试。新链路实际经过子成员加载主指令、参考文件和二进制示例，再调用只读 MCP；未选成员没有执行。补丁已在临时目录实际重放，与构建源 7 个文件逐一比对一致。初次依赖解析、受控 fixture 和旧缓冲基线断言失败日志同样保留。
+`../output/archive/2026-12-12/studio-agent-java/verification/skill-package-build-20261102.json` 记录实际命令、退出码、时间、补丁及隔离 JAR 哈希。隔离官方 reactor 的 **10 项测试通过并成功打包**：其中 2 项官方加载工具测试、2 项固定仓库测试、3 项实际主从/MCP及 deadline 回归、3 项真实本机 HTTP 配置大小测试。新链路实际经过子成员加载主指令、参考文件和二进制示例，再调用只读 MCP；未选成员没有执行。补丁已在临时目录实际重放，与构建源 7 个文件逐一比对一致。初次依赖解析、受控 fixture 和旧缓冲基线断言失败日志同样保留。
 
 本轮只构建 `.local/verification/skill-package-20261102/upstream` 的隔离副本，未改共享上游源码、未替换运行制品、未重启服务。**共享 DP 尚未加载 0006，默认团队开关不变；不能把隔离测试通过当作已上线支持完整包。** 平台参考文件能力只有在确认实际数据面已加载对应补丁后才能启用。未验证远程完整 Service、Live 厂商及浏览器验收。停用新能力时停止新增相应配置派发，保留在途固定版本及历史数据；不要重放未知结果运行。
 
@@ -81,7 +82,7 @@ mvn package
 
 这不是旧版本正文恢复：上游文档变成 v2 后，即使旧配置固定 v1，也会拒绝读取，直到平台另行发布明确的新配置；本轮采用不可变初始投影，不能把 v2 或运行中变化静默当作 v1。
 
-实际受控验证见 `verification/fixed-memory-build-20261102.json` 及同目录完整日志。隔离官方 reactor **8 项通过并打包成功**（6 项新固定记忆测试、2 项官方只读访问回归）。测试包含同一批跨语言合同正反例、真实官方 ReAct 调用 `memory_store_read`、真实 Toolkit 对漂移文档返回错误而不泄露正文、白名单/多成员/写入拒绝。无独立记忆循环或平台数据库读取。补丁在临时目录重放后，5 个文件与构建源逐字节相同。
+实际受控验证见 `../output/archive/2026-12-12/studio-agent-java/verification/fixed-memory-build-20261102.json` 及同目录完整日志。隔离官方 reactor **8 项通过并打包成功**（6 项新固定记忆测试、2 项官方只读访问回归）。测试包含同一批跨语言合同正反例、真实官方 ReAct 调用 `memory_store_read`、真实 Toolkit 对漂移文档返回错误而不泄露正文、白名单/多成员/写入拒绝。无独立记忆循环或平台数据库读取。补丁在临时目录重放后，5 个文件与构建源逐字节相同。
 
 产物仅在 `.local/verification/fixed-memory-20261102/upstream`；未修改共享上游、0006 已验证产物或运行 JAR，未重启任何服务。**平台固定记忆能力开关保持默认关闭，只有实际加载 0007 后才可启用。** 本轮不代表远程 CP 存取、真实厂商或浏览器记忆链路验收通过；追加写、自动记忆管理、多成员记忆权限均未开放。
 
@@ -91,6 +92,95 @@ mvn package
 
 只有实际已知字段才输出；非 managed 执行没有 scope 时仅保留 `run_id`。缺失的生成代数默认值 0、空标识和解析产生的字符串 `null` 不当作采集证据。事件不包含整个 taskContext、租户或凭据，历史事件不会被补写。这些关联字段用于管理端 Debug；公开访客/H5仍应只获得安全状态和根输出。
 
-`verification/debug-correlation-build-20261102.json` 记录隔离构建命令、退出码、完成时间、源码补丁和 JAR 哈希。**25 项定向测试通过并成功打包**：4 项新关联测试通过实际 `SessionTurnRunner`/`AgentRun` 及可控构建等待验证持久化，另含 7 项准入、1 项状态 fencing、12 项事件映射、1 项 CP scope 回归。初次测试夹具因 Mockito 重载歧义编译失败，修正为明确字符串参数后通过，失败日志保留。
+`../output/archive/2026-12-12/studio-agent-java/verification/debug-correlation-build-20261102.json` 记录隔离构建命令、退出码、完成时间、源码补丁和 JAR 哈希。**25 项定向测试通过并成功打包**：4 项新关联测试通过实际 `SessionTurnRunner`/`AgentRun` 及可控构建等待验证持久化，另含 7 项准入、1 项状态 fencing、12 项事件映射、1 项 CP scope 回归。初次测试夹具因 Mockito 重载歧义编译失败，修正为明确字符串参数后通过，失败日志保留。
 
 未更改 0007 或共享上游源码/运行产物，未重启服务。新包仅在 `.local/verification/debug-correlation-20261102/upstream`；当前共享服务不能据此认定已有这些字段。独立 Debug 的定位/投影接口及前端接线另行验收，不将本轮构建称为远程或浏览器验证通过。
+
+## 多底座并存运行时（AgentScope / Pi / Google ADK）
+
+在保持原有官方 AgentScope 2.0.5 SPI（`PinnedModelProvider`、`PinnedModelTransport`、`ModelEvidenceMiddleware`）完全兼容的前提下，`studio-agent-java` 新增统一多底座网关（`io.agentstudio.agent.runtime.*`），支持三种 Agent 执行底座**同时并存**：
+
+| 底座 ID | 引擎标识 | 实现位置 | 核心能力 |
+|---|---|---|---|
+| `agentscope` | `agentscope-service-java-2.0.5` | `io.agentstudio.agent.runtime.agentscope` | 透明代理官方 AgentScope Service Gateway/Dataplane，保留原有控制面、数据面、调度器、固定团队与 SPI |
+| `pi` | `pi-agent-java-0.1.0` | `io.agentstudio.agent.runtime.pi` | 轻量多轮 Agent Loop、树状会话历史与 MySQL 持久化（兼容开发环境 JSONL）（`PiSessionTree`）、`beforeToolCall`/`afterToolCall` 工具钩子、Steering 队列、只读 Skill 与受控 MCP |
+| `google-adk` | `google-adk-java-1.16.0` | `io.agentstudio.agent.runtime.adk` | 直接集成官方 `com.google.adk:google-adk:1.16.0`，基于 `LlmAgent`、`InMemoryRunner`、自研 `StudioPinnedBaseLlm` 与 Skill/MCP `BaseTool` 执行 |
+
+### 启动时选择底座
+
+通过环境变量或启动参数指定默认底座与允许并存的底座集合（配置文件位于 `config/runtime/{development,test,production}.env`）：
+
+```sh
+# 1. 在 project/ 根目录构建并打包运行依赖
+./mvnw -pl studio-agent-java -am package
+
+# 2. 三底座同时并存启动，默认使用 AgentScope（可在前端动态切换）
+./studio-agent-java/bin/start-runtime.sh --runtime agentscope --enabled-runtimes agentscope,pi,google-adk
+
+# 3. 启动时直接将默认底座切换为 Pi
+STUDIO_AGENT_RUNTIME=pi ./studio-agent-java/bin/start-runtime.sh
+
+# 4. 启动时直接将默认底座切换为 Google ADK
+./studio-agent-java/bin/start-runtime.sh --runtime google-adk --port 18108
+```
+
+也可通过 Docker 目标 `runtime` 构建并启动：
+
+```sh
+docker build -f studio-agent-java/Dockerfile --target runtime -t studio-agent-runtime:0.1.0 .
+```
+
+### 多运行时网关的访问边界
+
+多底座网关默认监听 `127.0.0.1:18108`，对外暴露与 `studio-platform-java` 兼容的控制面/数据面 HTTP 与 SSE 协议，并新增底座管理接口：
+
+- `GET /api/v1/runtimes`：只返回底座公开信息和状态。隐藏私有网关地址和绑定明细，兼容字段 `bindings` 固定为空对象。
+- `PUT /api/v1/runtimes/active`：切换新会话的默认执行底座（`{"runtimeId": "agentscope" | "pi" | "google-adk"}`）。
+- `PUT /api/v1/runtimes/bindings/{agentId}` / `DELETE /api/v1/runtimes/bindings/{agentId}`：为指定 Agent 绑定或解除专属执行底座。
+
+仅允许浏览器读取能力目录和基础健康状态。前端 `/agent-runtime` 路由不得注入任何服务端令牌。切换底座和修改绑定需由完成操作权限检查的可信平台服务发起。已创建会话保持原底座。未接入受信平台代理的页面不能直接执行切换操作。
+
+生产或非回环监听须同时配置以下两个私密值，均为 32 至 4096 个可见 ASCII 字符。开发回环两项都缺失时仅开放 `GET /healthz` 和 `GET /api/v1/runtimes`。不得与上游网关、数据面或模型代理复用同一密钥。
+
+- `STUDIO_AGENT_RUNTIME_TOKEN` 对应平台连接该网关时集成配置中的 token。平台通过 Bearer 头访问控制接口。Agent、工作区、对话和会话事件接口同时校验 tenant 和 namespace。工作区发布后以作用域、版本和摘要固定内容。定义接口供平台核对模型和工具绑定，不开放浏览器访问。
+- `STUDIO_AGENT_RUNTIME_INTERNAL_TOKEN` 对应平台连接该网关时集成配置中的 internalToken。仅用于 `/api/sessions/{runtimeSessionId}/events` 的读取和中断，通过 `X-Builder-Internal-Token` 认证，`X-Builder-Internal-User` 必须等于该会话的 `namespace:<tenant>:<namespace>`。
+- 调用官方服务时单独使用 `STUDIO_AGENT_AGENTSCOPE_TOKEN` 和 `BUILDER_INTERNAL_TOKEN`。不会将平台入站令牌转发到上游。生产应在可信网络内通过 TLS 代理接入，禁止向公网暴露内部控制面。仅在平台选择该多运行时网关时更新集成 URL 和令牌；平台直连官方服务的配置保持不变。
+
+## 开源项目与致谢
+
+本模块集成并借鉴了以下优秀开源项目，在此标注来源、用途及许可证并致谢：
+
+| 开源项目 | 仓库链接 | 版本 | 许可证 | 引入 / 借鉴内容 |
+|---|---|---|---|---|
+| **AgentScope Java** | https://github.com/agentscope-ai/agentscope-java | `v2.0.5` | Apache-2.0 | 官方完整 AgentScope Service 控制面/数据面/调度器/网关及 `ModelProvider`/`MiddlewareBase` SPI 扩展体系 |
+| **Google Agent Development Kit (ADK) for Java** | https://github.com/google/adk-java | `1.16.0` | Apache-2.0 | 通过 Maven 官方依赖 `com.google.adk:google-adk:1.16.0` 直接集成 `LlmAgent`、`InMemoryRunner`、`BaseLlm`、`BaseTool`、`RunConfig` 与事件流运行引擎 |
+| **pi-mono**（Mario Zechner） | https://github.com/badlogic/pi-mono | — | MIT | 借鉴 `pi-agent-core` 极简多轮 Agent Loop、Steering 队列、`beforeToolCall`/`afterToolCall` 工具生命周期钩子与可分支树状 JSONL 会话设计 |
+| **pi-mono-java** | https://github.com/MarcelLeon/pi-mono-java | — | MIT | 参考其在 Java 生态下落地 `pi-mono` 核心抽象（`pi-core` / `pi-session` / 工具权限边界）的模块化工程思路 |
+
+### Pi 与 Google ADK 的 MCP 消费身份
+
+STUDIO_TRUSTED_MCP_ORIGIN 指向唯一受信的 Studio MCP 网关，默认 http://127.0.0.1:18105。非回环目标必须使用 HTTPS，生产需显式核对与平台签发地址一致。仅消费 /mcp/{资源ID}/{固定修订} 以及该版本对应的 Authorization Bearer。模型只能看到发现成功且在已授权清单中的工具。发现失败、重名工具、内置 Skill 工具名冲突、错误回包或回显消费凭据时拒绝使用。第三方 MCP 的真实上游凭据只保存在 MCP 网关授权域。
+
+### Pi 分支历史的 MySQL 切换
+
+此功能仅覆盖 Agent Studio 自管 Pi 会话树。AgentScope 私有表和模型固定配置保持原样。旧网关的在线会话注册表仍驻留内存，迁移历史不代表可恢复运行中的模型调用。
+
+1. 暂停新会话并排空，备份只读 JSONL 目录和目标库。每个历史文件须由运维提供归属确认，在备份目录写入 owners.tsv，逐行用制表符分隔 sessionId、tenant、namespace、agentId，省略表头。不得根据文件名猜测身份。未知归属、重复或清单遗漏时禁止迁移。
+2. 使用同一 MySQL 8.0 实例中的独立空逻辑库，手工执行 src/main/resources/db/pi-v1.sql，授予专用非 root 账号。通过私有配置设置 STUDIO_PI_JDBC_URL（如 `jdbc:mysql://host:3306/studio_pi_test?sslMode=VERIFY_IDENTITY`）、STUDIO_PI_JDBC_USER、STUDIO_PI_JDBC_PASSWORD 和唯一 STUDIO_PI_NODE_ID（1–1023）。
+3. 在 target 下执行 `java -cp 'studio-agent-java-0.1.0.jar:runtime-libs/*' io.agentstudio.agent.runtime.pi.PiMigration inspect /backup/pi`，复核统计和 SHA-256。首次空目录也须执行审查。维护窗口内用相同命令改为 `apply /backup/pi SHA256`，无历史首次部署才使用 apply-empty。每棵树按父子顺序回读，参数按类型和值校验，核验完成方能切换。若提交结果未知，先核实迁移标记，不重跑。
+4. 配置 STUDIO_PI_STORAGE_BACKEND=mysql 和 STUDIO_PI_MIGRATION_SHA256，使用已批准的摘要启动。停用数据库前停止写入并对账。尚无新增记录时可以使用旧模式和原备份，已有新增后须先导出并校验增量，禁止直接切回或删除数据库。
+
+生产配置和对应 Docker 镜像使用 `STUDIO_ENV=production`。启用 Pi 时，必须显式设置 `STUDIO_PI_STORAGE_BACKEND=mysql`、完整连接属性和已审核的迁移摘要。连接 URL 只允许指定目标库和校验证书选项，不接受账号密码。开发和测试环境未配置数据库时可保留文件模式。
+
+### 模型密钥的使用范围
+
+AgentScope 数据面、Pi 和 Google ADK 的 `platform-version` 均沿用平台凭据代理与配置摘要校验。历史环境引用需要改为运维审批的别名。以 `credentialRef=EXAMPLE` 为例，将模型完整基地址同时加入 `STUDIO_MODEL_ALLOWED_ENDPOINTS` 和 `STUDIO_MODEL_APPROVED_EXAMPLE_ENDPOINT`，使用独立私密变量 `STUDIO_MODEL_UPSTREAM_EXAMPLE` 注入单一密钥。每个别名只绑定一个完整目标，非回环地址必须使用 HTTPS；禁用从任意同名系统变量取值。开发、测试环境保留 `CONTROLLED_MODEL_KEY` 供已列入清单的 `http://127.0.0.1:18107/v1` 合成测试端点使用。生产环境不启用该兼容入口。切换前更新数据面与运行网关，禁止将密钥写入配置示例、Pin 文件和启动参数。
+
+
+## 托管会话输入事件回执
+
+在 0008 后应用 `patches/0009-managed-chat-input-receipt.patch` 并重建 aistiod。官方托管会话的用户消息写入成功后，控制面将本次数据面响应中的 inputEventSeq 和可用的 inputEventId 返回前端。只有同一会话内的单个有效输入事件可作为回执。无法解析时保留原接收语义，不重新派发。工作台按 [运行回执约定](../studio-contracts/docs/agent-builder.md) 匹配提交和运行。此补丁不改变工具权限、应用发布、引擎选择或任务调度。
+
+### 首页创建助手的记忆策略
+
+按 [组件锁文件](components.lock.json) 顺序继续应用 [0010](patches/0010-builder-no-memory-hooks.patch)，重建 `service-dataplane`。平台使用独立的创建助手定义保存提案和草稿。数据面只在模型为平台固定引用且定义中包含指定标记时关闭自动记忆提取，避免提案结束后额外请求一次模型。普通 Agent 仍按各自配置使用记忆。验证步骤见[首页创建与团队委派](../docs/changes/2026-12-14-agent-tool-confirmation.md)。

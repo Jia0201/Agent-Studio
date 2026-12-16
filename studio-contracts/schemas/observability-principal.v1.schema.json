@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:agent-studio:observability-principal:v1",
+  "title": "Observation service principal, scoped to a single workspace",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["token_sha256", "tenant_id", "workspace_id", "subject_id", "permissions"],
+  "properties": {
+    "token_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "tenant_id": {"$ref": "#/$defs/id"},
+    "workspace_id": {"$ref": "#/$defs/id"},
+    "subject_id": {"$ref": "#/$defs/id"},
+    "permissions": {
+      "type": "array",
+      "items": {"enum": ["read", "ingest", "admin"]},
+      "minItems": 1,
+      "uniqueItems": true
+    }
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9_.:@-]{1,64}$"}
+  }
+}

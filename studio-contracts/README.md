@@ -1,6 +1,20 @@
 # studio-contracts
 
-2026-11-02 增量：现有合同已增加体验应用/消费者、Skill 草稿文件与校验、MCP 工作区及固定团队。Node 119 项和 Java 11 个测试方法通过，Java 方法内消费共享正反例；详细边界见 `../studio-platform-java/docs/EXPERIENCE-WORKSPACE-INCREMENT-20261102.md` 与 `../studio-platform-java/docs/SKILL-REFERENCE-INCREMENT-20261102.md`。这不是在线服务或 Live 厂商验收。Java 可用 `-Dstudio.build.directory=<绝对目录>` 隔离构建输出，默认仍为 `target`。
+2026-12-16 新增[已发布智能体对话 API](docs/external-agent-v1.md)。[合同](schemas/external-agent.v1.schema.json)和[共享正反例](fixtures/external-agent-v1.json)覆盖默认 SSE、非流式 JSON、幂等重连和文件元数据。
+
+2026-12-15 新增[仅执行时隔离](docs/execution-isolation-v1.md)，平台和网关默认采用 execution。[会话模式正反例](fixtures/execution-isolation-v1.json)覆盖两种受控模式的回执和会话 ID 校验。
+
+2026-12-15 新增[个人 Agent 对话的 Python 分析工具](docs/agent-python-v1.md)。[执行和预览协议](schemas/agent-python-execution.v1.schema.json)及[共享样例](fixtures/agent-python-execution.json)覆盖按轮授权与单次确认，文件沿用[会话附件](docs/sandbox-files-v1.md)。
+
+2026-12-15 新增 [工作台知识库](docs/knowledge-v1.md)和[模型单轮知识上下文](docs/model-knowledge.md)。[知识库契约](schemas/knowledge.v1.schema.json)与[正反例](fixtures/knowledge-v1.json)由 Java 和 Node 共同验证。
+
+2026-12-15 增加 [Skill 智能创建和草稿试运行](docs/skill-builder.md)，覆盖助手生成、物料、修订校验和原请求核对。共享样例由 [skill-builder.test.mjs](test/skill-builder.test.mjs) 校验。
+
+2026-12-15 增加在线[隔离网关](docs/isolated-gateway-v1.md)、[会话节点](docs/session-sandbox-v1.md)和[获批脚本执行](docs/skill-sandbox-execute-v1.md)协议。共享 Schema 与正反例由 [sandbox-protocols.test.mjs](test/sandbox-protocols.test.mjs) 校验。生产节点使用 runsc，本机 runc 测试须显式启用。
+
+2026-12-14 新增 [session-probe/v1](schemas/session-probe.v1.schema.json) 和[共享用例](fixtures/session-probe.json)。仅限隔离节点与离线测试进程之间的标准输入输出。请求包含版本、底座、会话摘要和随机挑战，响应包含版本、底座、相同会话摘要、轮数和两轮历史摘要。每个进程只收一个请求，单向上限 4096 字节。禁止透传身份、对话、凭据、工具和启动参数。该摘要用于检查历史与响应对应关系，不提供身份认证或远程证明。详见[协议与验收](../docs/changes/2026-12-14-session-sandbox.md)。
+
+2026-11-02 增量：现有合同已增加体验应用/消费者、Skill 草稿文件与校验、MCP 工作区及固定团队。Node 119 项和 Java 11 个测试方法通过，Java 方法内消费共享正反例；详细边界见 `../docs/history/2026-11/EXPERIENCE-WORKSPACE-INCREMENT-20261102.md` 与 `../docs/history/2026-11/SKILL-REFERENCE-INCREMENT-20261102.md`。这不是在线服务或 Live 厂商验收。Java 可用 `-Dstudio.build.directory=<绝对目录>` 隔离构建输出，默认仍为 `target`。
 
 以下保留初始 G1 范围说明，旧测试数和待办不作为当前验收结论。
 
@@ -27,3 +41,36 @@ legacy 类型目前由旧合同提取，后续修改必须维护兼容性，不�
 固定配置是部署投影，不引入新的业务配置写入权威。
 
 使用上层 `project/` 的统一 Git 仓库和 `studio-v2` 分支；独立构建及合同制品边界不变，未发布包。
+
+## Java 平台自定义权限
+
+[角色创建合同](schemas/iam-role.v1.schema.json) 与 [正反例](test/iam-role.test.mjs) 由平台 MySQL 正式结构承载。工作台携带原会话，写请求沿用来源及 CSRF 校验。请求体中不接受租户、空间、管理员标记或任意 URL，范围由当前会话确定。
+
+| 接口 | 语义 |
+|---|---|
+| POST /api/iam/roles | 按合同创建角色，返回 roleId。同一范围内活动角色不可重名 |
+| GET /api/iam/roles/{scope} | 当前范围的管理员读取角色、权限、资源清单和分配 |
+| PUT 或 DELETE /api/iam/roles/{scope}/{roleId}/users/{userId} | 赋予或撤回角色。成员资格与授权独立校验 |
+| DELETE /api/iam/roles/{scope}/{roleId} | 停用并留痕。同名新角色不继承旧授权 |
+| GET /api/me/permissions | customMenus 为附加菜单地址，customGrants 为当前生效的附加授权。既有内置权限仍通过原账号接口返回 |
+| GET /api/me/sessions | 当前账号的有效会话。旧会话的 device_id 可能为空，不返回令牌及摘要 |
+| DELETE /api/me/sessions/{sessionId} | 仅撤销自己的指定会话，标识来自 session_id。撤销当前会话后需要重新认证 |
+
+scope 为 platform、tenant 或 space。菜单仅用于导航，其他接口独立鉴权。自定义接口许可包括平台租户列表、租户成员列表和本空间成员列表。prompt.edit 仅允许修改列表中的当前空间提示词，不能授权删除或读取凭据。已停用成员和角色不授予访问权限。
+
+`GET /api/iam/roles/{scope}/review` 需要该层级的 `{scope}.roles.review`。只返回[角色名称及权限代码](schemas/iam-review.v1.schema.json)，不返回分配、用户或资源标识。
+
+资源所有者同时具备当前空间的角色管理权限时，可显式委派以下[发布摘要](schemas/iam-summary.v1.schema.json)。每次请求重查成员、角色、同一角色的接口及资源许可，并确认资源仍属于授权人及当前租户和空间。原接口不带 `view=summary` 时仍执行原有完整权限检查。摘要只包含版本和发布时间，体验应用另含启停状态。不开放草稿、配置、执行权限、凭据或用户数据。
+
+| GET 路径 | permissions 需要包含 | resourceGrants 键 |
+| --- | --- | --- |
+| /api/agent-applications/{id}/versions?view=summary | space.agent.summary.read | agent |
+| /api/skill-workspaces/{id}/versions?view=summary | space.skill.summary.read | skill |
+| /api/studio/mcp-workspaces/{id}/versions?view=summary | space.mcp.summary.read | mcp |
+| /api/studio/experiences/{id}?view=summary | space.experience.summary.read | experience |
+
+示例仅允许查看一个 Agent 的发布摘要，类型对应的资源许可由服务端生成。每类资源最多指定 16 个 UUID，不支持通配符。
+
+```json
+{"scope":"space","name":"发布审阅","permissions":["space.agent.summary.read"],"resourceIds":[],"resourceGrants":{"agent":["10000000-0000-4000-9000-000000000001"]}}
+```

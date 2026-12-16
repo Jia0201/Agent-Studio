@@ -1,0 +1,398 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Studio scoped role write v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "scope",
+    "name",
+    "permissions",
+    "resourceIds"
+  ],
+  "properties": {
+    "scope": {
+      "enum": [
+        "platform",
+        "tenant",
+        "space"
+      ]
+    },
+    "name": {
+      "type": "string",
+      "pattern": "\\S",
+      "maxLength": 80
+    },
+    "permissions": {
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 32,
+      "items": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/menu"
+          },
+          {
+            "enum": [
+              "platform.tenants.read",
+              "tenant.members.read",
+              "space.members.read",
+              "prompt.edit",
+              "platform.roles.review",
+              "tenant.roles.review",
+              "space.roles.review",
+              "space.agent.summary.read",
+              "space.skill.summary.read",
+              "space.mcp.summary.read",
+              "space.experience.summary.read"
+            ]
+          }
+        ]
+      }
+    },
+    "resourceIds": {
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 64,
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]{1,64}$"
+      }
+    },
+    "resourceGrants": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "agent": {
+          "$ref": "#/$defs/resourceList"
+        },
+        "skill": {
+          "$ref": "#/$defs/resourceList"
+        },
+        "mcp": {
+          "$ref": "#/$defs/resourceList"
+        },
+        "experience": {
+          "$ref": "#/$defs/resourceList"
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "scope": {
+            "const": "platform"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "permissions": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/menu"
+                },
+                {
+                  "enum": [
+                    "platform.tenants.read",
+                    "platform.roles.review"
+                  ]
+                }
+              ]
+            }
+          },
+          "resourceIds": {
+            "type": "array",
+            "maxItems": 0
+          },
+          "resourceGrants": false
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "scope": {
+            "const": "tenant"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "permissions": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/menu"
+                },
+                {
+                  "enum": [
+                    "tenant.members.read",
+                    "tenant.roles.review"
+                  ]
+                }
+              ]
+            }
+          },
+          "resourceIds": {
+            "type": "array",
+            "maxItems": 0
+          },
+          "resourceGrants": false
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "scope": {
+            "const": "space"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "permissions": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/menu"
+                },
+                {
+                  "enum": [
+                    "space.members.read",
+                    "prompt.edit",
+                    "space.roles.review",
+                    "space.agent.summary.read",
+                    "space.skill.summary.read",
+                    "space.mcp.summary.read",
+                    "space.experience.summary.read"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "permissions": {
+            "type": "array",
+            "contains": {
+              "const": "prompt.edit"
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "resourceIds": {
+            "type": "array",
+            "minItems": 1
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "resourceIds": {
+            "type": "array",
+            "maxItems": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "permissions": {
+            "type": "array",
+            "contains": {
+              "const": "space.agent.summary.read"
+            }
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "resourceGrants"
+        ],
+        "properties": {
+          "resourceGrants": {
+            "type": "object",
+            "properties": {
+              "agent": true
+            },
+            "required": [
+              "agent"
+            ]
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "resourceGrants": {
+            "type": "object",
+            "properties": {
+              "agent": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "permissions": {
+            "type": "array",
+            "contains": {
+              "const": "space.skill.summary.read"
+            }
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "resourceGrants"
+        ],
+        "properties": {
+          "resourceGrants": {
+            "type": "object",
+            "properties": {
+              "skill": true
+            },
+            "required": [
+              "skill"
+            ]
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "resourceGrants": {
+            "type": "object",
+            "properties": {
+              "skill": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "permissions": {
+            "type": "array",
+            "contains": {
+              "const": "space.mcp.summary.read"
+            }
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "resourceGrants"
+        ],
+        "properties": {
+          "resourceGrants": {
+            "type": "object",
+            "properties": {
+              "mcp": true
+            },
+            "required": [
+              "mcp"
+            ]
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "resourceGrants": {
+            "type": "object",
+            "properties": {
+              "mcp": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "permissions": {
+            "type": "array",
+            "contains": {
+              "const": "space.experience.summary.read"
+            }
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "resourceGrants"
+        ],
+        "properties": {
+          "resourceGrants": {
+            "type": "object",
+            "properties": {
+              "experience": true
+            },
+            "required": [
+              "experience"
+            ]
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "resourceGrants": {
+            "type": "object",
+            "properties": {
+              "experience": false
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "menu": {
+      "enum": [
+        "menu.home",
+        "menu.experience",
+        "menu.templates",
+        "menu.mobile-home",
+        "menu.cards",
+        "menu.tenants",
+        "menu.settings",
+        "menu.playground",
+        "menu.observability",
+        "menu.evaluations",
+        "menu.skills",
+        "menu.mcp",
+        "menu.prompts",
+        "menu.models",
+        "menu.knowledge",
+        "menu.explore",
+        "menu.agents"
+      ]
+    },
+    "resourceList": {
+      "type": "array",
+      "uniqueItems": true,
+      "minItems": 1,
+      "maxItems": 16,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$"
+      }
+    }
+  }
+}

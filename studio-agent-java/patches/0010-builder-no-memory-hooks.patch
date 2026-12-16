@@ -1,0 +1,16 @@
+--- a/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/catalog/HarnessAgentBuildService.java
++++ b/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/catalog/HarnessAgentBuildService.java
+@@ -373,6 +373,13 @@
+         }
+         b.workspace(workspace);
+         b.stateStore(agentStateStore);
++        // The creation assistant owns its draft in Studio. Avoid a second model call on flush.
++        if (modelName != null
++                && modelName.matches("studio:[a-f0-9]{64}")
++                && resolved.definitionFiles() != null
++                && "1".equals(resolved.definitionFiles().get(".studio-builder-no-memory-v1"))) {
++            b.disableMemoryHooks();
++        }
+ 
+         List<AgentToolset> tools = snapshot.tools();
+         List<McpServerSpec> mcpServers = snapshot.mcpServers();

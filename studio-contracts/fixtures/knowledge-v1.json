@@ -1,0 +1,255 @@
+[
+  {
+    "part": "create",
+    "value": {
+      "name": "技术手册",
+      "description": "本租户共享"
+    },
+    "valid": true
+  },
+  {
+    "part": "create",
+    "value": {
+      "name": "x",
+      "tenantId": "a2e99693-8b5b-42f0-a8ad-d9b96bb910fe"
+    },
+    "valid": false
+  },
+  {
+    "part": "upload",
+    "value": {
+      "name": "demo.md",
+      "folder": "FAQ",
+      "contentBase64": "YWJj"
+    },
+    "valid": true
+  },
+  {
+    "part": "upload",
+    "value": {
+      "name": "demo.md",
+      "url": "https://example.org"
+    },
+    "valid": false
+  },
+  {
+    "part": "search",
+    "value": {
+      "query": "贷款条款",
+      "mode": "hybrid",
+      "limit": 5
+    },
+    "valid": true
+  },
+  {
+    "part": "search",
+    "value": {
+      "query": "abc",
+      "limit": 0
+    },
+    "valid": false
+  },
+  {
+    "part": "bindings",
+    "value": [
+      {
+        "id": "a2e99693-8b5b-42f0-a8ad-d9b96bb910fe",
+        "revision": "1"
+      }
+    ],
+    "valid": true
+  },
+  {
+    "part": "bindings",
+    "value": [
+      {
+        "id": "a2e99693-8b5b-42f0-a8ad-d9b96bb910fe",
+        "revision": 1
+      }
+    ],
+    "valid": false
+  },
+  {
+    "part": "analyze",
+    "value": {
+      "skillId": "a2e99693-8b5b-42f0-a8ad-d9b96bb910fe",
+      "revision": "2",
+      "startIndex": 0,
+      "count": 3,
+      "question": "求和"
+    },
+    "valid": true
+  },
+  {
+    "part": "analyze",
+    "value": {
+      "skillId": "a2e99693-8b5b-42f0-a8ad-d9b96bb910fe",
+      "revision": "2",
+      "startIndex": 0,
+      "count": 100,
+      "question": "求和"
+    },
+    "valid": false
+  },
+  {
+    "part": "citation",
+    "value": {
+      "number": 1,
+      "baseId": "a2e99693-8b5b-42f0-a8ad-d9b96bb910fe",
+      "documentId": "a2e99693-8b5b-42f0-a8ad-d9b96bb910fe",
+      "name": "说明.md",
+      "revision": "1",
+      "chunk": {
+        "index": 0,
+        "page": 0,
+        "startLine": 1,
+        "endLine": 3,
+        "heading": "办理"
+      }
+    },
+    "valid": true
+  },
+  {
+    "part": "create",
+    "value": {
+      "name": "A",
+      "embeddingId": "abc"
+    },
+    "valid": false
+  },
+  {
+    "part": "searchResult",
+    "value": {
+      "mode": "hybrid",
+      "tookMs": 2,
+      "hits": [
+        {
+          "baseId": "a2e99693-8b5b-42f0-a8ad-d9b96bb910fe",
+          "documentId": "a2e99693-8b5b-42f0-a8ad-d9b96bb910fe",
+          "name": "说明.md",
+          "revision": "1",
+          "chunk": {
+            "index": 0,
+            "page": 0,
+            "startLine": 1,
+            "endLine": 3,
+            "heading": "办理",
+            "text": "原文"
+          },
+          "score": 1,
+          "similarity": 1,
+          "exact": true,
+          "lexicalRank": 1,
+          "characterRank": 1,
+          "bm25": 0.4
+        }
+      ]
+    },
+    "valid": true
+  },
+  {
+    "part": "searchResult",
+    "value": {
+      "mode": "text",
+      "tookMs": 3,
+      "hits": [
+        {
+          "baseId": "a2e99693-8b5b-42f0-a8ad-d9b96bb910fe",
+          "documentId": "",
+          "name": "说明.md",
+          "revision": "1",
+          "chunk": {
+            "index": 0,
+            "page": 0,
+            "startLine": 1,
+            "endLine": 3,
+            "heading": "办理",
+            "text": "原文"
+          },
+          "score": 1,
+          "similarity": 1,
+          "exact": true,
+          "lexicalRank": 1,
+          "characterRank": 1,
+          "bm25": 0.4
+        }
+      ]
+    },
+    "valid": false
+  },
+  {
+    "part": "directory",
+    "value": {
+      "items": [],
+      "scripts": [],
+      "sandboxEnabled": false
+    },
+    "valid": true
+  },
+  {
+    "part": "directory",
+    "value": {
+      "items": [],
+      "scripts": []
+    },
+    "valid": false
+  },
+  {
+    "part": "create",
+    "value": {
+      "name": "资料库",
+      "modelId": "unused"
+    },
+    "valid": false
+  },
+  {
+    "part": "search",
+    "value": {
+      "query": "问题",
+      "mode": "embedding"
+    },
+    "valid": false
+  },
+  {
+    "part": "document",
+    "value": {
+      "id": "a2e99693-8b5b-42f0-a8ad-d9b96bb910fe",
+      "revision": "1",
+      "name": "手册.docx",
+      "folder": "资料",
+      "chunkCount": 2,
+      "updatedAt": 1000,
+      "size": 52428800
+    },
+    "valid": true
+  },
+  {
+    "part": "document",
+    "value": {
+      "id": "a2e99693-8b5b-42f0-a8ad-d9b96bb910fe",
+      "revision": "1",
+      "name": "手册.docx",
+      "folder": "资料",
+      "chunkCount": 2,
+      "updatedAt": 1000,
+      "size": 52428801
+    },
+    "valid": false
+  },
+  {
+    "part": "uploadMetadata",
+    "value": {
+      "name": "手册.docx",
+      "folder": "资料"
+    },
+    "valid": true
+  },
+  {
+    "part": "uploadMetadata",
+    "value": {
+      "name": "手册.docx",
+      "tenantId": "a2e99693-8b5b-42f0-a8ad-d9b96bb910fe"
+    },
+    "valid": false
+  }
+]

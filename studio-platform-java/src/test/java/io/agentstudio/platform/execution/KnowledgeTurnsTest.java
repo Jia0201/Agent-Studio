@@ -1,0 +1,171 @@
+package io.agentstudio.platform.execution;
+
+import static io.agentstudio.platform.persistence.ConfigurationStore.JSON;
+import static org.junit.jupiter.api.Assertions.*;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.sun.net.httpserver.HttpServer;
+import io.agentstudio.platform.compilation.DefinitionCompiler;
+import io.agentstudio.platform.context.KnowledgeAccess;
+import io.agentstudio.platform.context.WorkspacePrincipal;
+import io.agentstudio.platform.fixtures.ProjectionFixture;
+import io.agentstudio.platform.persistence.ConfigurationApiTest;
+import io.agentstudio.platform.persistence.ConfigurationStore;
+import io.agentstudio.platform.persistence.Jdbc;
+import io.agentstudio.platform.resources.Resources;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import org.h2.jdbcx.JdbcDataSource;
+import org.junit.jupiter.api.Test;
+
+/** Real save, compilation, dispatch, broker and run projection. Controlled retrieval and Service. */
+class KnowledgeTurnsTest implements KnowledgeAccess {
+    private final WorkspacePrincipal owner = new WorkspacePrincipal("tenant-a", "space-a", "user-a");
+    private final String base = UUID.randomUUID().toString();
+    private final String doc = UUID.randomUUID().toString();
+    private final AtomicInteger searches = new AtomicInteger();
+    private volatile boolean visible = true;
+
+    public ArrayNode catalog(WorkspacePrincipal principal) {
+        return JSON.createArrayNode();
+    }
+
+    public void require(WorkspacePrincipal principal, JsonNode pins) {
+        assertEquals(owner, principal);
+        assertEquals(base, pins.at("/0/id").asText());
+        assertEquals("1", pins.at("/0/revision").asText());
+    }
+
+    public boolean visible(WorkspacePrincipal principal, JsonNode pin, String id, String revision) {
+        return visible && owner.equals(principal) && base.equals(pin.path("id").asText())
+                && doc.equals(id) && "7".equals(revision);
+    }
+
+    public ArrayNode search(WorkspacePrincipal principal, JsonNode pins, String query) {
+        require(principal, pins);
+        searches.incrementAndGet();
+        var hits = JSON.createArrayNode();
+        hits.addObject().put("baseId", base).put("documentId", doc).put("name", "手册.md")
+                .put("revision", "7").putObject("chunk").put("index", 3).put("page", 0)
+                .put("startLine", 8).put("endLine", 12).put("heading", "保修").put("text", "保修期限为两年");
+        return hits;
+    }
+
+    @Test
+    void onlyAcknowledgedScopedTurnsResolveAndCiteWithRevocation() throws Exception {
+        var source = new JdbcDataSource();
+        source.setURL("jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL;DB_CLOSE_DELAY=-1");
+        try (var connection = source.getConnection()) { ProjectionFixture.install(connection); }
+        var db = new Jdbc(source);
+        var resources = new Resources(db, new byte[32], Set.of());
+        var store = new ConfigurationStore(source).knowledge(this);
+        var catalog = JSON.createObjectNode();
+        catalog.putArray("vaultIds");
+        catalog.putArray("models").addObject().put("tenantId", owner.tenantId())
+                .put("workspaceId", owner.workspaceId()).put("userId", owner.userId())
+                .put("id", "demo").put("revision", "1").putObject("configuration")
+                .put("modelName", "initial").put("credentialRef", "MODEL_KEY")
+                .put("baseUrl", "https://example.org/v1");
+        var compiler = new DefinitionCompiler(catalog, resources).knowledge(this);
+        var definition = JSON.readTree(ConfigurationApiTest.DEFINITION);
+        var member = (ObjectNode) definition.at("/members/0");
+        member.put("systemPrompt", "Explain").putObject("model").put("id", "demo").put("revision", "1");
+        member.putArray("knowledgeBindings").addObject().put("id", base).put("revision", "1");
+        var saved = store.save(owner, null, null, "agent", definition);
+        String model = compiler.compile(owner, saved).path("model").asText().substring(7);
+        String session = UUID.randomUUID().toString();
+        db.tx(c -> Jdbc.update(c, "INSERT INTO studio_agent_session_view"
+                + " (tenant_id,workspace_id,user_id,session_id,agent_id,configuration_revision,engine,"
+                + "created_at,official_session_id,official_runtime_session_id,official_chat_id)"
+                + " VALUES (?,?,?,?,?,1,'agentscope-service-java-2.0.5',?,?,?,?)",
+                owner.tenantId(), owner.workspaceId(), owner.userId(), session, saved.path("id").asText(),
+                "2026-11-02T00:00:00Z", "session", "runtime", "chat"));
+        var scopes = JSON.readTree("""
+                [{"tenantId":"tenant-a","workspaceId":"space-a","officialTenant":"default",
+                  "officialNamespace":"studio-tenant-a-space-a"}]
+                """);
+        var service = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var root = URI.create("http://127.0.0.1:" + service.getAddress().getPort());
+        String token = "synthetic-knowledge-reader-service-token";
+        var links = new ExecutionLinks(source, store, compiler,
+                new OfficialServiceClient(root, "controlled-token", scopes).runtime(root, token));
+        var message = new AtomicReference<String>();
+        var events = JSON.createArrayNode();
+        service.createContext("/api/", exchange -> {
+            try (exchange) {
+                boolean send = exchange.getRequestURI().getPath().endsWith("/turns");
+                if (send) message.set(JSON.readTree(exchange.getRequestBody()).path("message").asText());
+                byte[] bytes = JSON.writeValueAsBytes(send ? JSON.createObjectNode().put("status", "running") : events);
+                exchange.sendResponseHeaders(send ? 202 : 200, bytes.length);
+                exchange.getResponseBody().write(bytes);
+            }
+        });
+        service.createContext("/internal/agent-models/", new InternalModelAccess(resources, token).knowledge(links));
+        service.start();
+        try {
+            String question = "保修多久？";
+            var receipt = links.send(owner, session, "first", question);
+            assertFalse(receipt.toString().contains("knowledge"));
+            assertFalse(message.get().contains("两年"));
+            assertTrue(message.get().endsWith("\n" + question));
+            assertEquals(receipt, links.send(owner, session, "first", question));
+            assertEquals(1, searches.get());
+            assertThrows(ConfigurationStore.Failure.class,
+                    () -> links.send(owner, session, "forged", message.get()));
+            String turn = message.get().substring(KnowledgeTurns.PREFIX.length(), KnowledgeTurns.PREFIX.length() + 64);
+            var body = JSON.createObjectNode().put("turnId", turn)
+                    .put("questionSha256", ConfigurationStore.hash(question));
+            var client = HttpClient.newHttpClient();
+            var request = HttpRequest.newBuilder(root.resolve("/internal/agent-models/" + model + "/knowledge"))
+                    .POST(HttpRequest.BodyPublishers.ofString(body.toString()));
+            assertEquals(401, client.send(request.build(), HttpResponse.BodyHandlers.ofString()).statusCode());
+            event(events, "user.message").put("text", message.get());
+            event(events, "session.status_running").put("status", "running");
+            event(events, "session.run_started").put("run_id", "run-a");
+            event(events, "agent.message").put("text", "两年 [1] [99] [1]");
+            event(events, "session.status_idle").put("status", "idle");
+            var link = links.session(owner, session);
+            var unresolved = links.runtimeEvents(owner, session, "0");
+            assertFalse(LegacyExecutionProjection.runs(link, saved, unresolved).get(0).has("citations"));
+            var authenticated = request.header("Authorization", "Bearer " + token).build();
+            var context = client.send(authenticated, HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, context.statusCode(), context.body());
+            assertTrue(JSON.readTree(context.body()).path("context").asText().contains("两年"));
+            assertThrows(ConfigurationStore.Failure.class,
+                    () -> links.knowledge.resolve(JSON.createObjectNode().put("studioKnowledge", "b".repeat(64)), body));
+            body.put("questionSha256", ConfigurationStore.hash("different"));
+            assertEquals(403, client.send(request.POST(HttpRequest.BodyPublishers.ofString(body.toString())).build(),
+                    HttpResponse.BodyHandlers.ofString()).statusCode());
+            var raw = links.runtimeEvents(owner, session, "0");
+            assertFalse(raw.toString().contains(turn));
+            assertFalse(raw.toString().contains("保修期限"));
+            var run = LegacyExecutionProjection.runs(link, saved, raw).get(0);
+            assertEquals(question, run.path("input").asText());
+            assertEquals(1, run.path("citations").size(), run.toString());
+            assertEquals(doc, run.at("/citations/0/documentId").asText());
+            assertEquals(3, run.at("/citations/0/chunk/index").asInt());
+            assertEquals("7", run.at("/citations/0/revision").asText());
+            visible = false;
+            assertEquals(403, client.send(authenticated, HttpResponse.BodyHandlers.ofString()).statusCode());
+            raw = links.runtimeEvents(owner, session, "0");
+            assertFalse(LegacyExecutionProjection.runs(link, saved, raw).get(0).has("citations"));
+        } finally {
+            service.stop(0);
+        }
+    }
+
+    private static ObjectNode event(ArrayNode events, String type) {
+        int seq = events.size() + 1;
+        return events.addObject().put("id", "event-" + seq)
+                .put("seq", seq).put("type", type).putObject("payload");
+    }
+}

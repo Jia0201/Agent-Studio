@@ -1,29 +1,49 @@
 # Agent Studio Java 平台后端
 
-独立 Java HTTP 服务，管理平台配置、账户、租户/空间、个人模型资源和提示词。
+Spring Boot 4.0.4 平台服务，管理平台配置、账户、租户/空间、个人模型资源和提示词。
 不实现模型循环，不写官方 Service 的运行状态机、事件或租约。
-当前监听 127.0.0.1:18100；这是隔离开发链路，不是公网部署。
+开发配置默认监听 127.0.0.1:18100。Spring 负责装配和关闭现有 JDK HTTP 服务、连接池和工作台组件。
 
 ## 构建
 
 平台代码 release 17；本地完整官方 Service 链路使用 JDK 23。Maven 3.9.11。
-先安装语言无关合同 JAR，再独立构建本工程：
+从仓库根目录构建平台及其合同依赖。
 
 ```sh
-cd /Users/ahs/project/Agents/AI-Studio/project/studio-contracts
-JAVA_HOME=/usr/local/opt/openjdk@23/libexec/openjdk.jdk/Contents/Home \
- ../.local/toolchains/mcp-java/apache-maven-3.9.11/bin/mvn -o \
- -s ../.local/toolchains/mcp-java/settings.xml \
- -Dmaven.repo.local=/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository install
-cd /Users/ahs/project/Agents/AI-Studio/project/studio-platform-java
-JAVA_HOME=/usr/local/opt/openjdk@23/libexec/openjdk.jdk/Contents/Home \
- ../.local/toolchains/mcp-java/apache-maven-3.9.11/bin/mvn -o \
- -s ../.local/toolchains/mcp-java/settings.xml \
- -Dmaven.repo.local=/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository package
+# 在 project/ 根目录运行
+./mvnw -pl studio-platform-java -am clean verify
 ```
 
-产物 `target/studio-platform-java-0.1.0.jar`；不要并发运行同一工程的 package。
-正常联网构建也可使用已安装的 Maven 3.9.11 执行 `mvn install` / `mvn package`。
+产物位于 `studio-platform-java/target/studio-platform-java-0.1.0.jar`。
+
+容器和本地预览使用 Boot JarLauncher 加载 `io.agentstudio.platform.bootstrap.PlatformApplication`。旧 Main 仅为源码兼容入口。配置、线程池、访问日志和诊断命令见[平台运行说明](../docs/changes/2026-12-13-platform-boot.md)。
+
+## 可观测只读代理
+
+三个环境默认关闭代理。开启时通过 `studio-deploy/run_backend.py platform` 的私密环境文件或服务进程变量设置以下项。独立观测服务采用 MySQL 和[观测访问合同](../studio-contracts/docs/observability-access.md)，平台不读取观测库。
+
+| 变量 | 生效条件 |
+|---|---|
+| `STUDIO_OBS_PROXY_ENABLED` | 设为 `true` 后启动时检查地址与密钥 |
+| `STUDIO_OBS_URL` | 只填服务源地址。回环地址 `127.0.0.1`、`localhost` 允许 HTTP，其他主机要求 HTTPS |
+| `STUDIO_TRUSTED_OBS_ORIGIN` | 非回环地址必须与上项精确匹配 |
+| `STUDIO_OBS_PROXY_SECRET` | 两端使用同一随机密钥，UTF-8 至少 32 字节。仅注入平台和观测服务 |
+
+当前空间管理员或当前租户管理员登录后，可用站内会话访问 `GET /api/observability/v1/traces?limit=10` 等合同中的只读路径。平台依据有效会话签名，拒绝客户端提供租户或空间参数，校验响应中的范围和只读标志。写入、告警管理和外部通知不经过此代理。关闭开关并重启平台即停用代理，不改变采集端和历史数据。
+
+### 按需采集已完成的 Agent 运行
+
+此功能独立于只读代理，默认关闭。开启 `STUDIO_OBS_RUN_EXPORT_ENABLED=true` 时须同时设置 `STUDIO_OBS_URL` 和 `STUDIO_OBS_INGEST_FILE`，远端地址沿用上表约束。后者指向服务端只读私密文件，其中的 JSON 数组每条包含 `tenantId`、`workspaceId`、`token` 三个字符串。每个空间各用一个至少 32 字符的独立 Bearer 令牌，在观测服务配置中绑定同一租户、空间及仅 `ingest` 权限。平台不使用管理令牌或全局默认令牌。两端共同核对目标租户和空间。
+
+平台原本读取完整官方事件时，依据会话所属空间、真实起止时间及连续事件序号提取根 Run，只将标识、配置修订、引擎、状态、时间及事件序号发到 `POST /v1/spans`。不会发送对话内容、工具参数、错误原文或用户凭据。没有读取、仅增量读取、缺少实际起止时间、无法归属或结果未知时均不采集。模型广场不经过此路径。需要完整的主动采集时，继续配置独立 OTLP 或运行时上报。
+
+仅处理本进程启用后、最近 15 分钟内结束的运行。每进程最多记录 65,536 个近期发送标识，跨副本使用稳定 Trace 和 Span 标识。默认使用 2 个线程和 128 个队列位置，可通过 `STUDIO_POOL_OBSERVABILITY_THREADS`、`STUDIO_POOL_OBSERVABILITY_QUEUE` 调整。过载、网络异常及上报失败可能丢失观测记录，平台不会回放请求、补采旧历史或改变业务结果。关闭采集开关并重启平台即可停用。
+
+观测上报器正常停机时最多等待 6 秒让已接受的任务完成。超过期限将中断剩余任务并记录警告。进程强制退出、过载或上游不可用仍可能丢失遥测，不保证每条运行都有记录。
+
+## MySQL 正式结构
+
+开发、测试和生产使用同一份 [MySQL 定义](src/main/resources/db/platform/)。启动时检查校验标记、工作台所需视图、执行策略和事件分片，缺失则停止启动。每个写入进程独占一个 `STUDIO_SNOWFLAKE_NODE`（1–1023）。[初始化和运行方式](../studio-deploy/TEST-DATABASES.md)及[切换记录](../docs/changes/2026-12-15-platform-cutover.md)。
 
 ## 启动已有隔离环境
 
@@ -35,20 +55,45 @@ python3 studio-deploy/local_stack.py start --components platform,web
 ```
 
 此入口读取 Git 忽略的 `.local/v2-runtime` 私密配置，不读取 `studio/.env*`。
-`connections.json` 提供 MySQL/官方 PostgreSQL 连接；`accounts.json` 提供凭据加密主密钥、
-Cookie 配置和 CSRF 同源白名单；`assets.json` 提供独立 MinIO 测试桶配置。
-已建立的测试账号位于私密 `workbench-account.json`，不输出到日志或文档。
-新平台只使用已获授权的 `agent_studio_v2_test` 数据库和同名独立资产桶。
+新建测试环境的 `connections.json` 只记录地址，连接身份按[测试库说明](../studio-deploy/TEST-DATABASES.md)在运行时注入。
+`accounts.json` 提供 Cookie 配置和 CSRF 同源白名单，主密钥由独立的 `resource-key` 提供。
+`assets.json` 提供私有 MinIO 测试桶配置。初始化工具从 `STUDIO_TEST_BOOTSTRAP_PASSWORD` 获取初始密码，新的 `workbench-account.json` 只存账号标识。旧文件不自动改写。
+测试平台使用 `agent_studio_test` 及两个事件分片库。独立资产桶和官方 PostgreSQL 连接保持不变。
 头像读取要求登录，原始上传被解码并重编码为 PNG；不设置公共桶策略。
 
-单独部署平台时注入 `STUDIO_MYSQL_URL/USER/PASSWORD`、`STUDIO_ACCOUNT_CONFIG_FILE`、
-可选 `STUDIO_ASSET_CONFIG_FILE` 后运行 `java -jar target/studio-platform-java-0.1.0.jar`。
+单独部署平台时注入 `STUDIO_SNOWFLAKE_NODE`、`STUDIO_MYSQL_URL/USER/PASSWORD`、`STUDIO_ACCOUNT_CONFIG_FILE`、
+可选 `STUDIO_ASSET_CONFIG_FILE` 后运行 `java -Djava.awt.headless=true -jar target/studio-platform-java-0.1.0.jar`。
 
 可选环境变量 `STUDIO_MYSQL_NETWORK_INTERFACE` 让平台 MySQL 连接通过指定网卡直接建立 IPv4 套接字，跳过 JVM 的 SOCKS 代理。其他服务连接继续使用各自的网络配置。默认沿用系统路由。启动时会解析该网卡的当前地址，网卡不可用时启动报错。取消此变量并重启 Java 平台即可恢复默认路径。
 账户模式不要求测试 Bearer 身份。`STUDIO_PRINCIPALS_FILE` 只供明确启用的隔离测试使用。
-执行集成另外依赖 `STUDIO_OFFICIAL_INTEGRATION_FILE` 和 `STUDIO_MODEL_PIN_DIRECTORY`。
-主密钥必须稳定保管，改变它会导致已保存厂商凭据无法解密。
+执行集成依赖 `STUDIO_OFFICIAL_INTEGRATION_FILE`、账户资源与 `STUDIO_PLATFORM_RESOURCE_TOKEN`。模型和编译快照只读写当前 MySQL。数据面需配置匹配的内部鉴权和 `STUDIO_PLATFORM_RESOURCE_URL`。
+主密钥使用 `STUDIO_RESOURCE_KEY_FILE` 指向受限文件，内容是原有 32 字节密钥的 Base64 编码。需要沿用原密钥。更换必须先进行受控重加密和回读验证。
 服务启动不建表、不初始化账号、不导入旧业务数据。
+
+### 正式结构与离线维护
+
+当前 MySQL 表结构、事件分片及空库初始化见[测试库说明](../studio-deploy/TEST-DATABASES.md)，实库校验结果见[切换记录](../docs/changes/2026-12-15-platform-cutover.md)。服务启动仅验收结构和校验标记。在线读取仅接受绑定到凭据版本的密文、加密的 MCP 请求头和二进制 Skill 归档。
+
+离线维护命令依次使用 `dry-run` 预检和 `apply-frozen` 处理停写后的目标。每次操作后再执行 `dry-run` 验证变更数为零。已有环境未经核对不得重复导入。
+
+| 子命令 | 操作 |
+|---|---|
+| `credential-masks` | 验证旧密文、按用户与资源版本重新加密、核对解密结果，并更新掩码和内容摘要。平台 API Key 仅验证已有散列并规范掩码 |
+| `snapshot-headers` | 将编译快照中的旧请求头加密并转换文档字段 |
+| `skill-archives` | 校验旧对象和索引后生成二进制归档，保持资源标识和版本 |
+
+### 离线迁移模型与编译快照
+
+先冻结写入、备份源目录并完成业务表迁移。在已配置目标库和原资源密钥的隔离环境中执行以下命令。`FROZEN` 指向只读源目录，`VERIFIED` 指向源目录外一个尚不存在的目录，其父目录须已存在。`JAR` 指向平台构建产物。
+
+```sh
+STUDIO_MODEL_PIN_DIRECTORY="$FROZEN" STUDIO_CLASSIFIED_PIN_DIRECTORY="$VERIFIED" java -jar "$JAR" model-snapshots classify
+STUDIO_MODEL_PIN_DIRECTORY="$VERIFIED" java -jar "$JAR" model-snapshots dry-run
+# 核对分类结果、已发布版本和历史会话绑定后再写入目标库
+STUDIO_MODEL_PIN_DIRECTORY="$VERIFIED" java -jar "$JAR" model-snapshots apply-frozen
+```
+
+分类仅输出统计，导出目录权限为 0700，文件为 0600。未匹配的原件保持只读归档。早期团队编译键保留原值，不替代新策略键。没有归属的环境模型需要通过 `STUDIO_LEGACY_PIN_OWNERS_FILE` 指定逐项审核的指纹和编译键，两列以制表符分隔。不得用空目录导入成功来判定切换成功。对照原始清单复核未匹配文件、缺失定义和全部排除项后再切换，服务运行时不使用这些目录。
 
 ## 已承接的现有页面接口
 
@@ -70,12 +115,12 @@ Cookie 配置和 CSRF 同源白名单；`assets.json` 提供独立 MinIO 测试�
 | 模型操场 | `/api/runs`、`conversations`、`experiments`、`usage` | 单/双模型、持久 SSE、固定资源、取消及显式重试；与 Agent 运行分域 |
 | 版本与发布 | `/api/agent-applications/:id/versions`、`releases`、`publish`，`/api/agent-deployments/:id/rollback` | 官方固定配置注册成功后 CAS 切换正式版本，回滚保留历史 |
 
-资源普通读取没有定时任务。请求日志只有 requestId、路径、方法、状态和耗时。
+资源普通读取没有定时任务。访问日志记录服务端请求 ID、脱敏路由、方法、状态、排队时间和总耗时。
 数据库查询有超时；连接池最多 8，最少 0，不靠无限增大连接数隐藏慢查询。
 
 ## 数据归属与未完成边界
 
-V001/V002 配置及官方对象映射、V003 账户与资源、V004 模型操场、V005 发布指针由 Java 平台独占写入；
+Java 平台独占写入配置、官方对象映射、账户与资源、模型操场和发布指针。
 官方 CP/DP/RT PostgreSQL 仍由官方服务写入，未创建第二套 Run 状态机。
 MinIO 保存私有头像、Agent 图标、Skill 包和模型图片；MySQL 保存作用域、版本与内容指纹。
 
@@ -83,7 +128,11 @@ MinIO 保存私有头像、Agent 图标、Skill 包和模型图片；MySQL 保�
 模型操场已接入文本/图片对话、同步图片生成/编辑、embedding、rerank、TTS/ASR，以及异步图片/视频任务。具体协议、限制及受控验收见下方最新记录。私有媒体默认上限256MiB、账户配额10GiB；模型输入附件另限32MiB，不以存储上限代替模型输入限制。软删除保留历史引用。
 旧 Agent 页面已承接创建、保存、官方单 Agent 调试、测试集与固定版本测试批次；多成员执行及部分高级策略尚未完成。
 发布指针、回滚、网页发布入口及 API Key SSE 已接线；SSE 当前发送官方消息完成快照，并非逐 token 输出。已有会话固定原发布版本，下一轮自动切换尚未实现。
-Skill 包归档和独立 H5 已有实现与受控测试；脚本执行缺少批准的独立沙箱，保持不可用。知识产品/接口按用户要求暂停。H5 未完成内置浏览器视觉验收。
+Skill 包归档和独立 H5 已有实现与受控测试。平台默认[仅执行时隔离](../docs/changes/2026-12-15-execution-isolation.md)，脚本执行默认关闭。授权执行脚本需要单独启用脚本服务、审批策略和节点，普通对话不需要 Docker。H5 未完成内置浏览器视觉验收。
+
+已接入[个人调试对话的 Python 工具](../docs/changes/2026-12-15-agent-python.md)，模型按轮选择是否调用。需明确配置部署授权，工作台默认选择按需执行。
+
+[轻量知识库](../docs/changes/2026-12-15-knowledge.md) 使用平台资源版本和已有私有对象存储。工作台 [knowledge-v1 接口](../studio-contracts/docs/knowledge-v1.md) 支持租户目录、导入、原文查看、混合检索、脚本分析和删除。检索在 JVM 内完成。感谢 [Apache PDFBox](https://github.com/apache/pdfbox) 提供 PDF 文字提取能力，许可为 Apache-2.0。
 API Key 管理与消费身份已分离；外部 SSE 的鉴权、重连与未知结果保护通过受控 HTTP 测试，未做真实厂商或公网验收。
 
 新增数据库步骤、备份与停用方法见 `docs/model-playground-migration.md`、`docs/agent-publication-migration.md`。
@@ -93,11 +142,11 @@ API Key 管理与消费身份已分离；外部 SSE 的鉴权、重连与未知�
 
 ## 本批接口与验证
 
-2026-11-01 后端增量见 `docs/BACKEND-INCREMENT-20261101.md`；平台123项、共享Node合同44项和Java合同5项测试通过。与真实远程基础设施联调、浏览器验收分别记录，不以单测代替。新增接口复用已有资源版本、幂等、模型会话和发布表，本批无DDL。
+2026-11-01 后端增量见 `../docs/history/2026-11/BACKEND-INCREMENT-20261101.md`；平台123项、共享Node合同44项和Java合同5项测试通过。与真实远程基础设施联调、浏览器验收分别记录，不以单测代替。新增接口复用已有资源版本、幂等、模型会话和发布表，本批无DDL。
 
 ## 验证与回退
 
-`mvn package` 包含 HTTP/H2 回归；共享合同在 Java 和 TypeScript 使用同一批正反例。
+上述 Wrapper 构建包含 HTTP/H2 回归；共享合同在 Java 和 TypeScript 使用同一批正反例。
 真实 MySQL/MinIO 页面证据见 `../studio-web/output/accounts`、`output/resources`、`output/permissions`。
 它们含真实页面测试、独立尝试、时间与指纹；不是 Live 模型验证。
 
@@ -108,21 +157,21 @@ python3 studio-deploy/local_stack.py stop --components platform,web
 
 停用新入口即可隔离新链路。保留新增表/版本/审计和测试桶，不删表或覆盖旧库。
 旧平台本轮保持停止；恢复旧平台需要单独操作，停用新链路不会自动启动旧平台。
-V003 的备份、应用和恢复限制见 `ACCOUNTS-MIGRATION.md`。
+回退前先核对当前库版本和切换后的增量，详见[切换记录](../docs/changes/2026-12-15-platform-cutover.md)。
 
 ## 后续批次与运行实例
 
 前文为较早迁移基线；不要把它当作后续候选制品的完整功能清单。新代码、受控验证、运行实例加载分别记录：
 
-- 体验应用、Skills 草稿/导入/校验/发布、MCP 工作区与 HTTP 工具适配：`docs/EXPERIENCE-WORKSPACE-INCREMENT-20261102.md`。
-- 固定 Skill 附件与官方读取适配：`docs/SKILL-REFERENCE-INCREMENT-20261102.md`；默认不开启运行附件能力。
+- 体验应用、Skills 草稿/导入/校验/发布、MCP 工作区与 HTTP 工具适配：`../docs/history/2026-11/EXPERIENCE-WORKSPACE-INCREMENT-20261102.md`。
+- 固定 Skill 附件与官方读取适配：`../docs/history/2026-11/SKILL-REFERENCE-INCREMENT-20261102.md`；默认不开启运行附件能力。
 - OpenAI 同步图片生成/编辑、加密待归档结果与仅归档重试：`docs/model-media-migration-20261102.md`；`STUDIO_GENERATED_ASSET_DIRECTORY` 为持久私有目录。这是同步图片批次；后续异步任务、语音和大文件验收见最新记录。
 - Embedding、Rerank、TTS、ASR 与音频私有资产：`docs/model-structured-speech-migration-20261102.md`；均已接现有 Run 接口，实际验证边界见该文档。异步任务关联、查单、取消、恢复和归档见 `docs/model-async-runs-20261102.md`。
-- 单 Agent 固定只读记忆及消费者隔离：`docs/FIXED-MEMORY-INCREMENT-20261102.md`；`STUDIO_FIXED_MEMORY_ENABLED` 默认关闭，需官方补丁 0007，写记忆与团队记忆未开放。
-- Debug 实际 Attempt 关联与长连接权限撤销：`docs/DEBUG-INCREMENT-20261102.md`；官方补丁 0008 提供新增采集字段，旧证据仍显示未采集。
+- 单 Agent 固定只读记忆及消费者隔离：`../docs/history/2026-11/FIXED-MEMORY-INCREMENT-20261102.md`；`STUDIO_FIXED_MEMORY_ENABLED` 默认关闭，需官方补丁 0007，写记忆与团队记忆未开放。
+- Debug 实际 Attempt 关联与长连接权限撤销：`../docs/history/2026-11/DEBUG-INCREMENT-20261102.md`；官方补丁 0008 提供新增采集字段，旧证据仍显示未采集。
 
-2026-11-04 按用户要求启动新平台，平台加载已验收的 `9a46a1df…` 制品，MCP 加载 `d0c95e49…` 制品。官方服务与工作台健康检查通过；新增官方补丁及业务链路的运行验收仍须按各批次记录核对。当前状态和可复制命令见 `docs/MODEL-MEDIA-COMPLETE-20261104.md`。
+2026-11-04 按用户要求启动新平台，平台加载已验收的 `9a46a1df…` 制品，MCP 加载 `d0c95e49…` 制品。官方服务与工作台健康检查通过；新增官方补丁及业务链路的运行验收仍须按各批次记录核对。当前状态和可复制命令见 `../docs/history/2026-11/MODEL-MEDIA-COMPLETE-20261104.md`。
 
-历史91项模型验收：`docs/MODEL-OPERATIONS-VERIFICATION-20261102.md`。后续统一验收见 `docs/MODEL-MEDIA-COMPLETE-20261104.md`；历史证据不改写。
+历史91项模型验收：`../docs/history/2026-11/MODEL-OPERATIONS-VERIFICATION-20261102.md`。后续统一验收见 `../docs/history/2026-11/MODEL-MEDIA-COMPLETE-20261104.md`；历史证据不改写。
 
-跨模块定向回归、合同包和官方补丁边界核对：`docs/CROSS-MODULE-AUDIT-20261104.md`（51项通过；不代表当前全项目全量验收）。
+跨模块定向回归、合同包和官方补丁边界核对：`../docs/history/2026-11/CROSS-MODULE-AUDIT-20261104.md`（51项通过；不代表当前全项目全量验收）。

@@ -1,0 +1,55 @@
+[
+  {
+    "owner": "t/w/u",
+    "valid": true,
+    "created": {
+      "chat": {
+        "id": "chat_11111111111111111111111111111111",
+        "sessionId": "sbx_0123456789abcdef0123456789abcdef",
+        "runtimeSessionId": "sbx_0123456789abcdef0123456789abcdef",
+        "agentId": "test-agent",
+        "tenant": "test",
+        "namespace": "space",
+        "title": "Smoke",
+        "runtime": "agentscope",
+        "engine": "agentscope-service-java-2.0.5",
+        "runner": "harness",
+        "isolation": "session"
+      }
+    },
+    "accepted": {
+      "runtime": "agentscope",
+      "engine": "agentscope-service-java-2.0.5",
+      "isolation": "session",
+      "accepted": true,
+      "chatId": "chat_11111111111111111111111111111111",
+      "sessionId": "sbx_0123456789abcdef0123456789abcdef",
+      "runtimeSessionId": "sbx_0123456789abcdef0123456789abcdef",
+      "runId": "11111111-2222-4321-8123-123456789abc"
+    }
+  },
+  {
+    "owner": "Tenant_1/workspace-2/user_3",
+    "valid": true
+  },
+  {
+    "owner": "t/w/用户",
+    "valid": false
+  },
+  {
+    "owner": "t/w/u,t/w/u",
+    "valid": false
+  },
+  {
+    "owner": "t//u",
+    "valid": false
+  },
+  {
+    "owner": "t/w/u/other",
+    "valid": false
+  },
+  {
+    "owner": "",
+    "valid": false
+  }
+]

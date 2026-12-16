@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Isolated gateway v1 X-Studio-Owner header value",
+  "description": "Exactly one header with verified tenant, workspace and user IDs. The gateway checks ownership and scope on each session operation.",
+  "type": "string",
+  "pattern": "^[A-Za-z0-9_-]{1,64}/[A-Za-z0-9_-]{1,64}/[A-Za-z0-9_-]{1,64}$",
+  "$defs": {
+    "scope": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$"},
+    "sessionId": {"type": "string", "pattern": "^(?:sbx|exec)_[0-9a-f]{32}$"},
+    "sessionMode": {
+      "type": "object",
+      "if": {"properties": {"isolation": {"const": "execution"}}},
+      "then": {"properties": {
+        "sessionId": {"type": "string", "pattern": "^exec_"},
+        "runtimeSessionId": {"type": "string", "pattern": "^exec_"}
+      }},
+      "else": {"properties": {
+        "sessionId": {"type": "string", "pattern": "^sbx_"},
+        "runtimeSessionId": {"type": "string", "pattern": "^sbx_"}
+      }}
+    },
+    "chatId": {"type": "string", "pattern": "^chat_[0-9a-f]{32}$"},
+    "runId": {"type": "string", "pattern": "^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$"},
+    "runtime": {"enum": ["agentscope", "pi", "google-adk"]},
+    "engine": {"type": "string", "pattern": "\\S"},
+    "created": {
+      "type": "object", "additionalProperties": false, "required": ["chat"],
+      "properties": {
+        "chat": {
+          "$ref": "#/$defs/sessionMode",
+          "description": "The caller must check that runtimeSessionId equals sessionId.",
+          "type": "object", "additionalProperties": false,
+          "required": ["id", "sessionId", "runtimeSessionId", "agentId", "tenant", "namespace", "title",
+            "runtime", "engine", "isolation", "runner"],
+          "properties": {
+            "id": {"$ref": "#/$defs/chatId"},
+            "sessionId": {"$ref": "#/$defs/sessionId"},
+            "runtimeSessionId": {"$ref": "#/$defs/sessionId"},
+            "agentId": {"type": "string", "pattern": "\\S"},
+            "tenant": {"$ref": "#/$defs/scope"},
+            "namespace": {"$ref": "#/$defs/scope"},
+            "title": {"type": "string"},
+            "runtime": {"$ref": "#/$defs/runtime"},
+            "engine": {"$ref": "#/$defs/engine"},
+            "isolation": {"enum": ["session","execution"]},
+            "runner": {"type": "string"}
+          },
+          "oneOf": [
+            {"properties": {"runtime": {"const": "agentscope"}, "runner": {"const": "harness"}}},
+            {"properties": {"runtime": {"const": "pi"}, "runner": {"const": "pi"}}},
+            {"properties": {"runtime": {"const": "google-adk"}, "runner": {"const": "google-adk"}}}
+          ]
+        }
+      }
+    },
+    "fileContext": {
+      "type":"object","additionalProperties":false,"required":["runId","attachments"],
+      "properties":{
+        "runId":{"$ref":"#/$defs/runId"},
+        "attachments":{"type":"array","maxItems":8,
+          "items":{"type":"object","additionalProperties":false,"required":["id","name","size","sha256"],"properties":{"id":{"$ref":"#/$defs/runId"},"name":{"type":"string","minLength":1,"maxLength":128},"size":{"type":"integer","minimum":0,"maximum":1048576},"sha256":{"type":"string","pattern":"^[0-9a-f]{64}$"}}}}
+      }
+    },
+    "accepted": {
+      "$ref": "#/$defs/sessionMode",
+      "type": "object", "additionalProperties": false,
+      "required": ["runtime", "engine", "isolation", "accepted", "chatId", "sessionId", "runtimeSessionId", "runId"],
+      "properties": {
+        "runtime": {"$ref": "#/$defs/runtime"},
+        "engine": {"$ref": "#/$defs/engine"},
+        "isolation": {"enum": ["session","execution"]},
+        "accepted": {"const": true},
+        "runtimeSessionId": {"$ref": "#/$defs/sessionId"},
+        "inputEventSeq": {"type":"string", "pattern":"^[1-9][0-9]*$"},
+        "inputEventId": {"type":"string", "minLength":1, "maxLength":128},
+        "chatId": {"$ref": "#/$defs/chatId"},
+        "sessionId": {"$ref": "#/$defs/sessionId"},
+        "runId": {"$ref": "#/$defs/runId"}
+      }
+    },
+    "interrupt": {
+      "type": "object", "additionalProperties": false,
+      "required": ["runtime", "engine", "isolation", "accepted", "active", "runId"],
+      "properties": {
+        "runtime": {"$ref": "#/$defs/runtime"},
+        "engine": {"$ref": "#/$defs/engine"},
+        "isolation": {"enum": ["session","execution"]},
+        "accepted": {"type": "boolean"},
+        "active": {"type": "boolean"},
+        "runId": {"$ref": "#/$defs/runId"}
+      },
+      "oneOf": [
+        {"properties": {"accepted": {"const": true}, "active": {"const": true}}},
+        {"properties": {"accepted": {"const": false}, "active": {"const": false}}}
+      ]
+    },
+    "closed": {"const": {"status": "closed"}}
+  }
+}

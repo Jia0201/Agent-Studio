@@ -1,0 +1,177 @@
+package io.agentstudio.agent.runtime.gateway;
+
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.io.IOException;
+import java.net.Proxy;
+import java.net.URI;
+import java.time.Duration;
+import java.util.Map;
+import java.util.Set;
+import io.agentstudio.agent.runtime.support.SessionCall;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+
+/** Authenticated, bounded, single-attempt transport. No guest-supplied origins or headers. */
+final class SessionNode {
+    static final ObjectMapper JSON = new ObjectMapper()
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+            .enable(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY);
+    private static final int LIMIT = 1 << 20;
+    private static final Set<String> LOCAL = Set.of("localhost", "127.0.0.1");
+    private final OkHttpClient http = new OkHttpClient.Builder()
+            // The worker can be idle for minutes between steps, longer than a proxy keep-alive.
+            .connectionPool(new okhttp3.ConnectionPool(0, 1, java.util.concurrent.TimeUnit.SECONDS))
+            .proxy(Proxy.NO_PROXY).connectTimeout(Duration.ofSeconds(4))
+            .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
+            .readTimeout(Duration.ofSeconds(330)).build();
+    private final URI node;
+    private final String token;
+    private final URI platform;
+    private final String scriptToken;
+    private final String fileToken;
+    private final String runtime;
+
+    static String mode(Map<String,String> env) {
+        return env.getOrDefault("STUDIO_SESSION_SANDBOX_MODE", "execution");
+    }
+
+    SessionNode(Map<String,String> env, String host) {
+        boolean session = switch (mode(env)) {
+            case "required" -> true;
+            case "execution" -> false;
+            default -> throw new IllegalArgumentException("Invalid session mode");
+        };
+        node = session ? origin(env.get("STUDIO_SESSION_SANDBOX_URL")) : null;
+        token = session ? secret(env, "STUDIO_SESSION_SANDBOX_TOKEN") : null;
+        boolean test = enabled(env, "STUDIO_SESSION_SANDBOX_LOCAL_DOCKER");
+        if (test && (!Set.of("test","development").contains(env.getOrDefault("STUDIO_ENV", ""))
+                || !LOCAL.contains(host) || session && !LOCAL.contains(node.getHost())))
+            throw new IllegalArgumentException("Local Docker requires a loopback test profile");
+        runtime = test ? "runc" : "runsc";
+        boolean scripts = enabled(env, "STUDIO_SKILL_SANDBOX_ENABLED");
+        scriptToken = scripts ? secret(env, "STUDIO_SKILL_EXECUTION_TOKEN") : null;
+        fileToken = env.get("STUDIO_PLATFORM_RESOURCE_TOKEN");
+        platform = scripts || fileToken != null ? origin(env.get("STUDIO_PLATFORM_RESOURCE_URL")) : null;
+        if (fileToken != null && (!fileToken.matches("[!-~]{32,8192}")
+                || !LOCAL.contains(platform.getHost())
+                    && !platform.toString().equals(env.get("STUDIO_TRUSTED_PLATFORM_ORIGIN"))))
+            throw new IllegalArgumentException("Invalid file service configuration");
+        if (scripts && (scriptToken.equals(token)
+                || (!LOCAL.contains(platform.getHost())
+                    && !platform.toString().equals(env.get("STUDIO_TRUSTED_PLATFORM_ORIGIN")))))
+            throw new IllegalArgumentException("Invalid script service configuration");
+    }
+
+    private static URI origin(String address) {
+        if (address == null) throw new IllegalArgumentException("Sandbox origin required");
+        URI value = URI.create(address);
+        if (value.getHost() == null || value.getRawUserInfo() != null || value.getRawQuery() != null
+                || value.getFragment() != null || !Set.of("", "/").contains(value.getPath())
+                || value.getPort() == 0 || value.getPort() > 65535
+                || !("https".equals(value.getScheme())
+                    || "http".equals(value.getScheme()) && LOCAL.contains(value.getHost())))
+            throw new IllegalArgumentException("Invalid sandbox origin");
+        return value;
+    }
+
+    private static boolean enabled(Map<String,String> env, String name) {
+        return switch (env.getOrDefault(name, "false")) {
+            case "true" -> true;
+            case "false" -> false;
+            default -> throw new IllegalArgumentException("Invalid sandbox switch");
+        };
+    }
+
+    private static String secret(Map<String,String> env, String key) {
+        String value = env.getOrDefault(key, "");
+        if (!value.matches("[!-~]{32,4096}")) throw new IllegalArgumentException("Missing sandbox identity");
+        for (String other : Set.of("STUDIO_AGENT_RUNTIME_TOKEN", "STUDIO_AGENT_RUNTIME_INTERNAL_TOKEN",
+                "STUDIO_PLATFORM_RESOURCE_TOKEN", "SKILL_SANDBOX_AUTH_KEY")) {
+            if (value.equals(env.get(other))) throw new IllegalArgumentException("Shared service credential");
+        }
+        return value;
+    }
+
+    boolean scriptsEnabled() { return scriptToken != null; }
+    boolean filesEnabled() { return fileToken != null; }
+
+    JsonNode files(ObjectNode request, SessionCall transport) throws IOException {
+        if (!filesEnabled()) throw new IOException("File service unavailable");
+        return exchange(platform.resolve("/internal/agent-session-files"), fileToken,
+                "POST", request, 45, transport);
+    }
+
+    boolean executionOnly() { return node == null; }
+
+    boolean ready() {
+        if (executionOnly()) return true;
+        try {
+            var response = exchange(node.resolve("/internal/sandbox/ready"), token, "GET", null, 6);
+            return "ready".equals(response.path("status").textValue())
+                    && runtime.equals(response.path("runtime").textValue());
+        } catch (IOException failure) {
+            return false;
+        }
+    }
+
+    JsonNode step(String slot, ObjectNode request, SessionCall transport) throws IOException {
+        if (executionOnly()) throw new IllegalStateException("No session container in execution mode");
+        var result = exchange(node.resolve("/internal/sandbox/sessions/" + slot + "/step"),
+                token, "POST", request, 75, transport);
+        if (!result.isObject() || !request.get("id").equals(result.path("id")))
+            throw new IOException("Invalid sandbox response");
+        return result;
+    }
+
+    void destroy(String slot) throws IOException {
+        if (executionOnly()) throw new IllegalStateException("No session container in execution mode");
+        var result = exchange(node.resolve("/internal/sandbox/sessions/" + slot), token, "DELETE", null, 20);
+        if (!"closed".equals(result.path("status").textValue())) throw new IOException("Cleanup incomplete");
+    }
+
+    JsonNode python(ObjectNode request, SessionCall transport) throws IOException {
+        if (!scriptsEnabled()) throw new IOException("Script tools disabled");
+        // The worker's pending callback lease is 300s, including up to 180s waiting for approval.
+        return exchange(platform.resolve("/internal/agent-skills/python"), scriptToken,
+                "POST", request, 105, transport);
+    }
+
+    JsonNode script(ObjectNode request, SessionCall transport) throws IOException {
+        if (!scriptsEnabled()) throw new IOException("Script tools disabled");
+        var result = exchange(platform.resolve("/internal/agent-skills/execute"), scriptToken,
+                "POST", request, 325, transport);
+        if (!result.path("output").isTextual()) throw new IOException("Invalid script response");
+        return result;
+    }
+
+    private JsonNode exchange(URI uri, String secret, String method, ObjectNode payload, int timeout)
+            throws IOException {
+        return exchange(uri, secret, method, payload, timeout, null);
+    }
+
+    private JsonNode exchange(URI uri, String secret, String method, ObjectNode payload, int timeout,
+            SessionCall transport) throws IOException {
+        byte[] data = payload == null ? null : JSON.writeValueAsBytes(payload);
+        if (data != null && data.length > LIMIT) throw new IOException("Request too large");
+        Request request = new Request.Builder().url(uri.toString())
+                .header("Authorization", "Bearer " + secret)
+                .header("X-Required-Runtime", runtime)
+                .method(method, data == null ? null : SessionCall.once(data)).build();
+        var call = http.newCall(request);
+        if (transport != null) transport.watch(call);
+        call.timeout().timeout(timeout, java.util.concurrent.TimeUnit.SECONDS);
+        try (var response = call.execute()) {
+            if (response.code() != 200 || response.body() == null
+                    || uri.getPath().endsWith("/step")
+                            && !response.headers("X-Sandbox-Runtime").equals(java.util.List.of(runtime)))
+                throw new IOException("Sandbox request rejected");
+            int limit = uri.getPath().equals("/internal/agent-session-files") ? 4 * LIMIT : LIMIT;
+            byte[] raw = response.body().byteStream().readNBytes(limit + 1);
+            if (raw.length > limit) throw new IOException("Response too large");
+            return JSON.readTree(raw);
+        }
+    }
+}
