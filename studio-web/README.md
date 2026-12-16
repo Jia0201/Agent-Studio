@@ -61,4 +61,4 @@ pnpm dev
 
 ## 浏览器验收与历史脚本
 
-现有工作台测试入口见 `package.json`。使用内置浏览器验收页面，单元测试与历史截图分开记录。旧版直接启动本机 Chrome 的脚本已[归档](../output/README.md)，仅供核对历史流程，禁止执行。请求级检查 `tests/account-boundary-live.mjs` 和 `tests/pagination-live.mjs` 仍保留。执行前核实测试身份、环境与写入范围。
+现有工作台测试入口见 `package.json`。使用内置浏览器验收页面，单元测试与历史截图分开记录。旧版直接启动本机 Chrome 的脚本已在本机归档，仅供核对历史流程，禁止执行。请求级检查 `tests/account-boundary-live.mjs` 和 `tests/pagination-live.mjs` 仍保留。执行前核实测试身份、环境与写入范围。

@@ -9,7 +9,7 @@ project/
 ├── agent.md                协作入口
 ├── docs/                   项目决策、修改和变更记录
 ├── spce/                   团队开发规范与验收方法
-├── output/                 退役脚本、历史测试产物和隔离输出
+├── output/                 本机临时验证脚本、测试报告与历史归档，全部忽略
 ├── pom.xml                 Java 多模块构建与依赖管理
 ├── studio-contracts/       跨服务合同、JSON Schema、样例与测试
 ├── studio-mcp/             Java MCP 网关、管理接口与受控调用实现
@@ -22,7 +22,7 @@ project/
 ├── studio-eval-java/       独立 Java 评测服务
 ├── studio-deploy/          本地隔离启动、验证及旧部署保护
 ├── deploy-ai-studio.sh     已禁用的历史部署入口，执行即退出
-└── .local/toolchains/      本机验证工具，不提交 Git
+└── .local/                 本机私密配置、工具链与运行状态，全部忽略
 ```
 
 三套底座默认[仅执行时隔离](studio-contracts/docs/execution-isolation-v1.md)，普通对话在网关进程中运行，Python 和 Skill 脚本按次进入沙箱。可显式开启[整会话隔离](docs/changes/2026-12-15-session-sandbox.md)。独立沙箱源码位于 `studio-sandbox/`。[轻量知识库](docs/changes/2026-12-15-knowledge.md) 在平台进程内进行文本混合检索，同一租户的多个智能体可以挂载共享资料。
@@ -32,7 +32,7 @@ project/
 
 ## 协作与变更
 
-先读 [agent.md](agent.md) 和 [开发约定](spce/README.md)。在 [docs](docs/README.md) 检索项目决策和改动。旧脚本和报告按原路径归档，详见 [output](output/README.md)。[2026 年 11 月的仓库和测试库决策](docs/history/2026-11/REPOSITORY-AND-DB-DECISIONS.md) 保留当时的背景。
+先读 [agent.md](agent.md) 和 [开发约定](spce/README.md)。在 [docs](docs/README.md) 检索项目决策和改动。新克隆不含 `output/` 和 `.local/`，详见[本地产物与配置](docs/changes/2026-12-16-local-artifacts.md)。[2026 年 11 月的仓库和测试库决策](docs/history/2026-11/REPOSITORY-AND-DB-DECISIONS.md) 保留当时的背景。
 
 ## 工作入口
 

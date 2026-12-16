@@ -1,1 +1,0 @@
-The normal target/classes application classes and db resources disappeared during the full Surefire run. 123 executed or initialization entries: 6 passed, 117 class/resource-loading errors. This is not business acceptance. Root did not remove classes; exact external writer not established. Subsequent verification uses an isolated build output. No services restarted.

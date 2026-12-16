@@ -1,9 +1,10 @@
 # Agent Studio 项目记录
 
-这里记录项目为什么做某项决定、改了什么、如何验证和回退。日常开发规则见 [spce](../spce/README.md)，原始报告与退役脚本见 [output](../output/README.md)。
+这里记录项目为什么做某项决定、改了什么、如何验证和回退。日常开发规则见 [spce](../spce/README.md)。原始报告与退役脚本仅保存在本机。
 
 | 内容 | 入口 |
 |---|---|
+| 本地产物与配置 | [2026-12-16 停止跟踪 output，隔离本机私密配置](changes/2026-12-16-local-artifacts.md) |
 | Agent 编排与发布 | [2026-12-16 配置校验、资源选择、版本与发布](changes/2026-12-16-agent-editor-release.md) · [开放接口调用说明](../studio-contracts/docs/external-agent-v1.md) |
 | 工程和服务边界 | [0001 后端依赖、配置与归档](decisions/0001-backend-boundaries.md) |
 | 评测服务 | [2026-12-16 统一使用 studio-eval-java](changes/2026-12-16-eval-service.md) |
@@ -35,6 +36,6 @@
 
 - `decisions/编号-主题.md` 记录状态、背景、候选方案、选定方案、影响、替代关系和回退条件。
 - `changes/YYYY-MM-DD-主题.md` 记录代码和配置改动、关联决策、受影响的接口与数据、验证命令及结果、未验证项和回退操作。
-- 旧记录移入 `history/YYYY-MM/`。历史路径、版本、证据和当时结论按原文保留。根据[迁移清单](../output/archive/2026-12-12/manifest.tsv)查找已移动的文件，避免直接复用旧命令。
+- 旧记录移入 `history/YYYY-MM/`。历史路径、版本、证据和当时结论按原文保留。迁移清单随原始材料在本机归档，避免直接复用旧命令。
 
 更新索引时一并检查引用。敏感数据及未脱敏日志不得写入文档。

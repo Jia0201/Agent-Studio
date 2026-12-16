@@ -1,4 +1,0 @@
--------------------------------------------------------------------------------
-Test set: io.agentstudio.platform.StudioDirectoryApiTest
--------------------------------------------------------------------------------
-Tests run: 11, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.428 s -- in io.agentstudio.platform.StudioDirectoryApiTest

@@ -1,1 +1,0 @@
-Evidence produced by the separate studio-web owner thread, copied read-only by backend owner. No browser screenshot or live backend integration acceptance. No shared Java services restarted.

@@ -38,6 +38,8 @@
 !studio-observability/src/main/
 !studio-observability/src/main/**
 # Never include local credentials from an otherwise permitted source directory.
+**/.local
+**/output
 **/.env*
 **/*.env
 **/*.key

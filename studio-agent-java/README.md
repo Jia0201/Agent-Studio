@@ -60,7 +60,9 @@
 
 真实成员边界持久为 `span.agent.start/end`，保留实际 `reply_id`、成员、子会话、source 和事件时间。重复委派使用不同官方子会话；文本缓冲按 source 隔离。子结果/推理存为 `agent.child_message/thinking`，根结果仍为 `agent.message`，公开聊天不混入子成员最终输出。当前没有采集根工具调用 ID 与子调用的直接关联字段，不补造该字段。
 
-验证以 `../output/archive/2026-12-12/studio-agent-java/verification/fixed-team-build-20261101.json` 为准。受控测试使用进程内确定性模型和本机临时 HTTP MCP，覆盖实际官方主 Agent → 指定子 Agent → 指令 Skill 加载 → HTTP 只读工具 → 根最终结果；不代表远程正式 Service、Live 厂商或浏览器多成员验收通过。
+历史验证记录仅保存在原验证机。下文的 `output/` 路径不随 Git 分发。
+
+当时的验证以 `../output/archive/2026-12-12/studio-agent-java/verification/fixed-team-build-20261101.json` 为准。受控测试使用进程内确定性模型和本机临时 HTTP MCP，覆盖实际官方主 Agent → 指定子 Agent → 指令 Skill 加载 → HTTP 只读工具 → 根最终结果；不代表远程正式 Service、Live 厂商或浏览器多成员验收通过。
 
 ## 固定 Skill 包参考文件（0006，尚未加载到共享服务）
 

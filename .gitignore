@@ -1,5 +1,8 @@
-# Local toolchains, reversible Git metadata backups and editor state
-/.local/
+# Private configuration, toolchains and local artifacts in every project
+.local/
+output/
+
+# Editor state
 .DS_Store
 .idea/
 *.iml
@@ -10,7 +13,6 @@ target/
 dist/
 build/
 coverage/
-output/
 data/
 runtime-data/
 test-results/
@@ -31,14 +33,6 @@ __pycache__/
 *.key
 *.p12
 *.pfx
-
-# Only the indexed historical archive is shared. Tool outputs and local evidence stay private.
-!/output/
-/output/*
-!/output/README.md
-!/output/archive/
-/output/archive/*
-!/output/archive/2026-12-12/
 
 # Local authentication state, runtime dumps and deployment secrets
 *.jks
