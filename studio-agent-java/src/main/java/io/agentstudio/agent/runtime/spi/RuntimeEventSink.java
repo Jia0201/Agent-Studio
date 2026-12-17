@@ -18,5 +18,9 @@ public interface RuntimeEventSink {
 
     List<RuntimeEvent> list(String sessionId, long after, int limit);
 
+    default List<RuntimeEvent> sessionTranscript(String sessionId, long after) {
+        return list(sessionId, after, 1000);
+    }
+
     AutoCloseable subscribe(String sessionId, long after, Consumer<RuntimeEvent> listener);
 }

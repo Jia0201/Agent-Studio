@@ -7,12 +7,16 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import io.agentstudio.platform.applications.AgentApiKeys;
+import io.agentstudio.platform.applications.AgentApplicationsApi;
 import io.agentstudio.platform.execution.ExecutionLinks;
+import io.agentstudio.platform.execution.OfficialServiceClient;
 import io.agentstudio.platform.http.PlatformServer;
 import io.agentstudio.platform.http.WorkbenchFixture;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.identity.Passwords;
 import io.agentstudio.platform.persistence.ConfigurationStore;
+import io.agentstudio.platform.resources.SessionFiles;
+import io.agentstudio.platform.resources.SkillPackagesApi;
 
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
@@ -83,6 +87,7 @@ class PublishedChannelsApiTest {
         external = new ExternalAgentApi(f.resources, f.published, accounts, 60, 5);
         api.externalAgents = external;
         api.publishedChannels = new PublishedChannelsApi(f.resources, f.published);
+        api.agentApplications = new AgentApplicationsApi(f.store, f.resources, f.execution);
         platform = new PlatformServer(0, f.store, Map.of(), f.execution, api.build());
         platform.start();
         base = "http://127.0.0.1:" + platform.port();
@@ -137,6 +142,128 @@ class PublishedChannelsApiTest {
                 404,
                 client.send(request.build(), HttpResponse.BodyHandlers.ofString()).statusCode());
         assertEquals(1, f.turns.get());
+    }
+
+    private JsonNode workbench(String method, String route, int expected) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create(base + "/api/agent-applications/" + f.app + route))
+                .header("Cookie", "studio_session=" + cookie)
+                .header("Origin", "http://127.0.0.1:5180").header("X-Studio-Request", "1")
+                .method(method, HttpRequest.BodyPublishers.noBody()).build();
+        var result = client.send(request, HttpResponse.BodyHandlers.ofString());
+        assertEquals(expected, result.statusCode(), result.body());
+        return ConfigurationStore.JSON.readTree(result.body());
+    }
+
+    @Test
+    void plazaOnlyListsAndDeletesItsCurrentReleaseWithNoScriptPermissions() throws Exception {
+        String filter = "?deploymentId=" + deployment;
+        var published = f.published.send(f.actor, f.app, null, "not web", "channel");
+        var debug = f.execution.createDebugSession(f.actor.principal(), f.app, 1L, "personal", null);
+        var request = HttpRequest.newBuilder(URI.create(base + "/api/agent-deployments/" + deployment + "/runs"))
+                .header("Cookie", "studio_session=" + cookie)
+                .header("Origin", "http://127.0.0.1:5180").header("X-Studio-Request", "1")
+                .header("Content-Type", "application/json").header("Idempotency-Key", "from-web")
+                .POST(HttpRequest.BodyPublishers.ofString(json(Map.of("input", "hello")))).build();
+        var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+        assertEquals(202, response.statusCode(), response.body());
+        String id = ConfigurationStore.JSON.readTree(response.body()).path("sessionId").asText();
+        assertTrue(f.execution.plazaSession(f.actor.principal(), id));
+        assertFalse(f.execution.debugSession(f.actor.principal(), id));
+        assertFalse(f.execution.pythonSession(f.actor.principal(), id, f.app, 1L));
+        String firstKey = ConfigurationStore.hash("published:" + f.app + ":"
+                + ConfigurationStore.hash("web:" + deployment + ":from-web"));
+        assertEquals("IDEMPOTENCY_CONFLICT", assertThrows(ConfigurationStore.Failure.class,
+                () -> f.execution.createDebugSession(f.actor.principal(), f.app, 1L, firstKey, null)).getMessage());
+        var items = workbench("GET", "/sessions" + filter + "&page=1&pageSize=10", 200);
+        assertEquals(1, items.path("total").asInt());
+        assertEquals(id, items.at("/items/0/sessionId").asText());
+        assertEquals("SESSION_ACTIVE", items.at("/items/0/deleteBlockedReason").asText());
+        var run = workbench("GET", "/runs" + filter + "&sessionId=" + id, 200).at("/items/0");
+        assertEquals(run.path("id"), items.at("/items/0/lastRunId"));
+        assertEquals(run.path("traceId"), items.at("/items/0/traceId"));
+        assertEquals(debug.get("id"), workbench("GET", "/sessions", 200).at("/items/0/sessionId"));
+        workbench("GET", "/sessions?deploymentId=" + UUID.randomUUID(), 404);
+        workbench("GET", "/runs?sessionId=" + id, 404);
+        workbench("GET", "/runs" + filter + "&sessionId=" + debug.get("id").asText(), 404);
+        workbench("DELETE", "/sessions/" + id, 404);
+        workbench("DELETE", "/sessions/" + published.get("sessionId").asText() + filter, 404);
+        workbench("DELETE", "/sessions/" + id + filter, 409);
+        assertThrows(ConfigurationStore.Failure.class, () -> f.published.send(f.actor, f.app, id, "bad", "cross"));
+        var link = f.execution.session(f.actor.principal(), id);
+        f.events.get(link.get("officialRuntimeSessionId").asText()).add(node(Map.of(
+                "type", "session.status_idle", "seq", 3, "payload", Map.of())));
+        assertTrue(workbench("DELETE", "/sessions/" + id + filter, 200).path("deleted").asBoolean());
+        assertEquals(0, workbench("GET", "/sessions" + filter, 200).path("total").asInt());
+        workbench("GET", "/runs" + filter + "&sessionId=" + id, 404);
+        var replay = client.send(request, HttpResponse.BodyHandlers.ofString());
+        assertEquals(409, replay.statusCode(), replay.body());
+        assertEquals("SESSION_DELETED", ConfigurationStore.JSON.readTree(replay.body()).path("error").asText());
+        assertEquals(2, f.turns.get());
+    }
+
+    @Test
+    void plazaCannotContinueOrReadAFormerReleaseThroughSameDeployment() throws Exception {
+        var sent = f.published.sendPlaza(f.actor, f.app, null, "hello", "first", deployment, null);
+        String id = sent.get("sessionId").asText();
+        f.store.save(f.actor.principal(), f.app, 1L, "edit", f.definition("Second"));
+        f.publish(2, 1);
+        assertFalse(f.execution.plazaSession(f.actor.principal(), id));
+        assertEquals(0, workbench("GET", "/sessions?deploymentId=" + deployment, 200).path("total").asInt());
+        workbench("DELETE", "/sessions/" + id + "?deploymentId=" + deployment, 404);
+        workbench("GET", "/runs?sessionId=" + id + "&deploymentId=" + deployment, 404);
+        assertThrows(ConfigurationStore.Failure.class,
+                () -> f.published.sendPlaza(f.actor, f.app, id, "no", "new", deployment, null));
+        assertEquals(1, f.turns.get());
+    }
+
+    @Test
+    void plazaFileSupportUsesPublishedRevisionAndRejectsBeforeCreatingManagedSession() throws Exception {
+        platform.close();
+        f.execution = ChannelFileFixture.downloads(f.resources, f.store);
+        var endpoint = URI.create("http://127.0.0.1:" + f.server.getAddress().getPort());
+        f.execution.nativeAgentScope(new OfficialServiceClient(endpoint, "a".repeat(32))
+                .runtime(endpoint, "b".repeat(32)).dynamicScopes("default"));
+        f.execution.sessionFiles(new SessionFiles(f.resources, new SkillPackagesApi.Blobs() {
+            public void put(String key, byte[] bytes) { fail("metadata check cannot upload"); }
+            public byte[] get(String key) { throw new AssertionError("metadata check cannot download"); }
+        }, true));
+        f.execution.enableNativeTools(null);
+        f.published = new PublishedExecution(f.store, f.resources, f.execution, f.publications);
+        startServer();
+        var root = base + "/api/agent-deployments/" + deployment;
+        var capability = HttpRequest.newBuilder(URI.create(root + "/agent-session-files")).GET();
+        assertEquals(401, client.send(capability.build(), HttpResponse.BodyHandlers.ofString()).statusCode());
+        capability.header("Cookie", "studio_session=" + cookie);
+        var draft = (com.fasterxml.jackson.databind.node.ObjectNode) f.definition("Managed");
+        draft.putObject("execution").put("mode", "plan").put("collaboration", "single")
+                .put("leader", "").put("replan", false).put("showProgress", true).put("shareProgress", false)
+                .put("discussion", false).put("review", false).put("reassign", false).put("maxIterations", 4)
+                .put("timeoutSeconds", 10).put("maxTokens", "").put("steps", 4)
+                .put("replans", 0).put("parallelism", 1).put("rounds", 2);
+        var fixed = f.store.save(f.actor.principal(), f.app, 1L, "edited", draft);
+        var before = client.send(capability.build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, before.statusCode(), before.body());
+        assertEquals(node(Map.of("enabled", true, "scriptFiles", true)), ConfigurationStore.JSON.readTree(before.body()));
+        f.publish(2, 1);
+        var after = client.send(capability.build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, after.statusCode(), after.body());
+        assertEquals(node(Map.of("enabled", false, "scriptFiles", false)), ConfigurationStore.JSON.readTree(after.body()));
+        var text = f.execution.files(node(Map.of("fileAccess", true)));
+        assertTrue(text.isEmpty());
+        f.execution.checkPublishedAttachments(fixed, text);
+        var request = HttpRequest.newBuilder(URI.create(root + "/runs"))
+                .header("Cookie", "studio_session=" + cookie)
+                .header("Origin", "http://127.0.0.1:5180").header("X-Studio-Request", "1")
+                .header("Content-Type", "application/json").header("Idempotency-Key", "with-file")
+                .POST(HttpRequest.BodyPublishers.ofString(json(Map.of("input", "read", "fileAccess", true,
+                        "attachments", List.of(Map.of("name", "sample.txt", "contentBase64", "YWJj")))))).build();
+        var rejected = client.send(request, HttpResponse.BodyHandlers.ofString());
+        assertEquals(422, rejected.statusCode(), rejected.body());
+        assertEquals("AGENTSCOPE_NATIVE_FILES_UNSUPPORTED",
+                ConfigurationStore.JSON.readTree(rejected.body()).path("error").asText());
+        assertEquals(0, f.turns.get());
+        assertTrue(f.events.isEmpty());
+        assertTrue(f.db.read(c -> rows(c, "SELECT session_id FROM studio_agent_session_view")).isEmpty());
     }
 
     @Test

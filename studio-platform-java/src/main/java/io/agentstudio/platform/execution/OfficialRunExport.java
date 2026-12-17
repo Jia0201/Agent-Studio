@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import io.agentstudio.platform.commons.concurrent.StudioExecutors;
 import io.agentstudio.platform.commons.util.ContentDigests;
 import io.agentstudio.platform.config.PlatformConfiguration;
+import io.agentstudio.platform.config.SessionMode;
 import io.agentstudio.platform.context.WorkspacePrincipal;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 
@@ -28,11 +29,13 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
-/** Best-effort read-through of complete official runs. No delivery receipt is a run outcome. */
+/** Best-effort read-through of complete official and gateway runs. No delivery receipt is a run outcome. */
 public final class OfficialRunExport implements AutoCloseable {
     private static final Logger LOG = LoggerFactory.getLogger(OfficialRunExport.class);
     private static final long WINDOW_MS = Duration.ofMinutes(15).toMillis();
@@ -46,7 +49,23 @@ public final class OfficialRunExport implements AutoCloseable {
     private final ExecutorService workers;
     private final long enabledAt = System.currentTimeMillis();
     private final LinkedHashMap<String, Long> attempted = new LinkedHashMap<>();
+    private final Set<String> pendingHistory = ConcurrentHashMap.newKeySet();
     private final AtomicLong failures = new AtomicLong();
+
+    @FunctionalInterface
+    interface History {
+        JsonNode read(String after) throws Exception;
+    }
+
+    static String traceId(WorkspacePrincipal principal, String sessionId, String runId) {
+        return correlationHash(principal.tenantId(), principal.workspaceId(), sessionId, runId)
+                .substring(0, 32);
+    }
+
+    private static String correlationHash(String tenant, String workspace, String sessionId, String runId) {
+        String key = String.join("\n", "studio:observed:v1", tenant, workspace, sessionId, runId);
+        return ContentDigests.sha256(key.getBytes(UTF_8));
+    }
 
     public OfficialRunExport(PlatformConfiguration config, StudioExecutors pools) {
         try {
@@ -100,16 +119,93 @@ public final class OfficialRunExport implements AutoCloseable {
     }
 
     void observe(WorkspacePrincipal principal, JsonNode link, JsonNode events) {
+        observe(principal, link, events, false);
+    }
+
+    void observeGateway(WorkspacePrincipal principal, JsonNode link, JsonNode transcript, History history) {
+        Scope scope = new Scope(principal.tenantId(), principal.workspaceId());
+        if (!tokens.containsKey(scope) || !transcript.isArray()) return;
+        String sessionId = link.path("id").asText();
+        if (!uuid(sessionId)) return;
+        var starts = new HashMap<String, Long>();
+        for (var event : transcript) {
+            if (!root(event)) continue;
+            String runId = event.at("/payload/run_id").asText();
+            if (!uuid(runId)) continue;
+            if ("session.run_started".equals(type(event)) && sequence(event) > 0) {
+                starts.put(runId, sequence(event));
+            } else if (terminalStatus(event) != null && !"session.status_terminated".equals(type(event))) {
+                Long start = starts.remove(runId);
+                String endedAt = occurred(event);
+                if (start != null && endedAt != null && withinWindow(Instant.parse(endedAt))) {
+                    String hash = correlationHash(scope.tenant(), scope.workspace(), sessionId, runId);
+                    if (!wasAttempted(hash) && pendingHistory.add(hash))
+                        readGatewayWindow(principal, link, Long.toString(start - 1), hash, history);
+                }
+            }
+        }
+    }
+
+    private void readGatewayWindow(WorkspacePrincipal principal, JsonNode link, String after,
+            String hash, History history) {
+        try {
+            workers.execute(() -> {
+                try {
+                    if (wasAttempted(hash)) return;
+                    // The transcript omits deltas. Re-read from the known start in the full log.
+                    observe(principal, link, history.read(after), true);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    failed("history-interrupted");
+                } catch (Exception unavailable) {
+                    failed("history-unavailable");
+                } finally {
+                    pendingHistory.remove(hash);
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException unavailable) {
+            pendingHistory.remove(hash);
+            failed("history-capacity");
+        }
+    }
+
+    private boolean withinWindow(Instant finish) {
+        Instant now = Instant.now();
+        return !finish.isBefore(Instant.ofEpochMilli(enabledAt))
+                && !finish.isBefore(now.minusMillis(WINDOW_MS)) && !finish.isAfter(now);
+    }
+
+    private static String terminalStatus(JsonNode event) {
+        return switch (type(event)) {
+            case "session.status_idle" -> "succeeded";
+            case "session.error" -> "failed";
+            case "session.interrupted" -> "interrupted".equals(event.at("/payload/status").asText())
+                    ? "cancelled" : null;
+            case "session.status_terminated" -> "unknown";
+            default -> null;
+        };
+    }
+
+    private void observe(WorkspacePrincipal principal, JsonNode link, JsonNode events, boolean onWorker) {
         try {
             Scope scope = new Scope(principal.tenantId(), principal.workspaceId());
             if (!tokens.containsKey(scope)
                     || !events.isArray()
                     || events.isEmpty()
-                    || !ExecutionLinks.isAgentScopeEngine(link.path("engine").asText())
                     || !uuid(link.path("id").asText())
                     || !link.path("agentId").asText().matches("[A-Za-z0-9_-]{1,64}")
                     || !link.path("configurationRevision").asText().matches("[1-9][0-9]{0,18}"))
                 return;
+            String control = link.path("officialSessionId").textValue();
+            String runtime = link.path("officialRuntimeSessionId").textValue();
+            String engine = link.path("engine").asText();
+            SessionMode mode = SessionMode.OFF;
+            if (SessionMode.EXECUTION.matches(control, runtime)) mode = SessionMode.EXECUTION;
+            else if (SessionMode.REQUIRED.matches(control, runtime)) mode = SessionMode.REQUIRED;
+            else if (SessionMode.anyScopedId(control) || SessionMode.anyScopedId(runtime)
+                    || !ExecutionLinks.isAgentScopeEngine(engine)) return;
+            // Only a bound gateway session may add Pi/ADK. A payload cannot select its engine.
+            ApplicationRuntime runner = mode.scoped() ? ApplicationRuntime.byEngine(engine) : null;
             // Resolve only an unambiguous start and a contiguous root terminal event.
             var ordered = ordered(events);
             var seen = new HashSet<String>();
@@ -129,7 +225,8 @@ public final class OfficialRunExport implements AutoCloseable {
                 if (!root(event)) continue;
                 String id = event.at("/payload/run_id").asText();
                 if (type(event).equals("session.run_started")) {
-                    start = seq > 0 && uuid(id) && !ambiguous.contains(id) ? event : null;
+                    start = seq > 0 && uuid(id) && !ambiguous.contains(id)
+                            && matches(event, runner, mode, id) ? event : null;
                     continue;
                 }
                 if (start == null) continue;
@@ -137,19 +234,11 @@ public final class OfficialRunExport implements AutoCloseable {
                     start = null;
                     continue;
                 }
-                String outcome =
-                        switch (type(event)) {
-                            case "session.status_idle" -> "succeeded";
-                            case "session.error" -> "failed";
-                            case "session.interrupted" ->
-                                    event.at("/payload/status").asText().equals("interrupted")
-                                            ? "cancelled"
-                                            : null;
-                            case "session.status_terminated" -> "unknown";
-                            default -> null;
-                        };
+                String outcome = terminalStatus(event);
                 if (outcome == null) continue;
-                if (!outcome.equals("unknown")) capture(scope, link, start, event, outcome);
+                if (!outcome.equals("unknown")
+                        && matches(event, runner, mode, start.at("/payload/run_id").asText()))
+                    capture(scope, link, start, event, outcome, mode.scoped(), onWorker);
                 start = null;
             }
         } catch (RuntimeException unavailable) {
@@ -157,27 +246,29 @@ public final class OfficialRunExport implements AutoCloseable {
         }
     }
 
-    private void capture(Scope scope, JsonNode link, JsonNode start, JsonNode end, String status) {
+    private static boolean matches(JsonNode event, ApplicationRuntime runner, SessionMode mode, String run) {
+        if (!mode.scoped()) return true;
+        var payload = event.path("payload");
+        return runner.id.equals(payload.path("runtime").textValue())
+                && runner.engine.equals(payload.path("engine").textValue())
+                && mode.matchesIsolation(payload.path("isolation").textValue())
+                && run.equals(payload.path("run_id").textValue())
+                && run.equals(event.path("runId").textValue())
+                && run.equals(event.path("run_id").textValue());
+    }
+
+    private void capture(Scope scope, JsonNode link, JsonNode start, JsonNode end, String status,
+            boolean gateway, boolean onWorker) {
         String from = occurred(start), to = occurred(end);
         if (from == null || to == null) return;
-        long begin = Instant.parse(from).toEpochMilli(), finish = Instant.parse(to).toEpochMilli();
+        Instant finishedAt = Instant.parse(to);
+        if (!withinWindow(finishedAt)) return;
+        long begin = Instant.parse(from).toEpochMilli(), finish = finishedAt.toEpochMilli();
         long now = System.currentTimeMillis();
         // Never backfill old history or retry an unknown request after a service restart.
-        if (begin < 0
-                || finish < begin
-                || finish < enabledAt
-                || finish < now - WINDOW_MS
-                || finish > now) return;
+        if (begin < 0 || finish < begin) return;
         String sessionId = link.path("id").asText(), runId = start.at("/payload/run_id").asText();
-        String key =
-                String.join(
-                        "\n",
-                        "studio:observed:v1",
-                        scope.tenant(),
-                        scope.workspace(),
-                        sessionId,
-                        runId);
-        String hash = ContentDigests.sha256(key.getBytes(UTF_8));
+        String hash = correlationHash(scope.tenant(), scope.workspace(), sessionId, runId);
         if (!claim(hash, now)) return;
         var body = ConfigurationStore.JSON.createObjectNode();
         var span =
@@ -208,14 +299,25 @@ public final class OfficialRunExport implements AutoCloseable {
                         .put(
                                 "studio.configuration_revision",
                                 link.path("configurationRevision").asText())
-                        .put("studio.observation_source", "official_run_window")
+                        .put("studio.observation_source", gateway ? "gateway_run_window" : "official_run_window")
                         .put("studio.start_sequence", sequence(start))
                         .put("studio.end_sequence", sequence(end))
                         .put("studio.usage_captured", false);
         String attempt = start.at("/payload/attempt_id").asText();
         if (uuid(attempt)) attrs.put("studio.attempt_id", attempt);
         // Only this finite allowlist enters the queue. Never retain the runtime event tree.
-        workers.execute(() -> send(scope, body));
+        if (onWorker) send(scope, body);
+        else try {
+            workers.execute(() -> send(scope, body));
+        } catch (java.util.concurrent.RejectedExecutionException unavailable) {
+            // The queue rejected this task before any request could be sent.
+            synchronized (this) { attempted.remove(hash); }
+            failed("send-capacity");
+        }
+    }
+
+    private synchronized boolean wasAttempted(String hash) {
+        return attempted.containsKey(hash);
     }
 
     private synchronized boolean claim(String hash, long now) {

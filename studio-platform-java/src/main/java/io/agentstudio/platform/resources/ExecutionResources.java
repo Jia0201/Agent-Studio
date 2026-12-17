@@ -5,6 +5,7 @@ import static io.agentstudio.platform.persistence.Jdbc.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import io.agentstudio.platform.config.SessionMode;
 import io.agentstudio.platform.context.WorkspacePrincipal;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.persistence.ConfigurationStore;
@@ -24,6 +25,10 @@ public final class ExecutionResources {
     public ExecutionResources(Resources resources, SkillScripts scripts) {
         this.resources = resources;
         this.scripts = scripts;
+    }
+
+    public SessionMode sessionMode() {
+        return resources.sessionMode;
     }
 
     private Accounts.Actor actor(WorkspacePrincipal p) throws Exception {
@@ -94,7 +99,7 @@ public final class ExecutionResources {
                 if (!"skill".equals(skill.path("type").textValue()))
                     throw fail(422, "SKILL_EXECUTION_MODE_NOT_AUTHORIZED");
                 if ("sandbox".equals(skill.at("/manifest/executionMode").textValue())) {
-                    SkillScripts.require(scripts, frozen).policy(p, skill);
+                    SkillScripts.require(scripts, frozen, member).policy(p, skill);
                 }
             }
             var memoryIds =
@@ -145,7 +150,7 @@ public final class ExecutionResources {
                                     if (kind.equals("provider") && !RuntimePolicy.agentScope(frozen)) {
                                         var route = AgentModelEndpoint.resolve(
                                                 resources, resource, deployment.path("config"));
-                                        RuntimePolicy.validateProtocol(frozen, route.protocol());
+                                        RuntimePolicy.validateProtocol(frozen, route.protocol(), sessionMode());
                                     }
                                     result.putObject(kind)
                                             .put("id", id)

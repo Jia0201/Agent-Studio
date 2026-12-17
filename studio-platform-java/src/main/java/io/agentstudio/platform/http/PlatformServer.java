@@ -488,8 +488,58 @@ public final class PlatformServer implements AutoCloseable {
         return null;
     }
 
+    // Publishing and rolling back both load a fixed configuration before changing the active version.
+    // Only translate known causes. Never concatenate the execution service's reason into public text.
+    private static String publicationLoadMessage(String reason) {
+        return switch (reason) {
+            case "AGENTSCOPE_NATIVE_UNAVAILABLE", "AGENTSCOPE_NATIVE_SCRIPT_UNSUPPORTED",
+                    "AGENTSCOPE_NATIVE_FILES_UNSUPPORTED", "MANAGED_SCRIPT_DEBUG_ONLY" -> errorMessage(reason);
+            case "SANDBOX_UNSUPPORTED_TEAM" ->
+                    "当前运行环境只支持单个智能体，无法发布多成员团队。请返回编排，只保留一个成员，保存后重新发布。"
+                            + "如需保留团队，请联系管理员启用支持团队的运行环境。";
+            case "SANDBOX_UNSUPPORTED_MEMORY", "MEMORY_RUNTIME_NOT_ENABLED" ->
+                    "当前运行环境不支持此版本的长期记忆配置。请联系管理员检查记忆绑定和运行环境。";
+            case "SANDBOX_UNSUPPORTED_TEAM_OR_MEMORY" ->
+                    "当前运行环境不支持多成员团队或长期记忆。请联系管理员核对这个版本的成员和记忆配置。";
+            case "SANDBOX_UNSUPPORTED_EXECUTION_STRATEGY" ->
+                    "当前运行环境不支持此执行设置。请返回编排，选择「自主执行」，清空「执行限制」中的超时和 Token 上限，保存后重新发布。";
+            case "SANDBOX_UNSUPPORTED_MODEL_OR_BUDGET" ->
+                    "当前运行环境不支持所选模型或轮次。请返回编排，选择可用模型，将最大轮次设为 1 至 32，保存后重新发布。";
+            case "SANDBOX_UNSUPPORTED_TOOL_POLICY" ->
+                    "当前运行环境不支持此工具授权。请返回编排，核对 Skills、MCP 工具的版本和授权后保存。";
+            case "SANDBOX_SCRIPT_DISABLED" ->
+                    "当前运行环境未启用脚本执行。请返回编排，移除脚本型 Skill 后保存，或联系管理员确认脚本执行权限。";
+            case "OFFICIAL_SCOPE_NOT_PROVISIONED", "OFFICIAL_SCOPE_MISMATCH" ->
+                    "当前空间无法使用指定的执行环境。请联系管理员核对空间授权和执行服务配置。";
+            case "CONFIGURATION_VERSION_MISMATCH" ->
+                    "加载的配置与所选版本不一致。请刷新版本记录，核对要使用的版本。";
+            default -> "执行服务未能加载智能体配置。请联系管理员检查执行服务和该版本的配置。";
+        };
+    }
+
     static String errorMessage(String code) {
+        String loadPrefix = "PUBLICATION_LOAD_FAILED_";
+        if (code.startsWith(loadPrefix)) {
+            return publicationLoadMessage(code.substring(loadPrefix.length()));
+        }
         return switch (code) {
+            case "AGENTSCOPE_NATIVE_UNAVAILABLE" ->
+                    "此配置需要 AgentScope 原生服务，请联系管理员检查连接和授权。";
+            case "AGENTSCOPE_NATIVE_SCRIPT_UNSUPPORTED" ->
+                    "此环境没有接入原生脚本工具。请检查沙箱和原生工具服务，启用后新建调试会话。";
+            case "MANAGED_SCRIPT_DEBUG_ONLY" ->
+                    "团队脚本目前仅在个人调试会话中可用。请在编排中移除脚本型 Skill 后再发布。";
+            case "AGENTSCOPE_NATIVE_FILES_UNSUPPORTED" ->
+                    "此会话未启用附件。请在工作台新建调试会话，或移除附件后重试。";
+            case "PUBLICATION_LOAD_FAILED" -> publicationLoadMessage("");
+            case "PUBLICATION_LOAD_RECEIPT_INVALID" ->
+                    "无法确认执行服务加载的版本，正式版未切换。请联系管理员核对执行服务的配置回执。";
+            case "PUBLICATION_POINTER_CONFLICT" ->
+                    "当前正式版已变化。请刷新版本记录，核对最新正式版后再操作。";
+            case "PUBLICATION_REQUIRES_AGENTSCOPE" ->
+                    "当前发布渠道只支持 AgentScope。请返回编排，在「高级设置」中将执行底座改为 AgentScope，保存后重新发布。";
+            case "AGENT_RELEASE_NOT_FOUND" -> "找不到所选正式版或无权访问。请刷新版本记录并重新选择。";
+            case "AGENT_DEPLOYMENT_NOT_FOUND" -> "当前发布记录不可用。请刷新并确认智能体已发布。";
             case "CANCEL_RESULT_UNKNOWN" -> "取消请求结果未知，请查看运行状态；不会重复发送取消指令";
             case "DELIVERY_RESULT_UNKNOWN" -> "提交结果未知，请核对原请求；不会自动重复执行";
             case "UNAUTHENTICATED" -> "请登录后继续";

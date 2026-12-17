@@ -237,12 +237,33 @@ class DebugProjectionApiTest {
             var request = observed.poll(5, TimeUnit.SECONDS);
             assertNotNull(request);
             assertEquals(run, request.at("/spans/0/run_id").asText());
+            assertEquals(OfficialRunExport.traceId(actor.principal(), session, run),
+                    request.at("/spans/0/trace_id").asText());
             assertEquals(attempt, request.at("/spans/0/attributes/studio.attempt_id").asText());
             assertFalse(request.toString().contains("private answer"));
             projection.sessionRuns(actor, session);
             assertNull(observed.poll(100, TimeUnit.MILLISECONDS));
             assertEquals(4, runtimeReads.get());
         }
+    }
+
+    @Test
+    void traceAndSessionRoutesUseTheSameOwnerScopedExecution() throws Exception {
+        started();
+        String traceId = OfficialRunExport.traceId(fixture.actor.principal(), session, run);
+        String path = "/api/agent-traces/" + traceId;
+        response(401, send(anonymous, "GET", path + "?sessionId=" + session, null));
+        response(404, send(manager, "GET", path, null));
+        response(404, send(manager, "GET", path + "?sessionId=" + UUID.randomUUID(), null));
+        assertEquals(0, runtimeReads.get());
+        var located = response(200, send(manager, "GET", path + "?sessionId=" + session, null)).path("run");
+        assertEquals(traceId, located.path("traceId").asText());
+        assertEquals(located, response(200, send(manager, "GET", path, null)).path("run"));
+        assertEquals(located, response(200,
+                send(manager, "GET", "/api/agent-sessions/" + session + "/runs", null)).at("/items/0"));
+        response(404, send(manager, "GET", "/api/agent-traces/" + "1".repeat(32)
+                + "?sessionId=" + session, null));
+        response(400, send(manager, "GET", "/api/agent-traces/invalid", null));
     }
 
     @Test
@@ -573,18 +594,18 @@ class DebugProjectionApiTest {
         var index = new DebugRunAssociations(new Jdbc(counted));
         var link = node(Map.of("id", session));
         index.observe(fixture.actor, link, raw);
-        assertEquals(2, connections.get());
+        assertEquals(3, connections.get(), "run, trace, attempt");
         for (int i = 0; i < 25; i++) index.observe(fixture.actor, link, raw);
         assertEquals(
-                2,
+                3,
                 connections.get(),
                 "repeat polling performs no database work for confirmed identical facts");
         index.lookup(fixture.actor, "run", run);
-        assertEquals(3, connections.get(), "cache is not authorization or deep-link evidence");
+        assertEquals(4, connections.get(), "cache is not authorization or deep-link evidence");
         var changed = raw.deepCopy();
         ((ObjectNode) changed.get(0)).put("id", UUID.randomUUID().toString());
         index.observe(fixture.actor, link, changed);
-        assertEquals(5, connections.get());
+        assertEquals(7, connections.get());
         assertEquals(
                 "RUN_LOCATOR_AMBIGUOUS",
                 assertThrows(
@@ -628,10 +649,12 @@ class DebugProjectionApiTest {
             start.countDown();
             for (var future : futures) future.get(10, java.util.concurrent.TimeUnit.SECONDS);
             assertEquals(
-                    2,
+                    3,
                     connections.get(),
-                    "concurrent identical facts persist one run receipt and one attempt receipt");
+                    "concurrent identical facts persist exactly one run, trace and attempt receipt");
             assertEquals(run, index.lookup(fixture.actor, "run", run).path("runId").asText());
+            assertEquals(run, index.lookup(fixture.actor, "trace",
+                    OfficialRunExport.traceId(fixture.actor.principal(), session, run)).path("runId").asText());
         } finally {
             start.countDown();
             pool.shutdownNow();
@@ -649,11 +672,13 @@ class DebugProjectionApiTest {
                                 + fixture.actor.spaceId()
                                 + "/"
                                 + fixture.actor.userId());
+        int blockedStripe = Math.floorMod((scope + ":run:" + run).hashCode(), 128);
         String otherRun;
         do {
             otherRun = UUID.randomUUID().toString();
-        } while (Math.floorMod((scope + ":run:" + run).hashCode(), 128)
-                == Math.floorMod((scope + ":run:" + otherRun).hashCode(), 128));
+        } while (blockedStripe == Math.floorMod((scope + ":run:" + otherRun).hashCode(), 128)
+                || blockedStripe == Math.floorMod((scope + ":trace:" + OfficialRunExport.traceId(
+                        fixture.actor.principal(), session, otherRun)).hashCode(), 128));
         var one =
                 node(
                         List.of(
@@ -725,7 +750,7 @@ class DebugProjectionApiTest {
                             + " connection");
             release.countDown();
             slow.get(5, java.util.concurrent.TimeUnit.SECONDS);
-            assertEquals(2, connections.get());
+            assertEquals(4, connections.get(), "each independent run also has its own trace");
         } finally {
             release.countDown();
             pool.shutdownNow();

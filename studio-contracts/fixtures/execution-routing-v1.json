@@ -1,0 +1,12 @@
+[
+  {"mode":"execution","members":1,"collaboration":"supervisor","expected":"gateway"},
+  {"mode":"execution","members":2,"collaboration":"supervisor","expected":"managed"},
+  {"mode":"execution","members":1,"memory":true,"expected":"managed"},
+  {"mode":"execution","members":1,"plan":true,"expected":"managed"},
+  {"mode":"execution","members":1,"tokens":500,"expected":"managed"},
+  {"mode":"execution","members":2,"collaboration":"supervisor","nativeAvailable":false,"expected":"AGENTSCOPE_NATIVE_UNAVAILABLE"},
+  {"mode":"required","members":2,"collaboration":"supervisor","expected":"SANDBOX_UNSUPPORTED_TEAM"},
+  {"mode":"required","members":1,"memory":true,"expected":"SANDBOX_UNSUPPORTED_MEMORY"},
+  {"mode":"required","members":1,"plan":true,"expected":"SANDBOX_UNSUPPORTED_EXECUTION_STRATEGY"},
+  {"mode":"off","members":2,"collaboration":"supervisor","expected":"direct"}
+]

@@ -6,6 +6,7 @@ import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import io.agentstudio.contracts.ContractValidator;
 import io.agentstudio.platform.config.ServiceOrigins;
+import io.agentstudio.platform.config.SessionMode;
 import io.agentstudio.platform.compilation.CompiledSnapshots;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 import io.agentstudio.platform.resources.ExecutionResources;
@@ -23,6 +24,8 @@ public final class InternalModelAccess implements HttpHandler {
     private final CompiledSnapshots snapshots;
     private final ServiceOrigins origins;
     private final byte[] authorization;
+    private final ServiceOrigins nativeOrigins;
+    private final byte[] nativeAuthorization;
     private static final ContractValidator KNOWLEDGE =
             new ContractValidator("model-knowledge.v1.schema.json");
     private ExecutionLinks execution;
@@ -43,9 +46,22 @@ public final class InternalModelAccess implements HttpHandler {
     }
 
     public InternalModelAccess(Resources resources, String token, ServiceOrigins origins) {
+        this(resources, token, origins, null, null);
+    }
+
+    public InternalModelAccess(Resources resources, String token, ServiceOrigins origins,
+            String nativeToken, ServiceOrigins nativeOrigins) {
         this.origins = origins;
         if (token == null || token.length() < 32)
             throw new IllegalArgumentException("Model resolver service token required");
+        if ((nativeToken == null) != (nativeOrigins == null)
+                || nativeToken != null && (origins.sessionMode() != SessionMode.EXECUTION
+                        || nativeOrigins.sessionMode() != SessionMode.OFF
+                        || !nativeToken.matches("[!-~]{32,4096}") || nativeToken.equals(token)))
+            throw new IllegalArgumentException("Invalid managed model access");
+        this.nativeOrigins = nativeOrigins;
+        nativeAuthorization = nativeToken == null ? null
+                : ("Bearer " + nativeToken).getBytes(StandardCharsets.UTF_8);
         this.resources = new ExecutionResources(resources);
         this.snapshots = new CompiledSnapshots(resources.db);
         authorization = ("Bearer " + token).getBytes(StandardCharsets.UTF_8);
@@ -59,9 +75,7 @@ public final class InternalModelAccess implements HttpHandler {
             String received = exchange.getRequestHeaders().getFirst("Authorization");
             if (received == null || exchange.getRequestHeaders().get("Authorization").size() != 1
                     || exchange.getRequestURI().getRawQuery() != null
-                    || !MessageDigest.isEqual(
-                            authorization, received.getBytes(StandardCharsets.UTF_8))
-                    || !origins.acceptsModelCaller(exchange.getRemoteAddress().getAddress()))
+                    || !authorized(exchange, received.getBytes(StandardCharsets.UTF_8)))
                 throw new ConfigurationStore.Failure(401, "UNAUTHENTICATED");
             response = resolve(exchange);
         } catch (ConfigurationStore.Failure failure) {
@@ -83,8 +97,27 @@ public final class InternalModelAccess implements HttpHandler {
         exchange.close();
     }
 
+    private boolean authorized(HttpExchange exchange, byte[] received) {
+        var peer = exchange.getRemoteAddress().getAddress();
+        if (MessageDigest.isEqual(authorization, received))
+            return !NativeToolTurns.PATH.equals(exchange.getRequestURI().getPath()) && origins.acceptsModelCaller(peer);
+        // Never grant access to the gateway's session files with the data plane credential.
+        if (nativeAuthorization == null || !MessageDigest.isEqual(nativeAuthorization, received))
+            return false;
+        String path = exchange.getRequestURI().getRawPath();
+        boolean read = switch (exchange.getRequestMethod()) {
+            case "GET" -> path.matches("/internal/agent-models/[a-f0-9]{64}(/pin)?");
+            case "POST" -> NativeToolTurns.PATH.equals(path) || path.matches("/internal/agent-models/[a-f0-9]{64}/knowledge");
+            default -> false;
+        };
+        return read && nativeOrigins.acceptsModelCaller(peer);
+    }
+
     private Object resolve(HttpExchange exchange) throws Exception {
         String path = exchange.getRequestURI().getPath();
+        if (NativeToolTurns.PATH.equals(path) && execution != null
+                && path.equals(exchange.getRequestURI().getRawPath()) && "POST".equals(exchange.getRequestMethod()))
+            return execution.nativeToolCall(HttpApi.body(exchange, 128 * 1024));
         if (SessionFileAccess.PATH.equals(path)) {
             if (files == null || !path.equals(exchange.getRequestURI().getRawPath())
                     || !exchange.getRequestMethod().equals("POST"))

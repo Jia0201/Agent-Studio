@@ -470,7 +470,7 @@ public final class SkillWorkspaceApi {
                     scripts == null ? "SANDBOX_RUNTIME_NOT_AVAILABLE" : "SKILL_SCRIPT_NOT_APPROVED",
                     "error",
                     scripts == null ? "脚本执行尚未开放；可以保存草稿，不能发布为可执行版本"
-                            : "当前脚本包、入口或执行策略未获审批");
+                            : "请在运行设置中选择当前空间可用的沙箱，确认 Python 入口后重新校验。");
             result.put("valid", false);
         }
         return result;

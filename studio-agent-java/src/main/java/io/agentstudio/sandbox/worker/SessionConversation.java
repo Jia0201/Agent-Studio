@@ -28,6 +28,12 @@ import java.util.UUID;
  * direct file tools or endpoint access. Each turn receives a single scoped callback.
  */
 public final class SessionConversation implements AutoCloseable {
+    public static final class ContextLimitException extends IllegalStateException {
+        public ContextLimitException() {
+            super("Conversation exceeds the supported context limit");
+        }
+    }
+
     @FunctionalInterface
     public interface Exchange {
         ObjectNode reply(ObjectNode request) throws Exception;
@@ -47,6 +53,7 @@ public final class SessionConversation implements AutoCloseable {
     private Path workspace;
     private RuntimeKind kind;
     private Conversation engine;
+    private ConversationCheckpoint restored;
     private volatile Exchange callback;
     private final List<ToolDefinition> tools = new ArrayList<>();
     private final Set<String> names = new HashSet<>();
@@ -57,8 +64,15 @@ public final class SessionConversation implements AutoCloseable {
     private int maxIters;
     private String id;
     private int calls;
+    private boolean nativeCompaction;
+    private Integer harnessTriggerMessages;
+    private int adkCompactionInterval = 8;
+    private int adkOverlapSize;
+    private int summaries;
     private boolean failed;
     private boolean complete;
+    private boolean closed;
+    private volatile boolean contextExceeded;
 
     public SessionConversation(Path root) {
         this.root = root;
@@ -66,15 +80,45 @@ public final class SessionConversation implements AutoCloseable {
 
     String prompt() { return prompt; }
     int maxIters() { return maxIters; }
+    public boolean nativeCompaction() { return nativeCompaction; }
+    Integer harnessTriggerMessages() { return harnessTriggerMessages; }
+    public int adkCompactionInterval() { return adkCompactionInterval; }
+    public int adkOverlapSize() { return adkOverlapSize; }
     List<ToolDefinition> tools() { return List.copyOf(tools); }
+
+    /** Stage a checkpoint exactly once. The new turn supplies fresh permissions and transports. */
+    public void restore(byte[] checkpoint) {
+        require(!closed && !failed && restored == null && engine == null && id == null);
+        failed = true;
+        try {
+            restored = ConversationCheckpoint.decode(checkpoint);
+            failed = false;
+        } catch (IOException invalid) {
+            throw new IllegalArgumentException("Invalid conversation checkpoint");
+        }
+    }
+
+    /** Only a successful, settled turn may replace the previously committed checkpoint. */
+    public byte[] checkpoint() {
+        require(!closed && !failed && complete && pending.isEmpty() && callback == null && engine != null);
+        try {
+            return new ConversationCheckpoint(kind.engineId(), engine.checkpoint()).encode();
+        } catch (ContextLimitException limit) {
+            throw limit;
+        } catch (Exception invalid) {
+            throw new IllegalStateException("Could not capture conversation checkpoint");
+        }
+    }
 
     // The owner serializes turns. Do not hold the callback monitor while waiting for an SDK thread.
     public ObjectNode turn(JsonNode request, Exchange exchange) throws Exception {
-        require(!failed && callback == null);
+        require(!closed && !failed && callback == null);
+        failed = true;
         require(JSON.writeValueAsBytes(request).length <= MAX_BYTES);
         begin(request, engine == null);
         if (engine == null) {
             kind = RuntimeKind.parse(request.get("runtime").textValue());
+            require(restored == null || restored.engine().equals(kind.engineId()));
             configure(request.get("init"));
             String slot = UUID.randomUUID().toString();
             engine = switch (kind) {
@@ -84,22 +128,40 @@ public final class SessionConversation implements AutoCloseable {
                 }
                 case PI, GOOGLE_ADK -> new StudioConversation(kind, slot, this);
             };
+            if (restored != null) {
+                try {
+                    engine.restore(restored.history());
+                    restored = null;
+                } catch (Exception invalid) {
+                    throw new IllegalArgumentException("Invalid native conversation history");
+                }
+            }
         }
         require(kind.id().equals(request.get("runtime").textValue()));
+        failed = false;
         callback = exchange;
         try {
             String output = engine.turn(request.get("text").textValue());
             require(!failed && complete && pending.isEmpty() && output != null);
             return frame("done").put("output", output);
+        } catch (Exception failure) {
+            failed = true;
+            // Frameworks may translate a model callback exception into a generic failed event.
+            if (contextExceeded) throw new ContextLimitException();
+            throw failure;
         } finally {
             callback = null;
         }
     }
 
     @Override public void close() throws Exception {
+        if (closed) return;
+        closed = true;
+        restored = null;
         try {
             if (engine != null) engine.close();
         } finally {
+            engine = null;
             if (workspace != null && Files.exists(workspace)) {
                 try (var paths = Files.walk(workspace)) {
                     for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) Files.delete(path);
@@ -117,13 +179,38 @@ public final class SessionConversation implements AutoCloseable {
                 && Set.of("agentscope", "pi", "google-adk").contains(request.get("runtime").textValue())
                 && request.path("text").isTextual() && !request.get("text").textValue().isBlank());
         calls = 0;
+        summaries = 0;
         issued.clear();
         complete = false;
     }
 
     private void configure(JsonNode init) {
-        require(init.isObject() && init.size() == 3 && init.path("systemPrompt").isTextual()
+        require(init.isObject() && (!init.has("nativeCompaction") || init.get("nativeCompaction").isBoolean())
+                && init.path("systemPrompt").isTextual()
                 && init.path("maxIters").isInt() && init.path("tools").isArray());
+        nativeCompaction = init.path("nativeCompaction").asBoolean(false);
+        int fields = init.has("nativeCompaction") ? 4 : 3;
+        if (init.has("harnessCompaction")) {
+            var config = init.get("harnessCompaction");
+            require(nativeCompaction && kind == RuntimeKind.AGENTSCOPE && config.isObject()
+                    && config.size() == 1 && config.path("triggerMessages").isInt());
+            harnessTriggerMessages = config.get("triggerMessages").intValue();
+            require(harnessTriggerMessages == 0 || harnessTriggerMessages > 20
+                    && harnessTriggerMessages <= ConversationCheckpoint.MAX_RECORDS);
+            fields++;
+        }
+        if (init.has("adkCompaction")) {
+            var config = init.get("adkCompaction");
+            require(nativeCompaction && kind == RuntimeKind.GOOGLE_ADK && config.isObject()
+                    && config.size() == 2 && config.path("compactionInterval").isInt()
+                    && config.path("overlapSize").isInt());
+            adkCompactionInterval = config.get("compactionInterval").intValue();
+            adkOverlapSize = config.get("overlapSize").intValue();
+            require(adkCompactionInterval >= 1 && adkCompactionInterval <= 100
+                    && adkOverlapSize >= 0 && adkOverlapSize < adkCompactionInterval);
+            fields++;
+        }
+        require(init.size() == fields);
         prompt = init.get("systemPrompt").textValue();
         maxIters = init.get("maxIters").intValue();
         require(maxIters > 0 && maxIters <= 32);
@@ -136,16 +223,38 @@ public final class SessionConversation implements AutoCloseable {
         }
     }
 
+    private JsonNode completion(String operation, List<ChatMessage> messages) {
+        if (messages.size() > ConversationCheckpoint.MAX_RECORDS) {
+            contextExceeded = true;
+            throw new ContextLimitException();
+        }
+        JsonNode value = exchange(frame(operation).set("messages", JSON.valueToTree(messages)));
+        require(value.isObject() && value.size() == 4 && value.path("text").isTextual()
+                && value.path("reasoning").isTextual() && value.path("finishReason").isTextual()
+                && value.path("toolCalls").isArray());
+        return value;
+    }
+
+    // The native engine may request a summary before reasoning or after the final answer.
+    // It cannot schedule tools, mark the turn complete or replace the user-visible answer.
+    public synchronized CompletionResult summarize(List<ChatMessage> messages) {
+        require(nativeCompaction && !failed && callback != null && pending.isEmpty());
+        failed = true;
+        require(++summaries <= maxIters);
+        JsonNode value = completion("summarize", messages);
+        require(value.get("toolCalls").isEmpty() && !value.get("text").textValue().isBlank());
+        failed = false;
+        return new CompletionResult(value.get("text").textValue(), "", List.of(),
+                value.get("finishReason").textValue());
+    }
+
     // Serialize callbacks even if the SDK executes tools concurrently. A failed exchange poisons
     // the turn permanently, including when a framework converts exceptions to tool observations.
     synchronized CompletionResult model(List<ChatMessage> messages) {
         require(!failed && !complete && pending.isEmpty());
         failed = true;
         require(++calls <= maxIters);
-        JsonNode value = exchange(frame("model").set("messages", JSON.valueToTree(messages)));
-        require(value.isObject() && value.size() == 4 && value.path("text").isTextual()
-                && value.path("reasoning").isTextual() && value.path("finishReason").isTextual()
-                && value.path("toolCalls").isArray());
+        JsonNode value = completion("model", messages);
         for (JsonNode call : value.get("toolCalls")) {
             require(call.isObject() && call.size() == 3 && call.path("id").isTextual()
                     && !call.get("id").textValue().isBlank() && issued.add(call.get("id").textValue())
@@ -188,7 +297,11 @@ public final class SessionConversation implements AutoCloseable {
 
     private JsonNode exchange(ObjectNode request) {
         try {
-            require(JSON.writeValueAsBytes(request).length <= MAX_BYTES);
+            if (JSON.writeValueAsBytes(request).length > MAX_BYTES) {
+                contextExceeded = "model".equals(request.path("op").textValue())
+                        || "summarize".equals(request.path("op").textValue());
+                throw new IllegalArgumentException();
+            }
             JsonNode reply = callback.reply(request);
             require(JSON.writeValueAsBytes(reply).length <= MAX_BYTES);
             require(reply != null && reply.size() == 3 && "result".equals(reply.path("op").textValue())

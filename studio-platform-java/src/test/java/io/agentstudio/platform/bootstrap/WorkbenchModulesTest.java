@@ -117,6 +117,22 @@ class WorkbenchModulesTest {
                 assertEquals(
                         403,
                         client.send(noCsrf, HttpResponse.BodyHandlers.discarding()).statusCode());
+
+                // The same session must reach both proxies after losing admin rights.
+                // The test has no configured upstream, so 503 means the membership check passed.
+                statement.executeUpdate("UPDATE studio_iam_user_view SET platform_admin=FALSE");
+                statement.executeUpdate("UPDATE studio_org_tenant_member_view SET role='member'");
+                statement.executeUpdate("UPDATE studio_org_space_member_view SET role='member'");
+                assertEquals("member", ConfigurationStore.JSON.readTree(
+                        get(client, api.resolve("auth/me")).body()).path("role").asText());
+                var endpoints = List.of(observations, api.resolve("observability/v1/metrics/overview"), evaluation);
+                for (URI endpoint : endpoints) assertEquals(503, get(client, endpoint).statusCode());
+                for (String membership : List.of("space", "tenant")) {
+                    var sql = "UPDATE studio_org_" + membership + "_member_view SET enabled=";
+                    statement.executeUpdate(sql + "FALSE");
+                    for (URI endpoint : endpoints) assertEquals(401, get(client, endpoint).statusCode());
+                    statement.executeUpdate(sql + "TRUE");
+                }
             }
         }
     }

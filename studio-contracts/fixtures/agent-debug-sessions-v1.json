@@ -1,0 +1,172 @@
+{
+  "replyPreview": {
+    "valid": [{"runId":"run","replyId":"reply","eventId":"evt_00000000000000000000000000000001","text":"我先核对销售明细。"}],
+    "invalid": [
+      {"runId":"run","replyId":"reply","eventId":"evt_00000000000000000000000000000001","text":"正文","reasoning":"internal"},
+      {"runId":"run","replyId":"reply","eventId":"unknown","text":"正文"},
+      {"runId":"run","eventId":"evt_00000000000000000000000000000001","text":"正文"}
+    ]
+  },
+  "fileCapability": {
+    "valid": [{"enabled": true, "scriptFiles": true}, {"enabled": true, "scriptFiles": false}, {"enabled": false, "scriptFiles": false}],
+    "invalid": [{"enabled": true}, {"enabled": false, "scriptFiles": true}, {"enabled": "true", "scriptFiles": true}]
+  },
+  "pageQuery": {
+    "valid": [{}, {"page": 2, "pageSize": 10, "deploymentId": "00000000-0000-4000-8100-000000000003"}],
+    "invalid": [{"deploymentId": ""}, {"deploymentId": "not-a-uuid"}, {"page": 0}, {"userId": "other"}]
+  },
+  "page": {
+    "valid": [
+      {
+        "page": 1,
+        "pageSize": 10,
+        "total": 1,
+        "items": [
+          {
+            "sessionId": "00000000-0000-4000-8100-000000000001",
+            "title": "销售数据核对",
+            "createdAt": "2026-12-17T10:20:00Z",
+            "updatedAt": "2026-12-17T10:20:00Z",
+            "lastRunId": "00000000-0000-4000-8100-000000000002",
+            "traceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "canDelete": true
+          }
+        ]
+      },
+      {
+        "page": 1,
+        "pageSize": 10,
+        "total": 1,
+        "items": [
+          {
+            "sessionId": "00000000-0000-4000-8100-000000000001",
+            "title": "销售数据核对",
+            "createdAt": "2026-12-17T10:20:00Z",
+            "updatedAt": "2026-12-17T10:20:00Z",
+            "lastRunId": null,
+            "traceId": null,
+            "canDelete": false,
+            "deleteBlockedReason": "SESSION_STATE_UNKNOWN"
+          }
+        ]
+      }
+    ],
+    "invalid": [
+      {
+        "page": 0,
+        "pageSize": 10,
+        "total": 1,
+        "items": [
+          {
+            "sessionId": "00000000-0000-4000-8100-000000000001",
+            "title": "销售数据核对",
+            "createdAt": "2026-12-17T10:20:00Z",
+            "updatedAt": "2026-12-17T10:20:00Z",
+            "lastRunId": "00000000-0000-4000-8100-000000000002",
+            "traceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "canDelete": true
+          }
+        ]
+      },
+      {
+        "page": 1,
+        "pageSize": 21,
+        "total": 1,
+        "items": [
+          {
+            "sessionId": "00000000-0000-4000-8100-000000000001",
+            "title": "销售数据核对",
+            "createdAt": "2026-12-17T10:20:00Z",
+            "updatedAt": "2026-12-17T10:20:00Z",
+            "lastRunId": "00000000-0000-4000-8100-000000000002",
+            "traceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "canDelete": true
+          }
+        ]
+      },
+      {
+        "page": 1,
+        "pageSize": 10,
+        "total": 1,
+        "items": [
+          {
+            "sessionId": "00000000-0000-4000-8100-000000000001",
+            "title": "销售数据核对",
+            "createdAt": "2026-12-17T10:20:00Z",
+            "updatedAt": "2026-12-17T10:20:00Z",
+            "lastRunId": null,
+            "traceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "canDelete": false,
+            "deleteBlockedReason": "SESSION_STATE_UNKNOWN"
+          }
+        ]
+      },
+      {
+        "page": 1,
+        "pageSize": 10,
+        "total": 1,
+        "items": [
+          {
+            "sessionId": "00000000-0000-4000-8100-000000000001",
+            "title": "销售数据核对",
+            "createdAt": "2026-12-17T10:20:00Z",
+            "updatedAt": "2026-12-17T10:20:00Z",
+            "lastRunId": "00000000-0000-4000-8100-000000000002",
+            "traceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "canDelete": true,
+            "deleteBlockedReason": "SESSION_ACTIVE"
+          }
+        ]
+      },
+      {
+        "page": 1,
+        "pageSize": 10,
+        "total": 1,
+        "items": [
+          {
+            "sessionId": "00000000-0000-4000-8100-000000000001",
+            "title": "销售数据核对",
+            "createdAt": "2026-12-17T10:20:00Z",
+            "updatedAt": "2026-12-17T10:20:00Z",
+            "lastRunId": "00000000-0000-4000-8100-000000000002",
+            "traceId": "bad",
+            "canDelete": true
+          }
+        ]
+      },
+      {
+        "page": 1,
+        "pageSize": 10,
+        "total": 1,
+        "items": [
+          {
+            "sessionId": "00000000-0000-4000-8100-000000000001",
+            "title": "销售数据核对",
+            "createdAt": "2026-12-17T10:20:00Z",
+            "updatedAt": "2026-12-17T10:20:00Z",
+            "lastRunId": "00000000-0000-4000-8100-000000000002",
+            "traceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "canDelete": false
+          }
+        ]
+      }
+    ]
+  },
+  "deleted": {
+    "valid": [
+      {
+        "sessionId": "00000000-0000-4000-8100-000000000001",
+        "deleted": true
+      }
+    ],
+    "invalid": [
+      {
+        "sessionId": "00000000-0000-4000-8100-000000000001",
+        "deleted": false
+      },
+      {
+        "deleted": true
+      }
+    ]
+  }
+}

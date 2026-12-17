@@ -20,9 +20,15 @@
     <spring-boot.version>4.0.4</spring-boot.version>
     <mybatis-plus.version>3.5.12</mybatis-plus.version>
     <mcp.sdk.version>2.1.0</mcp.sdk.version>
+    <jedis.version>7.4.1</jedis.version>
   </properties>
   <dependencyManagement>
     <dependencies>
+      <dependency>
+        <groupId>redis.clients</groupId>
+        <artifactId>jedis</artifactId>
+        <version>${jedis.version}</version>
+      </dependency>
       <dependency>
         <groupId>com.baomidou</groupId>
         <artifactId>mybatis-plus-extension</artifactId>

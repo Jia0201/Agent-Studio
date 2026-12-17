@@ -23,7 +23,8 @@
 - 仅接受 200 JSON。响应头 `X-Studio-Tenant` 和 `X-Studio-Workspace` 必须与配置逐一匹配，且 `X-Studio-Read-Only` 必须为 `1`。缺少这些身份信息的本地 SQLite 响应会被拒绝。
 - 按运行查询时，目标 Run 必须出现在某个 Span 中。子 Run 命中时保留原 Trace 的主 Run。按 Trace 查询时，标识必须与请求相同。每个 Span、评测与异常必须属于返回的 Trace。Span 数量必须与汇总一致，标识不能重复。
 - 标准输出遵守[回溯合同](../schemas/observability-replay.v1.schema.json)。保留运行状态、耗时、用量、调用关系、工具名、模型名、已有评分和异常分类。状态和用量为观测端原值，不推断缺失原因。输出不含输入输出正文、推理文本、原始参数、事件、评分解释或元数据。
-- 仅当唯一根 Agent Span 明确上报完整的官方运行窗口证据时，顶层才包含 `evidence`。保留 `observation_source=official_run_window`、官方 `run_status`、`engine`、字符串形式的 `configuration_revision` 和 `usage_captured=false`。用量和成本未采集，即使历史汇总字段为 0 也不能认定为零消耗。只有根 Span 实际上报有效 UUID 时才包含 `attempt_id`。旧记录、子 Span、缺失或不合法的证据不会生成补全值。
+- 仅当唯一根 Agent Span 上报完整运行证据时，顶层才包含 `evidence`。官方 AgentScope 服务使用 `official_run_window`，执行网关使用 `gateway_run_window`。来源与引擎版本必须符合[合同](../schemas/observability-replay.v1.schema.json)中的配对清单，禁止按运行名称推断或跨来源替换。
+- 保留 `run_status`、`engine`、字符串形式的 `configuration_revision` 和 `usage_captured=false`。用量和成本未采集，即使历史汇总字段为 0 也不能认定为零消耗。只有根 Span 实际上报有效 UUID 时才包含 `attempt_id`。旧记录、子 Span、缺失或不合法的证据不会生成补全值。
 - 退出码 0 表示证据读取成功，包括读取到失败或在途运行。退出码 1 表示读取失败，标准错误仅给出稳定错误码。参数格式错误由命令行解析器返回 2。
 
 | 错误码 | 含义 |

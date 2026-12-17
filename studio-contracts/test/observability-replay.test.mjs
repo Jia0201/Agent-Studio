@@ -5,7 +5,7 @@ import Ajv from 'ajv/dist/2020.js';
 
 const load = path => JSON.parse(readFileSync(new URL('../' + path, import.meta.url)));
 const validate = new Ajv().compile(load('schemas/observability-replay.v1.schema.json'));
-const { example, invalidLookups, officialEvidence, invalidEvidenceOverrides } =
+const { example, invalidLookups, officialEvidence, gatewayEvidence, invalidSourceEnginePairs, invalidEvidenceOverrides } =
   load('fixtures/observability-replay.json');
 
 test('official root evidence is optional, closed and does not assert zero usage', () => {
@@ -17,6 +17,17 @@ test('official root evidence is optional, closed and does not assert zero usage'
   }
   const { usage_captured, ...incomplete } = officialEvidence;
   assert.equal(validate({ ...example, evidence: incomplete }), false);
+});
+
+test('gateway and official evidence must use the exact source and engine pair', () => {
+  for (const engine of ['agentscope-service-java-2.0.5', 'pi-agent-java-0.1.0',
+    'pi-coding-agent-1.10.0', 'google-adk-java-1.16.0']) {
+    assert.ok(validate({ ...example, evidence: { ...gatewayEvidence, engine } }));
+  }
+  assert.ok(validate({ ...example, evidence: { ...officialEvidence, engine: 'agentscope-service-java-2.0.4' } }));
+  for (const override of [...invalidSourceEnginePairs, ...invalidEvidenceOverrides]) {
+    assert.equal(validate({ ...example, evidence: { ...gatewayEvidence, ...override } }), false);
+  }
 });
 
 test('evaluation can replay by exactly one run or trace identifier', () => {

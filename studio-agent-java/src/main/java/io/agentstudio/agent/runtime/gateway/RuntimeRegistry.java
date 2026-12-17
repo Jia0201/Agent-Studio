@@ -10,6 +10,8 @@ import io.agentstudio.agent.runtime.spi.AgentRuntimeEngine;
 import io.agentstudio.agent.runtime.spi.RuntimeAgentSpec;
 import io.agentstudio.agent.runtime.spi.RuntimeChatSession;
 import io.agentstudio.agent.runtime.spi.RuntimeKind;
+import io.agentstudio.agent.runtime.spi.RuntimeEventSink;
+import io.agentstudio.agent.runtime.gateway.storage.RuntimeJournal;
 import io.agentstudio.agent.runtime.support.InMemoryEventStore;
 
 import java.nio.charset.StandardCharsets;
@@ -63,12 +65,20 @@ public final class RuntimeRegistry implements AutoCloseable {
     private final Map<String, RuntimeChatSession> sessionsByRuntimeSessionId =
             new ConcurrentHashMap<>();
     private final ScheduledExecutorService reaper;
-    private final InMemoryEventStore eventStore = new InMemoryEventStore();
+    private final RuntimeEventSink eventStore;
+    private final GatewayPersistence persistence;
 
     public RuntimeRegistry(
             RuntimeKind startupDefaultRuntime,
             Set<RuntimeKind> enabledRuntimes,
             List<AgentRuntimeEngine> engineList) {
+        this(startupDefaultRuntime, enabledRuntimes, engineList, null);
+    }
+
+    RuntimeRegistry(RuntimeKind startupDefaultRuntime, Set<RuntimeKind> enabledRuntimes,
+            List<AgentRuntimeEngine> engineList, GatewayPersistence persistence) {
+        this.persistence = persistence;
+        this.eventStore = persistence == null ? new InMemoryEventStore() : persistence;
         this.startupDefaultRuntime = startupDefaultRuntime;
         this.enabledRuntimes = Set.copyOf(enabledRuntimes);
         this.activeRuntime = new AtomicReference<>(startupDefaultRuntime);
@@ -153,7 +163,7 @@ public final class RuntimeRegistry implements AutoCloseable {
         return engine;
     }
 
-    public InMemoryEventStore eventStore() {
+    public RuntimeEventSink eventStore() {
         return eventStore;
     }
 
@@ -175,6 +185,10 @@ public final class RuntimeRegistry implements AutoCloseable {
 
     ObjectNode publicCatalog() {
         return runtimesPayload(true);
+    }
+
+    String engineId(RuntimeKind kind) {
+        return engines.get(kind) instanceof IsolatedRuntimeEngine engine ? engine.engineId() : kind.engineId();
     }
 
     public ObjectNode runtimesPayload() {
@@ -225,6 +239,16 @@ public final class RuntimeRegistry implements AutoCloseable {
             String id = item.path("id").asText();
             entry.put("runner", id.equals("agentscope") ? "harness" : id);
             var supported = entry.putArray("capabilities");
+            boolean sdkPi = "pi".equals(id) && RuntimeKind.NATIVE_PI.equals(engineId(RuntimeKind.PI));
+            if (sdkPi) {
+                entry.put("engineId", RuntimeKind.NATIVE_PI).put("displayName", "Pi Coding Agent")
+                        .put("version", "1.10.0").put("upstreamUrl", "https://github.com/earendil-works/pi");
+            }
+            if (durable() && entry.path("available").asBoolean()) {
+                supported.add("durable-history");
+                if (sdkPi) supported.add("session-tree");
+                if (sdkPi || !"pi".equals(id)) supported.add("native-compaction");
+            }
             for (String capability : List.of("skills", "mcp", "streaming", "cancel",
                     "execution".equals(sessionMode()) ? "execution-isolation" : "session-isolation"))
                 supported.add(capability);
@@ -451,11 +475,62 @@ public final class RuntimeRegistry implements AutoCloseable {
         RuntimeChatSession session = engine instanceof IsolatedRuntimeEngine sandbox
                 ? sandbox.open(tenant, namespace, spec, title, explicitRuntime, owner)
                 : engine.createChat(tenant, namespace, spec, title);
+        if (persistence != null) {
+            try {
+                persistence.journal.create(new RuntimeJournal.Binding(session, owner, spec));
+            } catch (RuntimeException failed) {
+                ((IsolatedRuntimeEngine) engine).destroy(session, owner);
+                throw failed;
+            }
+        }
+        return remember(session);
+    }
+
+    private RuntimeChatSession remember(RuntimeChatSession session) {
         sessionsByChatId.put(session.chatId(), session);
         sessionsBySessionId.put(session.sessionId(), session);
         sessionsByRuntimeSessionId.put(session.runtimeSessionId(), session);
         return session;
     }
+
+    // Reload only the authenticated actor's frozen binding, never the latest agent revision.
+    RuntimeChatSession resolve(String id, String owner, boolean byChat) throws Exception {
+        RuntimeChatSession cached = byChat ? sessionByChatId(id) : sessionBySessionId(id);
+        if (persistence == null) return cached;
+        if (cached != null) {
+            var local = (IsolatedRuntimeEngine) engine(cached.runtimeKind());
+            if (local.owns(cached, owner)) return cached;
+            // An idle eviction can detach the engine before removing the routing indexes.
+            // Recheck ownership through the journal, never through the requested ID alone.
+        }
+        if (owner == null || !id.matches(byChat ? "chat_[a-f0-9]{32}" : "exec_[a-f0-9]{32}")) return null;
+        var binding = persistence.journal.find(id, owner);
+        if (binding == null) return null;
+        var chat = binding.chat();
+        if (!(byChat ? chat.chatId() : chat.sessionId()).equals(id)
+                || !chat.runtimeSessionId().equals(chat.sessionId())) return null;
+        requireEnabled(chat.runtimeKind());
+        var scoped = (IsolatedRuntimeEngine) engine(chat.runtimeKind());
+        scoped.attach(binding);
+        return remember(chat);
+    }
+
+    RuntimeChatSession resolveRuntime(String id, String owner) throws Exception {
+        return persistence == null ? sessionByRuntimeSessionId(id) : resolve(id, owner, false);
+    }
+
+    RuntimeAgentSpec sessionSpec(RuntimeChatSession chat) {
+        return persistence == null ? findAgentSpec(chat.tenant(), chat.namespace(), chat.agentId())
+                : ((IsolatedRuntimeEngine) engine(chat.runtimeKind())).sessionSpec(chat);
+    }
+
+    boolean durable() { return persistence != null; }
+
+    RuntimeJournal historyStore() {
+        if (!durable()) throw new IllegalStateException("DURABLE_HISTORY_DISABLED");
+        return persistence.journal;
+    }
+    boolean notificationsReady() { return persistence != null && persistence.notificationsReady(); }
 
     public RuntimeChatSession sessionByChatId(String chatId) {
         return sessionsByChatId.get(chatId);
@@ -471,6 +546,7 @@ public final class RuntimeRegistry implements AutoCloseable {
 
     void closeSession(RuntimeChatSession session, String owner) {
         var sandbox = (IsolatedRuntimeEngine) engine(session.runtimeKind());
+        if (persistence != null) persistence.journal.closeSession(session.sessionId(), owner);
         sandbox.destroy(session, owner);
         forgetSession(session);
     }
@@ -490,7 +566,7 @@ public final class RuntimeRegistry implements AutoCloseable {
         sessionsByChatId.remove(session.chatId(), session);
         sessionsBySessionId.remove(session.sessionId(), session);
         sessionsByRuntimeSessionId.remove(session.runtimeSessionId(), session);
-        eventStore.forget(session.sessionId());
+        if (eventStore instanceof InMemoryEventStore ephemeral) ephemeral.forget(session.sessionId());
     }
 
     private void requireEnabled(RuntimeKind kind) {
@@ -513,5 +589,6 @@ public final class RuntimeRegistry implements AutoCloseable {
                 // Continue closing remaining engines.
             }
         }
+        if (persistence != null) persistence.close();
     }
 }

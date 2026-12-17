@@ -57,7 +57,7 @@ public final class InternalSkillAccess implements HttpHandler {
         runtime = scripts.local() ? "runc" : "runsc";
         var sandbox = client(origins.skillSandbox(), node, runtime);
         execution = new SkillExecution(packages, scripts, sandbox);
-        python = new PythonAnalysis(packages.resources, scripts, sandbox);
+        python = new PythonAnalysis(packages.resources, scripts, sandbox, slots);
     }
 
     public void sessionFiles(SessionFiles files) {
@@ -66,6 +66,16 @@ public final class InternalSkillAccess implements HttpHandler {
     }
 
     public PythonAnalysis python() { return python; }
+
+    /** Called by the authenticated native integration only. The gateway route never selects this branch. */
+    public JsonNode executeManaged(JsonNode request) throws Exception {
+        if (!slots.tryAcquire()) throw fail(503, "SKILL_EXECUTION_BUSY");
+        try {
+            return execution.executeManaged(request);
+        } finally {
+            slots.release();
+        }
+    }
 
     /** Workbench requests have their own admission checks, but share node capacity and identity. */
     SkillSandboxRun drafts(SkillWorkspaceApi workspace, SkillScripts scripts) {

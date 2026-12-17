@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/page",
+  "$defs": {
+    "replyPreview": {
+      "type": "object", "additionalProperties": false,
+      "required": ["runId", "replyId", "eventId", "text"],
+      "properties": {
+        "runId": {"type": "string", "minLength": 1},
+        "replyId": {"type": "string", "minLength": 1},
+        "eventId": {"type": "string", "pattern": "^evt_[a-f0-9]{32}$"},
+        "text": {"type": "string", "minLength": 1, "maxLength": 65536}
+      }
+    },
+    "fileCapability": {
+      "type": "object", "additionalProperties": false,
+      "required": ["enabled", "scriptFiles"],
+      "properties": {"enabled": {"type": "boolean"}, "scriptFiles": {"type": "boolean"}},
+      "if": {"properties": {"enabled": {"const": false}}},
+      "then": {"properties": {"scriptFiles": {"const": false}}}
+    },
+    "pageQuery": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "deploymentId": {"$ref": "#/$defs/sessionId"},
+        "page": {"$ref": "#/$defs/page/properties/page"},
+        "pageSize": {"$ref": "#/$defs/page/properties/pageSize"}
+      }
+    },
+    "sessionId": {"type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},
+    "time": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?Z$"},
+    "session": {
+      "type": "object", "additionalProperties": false,
+      "required": ["sessionId", "title", "createdAt", "updatedAt", "lastRunId", "traceId", "canDelete"],
+      "properties": {
+        "sessionId": {"$ref": "#/$defs/sessionId"},
+        "agentId": {"$ref": "#/$defs/sessionId"},
+        "title": {"type": "string", "minLength": 1, "maxLength": 60},
+        "createdAt": {"$ref": "#/$defs/time"},
+        "updatedAt": {"$ref": "#/$defs/time"},
+        "lastRunId": {"type": ["string", "null"], "minLength": 1, "maxLength": 128},
+        "traceId": {"type": ["string", "null"], "pattern": "^[a-f0-9]{32}$"},
+        "canDelete": {"type": "boolean"},
+        "deleteBlockedReason": {"enum": ["SESSION_ACTIVE", "SESSION_STATE_UNKNOWN"]}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"canDelete": {"const": true}}},
+          "then": {"properties": {"deleteBlockedReason": false}},
+          "else": {"properties": {"deleteBlockedReason": true}, "required": ["deleteBlockedReason"]}
+        },
+        {
+          "if": {"properties": {"lastRunId": {"type": "null"}}},
+          "then": {"properties": {"traceId": {"type": "null"}}}
+        }
+      ]
+    },
+    "page": {
+      "type": "object", "additionalProperties": false,
+      "required": ["page", "pageSize", "total", "items"],
+      "properties": {
+        "page": {"type": "integer", "minimum": 1, "maximum": 1000000, "default": 1},
+        "pageSize": {"type": "integer", "minimum": 1, "maximum": 20, "default": 10},
+        "total": {"type": "integer", "minimum": 0},
+        "items": {"type": "array", "maxItems": 20, "items": {"$ref": "#/$defs/session"}}
+      }
+    },
+    "deleted": {
+      "type": "object", "additionalProperties": false,
+      "required": ["sessionId", "deleted"],
+      "properties": {"sessionId": {"$ref": "#/$defs/sessionId"}, "deleted": {"const": true}}
+    }
+  }
+}

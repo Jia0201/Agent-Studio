@@ -7,6 +7,12 @@
     "timeoutSeconds": "", "maxIterations": 8, "maxTokens": 0
   },
   "cases": [
+    {"name":"harness explicit zero","valid":true,"patch":{"harnessCompaction":{"triggerMessages":0}}},
+    {"name":"harness invalid window","valid":false,"patch":{"harnessCompaction":{"triggerMessages":20}}},
+    {"name":"adk zero overlap","valid":true,"patch":{"adkCompaction":{"compactionInterval":3,"overlapSize":0}}},
+    {"name":"adk negative overlap","valid":false,"patch":{"adkCompaction":{"compactionInterval":3,"overlapSize":-1}}},
+    {"name":"pi token budget","valid":true,"patch":{"piCompaction":{"reserveTokens":8192,"keepRecentTokens":4096}}},
+    {"name":"no arbitrary pi settings","valid":false,"patch":{"piCompaction":{"reserveTokens":0,"keepRecentTokens":0,"command":"x"}}},
     {"name":"independent progress flags and zero budget","valid":true,"patch":{}},
     {"name":"inherit limits","valid":true,"patch":{"maxIterations":"","steps":"","maxTokens":""}},
     {"name":"no automatic replanning","valid":true,"patch":{"replans":0,"replan":false}},

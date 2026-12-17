@@ -6,9 +6,13 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.adk.agents.LlmAgent;
 import com.google.adk.agents.RunConfig;
+import com.google.adk.apps.App;
 import com.google.adk.events.Event;
 import com.google.adk.runner.InMemoryRunner;
+import com.google.adk.runner.Runner;
 import com.google.adk.sessions.Session;
+import com.google.adk.summarizer.EventsCompactionConfig;
+import com.google.adk.summarizer.LlmEventSummarizer;
 import com.google.adk.tools.BaseTool;
 import com.google.genai.types.Content;
 import com.google.genai.types.FunctionCall;
@@ -32,21 +36,24 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Official Google Agent Development Kit (ADK) for Java runtime engine (com.google.adk:google-adk).
- * Runs LlmAgent instances via ADK InMemoryRunner and bridges ADK Events into Studio's event log.
+ * ADK controls its own LlmAgent invocations, event summaries and subsequent model context.
  */
 public final class GoogleAdkRuntimeEngine implements AgentRuntimeEngine {
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private record AdkSessionState(
-            InMemoryRunner runner,
+            Runner runner,
             String appName,
             String userId,
             String adkSessionId,
@@ -54,8 +61,20 @@ public final class GoogleAdkRuntimeEngine implements AgentRuntimeEngine {
 
     private record ActiveRun(AtomicBoolean cancelFlag, Disposable disposable) {}
 
+    /** The window is measured in ADK invocations. Summary requests have no tool grants. */
+    public record Compaction(int compactionInterval, int overlapSize,
+                             StudioPinnedBaseLlm.ModelInvoker summarizer) {
+        public Compaction {
+            if (summarizer == null || compactionInterval < 1 || compactionInterval > 100
+                    || overlapSize < 0 || overlapSize >= compactionInterval) {
+                throw new IllegalArgumentException("Invalid ADK compaction parameters");
+            }
+        }
+    }
+
     private final PinnedModelResolver modelResolver;
     private final StudioPinnedBaseLlm.ModelInvoker modelInvoker;
+    private final Compaction compaction;
     private final StudioMcpToolClient mcpClient;
     private final ExecutorService executor;
     private final Map<String, RuntimeAgentSpec> agents = new ConcurrentHashMap<>();
@@ -73,9 +92,17 @@ public final class GoogleAdkRuntimeEngine implements AgentRuntimeEngine {
             PinnedModelResolver modelResolver,
             StudioPinnedBaseLlm.ModelInvoker modelInvoker,
             StudioMcpToolClient mcpClient) {
+        this(modelResolver, modelInvoker, mcpClient, null);
+    }
+
+    public GoogleAdkRuntimeEngine(
+            PinnedModelResolver modelResolver,
+            StudioPinnedBaseLlm.ModelInvoker modelInvoker,
+            StudioMcpToolClient mcpClient, Compaction compaction) {
         this.modelResolver = modelResolver;
         this.modelInvoker = modelInvoker;
         this.mcpClient = mcpClient;
+        this.compaction = compaction;
         this.executor =
                 Executors.newCachedThreadPool(
                         r -> {
@@ -97,7 +124,7 @@ public final class GoogleAdkRuntimeEngine implements AgentRuntimeEngine {
 
     @Override
     public String availabilityDetail() {
-        return "Google ADK Java " + RuntimeKind.GOOGLE_ADK.version() + " (LlmAgent + InMemoryRunner + BaseLlm)";
+        return "Google ADK Java " + RuntimeKind.GOOGLE_ADK.version() + " (LlmAgent + Runner + BaseLlm)";
     }
 
     @Override
@@ -188,12 +215,88 @@ public final class GoogleAdkRuntimeEngine implements AgentRuntimeEngine {
 
         String appName = "studio_" + session.namespace().replaceAll("[^A-Za-z0-9_]", "_");
         String userId = session.tenant() + ":" + session.namespace();
-        InMemoryRunner runner = new InMemoryRunner(agent, appName);
+        Runner runner;
+        if (compaction == null) {
+            runner = new InMemoryRunner(agent, appName);
+        } else {
+            var summaryModel = new StudioPinnedBaseLlm(modelConfig, compaction.summarizer(), cancelFlag);
+            var config = new EventsCompactionConfig(compaction.compactionInterval(), compaction.overlapSize(),
+                    new LlmEventSummarizer(summaryModel));
+            var app = App.builder().name(appName).rootAgent(agent).eventsCompactionConfig(config).build();
+            runner = Runner.builder().app(app).build();
+        }
         Session adkSession =
                 runner.sessionService()
                         .createSession(appName, userId, Map.of(), session.sessionId())
                         .blockingGet();
         return new AdkSessionState(runner, appName, userId, adkSession.id(), cancelFlag);
+    }
+
+    private static Session nativeSession(AdkSessionState state) {
+        return state.runner().sessionService()
+                .getSession(state.appName(), state.userId(), state.adkSessionId(), Optional.empty())
+                .blockingGet();
+    }
+
+    /** Preserve ADK's history including compaction markers. ADK chooses the effective context. */
+    public List<Event> checkpointEvents(RuntimeChatSession session) {
+        var state = sessions.get(session.sessionId());
+        if (state == null || session.runtimeKind() != kind()) throw new IllegalStateException();
+        return nativeSession(state).immutableEvents();
+    }
+
+    /** Restore into a fresh isolated runner via ADK's session service, without running the model. */
+    public void restoreEvents(RuntimeChatSession session, RuntimeAgentSpec spec, List<Event> history) {
+        if (session.runtimeKind() != kind() || !session.agentId().equals(spec.id())
+                || !session.tenant().equals(spec.tenant()) || !session.namespace().equals(spec.namespace())
+                || !spec.mcpServers().isEmpty() || history.isEmpty() || !"user".equals(history.get(0).author())) {
+            throw new IllegalArgumentException("Invalid ADK session");
+        }
+        String agentName = adkAgentName(spec.displayName(), spec.id());
+        // A summary may follow a complete response, but cannot itself complete an unfinished turn.
+        int last = history.size() - 1;
+        if (isSummary(history.get(last))) last--;
+        if (last < 0 || !completed(history.get(last), agentName)) throw new IllegalArgumentException("Incomplete ADK turn");
+        var state = createAdkSession(session, spec, modelResolver.resolve(spec.modelId()));
+        try {
+            Session target = nativeSession(state);
+            var service = state.runner().sessionService();
+            Event previous = null;
+            for (var event : history) {
+                if ((!agentName.equals(event.author()) && !"user".equals(event.author()))
+                        || event.partial().orElse(false) || event.errorCode().isPresent()) {
+                    throw new IllegalArgumentException("Invalid ADK event");
+                }
+                if (isSummary(event)) {
+                    var summary = event.actions().compaction().orElseThrow();
+                    var content = summary.compactedContent();
+                    if (compaction == null || !"user".equals(event.author()) || event.content().isPresent()
+                            || previous == null || !completed(previous, agentName)
+                            || summary.endTimestamp() < summary.startTimestamp()
+                            || !"model".equals(content.role().orElse(""))
+                            || content.parts().orElse(List.of()).isEmpty()
+                            || content.parts().orElseThrow().stream().anyMatch(part ->
+                                    part.text().orElse("").isBlank() || part.functionCall().isPresent()
+                                            || part.functionResponse().isPresent())) {
+                        throw new IllegalArgumentException("Invalid ADK compaction event");
+                    }
+                }
+                service.appendEvent(target, event).blockingGet();
+                previous = event;
+            }
+            if (sessions.putIfAbsent(session.sessionId(), state) != null) throw new IllegalStateException();
+        } catch (RuntimeException rejected) {
+            state.runner().close().blockingAwait();
+            throw rejected;
+        }
+    }
+
+    private static boolean isSummary(Event event) {
+        return event.actions() != null && event.actions().compaction().isPresent();
+    }
+
+    private static boolean completed(Event event, String agentName) {
+        return agentName.equals(event.author()) && event.finalResponse() && event.functionCalls().isEmpty();
     }
 
     private void executeAdkTurn(
@@ -226,28 +329,26 @@ public final class GoogleAdkRuntimeEngine implements AgentRuntimeEngine {
             var flow =
                     state.runner()
                             .runAsync(state.userId(), state.adkSessionId(), userContent, runConfig);
+            // A disposed subscription can mean completion, cancellation OR error. Wait for
+            // ADK's terminal callback before reporting success or taking a history snapshot.
+            var settled = new CountDownLatch(1);
+            var failure = new AtomicReference<Throwable>();
             Disposable disposable =
-                    flow.subscribe(
+                    flow.doFinally(settled::countDown).subscribe(
                             event -> handleAdkEvent(session, runId, replyId, source, event, finalAnswer, sink),
-                            error -> {
-                                if (state.cancelFlag().get()) {
-                                    emitCancelled(session, runId, source, sink);
-                                } else {
-                                    emitFailed(session, runId, source, error, sink);
-                                }
-                            });
+                            failure::set);
             activeRuns.put(runId, new ActiveRun(state.cancelFlag(), disposable));
-            // Wait synchronously inside this worker thread until ADK flow terminates or is disposed.
-            while (!disposable.isDisposed()) {
-                if (state.cancelFlag().get()) {
-                    disposable.dispose();
-                    emitCancelled(session, runId, source, sink);
-                    return;
-                }
-                Thread.sleep(20);
+            try {
+                settled.await();
+            } finally {
+                disposable.dispose();
             }
             if (state.cancelFlag().get()) {
                 emitCancelled(session, runId, source, sink);
+                return;
+            }
+            if (failure.get() != null) {
+                emitFailed(session, runId, source, failure.get(), sink);
                 return;
             }
             String answer = finalAnswer.toString();
@@ -355,6 +456,8 @@ public final class GoogleAdkRuntimeEngine implements AgentRuntimeEngine {
     @Override
     public void close() {
         executor.shutdownNow();
+        sessions.values().forEach(state -> state.runner().close().blockingAwait());
+        sessions.clear();
     }
 
     static String adkAgentName(String displayName, String id) {

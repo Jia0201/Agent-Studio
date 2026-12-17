@@ -49,8 +49,9 @@ public final class AgentRuntimeMain {
         if ("required".equals(mode) || "execution".equals(mode)) {
             var node = new SessionNode(env, config.host());
             var accessProxy = new SessionPermissions(modelResolver, mcp, config.allowedEndpoints(), node);
+            var pi = "execution".equals(mode) ? PiNativeWorker.configured(env) : null;
             engines = config.enabledRuntimes().stream()
-                    .<AgentRuntimeEngine>map(kind -> new IsolatedRuntimeEngine(kind, node, accessProxy))
+                    .<AgentRuntimeEngine>map(kind -> new IsolatedRuntimeEngine(kind, node, accessProxy, pi, true))
                     .toList();
         } else if ("off".equals(mode)) {
             engines = List.of(
@@ -67,7 +68,8 @@ public final class AgentRuntimeMain {
             throw new IllegalArgumentException("Invalid STUDIO_SESSION_SANDBOX_MODE");
         }
         RuntimeRegistry registry =
-                new RuntimeRegistry(config.defaultRuntime(), config.enabledRuntimes(), engines);
+                new RuntimeRegistry(config.defaultRuntime(), config.enabledRuntimes(), engines,
+                        "execution".equals(mode) ? GatewayPersistence.open(env) : null);
         try {
             return new MultiRuntimeHttpServer(config.host(), config.port(), registry, access);
         } catch (Exception failed) {

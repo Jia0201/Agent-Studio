@@ -9,6 +9,8 @@ import okio.BufferedSink;
 
 /** A turn uses one outbound call at a time. Close the live socket even during a blocking read. */
 public final class SessionCall {
+    private final io.agentstudio.agent.model.ResponsesTurn responses = new io.agentstudio.agent.model.ResponsesTurn();
+    public io.agentstudio.agent.model.ResponsesTurn responses() { return responses; }
     private final AtomicBoolean cancelled = new AtomicBoolean();
     private volatile Call current;
 
@@ -21,6 +23,7 @@ public final class SessionCall {
 
     public void cancel() {
         cancelled.set(true);
+        responses.clear();
         var pending = current;
         if (pending != null) pending.cancel();
     }

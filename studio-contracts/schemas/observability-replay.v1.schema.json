@@ -39,10 +39,24 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["observation_source", "run_status", "engine", "configuration_revision", "usage_captured"],
+      "oneOf": [
+        {
+          "properties": {
+            "observation_source": {"const": "official_run_window"},
+            "engine": {"enum": ["agentscope-service-java-2.0.4", "agentscope-service-java-2.0.5"]}
+          }
+        },
+        {
+          "properties": {
+            "observation_source": {"const": "gateway_run_window"},
+            "engine": {"enum": ["agentscope-service-java-2.0.5", "pi-agent-java-0.1.0", "pi-coding-agent-1.10.0", "google-adk-java-1.16.0"]}
+          }
+        }
+      ],
       "properties": {
-        "observation_source": {"const": "official_run_window"},
+        "observation_source": {"type": "string"},
         "run_status": {"enum": ["succeeded", "failed", "cancelled"]},
-        "engine": {"enum": ["agentscope-service-java-2.0.4", "agentscope-service-java-2.0.5"]},
+        "engine": {"type": "string"},
         "configuration_revision": {"type": "string", "pattern": "^[1-9][0-9]{0,18}$"},
         "usage_captured": {"const": false, "description": "Usage and cost are unknown. Numeric counters cannot establish zero consumption."},
         "attempt_id": {"type": "string", "pattern": "^[A-Fa-f0-9]{8}(-[A-Fa-f0-9]{4}){3}-[A-Fa-f0-9]{12}$"}

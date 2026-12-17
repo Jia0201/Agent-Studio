@@ -66,9 +66,11 @@ project/
 | [google-java-format](https://github.com/google/google-java-format) | 用 AOSP 风格统一 Java 源码格式。 |
 | [Ruff](https://github.com/astral-sh/ruff) | Skills 的 Python 静态检查与格式化。 |
 | [OWASP Cheat Sheet Series](https://github.com/OWASP/CheatSheetSeries) | 感谢 OWASP 社区提供凭据保管、授权与接口保护指南，供安全检查与部署设计参考。 |
-| [Google ADK Java](https://github.com/google/adk-java) | `studio-agent-java` 通过 Maven 依赖 `com.google.adk:google-adk:1.16.0`（Apache-2.0）接入的并存执行底座（`LlmAgent` / `InMemoryRunner` / `BaseLlm` / `BaseTool`），详见 [模块致谢](studio-agent-java/README.md#开源项目与致谢)。 |
+| [Pi Coding Agent](https://github.com/earendil-works/pi) | 感谢 Pi 维护者提供会话树、分支与上下文压缩。执行网关使用 1.10.0 官方 SDK，见 [Pi 原生进程](studio-agent-java/pi-native/README.md)。 |
+| [Jedis](https://github.com/redis/jedis) | 感谢 Redis 团队提供 Java 客户端。平台缓存与网关通知使用独立身份、密钥和命名空间。 |
+| [Google ADK Java](https://github.com/google/adk-java) | `studio-agent-java` 通过 Maven 依赖 `com.google.adk:google-adk:1.16.0`（Apache-2.0）接入的并存执行底座（`LlmAgent` / `Runner` / `EventsCompactionConfig` / `BaseTool`），详见 [模块致谢](studio-agent-java/README.md#开源项目与致谢)。 |
 | [A2UI (Agent-to-User Interface)](https://github.com/a2ui-project/a2ui) | `studio-web` 与 `studio-mobile` 通过官方 `@a2ui/react` 与 `@a2ui/web_core`（Apache-2.0）实现声明式动态交互卡片渲染与 `userAction` 回传，详见 [A2UI 动态卡片变更记录](docs/changes/2026-12-15-a2ui-dynamic-cards.md)。 |
-| [pi-mono](https://github.com/badlogic/pi-mono) 与 [pi-mono-java](https://github.com/MarcelLeon/pi-mono-java) | `studio-agent-java` Pi 并存底座（MIT 参考）借鉴 `pi-agent-core` 多轮循环、Steering 队列、工具钩子及可分支 JSONL 会话树架构。详见 [模块致谢](studio-agent-java/README.md#开源项目与致谢)。 |
+| [pi-mono](https://github.com/badlogic/pi-mono) 与 [pi-mono-java](https://github.com/MarcelLeon/pi-mono-java) | `studio-agent-java` 旧版 Java Pi 执行器（MIT 参考）借鉴 `pi-agent-core` 多轮循环、Steering 队列、工具钩子及可分支 JSONL 会话树架构。详见 [模块致谢](studio-agent-java/README.md#开源项目与致谢)。 |
 | [PyMySQL](https://github.com/PyMySQL/PyMySQL) | 观测服务使用 PyMySQL 1.1.2 连接独立 MySQL 8.0 观测库，感谢项目维护者。详见[分表与回溯](studio-observability/README.md)。 |
 | [OpenTelemetry Python](https://github.com/open-telemetry/opentelemetry-python)、[OpenInference](https://github.com/Arize-ai/openinference) 与 [OpenAI Agents SDK](https://github.com/openai/openai-agents-python) | 可观测服务采用 OpenTelemetry 协议和工具，参考智能体追踪约定。详见[模块致谢](studio-observability/README.md)。 |
 | [Google ADK](https://github.com/google/adk-python)、[OpenAI Evals](https://github.com/openai/evals)、[Inspect AI](https://github.com/UKGovernmentBEIS/inspect_ai)、[DeepEval](https://github.com/confident-ai/deepeval) 与 [Promptfoo](https://github.com/promptfoo/promptfoo) | 评测模块参考了工具轨迹、评分器、回归集和声明式配置的设计。详见[评测模块致谢](studio-eval-java/README.md)。 |

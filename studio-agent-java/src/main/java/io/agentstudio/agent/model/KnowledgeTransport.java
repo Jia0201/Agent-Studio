@@ -48,8 +48,19 @@ public final class KnowledgeTransport implements HttpTransport {
     }
 
     @Override public Flux<String> stream(HttpRequest request) {
-        if (!request.getBody().contains(PREFIX)) return delegate.stream(request);
-        return Flux.defer(() -> delegate.stream(prepare(request))).subscribeOn(Schedulers.boundedElastic());
+        return Flux.<String>deferContextual(context -> {
+            var prepared = prepare(request);
+            var media = NativeToolsMiddleware.media(context);
+            if (delegate instanceof PinnedEndpointTransport || media == null || media.isEmpty())
+                return delegate.stream(prepared);
+            try {
+                return delegate.stream(HttpRequest.builder().url(prepared.getUrl()).method(prepared.getMethod())
+                        .headers(prepared.getHeaders()).body(SessionModelProxy.attach(prepared.getBody(), media, false))
+                        .build());
+            } catch (Exception failure) {
+                return Flux.error(new IllegalStateException("MODEL_ATTACHMENT_UNAVAILABLE"));
+            }
+        }).subscribeOn(Schedulers.boundedElastic());
     }
 
     @Override public void close() { delegate.close(); }

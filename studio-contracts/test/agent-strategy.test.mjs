@@ -21,6 +21,11 @@ test('the builder model proposes only scoped references and no commands', () => 
   const draft = load('schemas/agent-builder.v1.schema.json').$defs.execution;
   for (const [key, definition] of Object.entries(schema.$defs.execution.properties)) {
     assert.deepEqual(draft.properties[key], definition);
+    if (['harnessCompaction','adkCompaction','piCompaction'].includes(key)) {
+      // Only explicit user input can change the selected engine's settings.
+      assert.equal(valid({[key]:{}}), false);
+      continue;
+    }
     assert.deepEqual(load('schemas/agent-builder-plan.v1.schema.json').$defs.execution.properties[key], definition);
   }
 });
@@ -34,7 +39,9 @@ test('TypeScript input validator agrees with Java and canonical wire cases', asy
 test('the execution pin carries the same policy and only the frozen root targets', () => {
   const pin = load('schemas/model-pin.v1.schema.json').properties.studioExecution;
   const {entryMemberKey, allowTargets, ...policy} = pin.properties;
-  assert.deepEqual(policy, schema.$defs.execution.properties);
+  // The managed Service pin must never carry settings meant for a different runner.
+  const {harnessCompaction, adkCompaction, piCompaction, ...managed} = schema.$defs.execution.properties;
+  assert.deepEqual(policy, managed);
   assert.deepEqual(pin.required,[...schema.$defs.execution.required,'entryMemberKey','allowTargets']);
   assert.equal(allowTargets.uniqueItems, true);
   assert.deepEqual(entryMemberKey,schema.$defs.key);

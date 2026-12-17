@@ -33,6 +33,13 @@ public final class Accounts {
         public WorkspacePrincipal principal() {
             return new WorkspacePrincipal(tenantId, spaceId, userId);
         }
+
+        /** AccountApi resolves both active memberships from the session on every request. */
+        public WorkspacePrincipal memberPrincipal() {
+            if (!membershipRole(role) || !membershipRole(tenantRole))
+                throw fail(403, "WORKSPACE_FORBIDDEN");
+            return principal();
+        }
     }
 
     record Login(String token, Actor actor) {}
@@ -55,9 +62,13 @@ public final class Accounts {
         return "+86" + v;
     }
 
+    private static boolean membershipRole(String role) {
+        return "member".equals(role) || "admin".equals(role);
+    }
+
     static String role(JsonNode input) {
         String role = input.path("role").asText("member");
-        if (!Set.of("admin", "member").contains(role)) throw fail(400, "INVALID_ROLE");
+        if (!membershipRole(role)) throw fail(400, "INVALID_ROLE");
         return role;
     }
 

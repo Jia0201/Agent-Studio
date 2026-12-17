@@ -61,7 +61,7 @@ final class BuilderPreviewRelay {
     }
 
     static void isolated(HttpExchange exchange, RuntimeChatSession session,
-            io.agentstudio.agent.runtime.support.InMemoryEventStore store) throws Exception {
+            io.agentstudio.agent.runtime.spi.RuntimeEventSink store) throws Exception {
         exchange.getResponseHeaders().set("Content-Type", "text/event-stream; charset=utf-8");
         exchange.getResponseHeaders().set("Cache-Control", "no-store");
         exchange.sendResponseHeaders(200, 0);

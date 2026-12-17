@@ -191,12 +191,7 @@ public final class BuilderRuntime {
             // only read events from the runtime session acknowledged by the control plane.
             for (long delay = 100; ; delay = Math.min(1000, delay * 2)) {
                 checkDeadline(deadline);
-                var events =
-                        official.runtimeRequest(
-                                owner,
-                                "GET",
-                                "/api/sessions/" + sessionId + "/events?after=0",
-                                null);
+                var events = official.runtimeHistory(owner, sessionId, "0");
                 checkDeadline(deadline);
                 var run = currentRun(sessionId, saved, events, context);
                 if (sandbox != null && run != null) sandbox.verify(events, run, context);
@@ -243,8 +238,7 @@ public final class BuilderRuntime {
     private boolean freshChat(WorkspacePrincipal owner, String sessionId) throws Exception {
         JsonNode events;
         try {
-            events = official.runtimeRequest(
-                    owner, "GET", "/api/sessions/" + sessionId + "/events?after=0", null);
+            events = official.runtimeHistory(owner, sessionId, "0");
         } catch (ConfigurationStore.Failure failure) {
             // A freshly created control-plane chat may not yet be readable on the data plane.
             if ("OFFICIAL_RUNTIME_HTTP_404".equals(failure.getMessage())) return false;

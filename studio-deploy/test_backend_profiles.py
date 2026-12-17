@@ -4,7 +4,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from run_backend import CONFIG, MODE, SANDBOX_KEYS, SESSION_NODE, SCRIPTS, SCRIPT_CALLER_KEY, environment
+from run_backend import (
+    CONFIG, MODE, NATIVE_FILE, NATIVE_KEYS, NATIVE_ORIGINS, NATIVE_RESOURCE, SANDBOX_KEYS,
+    SESSION_NODE, SCRIPTS, SCRIPT_CALLER_KEY, environment,
+)
 
 
 class ProfilesTest(unittest.TestCase):
@@ -83,6 +86,75 @@ class IsolatedProfilesTest(unittest.TestCase):
         }
         self.file.write_text(json.dumps(self.integration))
 
+    def native_settings(self):
+        path = self.file.with_name("native.json")
+        native = {
+            "baseUrl": "https://official.example.invalid",
+            "runtimeBaseUrl": "https://data.example.invalid",
+            "token": secrets.token_urlsafe(48),
+            "internalToken": secrets.token_urlsafe(48),
+        }
+        path.write_text(json.dumps(native))
+        settings = self.settings | {MODE: "execution", NATIVE_FILE: str(path), NATIVE_RESOURCE: secrets.token_urlsafe(48)}
+        settings.update({setting: native[key] for key, setting in NATIVE_ORIGINS.items()})
+        return settings, native
+
+    def test_only_execution_platform_receives_the_optional_managed_service(self):
+        settings, native = self.native_settings()
+        platform = environment("platform", "production", None, settings)
+        self.assertEqual({key: platform[key] for key in NATIVE_KEYS}, {key: settings[key] for key in NATIVE_KEYS})
+        self.assertEqual(platform["STUDIO_OFFICIAL_INTEGRATION_FILE"], str(self.file))
+        self.assertEqual(platform["STUDIO_TRUSTED_GATEWAY_ORIGIN"], self.gateway)
+        self.assertNotIn(native["token"], platform.values())
+        for role in CONFIG.keys() - {"platform"}:
+            with self.subTest(role=role):
+                self.assertTrue(NATIVE_KEYS.isdisjoint(environment(role, "production", None, settings)))
+        Path(settings[NATIVE_FILE]).write_text("must not be read")
+        for mode in ("required", "off"):
+            env = environment("platform", "production", None, settings | {MODE: mode, SCRIPTS: "false"})
+            self.assertTrue(NATIVE_KEYS.isdisjoint(env))
+
+    def test_native_loopback_needs_no_remote_pins_and_cannot_alias_gateway(self):
+        settings, native = self.native_settings()
+        path = Path(settings[NATIVE_FILE])
+        local = native | {"baseUrl": "http://127.0.0.1:18104", "runtimeBaseUrl": "http://127.0.0.1:18102", "scopes": []}
+        path.write_text(json.dumps(local))
+        unpinned = {k: v for k, v in settings.items() if k not in NATIVE_ORIGINS.values()}
+        self.assertEqual(environment("platform", "test", None, unpinned)[NATIVE_FILE], str(path))
+        for key, pin in NATIVE_ORIGINS.items():
+            with self.subTest(field=key), self.assertRaises(ValueError):
+                environment("platform", "production", None, unpinned | {pin: native[key]})
+            for endpoint in (self.gateway, self.gateway + ":443/", self.gateway.upper(), "http://untrusted.invalid"):
+                path.write_text(json.dumps(local | {key: endpoint}))
+                with self.subTest(field=key, origin=endpoint), self.assertRaises(ValueError):
+                    environment("platform", "test", None, unpinned | {pin: endpoint})
+            path.write_text(json.dumps(local))
+
+    def test_invalid_native_connection_does_not_use_the_gateway_as_fallback(self):
+        settings, native = self.native_settings()
+        path = Path(settings[NATIVE_FILE])
+        for key in NATIVE_KEYS:
+            with self.subTest(missing=key), self.assertRaises(ValueError):
+                environment("platform", "production", None, {k: v for k, v in settings.items() if k != key})
+        for key in native:
+            path.write_text(json.dumps({k: v for k, v in native.items() if k != key}))
+            with self.subTest(missing=key), self.assertRaises(ValueError):
+                environment("platform", "production", None, settings)
+        for invalid in ({"scopes": None}, {"scopes": [{}]}, {"resources": {}}, {"dynamicScopes": False},
+                        {"token": native["internalToken"]}, {"token": self.integration["internalToken"]},
+                        {"internalToken": settings["STUDIO_PLATFORM_RESOURCE_TOKEN"]},
+                        {"token": settings[NATIVE_RESOURCE]}, {"token": settings[SCRIPT_CALLER_KEY]},
+                        {"internalToken": settings["SKILL_SANDBOX_AUTH_KEY"]}, {"token": "x" * 31},
+                        {"token": "x" * 4097}, {"token": " " * 32}):
+            path.write_text(json.dumps(native | invalid))
+            with self.subTest(field=list(invalid)), self.assertRaises(ValueError) as error:
+                environment("platform", "production", None, settings)
+            self.assertNotIn(native["token"], str(error.exception))
+        for content in ('{"scopes":[],"scopes":[],' + json.dumps(native)[1:], json.dumps(native) + " " * 65536):
+            path.write_text(content)
+            with self.assertRaises(ValueError):
+                environment("platform", "production", None, settings)
+
     def test_runtime_profile_is_distinct_from_the_official_gateway(self):
         runtime = environment("runtime", "test", None, {MODE: "off"})
         self.assertEqual(runtime["STUDIO_AGENT_RUNTIME_PORT"], "18108")
@@ -95,6 +167,17 @@ class IsolatedProfilesTest(unittest.TestCase):
             env = environment(name, "production", None, self.settings)
             self.assertTrue(SANDBOX_KEYS.isdisjoint(env))
             self.assertNotIn("STUDIO_AGENT_RUNTIME_TOKEN", env)
+
+    def test_native_pi_launch_paths_only_reach_execution_runtime(self):
+        paths = {"STUDIO_PI_NODE": "/usr/local/bin/node", "STUDIO_PI_SDK_DIR": "/opt/studio/pi-native"}
+        settings = {k: v for k, v in self.settings.items() if k not in SANDBOX_KEYS} | paths
+        runtime = environment("runtime", "test", None, settings)
+        for key, value in paths.items():
+            self.assertEqual(runtime[key], value)
+        for service in CONFIG:
+            env = environment(service, "test", None, settings | {MODE: "off"})
+            self.assertTrue(paths.keys().isdisjoint(env))
+        self.assertTrue(paths.keys().isdisjoint(environment("platform", "test", None, settings)))
 
     def test_execution_default_requires_private_gateway_but_no_session_or_script_node(self):
         clean = {k: v for k, v in self.settings.items() if k not in SANDBOX_KEYS}

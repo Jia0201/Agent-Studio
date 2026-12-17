@@ -22,7 +22,16 @@ final class ResponsesCodec extends ModelWireCodec {
     private boolean reasoning;
     private String responseId;
 
-    ResponsesCodec(String key) { this.key = key; }
+    private final ResponsesTurn turn;
+
+    ResponsesCodec(String key) { this(key, null); }
+
+    ResponsesCodec(String key, ResponsesTurn turn) {
+        this.key = key;
+        this.turn = turn;
+    }
+
+    static final class MissingContinuation extends IOException {}
 
     String request(String encoded, boolean stream) throws IOException {
         var chat = JSON.readTree(encoded);
@@ -64,6 +73,7 @@ final class ResponsesCodec extends ModelWireCodec {
             }
             for (var call : message.path("tool_calls")) {
                 var fn = call.path("function");
+                if (turn != null) turn.append(input, required(call, "id"), required(fn, "name"));
                 input.addObject().put("type", "function_call").put("call_id", required(call, "id"))
                         .put("name", required(fn, "name")).put("arguments", required(fn, "arguments"));
             }
@@ -77,6 +87,7 @@ final class ResponsesCodec extends ModelWireCodec {
             // Preserve Chat's optional schema fields when the SDK has not selected strict mode.
             if (!entry.hasNonNull("strict")) entry.put("strict", false);
         }
+        if (turn != null && !allowedTools.isEmpty()) out.putArray("include").add("reasoning.encrypted_content");
         var choice = chat.path("tool_choice");
         if (choice.isTextual()) out.set("tool_choice", choice);
         else if (choice.isObject()) out.putObject("tool_choice").put("type", "function")
@@ -159,9 +170,6 @@ final class ResponsesCodec extends ModelWireCodec {
                     }
             }
         }
-        // The Chat history cannot round-trip Responses reasoning items. Never start a tool
-        // sequence that needs these items, nor execute a tool from partial SSE arguments.
-        if (reasoning && !calls.isEmpty()) throw new IOException();
         for (var call : pending.entrySet()) {
             var item = output.path(call.getKey());
             verifyCall(call.getValue(), item);
@@ -170,6 +178,10 @@ final class ResponsesCodec extends ModelWireCodec {
         String result = text.toString();
         if (!result.isEmpty() && (!result.startsWith(emitted.toString()) || result.contains(key)))
             throw new IOException();
+        if (reasoning && !calls.isEmpty()) {
+            if (turn == null) throw new MissingContinuation();
+            turn.remember(output, key);
+        }
         var envelope = envelope(stream);
         var choice = (ObjectNode) envelope.at("/choices/0");
         var message = (ObjectNode) choice.get(stream ? "delta" : "message");

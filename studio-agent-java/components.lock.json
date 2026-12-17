@@ -53,6 +53,10 @@
     {
       "file": "patches/0010-builder-no-memory-hooks.patch",
       "sha256": "d82bc40b0f8179479c22f1c03b247cdc9f3465b09894e416b533a350606ee4fe"
+    },
+    {
+      "file": "patches/0011-debug-reply-preview.patch",
+      "sha256": "9cb8c0d285b74b519af2fbb2eecddeadadd700f700b56693d1c89bdda5009c22"
     }
   ]
 }

@@ -74,17 +74,24 @@ final class SkillExecution {
 
     record Grant(Accounts.Actor owner, JsonNode skill, JsonNode policy) {}
 
-    private Grant authorize(Connection c, JsonNode request, boolean lock) throws Exception {
+    private Grant authorize(Connection c, JsonNode request, boolean lock, ManagedTurn.Key nativeKey)
+            throws Exception {
         String tenant = request.path("tenantId").asText(), space = request.path("workspaceId").asText();
         String user = request.path("userId").asText();
         String session = request.path("officialRuntimeSessionId").asText();
-        if (!scripts.mode.scopedId(session)) throw fail(403, "SKILL_SESSION_FORBIDDEN");
+        if (nativeKey == null && !scripts.mode.scopedId(session)) throw fail(403, "SKILL_SESSION_FORBIDDEN");
         var current = one(c, Accounts.CONTEXT + " AND u.id=? AND s.id=? AND t.id=?", user, space, tenant);
         if (current == null) throw fail(403, "WORKSPACE_FORBIDDEN");
         var owner = Accounts.actor(current, "");
+        ManagedTurn.Session origin = null;
+        if (nativeKey != null) {
+            origin = ManagedTurn.session(c, scripts.mode, owner.principal(), session, lock);
+            var turn = ManagedTurn.active(c, owner.principal(), origin, nativeKey, request.get("runId").asText(), lock);
+            if (turn.fileAccess() != request.has("fileAccess")) throw fail(403, "SKILL_SESSION_FORBIDDEN");
+        }
         // A grant to chat with someone else's published agent conveys no script authority.
         var links = rows(c, """
-                SELECT s.official_session_id,b.resource_id,b.resource_revision
+                SELECT s.session_id,s.official_session_id,b.resource_id,b.resource_revision
                   FROM studio_agent_session_view s
                   JOIN studio_agent_config a ON a.tenant_id=s.tenant_id
                    AND a.space_id=s.workspace_id AND a.agent_id=s.agent_id
@@ -100,14 +107,17 @@ final class SkillExecution {
                    AND v.revision=b.resource_revision
                  WHERE s.tenant_id=? AND s.workspace_id=? AND s.user_id=?
                    AND s.official_runtime_session_id=? AND b.member_key=? AND v.id=?
-                   AND NOT EXISTS (SELECT 1 FROM studio_agent_member other_member
+                   AND (?=1 OR NOT EXISTS (SELECT 1 FROM studio_agent_member other_member
                      WHERE other_member.tenant_id=b.tenant_id AND other_member.space_id=b.space_id
                        AND other_member.agent_id=b.agent_id AND other_member.revision=b.revision
-                       AND other_member.member_key<>b.member_key)
+                       AND other_member.member_key<>b.member_key))
                  LIMIT 2
                 """ + (lock ? " FOR UPDATE" : ""), tenant, space, user, session,
-                request.path("memberKey").asText(), request.path("resourceVersionId").asText());
-        if (links.size() != 1 || !session.equals(text(links.get(0), "official_session_id")))
+                request.path("memberKey").asText(), request.path("resourceVersionId").asText(),
+                origin == null ? 0 : 1);
+        if (links.size() != 1 || !(origin == null
+                ? session.equals(text(links.get(0), "official_session_id"))
+                : origin.id().equals(text(links.get(0), "session_id"))))
             throw fail(403, "SKILL_SESSION_FORBIDDEN");
         var link = links.get(0);
         var skill = resources.get(c, owner, "agent-resource", text(link, "resource_id"),
@@ -179,9 +189,17 @@ final class SkillExecution {
     }
 
     JsonNode executeResult(JsonNode request) throws Exception {
-        var result = JSON.createObjectNode().put("output", execute(request));
+        return executeResult(request, null);
+    }
+
+    JsonNode executeManaged(JsonNode request) throws Exception {
+        return executeResult(request, ManagedTurn.Key.from(request));
+    }
+
+    private JsonNode executeResult(JsonNode request, ManagedTurn.Key nativeKey) throws Exception {
+        var result = JSON.createObjectNode().put("output", execute(request, nativeKey));
         if (request.has("fileAccess")) {
-            var grant = resources.db.read(c -> authorize(c, request, false));
+            var grant = resources.db.read(c -> authorize(c, request, false, nativeKey));
             var key = Receipt.of(grant.owner(), request);
             var saved = resources.db.read(c -> lookup(c, key.actor(), key.scope(), key.operation(), false));
             if (saved == null || !key.equals(saved.receipt()) || !saved.body().path("artifacts").isArray())
@@ -192,8 +210,13 @@ final class SkillExecution {
     }
 
     String execute(JsonNode request) throws Exception {
-        validate(request);
-        var grant = resources.db.read(c -> authorize(c, request, false));
+        return execute(request, null);
+    }
+
+    private String execute(JsonNode request, ManagedTurn.Key nativeKey) throws Exception {
+        if (nativeKey == null) validate(request);
+        else validate(((ObjectNode) request.deepCopy()).without("requestKey"));
+        var grant = resources.db.read(c -> authorize(c, request, false, nativeKey));
         var receipt = Receipt.of(grant.owner(), request);
         String prior = resources.db.read(c -> replay(c, receipt, false));
         if (prior != null) return prior;
@@ -202,7 +225,8 @@ final class SkillExecution {
             throw fail(409, "SKILL_RESOURCE_HASH_MISMATCH");
         var pending = JSON.createObjectNode();
         pending.set("officialRuntimeSessionId", request.get("officialRuntimeSessionId"));
-        return dispatch(request, grant, archive, receipt, pending, c -> authorize(c, request, true));
+        return dispatch(request, grant, archive, receipt, pending, false,
+                c -> authorize(c, request, true, nativeKey), nativeKey);
     }
 
     /** A caller must provide its own authorizer for the locked, pre-dispatch recheck. */
@@ -213,6 +237,11 @@ final class SkillExecution {
 
     String dispatch(JsonNode request, Grant grant, JsonNode archive, Receipt receipt,
             ObjectNode pending, boolean preview, Jdbc.Work<Grant> recheck) throws Exception {
+        return dispatch(request, grant, archive, receipt, pending, preview, recheck, null);
+    }
+
+    private String dispatch(JsonNode request, Grant grant, JsonNode archive, Receipt receipt,
+            ObjectNode pending, boolean preview, Jdbc.Work<Grant> recheck, ManagedTurn.Key nativeKey) throws Exception {
         String execution = id();
         var spec = spec(request, execution, grant, archive);
         boolean transfer = request.has("fileAccess");
@@ -222,7 +251,7 @@ final class SkillExecution {
             if (files == null || !files.scriptFiles() || !spec.get("runId").equals(request.get("runId")))
                 throw fail(409, "SESSION_FILES_DISABLED");
             spec.put("collectArtifacts", true).set("attachments",
-                    files.inputs(grant.owner().principal(), session, spec.get("runId").asText()));
+                    files.inputs(grant.owner().principal(), session, spec.get("runId").asText(), nativeKey));
         }
         pending.put("status", "unknown");
         for (String field : List.of("executionId", "runId", "operationId", "tenantId", "workspaceId",
@@ -237,7 +266,7 @@ final class SkillExecution {
             if (output.getBytes(StandardCharsets.UTF_8).length > grant.policy().path("maxOutputBytes").asInt())
                 throw fail(502, "SKILL_OUTPUT_LIMIT_EXCEEDED");
             if (transfer) pending.set("artifacts", files.save(grant.owner().principal(), session,
-                    spec.get("runId").asText(), receipt.operation(), result.path("artifacts")));
+                    spec.get("runId").asText(), receipt.operation(), result.path("artifacts"), nativeKey));
             var saved = pending.put("status", "succeeded")
                     .put("encryptedOutput", resources.encrypt(output, receipt.aad()));
             complete(grant, receipt, saved, "skill.execution.succeeded");

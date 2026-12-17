@@ -107,6 +107,101 @@ class SkillExecutionTest {
     }
 
     @Test
+    void nativeTeamOnlyExposesTheReviewedEntryToolAndChecksEachTurn() throws Exception {
+        var owner = fixture.actor.principal();
+        var definition = (ObjectNode) saved.path("definition").deepCopy();
+        var entry = (ObjectNode) definition.at("/members/0");
+        var reviewer = entry.deepCopy().put("key", "review").put("name", "review");
+        entry.withArray("allowTargets").add("review");
+        definition.withArray("members").insert(0, reviewer);
+        var resources = new ExecutionResources(fixture.resources, scripts);
+        assertThrows(ConfigurationStore.Failure.class, () -> resources.freezeDefinition(owner, definition));
+        reviewer.putArray("skills");
+        assertEquals(definition, resources.freezeDefinition(owner, definition));
+        var config = new ConfigurationStore(fixture.db.source).save(owner, null, null, "native_skill", definition);
+        var compiler = runtime.compiler().skillScripts(scripts).fixedTeams(true);
+        var compiled = compiler.compile(owner, config);
+        var files = compiled.path("definitionFiles");
+        var bindings = JSON.readTree(files.path(SkillScripts.FILE).asText());
+        assertEquals(1, bindings.size());
+        assertEquals("main", bindings.at("/0/memberKey").asText());
+        var team = JSON.readTree(files.path("studio/fixed-team.json").asText());
+        assertEquals(2, team.path("members").size());
+        for (var member : team.path("members"))
+            assertFalse(member.at("/definition/definitionFiles").has(SkillScripts.FILE));
+        assertEquals(compiled, compiler.compile(owner, config));
+        assertThrows(ConfigurationStore.Failure.class, () -> runtime.compiler().fixedTeams(true).compile(owner, config));
+
+        String session = id(), grant = id(), key = "one_turn";
+        var receipt = JSON.createObjectNode().put("runId", "official_run_1");
+        receipt.putObject("studio").put("requestKey", key).putObject("nativeTurn")
+                .put("runId", "official_run_1").put("grantId", grant).put("memberKey", "main")
+                .put("expiresAt", System.currentTimeMillis() + 60_000).put("fileAccess", false);
+        fixture.db.tx(c -> {
+            update(c, """
+                    UPDATE studio_agent_session_view SET session_id=?,official_session_id=?,official_runtime_session_id=?,
+                           engine=?,agent_id=? WHERE official_runtime_session_id=?
+                    """, session, "official_control_1", "official_runtime_1", "agentscope-service-java-2.0.5",
+                    config.path("id").asText(), request.path("officialRuntimeSessionId").asText());
+            for (String k : List.of("origin:python_debug", "origin:managed", key))
+                update(c, """
+                        INSERT INTO studio_agent_delivery_view
+                         (tenant_id,workspace_id,user_id,session_id,request_key,request_sha256,delivery_status,receipt_json)
+                         VALUES (?,?,?,?,?,?,'acknowledged',?)
+                        """, owner.tenantId(), owner.workspaceId(), owner.userId(), session, k,
+                        ConfigurationStore.hash("origin:python_debug".equals(k) ? "python-debug/v1/" + session : k),
+                        key.equals(k) ? document(c, json(receipt)) : null);
+            return null;
+        });
+        var execution = new SkillExecution(packages, scripts, spec -> {
+            calls.incrementAndGet();
+            return "ok";
+        });
+        request.put("runId", grant).put("officialRuntimeSessionId", "official_runtime_1");
+        assertThrows(ConfigurationStore.Failure.class, () -> execution.execute(request));
+        request.put("requestKey", key);
+        for (var invalid : List.of(request.deepCopy().put("memberKey", "review"),
+                request.deepCopy().put("requestKey", "wrong"), request.deepCopy().put("runId", id()),
+                request.deepCopy().put("fileAccess", true), request.deepCopy().put("resourceVersionId", id())))
+            assertThrows(ConfigurationStore.Failure.class, () -> execution.executeManaged(invalid));
+        assertEquals(0, calls.get());
+        assertEquals("ok", execution.executeManaged(request).path("output").asText());
+        assertEquals("ok", execution.executeManaged(request).path("output").asText());
+        request.putObject("input").put("sample", "different");
+        assertThrows(ConfigurationStore.Failure.class, () -> execution.executeManaged(request));
+        assertEquals(1, calls.get());
+    }
+
+    @Test
+    void sharedSandboxPublishesWithoutPackageApprovalsAndStillChecksTheBinding() throws Exception {
+        policyFile.remove("approvals");
+        policyFile.put("defaultSandboxPolicyId", fixture.policy.path("id").asText());
+        var shared = new SkillScripts(policyFile);
+        var api = new SkillPackagesApi(fixture.resources, runtime.storage, shared);
+        var owner = fixture.actor.principal();
+        var listed = JSON.valueToTree(api.policies(fixture.actor));
+        assertTrue(listed.at("/items/0/draftExecution").asBoolean());
+        assertEquals(1, listed.path("items").size());
+        assertFalse(listed.at("/items/0").has("tenantId"));
+        var changed = input.deepCopy().put("idempotencyKey", id());
+        changed.withArray("files").set(1, fixture.file("scripts/main.py", "print(1)\n"));
+        changed.put("packageHash", SkillPackagesApi.packageHash(changed.path("files")));
+        var savedPackage = (JsonNode) api.create(fixture.actor, changed);
+        assertNotEquals(input.path("packageHash"), savedPackage.path("packageHash"));
+        assertEquals(savedPackage, api.create(fixture.actor, changed));
+        var execution = new SkillExecution(api, shared, spec -> {
+            calls.incrementAndGet();
+            assertEquals(input.path("packageHash"), spec.path("packageHash"));
+            return "ok";
+        });
+        var unbound = request.deepCopy();
+        unbound.set("resourceVersionId", savedPackage.get("versionId"));
+        assertThrows(ConfigurationStore.Failure.class, () -> execution.execute(unbound));
+        assertEquals("ok", execution.execute(request));
+        assertEquals(1, calls.get());
+    }
+
+    @Test
     void workspacePublishesOnlyReviewedBytesAndReadsBackTheSamePackage() throws Exception {
         String tool = System.getProperty("studio.test.ruff", "");
         Assumptions.assumeFalse(tool.isBlank(), "Pinned Ruff path required for workspace publication");

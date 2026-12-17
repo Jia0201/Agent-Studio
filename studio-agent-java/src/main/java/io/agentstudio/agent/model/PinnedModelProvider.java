@@ -82,6 +82,7 @@ public final class PinnedModelProvider implements ModelProvider {
             if (parameters.has("top_p")) options.topP(parameters.path("top_p").doubleValue());
             if (parameters.has("max_tokens"))
                 options.maxTokens(parameters.path("max_tokens").intValue());
+            var defaults = options.build();
             var model = OpenAIChatModel.builder()
                     .modelName(config.path("modelName").asText())
                     .baseUrl(endpoint)
@@ -91,11 +92,13 @@ public final class PinnedModelProvider implements ModelProvider {
                             ? new PinnedEndpointTransport(
                                     transport, endpoint, key, protocol)
                             : transport, pins, config.has("studioKnowledge") ? fingerprint : null))
-                    .generateOptions(options.build())
+                    .generateOptions(defaults)
                     .build();
+            // ExecutionMiddleware recognizes StrategyModel at the outermost level.
+            var singleAttempt = new SingleAttemptModel(model);
             return config.has("studioExecution")
-                    ? new StrategyModel(model, config.get("studioExecution"), timeoutMs, options.build().getMaxTokens())
-                    : model;
+                    ? new StrategyModel(singleAttempt, config.get("studioExecution"), timeoutMs, defaults.getMaxTokens())
+                    : singleAttempt;
         } catch (IllegalArgumentException e) {
             throw e;
         } catch (Exception e) {

@@ -179,6 +179,9 @@
         "timeoutSeconds": {"anyOf":[{"type":"integer","minimum":1,"maximum":300},{"const":""}]},
         "maxTokens": {"anyOf":[{"type":"integer","minimum":0,"maximum":2147483647},{"const":""}]},
         "steps": {"anyOf":[{"type":"integer","minimum":1,"maximum":100},{"const":""}]},
+        "harnessCompaction": {"type":"object","additionalProperties":false,"required":["triggerMessages"],"properties":{"triggerMessages":{"anyOf":[{"const":0},{"type":"integer","minimum":21,"maximum":4096}]}}},
+        "adkCompaction": {"type":"object","additionalProperties":false,"required":["compactionInterval","overlapSize"],"properties":{"compactionInterval":{"type":"integer","minimum":1,"maximum":100},"overlapSize":{"type":"integer","minimum":0,"maximum":99}}},
+        "piCompaction": {"type":"object","additionalProperties":false,"required":["reserveTokens","keepRecentTokens"],"properties":{"reserveTokens":{"type":"integer","minimum":0,"maximum":65535},"keepRecentTokens":{"type":"integer","minimum":0,"maximum":65535}}},
         "replans": {"anyOf":[{"type":"integer","minimum":0,"maximum":20},{"const":""}]},
         "parallelism": {"anyOf":[{"type":"integer","minimum":1,"maximum":8},{"const":""}]},
         "rounds": {"anyOf":[{"type":"integer","minimum":1,"maximum":10},{"const":""}]}

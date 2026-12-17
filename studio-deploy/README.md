@@ -32,7 +32,7 @@ node --test studio-deploy/tests/legacy-entry.test.mjs
 
 普通对话默认使用[仅执行时隔离](BACKENDS.md#三底座会话隔离)。从已完成构建和测试库配置的 `project/` 根目录执行 `python3 studio-deploy/local_stack.py start --components runtime,platform,web`。运行网关使用 18108，Java 平台使用 18100，工作台使用 5180。启动器不会启动 Docker 或隔离节点。
 
-已运行时先检查 `status --components runtime,platform,web`，只启动缺少的组件。仅查看账户或资源页面可选择 `platform,web`。受控测试模型、MCP 或显式 `off` 所需的官方组件按需另选。启用 Python 或 Skill 脚本前单独配置并验证[脚本节点](../studio-sandbox/OPERATIONS.md)。
+已运行时先检查 `status --components runtime,platform,web`，只启动缺少的组件。仅查看账户或资源页面可选择 `platform,web`。受控测试模型、MCP 或显式 `off` 所需的官方组件按需另选。默认模式下，AgentScope 多成员团队、固定记忆或高级策略需另行配置[原生连接](BACKENDS.md#agentscope-原生能力)并启动官方组件。启用 Python 或 Skill 脚本前单独配置并验证[脚本节点](../studio-sandbox/OPERATIONS.md)。
 私密连接配置均在 Git 忽略的 `.local/v2-runtime`；启动不会迁移 MySQL 或初始化账号/桶。
 当前账户/资源迁移说明与构建命令见 `../studio-platform-java/README.md`。
 

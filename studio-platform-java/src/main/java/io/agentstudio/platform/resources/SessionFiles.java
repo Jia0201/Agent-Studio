@@ -35,6 +35,7 @@ public final class SessionFiles {
     private final SkillPackagesApi.Blobs blobs;
     private final boolean scriptFiles;
     private final SessionMode mode;
+    private volatile boolean managed;
 
     public SessionFiles(Resources resources, SkillPackagesApi.Blobs blobs, boolean scriptFiles) {
         this(resources, blobs, scriptFiles, SessionMode.EXECUTION);
@@ -50,6 +51,11 @@ public final class SessionFiles {
 
     public boolean scriptFiles() {
         return scriptFiles;
+    }
+
+    public void enableManaged() {
+        if (mode != SessionMode.EXECUTION) throw new IllegalStateException("Native files require execution mode");
+        managed = true;
     }
 
     static boolean textFile(String name) {
@@ -142,9 +148,18 @@ public final class SessionFiles {
     // A channel's virtual subject may have no IAM account. Never resolve it to the publisher.
     private Turn turn(Connection c, WorkspacePrincipal owner, String session, String run,
             boolean byPlatformId, boolean lock) throws Exception {
-        uuid(run);
+        return turn(c, owner, session, run, byPlatformId, lock, null, false);
+    }
+
+    private Turn turn(Connection c, WorkspacePrincipal owner, String session, String run,
+            boolean byPlatformId, boolean lock, ManagedTurn.Key nativeKey, boolean staging) throws Exception {
         if (byPlatformId) uuid(session);
-        else if (!mode.scopedId(session)) throw fail(403, "FILE_SESSION_FORBIDDEN");
+        else {
+            uuid(run);
+            if (nativeKey != null && !ManagedTurn.runtime(session)
+                    || !mode.scopedId(session) && !(managed && (nativeKey != null || staging)
+                            && ManagedTurn.runtime(session))) throw fail(403, "FILE_SESSION_FORBIDDEN");
+        }
         var links = rows(c, """
                 SELECT session_id,official_session_id,official_runtime_session_id
                   FROM studio_agent_session_view
@@ -152,12 +167,22 @@ public final class SessionFiles {
                 """ + (byPlatformId ? "session_id=?" : "official_runtime_session_id=?")
                 + " LIMIT 2" + (lock ? " FOR UPDATE" : ""),
                 owner.tenantId(), owner.workspaceId(), owner.userId(), session);
-        if (links.isEmpty()) return builderTurn(c, owner, session, run, byPlatformId, lock);
+        if (links.isEmpty()) {
+            if (!byPlatformId && !mode.scopedId(session)) throw fail(403, "FILE_SESSION_FORBIDDEN");
+            return builderTurn(c, owner, session, run, byPlatformId, lock);
+        }
         if (links.size() != 1) throw fail(404, "SESSION_FILE_NOT_FOUND");
         var row = links.get(0);
         String runtime = text(row, "official_runtime_session_id");
-        if (!mode.matches(text(row, "official_session_id"), runtime))
-            throw fail(403, "FILE_SESSION_FORBIDDEN");
+        if (!mode.matches(text(row, "official_session_id"), runtime)) {
+            if (!managed) throw fail(403, "FILE_SESSION_FORBIDDEN");
+            var origin = ManagedTurn.session(c, mode, owner, runtime, lock);
+            if (!origin.id().equals(text(row, "session_id"))) throw fail(403, "FILE_SESSION_FORBIDDEN");
+            if (byPlatformId) run = ManagedTurn.download(c, owner, origin, run);
+            else if (!staging && (nativeKey == null
+                    || !ManagedTurn.active(c, owner, origin, nativeKey, run, lock).fileAccess()))
+                throw fail(403, "FILE_SESSION_FORBIDDEN");
+        } else uuid(run);
         String scope = Passwords.digest(String.join("/", "agent-session-files", owner.tenantId(),
                 owner.workspaceId(), owner.userId(), uuid(text(row, "session_id")), runtime, run));
         return new Turn(owner.userId(), scope);
@@ -325,7 +350,13 @@ public final class SessionFiles {
 
     public ArrayNode save(WorkspacePrincipal owner, String officialSession, String runId,
             String operationId, JsonNode artifacts) throws Exception {
-        return store(owner, officialSession, runId, "outputs:" + uuid(operationId), normalized(artifacts, true));
+        return save(owner, officialSession, runId, operationId, artifacts, null);
+    }
+
+    ArrayNode save(WorkspacePrincipal owner, String officialSession, String runId,
+            String operationId, JsonNode artifacts, ManagedTurn.Key nativeKey) throws Exception {
+        return store(owner, officialSession, runId, "outputs:" + uuid(operationId),
+                normalized(artifacts, true), nativeKey);
     }
 
     private record Reservation(Turn turn, ArrayNode metadata, boolean complete) {}
@@ -353,6 +384,11 @@ public final class SessionFiles {
 
     private ArrayNode store(WorkspacePrincipal owner, String session, String run, String key, ArrayNode files)
             throws Exception {
+        return store(owner, session, run, key, files, null);
+    }
+
+    private ArrayNode store(WorkspacePrincipal owner, String session, String run, String key, ArrayNode files,
+            ManagedTurn.Key nativeKey) throws Exception {
         var index = JSON.createArrayNode();
         for (var file : files) {
             ObjectNode item = file.deepCopy();
@@ -361,7 +397,7 @@ public final class SessionFiles {
         }
         String digest = Passwords.digest(json(index));
         var reservation = resources.db.tx(c -> {
-            var turn = turn(c, owner, session, run, false, true);
+            var turn = turn(c, owner, session, run, false, true, nativeKey, INPUTS.equals(key));
             if (!key.equals(INPUTS)) record(c, turn, INPUTS, null);
             var prior = record(c, turn, key, digest);
             if (prior != null) return new Reservation(turn, (ArrayNode) prior, true);
@@ -389,7 +425,8 @@ public final class SessionFiles {
             throw fail(503, "SESSION_FILE_WRITE_UNKNOWN");
         }
         return resources.db.tx(c -> {
-            if (!turn.equals(turn(c, owner, session, run, false, true))) throw fail(403, "FILE_SESSION_FORBIDDEN");
+            if (!turn.equals(turn(c, owner, session, run, false, true, nativeKey, INPUTS.equals(key))))
+                throw fail(403, "FILE_SESSION_FORBIDDEN");
             for (var file : metadata) insert(c, turn, file.path("id").asText(), file.path("sha256").asText(), ready(file));
             if (update(c, "UPDATE studio_biz_request_view SET response_json=?"
                     + " WHERE actor_id=? AND scope_id=? AND request_key=? AND digest=?",
@@ -415,8 +452,13 @@ public final class SessionFiles {
     }
 
     public ArrayNode inputs(WorkspacePrincipal owner, String officialSession, String runId) throws Exception {
+        return inputs(owner, officialSession, runId, null);
+    }
+
+    ArrayNode inputs(WorkspacePrincipal owner, String officialSession, String runId, ManagedTurn.Key nativeKey)
+            throws Exception {
         var reservation = resources.db.read(c -> {
-            var turn = turn(c, owner, officialSession, runId, false, false);
+            var turn = turn(c, owner, officialSession, runId, false, false, nativeKey, false);
             return new Reservation(turn, (ArrayNode) record(c, turn, INPUTS, null), true);
         });
         for (var file : reservation.metadata())
@@ -456,7 +498,9 @@ public final class SessionFiles {
         if (!exchange.getRequestMethod().equals("GET")) throw fail(405, "METHOD_NOT_ALLOWED");
         if (exchange.getRequestURI().getRawQuery() != null || !path.equals(exchange.getRequestURI().getRawPath()))
             throw fail(400, "INVALID_SESSION_FILE_PATH");
-        if (path.equals(PATH)) return capabilities(files);
+        if (path.equals(PATH))
+            return HttpApi.ok(Map.of("enabled", files != null, "scriptFiles", files != null && files.scriptFiles,
+                    "managed", files != null && files.managed));
         String[] parts = path.substring(PATH.length() + 1).split("/", -1);
         if (parts.length != 3) throw fail(404, "SESSION_FILE_NOT_FOUND");
         return download(exchange, files, actor.principal(), parts[0], parts[1], parts[2]);

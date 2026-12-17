@@ -1,6 +1,6 @@
 # 个人 Agent 对话的 Python 分析工具 v1
 
-工作台 GET /api/agent-python?applicationId=<uuid> 返回 {"enabled":true} 或 {"enabled":false}。仅本人、受控会话（execution 或 required）、单成员且无 MCP 绑定的当前修订，并具备有效的独立 Python 部署授权时可用。草稿助手、发布消费、普通运行、具备 MCP 绑定的订单场景不下发此工具。固定 Skill 的审批不能替代该授权。
+工作台 `GET /api/agent-python?applicationId=<uuid>` 返回 `{"enabled":true}` 或 `{"enabled":false}`。已登录的用户在本人工作台调试当前修订时，可使用工作空间的默认禁网沙箱，无须个人白名单。平台支持网关单成员会话，以及已启用原生工具的 AgentScope 团队入口成员。含 MCP 或长期记忆绑定的配置不授予自主 Python。访客、外部调用与已发布的消费会话不继承个人调试权限。
 
 已有会话附加 sessionId 查询参数。平台同时检查会话归属、服务端创建来源和当前配置修订。新会话首次提交 scriptMode 时在预留会话的同一事务写入 origin:python_debug。这个操作键含冒号，外部消息的幂等键无法覆盖。已存在的无标记会话不能升级，仍可普通聊天。调试会话不能转为发布渠道会话。更改修订后不能再申请旧版本脚本派发，在途审批仍按原始内容核对。
 

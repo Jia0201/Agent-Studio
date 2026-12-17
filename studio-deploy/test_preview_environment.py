@@ -224,7 +224,7 @@ class PreviewEnvironmentTest(unittest.TestCase):
             "STUDIO_ASSET_OCR_NODE": {"platform"},
             "STUDIO_ASSET_OCR_MODULES": {"platform"},
             "STUDIO_MCP_PLATFORM_TOKEN": {"platform"},
-            "STUDIO_PLATFORM_RESOURCE_TOKEN": {"platform", "data"},
+            "STUDIO_PLATFORM_RESOURCE_TOKEN": {"platform"},
             "STUDIO_MCP_CONFIG_FILE": {"mcp"},
             "STUDIO_LOCAL_IDENTITY_FILE": {"web"},
             "VITE_STUDIO_H5_URL": {"web"},

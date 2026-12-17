@@ -24,6 +24,10 @@ final class PythonSandboxJob {
     private PythonSandboxJob() {}
 
     static void validate(JsonNode request) throws Exception {
+        validate(request, false);
+    }
+
+    static void validate(JsonNode request, boolean managed) throws Exception {
         if (request == null || !request.isObject()) throw fail(400, "INVALID_PYTHON_EXECUTION");
         ConfigurationSecrets.check(request);
         String code = request.path("code").textValue();
@@ -35,15 +39,25 @@ final class PythonSandboxJob {
                 || code.codePoints().allMatch(c -> Character.isWhitespace(c)
                         || Character.isSpaceChar(c) || c == 0xfeff))
             throw fail(400, "INVALID_PYTHON_CODE");
-        if (!CONTRACT.valid(request)
-                || !request.path("operationId").equals(request.path("grantId"))
+        if (managed) {
+            io.agentstudio.platform.persistence.Jdbc.fields(request, "tenantId", "workspaceId", "userId",
+                    "officialRuntimeSessionId", "runId", "operationId", "grantId", "requestKey",
+                    "code", "approvalId", "memberKey");
+            ManagedTurn.Key.from(request);
+            if (!ManagedTurn.runtime(request.path("officialRuntimeSessionId").textValue()))
+                throw fail(400, "INVALID_PYTHON_EXECUTION");
+        } else if (!CONTRACT.valid(request)
+                || !io.agentstudio.platform.config.SessionMode.anyScopedId(
+                        request.path("officialRuntimeSessionId").textValue()))
+            throw fail(400, "INVALID_PYTHON_EXECUTION");
+        if (!request.path("operationId").equals(request.path("grantId"))
                 || !request.path("runId").equals(request.path("grantId")))
             throw fail(400, "INVALID_PYTHON_EXECUTION");
         // Java regex end anchors may accept a trailing line break, even for identifiers.
-        for (String field : List.of("tenantId", "workspaceId", "userId", "grantId", "approvalId"))
-            if (request.has(field)) canonicalId(request.get(field).textValue());
-        if (!request.path("requestKey").asText().matches("[A-Za-z0-9_-]{1,64}")
-                || !io.agentstudio.platform.config.SessionMode.anyScopedId(request.path("officialRuntimeSessionId").textValue()))
+        for (String field : List.of("tenantId", "workspaceId", "userId", "grantId"))
+            canonicalId(request.path(field).textValue());
+        if (request.has("approvalId")) canonicalId(request.get("approvalId").textValue());
+        if (!request.path("requestKey").asText().matches("[A-Za-z0-9_-]{1,64}"))
             throw fail(400, "INVALID_PYTHON_EXECUTION");
     }
 
@@ -54,7 +68,12 @@ final class PythonSandboxJob {
 
     static ObjectNode spec(JsonNode request, JsonNode policy, String memberKey, String executionId)
             throws Exception {
-        validate(request);
+        return spec(request, policy, memberKey, executionId, false);
+    }
+
+    static ObjectNode spec(JsonNode request, JsonNode policy, String memberKey, String executionId,
+            boolean managed) throws Exception {
+        validate(request, managed);
         canonicalId(executionId);
         if (memberKey == null || !memberKey.matches("[A-Za-z0-9_-]{1,64}"))
             throw fail(400, "INVALID_MEMBER_KEY");

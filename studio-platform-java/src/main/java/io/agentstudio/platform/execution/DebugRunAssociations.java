@@ -58,10 +58,12 @@ final class DebugRunAssociations {
 
     void observe(Accounts.Actor actor, JsonNode link, JsonNode raw) throws Exception {
         for (var event : raw) {
-            if (!LegacyExecutionProjection.type(event).equals("session.run_started")) continue;
+            if (!LegacyExecutionProjection.type(event).equals("session.run_started")
+                    || !LegacyExecutionProjection.root(event)) continue;
             var association = association(link.path("id").asText(), event);
             if (association == null) continue;
             save(actor, "run:" + association.path("runId").asText(), association);
+            save(actor, "trace:" + trace(actor, association), association);
             if (association.has("attemptId"))
                 save(actor, "attempt:" + association.path("attemptId").asText(), association);
         }
@@ -132,8 +134,12 @@ final class DebugRunAssociations {
     }
 
     JsonNode lookup(Accounts.Actor actor, String kind, String id) throws Exception {
-        if (!Set.of("run", "attempt").contains(kind)) throw fail(400, "INVALID_DEBUG_LOCATOR");
-        RequestFields.uuid(id);
+        if ("trace".equals(kind)) {
+            if (!id.matches("[a-f0-9]{32}")) throw fail(400, "INVALID_TRACE_ID");
+        } else {
+            if (!Set.of("run", "attempt").contains(kind)) throw fail(400, "INVALID_DEBUG_LOCATOR");
+            RequestFields.uuid(id);
+        }
         return db.read(
                 c -> {
                     var row =
@@ -151,18 +157,27 @@ final class DebugRunAssociations {
                     var value = ConfigurationStore.JSON.readTree(body);
                     if (value.path("ambiguous").asBoolean())
                         throw fail(409, "RUN_LOCATOR_AMBIGUOUS");
+                    String observedId = switch (kind) {
+                        case "trace" -> trace(actor, value);
+                        case "run" -> value.path("runId").asText();
+                        default -> value.path("attemptId").asText();
+                    };
                     if (!value.path("schemaVersion").asText().equals("debug-locator/1")
-                            || !value.path(kind.equals("run") ? "runId" : "attemptId")
-                                    .asText()
-                                    .equals(id)) throw fail(409, "RUN_LOCATOR_INVALID");
+                            || !id.equals(observedId)) throw fail(409, "RUN_LOCATOR_INVALID");
                     RequestFields.uuid(value.path("sessionId").asText());
                     return value;
                 });
     }
 
+    private static String trace(Accounts.Actor actor, JsonNode association) {
+        return OfficialRunExport.traceId(actor.principal(), association.path("sessionId").asText(),
+                association.path("runId").asText());
+    }
+
     static void corroborate(JsonNode association, JsonNode raw) {
         for (var event : raw)
-            if (LegacyExecutionProjection.type(event).equals("session.run_started")) {
+            if (LegacyExecutionProjection.type(event).equals("session.run_started")
+                    && LegacyExecutionProjection.root(event)) {
                 var observed = association(association.path("sessionId").asText(), event);
                 if (association.equals(observed)) return;
             }

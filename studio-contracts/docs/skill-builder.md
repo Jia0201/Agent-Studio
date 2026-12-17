@@ -23,7 +23,7 @@
 
 ## 保存、发版和脚本验证
 
-沿用 POST /api/skill-workspaces 新建、PUT /api/skill-workspaces/{id} 更新和 POST /api/skill-workspaces/{id}/publish 发布。更新校验 expectedRevision，从无草稿的已发布版本开始还需 basePublishedRevision。发布重新核验保存的修订、摘要和审批。既有 Agent 版本绑定保持不变。
+沿用 POST /api/skill-workspaces 新建、PUT /api/skill-workspaces/{id} 更新和 POST /api/skill-workspaces/{id}/publish 发布。更新校验 expectedRevision，从无草稿的已发布版本开始还需 basePublishedRevision。发布重新核验保存的修订、内容摘要、入口和工作空间的执行环境。既有 Agent 版本绑定保持不变。
 
 | 只读请求 | 返回 |
 |---|---|
@@ -31,13 +31,13 @@
 | GET /api/skill-workspaces/requests/{key}?action=save&id={id} | 保存草稿原回执 |
 | GET /api/skill-workspaces/requests/{key}?action=publish&id={id} | 发布原回执 |
 
-POST /api/skill-workspaces/{id}/sandbox-run 使用[试运行请求](../schemas/skill-sandbox-run.v1.schema.json)，包含已保存草稿的正整数修订字符串 expectedRevision、contentDigest 和 JSON 对象 input（序列化后最多 65,536 字节）。仅支持已获批的 Python 脚本，按所有者、包哈希、脚本入口、策略版本、镜像执行约束。执行经[独立节点](skill-sandbox-execute-v1.md)，禁止网络和宿主执行。GET /api/skill-workspaces/{id}/sandbox-run/{key} 只读核对原回执，仍核对原版本归属和审批。成功为 status=succeeded、operationId、contentDigest、packageHash、output。工作区 capabilities.scriptExecution 只说明服务配置。静态检查 runtimeVerified 始终为 false。
+POST /api/skill-workspaces/{id}/sandbox-run 使用[试运行请求](../schemas/skill-sandbox-run.v1.schema.json)，包含已保存草稿的正整数修订字符串 expectedRevision、contentDigest 和 JSON 对象 input（序列化后最多 65,536 字节）。仅支持已通过校验的 Python 脚本，按所有者、包哈希、脚本入口、策略版本、镜像执行约束。执行经[独立节点](skill-sandbox-execute-v1.md)，禁止网络和宿主执行。GET /api/skill-workspaces/{id}/sandbox-run/{key} 只读核对原回执，仍核对原版本归属和执行环境。成功为 status=succeeded、operationId、contentDigest、packageHash、output。工作区 capabilities.scriptExecution 只说明服务配置。静态检查 runtimeVerified 始终为 false。
 
 SANDBOX_RUNTIME_NOT_AVAILABLE、SKILL_SCRIPT_NOT_APPROVED、SKILL_VALIDATION_FAILED、SKILL_EXECUTION_BUSY 等均不表示脚本运行成功。SKILL_EXECUTION_UNKNOWN 表示结果未确认。所有工作区核对接口的 SKILL_RECEIPT_MISSING 表示未查到回执，不能据此重放。
 
 ## 反复调试和功能评测
 
-- 草稿授权由管理员在现有脚本策略的 draftGrants 中显式列出 userId、policyVersionId。GET /api/agent-sandbox/policies 对当前用户可用的每条策略返回 draftExecution。缺少该字段时视为无权运行未审批的预览。该授权不授予发布、Agent 调用、普通对话的 Python 权限。
+- 已登录且有当前空间访问权的账号可使用默认禁网沙箱，无需按人配置草稿授权。GET /api/agent-sandbox/policies 对当前用户可用的每条策略返回 draftExecution。缺少该字段时不提供预览。其他专用环境继续支持原有的 draftGrants。资源的访问控制与沙箱可用性独立核验。
 - POST /api/skill-workspaces/sandbox-preview/validate 仅接收 `{"document": SkillDocument}`，读取权限后执行文件检查，返回 SkillPreviewValidation，包含 packageHash 和 runtimeVerified=false。未启用脚本节点时仍可检查文件。检查结果不会授予执行或发布权限。
 - POST /api/skill-workspaces/sandbox-preview 使用[预览试跑请求](../schemas/skill-sandbox-preview.v1.schema.json)，输入为当前 script 文档和 JSON 对象。可直接试跑未保存预览。仅执行受限、禁网的节点调试，静态规则和文件摘要每次校验。每次主动试跑使用新的 Idempotency-Key，GET /api/skill-workspaces/sandbox-preview/{key} 核对原回执。成功回执沿用 SkillSandboxReceipt。不会保存或发布 Skill。
 - 预览的 POST 和 GET 在节点明确报告失败时返回 HTTP 422 与 SKILL_PREVIEW_SCRIPT_FAILED 或 SKILL_PREVIEW_TIMEOUT。该次操作已结束，可调整后用新请求号试跑。未知状态只允许核对原请求。未授权为 SKILL_DRAFT_EXECUTION_NOT_AUTHORIZED，策略变化后不能读取旧输出。

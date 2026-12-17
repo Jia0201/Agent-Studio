@@ -65,7 +65,8 @@ def private_file(path):
         or name in {
             ".env", "connections.json", "workbench-account.json", "accounts.json", "service-identity.json",
             "resource-key", "platform-resource-key", "web-identity.json", "official-integration.json",
-            "preview-runtime-identity.json", "preview-isolated-integration.json", "preview-sandbox.env",
+            "preview-runtime-identity.json", "preview-isolated-integration.json", "preview-native-integration.json",
+            "preview-sandbox.env",
             "principals.json", "id_ed25519", "id_rsa", "id_ecdsa", ".netrc", ".my.cnf", ".pgpass",
         }
     )

@@ -1,7 +1,13 @@
 package io.agentstudio.sandbox.worker;
 
+import static io.agentstudio.sandbox.worker.SessionConversation.JSON;
+
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.google.adk.events.Event;
 import io.agentstudio.agent.runtime.adk.GoogleAdkRuntimeEngine;
 import io.agentstudio.agent.runtime.pi.PiRuntimeEngine;
+import io.agentstudio.agent.runtime.pi.PiSessionTree;
 import io.agentstudio.agent.runtime.spi.AgentRuntimeEngine;
 import io.agentstudio.agent.runtime.spi.RuntimeAgentSpec;
 import io.agentstudio.agent.runtime.spi.RuntimeChatSession;
@@ -13,7 +19,9 @@ import io.agentstudio.agent.runtime.support.OpenAiCompatibleClient.CompletionRes
 import io.agentstudio.agent.runtime.support.PinnedModelResolver;
 import io.agentstudio.agent.runtime.support.StudioMcpToolClient;
 
+import java.io.IOException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -36,17 +44,24 @@ final class StudioConversation implements Conversation {
                 StudioMcpToolClient.isolated(List.of(), (name, args) -> {
                     throw new SecurityException();
                 }),
-                messages -> reply(model, messages), 30);
+                messages -> reply(model, messages), 30, null);
     }
 
     StudioConversation(RuntimeKind kind, String slot, SessionConversation rpc) throws Exception {
         this(kind, slot, rpc.prompt(), rpc.maxIters(),
-                StudioMcpToolClient.isolated(rpc.tools(), rpc::tool), rpc::model, 1800);
+                StudioMcpToolClient.isolated(rpc.tools(), rpc::tool), rpc::model, 1800,
+                kind == RuntimeKind.GOOGLE_ADK && rpc.nativeCompaction()
+                        ? new GoogleAdkRuntimeEngine.Compaction(rpc.adkCompactionInterval(), rpc.adkOverlapSize(),
+                            (pin, messages, tools, stream, cancel, listener) -> {
+                                if (!tools.isEmpty() || cancel.get()) throw new SecurityException();
+                                return rpc.summarize(messages);
+                            })
+                        : null);
     }
 
     private StudioConversation(RuntimeKind kind, String slot, String prompt, int maxIters,
             StudioMcpToolClient mcp, Function<List<ChatMessage>, CompletionResult> model,
-            long timeoutSeconds) throws Exception {
+            long timeoutSeconds, GoogleAdkRuntimeEngine.Compaction compaction) throws Exception {
         this.timeoutSeconds = timeoutSeconds;
         String modelId = "studio:" + (UUID.randomUUID().toString() + UUID.randomUUID()).replace("-", "");
         var resolver = PinnedModelResolver.isolated(modelId);
@@ -57,7 +72,7 @@ final class StudioConversation implements Conversation {
                     (pin, messages, tools, cancel, listener) -> model.apply(messages),
                     mcp, List.of(), null);
             case GOOGLE_ADK -> new GoogleAdkRuntimeEngine(resolver,
-                    (pin, messages, tools, stream, cancel, listener) -> model.apply(messages), mcp);
+                    (pin, messages, tools, stream, cancel, listener) -> model.apply(messages), mcp, compaction);
             default -> throw new IllegalArgumentException("Expected Pi or Google ADK");
         };
         try {
@@ -97,6 +112,30 @@ final class StudioConversation implements Conversation {
             engine.interrupt(session, run, events);
             throw failure;
         }
+    }
+
+    @Override
+    public ArrayNode checkpoint() throws IOException {
+        if (engine instanceof PiRuntimeEngine pi) {
+            return JSON.valueToTree(pi.sessionTree(session.sessionId()).activeBranchEntries());
+        }
+        var history = JSON.createArrayNode();
+        for (Event event : ((GoogleAdkRuntimeEngine) engine).checkpointEvents(session)) {
+            history.add(JSON.readTree(event.toJson()));
+        }
+        return history;
+    }
+
+    @Override
+    public void restore(ArrayNode history) {
+        if (engine instanceof PiRuntimeEngine pi) {
+            List<PiSessionTree.Entry> chain = JSON.convertValue(history, new TypeReference<>() {});
+            pi.sessionTree(session.sessionId()).restoreActiveBranch(chain);
+            return;
+        }
+        List<Event> events = new ArrayList<>(history.size());
+        history.forEach(record -> events.add(Event.fromJson(record.toString())));
+        ((GoogleAdkRuntimeEngine) engine).restoreEvents(session, spec, events);
     }
 
     @Override

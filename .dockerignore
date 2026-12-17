@@ -18,6 +18,11 @@
 !studio-mcp/src/main/**
 !studio-agent-java/
 !studio-agent-java/pom.xml
+!studio-agent-java/pi-native/
+!studio-agent-java/pi-native/package.json
+!studio-agent-java/pi-native/package-lock.json
+!studio-agent-java/pi-native/worker.mjs
+!studio-agent-java/pi-native/session.mjs
 !studio-agent-java/src/
 !studio-agent-java/src/main/
 !studio-agent-java/src/main/**

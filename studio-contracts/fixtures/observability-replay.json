@@ -25,6 +25,20 @@
     "usage_captured": false,
     "attempt_id": "bb420e9a-6350-456c-8deb-38cb6c0f02b8"
   },
+  "gatewayEvidence": {
+    "observation_source": "gateway_run_window",
+    "run_status": "failed",
+    "engine": "pi-coding-agent-1.10.0",
+    "configuration_revision": "6",
+    "usage_captured": false
+  },
+  "invalidSourceEnginePairs": [
+    {"observation_source": "official_run_window", "engine": "pi-coding-agent-1.10.0"},
+    {"observation_source": "official_run_window", "engine": "pi-agent-java-0.1.0"},
+    {"observation_source": "official_run_window", "engine": "google-adk-java-1.16.0"},
+    {"observation_source": "gateway_run_window", "engine": "agentscope-service-java-2.0.4"},
+    {"observation_source": "gateway_run_window", "engine": "other"}
+  ],
   "invalidEvidenceOverrides": [
     {"configuration_revision": 7}, {"configuration_revision": "0"}, {"engine": "other"},
     {"run_status": "unknown"}, {"attempt_id": "malformed"}, {"usage_captured": true},

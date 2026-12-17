@@ -42,12 +42,10 @@ public final class ObservabilityApi {
     HttpApi.Result read(String method, URI request, Accounts.Actor actor) {
         if (!request.getPath().startsWith(PREFIX)) return null;
         if (!method.equals("GET")) throw fail(405, "OBSERVABILITY_READ_ONLY");
-        // AccountApi authenticated this request against the live user, tenant and space membership.
-        if (!"admin".equals(actor.role()) && !"admin".equals(actor.tenantRole()))
-            throw fail(403, "SPACE_ADMIN_REQUIRED");
+        var principal = actor.memberPrincipal();
         URI route = route(request);
         if (client == null) throw fail(503, "OBSERVABILITY_NOT_CONFIGURED");
-        return HttpApi.ok(client.read(route, actor.principal()));
+        return HttpApi.ok(client.read(route, principal));
     }
 
     static URI route(URI request) {

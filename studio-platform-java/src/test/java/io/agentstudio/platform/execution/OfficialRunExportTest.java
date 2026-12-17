@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpServer;
 
 import io.agentstudio.platform.commons.concurrent.StudioExecutors;
@@ -16,6 +17,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.net.InetSocketAddress;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -73,6 +75,130 @@ class OfficialRunExportTest {
                 .put("error", "confidential")
                 .put("status", "interrupted");
         return events;
+    }
+
+    private static ArrayNode gatewayEvents(String run, ApplicationRuntime runner) {
+        var raw = ConfigurationStore.JSON.createArrayNode();
+        long end = System.currentTimeMillis();
+        for (String type : List.of("session.run_started", "agent.output.delta", "agent.message",
+                "session.status_idle", "session.run_finished")) {
+            int seq = raw.size() + 1;
+            var payload = raw.addObject()
+                    .put("seq", seq).put("type", type).put("runId", run).put("run_id", run)
+                    .put("occurredAt", Instant.ofEpochMilli(end - (5 - seq) * 10L).toString())
+                    .put("createdAt", end - 1000)
+                    .putObject("payload")
+                    .put("run_id", run).put("engine", runner.engine)
+                    .put("runtime", runner.id).put("isolation", "execution");
+            if (seq == 2) payload.put("delta", "private");
+            if (seq == 3) payload.put("text", "private answer");
+        }
+        return raw;
+    }
+
+    @Test
+    void aDebugTranscriptWithoutDeltasTriggersOneReadOfTheCompleteGatewayWindow() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var requests = new LinkedBlockingQueue<JsonNode>();
+        server.createContext("/v1/spans", exchange -> {
+            try (exchange) {
+                requests.add(ConfigurationStore.JSON.readTree(exchange.getRequestBody()));
+                exchange.sendResponseHeaders(200, -1);
+            }
+        });
+        server.start();
+        try {
+            var cfg = config(dir, server.getAddress().getPort(), OWNER);
+            try (var exporter = new OfficialRunExport(cfg, StudioExecutors.from(cfg))) {
+                var runner = ApplicationRuntime.PI_NATIVE;
+                String gateway = "exec_" + UUID.randomUUID().toString().replace("-", "");
+                String session = UUID.randomUUID().toString(), run = UUID.randomUUID().toString();
+                var link = ConfigurationStore.JSON.createObjectNode().put("id", session)
+                        .put("officialSessionId", gateway).put("officialRuntimeSessionId", gateway)
+                        .put("engine", runner.engine).put("agentId", "controlled").put("configurationRevision", "6");
+                var full = gatewayEvents(run, runner);
+                ((ObjectNode) full.get(3)).put("occurredAt", Instant.now().toString());
+                for (var event : full) ((ObjectNode) event).put("seq", event.path("seq").asInt() + 10);
+                var filtered = full.deepCopy();
+                filtered.remove(1);
+                var cursors = new LinkedBlockingQueue<String>();
+                OfficialRunExport.History history = after -> { cursors.add(after); return full; };
+                exporter.observeGateway(OWNER, link, filtered, history);
+                exporter.observeGateway(OWNER, link, filtered, history);
+                var request = requests.poll(5, TimeUnit.SECONDS);
+                assertNotNull(request);
+                assertEquals(OfficialRunExport.traceId(OWNER, session, run), request.at("/spans/0/trace_id").asText());
+                assertEquals(session, request.at("/spans/0/session_id").asText());
+                assertFalse(request.toString().contains("private"));
+                exporter.observeGateway(OWNER, link, filtered, history);
+                assertEquals(List.of("10"), List.copyOf(cursors));
+            }
+            assertTrue(requests.isEmpty());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void gatewayEvidenceRequiresBoundScopeContiguousEventsAndMatchingRuntime() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var requests = new LinkedBlockingQueue<JsonNode>();
+        server.createContext("/v1/spans", exchange -> {
+            try (exchange) {
+                requests.add(ConfigurationStore.JSON.readTree(exchange.getRequestBody()));
+                exchange.sendResponseHeaders(200, -1);
+            }
+        });
+        server.start();
+        try {
+            var cfg = config(dir, server.getAddress().getPort(), OWNER);
+            try (var exporter = new OfficialRunExport(cfg, StudioExecutors.from(cfg))) {
+                for (var runner : List.of(ApplicationRuntime.AGENTSCOPE, ApplicationRuntime.PI_NATIVE,
+                        ApplicationRuntime.GOOGLE_ADK)) {
+                    String gateway = "exec_" + UUID.randomUUID().toString().replace("-", "");
+                    var link = ConfigurationStore.JSON.createObjectNode()
+                            .put("id", UUID.randomUUID().toString())
+                            .put("officialSessionId", gateway).put("officialRuntimeSessionId", gateway)
+                            .put("engine", runner.engine).put("agentId", "controlled")
+                            .put("configurationRevision", "6");
+                    var denied = gatewayEvents(UUID.randomUUID().toString(), runner);
+                    exporter.observe(new WorkspacePrincipal("tenant", "other", "owner"), link, denied);
+                    exporter.observe(OWNER, link.deepCopy().put("officialSessionId", "other"), denied);
+                    var gap = denied.deepCopy();
+                    gap.remove(1); // A filtered transcript cannot prove why the sequence is missing.
+                    exporter.observe(OWNER, link, gap);
+                    var missing = denied.deepCopy();
+                    ((ObjectNode) missing.get(0)).remove("occurredAt");
+                    exporter.observe(OWNER, link, missing);
+                    for (String field : List.of("engine", "runtime", "isolation", "run_id")) {
+                        var mismatch = denied.deepCopy();
+                        ((ObjectNode) mismatch.at("/3/payload")).put(field, "other");
+                        exporter.observe(OWNER, link, mismatch);
+                    }
+                    var conflict = denied.deepCopy();
+                    ((ObjectNode) conflict.get(0)).put("runId", UUID.randomUUID().toString());
+                    exporter.observe(OWNER, link, conflict);
+                    String run = UUID.randomUUID().toString();
+                    var raw = gatewayEvents(run, runner);
+                    var debug = LegacyExecutionProjection.runs(link, link, raw).get(0);
+                    assertEquals(30, debug.path("durationMs").asLong());
+                    exporter.observe(OWNER, link, raw);
+                    exporter.observe(OWNER, link, raw);
+                    var body = requests.poll(5, TimeUnit.SECONDS);
+                    assertNotNull(body);
+                    assertFalse(body.toString().contains("private"));
+                    var span = body.at("/spans/0");
+                    assertEquals(debug.path("id"), span.path("run_id"));
+                    assertEquals(link.path("id"), span.path("session_id"));
+                    assertEquals(runner.engine, span.at("/attributes/studio.engine").asText());
+                    assertEquals("gateway_run_window", span.at("/attributes/studio.observation_source").asText());
+                    assertEquals(30, span.path("end_time_ms").asLong() - span.path("start_time_ms").asLong());
+                }
+            }
+            assertTrue(requests.isEmpty());
+        } finally {
+            server.stop(0);
+        }
     }
 
     @Test

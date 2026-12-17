@@ -6,15 +6,18 @@ import os
 from pathlib import Path
 import re
 import secrets
+import shutil
 import stat
 import tempfile
 
 from preview_environment import SYSTEM, preview_model_endpoints, sandbox_settings
-from run_backend import environment, session_mode
+from run_backend import NATIVE_ORIGINS, NATIVE_RESOURCE, environment, session_mode
 
 
 IDENTITY_FILE = "preview-runtime-identity.json"
 RUNTIME_ORIGIN = "http://127.0.0.1:18108"
+NATIVE_GATEWAY = "http://127.0.0.1:18104"
+NATIVE_DATAPLANE = "http://127.0.0.1:18102"
 _FIELDS = ("token", "internalToken")
 
 
@@ -99,17 +102,8 @@ def _gateway_pair(state, identity):
     return pair
 
 
-def isolated_integration(state: Path, identity):
-    """Platform and runtime may start separately. Only the gateway pair is shared."""
-    pair = _gateway_pair(state, identity)
-    destination = state / "preview-isolated-integration.json"
-    document = pair | {
-        "baseUrl": RUNTIME_ORIGIN,
-        "runtimeBaseUrl": RUNTIME_ORIGIN,
-        "scopes": [],
-        "resources": {"models": [], "mcpBindings": [], "vaultIds": []},
-    }
-    with tempfile.NamedTemporaryFile(mode="w", dir=state, prefix=".isolated-", delete=False) as tmp:
+def _write_integration(destination: Path, document):
+    with tempfile.NamedTemporaryFile(mode="w", dir=destination.parent, prefix=".integration-", delete=False) as tmp:
         try:
             os.fchmod(tmp.fileno(), 0o600)
             json.dump(document, tmp)
@@ -118,6 +112,22 @@ def isolated_integration(state: Path, identity):
             os.replace(tmp.name, destination)
         finally:
             Path(tmp.name).unlink(missing_ok=True)
+
+
+def isolated_integration(state: Path, identity):
+    """Platform and runtime may start separately. Only the gateway pair is shared."""
+    destination = state / "preview-isolated-integration.json"
+    _write_integration(destination, _gateway_pair(state, identity) | {
+        "baseUrl": RUNTIME_ORIGIN,
+        "runtimeBaseUrl": RUNTIME_ORIGIN,
+        "scopes": [],
+        "resources": {"models": [{
+            "id": "controlled-model", "revision": "1", "tenantId": "controlled-test",
+            "workspaceId": "controlled-test", "userId": "controlled-test",
+            "configuration": {"baseUrl": "http://127.0.0.1:18107/v1",
+                              "modelName": "controlled-model", "credentialRef": "CONTROLLED_MODEL_KEY"},
+        }], "mcpBindings": [], "vaultIds": []},
+    })
     return {
         "STUDIO_TRUSTED_GATEWAY_ORIGIN": RUNTIME_ORIGIN,
         "STUDIO_TRUSTED_DATAPLANE_ORIGIN": RUNTIME_ORIGIN,
@@ -125,21 +135,52 @@ def isolated_integration(state: Path, identity):
     }
 
 
+def _check_identity(identity, selected):
+    for key, value in selected.items():
+        if not isinstance(value, str) or not re.fullmatch(r"[!-~]{32,4096}", value):
+            raise ValueError(f"Missing or invalid {key}")
+        if sum(other == value for other in identity.values()) != 1:
+            raise ValueError(f"Credential reused for {key}")
+
+
+def native_credentials(state: Path, identity, requested):
+    destination = state / "preview-native-integration.json"
+    if requested != str(destination):
+        raise ValueError("Invalid native integration preview path")
+    pair = {"token": identity.get("runtimeAgentScopeToken"), "internalToken": identity.get("internal")}
+    resource = identity.get("nativeResourceToken")
+    _check_identity(identity, pair | {NATIVE_RESOURCE: resource})
+    return pair, resource
+
+
+def native_integration(state: Path, identity, requested):
+    """Only a platform opt-in may publish the dedicated AgentScope identity."""
+    pair, resource = native_credentials(state, identity, requested)
+    origins = {"baseUrl": NATIVE_GATEWAY, "runtimeBaseUrl": NATIVE_DATAPLANE}
+    _write_integration(Path(requested), pair | origins)
+    return {NATIVE_RESOURCE: resource} | {NATIVE_ORIGINS[key]: value for key, value in origins.items()}
+
+
 def runtime_environment(inherited, *, root: Path, state: Path, identity, java_home):
     """Supply only the runtime's own credentials and explicitly delegated upstream access."""
     env = {k: inherited[k] for k in SYSTEM if k in inherited}
     env.update(sandbox_settings(inherited, state))
+    if session_mode(env) == "execution":
+        env.update(STUDIO_RUNTIME_STORAGE_FILE=str(state / "runtime-storage.json"),
+                   STUDIO_RUNTIME_REDIS_FILE=str(state / "redis-runtime.json"))
+        pi_dir = root / "studio-agent-java" / "pi-native"
+        node = shutil.which("node", path=env.get("PATH", ""))
+        if node and (pi_dir / "worker.mjs").is_file() and (
+            pi_dir / "node_modules/@earendil-works/pi-coding-agent/package.json"
+        ).is_file():
+            env.update(STUDIO_PI_NODE=str(Path(node).resolve()), STUDIO_PI_SDK_DIR=str(pi_dir.resolve()))
     upstream = {"STUDIO_PLATFORM_RESOURCE_TOKEN": identity.get("modelResourceToken")}
     # official-integration.json contains an administrator login. Never borrow it.
     # Only provision both proxy legs when a dedicated upstream principal is configured.
     if session_mode(env) == "off" and "runtimeAgentScopeToken" in identity:
         upstream["STUDIO_AGENT_AGENTSCOPE_TOKEN"] = identity["runtimeAgentScopeToken"]
         upstream["BUILDER_INTERNAL_TOKEN"] = identity.get("internal")
-    for key, value in upstream.items():
-        if not isinstance(value, str) or not re.fullmatch(r"[!-~]{32,4096}", value):
-            raise ValueError(f"Missing or invalid {key}")
-        if sum(other == value for other in identity.values()) != 1:
-            raise ValueError(f"Credential reused for {key}")
+    _check_identity(identity, upstream)
     endpoints = preview_model_endpoints(state)
     pair = _gateway_pair(state, identity)
     return environment("runtime", "test", None, env | upstream | {
@@ -149,8 +190,8 @@ def runtime_environment(inherited, *, root: Path, state: Path, identity, java_ho
         "STUDIO_AGENT_RUNTIME_PORT": "18108",
         "STUDIO_AGENT_RUNTIME_TOKEN": pair["token"],
         "STUDIO_AGENT_RUNTIME_INTERNAL_TOKEN": pair["internalToken"],
-        "STUDIO_AGENT_AGENTSCOPE_GATEWAY_URL": "http://127.0.0.1:18104",
-        "STUDIO_AGENT_AGENTSCOPE_DATAPLANE_URL": "http://127.0.0.1:18102",
+        "STUDIO_AGENT_AGENTSCOPE_GATEWAY_URL": NATIVE_GATEWAY,
+        "STUDIO_AGENT_AGENTSCOPE_DATAPLANE_URL": NATIVE_DATAPLANE,
         "STUDIO_AGENT_PI_SESSION_DIR": str(state / "pi-sessions-test"),
         "STUDIO_TRUSTED_MCP_ORIGIN": "http://127.0.0.1:18105",
         "STUDIO_PLATFORM_RESOURCE_URL": "http://127.0.0.1:18100",

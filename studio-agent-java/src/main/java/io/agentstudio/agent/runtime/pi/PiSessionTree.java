@@ -15,6 +15,8 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -118,19 +120,48 @@ public final class PiSessionTree {
         return sessionId;
     }
 
-    /** Reconstructs the linear conversation history from root to the active branch leaf. */
-    public synchronized List<OpenAiCompatibleClient.ChatMessage> activeBranchMessages() {
+    /** Returns the native root-to-leaf chain, preserving entry IDs and tool call links. */
+    public synchronized List<Entry> activeBranchEntries() {
         List<Entry> chain = new ArrayList<>();
         String cursor = leafId;
         while (cursor != null) {
             Entry entry = entries.get(cursor);
             if (entry == null) {
-                break;
+                throw new IllegalStateException("Incomplete Pi branch");
             }
             chain.add(entry);
             cursor = entry.parentId();
         }
         Collections.reverse(chain);
+        return List.copyOf(chain);
+    }
+
+    /** Only for a fresh isolated worker. Never writes restored entries to a backing store. */
+    public synchronized void restoreActiveBranch(List<Entry> chain) {
+        if (database != null || jsonlPath != null || !entries.isEmpty()) throw new IllegalStateException();
+        if (chain.isEmpty() || !"user".equals(chain.get(0).role())) throw new IllegalArgumentException();
+        Map<String, Entry> restored = new LinkedHashMap<>();
+        String parent = null;
+        for (Entry entry : chain) {
+            if (!Objects.equals(parent, entry.parentId()) || !UUID.fromString(entry.id()).toString().equals(entry.id())
+                    || !Set.of("user", "assistant", "tool").contains(entry.role()) || entry.content() == null
+                    || restored.containsKey(entry.id())) throw new IllegalArgumentException("Invalid Pi branch");
+            Instant.parse(entry.timestamp());
+            restored.put(entry.id(), new Entry(entry.id(), entry.parentId(), entry.role(), entry.content(),
+                    entry.toolCallId(), entry.toolName(), List.copyOf(entry.toolCalls()), entry.timestamp()));
+            parent = entry.id();
+        }
+        Entry last = restored.get(parent);
+        if (!"assistant".equals(last.role()) || !last.toolCalls().isEmpty()) {
+            throw new IllegalArgumentException("Incomplete Pi turn");
+        }
+        entries.putAll(restored);
+        leafId = parent;
+    }
+
+    /** Reconstructs the linear conversation history from root to the active branch leaf. */
+    public synchronized List<OpenAiCompatibleClient.ChatMessage> activeBranchMessages() {
+        List<Entry> chain = activeBranchEntries();
         List<OpenAiCompatibleClient.ChatMessage> messages = new ArrayList<>(chain.size());
         for (Entry entry : chain) {
             messages.add(

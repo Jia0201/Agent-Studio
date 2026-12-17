@@ -8,7 +8,8 @@ from preview_environment import database_settings
 class PublicationGuardTest(unittest.TestCase):
     def test_private_names_are_reported_without_reading_the_file(self):
         for name in ("credentials.KEY", "test.env.private", ".env.local", "principals.json", "id_ed25519",
-                     "preview-sandbox.env", "preview-runtime-identity.json", "preview-isolated-integration.json"):
+                     "preview-sandbox.env", "preview-runtime-identity.json", "preview-isolated-integration.json",
+                     "preview-native-integration.json"):
             self.assertTrue(private_file(Path(name)))
         for name in ("production.env", ".env.example", "src/example.ts"):
             self.assertFalse(private_file(Path(name)))

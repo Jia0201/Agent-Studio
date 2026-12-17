@@ -12,9 +12,11 @@ public record RuntimeChatSession(
         String namespace,
         String title,
         RuntimeKind runtimeKind,
-        Instant createdAt) {
+        Instant createdAt,
+        String engineId) {
 
-    public String engineId() {
-        return runtimeKind.engineId();
+    public RuntimeChatSession(String chatId, String sessionId, String runtimeSessionId, String agentId,
+            String tenant, String namespace, String title, RuntimeKind kind, Instant createdAt) {
+        this(chatId, sessionId, runtimeSessionId, agentId, tenant, namespace, title, kind, createdAt, kind.engineId());
     }
 }

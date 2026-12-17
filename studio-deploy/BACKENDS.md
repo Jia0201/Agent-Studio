@@ -16,7 +16,7 @@
 | 模块 | 源码和运行边界 |
 |---|---|
 | studio-platform-java | `bootstrap` 装配工作台，`config` 管理连接配置，`http` 负责请求入口，`identity` 处理身份，`applications` 保存应用与版本，`execution` 对接运行服务，`channels` 处理消费渠道，`models` 处理模型操场，`resources` 管理资源，`persistence` 和 `storage` 提供数据访问和文件加密。MySQL 与 MinIO 沿用现有归属。 |
-| studio-agent-java | `runtime` 是三底座运行网关。默认在进程内运行 AgentScope Harness、Pi 或 Google ADK。`model` 还提供原生服务使用的官方 SPI。Dockerfile 提供运行网关和原生服务的独立构建目标。 |
+| studio-agent-java | `runtime` 是三底座运行网关。默认使用 AgentScope Harness、独立的 Pi SDK 子进程或 Google ADK。`model` 还提供原生服务使用的官方 SPI。Dockerfile 提供运行网关和原生服务的独立构建目标。 |
 | studio-mcp | `config` 加载策略，`http` 提供管理及消费入口，`gateway` 实现工具发现与调用，`identity` 绑定范围，`audit` 保存幂等调用记录。账本目录需持久化，单个账本由一个服务实例写入。 |
 | studio-sandbox | Python broker 按需承载一次性脚本或整会话容器。默认普通对话无需部署该节点。参见[节点运维说明](../studio-sandbox/OPERATIONS.md)。 |
 | studio-observability | [独立 MySQL 观测库](../studio-observability/README.md)，仅在空库显式建表。采集、只读评测和告警管理使用独立凭据。平台通过签名 HTTP 查询，禁止将观测 DDL 加入平台迁移。 |
@@ -80,21 +80,25 @@ python3 studio-deploy/run_backend.py mcp --profile test --env-file /run/secrets/
 | observability | Java 观测使用 `STUDIO_OBS_DB_URL`、`STUDIO_OBS_DB_USER`、`STUDIO_OBS_DB_PASSWORD` 和独占节点号。查询代理与采集凭据隔离。 | 独立观测库，生产校验服务器证书、表结构并开启个人信息脱敏。 |
 | sandbox | [会话与脚本节点配置](../studio-sandbox/OPERATIONS.md#节点配置)。仅旧版脚本路径使用 `SKILL_SANDBOX_CONTROL_PLANE_URL`。 | 8092，`/health/live`。仅整会话模式使用需认证的 `/internal/sandbox/ready`。生产容器依赖专用 Linux 节点、runsc 和按 digest 批准的镜像。 |
 
-平台和数据面均不得回读本地模型目录。平台和数据面使用匹配的 `STUDIO_PLATFORM_RESOURCE_TOKEN`，数据面通过 `STUDIO_PLATFORM_RESOURCE_URL` 访问内部接口。仅官方控制面与数据面按要求共享 `/data/workspaces`。不要把管理端口、内部取密接口或数据库暴露到公网。
+平台和数据面均不得回读本地模型目录。数据面通过 `STUDIO_PLATFORM_RESOURCE_URL` 访问平台内部接口。`off` 模式下双方使用匹配的 `STUDIO_PLATFORM_RESOURCE_TOKEN`。`execution` 下的可选原生连接使用[独立的模型凭据](#agentscope-原生能力)。仅官方控制面与数据面按要求共享 `/data/workspaces`。不要把管理端口、内部取密接口或数据库暴露到公网。
 
 生产使用 `STUDIO_ENV=production`，平台还需要 `STUDIO_SNOWFLAKE_NODE`、`STUDIO_RESOURCE_KEY_FILE`、`STUDIO_MODEL_ALLOWED_ORIGINS` 和 MySQL 专用账号，JDBC 使用 `sslMode=VERIFY_IDENTITY`。默认仅回环可进入业务接口。反向代理通过 `STUDIO_TRUSTED_INGRESS_ADDRESSES` 填写逗号分隔的实际直连 IP。禁止使用转发头代替来源校验。独立管理域名、访问控制和公网限速由入口层实施，见[凭据与存储变更](../docs/changes/2026-12-14-credential-storage.md)。
 
 ### 三底座会话隔离
 
+`execution` 先按[存储说明](../docs/changes/2026-12-16-runtime-storage.md)配置独立 MySQL 8.0 和 Redis。通过私密文件路径注入 `STUDIO_RUNTIME_STORAGE_FILE` 和 `STUDIO_RUNTIME_REDIS_FILE`。平台只接收自己的 `STUDIO_PLATFORM_REDIS_FILE`。新平台使用网关的 `/cursor` 接口，排空旧实例后先升级网关再升级平台。回退先回平台，保留能识别已创建会话的执行服务。
+
+Pi 执行需要 [Pi SDK 安装步骤](../studio-agent-java/pi-native/README.md)。本机预览从 PATH 解析 Node，并检查模块内安装目录。其他部署仅向 runtime 设置绝对路径 `STUDIO_PI_NODE` 和 `STUDIO_PI_SDK_DIR`。未安装时目录标记不可用，不转交旧 Java Pi 实现。
+
 按[执行时隔离合同](../studio-contracts/docs/execution-isolation-v1.md)统一配置平台与运行网关的 `STUDIO_SESSION_SANDBOX_MODE`。省略该项采用 `execution`，空值、未知值和模式不一致均拒绝。浏览器不能选择运行模式。
 
 | 模式 | 对话运行位置 | 需要准备的沙箱资源 |
 |---|---|---|
-| `execution`（默认） | 三套底座在运行网关进程内执行。会话以 `exec_` 开头，沿用所有者、固定底座和工具授权校验。各会话共享网关进程及其网络权限。 | 普通对话无需 Docker、会话服务、会话凭据或 worker 镜像。启用脚本时仅配置一次性脚本节点。 |
+| `execution`（默认） | 网关会话以 `exec_` 开头。Harness 和 ADK 在 JVM 内执行，Pi 使用受控 Node 子进程，脚本仍由独立沙箱处理。AgentScope 多成员团队、固定记忆或高级策略另走[原生服务](#agentscope-原生能力)。 | 普通对话无需 Docker、会话服务、会话凭据或 worker 镜像。启用脚本时仅配置一次性脚本节点。 |
 | `required` | 每个会话在专属容器内执行。会话以 `sbx_` 开头。 | 准备会话节点、独立凭据和获批 worker 镜像。脚本仍需单独授权和脚本镜像。 |
 | `off` | 显式使用原生服务与原有集成配置。 | 关闭上述受控会话能力。禁止同时启用脚本沙箱或本机 Docker 测试。 |
 
-要求整会话隔离的 Builder 必须使用 `required`。两种受控模式都使用私有认证的 `/internal/isolated` 执行路径。集成文件只填服务源，路径由平台追加。身份、模式或节点不匹配时禁止回退到其他底座或宿主执行脚本。
+要求整会话隔离的 Builder 必须使用 `required`。两种受控模式的运行网关都使用私有认证的 `/internal/isolated` 执行路径。集成文件只填服务源，路径由平台追加。身份、模式或节点不匹配时禁止回退到其他底座或宿主执行脚本。
 
 从干净构建中一起发布运行网关主包和完整 `runtime-libs/`。默认模式须包含锁定版本的 `agentscope-harness-2.0.5.jar` 和 `agentscope-core-2.0.5.jar`，禁止混入旧版本或以工作容器镜像替代网关依赖。生产示例使用只读发布目录和服务专属的私密配置。
 
@@ -108,12 +112,14 @@ python3 studio-deploy/run_backend.py runtime --profile production --env-file /ru
 | 运行网关到会话节点 | 仅 `required` 模式在网关设置 `STUDIO_SESSION_SANDBOX_URL`，与会话节点共享 `STUDIO_SESSION_SANDBOX_TOKEN`。默认模式不给平台或网关注入这两项。 |
 | 运行网关到平台与 MCP | 网关的 `STUDIO_PLATFORM_RESOURCE_URL` 和 `STUDIO_TRUSTED_PLATFORM_ORIGIN` 配置同一平台源。平台与网关共享 `STUDIO_PLATFORM_RESOURCE_TOKEN`。按实际授权设置 `STUDIO_MODEL_ALLOWED_ENDPOINTS` 和 `STUDIO_TRUSTED_MCP_ORIGIN`。 |
 | 可选的 Skill 脚本 | 在平台、运行网关和脚本节点同时启用 `STUDIO_SKILL_SANDBOX_ENABLED=true`。运行网关与平台共享 `STUDIO_SKILL_EXECUTION_TOKEN`。平台单独设置 `STUDIO_SKILL_SANDBOX_POLICY_FILE`、`SKILL_SANDBOX_URL`，与脚本节点共享 `SKILL_SANDBOX_AUTH_KEY`。 |
-| Skill 草稿调试 | 复用脚本节点。平台策略文件的 `draftGrants` 可按用户和禁网策略版本授权反复试跑，默认无授权。详见[智能创建和调试](../docs/changes/2026-12-16-skill-builder-live.md)。 |
-| 个人对话 Python | 复用上述隔离节点，在平台策略文件的 `pythonGrants` 中单独授权到用户和禁网策略版本。见[对话脚本、验证与回退](../docs/changes/2026-12-15-agent-python.md)。 |
+| Skill 草稿调试 | 已登录、可编辑当前草稿的用户可直接使用工作空间的默认禁网沙箱。 |
+| 个人对话 Python | 在工作台使用默认禁网沙箱。每轮权限由用户选择，详情见[对话脚本](../studio-contracts/docs/agent-python-v1.md)。 |
 
 每种凭据单独生成，使用 32 至 4096 位可见 ASCII 字符。分服务注入，避免把整份私密文件交给多个进程。只允许 `127.0.0.1` 或 `localhost` 使用 HTTP。跨主机使用 HTTPS 并核对直连对端地址。网关和平台均无需 Docker socket。
 
-脚本策略文件是部署方审核的 JSON，必填数组为 `policies` 和 `approvals`。可选的 `draftGrants` 和 `pythonGrants` 数组分别控制个人草稿调试和对话脚本，条目各含 `policyVersionId`、`userId`，两者均不授予发布权限。策略沿用 Skill 沙箱策略结构，绑定租户、工作区、固定镜像、运行限额和禁网策略 `network.mode=deny`。每条正式包审批包含 `policyVersionId`、`userId`、`packageHash` 和 `entrypoint`。使用已保存的包哈希和已审阅的 Python 入口，变更后重新审批并加载配置。仅支持已批准的单 Agent 脚本。平台按会话身份和冻结版本复核，每次交由独立脚本任务执行，结果未知时不自动重试。
+在平台的策略文件中，将 `defaultSandboxPolicyId` 设为 `policies` 内一个固定环境的 `id`。该环境必须固定镜像摘要和超时、输出上限，设置 `network.mode=deny`、`allowedHosts=[]`、`maxRequests=0`。无效引用会阻止启动。重启平台后，所有已登录且有当前空间访问权的账号可使用这一环境，不需要填写 `draftGrants`、`pythonGrants` 或逐包 `approvals`。工作空间之间只复用环境参数，平台按租户和空间派生稳定的环境标识，原空间保持原标识。不同用户不共享草稿、文件和会话。草稿校验和正式包版本固定仍为必需步骤。
+
+未指定默认环境的旧部署及其他专用环境保留原有显式限制。回退时先等待在途请求结束，恢复旧配置文件和程序包，再重启平台。修改镜像或限额前使用新的策略版本，已固定的旧版本不会自动替换。
 
 在已准备测试数据库且端口空闲的独立预览环境中，运行 `python3 studio-deploy/local_stack.py start --components runtime,platform` 即可只启动这两个进程。启动器先检查网关 `/healthz` 报告的 `sessionIsolation`，与所选模式一致才启动平台。需使用受控模型、MCP 或前端时另外选择对应组件。未指定组件的完整启动会保留原有服务，受控模式另启动运行网关。预览启动器不会启动 Docker 或沙箱节点。
 
@@ -122,6 +128,39 @@ python3 studio-deploy/run_backend.py runtime --profile production --env-file /ru
 生产容器使用 gVisor 的 `runsc` 和按摘要批准的镜像。仅在回环监听的开发或测试环境下，平台、运行网关与测试节点可显式设置 `STUDIO_SESSION_SANDBOX_LOCAL_DOCKER=true`，以本机 Docker 镜像 ID 验证流程。这不代表通过 gVisor 验收。
 
 切换或回退前排空会话，记录原制品与配置，核对平台、网关、底座目录和新建会话的模式与身份。既有会话不得切换引擎或降级续聊。恢复原生服务时必须显式指定 `off`，停用脚本和本机 Docker 选项并恢复旧集成。删除模式配置会启用 `execution`。
+
+### AgentScope 原生能力
+
+仅在 `execution` 模式下按需接入官方 Managed Service。普通单人对话和只保留主从标记、没有子成员的旧草稿继续使用 18108 运行网关。真实多成员团队、固定记忆、计划或预算等高级策略需要官方服务。平台按固定修订选择执行位置。原生连接未配置时，这类会话返回 `AGENTSCOPE_NATIVE_UNAVAILABLE`。两条路径都禁止自动切换。
+
+#### 手动配置
+
+1. 保留平台的 `STUDIO_OFFICIAL_INTEGRATION_FILE` 和主网关信任设置。仅在平台设置 `STUDIO_AGENT_NATIVE_INTEGRATION_FILE`，指向单独的私有 JSON 文件，最大 64 KiB。必填字段为 `baseUrl`（官方网关）、`runtimeBaseUrl`（官方数据面）、`token`（独立的官方服务身份）和 `internalToken`（与官方内部服务匹配）。只允许额外提供空数组 `scopes`。预先为专用非管理员账号分配全局角色 `user`，按需授予 `default` 租户下对应共享命名空间的 `developer` 角色。命名空间取 `studio-` 加 `tenantId/workspaceId/userId` 的 UTF-8 SHA-256 小写十六进制前 48 位。运行账号不创建命名空间。
+2. 非回环地址必须使用 HTTPS，分别在平台固定 `STUDIO_TRUSTED_NATIVE_GATEWAY_ORIGIN` 和 `STUDIO_TRUSTED_NATIVE_DATAPLANE_ORIGIN`。两个地址都不得指向主运行网关。所有原生设置都省略时，普通对话仍可用。配置不完整、重复使用凭据或来源校验失败会阻止启动。
+3. 在平台设置独立的 `STUDIO_AGENT_NATIVE_RESOURCE_TOKEN`，在官方数据面将同一值注入 `STUDIO_PLATFORM_RESOURCE_TOKEN`，授权模型与知识回调。仅当平台启用本轮沙箱工具时还可兑换当前会话授权，不能直接访问文件、脚本或沙箱服务。保留平台与运行网关原有的 `STUDIO_PLATFORM_RESOURCE_TOKEN`。各凭据均使用独立生成的 32 到 4096 个可见 ASCII 字符。只向对应服务注入所需配置。
+4. 确认官方数据面已应用[对应补丁](../studio-agent-java/patches/)、重新构建并加载匹配的插件后，再按需启用平台开关。固定主从团队需要补丁 0005 和 `STUDIO_FIXED_TEAM_ENABLED=true`。单人固定只读记忆需要补丁 0007 和 `STUDIO_FIXED_MEMORY_ENABLED=true`。高级策略需要相应扩展及 `STUDIO_EXECUTION_STRATEGIES_ENABLED=true`。原生连接不会自动开启这些功能，也不会改变 `STUDIO_CONFIRM_TEAM_DELEGATION`。
+
+本机手动接入时，在私有的 `.local/v2-runtime/service-identity.json` 中单独提供 `runtimeAgentScopeToken` 和 `nativeResourceToken`，保留与官方服务匹配的 `internal`。通过权限为 `0600` 的 `preview-sandbox.env` 或同名环境变量，将 `STUDIO_AGENT_NATIVE_INTEGRATION_FILE` 设为 `.local/v2-runtime/preview-native-integration.json` 的绝对路径。平台启动器只向该路径写入权限为 `0600` 的连接文件，固定到 `127.0.0.1` 的 18104 和 18102。旧的 `official-integration.json` 含有管理员身份，禁止借用。
+
+#### 本机测试预览工具
+
+仅在本机隔离测试栈用 [native_preview.py](native_preview.py)，与上述手动身份二选一。禁止用于生产。先准备已初始化的 MySQL 8.0 `agent_studio_test` 和官方 PostgreSQL `agent_studio_v2_test`、JDK 23、Maven 本地缓存中的 Connector/J 9.3.0，以及 `.local/v2-runtime/` 下权限为 `0600` 的 `connections.json` 和 `service-identity.json`。保持 `execution` 模式。完整预览需要 `control,data,scheduler,gateway,runtime,platform`，授权前确保控制面和官方网关可用。以下命令在 `project/` 下按需执行。
+
+| 命令 | 作用与边界 |
+|---|---|
+| `python3 studio-deploy/native_preview.py check` | 只读查询测试 MySQL 中已有有效智能体的启用成员、租户和空间。去重后超过 100 个作用域会中止。统计时另含受控测试作用域。只报告数量，不调用官方 API、不授予权限。 |
+| `python3 studio-deploy/native_preview.py sync` | 首次启用或新增所有者时执行。用临时管理员会话预置专用普通账号和对应的命名空间授权，保留其他成员，不回收旧授权。注销本次管理会话，再用运行账号逐个核验访问权限。成功后保存专用账号、租约、连接文件和启用标记。创建结果未知时保留待核实账号，先核对官方状态，禁止删除文件后重建。 |
+| `python3 studio-deploy/native_preview.py renew` | 已有租约时用同一普通账号重新登录，复核受控作用域，保留模型回调身份。不重新扫描 MySQL，不增加空间授权。官方 2.0.5 登录令牌有效期为 7 天，需在到期前主动续签。 |
+
+首次启用前先排空相关请求。仅当对应进程已停止时，执行 `python3 studio-deploy/local_stack.py start --components data,platform`。若已运行，先用同一组件列表执行 `stop`，通过 `status` 确认退出，再启动。启用标记 `preview-native.enabled` 只让平台与数据面加载专用配置，平台默认开启固定团队和高级策略，可用上述开关显式关闭。记忆、委派确认及沙箱权限保持独立。
+
+平台首次使用原生账号时通过 `/api/auth/me` 核验身份。完成首次核验后，支持原路径、同属主、权限 `0600` 的连接文件原子替换，仅允许同一账号更新 `token`。后续请求会核验新令牌，其他字段和服务地址必须保持一致。首次核验前已换令牌、切换账号或调整地址时需重载平台，内部凭据或回调授权变化时同步重载数据面。不要重放失败后结果不明的消息。
+
+停用前先排空原生会话。工具模式将 `preview-native.enabled` 移出原路径，停用期间不要执行 `renew` 或 `sync`，两者成功后都会重新写入启用标记。手动模式撤下原生连接配置。按上述方式重启数据面和平台。停用后保留历史记录，现有原生会话不可转由普通网关续聊。如需注销账号会话或撤销授权，另在官方服务处理。
+
+验收时分别新建单人和团队会话，核对 `exec_` 前缀和 `runner=managed`。本机预览通过 `native_preview.py` 启用时，平台默认启用 `STUDIO_AGENT_NATIVE_TOOLS=true`。手动部署默认关闭。先加载含 NativeToolsMiddleware 的官方数据面插件，再打开平台开关并重启平台。关闭时先排空运行，在平台设置同名开关为 false 后重启。保留旧会话与服务端历史，不切换底座。
+
+文件需要已配置的对象存储。原生团队在个人调试中新建会话后，可让入口成员执行绑定的脚本 Skill 或按本轮设置运行 Python。平台、原生服务、普通网关与沙箱节点分开鉴权。详见[隔离合同](../studio-contracts/docs/execution-isolation-v1.md)。
 
 ### 预览隔离与服务地址
 

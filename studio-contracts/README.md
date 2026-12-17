@@ -1,5 +1,7 @@
 # studio-contracts
 
+Agent 操场和 Agent 广场的[历史会话](docs/agent-debug-sessions.md)支持分页、最近一轮链路标识和会话软删除。个人调试和当前发布版本的广场会话分别查询。
+
 工作台的[评测访问与链路导入](docs/evaluation-access.md)和[观测签名读取](docs/observability-access.md)共用当前登录会话。服务间凭据只由后端管理。
 
 2026-12-16 增加工作台私有外部 Agent 连接草稿。[配置与回执](schemas/external-agent-connection.v1.schema.json)、[TypeScript 类型](typescript/external-agent-connections.ts)和[共享正反例](fixtures/external-agent-connections.json)描述的是接入外部服务时保存的配置。已发布应用对外提供的对话 API 另见下文。

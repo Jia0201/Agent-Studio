@@ -8,7 +8,7 @@ import re
 import stat
 from urllib.parse import quote, urlsplit
 
-from run_backend import SANDBOX_KEYS, environment, profile_values, read_env, service_environment, session_mode
+from run_backend import NATIVE_FILE, SANDBOX_KEYS, environment, profile_values, read_env, service_environment, session_mode
 
 WEB_PORT = 5180
 MOBILE_PORT = 5181
@@ -31,6 +31,7 @@ PLATFORM_OVERRIDES = {
     "STUDIO_MYSQL_POOL_MIN_IDLE",
     "STUDIO_MYSQL_POOL_TIMEOUT_MS",
     "STUDIO_FIXED_TEAM_ENABLED",
+    "STUDIO_AGENT_NATIVE_TOOLS",
     "STUDIO_EXECUTION_STRATEGIES_ENABLED",
     "STUDIO_BUILDER_SESSION_SANDBOX_REQUIRED",
     "STUDIO_CONFIRM_TEAM_DELEGATION",
@@ -122,9 +123,10 @@ def _platform_links(state):
 
 def sandbox_settings(inherited, state):
     settings = _private_settings("sandbox", state)
-    if settings.keys() - SANDBOX_KEYS:
+    keys = SANDBOX_KEYS | {NATIVE_FILE}
+    if settings.keys() - keys:
         raise ValueError("Unknown preview sandbox setting")
-    return settings | {key: inherited[key] for key in SANDBOX_KEYS if key in inherited}
+    return settings | {key: inherited[key] for key in keys if key in inherited}
 
 
 def persistent_preview_environment(name, inherited, *, state, java_home):
@@ -229,9 +231,23 @@ def component_environment(
         return env
 
     validate_databases(db)
+    if name in {"platform", "data"}:
+        settings = sandbox_settings(inherited, state)
+        if session_mode(settings) == "execution":
+            from native_preview import active_identity, INTEGRATION
+            active = active_identity(state, identity)
+            if active is not identity:
+                identity = active
+                settings.setdefault(NATIVE_FILE, str(state / INTEGRATION))
+                if name == "platform":
+                    for key in ("STUDIO_FIXED_TEAM_ENABLED", "STUDIO_EXECUTION_STRATEGIES_ENABLED", "STUDIO_AGENT_NATIVE_TOOLS"):
+                        env[key] = inherited.get(key, "true")
     if name == "platform":
         env.update({k: inherited[k] for k in PLATFORM_OVERRIDES if k in inherited})
         env.update(_platform_links(state))
+        redis_file = state / "redis-platform.json"
+        if redis_file.exists() or redis_file.is_symlink():
+            env["STUDIO_PLATFORM_REDIS_FILE"] = str(redis_file)
         env.update(
             {
                 "STUDIO_MYSQL_URL": db["mysqlUrl"],
@@ -257,11 +273,14 @@ def component_environment(
         ):
             if (state / filename).is_file():
                 env[key] = str(state / filename)
-        env.update(sandbox_settings(inherited, state))
-        if session_mode(env) != "off":
-            from preview_runtime import isolated_integration
+        env.update(settings)
+        mode = session_mode(env)
+        if mode != "off":
+            from preview_runtime import isolated_integration, native_integration
 
             env.update(isolated_integration(state, identity))
+            if mode == "execution" and NATIVE_FILE in env:
+                env.update(native_integration(state, identity, env[NATIVE_FILE]))
         elif (state / "official-integration.json").is_file():
             env["STUDIO_OFFICIAL_INTEGRATION_FILE"] = str(state / "official-integration.json")
         return service_environment("platform", env)
@@ -306,10 +325,16 @@ def component_environment(
         return env
     if initialize_schema:
         env["BUILDER_JPA_DDL_AUTO"] = "update"
+    # An idle official data plane has no use for the gateway's model/file identity.
+    if session_mode(settings) != "execution":
+        env["STUDIO_PLATFORM_RESOURCE_TOKEN"] = identity["modelResourceToken"]
+    elif NATIVE_FILE in settings:
+        from preview_runtime import native_credentials
+
+        _, env["STUDIO_PLATFORM_RESOURCE_TOKEN"] = native_credentials(state, identity, settings[NATIVE_FILE])
     return env | {
         "BUILDER_WORKSPACE_ROOT": str(state / "workspaces"),
         "STUDIO_PLATFORM_RESOURCE_URL": "http://127.0.0.1:18100",
         "STUDIO_MODEL_ALLOWED_ENDPOINTS": preview_model_endpoints(state),
         "CONTROLLED_MODEL_KEY": "controlled-test-only",
-        "STUDIO_PLATFORM_RESOURCE_TOKEN": identity["modelResourceToken"],
     }

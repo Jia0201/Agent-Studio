@@ -11,10 +11,16 @@ import java.util.Set;
 public final class ServiceOrigins {
     private final Map<String, String> environment;
     private final SessionMode mode;
+    private final boolean managed;
 
     public ServiceOrigins(Map<String, String> environment) {
+        this(environment, false);
+    }
+
+    private ServiceOrigins(Map<String, String> environment, boolean managed) {
         this.environment = Map.copyOf(environment);
         this.mode = SessionMode.configured(this.environment);
+        this.managed = managed;
     }
 
     public URI gateway(URI base) {
@@ -29,6 +35,41 @@ public final class ServiceOrigins {
 
     public URI dataplane(URI base) {
         return checked(base, "STUDIO_TRUSTED_DATAPLANE_ORIGIN");
+    }
+
+    /** The secondary client must not inherit the primary gateway's trust or scoped protocol. */
+    public ServiceOrigins nativeAgentScope(URI primary, URI control, URI runtime) {
+        if (mode != SessionMode.EXECUTION)
+            throw new IllegalArgumentException("Managed routing requires execution mode");
+        gateway(primary);
+        checkNativeOrigin(control, "STUDIO_TRUSTED_NATIVE_GATEWAY_ORIGIN", primary);
+        checkNativeOrigin(runtime, "STUDIO_TRUSTED_NATIVE_DATAPLANE_ORIGIN", primary);
+        return new ServiceOrigins(Map.of(
+                "STUDIO_SESSION_SANDBOX_MODE", "off",
+                "STUDIO_TRUSTED_GATEWAY_ORIGIN", control.toString(),
+                "STUDIO_TRUSTED_DATAPLANE_ORIGIN", runtime.toString()), true);
+    }
+
+    private void checkNativeOrigin(URI origin, String key, URI gateway) {
+        validate(origin, key);
+        String pin = environment.get(key);
+        if (pin == null ? !loopback(origin)
+                : !origin.resolve("/").equals(checked(URI.create(pin), key).resolve("/")))
+            throw new IllegalArgumentException("Unapproved native service origin");
+        if (!loopback(origin) && !"https".equals(origin.getScheme())
+                || endpoint(gateway).equals(endpoint(origin)))
+            throw new IllegalArgumentException("Dedicated secure native origin required");
+    }
+
+    private static boolean loopback(URI uri) {
+        return Set.of("127.0.0.1", "localhost").contains(uri.getHost());
+    }
+
+    private static String endpoint(URI uri) {
+        String host = uri.getHost().toLowerCase(java.util.Locale.ROOT).replaceFirst("[.]$", "");
+        if (host.equals("127.0.0.1")) host = "localhost";
+        int port = uri.getPort() != -1 ? uri.getPort() : "https".equals(uri.getScheme()) ? 443 : 80;
+        return uri.getScheme() + "://" + host + ":" + port;
     }
 
     public URI mcp(URI base) {
@@ -58,8 +99,9 @@ public final class ServiceOrigins {
         return origin;
     }
 
-    private URI checked(URI base, String setting) {
+    private static void validate(URI base, String setting) {
         if (base.getHost() == null
+                || base.getRawAuthority().endsWith(":")
                 || base.getRawUserInfo() != null
                 || base.getRawQuery() != null
                 || base.getRawFragment() != null
@@ -69,7 +111,11 @@ public final class ServiceOrigins {
                 || base.getPort() > 65535) {
             throw new IllegalArgumentException("Invalid internal service origin for " + setting);
         }
-        if (Set.of("127.0.0.1", "localhost").contains(base.getHost())) return base;
+    }
+
+    private URI checked(URI base, String setting) {
+        validate(base, setting);
+        if (loopback(base)) return base;
         String pinned = environment.get(setting);
         if (pinned == null || !base.equals(URI.create(pinned))) {
             throw new IllegalArgumentException("Unapproved internal service origin for " + setting);
@@ -83,11 +129,11 @@ public final class ServiceOrigins {
     }
 
     public boolean acceptsSkillCaller(InetAddress peer) {
-        return accepts(peer, "STUDIO_TRUSTED_GATEWAY_ORIGIN");
+        return !managed && accepts(peer, "STUDIO_TRUSTED_GATEWAY_ORIGIN");
     }
 
     private boolean accepts(InetAddress peer, String setting) {
-        if (peer.isLoopbackAddress()) return true;
+        if (!managed && peer.isLoopbackAddress()) return true;
         String pinned = environment.get(setting);
         if (pinned == null) return false;
         URI origin = checked(URI.create(pinned), setting);

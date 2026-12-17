@@ -49,8 +49,10 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 public class ObservabilityIngestService {
-    private static final Set<String> SAFE_ENGINES = Set.of(
-            "agentscope-service-java-2.0.4", "agentscope-service-java-2.0.5");
+    private static final Map<String, Set<String>> WINDOW_ENGINES = Map.of(
+            "official_run_window", Set.of("agentscope-service-java-2.0.4", "agentscope-service-java-2.0.5"),
+            "gateway_run_window", Set.of("agentscope-service-java-2.0.5", "pi-agent-java-0.1.0",
+                    "pi-coding-agent-1.10.0", "google-adk-java-1.16.0"));
     private static final Set<String> SAFE_RUN_STATUSES = Set.of("succeeded", "failed", "cancelled");
 
     private final ObsOrm orm;
@@ -299,15 +301,17 @@ public class ObservabilityIngestService {
         metric.attributes = attrs;
     }
 
-    private static Map<String, Object> extractSafeWindowEvidence(SpanData span) {
+    static Map<String, Object> extractSafeWindowEvidence(SpanData span) {
         Map<String, Object> attrs = span.attributes == null ? Map.of() : span.attributes;
         if (!"agent".equals(span.kind)
                 || (span.parentSpanId != null && !span.parentSpanId.isEmpty())
                 || !"studio-agent-java".equals(span.serviceName)
-                || !"official_run_window".equals(attrs.get("studio.observation_source"))
+                || !(attrs.get("studio.observation_source") instanceof String source)
+                || !(attrs.get("studio.engine") instanceof String engine)
+                || !WINDOW_ENGINES.getOrDefault(source, Set.of()).contains(engine)
                 || !Boolean.FALSE.equals(attrs.get("studio.usage_captured"))
-                || !SAFE_RUN_STATUSES.contains(attrs.get("studio.run_status"))
-                || !SAFE_ENGINES.contains(attrs.get("studio.engine"))) {
+                || !(attrs.get("studio.run_status") instanceof String status)
+                || !SAFE_RUN_STATUSES.contains(status)) {
             return new LinkedHashMap<>();
         }
         Object rev = attrs.get("studio.configuration_revision");

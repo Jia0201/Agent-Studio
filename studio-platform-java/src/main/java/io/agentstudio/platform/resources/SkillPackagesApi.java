@@ -179,7 +179,7 @@ public final class SkillPackagesApi {
                     return null;
                 });
         var items = new ArrayList<JsonNode>();
-        for (var p : approved)
+        for (var p : available(a))
             if (p.path("tenantId").asText().equals(a.tenantId())
                     && p.path("workspaceId").asText().equals(a.spaceId())) {
                 var visible = (ObjectNode) p.deepCopy();
@@ -197,8 +197,12 @@ public final class SkillPackagesApi {
                 "not_verified");
     }
 
+    private List<JsonNode> available(Accounts.Actor actor) {
+        return scripts == null ? approved : scripts.policies(actor.principal());
+    }
+
     private JsonNode policy(Accounts.Actor a, String id) {
-        for (var p : approved)
+        for (var p : available(a))
             if (p.path("id").asText().equals(id)
                     && p.path("tenantId").asText().equals(a.tenantId())
                     && p.path("workspaceId").asText().equals(a.spaceId())) return p;

@@ -42,8 +42,7 @@ public final class EvaluationApi {
         URI uri = exchange.getRequestURI();
         String method = exchange.getRequestMethod();
         if (!uri.getPath().startsWith(PREFIX + "/")) return null;
-        if (!"admin".equals(actor.role()) && !"admin".equals(actor.tenantRole()))
-            throw fail(403, "SPACE_ADMIN_REQUIRED");
+        var principal = actor.memberPrincipal();
         URI route = route(method, uri);
         if (client == null) throw fail(503, "EVALUATION_NOT_CONFIGURED");
         String path = route.getPath();
@@ -72,7 +71,7 @@ public final class EvaluationApi {
         } else if (exchange.getRequestBody().read() != -1) {
             throw fail(400, "EVALUATION_BODY_NOT_ALLOWED");
         }
-        var result = client.forward(method, route, actor.principal(), body, key, revision);
+        var result = client.forward(method, route, principal, body, key, revision);
         if (result.body() instanceof HttpApi.Binary)
             exchange.getResponseHeaders().set("Content-Disposition", "attachment; filename=promptfoo.yaml");
         return result;

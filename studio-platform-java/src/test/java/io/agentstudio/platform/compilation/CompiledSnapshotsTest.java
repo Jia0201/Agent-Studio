@@ -99,6 +99,17 @@ class CompiledSnapshotsTest {
     }
 
     @Test
+    void preservesNativeCompactionInFrozenSnapshot() throws Exception {
+        ObjectNode def = (ObjectNode) saved.get("definition");
+        var settings = def.putObject("execution").putObject("harnessCompaction").put("triggerMessages", 31);
+        saved.put("contentSha256", ConfigurationStore.hash(JSON.writeValueAsString(def)));
+        var compiled = new DefinitionCompiler(catalog, resources).compile(owner, saved);
+        var document = compiled.at("/definitionFiles/studio~1harnessCompaction.json");
+        assertEquals(settings, JSON.readTree(document.asText()));
+        assertEquals(compiled, new DefinitionCompiler(catalog, resources).compile(owner, saved));
+    }
+
+    @Test
     void v3FreezesModelAndDefinitionWithoutFilesAndRequiresTheExactOwner() throws Exception {
         var compiler = new DefinitionCompiler(catalog, resources);
         var result = compiler.compile(owner, saved);

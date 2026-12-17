@@ -78,12 +78,17 @@ public final class PublishedExecution {
 
     private JsonNode ownedPublishedSession(
             Accounts.Actor actor, String applicationId, String sessionId) throws Exception {
+        return ownedPublishedSession(actor, applicationId, sessionId, null);
+    }
+
+    private JsonNode ownedPublishedSession(
+            Accounts.Actor actor, String applicationId, String sessionId, String plazaRelease) throws Exception {
         access(actor, applicationId);
         RequestFields.uuid(sessionId);
         var link = execution.session(actor.principal(), sessionId);
         if (!link.path("agentId").asText().equals(applicationId)
-                || execution.pythonSession(actor.principal(), sessionId, applicationId,
-                        link.path("configurationRevision").asLong()))
+                || execution.debugSession(actor.principal(), sessionId)
+                || !Objects.equals(plazaRelease, execution.plazaRelease(actor.principal(), sessionId)))
             throw fail(404, "SESSION_NOT_FOUND");
         var published =
                 resources.db.read(
@@ -136,6 +141,34 @@ public final class PublishedExecution {
 
     JsonNode send(Accounts.Actor actor, String applicationId, String sessionId,
             String input, String idempotencyKey, boolean external, ArrayNode files) throws Exception {
+        return send(actor, applicationId, sessionId, input, idempotencyKey, external, files, null);
+    }
+
+    private JsonNode currentPlaza(Accounts.Actor actor, String applicationId, String deployment) throws Exception {
+        var published = current(actor, applicationId);
+        if (!deployment.equals(published.at("/deployment/id").asText()))
+            throw fail(404, "AGENT_DEPLOYMENT_NOT_FOUND");
+        return published;
+    }
+
+    SessionFiles plazaFiles(Accounts.Actor actor, String applicationId, String deployment) throws Exception {
+        var published = currentPlaza(actor, applicationId, deployment);
+        var fixed = configurations.get(actor.principal(), applicationId,
+                published.at("/release/configurationRevision").asLong());
+        if (!fixed.path("contentSha256").equals(published.at("/release/contentSha256")))
+            throw fail(409, "PUBLICATION_CONFIGURATION_MISMATCH");
+        return execution.publishedSessionFiles(fixed);
+    }
+
+    JsonNode sendPlaza(Accounts.Actor actor, String applicationId, String sessionId,
+            String input, String idempotencyKey, String deployment, ArrayNode files) throws Exception {
+        var published = currentPlaza(actor, applicationId, deployment);
+        return send(actor, applicationId, sessionId, input, idempotencyKey, false, files, published);
+    }
+
+    private JsonNode send(Accounts.Actor actor, String applicationId, String sessionId,
+            String input, String idempotencyKey, boolean external, ArrayNode files, JsonNode plaza) throws Exception {
+        String plazaRelease = plaza == null ? null : plaza.at("/release/id").asText();
         RequestFields.requestKey(idempotencyKey);
         if (input == null || input.isBlank() || input.length() > 32768)
             throw fail(400, "INVALID_MESSAGE");
@@ -162,24 +195,25 @@ public final class PublishedExecution {
             }
             if (existing != null) {
                 sessionId = deterministic;
-                ownedPublishedSession(actor, applicationId, sessionId);
+                ownedPublishedSession(actor, applicationId, sessionId, plazaRelease);
             } else {
-                var published = current(actor, applicationId);
+                var published = plaza == null ? current(actor, applicationId) : plaza;
                 long revision = published.at("/release/configurationRevision").asLong();
                 var fixed = configurations.get(actor.principal(), applicationId, revision);
                 if (external && !ConfigurationStore.knowledgeBindings(fixed.path("definition")).isEmpty())
                     throw fail(403, "KNOWLEDGE_VERIFIED_MEMBER_REQUIRED");
                 if (!fixed.path("contentSha256").equals(published.at("/release/contentSha256")))
                     throw fail(409, "PUBLICATION_CONFIGURATION_MISMATCH");
-                sessionId =
-                        execution
-                                .createSession(
-                                        actor.principal(), applicationId, revision, sessionKey)
-                                .path("id")
-                                .asText();
+                execution.checkPublishedAttachments(fixed, files);
+                var session = plaza == null
+                        ? execution.createSession(actor.principal(), applicationId, revision, sessionKey)
+                        : execution.createPlazaSession(actor.principal(), applicationId, revision, sessionKey, plazaRelease);
+                sessionId = session.path("id").asText();
             }
-        } else ownedPublishedSession(actor, applicationId, sessionId);
+        } else ownedPublishedSession(actor, applicationId, sessionId, plazaRelease);
         var link = execution.session(actor.principal(), sessionId);
+        if (plaza != null && link.path("configurationRevision").asLong()
+                != plaza.at("/release/configurationRevision").asLong()) throw fail(404, "SESSION_NOT_FOUND");
         var saved = configurations.get(actor.principal(), applicationId,
                 link.path("configurationRevision").asLong());
         if (external && !ConfigurationStore.knowledgeBindings(saved.path("definition")).isEmpty())

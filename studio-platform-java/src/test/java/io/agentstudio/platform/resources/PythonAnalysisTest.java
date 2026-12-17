@@ -19,7 +19,8 @@ import org.junit.jupiter.api.*;
 /** The synthetic node captures an execution spec. It never runs the generated program. */
 class PythonAnalysisTest {
     final SkillRuntimeFilesTest runtime = new SkillRuntimeFilesTest();
-    final String session = id(), official = "exec_" + "1".repeat(32), key = "one_turn";
+    final String session = id(), key = "one_turn";
+    String official = "exec_" + "1".repeat(32);
     final AtomicInteger attempts = new AtomicInteger();
     final String source = "print(sum([2, 3]))";
     WorkspacePrincipal owner;
@@ -98,7 +99,7 @@ class PythonAnalysisTest {
         }
         var stored = JSON.createObjectNode();
         var link = JSON.createObjectNode().put("configurationRevision", "1").set("agentId", saved.get("id"));
-        var permit = python.permit(owner, saved, node(mode));
+        var permit = python.permit(owner, saved, node(mode), ManagedTurn.runtime(official));
         permit.bind(link, key, turn, stored.putObject("studio"));
         record(key, permit.requestHash(hash("controlled")), stored);
         String run = turn.at("/scriptContext/grantId").asText();
@@ -117,6 +118,127 @@ class PythonAnalysisTest {
 
     private void denied(JsonNode request) {
         assertThrows(ConfigurationStore.Failure.class, () -> python.execute(request));
+        assertEquals(0, attempts.get());
+    }
+
+    private void nativeSession() throws Exception {
+        var definition = (ObjectNode) saved.path("definition").deepCopy();
+        var entry = (ObjectNode) definition.at("/members/0");
+        var reviewer = entry.deepCopy().put("key", "review");
+        entry.withArray("allowTargets").add("review");
+        definition.withArray("members").insert(0, reviewer);
+        saved = new ConfigurationStore(fixture.db.source).save(owner, null, null, "native_team", definition);
+        official = "official_runtime_1";
+        fixture.db.tx(c -> update(c, """
+                UPDATE studio_agent_session_view SET official_session_id=?,official_runtime_session_id=?,
+                       engine=?,agent_id=? WHERE session_id=?
+                """, "official_control_1", official, "agentscope-service-java-2.0.5", saved.path("id").asText(), session));
+        assertThrows(ConfigurationStore.Failure.class,
+                () -> files.begin(owner, official, id(), JSON.createArrayNode()));
+        files.enableManaged();
+        assertThrows(ConfigurationStore.Failure.class,
+                () -> files.begin(owner, official, id(), JSON.createArrayNode()));
+        fixture.db.tx(c -> update(c, """
+                INSERT INTO studio_agent_delivery_view
+                 (tenant_id,workspace_id,user_id,session_id,request_key,request_sha256,delivery_status,receipt_json)
+                 VALUES (?,?,?,?,'origin:managed',?,'acknowledged',NULL)
+                """, owner.tenantId(), owner.workspaceId(), owner.userId(), session, hash("managed-fixture")));
+    }
+
+    private ObjectNode acknowledge(ObjectNode request, boolean access, long expiry) throws Exception {
+        return fixture.db.tx(c -> {
+            var row = one(c, "SELECT receipt_json FROM studio_agent_delivery_view WHERE session_id=? AND request_key=?",
+                    session, key);
+            var receipt = (ObjectNode) JSON.readTree(text(row, "receipt_json"));
+            receipt.put("runId", "official_run_1");
+            ((ObjectNode) receipt.get("studio")).put("requestKey", key).putObject("nativeTurn")
+                    .put("runId", "official_run_1").put("memberKey", "main")
+                    .put("grantId", request.path("grantId").asText()).put("fileAccess", access)
+                    .put("expiresAt", expiry);
+            update(c, """
+                    UPDATE studio_agent_delivery_view SET delivery_status='acknowledged',receipt_json=?
+                    WHERE session_id=? AND request_key=?
+                    """, document(c, json(receipt)), session, key);
+            return request.put("memberKey", "main");
+        });
+    }
+
+    @Test void nativeTeamChecksReceiptOwnerEntryFilesAndActualRunApproval() throws Exception {
+        nativeSession();
+        assertFalse(python.enabled(owner, saved));
+        assertTrue(python.enabled(owner, saved, true));
+        for (String field : new String[]{"mcpBindings", "memoryBindings"}) {
+            var incompatible = saved.deepCopy();
+            ((ObjectNode) incompatible.at("/definition/members/0")).withArray(field).addObject();
+            assertFalse(python.enabled(owner, incompatible, true));
+        }
+        var request = grant("confirm", true).put("memberKey", "main");
+        String grant = request.get("grantId").asText();
+        denied(request);
+        assertThrows(ConfigurationStore.Failure.class, () -> python.executeManaged(request));
+        acknowledge(request, true, System.currentTimeMillis() + 60000);
+        assertThrows(ConfigurationStore.Failure.class, () -> files.inputs(owner, official, grant));
+        var read = request.deepCopy().without(java.util.List.of("grantId", "code"));
+        var file = (ObjectNode) read;
+        file.put("action", "media").put("operationId", id());
+        assertTrue(SessionFileAccess.executeManaged(files, file).get("media").isEmpty());
+        var write = file.deepCopy().put("action", "write").put("operationId", id())
+                .put("name", "notes.txt").put("text", "controlled");
+        var written = SessionFileAccess.executeManaged(files, write);
+        assertEquals(written, SessionFileAccess.executeManaged(files, write));
+        assertArrayEquals("controlled".getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                files.download(owner, session, "official_run_1", written.at("/artifacts/0/id").asText()));
+        assertThrows(ConfigurationStore.Failure.class, () -> SessionFileAccess.execute(files, file));
+        var ordinary = file.deepCopy();
+        ordinary.remove(java.util.List.of("memberKey", "requestKey"));
+        assertThrows(ConfigurationStore.Failure.class, () -> SessionFileAccess.execute(files, ordinary));
+        for (String field : new String[]{"tenantId", "workspaceId", "userId", "requestKey",
+                "memberKey", "officialRuntimeSessionId"}) {
+            assertThrows(ConfigurationStore.Failure.class,
+                    () -> SessionFileAccess.executeManaged(files, file.deepCopy().put(field, id())));
+        }
+        decision(request, true);
+        assertThrows(ConfigurationStore.Failure.class, () -> python.executeManaged(request));
+        String approval = id();
+        request.put("approvalId", approval);
+        record("decision:" + approval, hash("tool:official_run_1:" + approval + ":true"),
+                JSON.createObjectNode().put("inputSha256", hash(source))
+                        .put("expiresAt", System.currentTimeMillis() + 60000));
+        assertThrows(ConfigurationStore.Failure.class, () -> python.executeManaged(request));
+        fixture.db.tx(c -> update(c, """
+                UPDATE studio_agent_delivery_view SET delivery_status='acknowledged'
+                WHERE session_id=? AND request_key=?
+                """, session, "decision:" + approval));
+        for (String field : new String[]{"memberKey", "requestKey", "code", "userId", "workspaceId", "tenantId"})
+            assertThrows(ConfigurationStore.Failure.class, () -> python.executeManaged(request.deepCopy().put(field, id())));
+        assertEquals(0, attempts.get());
+        var result = python.executeManaged(request);
+        assertEquals(result, python.executeManaged(request));
+        assertEquals(1, attempts.get());
+        assertEquals("main", captured.path("memberKey").asText());
+        assertEquals(grant, captured.get("runId").textValue());
+        assertEquals("Miwz", captured.at("/attachments/0/contentBase64").textValue());
+        String artifact = result.at("/artifacts/0/id").asText();
+        assertThrows(ConfigurationStore.Failure.class, () -> files.download(owner, session, grant, artifact));
+        assertThrows(ConfigurationStore.Failure.class, () -> files.download(owner, session, "wrong_run", artifact));
+        acknowledge(request, true, System.currentTimeMillis() - 1);
+        assertThrows(ConfigurationStore.Failure.class, () -> SessionFileAccess.executeManaged(files, file));
+        assertArrayEquals(new byte[]{53}, files.download(owner, session, "official_run_1", artifact));
+    }
+
+    @Test void nativeGrantMustMatchServerPolicyAndBothAcknowledgedOrigins() throws Exception {
+        nativeSession();
+        var request = grant("full", false);
+        acknowledge(request, true, System.currentTimeMillis() + 60000);
+        assertThrows(ConfigurationStore.Failure.class, () -> python.executeManaged(request));
+        acknowledge(request, false, System.currentTimeMillis() - 1);
+        assertThrows(ConfigurationStore.Failure.class, () -> python.executeManaged(request));
+        acknowledge(request, false, System.currentTimeMillis() + 60000);
+        fixture.db.tx(c -> update(c, """
+                UPDATE studio_agent_delivery_view SET delivery_status='not_dispatched'
+                WHERE session_id=? AND request_key='origin:python_debug'
+                """, session));
+        assertThrows(ConfigurationStore.Failure.class, () -> python.executeManaged(request));
         assertEquals(0, attempts.get());
     }
 
@@ -166,6 +288,42 @@ class PythonAnalysisTest {
         assertFalse(result.has("artifacts"));
         assertFalse(captured.has("attachments"));
         assertEquals(1, attempts.get());
+    }
+
+    @Test void sharedSandboxNeedsNoUserListButCannotBorrowIdentityOrWorkspace() throws Exception {
+        config.remove(java.util.List.of("pythonGrants", "approvals"));
+        String policyId = fixture.policy.path("id").asText();
+        config.put("defaultSandboxPolicyId", policyId);
+        var scripts = new SkillScripts(config);
+        python = new PythonAnalysis(fixture.resources, scripts, node);
+        var other = new WorkspacePrincipal(owner.tenantId(), owner.workspaceId(), id());
+        var space = new WorkspacePrincipal(owner.tenantId(), id(), id());
+        var tenant = new WorkspacePrincipal(id(), space.workspaceId(), id());
+        assertEquals(fixture.policy, scripts.pythonPolicy(other));
+        assertEquals(1, scripts.policies(owner).size());
+        for (var user : java.util.List.of(owner, other, space, tenant)) {
+            assertTrue(python.enabled(user, saved));
+            var environment = scripts.pythonPolicy(user);
+            assertEquals(user.workspaceId(), environment.path("workspaceId").asText());
+            assertEquals(user.tenantId(), environment.path("tenantId").asText());
+            assertEquals("deny", environment.at("/network/mode").asText());
+            assertEquals(environment, scripts.draftPolicy(user, environment.path("id").asText()));
+            assertEquals(java.util.List.of(environment), scripts.policies(user));
+        }
+        assertNotEquals(scripts.pythonPolicy(space).get("id"), scripts.pythonPolicy(tenant).get("id"));
+        assertThrows(ConfigurationStore.Failure.class, () -> scripts.draftPolicy(space, policyId));
+        var supervisor = saved.deepCopy();
+        ((ObjectNode) supervisor.get("definition")).withObject("/execution").put("collaboration", "supervisor");
+        assertTrue(python.enabled(owner, supervisor));
+        var request = grant("full", false);
+        denied(request.deepCopy().put("userId", other.userId()));
+        denied(request.deepCopy().put("workspaceId", space.workspaceId()));
+        assertEquals("controlled-private-output", python.execute(request).path("output").asText());
+        assertEquals(1, attempts.get());
+        assertThrows(ConfigurationStore.Failure.class,
+                () -> new SkillScripts(config.deepCopy().put("defaultSandboxPolicyId", id())));
+        fixture.policy.withObject("/network").put("maxRequests", 1);
+        assertThrows(ConfigurationStore.Failure.class, () -> new SkillScripts(config));
     }
 
     @Test void noGrantMcpOrChangedPolicyBlocksPython() throws Exception {

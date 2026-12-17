@@ -10,6 +10,7 @@ import io.agentstudio.platform.config.SessionMode;
 enum ApplicationRuntime {
     AGENTSCOPE("agentscope", "agentscope-service-java-2.0.5"),
     PI("pi", "pi-agent-java-0.1.0"),
+    PI_NATIVE("pi", "pi-coding-agent-1.10.0"),
     GOOGLE_ADK("google-adk", "google-adk-java-1.16.0");
 
     final String id;
@@ -25,6 +26,11 @@ enum ApplicationRuntime {
         for (var runtime : values())
             if (runtime.id.equals(definition.path("runtime").textValue())) return runtime;
         throw fail(400, "INVALID_AGENT_RUNTIME");
+    }
+
+    static ApplicationRuntime from(JsonNode definition, SessionMode mode) {
+        var selected = from(definition);
+        return selected == PI && mode == SessionMode.EXECUTION ? PI_NATIVE : selected;
     }
 
     static ApplicationRuntime byEngine(String engine) {

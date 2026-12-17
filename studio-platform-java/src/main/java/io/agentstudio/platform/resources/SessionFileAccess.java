@@ -48,6 +48,18 @@ public final class SessionFileAccess {
     }
 
     public static JsonNode execute(SessionFiles files, JsonNode request) throws Exception {
+        return execute(files, request, null);
+    }
+
+    public static JsonNode executeManaged(SessionFiles files, JsonNode request) throws Exception {
+        var key = ManagedTurn.Key.from(request);
+        var body = (com.fasterxml.jackson.databind.node.ObjectNode) request.deepCopy();
+        body.remove(List.of("requestKey", "memberKey"));
+        return execute(files, body, key);
+    }
+
+    private static JsonNode execute(SessionFiles files, JsonNode request, ManagedTurn.Key nativeKey)
+            throws Exception {
         WorkspacePrincipal owner;
         try {
             owner = new WorkspacePrincipal(request.path("tenantId").asText(""), request.path("workspaceId").asText(""),
@@ -68,7 +80,7 @@ public final class SessionFileAccess {
                 var offset = request.path("offset");
                 if (!offset.isMissingNode() && (!offset.isIntegralNumber() || !offset.canConvertToInt()
                         || offset.intValue() < 0)) throw fail(400, "INVALID_SESSION_FILE_OFFSET");
-                for (var file : files.inputs(owner, session, run)) {
+                for (var file : files.inputs(owner, session, run, nativeKey)) {
                     if (!id.equals(file.path("id").textValue())) continue;
                     if (!SessionFiles.textFile(file.path("name").textValue()))
                         throw fail(400, "SESSION_FILE_NOT_TEXT");
@@ -91,14 +103,14 @@ public final class SessionFileAccess {
                 String name = request.path("name").textValue(), text = request.path("text").textValue();
                 var artifacts = JSON.createArrayNode().add(textArtifact(name, text));
                 result.put("output", "Saved " + name);
-                result.set("artifacts", files.save(owner, session, run, operation, artifacts));
+                result.set("artifacts", files.save(owner, session, run, operation, artifacts, nativeKey));
                 return result;
             }
             case "media" -> {
                 fields(request, "tenantId", "workspaceId", "userId", "officialRuntimeSessionId",
                         "runId", "operationId", "action");
                 var media = result.putArray("media");
-                for (var file : files.inputs(owner, session, run)) {
+                for (var file : files.inputs(owner, session, run, nativeKey)) {
                     String name = file.path("name").textValue();
                     String type = MEDIA.get(name.substring(name.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT));
                     if (type == null) continue;

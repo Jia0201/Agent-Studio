@@ -16,6 +16,7 @@ import io.agentscope.core.tool.Toolkit;
 import io.agentscope.core.model.*;
 import io.agentstudio.agent.runtime.spi.RuntimeModelConfig;
 import io.agentstudio.agent.runtime.support.OpenAiCompatibleClient.ChatMessage;
+import io.agentstudio.agent.runtime.support.OpenAiCompatibleClient.StreamListener;
 import io.agentstudio.agent.runtime.support.OpenAiCompatibleClient.ToolDefinition;
 import io.agentstudio.agent.runtime.support.PinnedModelResolver;
 import io.agentstudio.agent.runtime.support.SessionCall;
@@ -258,6 +259,18 @@ class PinnedEndpointTest {
         }
     }
 
+    @Test void diagnosticSeparatesProviderRejectionFromMalformedPayload() throws Exception {
+        var model = model("openai-responses");
+        replies.add(new Reply(403, "application/json", "{\"error\":\"private\"}"));
+        stream("{malformed");
+        for (String expected : List.of("HTTP_403", "JSON")) {
+            Throwable failure = assertThrows(RuntimeException.class, () -> invoke(model, INPUT, TOOLS));
+            while (failure.getCause() != null) failure = failure.getCause();
+            assertEquals("MODEL_RESPONSE_UNAVAILABLE_" + expected, failure.getMessage());
+        }
+        assertEquals(2, paths.size());
+    }
+
     @Test void rejectIncompleteOrUnauthorizedToolsBeforeTheyReachTheAgent() throws Exception {
         var model = model("openai-responses");
         var call = """
@@ -352,9 +365,7 @@ class PinnedEndpointTest {
         assertEquals(List.of(PATH, PATH), paths);
     }
 
-    @Test void officialReActExecutesOnlyTheRequestedReadOnlyToolAndReceivesItsResult() throws Exception {
-        var model = model("anthropic");
-        var lookups = new AtomicInteger();
+    private static Toolkit lookupToolkit(AtomicInteger lookups) {
         var toolkit = new Toolkit();
         toolkit.registerAgentTool(new AgentTool() {
             @Override public String getName() { return "lookup"; }
@@ -368,6 +379,13 @@ class PinnedEndpointTest {
                 return Mono.just(ToolResultBlock.text("order-" + input.getInput().get("id")));
             }
         });
+        return toolkit;
+    }
+
+    @Test void officialReActExecutesOnlyTheRequestedReadOnlyToolAndReceivesItsResult() throws Exception {
+        var model = model("anthropic");
+        var lookups = new AtomicInteger();
+        var toolkit = lookupToolkit(lookups);
         stream(START, TOOL, ARGUMENTS, END_BLOCK, TOOL_END, STOP);
         stream(START, TEXT, delta("found"), END_BLOCK, TEXT_END, STOP);
         var agent = ReActAgent.builder().name("main").sysPrompt("test").maxIters(3)
@@ -381,6 +399,89 @@ class PinnedEndpointTest {
                 && "found".equals(done.getResult().getTextContent())));
     }
 
+    @Test void officialReActKeepsResponsesContinuationWithinItsOwnToolTurn() throws Exception {
+        var model = model("openai-responses");
+        var lookups = new AtomicInteger();
+        var builder = ReActAgent.builder().name("main").sysPrompt("test").maxIters(3)
+                .model(model).toolkit(lookupToolkit(lookups));
+        ServiceLoader.load(io.agentscope.core.middleware.MiddlewareBase.class).forEach(builder::middleware);
+        var agent = builder.build();
+        String call = """
+                {"type":"function_call","id":"fc_a","call_id":"call_a","name":"lookup","arguments":"{\\"id\\":0}"}""";
+        String response = """
+                {"type":"response.completed","response":{"id":"%s","status":"completed","output":[%s]}}""";
+        String answer = """
+                {"type":"message","content":[{"type":"output_text","text":"found"}]}""";
+        String opaque = "synthetic-opaque-continuation";
+        stream(response.formatted("r1", """
+                {"type":"reasoning","id":"rs_a","summary":[],"encrypted_content":"%s"},"""
+                .formatted(opaque) + call));
+        stream(response.formatted("r2", answer));
+        var session = RuntimeContext.builder().userId("controlled").sessionId("first").build();
+        var events = agent.streamEvents("look it up", session).collectList().block(Duration.ofSeconds(10));
+        assertTrue(events.stream().anyMatch(event -> event instanceof AgentResultEvent done
+                && "found".equals(done.getResult().getTextContent())));
+        assertTrue(events.stream().noneMatch(event -> event.toString().contains(opaque)
+                || String.valueOf(event.getMetadata()).contains(opaque)));
+        assertEquals(1, lookups.get());
+        assertEquals(2, requests.size());
+        assertEquals("reasoning.encrypted_content", requests.get(0).at("/include/0").asText());
+        var items = requests.get(1).path("input");
+        int i = items.size() - 3;
+        assertEquals("reasoning", items.path(i).path("type").asText());
+        assertEquals(opaque, items.path(i).path("encrypted_content").asText());
+        assertEquals("function_call", items.path(i + 1).path("type").asText());
+        assertEquals("call_a", items.path(i + 1).path("call_id").asText());
+        assertEquals("function_call_output", items.path(i + 2).path("type").asText());
+        assertEquals("call_a", items.path(i + 2).path("call_id").asText());
+        assertTrue(items.path(i + 2).path("output").asText().contains("order-0"));
+
+        // A later message includes the old call in history. A different session reuses its call id.
+        stream(response.formatted("r3", answer));
+        agent.streamEvents("next", session).collectList().block(Duration.ofSeconds(10));
+        stream(response.formatted("r4", call));
+        stream(response.formatted("r5", answer));
+        agent.streamEvents("look again", RuntimeContext.builder().userId("controlled").sessionId("second").build())
+                .collectList().block(Duration.ofSeconds(10));
+        assertEquals(5, requests.size());
+        assertEquals(2, lookups.get());
+        for (int index = 0; index < requests.size(); ++index)
+            assertEquals(index == 1, requests.get(index).toString().contains(opaque));
+    }
+
+    @Test void responsesSessionStreamsVerifiedToolsAndMediaButSummariesStayNonStreaming() throws Exception {
+        model("openai-responses");
+        var pin = resolver.resolve(modelId, true);
+        var transport = new SessionCall();
+        var tools = List.of(new ToolDefinition("lookup", "test", JSON.readTree("{\"type\":\"object\"}")));
+        var media = JSON.readTree("""
+                [{"mimeType":"image/png","contentBase64":"cG5n"},{"mimeType":"application/pdf","name":"q.pdf","contentBase64":"cGRm"}]""");
+        var deltas = new ArrayList<String>();
+        var listener = new StreamListener() {
+            @Override public void onTextDelta(String text) { deltas.add(text); }
+        };
+        stream("""
+                {"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","id":"fc","call_id":"c","name":"lookup","arguments":""}}""","""
+                {"type":"response.function_call_arguments.delta","item_id":"fc","output_index":0,"delta":"{}"}""","""
+                {"type":"response.completed","response":{"status":"completed","output":[{"type":"function_call","id":"fc","call_id":"c","name":"lookup","arguments":"{}"}]}}""");
+        var result = SessionModelProxy.complete(pin, Set.of(endpoint), List.of(ChatMessage.user("ask")),
+                tools, transport, listener, media);
+        assertTrue(requests.get(0).path("stream").asBoolean());
+        assertEquals("input_image", requests.get(0).at("/input/0/content/1/type").asText());
+        assertEquals("input_file", requests.get(0).at("/input/0/content/2/type").asText());
+        assertEquals("c", result.toolCalls().get(0).id());
+        assertEquals("{}", result.toolCalls().get(0).argumentsJson());
+        assertTrue(deltas.isEmpty());
+
+        replies.add(new Reply(200, "application/json", """
+                {"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"summary"}]}]}"""));
+        var summary = SessionModelProxy.complete(pin, Set.of(endpoint), List.of(ChatMessage.user("summarize")),
+                List.of(), new SessionCall(), null);
+        assertFalse(requests.get(1).path("stream").asBoolean(true));
+        assertEquals("summary", summary.text());
+        assertEquals(List.of(PATH, PATH), paths);
+    }
+
     @Test void anthropicHarnessUsesSameHeadersEndpointToolsAndVerifiedAttachments() throws Exception {
         model("anthropic");
         assertThrows(IllegalArgumentException.class, () -> resolver.resolve(modelId));
@@ -390,7 +491,7 @@ class PinnedEndpointTest {
         var media = JSON.readTree("""
                 [{"mimeType":"image/png","contentBase64":"cG5n"},{"mimeType":"application/pdf","name":"q.pdf","contentBase64":"cGRm"}]""");
         stream(START, TOOL, ARGUMENTS, END_BLOCK, TOOL_END, STOP);
-        var result = SessionModelProxy.complete(pin, Set.of(endpoint), input, tools, new SessionCall(), null, false, media);
+        var result = SessionModelProxy.complete(pin, Set.of(endpoint), input, tools, new SessionCall(), null, media);
         assertEquals("t_1", result.toolCalls().get(0).id());
         assertEquals("{\"id\":0}", result.toolCalls().get(0).argumentsJson());
         assertEquals("image", requests.get(0).at("/messages/0/content/1/type").asText());

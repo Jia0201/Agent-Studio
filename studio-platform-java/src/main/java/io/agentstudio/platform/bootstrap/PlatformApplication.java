@@ -103,6 +103,7 @@ public class PlatformApplication {
         final Map<String, WorkspacePrincipal> principals;
         final JsonNode account;
         final JsonNode integration;
+        final NativeAgentScope managed;
         final JsonNode assets;
         final PlatformMcpManagement management;
 
@@ -114,6 +115,7 @@ public class PlatformApplication {
                 throw new IllegalArgumentException(
                         "Configure account authentication or explicit isolated test identities");
             integration = config.document("STUDIO_OFFICIAL_INTEGRATION_FILE");
+            managed = NativeAgentScope.load(config, integration, principals.keySet());
             assets = account == null ? null : config.document("STUDIO_ASSET_CONFIG_FILE");
             management = management(config);
         }
@@ -167,7 +169,8 @@ public class PlatformApplication {
                 db,
                 DeploymentSecurity.resourceKey(config, inputs.account),
                 strings(inputs.account.path("testEndpoints")),
-                DeploymentSecurity.modelOrigins(config));
+                DeploymentSecurity.modelOrigins(config),
+                config.origins().sessionMode());
     }
 
     @Bean
@@ -193,7 +196,7 @@ public class PlatformApplication {
             Optional<DefinitionCompiler> compiler,
             Optional<OfficialRunExport> observations)
             throws Exception {
-        var links = execution(config, inputs.integration, pool, store, compiler.orElse(null));
+        var links = execution(config, inputs, pool, store, compiler.orElse(null));
         if (links != null) observations.ifPresent(links::observations);
         return links;
     }
@@ -241,7 +244,9 @@ public class PlatformApplication {
                         ? new InternalModelAccess(
                                 resources.get(),
                                 config.required("STUDIO_PLATFORM_RESOURCE_TOKEN"),
-                                config.origins())
+                                config.origins(),
+                                inputs.managed == null ? null : inputs.managed.modelToken,
+                                inputs.managed == null ? null : inputs.managed.origins)
                         : null;
         var server =
                 new PlatformServer(
@@ -333,11 +338,12 @@ public class PlatformApplication {
 
     private static ExecutionLinks execution(
             PlatformConfiguration config,
-            JsonNode integration,
+            Inputs inputs,
             HikariDataSource pool,
             ConfigurationStore store,
             DefinitionCompiler compiler)
             throws Exception {
+        JsonNode integration = inputs.integration;
         if (integration == null) return null;
         var official =
                 new OfficialServiceClient(
@@ -351,8 +357,12 @@ public class PlatformApplication {
                                 URI.create(integration.path("runtimeBaseUrl").asText()),
                                 integration.path("internalToken").asText());
         var links = new ExecutionLinks(pool, store, compiler, official);
-        if (config.enabled("STUDIO_FIXED_MEMORY_ENABLED"))
-            links.memoryProjection(new OfficialMemoryProjection(pool, official, store.schema()));
+        if (inputs.managed != null) links.nativeAgentScope(inputs.managed.client);
+        if (config.enabled("STUDIO_FIXED_MEMORY_ENABLED")
+                && (inputs.managed != null || !config.origins().scopedSessions())) {
+            var memoryClient = inputs.managed == null ? official : inputs.managed.client;
+            links.memoryProjection(new OfficialMemoryProjection(pool, memoryClient, store.schema()));
+        }
         return links;
     }
 }

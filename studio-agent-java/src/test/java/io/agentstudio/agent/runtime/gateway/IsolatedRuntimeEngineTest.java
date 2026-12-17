@@ -21,8 +21,10 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -37,6 +39,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /** Loopback fixtures for the platform, model and isolation node. No container or real API key. */
@@ -123,6 +126,136 @@ class IsolatedRuntimeEngineTest {
         env.remove("STUDIO_SESSION_SANDBOX_LOCAL_DOCKER");
         assertThrows(IllegalArgumentException.class, () -> new SessionNode(env, HOST));
         assertEquals(0, steps.get());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"pi,execution", "google-adk,execution", "pi,required", "google-adk,required", "agentscope,required"})
+    void scopedAlternativesActuallyUseThePinnedResponsesWireProtocol(String runtime, String mode)
+            throws Exception {
+        var preview = new CountDownLatch(1);
+        env.put("STUDIO_SESSION_SANDBOX_MODE", mode);
+        var node = new SessionNode(env, HOST);
+        var kind = RuntimeKind.parse(runtime);
+        String base = "http://" + HOST + ":" + stub.getAddress().getPort();
+        String endpoint = base + "/exact/provider/responses";
+        var pin = JSON.createObjectNode().put("modelName", "controlled-responses")
+                .put("protocol", "openai-responses").put("baseUrl", endpoint)
+                .put("credentialRef", "platform-version");
+        pin.putObject("parameters").put("temperature", 0).put("max_tokens", 96);
+        String fingerprint = HexFormat.of().formatHex(
+                MessageDigest.getInstance("SHA-256").digest(JSON.writeValueAsBytes(pin)));
+        String brokerPath = "/internal/agent-models/" + fingerprint;
+        var credentialCalls = new AtomicInteger();
+        String brokerToken = UUID.randomUUID().toString();
+        stub.createContext(brokerPath, exchange -> {
+            try (exchange) {
+                var path = exchange.getRequestURI().getPath();
+                if (!("Bearer " + brokerToken).equals(exchange.getRequestHeaders().getFirst("Authorization"))
+                        || !"GET".equals(exchange.getRequestMethod())) {
+                    unexpected.set(true);
+                    exchange.sendResponseHeaders(403, -1);
+                } else if ((brokerPath + "/pin").equals(path)) {
+                    send(exchange, 200, pin);
+                } else if (brokerPath.equals(path)) {
+                    credentialCalls.incrementAndGet();
+                    send(exchange, 200, JSON.createObjectNode().put("fingerprint", fingerprint).put("apiKey", modelKey));
+                } else {
+                    unexpected.set(true);
+                    exchange.sendResponseHeaders(404, -1);
+                }
+            }
+        });
+        stub.createContext("/exact/provider/responses", exchange -> {
+            try (exchange) {
+                modelCalls.incrementAndGet();
+                var body = JSON.readTree(exchange.getRequestBody());
+                if (!("Bearer " + modelKey).equals(exchange.getRequestHeaders().getFirst("Authorization"))
+                        || !"POST".equals(exchange.getRequestMethod())
+                        || !"/exact/provider/responses".equals(exchange.getRequestURI().toString())
+                        || !"controlled-responses".equals(body.path("model").asText())
+                        || !body.path("stream").asBoolean()
+                        || !"text/event-stream".equals(exchange.getRequestHeaders().getFirst("Accept"))
+                        || body.has("messages") || !body.path("input").isArray()
+                        || !body.path("input").toString().contains("test")
+                        || body.path("store").asBoolean(true) || body.has("max_tokens")
+                        || body.path("max_output_tokens").asInt() != 96
+                        || body.path("temperature").asDouble(-1) != 0) unexpected.set(true);
+                var reply = JSON.createObjectNode().put("id", "resp_probe").put("status", "completed");
+                reply.putArray("output").addObject().put("type", "message")
+                        .putArray("content").addObject().put("type", "output_text").put("text", "verified answer");
+                if ("execution".equals(mode)) {
+                    // A provider may send one JSON result despite receiving a streaming request.
+                    send(exchange, 200, reply);
+                    return;
+                }
+                exchange.getResponseHeaders().set("Content-Type", "text/event-stream; charset=utf-8");
+                exchange.sendResponseHeaders(200, 0);
+                var out = exchange.getResponseBody();
+                out.write("data: {\"type\":\"response.output_text.delta\",\"delta\":\"verified \"}\n\n"
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                out.flush();
+                // The first preview must reach the live session before the model completes.
+                try {
+                    if (!preview.await(5, TimeUnit.SECONDS)) unexpected.set(true);
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException(ex);
+                }
+                out.write(("data: {\"type\":\"response.completed\",\"response\":" + reply + "}\n\n")
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+        });
+        var approved = Set.of(endpoint);
+        var settings = Map.of("STUDIO_PLATFORM_RESOURCE_URL", base, "STUDIO_PLATFORM_RESOURCE_TOKEN", brokerToken);
+        var pins = new PinnedModelResolver(approved, settings::get);
+        String model = "studio:" + fingerprint;
+        assertThrows(IllegalArgumentException.class, () -> pins.resolve(model));
+        assertEquals(0, credentialCalls.get(), "Direct clients must not receive Responses credentials");
+        spec = new RuntimeAgentSpec("agent", "tenant", "space", "key", "Test", model,
+                "Stay scoped", 4, "", List.of(), List.of(), Map.of(), null);
+        var permissions = new SessionPermissions(pins, new StudioMcpToolClient(base), approved, node);
+        try (var scoped = new IsolatedRuntimeEngine(kind, node, permissions)) {
+            var chat = scoped.open("tenant", "space", spec, "title", runtime, OWNER);
+            var deltas = new java.util.concurrent.CopyOnWriteArrayList<String>();
+            try (var subscription = events.subscribe(chat.sessionId(), 0, event -> {
+                if (!"agent.output.delta".equals(event.type())) return;
+                deltas.add(event.payload().path("delta").asText());
+                preview.countDown();
+            })) {
+                var submission = scoped.submitTurn(chat, spec, "test", events);
+                assertEquals(kind.engineId(), submission.path("engine").asText());
+                var terminal = await(chat, submission.path("runId").asText());
+                assertEquals("session.run_finished", terminal.type());
+                assertEquals("verified answer", terminal.payload().path("output").asText());
+                assertEquals(kind.engineId(), terminal.payload().path("engine").asText());
+                assertEquals("execution".equals(mode) ? List.of("verified answer") : List.of("verified ", "answer"), deltas);
+            }
+        }
+        assertEquals(1, credentialCalls.get());
+        assertEquals(1, modelCalls.get());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"pi", "google-adk"})
+    void scopedAlternativesRefuseForeignProtocolsAndNonPlatformResponsesCredentials(String runtime) throws Exception {
+        String base = "http://" + HOST + ":" + stub.getAddress().getPort();
+        var pins = new PinnedModelResolver(Set.of(base, base + "/v1"), broker.environment(env::get));
+        for (String protocol : List.of("openai-chat-full", "anthropic", "openai-responses", "unknown")) {
+            var pin = JSON.createObjectNode().put("modelName", "controlled").put("baseUrl", base + "/v1")
+                    .put("protocol", protocol)
+                    .put("credentialRef", "openai-responses".equals(protocol) ? "FIXTURE" : "platform-version");
+            String id = broker.register(JSON.writeValueAsBytes(pin));
+            var failure = assertThrows(IllegalArgumentException.class,
+                    () -> pins.resolveForSession(id, RuntimeKind.parse(runtime)));
+            assertEquals("unknown".equals(protocol) ? "Unsupported model protocol"
+                    : "MODEL_PROTOCOL_REQUIRES_AGENTSCOPE", failure.getMessage());
+        }
+        var noPath = JSON.createObjectNode().put("baseUrl", base).put("protocol", "openai-responses")
+                .put("credentialRef", "platform-version");
+        String id = broker.register(JSON.writeValueAsBytes(noPath));
+        assertEquals("MODEL_PROTOCOL_REQUIRES_AGENTSCOPE", assertThrows(IllegalArgumentException.class,
+                () -> pins.resolveForSession(id, RuntimeKind.parse(runtime))).getMessage());
+        assertEquals(0, modelCalls.get());
     }
 
     @ParameterizedTest
@@ -245,6 +378,51 @@ class IsolatedRuntimeEngineTest {
             assertEquals(404, status(http, base, internal, other, true, "{\"events\":[]}"));
             assertEquals(200, status(http, base, internal, OWNER, true, null));
             assertEquals(0, steps.get());
+        }
+    }
+
+    @Test
+    void scopedReplyPreviewPaginatesTheOriginalSequenceOnlyForTheSessionOwner() throws Exception {
+        var registry = new RuntimeRegistry(KIND, Set.of(KIND), List.of(engine));
+        registry.registerAgent("tenant", "space", spec, KIND.id(), OWNER);
+        String id = registry.createChat("tenant", "space", spec.id(), "title", KIND.id(), OWNER).sessionId();
+        var store = registry.eventStore();
+        store.emit(id, "session.run_started", "run", null, null, null);
+        for (int i = 0; i < 1000; i++) {
+            store.emit(id, "agent.output.delta", "run", "reply", null,
+                    JSON.createObjectNode().put("run_id", "run").put("reply_id", "reply").put("delta", "text"));
+        }
+        store.emit(id, "session.run_finished", "run", null, null, null);
+        try (var gateway = new MultiRuntimeHttpServer(HOST, 0, registry, RuntimeAccess.load(HOST, env))) {
+            gateway.start();
+            var client = HttpClient.newHttpClient();
+            var base = URI.create("http://" + HOST + ":" + gateway.port());
+            String path = PREFIX + "/api/sessions/" + id + "/events";
+            String preview = path + "?reply_preview=true";
+            assertEquals(401, status(client, base, preview, OWNER, false, null));
+            assertEquals(404, status(client, base, preview, "tenant/space/bob", true, null));
+            var request = HttpRequest.newBuilder().timeout(Duration.ofSeconds(10))
+                    .header("X-Studio-Owner", OWNER).header("X-Builder-Internal-Token", data)
+                    .header("X-Builder-Internal-User", "namespace:tenant:space");
+            var handler = HttpResponse.BodyHandlers.ofString();
+            var transcript = JSON.readTree(client.send(request.uri(base.resolve(path)).build(), handler).body());
+            assertTrue(transcript.isArray());
+            assertEquals(2, transcript.size());
+            assertEquals(1002, transcript.at("/1/seq").asLong());
+            var first = client.send(request.uri(base.resolve(preview + "&after=0")).build(), handler);
+            assertEquals("1000", first.headers().firstValue("X-Studio-Next-After").orElseThrow());
+            assertEquals("no-store", first.headers().firstValue("Cache-Control").orElseThrow());
+            var events = JSON.readTree(first.body());
+            assertEquals(1000, events.size());
+            assertEquals(transcript.get(0), events.get(0));
+            assertEquals("agent.output.delta", events.at("/1/type").asText());
+            assertEquals("text", events.at("/1/payload/delta").asText());
+            var second = client.send(request.uri(base.resolve(preview + "&after=1000")).build(), handler);
+            assertTrue(second.headers().firstValue("X-Studio-Next-After").isEmpty());
+            var tail = JSON.readTree(second.body());
+            assertEquals(2, tail.size());
+            assertEquals(1001, tail.at("/0/seq").asLong());
+            assertEquals(transcript.get(1), tail.get(1));
         }
     }
 

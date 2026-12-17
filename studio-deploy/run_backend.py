@@ -29,6 +29,13 @@ SESSION_NODE = {"STUDIO_SESSION_SANDBOX_URL", "STUDIO_SESSION_SANDBOX_TOKEN"}
 SCRIPT_NODE = {"STUDIO_SKILL_SANDBOX_POLICY_FILE", "SKILL_SANDBOX_URL", "SKILL_SANDBOX_AUTH_KEY"}
 SANDBOX_KEYS = {MODE, LOCAL_DOCKER, SCRIPTS, SCRIPT_CALLER_KEY} | SESSION_NODE | SCRIPT_NODE
 RUNTIME_PAIR = {"STUDIO_AGENT_RUNTIME_TOKEN", "STUDIO_AGENT_RUNTIME_INTERNAL_TOKEN"}
+NATIVE_FILE = "STUDIO_AGENT_NATIVE_INTEGRATION_FILE"
+NATIVE_RESOURCE = "STUDIO_AGENT_NATIVE_RESOURCE_TOKEN"
+NATIVE_ORIGINS = {
+    "baseUrl": "STUDIO_TRUSTED_NATIVE_GATEWAY_ORIGIN",
+    "runtimeBaseUrl": "STUDIO_TRUSTED_NATIVE_DATAPLANE_ORIGIN",
+}
+NATIVE_KEYS = {NATIVE_FILE, NATIVE_RESOURCE, *NATIVE_ORIGINS.values()}
 LOOPBACK = {"127.0.0.1", "localhost"}
 
 
@@ -79,6 +86,46 @@ def _platform_integration(env):
         raise ValueError("Isolated platform requires a single pinned runtime gateway") from None
 
 
+def _unique_object(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("Duplicate integration field")
+    return obj
+
+
+def _endpoint(address):
+    uri = urlsplit(_origin(address))
+    host = uri.hostname.rstrip(".")
+    return uri.scheme, "localhost" if host in LOOPBACK else host, uri.port or (443 if uri.scheme == "https" else 80)
+
+
+def _native_integration(env):
+    """Only the execution platform may connect to a separate Managed Service."""
+    try:
+        with Path(env[NATIVE_FILE]).open("rb") as stream:
+            content = stream.read(65537)
+        if len(content) > 65536:
+            raise ValueError()
+        config = json.loads(content, object_pairs_hook=_unique_object)
+        if (config.keys() - {*NATIVE_ORIGINS, "token", "internalToken", "scopes"}
+                or config.get("scopes", []) != []):
+            raise ValueError()
+        gateway = _endpoint(env["STUDIO_TRUSTED_GATEWAY_ORIGIN"])
+        for key, setting in NATIVE_ORIGINS.items():
+            address = _origin(config[key])
+            if _endpoint(address) == gateway:
+                raise ValueError()
+            if (setting in env or urlsplit(address).hostname not in LOOPBACK) and _origin(env[setting]) != address:
+                raise ValueError()
+        credentials = [config["token"], config["internalToken"], env[NATIVE_RESOURCE]]
+        if any(env.get(key) in credentials for key in ("STUDIO_MCP_PLATFORM_TOKEN", "STUDIO_EVAL_SERVICE_TOKEN",
+                                                        "STUDIO_OBS_PROXY_SECRET", "STUDIO_MYSQL_PASSWORD")):
+            raise ValueError()
+        return credentials
+    except (KeyError, TypeError, ValueError, OSError, AttributeError, RecursionError):
+        raise ValueError("Invalid or untrusted AgentScope native integration") from None
+
+
 def service_environment(service, values):
     """Keep broker and gateway credentials confined to the services that use them."""
     if service == "sandbox":
@@ -94,6 +141,10 @@ def service_environment(service, values):
         if not key.startswith(("STUDIO_SESSION_SANDBOX_", "STUDIO_SKILL_SANDBOX_", "SKILL_SANDBOX_"))
         and key != SCRIPT_CALLER_KEY and (service == "runtime" or key not in RUNTIME_PAIR)
         and (service == "platform" or key != "STUDIO_OFFICIAL_INTEGRATION_FILE")
+        and (service == "runtime" or key not in {"STUDIO_RUNTIME_REDIS_FILE", "STUDIO_RUNTIME_STORAGE_FILE"})
+        and (service == "platform" or key != "STUDIO_PLATFORM_REDIS_FILE")
+        and key not in {"STUDIO_PI_NODE", "STUDIO_PI_SDK_DIR"}
+        and key not in NATIVE_KEYS
     }
     if service not in {"platform", "runtime"}:
         return env
@@ -105,6 +156,9 @@ def service_environment(service, values):
             raise ValueError(f"Invalid {switch}")
     scripts = values.get(SCRIPTS) == "true"
     local = values.get(LOCAL_DOCKER) == "true"
+    if mode != "execution":
+        env.pop("STUDIO_RUNTIME_STORAGE_FILE", None)
+        env.pop("STUDIO_RUNTIME_REDIS_FILE", None)
     if mode == "off":
         if scripts or local:
             raise ValueError("Native services cannot use sandbox execution options")
@@ -124,6 +178,10 @@ def service_environment(service, values):
                and k not in {"STUDIO_MCP_PLATFORM_TOKEN", "STUDIO_RESOURCE_KEY_FILE",
                              "STUDIO_ACCOUNT_CONFIG_FILE", "STUDIO_ASSET_CONFIG_FILE",
                              "STUDIO_PRINCIPALS_FILE", "STUDIO_MCP_CONFIG_FILE"}}
+        if mode == "execution":
+            for key in ("STUDIO_PI_NODE", "STUDIO_PI_SDK_DIR"):
+                if key in values:
+                    env[key] = values[key]
         host = env.get("STUDIO_AGENT_RUNTIME_HOST")
         credentials.extend(values.get(key) for key in RUNTIME_PAIR)
         if mode == "required":
@@ -136,6 +194,9 @@ def service_environment(service, values):
     else:
         host = env.get("STUDIO_PLATFORM_BIND_ADDRESS")
         credentials.extend(_platform_integration(env))
+        if mode == "execution" and not NATIVE_KEYS.isdisjoint(values):
+            env.update({key: values[key] for key in NATIVE_KEYS if key in values})
+            credentials.extend(_native_integration(env))
         if scripts:
             allowed.update(SCRIPT_NODE)
             credentials.append(values.get("SKILL_SANDBOX_AUTH_KEY"))

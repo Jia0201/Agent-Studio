@@ -26,7 +26,15 @@ MySQL 下拒绝通过 `/v1/sync/platform-session` 借用全局平台凭据拉取
 
 ## 平台签名
 
-Java 平台将 `/api/observability/v1/…` 中的白名单 GET 转给观测服务的 `/v1/…`。平台端通过 `STUDIO_OBS_PROXY_ENABLED=true` 显式启用，设置 `STUDIO_OBS_URL`。非回环目标额外要求 `STUDIO_TRUSTED_OBS_ORIGIN` 精确匹配。访问者须是当前空间管理员或租户管理员，签名时使用实际发送给观测服务的路径。
+Java 平台将 `/api/observability/v1/…` 中的白名单 GET 转给观测服务的 `/v1/…`。平台端通过 `STUDIO_OBS_PROXY_ENABLED=true` 显式启用，设置 `STUDIO_OBS_URL`。非回环目标额外要求 `STUDIO_TRUSTED_OBS_ORIGIN` 精确匹配。当前租户及当前空间的有效成员共享本空间内的链路和汇总数据，所有角色均可读取。平台按登录会话核验两层成员关系，签名时使用实际发送给观测服务的路径。
+
+| 工作台请求示例 | 预期 |
+|---|---|
+| 普通成员访问 `GET /api/observability/v1/metrics/overview` 和 `GET /api/observability/v1/traces` | 200，范围为当前空间，包含同空间其他成员的链路 |
+| 成员切换空间后查上一空间独有的链路 | 404，不复用上一空间的响应 |
+| 会话已撤销或当前成员关系已停用 | 401，拒绝转发 |
+| 带 `?tenant_id=other` 或 `?workspace_id=other` 查询列表 | 400，拒绝转发 |
+| 任何成员向观测代理 POST 数据 | 405，代理只读 |
 
 只代理上表 read 路由，禁止任意 URL、自动重定向、客户端透传身份头或登录凭据。平台和观测服务共享至少 32 字节的 UTF-8 只读签名密钥。开启评测回溯时，受信评测服务也使用该密钥签名。采集写入使用单独的空间凭据。每次 GET 都生成新 nonce，以下头各一次，不能与 Authorization 混用。
 
@@ -63,6 +71,18 @@ MySQL 身份校验通过的业务 GET 返回 `X-Studio-Tenant`、`X-Studio-Works
 - OTLP 解析错误为 400，请求体超出 `STUDIO_OBS_MAX_REQUEST_BYTES`（默认 8 MiB）为 413，结构校验失败为 422。错误不回显输入。
 - MySQL 下 `STUDIO_OBS_CAPTURE_CONTENT` 默认关闭。禁用后移除正文预览、错误内容、事件和自定义属性、日志正文、评测说明及标签，保留 IDs、服务名、操作名、工具名、模型名、数值和时间。上游不得将正文或机密写入标识符和名称。
 - `STUDIO_OBS_REDACT_PII` 默认开启。历史数据不会被覆盖，关闭采集时同步隐藏历史预览和详情正文。
+
+## Debug 定位
+
+平台运行按租户、空间、会话和运行派生同一个 Trace ID，格式为 32 位小写十六进制。Session ID 指向可含多轮对话的会话。运行和尝试标识仍可用于旧定位接口。
+
+| 登录后 GET 路由 | 响应 |
+| --- | --- |
+| `/api/agent-traces/{traceId}?sessionId={sessionId}` | 返回该会话中匹配 Trace ID 的 `{run}`。没有匹配时返回 404，不切换会话 |
+| `/api/agent-traces/{traceId}` | 从作用域内已采集的定位索引查找，并用运行源事件重新核对 |
+| `/api/agent-sessions/{sessionId}/runs` | 返回该会话可供选择的 `{items}` |
+
+Debug 按执行会话的访问权限判定，同空间的观测读取权限不授予其他成员的 Debug 正文权限。`run.traceId` 表示可用于关联的链路标识，观测服务是否已收到该链路以观测查询为准。
 
 [签名向量](../fixtures/observability-proxy.json)和[主体正反例](../fixtures/observability-principal.json)供多语言实现共用。从仓库根目录执行 `node --test studio-contracts/test/observability-principal.test.mjs` 和 `./mvnw -f studio-observability/pom.xml test`。
 

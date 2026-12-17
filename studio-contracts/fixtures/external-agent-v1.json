@@ -1,4 +1,16 @@
 {
+  "releaseEndpoint": {
+    "valid": [
+      {"channels":{"external":true},"deployment":null,"streamPath":"/agent/chat_stream/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"},
+      {"channels":{"external":true},"deployment":{"id":"cccccccc-cccc-4ccc-8ccc-cccccccccccc"},"streamPath":"/agent/chat_stream/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"},
+      {"channels":{"external":false},"deployment":null}
+    ],
+    "invalid": [
+      {"channels":{"external":true},"deployment":null},
+      {"channels":{"external":true},"deployment":null,"streamPath":"https://invalid.example/agent/chat_stream/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"},
+      {"channels":{"external":false},"deployment":null,"streamPath":"/agent/chat_stream/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}
+    ]
+  },
   "idempotencyKey": {
     "valid": [
       "1",

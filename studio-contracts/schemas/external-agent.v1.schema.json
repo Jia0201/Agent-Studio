@@ -3,6 +3,19 @@
   "title": "Agent Studio external published agent v1",
   "$ref": "#/$defs/request",
   "$defs": {
+    "releaseEndpoint": {
+      "description": "Endpoint fields of the authorised releases response. A null deployment does not hide the endpoint.",
+      "type": "object",
+      "required": ["channels", "deployment"],
+      "properties": {
+        "channels": {"type": "object", "required": ["external"], "properties": {"external": {"type": "boolean"}}},
+        "deployment": {"type": ["object", "null"]},
+        "streamPath": {"type": "string", "pattern": "^/agent/chat_stream/[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}/[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"}
+      },
+      "if": {"properties": {"channels": {"type": "object", "properties": {"external": {"const": true}}}}},
+      "then": {"properties": {"streamPath": {}}, "required": ["streamPath"]},
+      "else": {"properties": {"streamPath": false}}
+    },
     "uuid": {"type":"string","pattern":"^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"},
     "cursor": {"type":"string","pattern":"^[0-9]{1,18}$"},
     "idempotencyKey": {"type":"string","pattern":"^[A-Za-z0-9._:-]{1,120}$"},

@@ -156,7 +156,7 @@ final class KnowledgeTurns {
 
     static JsonNode publicReceipt(JsonNode receipt) {
         if (receipt.path("studio") instanceof ObjectNode studio)
-            studio.remove(List.of("knowledgeTurn", "questionSha256", "knowledgeSources", "python"));
+            studio.remove(List.of("knowledgeTurn", "questionSha256", "knowledgeSources", "python", "nativeTurn"));
         return receipt;
     }
 
@@ -186,6 +186,10 @@ final class KnowledgeTurns {
             event.remove("studioKnowledge");
             if (!(event.path("payload") instanceof ObjectNode payload)) continue;
             var text = payload.path("text").asText("");
+            if (text.startsWith(NativeToolTurns.PREFIX)) {
+                text = NativeToolTurns.strip(text);
+                payload.put("text", text);
+            }
             var marker = MARKER.matcher(text);
             if (!marker.find()) continue;
             String question = text.substring(marker.end());

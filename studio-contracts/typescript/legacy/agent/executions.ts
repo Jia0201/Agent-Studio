@@ -57,6 +57,9 @@ export type ToolConfirmationView = {
 export type AgentRunView = import('./sandbox').SessionFileResult & {
   toolConfirmations?: ToolConfirmationView[];
   engine?: string;
+  agentId?: string;
+  /** Scoped Trace ID shared with the platform observation exporter. */
+  traceId?: string;
   /** Actual official identifiers only; older events may not have collected them. */
   attemptId?: string; turnId?: string; agentTaskId?: string; dispatchGeneration?: string;
   startSequence?: string;
@@ -73,5 +76,7 @@ export type AgentRunView = import('./sandbox').SessionFileResult & {
 export type AgentCompileResult = { versionId: string; version: number; sourceDraftRevision: number };
 /** Both /api/agent-runs/:id and /api/agent-attempts/:id return this wrapper. */
 export type AgentRunDetailResponse = { run: AgentRunView };
+/** Current root reply snapshot. Never use the event ID as a durable cursor. */
+export type AgentReplyPreview = { runId: string; replyId: string; eventId: string; text: string };
 /** Both locator event routes use items and a real scanned sequence cursor. */
-export type AgentRunEventsResponse = { items: z.infer<typeof agentEventSchema>[]; nextCursor: string; run: AgentRunView };
+export type AgentRunEventsResponse = { items: z.infer<typeof agentEventSchema>[]; nextCursor: string; run: AgentRunView; replyPreview?: AgentReplyPreview };

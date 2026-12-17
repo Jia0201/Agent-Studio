@@ -127,6 +127,7 @@ record WorkbenchModules(
         if (files != null) {
             execution.sessionFiles(files);
             if (access != null) access.sessionFiles(files);
+            if (config.enabled("STUDIO_AGENT_NATIVE_TOOLS")) execution.enableNativeTools(access);
         }
         if (compiler != null) compiler.skillScripts(scripts);
         var knowledge = new KnowledgeService(resources, packages,
@@ -135,7 +136,6 @@ record WorkbenchModules(
         if (compiler != null) compiler.knowledge(knowledge);
         store.freezeWith(new ExecutionResources(resources, scripts)::freezeDefinition);
         var avatars = avatars(accounts, asset);
-        var applications = new AgentApplicationsApi(store, resources, execution);
         var publication =
                 new PublicationApi(
                         store,
@@ -169,7 +169,10 @@ record WorkbenchModules(
         var media = media(resources, asset, config);
         var models = new ModelApi(resources, accounts, pools);
         var testing = new AgentTestingApi(resources, store, execution, pools);
-        var directory = new StudioDirectoryApi(resources, store, execution, pools);
+        var directory =
+                new StudioDirectoryApi(
+                        resources, store, execution, pools, config.value("STUDIO_PLATFORM_REDIS_FILE"));
+        var applications = new AgentApplicationsApi(store, resources, execution, directory.historyReaders());
         var maintenance = pools.workers(StudioExecutors.Lane.CHALLENGE_CLEANUP);
         try {
             var identity = new AccountApi(accounts, origins, secureCookie, avatars, true, maintenance);

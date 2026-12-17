@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.node.*;
 import com.sun.net.httpserver.HttpExchange;
 
 import io.agentstudio.platform.execution.ExecutionLinks;
+import io.agentstudio.platform.execution.DebugSessionHistory;
 import io.agentstudio.platform.execution.LegacyExecutionProjection;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.identity.WorkspaceScope;
@@ -24,10 +25,17 @@ public final class AgentApplicationsApi {
     final LegacyDefinitions definitions;
     final ExecutionLinks execution;
     final LegacyExecutionProjection projection;
+    private final DebugSessionHistory history;
 
     public AgentApplicationsApi(
             ConfigurationStore store, Resources resources, ExecutionLinks execution) {
+        this(store, resources, execution, Runnable::run);
+    }
+
+    public AgentApplicationsApi(ConfigurationStore store, Resources resources,
+            ExecutionLinks execution, java.util.concurrent.Executor readers) {
         this.store = store;
+        this.history = execution == null ? null : new DebugSessionHistory(resources.db, execution, readers);
         this.resources = resources;
         this.definitions = new LegacyDefinitions(resources);
         this.execution = execution;
@@ -41,6 +49,11 @@ public final class AgentApplicationsApi {
         String path = x.getRequestURI().getPath().substring(4), method = x.getRequestMethod();
         String[] p = path.split("/");
         var query = HttpApi.query(x.getRequestURI().getRawQuery());
+        if (path.equals("/agent-debug/sessions") && method.equals("GET")) {
+            runtime();
+            x.getResponseHeaders().set("Cache-Control", "private, no-store");
+            return HttpApi.ok(history.page(actor, null, query));
+        }
         if (path.equals("/agent-python") && method.equals("GET")) {
             var saved = store.get(actor.principal(), RequestFields.uuid(query.getOrDefault("applicationId", "")), null);
             String session = query.get("sessionId");
@@ -96,9 +109,20 @@ public final class AgentApplicationsApi {
                                 "sourceDraftRevision",
                                 revision));
             }
+            if (p.length >= 4 && p[3].equals("sessions")) {
+                runtime();
+                x.getResponseHeaders().set("Cache-Control", "private, no-store");
+                store.get(actor.principal(), id, null);
+                if (p.length == 4 && method.equals("GET"))
+                    return HttpApi.ok(history.page(actor, id, query));
+                if (p.length == 5 && method.equals("DELETE"))
+                    return HttpApi.ok(history.delete(actor, id, query.get("deploymentId"), RequestFields.uuid(p[4])));
+            }
             if (p.length == 4 && p[3].equals("runs") && method.equals("GET")) {
                 runtime();
                 store.get(actor.principal(), id, null);
+                if (query.containsKey("sessionId") || query.containsKey("deploymentId"))
+                    history.requireSession(actor, id, query.get("deploymentId"), query.getOrDefault("sessionId", ""));
                 return HttpApi.ok(
                         Map.of("items", projection.list(actor, id, query.get("sessionId"))));
             }
@@ -118,6 +142,7 @@ public final class AgentApplicationsApi {
             if (key == null || !key.matches("[A-Za-z0-9_-]{1,64}"))
                 throw fail(400, "IDEMPOTENCY_KEY_REQUIRED");
             var saved = version(actor, required(body, "applicationVersionId", 64));
+            execution.checkAttachments(saved, files);
             var python = execution.pythonTurn(actor.principal(), saved, body.get("scriptMode"));
             String agentId = saved.path("id").asText(), sessionId;
             if (body.hasNonNull("sessionId")) {
@@ -125,6 +150,7 @@ public final class AgentApplicationsApi {
                 var session = execution.session(actor.principal(), sessionId);
                 if (!session.path("agentId").asText().equals(agentId))
                     throw fail(409, "SESSION_AGENT_MISMATCH");
+                if (!execution.debugSession(actor.principal(), sessionId)) throw fail(404, "SESSION_NOT_FOUND");
                 if (session.path("configurationRevision").asLong()
                         != saved.path("revision").asLong())
                     throw fail(409, "SESSION_CONFIGURATION_CHANGED");
@@ -171,7 +197,7 @@ public final class AgentApplicationsApi {
             if (p.length == 3 && method.equals("GET")) return HttpApi.ok(Map.of("run", located));
             if (p.length == 4 && p[3].equals("events") && method.equals("GET"))
                 return HttpApi.ok(
-                        projection.events(
+                        projection.workbenchEvents(
                                 actor, sessionId, runId, query.getOrDefault("after", "0")));
             if (p.length == 5 && p[3].equals("tool-confirmations") && method.equals("POST")) {
                 if (!sessionId.equals(query.get("sessionId"))) throw fail(400, "SESSION_ID_REQUIRED");
@@ -182,6 +208,14 @@ public final class AgentApplicationsApi {
                 projection.run(actor, sessionId, runId);
                 return HttpApi.ok(execution.cancel(actor.principal(), sessionId, runId));
             }
+        }
+        if (p.length == 3 && p[1].equals("agent-traces") && method.equals("GET")) {
+            runtime();
+            return HttpApi.ok(Map.of("run", projection.locateTrace(actor, query.get("sessionId"), p[2])));
+        }
+        if (p.length == 4 && p[1].equals("agent-sessions") && p[3].equals("runs") && method.equals("GET")) {
+            runtime();
+            return HttpApi.ok(Map.of("items", projection.sessionRuns(actor, RequestFields.uuid(p[2]))));
         }
         if (p.length == 3 && p[1].equals("agent-sessions") && method.equals("DELETE")) {
             runtime();

@@ -31,6 +31,7 @@ class ObservabilityApiTest {
     private static final URI TRACES = URI.create(BASE + "/v1/traces");
     private static final String KEY = "not-a-credential-interop-test-vector";
     private static final Accounts.Actor ADMIN = actor("admin", "member");
+    private static final Accounts.Actor MEMBER = actor("member", "member");
 
     private static Accounts.Actor actor(String spaceRole, String tenantRole) {
         return new Accounts.Actor(
@@ -39,7 +40,7 @@ class ObservabilityApiTest {
                 "tenant-01",
                 spaceRole,
                 tenantRole,
-                true,
+                false,
                 "never-forward",
                 "test",
                 "",
@@ -131,17 +132,13 @@ class ObservabilityApiTest {
     }
 
     @Test
-    void onlyCurrentAdministratorsMayReadTheExplicitAllowlist() {
+    void onlyActiveMembershipsMayReadTheExplicitAllowlist() {
         var api = new ObservabilityApi(config("http://127.0.0.1:8080"));
-        // A platform flag alone carries no authority over an arbitrary member workspace.
+        for (var invalid : List.of(actor("admin", null), actor("", "admin"), actor("guest", "member"))) {
+            assertEquals(403, assertThrows(Failure.class, () -> api.read("GET", TRACES, invalid)).status);
+        }
         assertEquals(
-                403,
-                assertThrows(
-                                Failure.class,
-                                () -> api.read("GET", TRACES, actor("member", "member")))
-                        .status);
-        assertEquals(
-                405, assertThrows(Failure.class, () -> api.read("POST", TRACES, ADMIN)).status);
+                405, assertThrows(Failure.class, () -> api.read("POST", TRACES, MEMBER)).status);
         for (String path :
                 List.of(
                         "/v1/traces",
@@ -173,6 +170,42 @@ class ObservabilityApiTest {
                         "//other.invalid/v1/traces"))
             assertThrows(
                     Failure.class, () -> ObservabilityApi.route(URI.create(BASE + path)), path);
+    }
+
+    @Test
+    void membersReadCurrentWorkspaceOverviewAndTracesWithoutElevatedPrivileges() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var calls = new AtomicInteger();
+        server.createContext("/v1/", exchange -> {
+            try (exchange) {
+                calls.incrementAndGet();
+                var incoming = exchange.getRequestHeaders();
+                var headers = exchange.getResponseHeaders();
+                headers.set("Content-Type", "application/json");
+                headers.set("X-Studio-Tenant", incoming.getFirst("X-Studio-Tenant"));
+                headers.set("X-Studio-Workspace", incoming.getFirst("X-Studio-Workspace"));
+                headers.set("X-Studio-Read-Only", "1");
+                var bytes = "{\"total\":1}".getBytes(UTF_8);
+                exchange.sendResponseHeaders(200, bytes.length);
+                exchange.getResponseBody().write(bytes);
+            }
+        });
+        server.start();
+        try {
+            var api = new ObservabilityApi(config("http://127.0.0.1:" + server.getAddress().getPort()));
+            var overview = URI.create(BASE + "/v1/metrics/overview");
+            for (var actor : List.of(MEMBER, ADMIN, actor("member", "admin"), actor("admin", "admin"))) {
+                assertEquals(200, api.read("GET", overview, actor).status());
+                assertEquals(200, api.read("GET", TRACES, actor).status());
+            }
+            for (String key : List.of("tenant_id", "workspace_id", "user_id")) {
+                var forged = URI.create(TRACES + "?" + key + "=other");
+                assertEquals(400, assertThrows(Failure.class, () -> api.read("GET", forged, MEMBER)).status);
+            }
+            assertEquals(8, calls.get());
+        } finally {
+            server.stop(0);
+        }
     }
 
     @Test
@@ -213,7 +246,7 @@ class ObservabilityApiTest {
             var api =
                     new ObservabilityApi(
                             config("http://127.0.0.1:" + server.getAddress().getPort()));
-            var body = (JsonNode) api.read("GET", TRACES, ADMIN).body();
+            var body = (JsonNode) api.read("GET", TRACES, MEMBER).body();
             assertEquals(3, body.path("total").asInt());
             var request = seen.get();
             assertEquals("tenant-01", request.getFirst("X-Studio-Tenant"));
@@ -230,7 +263,7 @@ class ObservabilityApiTest {
                 var uri = URI.create(TRACES + "?q=" + mode);
                 assertEquals(
                         mode.equals("absent") ? 404 : 502,
-                        assertThrows(Failure.class, () -> api.read("GET", uri, ADMIN)).status,
+                        assertThrows(Failure.class, () -> api.read("GET", uri, MEMBER)).status,
                         mode);
             }
             assertEquals(8, calls.get(), "No redirect or replay");

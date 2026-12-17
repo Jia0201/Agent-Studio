@@ -5,6 +5,7 @@ import static io.agentstudio.platform.validation.RuntimePolicy.needsStrategy;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import io.agentstudio.platform.config.SessionMode;
 import io.agentstudio.platform.context.KnowledgeAccess;
 import io.agentstudio.platform.context.WorkspacePrincipal;
 import io.agentstudio.platform.persistence.ConfigurationStore;
@@ -299,11 +300,23 @@ public final class DefinitionCompiler {
         String compilationKey = compilationKey(principal, saved);
         var fixed = snapshots.find(principal, saved, compilationKey);
         if (fixed != null) {
+            // A draft compiled through the session proxy may outlive a switch to direct mode.
+            // Check the saved deployment revisions without regenerating or replacing the snapshot.
+            if (database != null && database.sessionMode() == SessionMode.OFF
+                    && !RuntimePolicy.agentScope(saved.path("definition"))) {
+                var model = saved.at("/definition/members/0/model");
+                if (model.has("dependencies"))
+                    RuntimePolicy.validateProtocol(saved.path("definition"),
+                            database.model(principal, model).path("protocol").textValue());
+            }
             var stored = fixed.path("definitionFiles").path(SkillScripts.FILE);
             if (!stored.isMissingNode()) {
                 // Approvals can be revoked independently of the immutable compilation cache.
-                SkillScripts.require(scripts, saved.path("definition"));
-                var member = saved.at("/definition/members/0");
+                var definition = saved.path("definition");
+                var member = CompiledTeamDefinition.validate(definition).stream()
+                        .filter(m -> m.path("key").equals(definition.path("entryMemberKey")))
+                        .findFirst().orElseThrow();
+                SkillScripts.require(scripts, definition, member);
                 var entries = ConfigurationStore.JSON.createArrayNode();
                 for (var pin : member.path("skills")) {
                     var skill = database.resource(principal, "agent-resource", pin);
@@ -336,6 +349,12 @@ public final class DefinitionCompiler {
         ObjectNode result =
                 compiledMembers.get(definition.path("entryMemberKey").asText()).deepCopy();
         result.put("name", definition.path("name").asText());
+        String compaction = RuntimePolicy.compactionField(definition);
+        if (compaction != null) {
+            ((ObjectNode) result.path("definitionFiles")).put("studio/" + compaction + ".json",
+                    ConfigurationStore.JSON.writeValueAsString(definition.path("execution").get(compaction)));
+            SkillRuntimeFiles.definitionBudget(result);
+        }
         if (members.size() > 1) {
             var team =
                     ConfigurationStore.JSON
@@ -345,9 +364,14 @@ public final class DefinitionCompiler {
                             .put("timeoutMs", definition.at("/limits/timeoutMs").asLong());
             var entries = team.putArray("members");
             for (var member : members) {
+                // The service receives script tool metadata only on the outer entry definition.
+                // The fixed-team document grants no member a sandbox tool.
+                var compiled = compiledMembers.get(member.path("key").asText());
+                if (member.path("key").equals(definition.path("entryMemberKey")))
+                    ((ObjectNode) compiled.get("definitionFiles")).remove(SkillScripts.FILE);
                 var entry = entries.addObject().put("key", member.path("key").asText());
                 entry.set("allowTargets", member.path("allowTargets"));
-                entry.set("definition", compiledMembers.get(member.path("key").asText()));
+                entry.set("definition", compiled);
             }
             CompiledTeamDefinition.validateCompiled(team);
             ((ObjectNode) result.path("definitionFiles"))
@@ -395,7 +419,9 @@ public final class DefinitionCompiler {
         if (model != null) modelPin = model.path("configuration").deepCopy();
         else if (database != null) modelPin = database.model(principal, member.path("model"));
         else throw new ConfigurationStore.Failure(403, "RESOURCE_VERSION_NOT_AUTHORIZED");
-        RuntimePolicy.validateProtocol(definition, modelPin.path("protocol").textValue());
+        // Only a workbench deployment can mint a scoped platform-version credential.
+        RuntimePolicy.validateProtocol(definition, modelPin.path("protocol").textValue(),
+                model == null ? database.sessionMode() : SessionMode.OFF);
         if (model != null) {
             // Environment-backed fixtures lack a deployment source. Bind their hash to the owner
             // too.
@@ -454,7 +480,7 @@ public final class DefinitionCompiler {
             var skill = database.resource(principal, "agent-resource", pin);
             var manifest = skill.path("manifest");
             if ("sandbox".equals(manifest.path("executionMode").textValue())) {
-                var binding = SkillScripts.require(scripts, definition)
+                var binding = SkillScripts.require(scripts, definition, member)
                         .binding(principal, skill, member.path("key").asText());
                 String name = binding.path("name").asText();
                 if (!skillNames.add(name) || PLATFORM_TOOLS.contains(name)

@@ -1,5 +1,6 @@
 package io.agentstudio.agent.model;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import io.agentscope.core.model.transport.HttpRequest;
 import io.agentscope.core.model.transport.HttpResponse;
 import io.agentscope.core.model.transport.HttpTransport;
@@ -29,8 +30,12 @@ final class PinnedEndpointTransport implements HttpTransport {
         this.protocol = protocol;
     }
 
-    private Call call(HttpRequest request, boolean streaming, ModelWireCodec codec) throws IOException {
-        String body = codec == null ? request.getBody() : codec.request(request.getBody(), streaming);
+    private Call call(HttpRequest request, boolean streaming, ModelWireCodec codec, JsonNode media) throws IOException {
+        String body = request.getBody();
+        boolean responses = codec instanceof ResponsesCodec;
+        if (media != null && !media.isEmpty() && !responses) body = SessionModelProxy.attach(body, media, false);
+        if (codec != null) body = codec.request(body, streaming);
+        if (media != null && !media.isEmpty() && responses) body = SessionModelProxy.attach(body, media, true);
         var outgoing = ModelWireCodec.outgoing(protocol, endpoint, key, body, streaming);
         // The existing client enforces checked DNS, disabled redirects, one attempt and call timeout.
         return transport.getClient().newCall(outgoing);
@@ -39,12 +44,12 @@ final class PinnedEndpointTransport implements HttpTransport {
     @Override
     public HttpResponse execute(HttpRequest request) {
         var codec = ModelWireCodec.forProtocol(protocol, key);
-        try (var response = call(request, false, codec).execute()) {
+        try (var response = call(request, false, codec, null).execute()) {
             var result = json(body(response));
             if (codec != null) result = codec.complete(result, false);
             return HttpResponse.builder().statusCode(200).body(result).build();
         } catch (Exception ex) {
-            throw unavailable();
+            throw unavailable(ex);
         }
     }
 
@@ -52,8 +57,11 @@ final class PinnedEndpointTransport implements HttpTransport {
     public Flux<String> stream(HttpRequest request) {
         return Flux.<String>create(sink -> {
             try {
-                var codec = ModelWireCodec.forProtocol(protocol, key);
-                var call = call(request, true, codec);
+                var context = sink.contextView();
+                var codec = "openai-responses".equals(protocol)
+                        ? new ResponsesCodec(key, context.getOrDefault(ResponsesTurn.class, null))
+                        : ModelWireCodec.forProtocol(protocol, key);
+                var call = call(request, true, codec, NativeToolsMiddleware.media(context));
                 sink.onCancel(call::cancel);
                 if (sink.isCancelled()) return;
                 try (var response = call.execute()) {
@@ -69,13 +77,14 @@ final class PinnedEndpointTransport implements HttpTransport {
                 }
             } catch (Exception ex) {
                 // Upstream errors and JSON exceptions can contain credentials or raw inputs.
-                if (!sink.isCancelled()) sink.error(unavailable());
+                if (!sink.isCancelled()) sink.error(unavailable(ex));
             }
         }).subscribeOn(Schedulers.boundedElastic(), false);
     }
 
     private static ResponseBody body(Response response) throws IOException {
-        if (!response.isSuccessful() || response.body() == null) throw new IOException();
+        if (!response.isSuccessful()) throw new ProviderStatus(response.code());
+        if (response.body() == null) throw new IOException();
         return response.body();
     }
 
@@ -113,8 +122,28 @@ final class PinnedEndpointTransport implements HttpTransport {
         if (codec != null && !sink.isCancelled()) throw new IOException();
     }
 
-    private static IllegalStateException unavailable() {
-        return new IllegalStateException("MODEL_RESPONSE_UNAVAILABLE");
+    private static final class ProviderStatus extends IOException {
+        final int status;
+        ProviderStatus(int status) { this.status = status; }
+    }
+
+    // Only bounded categories and an HTTP status may leave the transport. Even exception
+    // messages from JSON parsing, TLS and the SDK can include input or credentials.
+    private static IllegalStateException unavailable(Exception failure) {
+        return new IllegalStateException("MODEL_RESPONSE_UNAVAILABLE_" + category(failure));
+    }
+
+    private static String category(Exception failure) {
+        if (failure instanceof ProviderStatus status) return "HTTP_" + status.status;
+        if (failure instanceof java.net.SocketTimeoutException) return "TIMEOUT";
+        if (failure instanceof java.io.InterruptedIOException) return "INTERRUPTED";
+        if (failure instanceof java.net.UnknownHostException) return "DNS";
+        if (failure instanceof javax.net.ssl.SSLException) return "TLS";
+        if (failure instanceof java.net.SocketException) return "CONNECTION";
+        if (failure instanceof java.io.EOFException) return "TRUNCATED";
+        if (failure instanceof ResponsesCodec.MissingContinuation) return "TOOL_CONTINUATION";
+        if (failure instanceof com.fasterxml.jackson.core.JsonProcessingException) return "JSON";
+        return "PROTOCOL";
     }
 
     @Override public void close() { transport.close(); }

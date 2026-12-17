@@ -4,6 +4,10 @@
 
 ## 地址与身份
 
+启用开放接口的工作空间中，智能体首次保存后即可在「版本与发布 → 开放接口」查看并复制地址、示例和调用说明。发布和回退均不改变地址。管理端 `GET /api/agent-applications/{applicationId}/releases` 返回的 `channels.external` 表示渠道开关，启用时提供同源相对路径 `streamPath`。接口地址与发布状态分别判断，见 `$defs.releaseEndpoint`。
+
+当 `deployment` 为 `null` 时，尚无正式版本。通过鉴权的首次对话请求会返回 HTTP 409（`AGENT_NOT_PUBLISHED`），不会运行草稿。请先在「发布」中发布智能体。已有正式版时，未发布的草稿改动不影响正式版调用。
+
 | 方法 | 路径 | 用途 |
 |---|---|---|
 | POST | `/agent/chat_stream/{spaceId}/{applicationId}` | 发送一轮消息或重连同一轮 |

@@ -15,6 +15,8 @@ import io.agentstudio.platform.transport.HttpApi;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -34,7 +36,7 @@ class EvaluationApiTest {
     private final HttpClient browser = HttpClient.newHttpClient();
     private HttpServer upstream, proxy;
     private volatile EvaluationApi api;
-    private volatile Accounts.Actor actor = actor("admin", "member");
+    private volatile Accounts.Actor actor = actor("member", "member", false);
     private volatile int status = 200;
     private volatile boolean slow;
     private volatile String response = "{\"items\":[]}";
@@ -43,8 +45,9 @@ class EvaluationApiTest {
     private volatile Headers headers;
     private volatile byte[] payload;
 
-    private static Accounts.Actor actor(String role, String tenantRole) {
-        return new Accounts.Actor("alice", "space-1", "tenant-1", role, tenantRole, true, "", "", "", "");
+    private static Accounts.Actor actor(String role, String tenantRole, boolean platformAdmin) {
+        return new Accounts.Actor(
+                "alice", "space-1", "tenant-1", role, tenantRole, platformAdmin, "", "", "", "");
     }
 
     @BeforeEach
@@ -109,24 +112,62 @@ class EvaluationApiTest {
         return browser.send(call.build(), HttpResponse.BodyHandlers.ofString());
     }
 
-    @Test
-    void credentialsAreServerOnlyAndIdentityIsDerivedFromLiveMembership() throws Exception {
-        actor = actor("member", "member");
-        assertEquals(403, send(call("suites")).statusCode());
-        assertEquals(0, calls.get());
-        actor = actor("member", "admin");
+    @ParameterizedTest
+    @CsvSource({
+        "member, member, false", "member, admin, false", "admin, member, false", "admin, admin, false",
+        "member, member, true", "member, admin, true", "admin, member, true", "admin, admin, true"
+    })
+    void credentialsAreServerOnlyAndIdentityIsDerivedFromLiveMembership(
+            String role, String tenantRole, boolean platformAdmin) throws Exception {
+        actor = actor(role, tenantRole, platformAdmin);
         var result = send(call("suites?application_id=orders"));
         assertEquals(200, result.statusCode());
         assertEquals(response, result.body());
         assertTrue(result.headers().firstValue("Set-Cookie").isEmpty());
         assertTrue(result.headers().firstValue("Location").isEmpty());
         assertEquals("/v1/suites?application_id=orders", received.toString());
-        assertEquals("Bearer " + token, headers.getFirst("Authorization"));
+        assertTrue(("Bearer " + token).equals(headers.getFirst("Authorization")));
         assertEquals("tenant-1", headers.getFirst("X-Studio-Tenant-Id"));
         assertEquals("space-1", headers.getFirst("X-Studio-Space-Id"));
         assertEquals("alice", headers.getFirst("X-Studio-User-Id"));
         assertNull(headers.getFirst("Cookie"));
         assertNull(headers.getFirst("Origin"));
+        assertEquals(1, calls.get());
+    }
+
+    @ParameterizedTest
+    @CsvSource({", admin", "admin,", "'', member", "member, ''", "unknown, admin", "admin, unknown"})
+    void platformAdminCannotBypassMissingOrInvalidMembership(String role, String tenantRole)
+            throws Exception {
+        actor = actor(role, tenantRole, true);
+        assertEquals(403, send(call("suites")).statusCode());
+        assertEquals(403, send(call("experiments").POST(HttpRequest.BodyPublishers.ofString("{}")))
+                .statusCode());
+        assertEquals(0, calls.get());
+    }
+
+    @Test
+    void membersCannotChooseAWorkspaceAndScopeChangesWithTheSession() throws Exception {
+        assertEquals(400, send(call("suites?space_id=other")).statusCode());
+        for (String field : List.of("tenantId", "space_id", "workspaceId", "userId")) {
+            var body = HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(Map.of(field, "other")));
+            assertEquals(400, send(call("datasets/from-traces").POST(body)).statusCode());
+        }
+        assertEquals(0, calls.get());
+        assertEquals(200, send(call("suites")).statusCode());
+        assertEquals("space-1", headers.getFirst("X-Studio-Space-Id"));
+        actor = Accounts.actor(Map.of(
+                "user_id", "bob", "space_id", "space-2", "tenant_id", "tenant-2",
+                "space_role", "member", "tenant_role", "member"), "session-2");
+        var body = HttpRequest.BodyPublishers.ofString("{\"trace_ids\":[\"trace_sample_001\"]}");
+        status = 201;
+        assertEquals(201, send(call("datasets/from-traces")
+                .header("Idempotency-Key", "import-2").POST(body)).statusCode());
+        assertEquals("tenant-2", headers.getFirst("X-Studio-Tenant-Id"));
+        assertEquals("space-2", headers.getFirst("X-Studio-Space-Id"));
+        assertEquals("bob", headers.getFirst("X-Studio-User-Id"));
+        assertEquals("import-2", headers.getFirst("Idempotency-Key"));
+        assertEquals(2, calls.get());
     }
 
     @Test

@@ -1,6 +1,6 @@
 # Agent Studio 官方执行集成
 
-默认[仅执行时隔离](../studio-contracts/docs/execution-isolation-v1.md)。网关进程内运行 AgentScope Java 2.0.5 Harness、Pi 或 Google ADK，普通对话无需 Docker。选择 [整会话隔离](../docs/changes/2026-12-15-session-sandbox.md) 后会话由独立节点执行。两种模式都固定底座、身份和修订，通过网关校验模型和工具权限，脚本只在独立节点的一次性容器运行。手动设置 off 可使用下述原生 Service 集成。具体开关见[部署说明](../studio-deploy/BACKENDS.md#三底座会话隔离)。
+默认[仅执行时隔离](../studio-contracts/docs/execution-isolation-v1.md)。网关在 JVM 内运行 AgentScope Java 2.0.5 Harness 和 Google ADK，使用受控 Node 子进程运行 Pi SDK。此模式下对话无需 Docker。AgentScope 多成员团队、固定记忆、计划和预算等配置在此模式下按需接入[官方原生服务](../studio-deploy/BACKENDS.md#agentscope-原生能力)。选择 [整会话隔离](../docs/changes/2026-12-15-session-sandbox.md) 后会话由独立节点执行。手动设置 `off` 则沿用旧的直连配置。会话固定底座、身份和修订，具体开关见[部署说明](../studio-deploy/BACKENDS.md#三底座会话隔离)。
 
 本工程适配 AgentScope Java 2.0.5 和完整的 AgentScope Service。控制面、数据面、队列、会话和运行事件由官方 Service 管理。源码版本与补丁见 [组件锁文件](components.lock.json)，本地构建、会话兼容与回退见 [2.0.5 升级记录](../docs/changes/2026-12-13-agentscope-2.0.5.md)。
 
@@ -31,6 +31,16 @@
 
 产物为 `studio-agent-java/target/studio-agent-java-0.1.0.jar`，需加载到官方 Service 数据面的 classpath；本 JAR 不提供独立替代 ReAct 的启动入口。完整受控栈的本地启动使用 `../studio-deploy` 中的脚本，并保持旧平台关闭。
 
+### 仅执行时隔离下的原生服务
+
+平台按固定配置选择普通运行网关或官方 Managed Service。部署方可[手动配置专用身份](../studio-deploy/BACKENDS.md#手动配置)并预置每个所有者的命名空间授权。运行账号不能使用管理员身份。官方数据面与普通运行网关使用各自的模型回调授权。
+
+本机测试预览还可选择[预览工具](../studio-deploy/BACKENDS.md#本机测试预览工具)，不要与手动方式混用。先准备测试库、官方组件和运行网关，在 `project/` 下执行 `python3 studio-deploy/native_preview.py check` 核对作用域数量。确认范围后运行 `python3 studio-deploy/native_preview.py sync` 预置授权，首次启用时重新加载 `data,platform`。新所有者需要再次同步。已核验的同一账号可执行 `python3 studio-deploy/native_preview.py renew` 热续签，仅更新登录令牌。工具仅用于本机，停用时先排空会话，移开 `.local/v2-runtime/preview-native.enabled` 并重启上述两个组件。
+
+原生会话通过 `runner=managed` 识别。同步升级平台和数据面插件后，工作台新建的个人调试会话可通过[本轮沙箱授权](../studio-contracts/docs/execution-isolation-v1.md)读写附件、使用禁网沙箱运行 Python 或调用入口成员绑定的固定版本脚本 Skill。脚本只在独立沙箱执行，团队其他成员不继承授权。原生服务不可用时不会切换或重复提交。
+
+### 运行配置
+
 运行环境需提供：
 
 - AgentScope、Pi 和 Google ADK 通过[内部模型接口](../studio-contracts/docs/internal-model-pin.md)按 SHA-256 读取快照，无法读取时停止本次解析。运行时无需挂载历史目录。
@@ -59,7 +69,7 @@ AgentScope 的模型协议包括 OpenAI Chat、Responses 和 [Anthropic Messages
 
 补丁 `0005-fixed-supervisor-teams.patch` 在官方完整 Service 的数据面装配固定团队，仍由官方 `SubagentsMiddleware`、`DefaultAgentManager`、`AgentSpawnTool` 和 ReAct 执行。平台编译 `studio/fixed-team.json`，文件进入官方不可变 Workspace/Agent definition；其中每个成员独立固定模型参数、指令 Skills 和 MCP 绑定。只支持主成员按需选择配置白名单内的叶子成员，未选成员不会执行；顺序/固定并行模板、多层委派明确拒绝。固定注册表不加载 `general-purpose` 或工作目录动态子 Agent。
 
-平台默认拒绝多成员运行，返回 `FIXED_TEAM_RUNTIME_NOT_ENABLED`。仅在官方数据面已应用并重新构建全部补丁、确认实际加载新 JAR 后，才可为 Java 平台设置 `STUDIO_FIXED_TEAM_ENABLED=true`。此轮未重启共享数据面，远程未知结果运行未重放，开关仍关闭。关闭此开关阻止新的多成员配置准备；停用已有新团队消费入口仍需停止派发并等待官方在途运行终态，不可只把开关当作取消操作。
+平台默认拒绝多成员运行，返回 `FIXED_TEAM_RUNTIME_NOT_ENABLED`。仅在官方数据面已应用并重新构建全部补丁、确认实际加载新 JAR 后，才可为 Java 平台设置 `STUDIO_FIXED_TEAM_ENABLED=true`。本机预览工具启用后默认打开该开关，可在启动平台时显式设为 `false`。关闭开关会阻止新的多成员配置准备。停用已有团队消费入口仍需停止派发并等待在途运行终止。
 
 成员委派强制使用官方同步路径，不允许模型转后台或超时提升后台任务。父子模型/工具调用共用配置的绝对 deadline，超时作用于实际 publisher，不把公开事件流断开当作执行停止；CP 准备、排队及外部副作用撤销不属于该保障。主轮结束会关闭本轮创建的子成员/MCP 客户端，保留官方持久状态和证据。
 
@@ -107,11 +117,15 @@ AgentScope 的模型协议包括 OpenAI Chat、Responses 和 [Anthropic Messages
 
 在保持原有官方 AgentScope 2.0.5 SPI（`PinnedModelProvider`、`PinnedModelTransport`、`ModelEvidenceMiddleware`）完全兼容的前提下，`studio-agent-java` 新增统一多底座网关（`io.agentstudio.agent.runtime.*`），支持三种 Agent 执行底座**同时并存**：
 
-| 底座 ID | 引擎标识 | 实现位置 | 核心能力 |
-|---|---|---|---|
-| `agentscope` | `agentscope-service-java-2.0.5` | `io.agentstudio.agent.runtime.agentscope` | 透明代理官方 AgentScope Service Gateway/Dataplane，保留原有控制面、数据面、调度器、固定团队与 SPI |
-| `pi` | `pi-agent-java-0.1.0` | `io.agentstudio.agent.runtime.pi` | 轻量多轮 Agent Loop、树状会话历史与 MySQL 持久化（兼容开发环境 JSONL）（`PiSessionTree`）、`beforeToolCall`/`afterToolCall` 工具钩子、Steering 队列、只读 Skill 与受控 MCP |
-| `google-adk` | `google-adk-java-1.16.0` | `io.agentstudio.agent.runtime.adk` | 直接集成官方 `com.google.adk:google-adk:1.16.0`，基于 `LlmAgent`、`InMemoryRunner`、自研 `StudioPinnedBaseLlm` 与 Skill/MCP `BaseTool` 执行 |
+下表说明默认 `execution` 模式。注册、续聊和重启均须使用会话固定的引擎版本。
+
+| 创建时的选择 | 原生处理及恢复内容 |
+|---|---|
+| AgentScope Java 2.0.5 | Harness 负责压缩和模型上下文。网关保存 SDK 的 Msg 与摘要。托管路径用完整 Service 及其 PostgreSQL，不能混用检查点。 |
+| Pi Coding Agent 1.10.0 | [锁定的 SDK](pi-native/README.md) 使用原生 SessionManager、会话树与压缩条目。运行标识为 `pi-coding-agent-1.10.0`。缺失时不可用。 |
+| Google ADK Java 1.16.0 | App、Runner、EventsCompactionConfig 和 LlmEventSummarizer 负责摘要和窗口。网关还原原生事件，保留摘要事件和状态增量。 |
+
+`off` 和 `required` 的旧 Pi 路径仍使用 `pi-agent-java-0.1.0`。旧会话只可在匹配的底座继续。内存中未迁移的对话不能靠 ID 恢复。已有 [执行记录](../docs/changes/2026-12-16-runtime-storage.md) 列出持久化范围、配置、迁移与回退。
 
 ### 启动时选择底座
 
@@ -120,6 +134,12 @@ AgentScope 的模型协议包括 OpenAI Chat、Responses 和 [Anthropic Messages
 ```sh
 # 1. 在 project/ 根目录构建并打包运行依赖
 ./mvnw -pl studio-agent-java -am package
+
+# 准备隔离运行库和只读私密配置文件，详见运行与验证记录。Pi 需要 Node 24.18。
+npm --prefix studio-agent-java/pi-native ci --ignore-scripts --omit=dev --no-audit --no-fund
+export STUDIO_PI_NODE="$(command -v node)" STUDIO_PI_SDK_DIR="$PWD/studio-agent-java/pi-native"
+export STUDIO_RUNTIME_STORAGE_FILE="$PWD/.local/v2-runtime/runtime-storage.json"
+export STUDIO_RUNTIME_REDIS_FILE="$PWD/.local/v2-runtime/redis-runtime.json"
 
 # 2. 三底座同时并存启动，默认使用 AgentScope（可在前端动态切换）
 ./studio-agent-java/bin/start-runtime.sh --runtime agentscope --enabled-runtimes agentscope,pi,google-adk

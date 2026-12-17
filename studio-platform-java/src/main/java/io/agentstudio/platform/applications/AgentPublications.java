@@ -413,7 +413,8 @@ public final class AgentPublications {
                                 "deployment",
                                 pointerView(pointer, release(c, a, text(pointer, "release_id"))));
                     result.set("channels", channels());
-                    if (pointer != null && externalEnabled)
+                    // The address belongs to the application. PublishedExecution checks the release at dispatch.
+                    if (externalEnabled)
                         result.put("streamPath", "/agent/chat_stream/" + a.spaceId() + "/" + agent);
                     return result;
                 });

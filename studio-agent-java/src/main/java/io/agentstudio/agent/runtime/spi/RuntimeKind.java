@@ -30,6 +30,7 @@ public enum RuntimeKind {
             "Apache-2.0",
             List.of("llm-agent", "runner", "base-llm", "skills", "mcp", "streaming", "cancel"));
 
+    public static final String NATIVE_PI = "pi-coding-agent-1.10.0";
     private final String id;
     private final String engineId;
     private final String displayName;

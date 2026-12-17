@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import io.agentstudio.platform.config.SessionMode;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.identity.WorkspaceScope;
 import io.agentstudio.platform.resources.AgentModelEndpoint;
@@ -44,6 +45,7 @@ final class BuilderCatalog {
     private final Map<String, String> aliases = new HashMap<>();
     // A null protocol is a valid legacy Chat Completions base URL.
     private final Map<String, String> modelProtocols = new HashMap<>();
+    private final SessionMode sessionMode;
 
     BuilderCatalog withKnowledge(JsonNode bases) {
         for (var base : bases)
@@ -69,13 +71,14 @@ final class BuilderCatalog {
                         "provider",
                         "credential",
                         "deployment",
-                        "agent-resource"));
+                        "agent-resource"), resources.sessionMode);
     }
 
     static BuilderCatalog modelsOnly(Resources resources, Accounts.Actor actor) throws Exception {
         return new BuilderCatalog(
                 resources.privateLists(
-                        WorkspaceScope.member(actor), "provider", "credential", "deployment"));
+                        WorkspaceScope.member(actor), "provider", "credential", "deployment"),
+                resources.sessionMode);
     }
 
     String availableModel(String id) {
@@ -89,7 +92,7 @@ final class BuilderCatalog {
     String availableModel(String id, JsonNode draft) {
         if (availableModel(id) == null) return null;
         String ref = aliases.get("model" + id);
-        return RuntimePolicy.supportsProtocol(draft, modelProtocols.get(ref)) ? id : null;
+        return RuntimePolicy.supportsProtocol(draft, modelProtocols.get(ref), sessionMode) ? id : null;
     }
 
     // Keep aliases stable when filtering. The builder's independent model can still use any
@@ -97,14 +100,14 @@ final class BuilderCatalog {
     ObjectNode referencesFor(JsonNode draft) {
         var result = references.deepCopy();
         modelProtocols.forEach((ref, protocol) -> {
-            if (!RuntimePolicy.supportsProtocol(draft, protocol)) result.remove(ref);
+            if (!RuntimePolicy.supportsProtocol(draft, protocol, sessionMode)) result.remove(ref);
         });
         return result;
     }
 
     String resolveModel(String ref, JsonNode draft) {
         String id = resolve("model", ref);
-        if (!RuntimePolicy.supportsProtocol(draft, modelProtocols.get(ref)))
+        if (!RuntimePolicy.supportsProtocol(draft, modelProtocols.get(ref), sessionMode))
             throw fail(502, "BUILDER_INVALID_PROPOSAL");
         return id;
     }
@@ -122,6 +125,11 @@ final class BuilderCatalog {
     }
 
     BuilderCatalog(Map<String, List<JsonNode>> items) {
+        this(items, SessionMode.OFF);
+    }
+
+    BuilderCatalog(Map<String, List<JsonNode>> items, SessionMode sessionMode) {
+        this.sessionMode = sessionMode;
         var providers = new HashMap<String, JsonNode>();
         var credentials = new HashMap<String, String>();
         for (var p : items.get("provider"))
@@ -144,7 +152,8 @@ final class BuilderCatalog {
                 var item = models.addObject().put("id", id).put("name", name).put("model", model);
                 var runtimes = item.putArray("runtimes");
                 for (String runtime : RUNTIMES) {
-                    if (RuntimePolicy.supportsProtocol(JSON.createObjectNode().put("runtime", runtime), protocol))
+                    if (RuntimePolicy.supportsProtocol(
+                            JSON.createObjectNode().put("runtime", runtime), protocol, sessionMode))
                         runtimes.add(runtime);
                 }
                 modelProtocols.put(add("model", id, name + " (" + model + ")"), protocol);
@@ -223,7 +232,7 @@ final class BuilderCatalog {
 
     private void describeModel(ObjectNode target, JsonNode draft, String id) {
         String ref = alias("model", id);
-        if (RuntimePolicy.supportsProtocol(draft, modelProtocols.get(ref))) {
+        if (RuntimePolicy.supportsProtocol(draft, modelProtocols.get(ref), sessionMode)) {
             target.put("deploymentId", ref);
         } else {
             // Existing incompatible selections must remain editable without making their alias

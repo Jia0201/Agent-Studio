@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCHEMAS = {
     "studio-platform-java": "platform/*.sql",
     "studio-mcp": "mcp-v1.sql",
-    "studio-agent-java": "pi-v1.sql",
+    "studio-agent-java": "**/*.sql",
     "studio-observability": "obs/*.sql",
     "studio-eval-java": "eval-mysql.sql",
 }

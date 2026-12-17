@@ -113,7 +113,9 @@ class ApplicationRuntimeTest {
         int status = 200;
         if (path.equals("/api/v1/runtimes")) {
             var list = result.put("sessionIsolation", "off").putArray("runtimes");
-            for (var runtime : ApplicationRuntime.values())
+            // This fixture represents the legacy unscoped directory, which publishes just one Pi engine.
+            for (var runtime : java.util.List.of(ApplicationRuntime.AGENTSCOPE, ApplicationRuntime.PI,
+                    ApplicationRuntime.GOOGLE_ADK))
                 list.addObject().put("id", runtime.id).put("engineId", runtime.engine)
                         .put("enabled", true).put("available", ready);
         } else if (path.startsWith("/api/v1/agents/")) {

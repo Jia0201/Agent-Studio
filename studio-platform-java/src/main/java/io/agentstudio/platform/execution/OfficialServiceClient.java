@@ -1,5 +1,7 @@
 package io.agentstudio.platform.execution;
 
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import io.agentstudio.platform.compilation.CompiledTeamDefinition;
@@ -9,6 +11,7 @@ import io.agentstudio.platform.context.WorkspacePrincipal;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 import io.agentstudio.platform.resources.SkillRuntimeFiles;
 
+import java.io.IOException;
 import java.net.URI;
 import java.net.http.*;
 import java.nio.file.*;
@@ -16,6 +19,7 @@ import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /** Transport to the complete official Service. There is no local Agent execution fallback. */
 public final class OfficialServiceClient {
@@ -26,11 +30,20 @@ public final class OfficialServiceClient {
     boolean isolated() { return origins.isolatedSessions(); }
     boolean scoped() { return scoped; }
     SessionMode mode() { return origins.sessionMode(); }
+
+    String managedBinding() {
+        if (scoped || runtimeBase == null || dynamicTenant == null || !scopes.isArray() || !scopes.isEmpty())
+            throw new IllegalArgumentException("Managed AgentScope requires per-owner native scopes");
+        return base + "\n" + runtimeBase + "\n" + dynamicTenant;
+    }
     private final String token;
     private final JsonNode scopes;
     private URI runtimeBase;
     private String internalToken;
     private String dynamicTenant;
+    private Supplier<String> externalCredentials;
+    private String verifiedToken;
+    private String verifiedUser;
     private final RuntimePreparationState.Cache<JsonNode> stagedDefinitions;
     private final RuntimePreparationState.Locks stageLocks = new RuntimePreparationState.Locks(128);
     private final RuntimePreparationState.Locks provisionLocks =
@@ -42,6 +55,55 @@ public final class OfficialServiceClient {
             throw new IllegalArgumentException("Invalid official tenant");
         dynamicTenant = tenant;
         return this;
+    }
+
+    /** Use only externally granted per-owner namespaces. Never provision with the runtime identity. */
+    public OfficialServiceClient preProvisionedScopes(String tenant, Supplier<String> credentials) {
+        if (scoped || !scopes.isArray() || !scopes.isEmpty() || externalCredentials != null)
+            throw new IllegalArgumentException("Expected dedicated native client");
+        dynamicScopes(tenant);
+        externalCredentials = Objects.requireNonNull(credentials);
+        return this;
+    }
+
+    // A new login can replace the bearer, never the account. Validate with the control plane
+    // before sending any business content. Never retry a request after a 401 or an uncertain write.
+    private synchronized String bearer() throws Exception {
+        if (externalCredentials == null) return token;
+        String current = externalCredentials.get();
+        if (current.equals(verifiedToken)) return current;
+        if (verifiedUser == null && !current.equals(token))
+            throw new ConfigurationStore.Failure(503, "AGENTSCOPE_NATIVE_UNAVAILABLE");
+        var request = HttpRequest.newBuilder(base.resolve("/api/auth/me"))
+                .timeout(Duration.ofSeconds(10))
+                .header("Authorization", "Bearer " + current).GET().build();
+        try {
+            var result = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
+            JsonNode account;
+            try (var input = result.body()) {
+                if (result.statusCode() != 200)
+                    throw new ConfigurationStore.Failure(503, "AGENTSCOPE_NATIVE_UNAVAILABLE");
+                var bytes = input.readNBytes(16385);
+                if (bytes.length > 16384)
+                    throw new ConfigurationStore.Failure(503, "AGENTSCOPE_NATIVE_UNAVAILABLE");
+                account = ConfigurationStore.JSON.reader()
+                        .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+                        .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                        .readTree(bytes);
+            }
+            String user = account.path("userId").textValue();
+            if (user == null || user.isBlank() || verifiedUser != null && !verifiedUser.equals(user)
+                    || !account.path("isAdmin").isBoolean() || account.path("isAdmin").asBoolean()
+                    || !account.path("roles").isArray() || account.path("roles").size() != 1
+                    || !"user".equals(account.at("/roles/0").textValue()))
+                throw new ConfigurationStore.Failure(503, "AGENTSCOPE_NATIVE_UNAVAILABLE");
+            verifiedUser = user;
+            verifiedToken = current;
+            return current;
+        } catch (IOException invalid) {
+            // The provider response or parser diagnostics may contain private identity data.
+            throw new ConfigurationStore.Failure(503, "AGENTSCOPE_NATIVE_UNAVAILABLE");
+        }
     }
 
     private final HttpClient http =
@@ -158,6 +220,73 @@ public final class OfficialServiceClient {
         });
     }
 
+    long committedSequence(WorkspacePrincipal principal, String sessionId) throws Exception {
+        if (mode() != SessionMode.EXECUTION || !mode().scopedId(sessionId))
+            throw new ConfigurationStore.Failure(409, "SANDBOX_SESSION_MODE_MISMATCH");
+        var page = request(principal, "GET", "/api/v1/sessions/" + sessionId + "/cursor", null);
+        String value = page.path("lastSequence").textValue();
+        if (!sessionId.equals(page.path("sessionId").textValue())
+                || value == null || !value.matches("0|[1-9][0-9]{0,17}"))
+            throw new ConfigurationStore.Failure(502, "INVALID_SESSION_CURSOR");
+        return Long.parseLong(value);
+    }
+
+    JsonNode runtimeHistory(WorkspacePrincipal principal, String sessionId, String after)
+            throws Exception {
+        return runtimeHistory(principal, sessionId, after, false);
+    }
+
+    JsonNode runtimeHistory(WorkspacePrincipal principal, String sessionId, String after, boolean replyPreview)
+            throws Exception {
+        String path = "/api/sessions/" + sessionId + "/events?after=";
+        String options = replyPreview ? "&reply_preview=true" : "";
+        if (!scoped) return runtimeRequest(principal, "GET", path + after + options, null);
+        if (!mode().scopedId(sessionId))
+            throw new ConfigurationStore.Failure(409, "SANDBOX_SESSION_MODE_MISMATCH");
+        return GatewayEventHistory.read(after, true, (cursor, left, timeout) ->
+                eventPage(runtimeBuilder(principal, path + cursor + options), true, left, timeout));
+    }
+
+    JsonNode controlHistory(WorkspacePrincipal principal, String sessionId, String after)
+            throws Exception {
+        String path = "/api/v1/sessions/" + sessionId + "/events?after=";
+        if (!scoped)
+            return request(principal, "GET", path + after + "&limit=200", null).path("events");
+        if (!mode().scopedId(sessionId))
+            throw new ConfigurationStore.Failure(409, "SANDBOX_SESSION_MODE_MISMATCH");
+        var scope = scope(principal);
+        provision(scope);
+        return GatewayEventHistory.read(after, false, (cursor, left, timeout) -> {
+            var target = scopedPath(path + cursor + "&limit=200", scope, null);
+            var request = scoped(base, target, principal).header("Authorization", "Bearer " + bearer());
+            return eventPage(request, false, left, timeout);
+        });
+    }
+
+    private GatewayEventHistory.Page eventPage(
+            HttpRequest.Builder builder, boolean runtime, int left, Duration timeout) throws Exception {
+        var request = builder.header("Content-Type", "application/json").timeout(timeout).GET().build();
+        var output = new java.io.ByteArrayOutputStream();
+        long started = System.nanoTime();
+        int status = 0;
+        try {
+            var response = http.send(request, HttpResponse.BodyHandlers.ofByteArrayConsumer(chunk ->
+                    chunk.ifPresent(bytes -> {
+                        int allowance = left + 1 - output.size();
+                        if (allowance > 0) output.write(bytes, 0, Math.min(allowance, bytes.length));
+                    })));
+            status = response.statusCode();
+            if (status != 200)
+                throw new ConfigurationStore.Failure(
+                        502, (runtime ? "OFFICIAL_RUNTIME_HTTP_" : "OFFICIAL_SERVICE_HTTP_") + status);
+            if (output.size() > left) throw GatewayEventHistory.limit();
+            return new GatewayEventHistory.Page(
+                    output.toByteArray(), response.headers().allValues(GatewayEventHistory.NEXT));
+        } finally {
+            observation(runtime ? "runtime" : "control", "GET", request.uri().getPath(), status, started);
+        }
+    }
+
     public JsonNode runtimeRequest(
             WorkspacePrincipal principal, String method, String path, JsonNode body)
             throws Exception {
@@ -192,7 +321,8 @@ public final class OfficialServiceClient {
     JsonNode request(WorkspacePrincipal principal, String method, String path, JsonNode body,
             ApplicationRuntime runtime) throws Exception {
         var scope = scope(principal);
-        provision(scope);
+        String target = scopedPath(path, scope, body);
+        if (externalCredentials == null) provision(scope);
         if (method.equals("POST") && path.equals("/api/v1/agents") && body != null) {
             var copied = (com.fasterxml.jackson.databind.node.ObjectNode) body.deepCopy();
             var definition =
@@ -212,15 +342,7 @@ public final class OfficialServiceClient {
         }
         boolean selecting = path.startsWith("/api/workspaces") || method.equals("POST")
                 && (path.equals("/api/v1/agents") || path.equals("/api/v1/chats"));
-        var response = request(
-                method,
-                path
-                        + (path.contains("?") ? "&" : "?")
-                        + "tenant="
-                        + scope.path("officialTenant").asText()
-                        + "&namespace="
-                        + scope.path("officialNamespace").asText(),
-                body, selecting ? runtime : null, principal);
+        var response = request(method, target, body, selecting ? runtime : null, principal);
         if ("POST".equals(method) && "/api/v1/agents".equals(path) && body != null
                 && body.path("agentKey").asText().startsWith("studio-builder-")) {
             for (String field : new String[]{"/definition/workspaceId", "/definition/workspaceBinding/version",
@@ -250,6 +372,11 @@ public final class OfficialServiceClient {
                         || definition.path("definitionFiles").size() != 1
                         || !definition.path("model").asText().matches("studio:[a-f0-9]{64}"))
                     throw new ConfigurationStore.Failure(422, "BUILDER_DEFINITION_MISMATCH");
+            } else if (file.getKey().equals("studio/harnessCompaction.json")
+                    || file.getKey().equals("studio/adkCompaction.json")
+                    || file.getKey().equals("studio/piCompaction.json")) {
+                if (mode() != SessionMode.EXECUTION || builder)
+                    throw new ConfigurationStore.Failure(422, "NATIVE_COMPACTION_UNSUPPORTED");
             } else if (file.getKey().equals("studio/skill-scripts.json")) {
                 if (!scoped || builder)
                     throw new ConfigurationStore.Failure(422, "SKILL_FILE_NOT_AUTHORIZED");
@@ -360,17 +487,21 @@ public final class OfficialServiceClient {
         }
     }
 
+    private String scopedPath(String path, JsonNode scope, JsonNode body) {
+        String tenant = scope.path("officialTenant").asText();
+        String namespace = scope.path("officialNamespace").asText();
+        if (externalCredentials != null && (path.matches(".*[?&](?:tenant|namespace)(?:[=&].*)?")
+                || body != null && (body.has("tenant") && !tenant.equals(body.path("tenant").textValue())
+                || body.has("namespace") && !namespace.equals(body.path("namespace").textValue()))))
+            throw new ConfigurationStore.Failure(403, "OFFICIAL_SCOPE_NOT_PROVISIONED");
+        return path + (path.contains("?") ? "&" : "?") + "tenant=" + tenant + "&namespace=" + namespace;
+    }
+
     public java.io.InputStream stream(WorkspacePrincipal principal, String path) throws Exception {
-        var scope = scope(principal);
         var request =
-                scoped(base,
-                                        path
-                                                + "&tenant="
-                                                + scope.path("officialTenant").asText()
-                                                + "&namespace="
-                                                + scope.path("officialNamespace").asText(), principal)
+                scoped(base, scopedPath(path, scope(principal), null), principal)
                         .timeout(Duration.ofSeconds(30))
-                        .header("Authorization", "Bearer " + token)
+                        .header("Authorization", "Bearer " + bearer())
                         .header("Accept", "text/event-stream")
                         .GET()
                         .build();
@@ -387,6 +518,9 @@ public final class OfficialServiceClient {
     }
 
     private HttpRequest.Builder scoped(URI origin, String path, WorkspacePrincipal principal) {
+        if (externalCredentials != null && (principal == null || path.contains("..") || path.contains("%")
+                || path.contains("#") || !path.matches("/api/(?:v1/(?:agents|chats|sessions)|workspaces|memory-stores|sessions)(?:[/?].*)?")))
+            throw new ConfigurationStore.Failure(403, "OFFICIAL_SCOPE_NOT_PROVISIONED");
         if (!scoped) return HttpRequest.newBuilder(origin.resolve(path));
         if (!path.startsWith("/api/") || path.contains("..") || path.contains("%"))
             throw new ConfigurationStore.Failure(400, "INVALID_ISOLATED_PATH");
@@ -403,7 +537,7 @@ public final class OfficialServiceClient {
         var builder =
                 scoped(base, path, owner)
                         .timeout(Duration.ofSeconds(75))
-                        .header("Authorization", "Bearer " + token)
+                        .header("Authorization", "Bearer " + bearer())
                         .header("Content-Type", "application/json");
         // The gateway understands this header. The original direct control plane keeps its body.
         if (runtime != null) builder.header("X-Studio-Agent-Runtime", runtime.id);

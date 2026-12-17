@@ -259,6 +259,20 @@ public class PublishedExecutionTest {
     }
 
     @Test
+    void enabledExternalChannelCannotDispatchAnUnpublishedDraft() throws Exception {
+        publications.channels(true, false, true);
+        var failure =
+                assertThrows(
+                        ConfigurationStore.Failure.class,
+                        () -> published.send(actor, app, null, "hello", "draft-external", true));
+        assertEquals(409, failure.status);
+        assertEquals("AGENT_NOT_PUBLISHED", failure.getMessage());
+        assertTrue(agents.isEmpty());
+        assertTrue(events.isEmpty());
+        assertEquals(0, turns.get());
+    }
+
+    @Test
     void onlyFormalPointerExecutesAndRetriesKeepOriginalVersionAfterNewPublication()
             throws Exception {
         assertEquals(

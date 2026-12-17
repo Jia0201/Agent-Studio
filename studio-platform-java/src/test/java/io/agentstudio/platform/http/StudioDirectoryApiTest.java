@@ -386,7 +386,7 @@ public class StudioDirectoryApiTest {
     }
 
     @Test
-    void repeatedOverviewCoalescesAndCachesEvidenceIncludingFailures() throws Exception {
+    void overlappingReadsMergeButDisabledCacheNeverRetainsEvidence() throws Exception {
         session("cached", actor);
         api.close();
         var entered = new java.util.concurrent.CountDownLatch(1);
@@ -405,11 +405,20 @@ public class StudioDirectoryApiTest {
         try {
             var first = callers.submit(() -> api.cachedRuns(actor));
             assertTrue(entered.await(1, java.util.concurrent.TimeUnit.SECONDS));
-            var second = callers.submit(() -> api.cachedRuns(actor));
+            var second = new java.util.concurrent.FutureTask<>(() -> api.cachedRuns(actor));
+            var follower = new Thread(second);
+            follower.start();
+            long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(1);
+            while (follower.getState() != Thread.State.TIMED_WAITING
+                    && !second.isDone() && System.nanoTime() < deadline) Thread.sleep(1);
             release.countDown();
-            assertEquals(first.get().path("recentRuns"), second.get().path("recentRuns"));
-            api.cachedRuns(actor);
+            var leaderValue = first.get();
+            assertEquals(leaderValue.path("recentRuns"), second.get().path("recentRuns"));
+            assertNotSame(leaderValue, second.get());
+            assertEquals(0, leaderValue.path("recentRunsCacheTtlMs").asInt(-1));
             assertEquals(1, reads.get());
+            api.cachedRuns(actor);
+            assertEquals(2, reads.get());
         } finally {
             callers.shutdownNow();
         }
@@ -424,11 +433,32 @@ public class StudioDirectoryApiTest {
                         3000);
         assertTrue(api.cachedRuns(actor).has("recentRunsError"));
         api.cachedRuns(actor);
-        assertEquals(2, reads.get());
+        assertEquals(4, reads.get());
     }
 
     @Test
-    void cacheHasGlobalBoundAndNeverSharesDifferentActorData() throws Exception {
+    @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(
+            named = "STUDIO_PLATFORM_TEST_REDIS_FILE", matches = ".+")
+    void independentDirectoriesShareTheSameActorsOfficialProjection() throws Exception {
+        String testFile = System.getenv("STUDIO_PLATFORM_TEST_REDIS_FILE");
+        session("redis-read", actor);
+        StudioDirectoryApi.EventReader upstream = (a, id) -> {
+            reads.incrementAndGet();
+            return events("actual-official-run");
+        };
+        var pools = io.agentstudio.platform.commons.concurrent.StudioExecutors.defaults();
+        try (var first = new StudioDirectoryApi(db, upstream, 3000, pools, testFile);
+                var peer = new StudioDirectoryApi(db, upstream, 3000, pools, testFile)) {
+            var result = first.cachedRuns(actor);
+            assertEquals(5000, result.path("recentRunsCacheTtlMs").asInt());
+            assertEquals("actual-official-run", result.at("/recentRuns/0/id").asText());
+            assertEquals(result, peer.cachedRuns(actor));
+            assertEquals(1, reads.get());
+        }
+    }
+
+    @Test
+    void disabledCacheReleasesAllActorScopes() throws Exception {
         for (int i = 0; i < 140; i++) {
             var other =
                     new Accounts.Actor(
@@ -444,7 +474,7 @@ public class StudioDirectoryApiTest {
                             "Space");
             assertTrue(api.cachedRuns(other).path("recentRuns").isEmpty());
         }
-        assertEquals(StudioDirectoryApi.CACHE_LIMIT, api.cache.size());
+        assertEquals(0, api.reads.size());
         assertEquals(0, reads.get());
     }
 

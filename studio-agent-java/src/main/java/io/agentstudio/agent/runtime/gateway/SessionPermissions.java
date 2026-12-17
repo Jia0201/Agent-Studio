@@ -115,6 +115,24 @@ final class SessionPermissions {
         return new Catalog(List.copyOf(tools), Map.copyOf(servers), Map.copyOf(scripts));
     }
 
+    // The SDK provides both the trigger and the summary prompt. No tools, user attachments,
+    // knowledge retrieval or streaming answer channel are available to this internal call.
+    CompletionResult summarize(RuntimeAgentSpec spec, RuntimeKind runtime, JsonNode input,
+            SessionCall transport) throws Exception {
+        if (!input.isArray() || input.isEmpty() || input.size() > 4096) throw new SecurityException();
+        var messages = JSON.readerForListOf(ChatMessage.class).<List<ChatMessage>>readValue(input);
+        for (var msg : messages)
+            if (!Set.of("system","user","assistant","tool").contains(msg.role()) || msg.toolCalls() == null)
+                throw new SecurityException();
+        var pin = resolver.resolveForSession(spec.modelId(), runtime);
+        var clean = new RuntimeModelConfig(pin.modelId(), pin.modelName(), pin.baseUrl(), pin.apiKey(),
+                pin.protocol(), pin.requestTimeout(), pin.temperature(), pin.topP(), pin.maxTokens(), Map.of());
+        var value = SessionModelProxy.complete(clean, approved, messages, List.of(), transport, null);
+        if (!value.toolCalls().isEmpty() || value.text() == null || value.text().isBlank()
+                || !"stop".equals(value.finishReason())) throw new SecurityException();
+        return new CompletionResult(value.text(), "", List.of(), value.finishReason());
+    }
+
     CompletionResult model(RuntimeAgentSpec spec, RuntimeKind runtime, Catalog catalog,
             JsonNode input, TurnFiles files, TurnPython python, SessionCall cancelled, StreamListener listener)
             throws Exception {
@@ -123,13 +141,11 @@ final class SessionPermissions {
         for (var msg : messages)
             if (!Set.of("assistant","user","system","tool").contains(msg.role())
                     || msg.toolCalls() == null) throw new SecurityException();
-        var pin = resolver.resolve(spec.modelId(), runtime == RuntimeKind.AGENTSCOPE);
+        var pin = resolver.resolveForSession(spec.modelId(), runtime);
         var visible = catalog.tools().stream().filter(t -> files.enabled() || !TurnFiles.reserved(t.name()))
                 .filter(t -> TurnPython.visible(t.name(), python)).toList();
-        boolean builder = runtime == RuntimeKind.AGENTSCOPE && catalog.scripts().isEmpty() && catalog.servers().isEmpty()
-                && spec.agentKey() != null && spec.agentKey().matches("studio-builder-[a-f0-9]{64}");
         CompletionResult result = SessionModelProxy.complete(
-                pin, approved, messages, visible, cancelled, listener, builder, files.media(node, cancelled));
+                pin, approved, messages, visible, cancelled, listener, files.media(node, cancelled));
         if (result.toolCalls().size() > 32) throw new SecurityException();
         for (var call : result.toolCalls())
             if (visible.stream().noneMatch(tool -> tool.name().equals(call.name())))

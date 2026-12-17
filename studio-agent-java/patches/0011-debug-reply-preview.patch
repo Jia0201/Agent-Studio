@@ -1,0 +1,187 @@
+--- a/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/api/DataSessionApiController.java
++++ b/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/api/DataSessionApiController.java
+@@ -143,6 +143,20 @@
+                 .subscribeOn(BLOCKING);
+     }
+ 
++    /** Internal opt-in. Keep ephemeral text separate from the append-only cursor. */
++    @GetMapping(value = "/{id}/events", params = "reply_preview=true")
++    public Mono<Map<String, Object>> listWithReplyPreview(
++            @PathVariable("id") String id,
++            @RequestParam(value = "after", required = false) Long after,
++            Authentication auth) {
++        if (auth.getAuthorities().stream()
++                .noneMatch(a -> InternalTokenAuthFilter.ROLE_INTERNAL.equals(a.getAuthority()))) {
++            return Mono.error(new ResponseStatusException(HttpStatus.FORBIDDEN));
++        }
++        return listEvents(id, after, null, auth)
++                .map(events -> Map.of("events", events, "replyPreview", turnRunner.replyPreview(id)));
++    }
++
+     /**
+      * Deletes all persisted events for a session. Used by the control plane after product session
+      * DELETE (best-effort cascade). Internal-token callers may delete without a live session row;
+--- a/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/SessionTurnRunner.java
++++ b/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/SessionTurnRunner.java
+@@ -788,6 +788,15 @@
+         return false;
+     }
+ 
++    /** Only this turn's owner JVM has a preview. No durable history is synthesized. */
++    public Map<String, String> replyPreview(String sessionId) {
++        var run = activeTurns.get(sessionId);
++        var ids = previewIdsBySession.get(sessionId);
++        if (run == null || ids == null) return Map.of();
++        var preview = ids.replyPreview(sessionId, run.runId());
++        return activeTurns.get(sessionId) == run ? preview : Map.of();
++    }
++
+     private void persistRemainingThinking(
+             String sessionId, SessionEventMapper.PreviewIds ids, ManagedExecutionScope scope) {
+         try {
+--- a/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/SessionEventMapper.java
++++ b/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/SessionEventMapper.java
+@@ -126,6 +126,7 @@
+             Optional<PersistedEvent> thinking = event instanceof ThinkingBlockDeltaEvent
+                     ? Optional.empty() : scoped.consumeThinking();
+             MappingResult mapped = mapEvent(event, scoped);
++            if (scoped == previewIds) scoped.captureReply(event, mapped);
+             Optional<PersistedEvent> persisted = mapped.persisted().map(value -> decorate(value, event));
+             return new MappingResult(persisted, mapped.preview(), thinking.stream().toList());
+         }
+@@ -358,6 +359,52 @@
+             sources.values().forEach(value->{synchronized(value){value.consumeThinking().ifPresent(all::add);}});
+             return all;
+         }
++        // Updated under map()'s existing turn-local lock. Never collect child or thought deltas.
++        private String previewRun;
++        private String previewReply;
++        private StringBuilder previewText;
++
++        private void captureReply(AgentEvent event, MappingResult mapped) {
++            if (event.getSource() != null || identity.containsKey("member_key")
++                    || identity.containsKey("member_instance_id") || identity.containsKey("parent_session_id")) {
++                previewText = null;
++                return;
++            }
++            if (event instanceof ModelCallStartEvent start) {
++                previewText = null;
++                if (identity.get("run_id") instanceof String run && !run.isBlank()
++                        && start.getReplyId() != null && !start.getReplyId().isBlank()) {
++                    previewRun = run;
++                    previewReply = start.getReplyId();
++                    previewText = new StringBuilder();
++                }
++            } else if (event instanceof ModelCallEndEvent || event instanceof AgentResultEvent
++                    || event instanceof ToolCallStartEvent) {
++                previewText = null;
++            } else if (previewText != null && event instanceof TextBlockDeltaEvent text) {
++                if (!previewRun.equals(identity.get("run_id")) || !previewReply.equals(text.getReplyId())) {
++                    previewText = null;
++                    return;
++                }
++                var frame = mapped.preview().orElse(null);
++                if (frame == null) return;
++                if (!SessionEventTypes.AGENT_MESSAGE.equals(frame.targetType())
++                        || !frame.eventId().equals(messageId) || frame.delta() == null
++                        || frame.delta().length() > 65_536 - previewText.length()) {
++                    previewText = null;
++                    return;
++                }
++                previewText.append(frame.delta());
++            }
++        }
++
++        synchronized Map<String, String> replyPreview(String sessionId, String runId) {
++            if (previewText == null || previewText.isEmpty() || messageId == null
++                    || !previewRun.equals(runId)) return Map.of();
++            return Map.of("sessionId", sessionId, "runId", previewRun, "replyId", previewReply,
++                    "eventId", messageId, "text", previewText.toString());
++        }
++
+         private String messageId;
+         private String thinkingId;
+         private final StringBuilder thinkingText = new StringBuilder();
+--- a/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/managed/SessionEventMapperTest.java
++++ b/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/managed/SessionEventMapperTest.java
+@@ -42,6 +42,44 @@
+     private SessionEventMapper.PreviewIds previewIds;
+ 
+     @Test
++    void onlyActiveRootModelTextIsAvailableAsAnUnpersistedPreview() {
++        mapper.map(new ModelCallStartEvent("r").withMetadataEntry("studio.run_id", "run"), previewIds);
++        var first = mapper.map(new TextBlockDeltaEvent("r", "b", "Hello ")
++                .withMetadataEntry("studio.run_id", "run"), previewIds);
++        assertThat(first.persisted()).isEmpty();
++        assertThat(previewIds.replyPreview("s", "wrong")).isEmpty();
++        assertThat(previewIds.replyPreview("s", "run")).containsEntry("text", "Hello ");
++        mapper.map(new TextBlockDeltaEvent("r", "b", "child").withSource("child")
++                .withMetadataEntry("studio.run_id", "run"), previewIds);
++        mapper.map(new ThinkingBlockDeltaEvent("r", "thought", "private")
++                .withMetadataEntry("studio.run_id", "run"), previewIds);
++        mapper.map(new TextBlockDeltaEvent("r", "b", "world")
++                .withMetadataEntry("studio.run_id", "run"), previewIds);
++        assertThat(previewIds.replyPreview("s", "run")).isEqualTo(Map.of(
++                "sessionId", "s", "runId", "run", "replyId", "r",
++                "eventId", first.preview().orElseThrow().eventId(), "text", "Hello world"));
++        mapper.map(new ModelCallEndEvent("r", null), previewIds);
++        assertThat(previewIds.replyPreview("s", "run")).isEmpty();
++    }
++
++    @Test
++    void ambiguousAndOversizedReplyFramesCannotResumeAValidPrefix() {
++        for (var bad : java.util.List.of(
++                new TextBlockDeltaEvent("other", "b", "bad").withMetadataEntry("studio.run_id", "run"),
++                new TextBlockDeltaEvent("r", "b", "bad").withMetadataEntry("studio.run_id", "other"),
++                new TextBlockDeltaEvent("r", "b", "bad").withMetadataEntry("studio.run_id", "run")
++                        .withMetadataEntry("studio.member_instance_id", "worker"),
++                new TextBlockDeltaEvent("r", "b", "x".repeat(65_537))
++                        .withMetadataEntry("studio.run_id", "run"))) {
++            mapper.map(new ModelCallStartEvent("r").withMetadataEntry("studio.run_id", "run"), previewIds);
++            mapper.map(bad, previewIds);
++            mapper.map(new TextBlockDeltaEvent("r", "b", "tail")
++                    .withMetadataEntry("studio.run_id", "run"), previewIds);
++            assertThat(previewIds.replyPreview("s", "run")).isEmpty();
++        }
++    }
++
++    @Test
+     void modelEvidenceRetainsOfficialReplyAndRunCorrelation() {
+         var event = new ModelCallStartEvent("actual-reply");
+         event.withMetadataEntry("studio.run_id", "actual-run");
+--- a/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/managed/SessionTurnRunnerEvidenceTest.java
++++ b/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/managed/SessionTurnRunnerEvidenceTest.java
+@@ -23,6 +23,33 @@
+ import static org.mockito.Mockito.*;
+ 
+ class SessionTurnRunnerEvidenceTest {
++    @Test void previewsRequireBothInternalAuthorityAndVerifiedSessionOwnership() {
++        var sessions = mock(DataSessionService.class);
++        var events = mock(SessionEventLog.class);
++        var runner = mock(SessionTurnRunner.class);
++        var controller = new io.agentscope.builder.web.api.DataSessionApiController(
++                sessions, events, null, null, runner, null, null);
++        var token = new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
++                "owner", null, List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority(
++                        io.agentscope.builder.web.auth.InternalTokenAuthFilter.ROLE_INTERNAL)));
++        var browser = new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
++                "owner", null, List.of());
++        assertThrows(org.springframework.web.server.ResponseStatusException.class,
++                () -> controller.listWithReplyPreview("session", 0L, browser).block());
++        verifyNoInteractions(sessions, events, runner);
++        when(sessions.get("owner", "other")).thenThrow(new IllegalArgumentException("unavailable"));
++        assertThrows(IllegalArgumentException.class,
++                () -> controller.listWithReplyPreview("other", 0L, token).block());
++        verifyNoInteractions(events, runner);
++        when(events.listAfter("session", 0L, null)).thenReturn(List.of());
++        when(runner.replyPreview("session")).thenReturn(Map.of("text", "public"));
++        assertEquals(Map.of("events", List.of(), "replyPreview", Map.of("text", "public")),
++                controller.listWithReplyPreview("session", 0L, token).block());
++        verify(sessions).get("owner", "session");
++        assertEquals(List.of(), controller.listEvents("session", 0L, null, token).block());
++        verify(runner, times(1)).replyPreview("session");
++    }
++
+     @Test void onlyActualCapturedIdentifiersAreReported() {
+         var scope=new ManagedExecutionScope("private-tenant","task-actual","attempt-actual",7,"turn-actual");
+         var payload=SessionTurnRunner.runStartedPayload("run-actual",scope);

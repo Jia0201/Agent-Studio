@@ -11,6 +11,15 @@ export const agentExecutionSchema = z.object({
   discussion: z.boolean(), review: z.boolean(), reassign: z.boolean(),
   maxIterations: executionNumber(1, 32), timeoutSeconds: executionNumber(1, 300),
   maxTokens: executionNumber(0, 2147483647), steps: executionNumber(1, 100),
+  harnessCompaction: z.object({
+    triggerMessages: z.union([z.literal(0), z.number().int().min(21).max(4096)]),
+  }).strict().optional(),
+  adkCompaction: z.object({
+    compactionInterval: z.number().int().min(1).max(100), overlapSize: z.number().int().min(0).max(99),
+  }).strict().optional(),
+  piCompaction: z.object({
+    reserveTokens: z.number().int().min(0).max(65535), keepRecentTokens: z.number().int().min(0).max(65535),
+  }).strict().optional(),
   replans: executionNumber(0, 20), parallelism: executionNumber(1, 8), rounds: executionNumber(1, 10),
 }).strict();
 export const agentCreationExecutionSchema = agentExecutionSchema.extend({

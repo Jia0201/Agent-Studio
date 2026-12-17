@@ -6,11 +6,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.*;
 import com.sun.net.httpserver.HttpExchange;
 
-import io.agentstudio.platform.commons.cache.BoundedLoadingCache;
-import io.agentstudio.platform.commons.cache.SnapshotCipher;
+import io.agentstudio.platform.commons.cache.SingleFlight;
+import io.agentstudio.platform.context.WorkspacePrincipal;
 import io.agentstudio.platform.commons.concurrent.StudioExecutors;
 import io.agentstudio.platform.commons.concurrent.StudioExecutors.Lane;
 import io.agentstudio.platform.execution.ExecutionLinks;
+import io.agentstudio.platform.execution.DebugSessionHistory;
 import io.agentstudio.platform.execution.LegacyExecutionProjection;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.identity.WorkspaceScope;
@@ -34,29 +35,36 @@ public final class StudioDirectoryApi implements AutoCloseable {
     final EventReader events;
     final long budgetMillis;
 
-    record Scope(String tenant, String space, String user) {}
-
-    static final int CACHE_LIMIT = 128;
-    private static final int MAX_SNAPSHOT_BYTES = 256 * 1024;
-    final BoundedLoadingCache<Scope, byte[]> cache = new BoundedLoadingCache<>(CACHE_LIMIT);
-    private final SnapshotCipher snapshots = new SnapshotCipher();
+    private final RecentRunsCache cache;
+    final SingleFlight<WorkspacePrincipal, ObjectNode> reads = new SingleFlight<>(128);
     final ThreadPoolExecutor readers;
+
+    /** Share the bounded history reader lane, owned and closed by this directory. */
+    public Executor historyReaders() {
+        return readers::execute;
+    }
 
     public StudioDirectoryApi(
             Resources resources, ConfigurationStore store, ExecutionLinks execution) {
-        this(resources, store, execution, StudioExecutors.defaults());
+        this(resources, store, execution, StudioExecutors.defaults(), null);
     }
 
     public StudioDirectoryApi(
-            Resources resources, ConfigurationStore store, ExecutionLinks execution, StudioExecutors pools) {
-        this(resources.db, (a, s) -> execution.runtimeEvents(a.principal(), s, "0"), 3000, pools);
+            Resources resources,
+            ConfigurationStore store,
+            ExecutionLinks execution,
+            StudioExecutors pools,
+            String redisFile) {
+        this(resources.db, (a, s) -> execution.runtimeEvents(a.principal(), s, "0"), 3000, pools, redisFile);
     }
 
     StudioDirectoryApi(Jdbc db, EventReader events, long budgetMillis) {
-        this(db, events, budgetMillis, StudioExecutors.defaults());
+        this(db, events, budgetMillis, StudioExecutors.defaults(), null);
     }
 
-    StudioDirectoryApi(Jdbc db, EventReader events, long budgetMillis, StudioExecutors pools) {
+    StudioDirectoryApi(
+            Jdbc db, EventReader events, long budgetMillis, StudioExecutors pools, String redisFile) {
+        cache = new RecentRunsCache(redisFile);
         this.db = db;
         this.events = events;
         this.budgetMillis = budgetMillis;
@@ -257,17 +265,10 @@ public final class StudioDirectoryApi implements AutoCloseable {
     }
 
     ObjectNode cachedRuns(Accounts.Actor a) throws Exception {
-        var scope = new Scope(a.tenantId(), a.spaceId(), a.userId());
-        var binding = ConfigurationStore.JSON.writeValueAsBytes(
-                List.of(scope.tenant(), scope.space(), scope.user()));
+        var scope = a.principal();
         try {
-            var sealed = cache.get(scope, budgetMillis + 1000, () -> loadRuns(a, binding));
-            byte[] bytes = snapshots.open(binding, sealed);
-            try {
-                return (ObjectNode) ConfigurationStore.JSON.readTree(bytes);
-            } finally {
-                Arrays.fill(bytes, (byte) 0);
-            }
+            return reads.get(scope, budgetMillis + 1000,
+                    () -> cache.read(scope, () -> loadRuns(a))).deepCopy();
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             return unavailableRuns("官方运行记录读取已中断，请刷新重试。");
@@ -275,38 +276,16 @@ public final class StudioDirectoryApi implements AutoCloseable {
             return unavailableRuns("官方运行记录读取繁忙，请稍后刷新。");
         } catch (ExecutionException | TimeoutException unavailable) {
             return unavailableRuns("官方运行记录读取尚未完成，请刷新重试。");
-        } catch (java.security.GeneralSecurityException | java.io.IOException | IllegalStateException failure) {
-            cache.invalidate(scope);
-            return unavailableRuns("官方运行记录未能读取，请刷新重试。");
         }
     }
 
-    private BoundedLoadingCache.Loaded<byte[]> loadRuns(Accounts.Actor actor, byte[] binding) {
-        ObjectNode snapshot = ConfigurationStore.JSON.createObjectNode();
+    private ObjectNode loadRuns(Accounts.Actor actor) {
+        var snapshot = ConfigurationStore.JSON.createObjectNode();
         try {
             recentRuns(actor, snapshot);
+            return snapshot;
         } catch (Exception unavailable) {
-            snapshot = unavailableRuns("官方运行记录未能读取，请刷新重试。");
-        }
-        snapshot.put("recentRunsObservedAt", java.time.Instant.now().toString());
-        long ttl = snapshot.has("recentRunsError") ? 2000 : 5000;
-        snapshot.put("recentRunsCacheTtlMs", ttl);
-        try {
-            byte[] bytes = ConfigurationStore.JSON.writeValueAsBytes(snapshot);
-            if (bytes.length > MAX_SNAPSHOT_BYTES) {
-                Arrays.fill(bytes, (byte) 0);
-                ttl = 0;
-                snapshot.put("recentRunsCacheTtlMs", ttl);
-                bytes = ConfigurationStore.JSON.writeValueAsBytes(snapshot);
-            }
-            try {
-                return new BoundedLoadingCache.Loaded<>(
-                        snapshots.seal(binding, bytes), java.time.Duration.ofMillis(ttl));
-            } finally {
-                Arrays.fill(bytes, (byte) 0);
-            }
-        } catch (java.security.GeneralSecurityException | java.io.IOException unavailable) {
-            throw new IllegalStateException("DIRECTORY_CACHE_UNAVAILABLE", unavailable);
+            return unavailableRuns("官方运行记录未能读取，请刷新重试。");
         }
     }
 
@@ -340,7 +319,8 @@ public final class StudioDirectoryApi implements AutoCloseable {
                                             + " v.revision=s.configuration_revision AND"
                                             + " v.created_by=s.user_id WHERE s.tenant_id=? AND"
                                             + " s.workspace_id=? AND s.user_id=? AND"
-                                            + " s.official_session_id IS NOT NULL ORDER BY"
+                                            + " s.official_session_id IS NOT NULL"
+                                            + " AND " + DebugSessionHistory.VISIBLE + " ORDER BY"
                                             + " s.created_at DESC,s.session_id LIMIT 12",
                                         a.tenantId(),
                                         a.spaceId(),
@@ -430,6 +410,6 @@ public final class StudioDirectoryApi implements AutoCloseable {
     @Override
     public void close() {
         StudioExecutors.stop(readers);
-        cache.clear();
+        cache.close();
     }
 }

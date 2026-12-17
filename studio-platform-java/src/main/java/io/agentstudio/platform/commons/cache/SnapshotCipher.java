@@ -4,25 +4,20 @@ import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
 import java.util.Arrays;
 import javax.crypto.Cipher;
-import javax.crypto.KeyGenerator;
+import javax.crypto.spec.SecretKeySpec;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 
-/** Protects short-lived cache values in memory. Each cache instance has its own ephemeral key. */
+/** AES-GCM envelopes authenticated against the complete scope-specific Redis key. */
 public final class SnapshotCipher {
     private static final int NONCE_BYTES = 12;
     private static final int TAG_BITS = 128;
     private final SecureRandom random = new SecureRandom();
     private final SecretKey key;
 
-    public SnapshotCipher() {
-        try {
-            var generator = KeyGenerator.getInstance("AES");
-            generator.init(256, random);
-            key = generator.generateKey();
-        } catch (GeneralSecurityException unavailable) {
-            throw new IllegalStateException("CACHE_CIPHER_UNAVAILABLE", unavailable);
-        }
+    public SnapshotCipher(byte[] keyBytes) {
+        if (keyBytes.length != 32) throw new IllegalArgumentException("Invalid snapshot key length");
+        key = new SecretKeySpec(keyBytes, "AES");
     }
 
     public byte[] seal(byte[] scope, byte[] plain) throws GeneralSecurityException {

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import io.agentstudio.agent.model.ModelPinClient;
+import io.agentstudio.agent.runtime.spi.RuntimeKind;
 import io.agentstudio.agent.runtime.spi.RuntimeModelConfig;
 
 import java.net.InetAddress;
@@ -76,6 +77,15 @@ public final class PinnedModelResolver {
     }
 
     public RuntimeModelConfig resolve(String modelId, boolean allowHarnessProtocol) {
+        return resolve(modelId, allowHarnessProtocol ? RuntimeKind.AGENTSCOPE : null);
+    }
+
+    /** Only the scoped session proxy can translate a fixed Responses endpoint for Pi or ADK. */
+    public RuntimeModelConfig resolveForSession(String modelId, RuntimeKind runtime) {
+        return resolve(modelId, java.util.Objects.requireNonNull(runtime));
+    }
+
+    private RuntimeModelConfig resolve(String modelId, RuntimeKind scopedRuntime) {
         if (!supports(modelId)) {
             throw new IllegalArgumentException("Invalid pinned model identifier");
         }
@@ -88,17 +98,20 @@ public final class PinnedModelResolver {
             JsonNode config = pins.read(fingerprint);
             if (config.has("studioExecution"))
                 throw new IllegalArgumentException("EXECUTION_STRATEGY_REQUIRES_AGENTSCOPE");
-            String protocol = config.path("protocol").asText("openai-chat");
-            // The auxiliary runtimes append a Chat Completions path. Never reinterpret an
-            // exact, fingerprinted URL or issue credentials for a different protocol.
+            String protocol = config.has("protocol") ? config.get("protocol").asText("") : "openai-chat";
+            // The direct clients append /chat/completions. Reject incompatible pins before
+            // requesting any credentials, even when a caller reuses a previously compiled pin.
             String endpoint = config.path("baseUrl").asText("");
             validateEndpoint(endpoint);
             String reference = config.path("credentialRef").asText("");
             if (Set.of("openai-responses", "openai-chat-full", "anthropic").contains(protocol)) {
-                if (!allowHarnessProtocol || !"platform-version".equals(reference)
+                boolean supported = scopedRuntime == RuntimeKind.AGENTSCOPE
+                        || (scopedRuntime == RuntimeKind.PI || scopedRuntime == RuntimeKind.GOOGLE_ADK)
+                                && "openai-responses".equals(protocol);
+                if (!supported || !"platform-version".equals(reference)
                         || URI.create(endpoint).getRawPath().length() <= 1)
                     throw new IllegalArgumentException("MODEL_PROTOCOL_REQUIRES_AGENTSCOPE");
-            } else if (allowHarnessProtocol && !Set.of("openai", "openai-chat").contains(protocol)) {
+            } else if (!Set.of("openai", "openai-chat").contains(protocol)) {
                 throw new IllegalArgumentException("Unsupported model protocol");
             }
             String apiKey = pins.resolveCredential(fingerprint, reference, endpoint, allowedEndpoints);

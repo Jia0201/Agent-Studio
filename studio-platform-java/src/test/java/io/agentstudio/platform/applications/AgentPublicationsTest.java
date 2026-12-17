@@ -115,6 +115,26 @@ public class AgentPublicationsTest {
     }
 
     @Test
+    void externalAddressIsStableBeforePublicationAndHiddenWhenChannelIsDisabled() throws Exception {
+        assertFalse(releases().has("streamPath"));
+        publications.channels(true, false, true);
+        var draft = releases();
+        String path = "/agent/chat_stream/" + actor.spaceId() + "/" + agent;
+        assertEquals(path, draft.path("streamPath").asText());
+        assertTrue(draft.at("/channels/external").asBoolean());
+        assertTrue(draft.path("deployment").isNull());
+        assertTrue(draft.path("items").isEmpty());
+        assertEquals(0, loads.get());
+
+        publish(1, 0, "first");
+        var live = releases();
+        assertEquals(path, live.path("streamPath").asText());
+        assertEquals(1, live.at("/deployment/publishedVersion").asInt());
+        publications.channels(true, true, false);
+        assertFalse(releases().has("streamPath"));
+    }
+
+    @Test
     void savesDoNotMakeFormalVersionsPublishAndRollbackPreserveSavedConfiguration()
             throws Exception {
         assertTrue(node(publications.versions(actor, agent)).path("items").isEmpty());

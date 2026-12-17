@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import io.agentstudio.contracts.ContractValidator;
+import io.agentstudio.platform.config.SessionMode;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.identity.Passwords;
 import io.agentstudio.platform.identity.WorkspaceScope;
@@ -31,6 +32,7 @@ public final class Resources {
     private final Map<String, ContractValidator> validators = new HashMap<>();
 
     private final Set<String> modelOrigins;
+    public final SessionMode sessionMode;
 
     public Resources(Jdbc db, byte[] key, Set<String> testEndpoints) throws Exception {
         this(db, key, testEndpoints, Set.of());
@@ -38,6 +40,12 @@ public final class Resources {
 
     public Resources(Jdbc db, byte[] key, Set<String> testEndpoints, Set<String> modelOrigins)
             throws Exception {
+        this(db, key, testEndpoints, modelOrigins, SessionMode.OFF);
+    }
+
+    public Resources(Jdbc db, byte[] key, Set<String> testEndpoints, Set<String> modelOrigins,
+            SessionMode sessionMode) throws Exception {
+        this.sessionMode = Objects.requireNonNull(sessionMode);
         this.modelOrigins = Set.copyOf(modelOrigins);
         this.db = db;
         this.key = key.clone();

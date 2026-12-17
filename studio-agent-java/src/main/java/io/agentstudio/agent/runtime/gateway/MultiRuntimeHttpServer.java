@@ -55,7 +55,8 @@ public final class MultiRuntimeHttpServer implements AutoCloseable {
         this.access = access;
         this.server = HttpServer.create(new InetSocketAddress(host, port), 128);
         this.executor =
-                Executors.newCachedThreadPool(
+                new java.util.concurrent.ThreadPoolExecutor(0, 64, 30, TimeUnit.SECONDS,
+                        new java.util.concurrent.SynchronousQueue<>(),
                         r -> {
                             Thread t = new Thread(r, "studio-multi-runtime-http");
                             t.setDaemon(true);
@@ -88,6 +89,8 @@ public final class MultiRuntimeHttpServer implements AutoCloseable {
                 health.put("status", "up");
                 health.put("service", "studio-agent-java-runtime");
                 health.put("sessionIsolation", registry.sessionMode());
+                if (registry.durable()) health.put("sessionStorage", "mysql")
+                        .put("eventNotifications", registry.notificationsReady() ? "redis" : "degraded");
                 health.put("activeRuntime", registry.activeRuntime().id());
                 health.put("startupDefaultRuntime", registry.startupDefaultRuntime().id());
                 writeJson(exchange, 200, health);
@@ -123,6 +126,13 @@ public final class MultiRuntimeHttpServer implements AutoCloseable {
                     || path.startsWith("/api/v1/sessions") || path.startsWith("/api/workspaces"))
                     && !RuntimeAccess.validScope(query)) {
                 safeError(exchange, 403, "RUNTIME_SCOPE_REQUIRED");
+                return;
+            }
+
+            if (registry.durable() && "GET".equals(method)
+                    && path.matches("/api/(v1/)?sessions/[^/]+/(events|messages|cursor)")
+                    && (path.startsWith("/api/v1/") || path.endsWith("/events"))) {
+                readHistory(exchange, path, owner, query, internal);
                 return;
             }
 
@@ -250,7 +260,7 @@ public final class MultiRuntimeHttpServer implements AutoCloseable {
                 agent.put("displayName", spec.displayName());
                 agent.put("status", "active");
                 agent.put("runtime", target.id());
-                agent.put("engine", target.engineId());
+                agent.put("engine", registry.engineId(target));
                 out.set("definition", def);
                 writeJson(exchange, 200, out);
                 return;
@@ -289,14 +299,13 @@ public final class MultiRuntimeHttpServer implements AutoCloseable {
 
             if (path.matches("/api/v1/chats/[^/]+/turns") && "POST".equals(method)) {
                 String chatId = path.split("/")[4];
-                RuntimeChatSession session = registry.sessionByChatId(chatId);
+                RuntimeChatSession session = registry.resolve(chatId, owner, true);
                 if (!RuntimeAccess.owns(session, query) || !owns(session, owner)) {
                     writeJson(exchange, 404, JSON.createObjectNode().put("error", "CHAT_NOT_FOUND"));
                     return;
                 }
                 RuntimeAgentSpec spec =
-                        registry.findAgentSpec(
-                                session.tenant(), session.namespace(), session.agentId());
+                        registry.sessionSpec(session);
                 JsonNode body = readJson(exchange);
                 String message = body.path("message").asText("");
                 AgentRuntimeEngine engine = registry.engine(session.runtimeKind());
@@ -312,7 +321,7 @@ public final class MultiRuntimeHttpServer implements AutoCloseable {
             }
 
             if (scopedSessions && path.matches("/api/v1/sessions/[^/]+") && "DELETE".equals(method)) {
-                var session = registry.sessionBySessionId(path.split("/")[4]);
+                var session = registry.resolve(path.split("/")[4], owner, false);
                 if (!RuntimeAccess.owns(session, query) || !owns(session, owner)) {
                     safeError(exchange, 404, "SESSION_NOT_FOUND");
                     return;
@@ -324,7 +333,7 @@ public final class MultiRuntimeHttpServer implements AutoCloseable {
 
             if (path.matches("/api/v1/sessions/[^/]+/events/stream") && "GET".equals(method)) {
                 String sessionId = path.split("/")[4];
-                RuntimeChatSession session = registry.sessionBySessionId(sessionId);
+                RuntimeChatSession session = registry.resolve(sessionId, owner, false);
                 if (!RuntimeAccess.owns(session, query) || !owns(session, owner)) {
                     writeJson(
                             exchange, 404, JSON.createObjectNode().put("error", "SESSION_NOT_FOUND"));
@@ -337,7 +346,7 @@ public final class MultiRuntimeHttpServer implements AutoCloseable {
 
             if (path.matches("/api/v1/sessions/[^/]+/events") && "GET".equals(method)) {
                 String sessionId = path.split("/")[4];
-                RuntimeChatSession session = registry.sessionBySessionId(sessionId);
+                RuntimeChatSession session = registry.resolve(sessionId, owner, false);
                 if (!RuntimeAccess.owns(session, query) || !owns(session, owner)) {
                     writeJson(
                             exchange, 404, JSON.createObjectNode().put("error", "SESSION_NOT_FOUND"));
@@ -355,7 +364,7 @@ public final class MultiRuntimeHttpServer implements AutoCloseable {
 
             if (scopedSessions && pythonPreview && "GET".equals(method)) {
                 String[] parts = path.split("/");
-                var session = registry.sessionByRuntimeSessionId(parts[3]);
+                var session = registry.resolveRuntime(parts[3], owner);
                 if (!RuntimeAccess.owns(session, exchange.getRequestHeaders()) || !owns(session, owner)
                         || query.size() != 1 || !query.containsKey("runId")) {
                     safeError(exchange, 404, "PYTHON_APPROVAL_NOT_FOUND");
@@ -376,13 +385,13 @@ public final class MultiRuntimeHttpServer implements AutoCloseable {
                     safeError(exchange, 400, "INVALID_PREVIEW_REQUEST");
                     return;
                 }
-                var session = registry.sessionByRuntimeSessionId(path.split("/")[3]);
+                var session = registry.resolveRuntime(path.split("/")[3], owner);
                 if (!RuntimeAccess.owns(session, exchange.getRequestHeaders()) || !owns(session, owner)
                         || session.runtimeKind() != RuntimeKind.AGENTSCOPE) {
                     safeError(exchange, 404, "SESSION_NOT_FOUND");
                     return;
                 }
-                var spec = registry.findAgentSpec(session.tenant(), session.namespace(), session.agentId());
+                var spec = registry.sessionSpec(session);
                 if (spec == null || spec.agentKey() == null
                         || !spec.agentKey().matches("studio-builder-[a-f0-9]{64}")) {
                     safeError(exchange, 404, "SESSION_NOT_FOUND");
@@ -397,7 +406,7 @@ public final class MultiRuntimeHttpServer implements AutoCloseable {
 
             if (path.matches("/api/sessions/[^/]+/events")) {
                 String runtimeSessionId = path.split("/")[3];
-                RuntimeChatSession session = registry.sessionByRuntimeSessionId(runtimeSessionId);
+                RuntimeChatSession session = registry.resolveRuntime(runtimeSessionId, owner);
                 if (!RuntimeAccess.owns(session, exchange.getRequestHeaders()) || !owns(session, owner)) {
                     writeJson(
                             exchange, 404, JSON.createObjectNode().put("error", "SESSION_NOT_FOUND"));
@@ -405,6 +414,17 @@ public final class MultiRuntimeHttpServer implements AutoCloseable {
                 }
                 AgentRuntimeEngine engine = registry.engine(session.runtimeKind());
                 if ("GET".equals(method)) {
+                    if (scopedSessions && "true".equals(query.get("reply_preview"))) {
+                        long after = Long.parseLong(query.getOrDefault("after", "0"));
+                        if (after < 0) throw new IllegalArgumentException();
+                        var store = registry.eventStore();
+                        var events = store.list(session.sessionId(), after, 1000);
+                        boolean more = events.size() == 1000 && !store.list(session.sessionId(),
+                                events.get(events.size() - 1).seq(), 1).isEmpty();
+                        exchange.getResponseHeaders().set("Cache-Control", "no-store");
+                        writeEventPage(exchange, events, more, true);
+                        return;
+                    }
                     long after = parseLong(query.getOrDefault("after", "0"), 0L);
                     writeJson(
                             exchange,
@@ -455,6 +475,53 @@ public final class MultiRuntimeHttpServer implements AutoCloseable {
         }
     }
 
+    // Reading immutable evidence must not allocate a worker or require a still-enabled engine.
+    private void readHistory(HttpExchange exchange, String path, String owner,
+            Map<String,String> query, boolean internal) throws IOException {
+        String id = path.split("/")[internal ? 3 : 4];
+        var store = registry.historyStore();
+        var head = id.matches("exec_[a-f0-9]{32}") ? store.historyHead(id, owner) : null;
+        var binding = head == null ? null : head.binding();
+        if (binding == null || !(internal ? RuntimeAccess.owns(binding.chat(), exchange.getRequestHeaders())
+                : RuntimeAccess.owns(binding.chat(), query))) {
+            safeError(exchange, 404, "SESSION_NOT_FOUND");
+            return;
+        }
+        exchange.getResponseHeaders().set("Cache-Control", "no-store");
+        if (path.endsWith("/cursor")) {
+            writeJson(exchange, 200, JSON.createObjectNode().put("sessionId", id)
+                    .put("lastSequence", Long.toString(head.lastSequence())));
+            return;
+        }
+        if (path.endsWith("/messages")) {
+            long before = Long.parseLong(query.getOrDefault("before", "0"));
+            int limit = Integer.parseInt(query.getOrDefault("limit", "50"));
+            if (before < 0 || limit < 1 || limit > 200) throw new IllegalArgumentException();
+            var page = store.messagePage(id, owner, before, limit);
+            var body = JSON.createObjectNode();
+            body.set("messages", InMemoryEventStore.toRuntimeEventArray(page.events()));
+            if (page.more()) body.put("nextBefore", page.events().get(page.events().size()-1).seq());
+            else body.putNull("nextBefore");
+            writeJson(exchange, 200, body);
+            return;
+        }
+        long after = Long.parseLong(query.getOrDefault("after", "0"));
+        int limit = internal ? 1000 : Integer.parseInt(query.getOrDefault("limit", "200"));
+        if (after < 0 || limit < 1) throw new IllegalArgumentException();
+        // Keep the ordinary transcript compact. Debug previews share the original sequence and cursor.
+        boolean transcript = internal && !(registry.scopedSessions() && "true".equals(query.get("reply_preview")));
+        var page = store.page(id, after, limit, transcript);
+        writeEventPage(exchange, page.events(), page.more(), internal);
+    }
+
+    private static void writeEventPage(HttpExchange exchange, List<RuntimeEvent> events,
+            boolean more, boolean internal) throws IOException {
+        if (more) exchange.getResponseHeaders().set("X-Studio-Next-After",
+                Long.toString(events.get(events.size() - 1).seq()));
+        var array = InMemoryEventStore.toRuntimeEventArray(events);
+        writeJson(exchange, 200, internal ? array : JSON.createObjectNode().set("events", array));
+    }
+
     private boolean owns(RuntimeChatSession session, String owner) {
         return !registry.scopedSessions()
                 || ((IsolatedRuntimeEngine) registry.engine(session.runtimeKind())).owns(session, owner);
@@ -492,14 +559,18 @@ public final class MultiRuntimeHttpServer implements AutoCloseable {
         exchange.getResponseHeaders().set("Cache-Control", "no-store");
         exchange.sendResponseHeaders(200, 0);
 
-        BlockingQueue<RuntimeEvent> queue = new LinkedBlockingQueue<>();
+        BlockingQueue<RuntimeEvent> queue = new LinkedBlockingQueue<>(64);
+        var overflow = new java.util.concurrent.atomic.AtomicBoolean();
         try (AutoCloseable sub =
-                        registry.eventStore().subscribe(session.sessionId(), after, queue::offer);
+                        registry.eventStore().subscribe(session.sessionId(), after, e -> {
+                            if (!overflow.get() && !queue.offer(e)) overflow.set(true);
+                        });
                 OutputStream out = exchange.getResponseBody()) {
             long idleChecks = 0;
-            while (idleChecks < 600) {
+            while (idleChecks < 600 && !(overflow.get() && queue.isEmpty())) {
                 RuntimeEvent event = queue.poll(500, TimeUnit.MILLISECONDS);
                 if (event == null) {
+                    if (sub instanceof GatewayPersistence.Cursor cursor && cursor.closed()) break;
                     idleChecks++;
                     continue;
                 }

@@ -21,21 +21,18 @@ public final class SessionModelProxy {
     public static CompletionResult complete(RuntimeModelConfig model, Set<String> approved,
             List<ChatMessage> messages, List<ToolDefinition> tools, SessionCall transport,
             StreamListener listener) throws Exception {
-        return complete(model, approved, messages, tools, transport, listener, false);
+        return complete(model, approved, messages, tools, transport, listener, null);
     }
 
     public static CompletionResult complete(RuntimeModelConfig model, Set<String> approved,
             List<ChatMessage> messages, List<ToolDefinition> tools, SessionCall transport,
-            StreamListener listener, boolean builder) throws Exception {
-        return complete(model, approved, messages, tools, transport, listener, builder, null);
-    }
-
-    public static CompletionResult complete(RuntimeModelConfig model, Set<String> approved,
-            List<ChatMessage> messages, List<ToolDefinition> tools, SessionCall transport,
-            StreamListener listener, boolean builder, JsonNode media) throws Exception {
-        var codec = ModelWireCodec.forProtocol(model.protocol(), model.apiKey());
+            StreamListener listener, JsonNode media) throws Exception {
+        var codec = "openai-responses".equals(model.protocol())
+                ? new ResponsesCodec(model.apiKey(), transport.responses())
+                : ModelWireCodec.forProtocol(model.protocol(), model.apiKey());
         boolean responses = codec instanceof ResponsesCodec;
-        boolean stream = !responses || builder;
+        // Responses previews are useful for any live turn. Internal summaries have no listener.
+        boolean stream = !responses || listener != null;
         String url = codec != null || "openai-chat-full".equals(model.protocol()) ? model.baseUrl()
                 : OpenAiCompatibleClient.chatCompletionsUri(model.baseUrl()).toString();
         var http = PinnedModelTransport.client(model.baseUrl(), approved, model.requestTimeout(),

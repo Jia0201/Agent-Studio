@@ -46,9 +46,10 @@ public final class LegacyExecutionProjection {
                         c ->
                                 rows(
                                         c,
-                                        "SELECT session_id FROM studio_agent_session_view WHERE"
+                                        "SELECT session_id FROM studio_agent_session_view s WHERE"
                                             + " tenant_id=? AND workspace_id=? AND user_id=? AND"
                                             + " agent_id=? AND official_session_id IS NOT NULL"
+                                            + " AND " + DebugSessionHistory.DEBUG
                                             + " ORDER BY created_at DESC LIMIT 10",
                                         a.tenantId(),
                                         a.spaceId(),
@@ -67,10 +68,20 @@ public final class LegacyExecutionProjection {
                         link.path("configurationRevision").asLong());
         var raw = execution.runtimeEvents(a.principal(), sessionId, "0");
         associations.observe(a, link, raw);
-        return runs(link, configuration, raw);
+        return execution.decorateNative(a.principal(), link, runs(link, configuration, raw));
     }
 
     public JsonNode locate(Accounts.Actor actor, String sessionId, String runId, String attemptId)
+            throws Exception {
+        return locate(actor, sessionId, runId, attemptId, null);
+    }
+
+    public JsonNode locateTrace(Accounts.Actor actor, String sessionId, String traceId) throws Exception {
+        if (!traceId.matches("[a-f0-9]{32}")) throw fail(400, "INVALID_TRACE_ID");
+        return locate(actor, sessionId, null, null, traceId);
+    }
+
+    private JsonNode locate(Accounts.Actor actor, String sessionId, String runId, String attemptId, String traceId)
             throws Exception {
         if (runId != null) RequestFields.uuid(runId);
         if (attemptId != null) RequestFields.uuid(attemptId);
@@ -79,8 +90,8 @@ public final class LegacyExecutionProjection {
             indexed =
                     associations.lookup(
                             actor,
-                            runId != null ? "run" : "attempt",
-                            runId != null ? runId : attemptId);
+                            traceId != null ? "trace" : runId != null ? "run" : "attempt",
+                            traceId != null ? traceId : runId != null ? runId : attemptId);
             sessionId = indexed.path("sessionId").asText();
         }
         RequestFields.uuid(sessionId);
@@ -93,9 +104,10 @@ public final class LegacyExecutionProjection {
         var raw = execution.runtimeEvents(actor.principal(), sessionId, "0");
         if (indexed != null) DebugRunAssociations.corroborate(indexed, raw);
         JsonNode found = null;
-        for (var run : runs(link, configuration, raw))
+        for (var run : execution.decorateNative(actor.principal(), link, runs(link, configuration, raw)))
             if ((runId == null || run.path("id").asText().equals(runId))
-                    && (attemptId == null || run.path("attemptId").asText().equals(attemptId))) {
+                    && (attemptId == null || run.path("attemptId").asText().equals(attemptId))
+                    && (traceId == null || run.path("traceId").asText().equals(traceId))) {
                 if (found != null) throw fail(409, "RUN_LOCATOR_AMBIGUOUS");
                 found = run;
             }
@@ -112,9 +124,21 @@ public final class LegacyExecutionProjection {
 
     public Object events(Accounts.Actor a, String sessionId, String runId, String after)
             throws Exception {
+        return events(a, sessionId, runId, after, false);
+    }
+
+    /** Only the authenticated workbench route may request a plaza reply preview. */
+    public Object workbenchEvents(Accounts.Actor a, String sessionId, String runId, String after)
+            throws Exception {
+        return events(a, sessionId, runId, after, true);
+    }
+
+    private Object events(Accounts.Actor a, String sessionId, String runId, String after, boolean workbench)
+            throws Exception {
         if (!after.matches("[0-9]{1,18}")) throw fail(400, "INVALID_CURSOR");
         var link = execution.session(a.principal(), sessionId);
-        var raw = execution.runtimeEvents(a.principal(), sessionId, "0");
+        var page = execution.projectionPage(a.principal(), link, workbench);
+        var raw = page.events();
         var selected = forRun(raw, runId);
         if (selected.isEmpty()) throw fail(404, "RUN_NOT_FOUND");
         var configuration =
@@ -125,7 +149,8 @@ public final class LegacyExecutionProjection {
         var output = ConfigurationStore.JSON.createArrayNode();
         for (var event : selected)
             if (event.path("seq").asLong() > Long.parseLong(after)) {
-                var projected = event(link, runId, event, configuration.at("/definition/execution"));
+                var projected = event(link, runId, event, configuration.at("/definition/execution"),
+                        page.replyAllowed());
                 if (projected != null) output.add(projected);
             }
         var response = ConfigurationStore.JSON.createObjectNode();
@@ -135,9 +160,13 @@ public final class LegacyExecutionProjection {
         if (Long.parseLong(after) > cursor) throw fail(400, "INVALID_CURSOR");
         response.put("nextCursor", Long.toString(cursor));
         associations.observe(a, link, raw);
-        for (var view : runs(link, configuration, raw))
+        for (var view : execution.decorateNative(a.principal(), link, runs(link, configuration, raw)))
             if (view.path("id").asText().equals(runId)) {
                 response.set("run", view);
+                if (page.replyAllowed() && "running".equals(view.path("status").textValue())) {
+                    var preview = replyPreview(link, runId, selected, page.preview());
+                    if (preview != null) response.set("replyPreview", preview);
+                }
                 break;
             }
         return response;
@@ -483,7 +512,9 @@ public final class LegacyExecutionProjection {
 
     static String occurred(JsonNode event) {
         String value = timestamp(event.at("/payload/occurred_at"));
-        return value != null ? value : timestamp(event.path("occurred_at"));
+        if (value != null) return value;
+        // Gateway RuntimeEvent carries occurredAt. createdAt alone remains a recording time.
+        return timestamp(event.has("occurred_at") ? event.get("occurred_at") : event.path("occurredAt"));
     }
 
     public static String time(JsonNode event) {
@@ -496,8 +527,113 @@ public final class LegacyExecutionProjection {
     }
 
     static JsonNode event(JsonNode link, String runId, JsonNode event, JsonNode policy) {
+        return event(link, runId, event, policy, false);
+    }
+
+    private static boolean rootModel(JsonNode link, String runId, JsonNode event) {
+        var payload = event.path("payload");
+        if (!"managed".equals(link.path("runner").textValue())
+                || !ExecutionLinks.isAgentScopeEngine(link.path("engine").textValue())
+                || !event.path("sessionId").isTextual() || event.get("sessionId").asText().isBlank()
+                || !event.path("sessionId").equals(link.path("officialRuntimeSessionId"))
+                || !runId.equals(payload.path("run_id").textValue())
+                || !payload.path("reply_id").isTextual() || payload.get("reply_id").asText().isBlank())
+            return false;
+        return unambiguousRoot(event);
+    }
+
+    private static boolean unambiguousRoot(JsonNode event) {
+        for (var node : List.of(event, event.path("payload"))) {
+            if (node.has("truncated") && !BooleanNode.FALSE.equals(node.get("truncated"))) return false;
+            for (String key : List.of("source", "member_key", "memberKey", "member_instance_id",
+                    "memberInstanceId", "parent_session_id", "parentSessionId"))
+                if (node.has(key)) return false;
+        }
+        return true;
+    }
+
+    // A preview is a snapshot, never a durable item or cursor. Require the matching open
+    // model span even when the current poll has no new durable events.
+    static JsonNode replyPreview(JsonNode link, String runId, JsonNode selected, JsonNode preview) {
+        if (preview == null || !preview.isObject() || preview.size() != 5
+                || !runId.equals(preview.path("runId").textValue())
+                || !preview.path("sessionId").equals(link.path("officialRuntimeSessionId"))
+                || !preview.path("eventId").asText("").matches("evt_[0-9a-f]{32}")
+                || !preview.path("text").isTextual() || preview.get("text").asText().isBlank()
+                || preview.get("text").asText().length() > 65_536) return null;
+        JsonNode open = null;
+        for (var item : selected) {
+            if (!root(item)) continue;
+            switch (type(item)) {
+                case "span.model_request_start" -> open = item;
+                case "span.model_request_end", "span.agent.end", "agent.message",
+                        "agent.tool_use", "agent.tool_result", "session.status_idle",
+                        "session.error", "session.interrupted", "session.status_terminated" -> open = null;
+                default -> { }
+            }
+        }
+        if (open == null || !rootModel(link, runId, open)
+                || !preview.path("replyId").equals(open.at("/payload/reply_id"))) return null;
+        return ConfigurationStore.JSON.createObjectNode().put("runId", runId)
+                .put("replyId", preview.get("replyId").textValue())
+                .put("eventId", preview.get("eventId").textValue())
+                .put("text", preview.get("text").textValue());
+    }
+
+    // The SDK records text, reasoning and tool arguments together. Promote only the public
+    // text preceding the first tool. Terminal text belongs to the durable agent.message.
+    private static void projectToolReply(JsonNode link, String runId, JsonNode event, ObjectNode payload) {
+        if (!"span.model_request_end".equals(event.path("type").textValue())
+                || !rootModel(link, runId, event)) return;
+        var response = payload.path("response");
+        var blocks = response.path("blocks");
+        if (!"sdk-response-deltas".equals(response.path("captureKind").textValue())
+                || !BooleanNode.FALSE.equals(response.get("truncated"))
+                || response.size() != 3 || !blocks.isArray()) return;
+        var text = new StringBuilder();
+        boolean tool = false;
+        for (var block : blocks) {
+            String delta = block.path("delta").textValue();
+            if (delta == null || delta.length() > 65_536) return;
+            switch (block.path("type").asText()) {
+                case "text", "reasoning" -> {
+                    if (block.size() != 3 || !block.path("block_id").isTextual()
+                            || block.get("block_id").asText().isBlank()) return;
+                    if (!tool && "text".equals(block.get("type").textValue())) {
+                        if (text.length() + delta.length() > 65_536) return;
+                        text.append(delta);
+                    }
+                }
+                case "tool_call" -> {
+                    if (block.size() != 4 || !block.path("tool_call_id").isTextual()
+                            || block.get("tool_call_id").asText().isBlank()
+                            || !block.path("name").isTextual() || block.get("name").asText().isBlank()) return;
+                    tool = true;
+                }
+                default -> { return; }
+            }
+        }
+        if (tool && !text.toString().isBlank()) payload.put("studioReply", text.toString());
+    }
+
+    static JsonNode event(JsonNode link, String runId, JsonNode event, JsonNode policy, boolean replyAllowed) {
         String timestamp = time(event);
         if (timestamp == null) return null;
+        if ("agent.output.delta".equals(type(event))
+                && SessionMode.anyScopedId(link.path("officialRuntimeSessionId").textValue())) {
+            var body = event.path("payload");
+            if (!replyAllowed || !unambiguousRoot(event) || !runId.equals(event.path("run_id").textValue())
+                    || !runId.equals(event.path("runId").textValue())
+                    || !runId.equals(body.path("run_id").textValue())
+                    || !body.path("reply_id").isTextual() || body.path("reply_id").asText().isBlank()
+                    || !body.path("reply_id").equals(event.path("reply_id"))
+                    || !body.path("delta").isTextual()) return null;
+            // The preview route is allowed to add public text, never arbitrary model evidence.
+            ObjectNode safe = event.deepCopy();
+            safe.retain("id", "seq", "type", "run_id", "runId", "reply_id", "createdAt", "occurredAt", "payload");
+            ((ObjectNode) safe.get("payload")).retain("run_id", "reply_id", "delta");
+            event = safe;
+        }
         String rawType = type(event),
                 mapped =
                         switch (rawType) {
@@ -530,8 +666,14 @@ public final class LegacyExecutionProjection {
                 event.path("payload").isObject()
                         ? (ObjectNode) event.path("payload").deepCopy()
                         : ConfigurationStore.JSON.createObjectNode();
-        // No upstream payload can manufacture a workbench progress field.
+        // No upstream payload can manufacture a workbench progress or reply field.
         payload.remove("studioProgress");
+        if (payload.remove("studioReply") != null || event.has("studioReply")) {
+            ObjectNode safe = event.deepCopy();
+            safe.remove("studioReply");
+            safe.set("payload", payload.deepCopy());
+            event = safe;
+        }
         if (ToolConfirmations.isConfirmation(event)) {
             // Upstream previews may contain user-supplied data even when credentials are masked.
             var ticket = (ObjectNode) ToolConfirmations.details(event).deepCopy();
@@ -547,6 +689,7 @@ public final class LegacyExecutionProjection {
         }
         var framework = payload.deepCopy();
         PlanProgress.project(policy, event, payload);
+        if (replyAllowed) projectToolReply(link, runId, event, payload);
         copyText(framework, payload, "memberKey", "member_key", "memberKey");
         copyText(framework, payload, "memberInstanceId", "member_instance_id", "memberInstanceId");
         copyText(framework, payload, "attemptId", "attempt_id", "attemptId");

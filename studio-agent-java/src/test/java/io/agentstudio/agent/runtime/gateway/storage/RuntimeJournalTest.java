@@ -1,0 +1,418 @@
+package io.agentstudio.agent.runtime.gateway.storage;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import io.agentstudio.agent.runtime.gateway.storage.RuntimeJournal.Binding;
+import io.agentstudio.agent.runtime.spi.RuntimeAgentSpec;
+import io.agentstudio.agent.runtime.spi.RuntimeChatSession;
+import io.agentstudio.agent.runtime.spi.RuntimeKind;
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import org.h2.jdbcx.JdbcDataSource;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+final class RuntimeJournalTest {
+    private static final String SESSION = "exec_abc";
+    private static final String OWNER = "tenant/space/user";
+    private static final String DONE = "session.run_finished";
+    private final JdbcDataSource db = new JdbcDataSource();
+    private final byte[] key = new byte[32];
+    private final String sample = UUID.randomUUID().toString();
+    private final byte[] checkpoint = sample.getBytes(StandardCharsets.UTF_8);
+    private final Binding binding = new Binding(
+            new RuntimeChatSession("chat_abc", SESSION, SESSION, "a", "t", "n", sample,
+                    RuntimeKind.PI, Instant.parse("2026-10-17T12:40:05.987654321Z")),
+            OWNER,
+            new RuntimeAgentSpec("a", "t", "n", "key", "agent", "model", sample, 3, "ws",
+                    List.of(), List.of(), Map.of("SKILL.md", sample), JsonNodeFactory.instance.objectNode()));
+    private RuntimeJournal journal;
+
+    @BeforeEach void prepare() throws Exception {
+        new SecureRandom().nextBytes(key);
+        db.setURL("jdbc:h2:mem:runtime_" + UUID.randomUUID() + ";MODE=MySQL;DB_CLOSE_DELAY=-1");
+        try (var input = getClass().getResourceAsStream("/db/runtime/schema.sql");
+                var c = db.getConnection(); var s = c.createStatement()) {
+            String ddl = new String(input.readAllBytes(), StandardCharsets.UTF_8)
+                    .replace("ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin", "");
+            for (var sql : ddl.split(";")) if (!sql.isBlank()) s.execute(sql);
+        }
+        journal = new RuntimeJournal(db, key, 1);
+        journal.create(binding);
+    }
+
+    @Test void reopensPinnedBindingAndOrdersEventsWithoutTokenPreviewsInTranscript() {
+        assertNull(journal.begin(SESSION, OWNER, "run"));
+        var body = JsonNodeFactory.instance.objectNode().put("text", sample);
+        var first = journal.emit(SESSION, "user.message", "run", null, null, body);
+        journal.emit(SESSION, "agent.output.delta", "run", "reply", null, body);
+        var last = journal.finish(SESSION, "run", DONE, body, checkpoint);
+        journal.close();
+        try (var reopened = new RuntimeJournal(db, key, 2)) {
+            assertEquals(binding, reopened.find("chat_abc", OWNER));
+            assertEquals(binding, reopened.find(SESSION, OWNER));
+            assertEquals(1, first.seq());
+            assertEquals(3, last.seq());
+            assertEquals(List.of(first), reopened.list(SESSION, 0, 1));
+            assertEquals(List.of(last), reopened.list(SESSION, 2, 10));
+            assertEquals(List.of(first, last), reopened.transcript(SESSION, 0, 2));
+            assertArrayEquals(checkpoint, reopened.begin(SESSION, OWNER, "second"));
+            reopened.finish(SESSION, "second", "session.run_failed", null, null);
+            assertArrayEquals(checkpoint, reopened.begin(SESSION, OWNER, "third"));
+            reopened.finish(SESSION, "third", "session.run_cancelled", null, null);
+            assertArrayEquals(checkpoint, reopened.begin(SESSION, OWNER, "fourth"));
+        }
+    }
+
+    @Test void ownershipClosedAndUncertainSessionsRemainFenced() {
+        for (String wrong : List.of("other/space/user", "tenant/other/user", "tenant/space/other")) {
+            assertNull(journal.find(SESSION, wrong));
+            assertNull(journal.find("chat_abc", wrong));
+            assertThrows(IllegalStateException.class, () -> journal.closeSession(SESSION, wrong));
+            assertThrows(IllegalStateException.class, () -> journal.begin(SESSION, wrong, "r"));
+        }
+        assertThrows(IllegalStateException.class, () -> journal.create(binding));
+        journal.begin(SESSION, OWNER, "first");
+        try (var next = new RuntimeJournal(db, key, 2)) {
+            assertThrows(IllegalStateException.class, () -> next.begin(SESSION, OWNER, "other"));
+            assertThrows(IllegalStateException.class, () -> next.closeSession(SESSION, OWNER));
+            journal.finish(SESSION, "first", DONE, null, checkpoint);
+            assertThrows(IllegalStateException.class, () -> next.begin(SESSION, OWNER, "first"));
+            next.begin(SESSION, OWNER, "second");
+            assertThrows(IllegalStateException.class, () -> journal.finish(SESSION, "first", DONE, null, checkpoint));
+            assertThrows(IllegalStateException.class, () ->
+                    journal.emit(SESSION, "user.message", "first", null, null, null));
+            next.finish(SESSION, "second", DONE, null, checkpoint);
+            next.closeSession(SESSION, OWNER);
+            assertThrows(IllegalStateException.class, () -> journal.begin(SESSION, OWNER, "third"));
+            assertEquals(2, next.list(SESSION, 0, 10).size());
+        }
+    }
+
+    @Test void racingWritersHaveOneWinnerAndCannotOverwriteTerminal() throws Exception {
+        var workers = Executors.newFixedThreadPool(2);
+        var gate = new CyclicBarrier(2);
+        try (var other = new RuntimeJournal(db, key, 2)) {
+            var one = workers.submit(() -> admit(gate, journal, "left"));
+            var two = workers.submit(() -> admit(gate, other, "right"));
+            var a = one.get(15, TimeUnit.SECONDS);
+            var b = two.get(15, TimeUnit.SECONDS);
+            assertNotEquals(a == null, b == null);
+            var run = a == null ? b : a;
+            var emit = workers.submit(() -> {
+                gate.await(10, TimeUnit.SECONDS);
+                return journal.emit(SESSION, "tool.call", run, null, null, null);
+            });
+            var concurrent = workers.submit(() -> {
+                gate.await(10, TimeUnit.SECONDS);
+                return other.emit(SESSION, "tool.call", run, null, null, null);
+            });
+            assertEquals(3, emit.get(15, TimeUnit.SECONDS).seq() + concurrent.get(15, TimeUnit.SECONDS).seq());
+            assertEquals(3, other.finish(SESSION, run, DONE, null, checkpoint).seq());
+            assertThrows(IllegalStateException.class, () -> journal.finish(SESSION, run, DONE, null, checkpoint));
+            assertEquals(3, journal.list(SESSION, 0, 10).size());
+        } finally {
+            workers.shutdownNow();
+        }
+    }
+
+    private static String admit(CyclicBarrier gate, RuntimeJournal candidate, String run) throws Exception {
+        gate.await(10, TimeUnit.SECONDS);
+        try {
+            candidate.begin(SESSION, OWNER, run);
+            return run;
+        } catch (IllegalStateException denied) {
+            assertEquals("RUNTIME_SESSION_BUSY", denied.getMessage());
+            return null;
+        }
+    }
+
+    @Test void aRejectedTerminalRollsBackItsEventCheckpointAndFenceRelease() throws Exception {
+        journal.begin(SESSION, OWNER, "first");
+        assertThrows(IllegalStateException.class, () -> journal.finish(SESSION, "first", DONE, null, null));
+        assertThrows(IllegalStateException.class, () -> journal.finish(SESSION, "first", DONE, null,
+                new byte[4 * 1024 * 1024 + 1]));
+        assertThrows(IllegalStateException.class, () -> journal.emit(SESSION, DONE, "first", null, null, null));
+        assertThrows(IllegalStateException.class, () ->
+                journal.finish(SESSION, "first", "session.run_failed", null, checkpoint));
+        try (var c = db.getConnection(); var s = c.createStatement()) {
+            s.execute("ALTER TABLE runtime_run ADD CONSTRAINT reject_final CHECK (terminal_seq IS NULL)");
+            assertThrows(IllegalStateException.class, () -> journal.finish(SESSION, "first", DONE, null, checkpoint));
+            assertTrue(journal.list(SESSION, 0, 10).isEmpty());
+            assertThrows(IllegalStateException.class, () -> journal.begin(SESSION, OWNER, "second"));
+            s.execute("ALTER TABLE runtime_run DROP CONSTRAINT reject_final");
+            assertEquals(1, journal.finish(SESSION, "first", "session.run_failed", null, null).seq());
+            assertNull(journal.begin(SESSION, OWNER, "second"));
+        }
+    }
+
+    @Test void encryptionBindsOwnerSequenceAndCipherPurposeAndFailsClosed() throws Exception {
+        journal.begin(SESSION, OWNER, "first");
+        var body = JsonNodeFactory.instance.objectNode().put("text", sample);
+        journal.emit(SESSION, "tool.call", "first", null, null, body);
+        journal.finish(SESSION, "first", DONE, body, checkpoint);
+        try (var wrong = new RuntimeJournal(db, new byte[32], 2)) {
+            assertThrows(IllegalStateException.class, () -> wrong.find(SESSION, OWNER));
+            assertThrows(IllegalStateException.class, () -> wrong.list(SESSION, 0, 1));
+            assertThrows(IllegalStateException.class, () -> wrong.begin(SESSION, OWNER, "second"));
+        }
+        try (var c = db.getConnection(); var s = c.createStatement()) {
+            try (var rows = s.executeQuery("SELECT s.binding_cipher,p.checkpoint_cipher,e.event_cipher"
+                    + " FROM runtime_session s JOIN runtime_event e ON s.id=e.session_key"
+                    + " JOIN runtime_checkpoint p ON p.session_key=s.id")) {
+                while (rows.next()) {
+                    for (int i = 1; i <= 3; i++) {
+                        assertFalse(new String(rows.getBytes(i), StandardCharsets.ISO_8859_1).contains(sample));
+                    }
+                }
+            }
+            s.execute("UPDATE runtime_event SET event_cipher=(SELECT event_cipher FROM runtime_event"
+                    + " WHERE event_seq=1) WHERE event_seq=2");
+            assertThrows(IllegalStateException.class, () -> journal.list(SESSION, 1, 2));
+            s.execute("UPDATE runtime_checkpoint SET checkpoint_cipher=(SELECT binding_cipher FROM runtime_session)");
+            assertThrows(IllegalStateException.class, () -> journal.begin(SESSION, OWNER, "second"));
+            try (var rs = s.executeQuery("SELECT COUNT(*) FROM runtime_run")) {
+                assertTrue(rs.next());
+                assertEquals(1, rs.getInt(1));
+            }
+        }
+    }
+
+    @Test void pageBudgetLeavesNextEventAtAResumableCursor() {
+        journal.begin(SESSION, OWNER, "r");
+        var payload = JsonNodeFactory.instance.objectNode().put("text", "x".repeat(4 * 1024 * 1024));
+        journal.emit(SESSION, "agent.message", "r", null, null, payload);
+        journal.finish(SESSION, "r", DONE, payload, checkpoint);
+        var first = journal.page(SESSION, 0, 1000, false);
+        assertEquals(1, first.events().size());
+        assertTrue(first.more());
+        var rest = journal.page(SESSION, first.events().get(0).seq(), 1000, false);
+        assertEquals(1, rest.events().size());
+        assertFalse(rest.more());
+        assertEquals(DONE, rest.events().get(0).type());
+    }
+
+    @Test void validationUsesRedactedFailuresAndDisallowsUseAfterClose() {
+        assertThrows(IllegalStateException.class, () -> new RuntimeJournal(db, new byte[31], 1));
+        assertThrows(IllegalStateException.class, () -> new RuntimeJournal(db, key, 0));
+        assertThrows(IllegalStateException.class, () -> new RuntimeJournal(db, key, 1024));
+        assertThrows(IllegalStateException.class, () -> journal.begin(SESSION, OWNER, ""));
+        assertThrows(IllegalStateException.class, () -> journal.create(
+                new Binding(binding.chat(), " ", binding.spec())));
+        journal.close();
+        assertThrows(IllegalStateException.class, () -> journal.find(SESSION, OWNER));
+    }
+
+    @Test void pinnedDefinitionAndEventPreserveTypedValuesAndAbsentDefinition() {
+        var definition = JsonNodeFactory.instance.objectNode().put("temperature", 0.0)
+                .put("useTools", false).put("label", "").put("steps", 0)
+                .put("max", Long.MAX_VALUE).put("count", 0L)
+                .put("small", (short) 1).put("big", new BigInteger("999999999999999999999999999"))
+                .put("ratio", 0.5f).put("a/b~c", new BigDecimal("0.1000000000000000000000000000100"));
+        definition.putArray("items").addNull().add(false).add(new BigDecimal("1.00000000000000001"))
+                .addObject().put("nested", new BigInteger("7"));
+        var pinned = withDefinition("typed", definition);
+        var absent = withDefinition("absent", null);
+        var explicitNull = withDefinition("null", JsonNodeFactory.instance.nullNode());
+        for (var item : List.of(pinned, absent, explicitNull)) {
+            journal.create(item);
+            assertEquals(item, journal.find(item.chat().chatId(), OWNER));
+        }
+        assertEquals("0.1000000000000000000000000000100",
+                journal.find("exec_typed", OWNER).spec().rawDefinition().get("a/b~c").asText());
+        journal.begin(SESSION, OWNER, "r");
+        var event = journal.emit(SESSION, "tool.result", "r", "reply", "source", definition);
+        assertEquals(event, journal.list(SESSION, 0, 1).get(0));
+    }
+
+    private static Binding withDefinition(String suffix, JsonNode definition) {
+        return new Binding(new RuntimeChatSession("chat_" + suffix, "exec_" + suffix, "exec_" + suffix,
+                "a", "t", "n", "", RuntimeKind.AGENTSCOPE, Instant.now()), OWNER,
+                new RuntimeAgentSpec("a", "t", "n", "key", "agent", "model", "test", 1, "ws",
+                        List.of(), List.of(), Map.of(), definition));
+    }
+
+    @Test void completeCommitsOneOrderedOutcomeAndRetainsLastSuccessAcrossFailureAndCancellation() {
+        var answer = JsonNodeFactory.instance.objectNode().put("text", sample);
+        var result = JsonNodeFactory.instance.objectNode().put("run_id", "first");
+        var terminal = JsonNodeFactory.instance.objectNode().put("status", "succeeded").put("output", sample);
+        journal.begin(SESSION, OWNER, "first");
+        journal.emit(SESSION, "user.message", "first", null, null, null);
+        var end = journal.complete(SESSION, "first", "reply", answer, "session.status_idle",
+                result, DONE, terminal, checkpoint);
+        assertEquals(4, end.seq());
+        assertThrows(IllegalStateException.class, () -> journal.complete(
+                SESSION, "first", "reply", answer, "session.status_idle", result, DONE, terminal, checkpoint));
+
+        assertArrayEquals(checkpoint, journal.begin(SESSION, OWNER, "second"));
+        assertThrows(IllegalStateException.class, () -> journal.complete(
+                SESSION, "first", "reply", answer, "session.status_idle", result, DONE, terminal, checkpoint));
+        var failure = journal.complete(SESSION, "second", null, null, "session.error",
+                null, "session.run_failed", null, null);
+        assertEquals(6, failure.seq());
+        assertArrayEquals(checkpoint, journal.begin(SESSION, OWNER, "third"));
+        var cancelled = journal.complete(SESSION, "third", null, null, "session.interrupted",
+                null, "session.run_cancelled", null, null);
+        assertEquals(8, cancelled.seq());
+
+        try (var reopened = new RuntimeJournal(db, key, 2)) {
+            var events = reopened.transcript(SESSION, 1, 100);
+            assertEquals(List.of("agent.message", "session.status_idle", DONE, "session.error",
+                    "session.run_failed", "session.interrupted", "session.run_cancelled"),
+                    events.stream().map(e -> e.type()).toList());
+            for (int i = 0; i < events.size(); i++) assertEquals(2 + i, events.get(i).seq());
+            assertEquals("reply", events.get(0).replyId());
+            assertTrue(answer.equals(events.get(0).payload()));
+            assertEquals(result, events.get(1).payload());
+            assertEquals(end, events.get(2));
+            assertTrue(terminal.equals(end.payload()));
+            assertArrayEquals(checkpoint, reopened.begin(SESSION, OWNER, "fourth"));
+        }
+    }
+
+    @Test void completeRollsBackAnswerOutcomeTerminalAndOwnershipTogether() throws Exception {
+        var answer = JsonNodeFactory.instance.objectNode().put("text", sample);
+        journal.begin(SESSION, OWNER, "r");
+        journal.emit(SESSION, "user.message", "r", null, null, null);
+        assertThrows(IllegalStateException.class, () -> journal.complete(SESSION, "r", "reply",
+                null, "session.status_idle", null, DONE, null, checkpoint));
+        assertThrows(IllegalStateException.class, () -> journal.complete(SESSION, "r", "reply",
+                answer, "session.error", null, DONE, null, checkpoint));
+        assertThrows(IllegalStateException.class, () -> journal.complete(SESSION, "r", "reply",
+                answer, "session.error", null, "session.run_failed", null, null));
+        assertThrows(IllegalStateException.class, () -> journal.complete(SESSION, "r", null,
+                null, "session.interrupted", null, "session.run_cancelled", null, checkpoint));
+        try (var c = db.getConnection(); var s = c.createStatement()) {
+            s.execute("ALTER TABLE runtime_session ADD CONSTRAINT fail_checkpoint CHECK (checkpoint_seq=0)");
+            assertThrows(IllegalStateException.class, () -> journal.complete(SESSION, "r", "reply",
+                    answer, "session.status_idle", null, DONE, null, checkpoint));
+            assertTrue(journal.list(SESSION, 1, 10).isEmpty());
+            assertEquals(1, journal.messages(SESSION, OWNER, 0, 10).size());
+            assertNull(journal.checkpoint(SESSION, OWNER, 4));
+            assertThrows(IllegalStateException.class, () -> journal.begin(SESSION, OWNER, "second"));
+            try (var rs = s.executeQuery("SELECT terminal_seq FROM runtime_run")) {
+                assertTrue(rs.next());
+                assertNull(rs.getObject(1));
+            }
+            s.execute("ALTER TABLE runtime_session DROP CONSTRAINT fail_checkpoint");
+            var end = journal.complete(SESSION, "r", null, null, "session.error", null,
+                    "session.run_failed", null, null);
+            assertEquals(3, end.seq());
+            assertNull(journal.begin(SESSION, OWNER, "second"));
+        }
+    }
+
+    @Test void historyPagesRequireOwnershipAndRetainOnlyTheLatestSuccessfulCheckpoint() throws Exception {
+        var answer = JsonNodeFactory.instance.objectNode().put("text", sample);
+        assertNull(journal.begin(SESSION, OWNER, "first"));
+        assertTrue(journal.unresolved(SESSION, OWNER, "first"));
+        assertFalse(journal.unresolved(SESSION, OWNER, "second"));
+        journal.emit(SESSION, "user.message", "first", null, null, answer);
+        journal.emit(SESSION, "agent.output.delta", "first", null, null, answer);
+        journal.emit(SESSION, "tool.call", "first", null, null, answer);
+        var first = journal.complete(SESSION, "first", "a", answer, "session.status_idle",
+                null, DONE, null, checkpoint);
+        assertFalse(journal.unresolved(SESSION, OWNER, "first"));
+        assertArrayEquals(checkpoint, journal.checkpoint(SESSION, OWNER, first.seq()));
+        assertArrayEquals(checkpoint, journal.begin(SESSION, OWNER, "second"));
+        for (var wrong : List.of("t/space/user", "tenant/s/user", "tenant/space/u")) {
+            assertNull(journal.history(SESSION, wrong));
+            assertFalse(journal.unresolved(SESSION, wrong, "second"));
+            assertThrows(IllegalStateException.class, () -> journal.messages(SESSION, wrong, 0, 10));
+            assertThrows(IllegalStateException.class, () -> journal.checkpoint(SESSION, wrong, first.seq()));
+        }
+        journal.emit(SESSION, "user.message", "second", null, null, answer);
+        journal.complete(SESSION, "second", null, null, "session.error", null, "session.run_failed", null, null);
+        assertArrayEquals(checkpoint, journal.checkpoint(SESSION, OWNER, first.seq()));
+        assertArrayEquals(checkpoint, journal.begin(SESSION, OWNER, "third"));
+        journal.emit(SESSION, "user.message", "third", null, null, answer);
+        byte[] replacement = UUID.randomUUID().toString().getBytes(StandardCharsets.UTF_8);
+        var third = journal.complete(SESSION, "third", "b", answer, "session.status_idle",
+                null, DONE, null, replacement);
+        journal.closeSession(SESSION, OWNER);
+        assertEquals(binding, journal.history(SESSION, OWNER));
+        assertNull(journal.history(binding.chat().chatId(), OWNER));
+        assertNull(journal.checkpoint(SESSION, OWNER, first.seq()));
+        assertArrayEquals(replacement, journal.checkpoint(SESSION, OWNER, third.seq()));
+        try (var c = db.getConnection(); var s = c.createStatement();
+                var rows = s.executeQuery("SELECT p.checkpoint_seq,s.checkpoint_cipher"
+                        + " FROM runtime_checkpoint p JOIN runtime_session s ON p.session_key=s.id")) {
+            assertTrue(rows.next());
+            assertEquals(third.seq(), rows.getLong(1));
+            assertNull(rows.getBytes(2));
+            assertFalse(rows.next());
+        }
+        var page = journal.messagePage(SESSION, OWNER, 0, 3);
+        assertTrue(page.more());
+        assertEquals(List.of(11L, 10L, 7L), page.events().stream().map(e -> e.seq()).toList());
+        var rest = journal.messagePage(SESSION, OWNER, 7, 2);
+        assertFalse(rest.more());
+        assertEquals(List.of(4L, 1L), rest.events().stream().map(e -> e.seq()).toList());
+        assertTrue(journal.messages(SESSION, OWNER, 1, 2).isEmpty());
+        assertTrue(journal.page(SESSION, 0, 2, true).more());
+        assertEquals(List.of(1L, 3L), journal.page(SESSION, 0, 2, true).events().stream().map(e -> e.seq()).toList());
+        assertFalse(journal.page(SESSION, 12, 1, false).more());
+        assertThrows(IllegalStateException.class, () -> journal.messages(SESSION, OWNER, -1, 10));
+        assertThrows(IllegalStateException.class, () -> journal.checkpoint(SESSION, OWNER, 0));
+    }
+
+    @Test void additiveUpgradeBackfillsExactlyOnceAndPreservesLegacyCipherUntilNextSuccess() throws Exception {
+        var answer = JsonNodeFactory.instance.objectNode().put("text", sample);
+        journal.begin(SESSION, OWNER, "first");
+        journal.emit(SESSION, "user.message", "first", null, null, answer);
+        journal.emit(SESSION, "tool.call", "first", null, null, answer);
+        var end = journal.complete(SESSION, "first", "reply", answer, "session.status_idle", null, DONE, null, checkpoint);
+        try (var c = db.getConnection(); var s = c.createStatement()) {
+            // Convert this test's isolated H2 database to the pre-upgrade layout.
+            s.execute("UPDATE runtime_session SET checkpoint_cipher=(SELECT checkpoint_cipher FROM runtime_checkpoint)");
+            s.execute("DROP TABLE runtime_checkpoint");
+            s.execute("DROP TABLE runtime_message");
+            for (int pass = 0; pass < 2; pass++) {
+                for (var command : script("upgrade-messages-checkpoints")) {
+                    if (!command.isBlank()) s.execute(command);
+                }
+                for (var command : script("verify-messages-checkpoints")) {
+                    if (command.isBlank()) continue;
+                    try (var row = s.executeQuery(command)) {
+                        assertTrue(row.next());
+                        assertEquals(0, row.getInt(1));
+                    }
+                }
+            }
+            try (var row = s.executeQuery("SELECT COUNT(*) FROM runtime_session WHERE checkpoint_cipher IS NOT NULL")) {
+                assertTrue(row.next());
+                assertEquals(1, row.getInt(1));
+            }
+            assertArrayEquals(checkpoint, journal.checkpoint(SESSION, OWNER, end.seq()));
+            assertEquals(2, journal.messages(SESSION, OWNER, 0, 20).size());
+            assertArrayEquals(checkpoint, journal.begin(SESSION, OWNER, "second"));
+            var current = journal.finish(SESSION, "second", DONE, null, new byte[]{42});
+            assertArrayEquals(new byte[]{42}, journal.checkpoint(SESSION, OWNER, current.seq()));
+            assertNull(journal.checkpoint(SESSION, OWNER, end.seq()));
+            try (var row = s.executeQuery("SELECT COUNT(*) FROM runtime_session WHERE checkpoint_cipher IS NOT NULL")) {
+                assertTrue(row.next());
+                assertEquals(0, row.getInt(1));
+            }
+        }
+    }
+
+    private String[] script(String name) throws Exception {
+        try (var input = getClass().getResourceAsStream("/db/runtime/" + name + ".sql")) {
+            return new String(input.readAllBytes(), StandardCharsets.UTF_8)
+                    .replace("ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin", "")
+                    .replace("START TRANSACTION", "SET AUTOCOMMIT FALSE")
+                    .split(";");
+        }
+    }
+}

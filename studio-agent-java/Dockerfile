@@ -65,7 +65,16 @@ ENV STUDIO_ENV=production BUILDER_DATA_PORT=18102
 EXPOSE 18102
 ENTRYPOINT ["/entrypoint","dataplane","java","-Dloader.path=/opt/studio/extensions/","-cp","app.jar","org.springframework.boot.loader.launch.PropertiesLauncher"]
 
+FROM node:24.18.0-bookworm-slim AS pi-sdk
+WORKDIR /opt/studio/pi-native
+COPY studio-agent-java/pi-native/package.json studio-agent-java/pi-native/package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+COPY studio-agent-java/pi-native/worker.mjs studio-agent-java/pi-native/session.mjs ./
+
 FROM java-runtime AS runtime
+COPY --from=pi-sdk /usr/local/bin/node /usr/local/bin/node
+COPY --from=pi-sdk /opt/studio/pi-native ./pi-native
+ENV STUDIO_PI_NODE=/usr/local/bin/node STUDIO_PI_SDK_DIR=/opt/studio/pi-native
 COPY --from=java-build /studio/studio-agent-java/target/studio-agent-java-0.1.0.jar ./studio-agent-java.jar
 COPY --from=java-build /studio/studio-agent-java/target/runtime-libs ./runtime-libs
 ENV STUDIO_ENV=production STUDIO_AGENT_RUNTIME=agentscope STUDIO_AGENT_ENABLED_RUNTIMES=agentscope,pi,google-adk STUDIO_AGENT_RUNTIME_HOST=0.0.0.0 STUDIO_AGENT_RUNTIME_PORT=18108
