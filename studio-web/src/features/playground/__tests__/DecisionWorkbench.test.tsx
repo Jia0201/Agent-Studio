@@ -179,6 +179,7 @@ describe('Session Assets removal, Media Studio UI, and JEV Decision Testbench', 
     await renderWorkbench('video');
     expect(host.querySelector('.media-section-card')).not.toBeNull();
     expect(host.querySelector('.media-ratio-grid')).not.toBeNull();
+    expect(host.querySelector('.topbar-mode-label')).toBeNull();
   });
 
   it('submits JEV decision request without temperature and renders calibrated answers faithfully', async () => {
@@ -221,7 +222,8 @@ describe('Session Assets removal, Media Studio UI, and JEV Decision Testbench', 
     vi.stubGlobal('fetch', fetchMock);
 
     await renderWorkbench('decision');
-    expect(host.textContent).toContain('JEV 结构化决策');
+    expect(host.textContent).toContain('JEV 模型连接');
+    expect(host.querySelector('.topbar-mode-label')).toBeNull();
     expect(host.textContent).not.toContain('会话资产');
 
     const runButton = [...host.querySelectorAll('button')].find((b) =>

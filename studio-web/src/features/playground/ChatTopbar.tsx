@@ -46,6 +46,7 @@ export const ChatTopbar = forwardRef<
       modes={
         <>
           {modalities}
+          <span className="topbar-mode-divider" aria-hidden="true" />
           <div className="segment" aria-label="运行模式">
             <button
               className={!dual ? 'active' : ''}

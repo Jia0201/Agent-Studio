@@ -163,3 +163,31 @@ describe('Agent feedback and safe reconciliation',()=>{
   const f=agentFixture();f.compile.resolve(json({versionId,version:1,sourceDraftRevision:1}));await mountAgent();await fill('Agent 输入','给 Agent 发送消息');await flush(()=>{button('发送消息').click();button('发送消息').click();});f.setRuns([agentRun]);await flush(()=>f.submit.resolve(json({run:agentRun})));await flush();await fill('第二轮','给 Agent 发送消息');await flush(()=>button('发送消息').click());await flush();expect(f.fetch.mock.calls.filter(([url])=>String(url).endsWith('/compile'))).toHaveLength(1);expect(f.fetch.mock.calls.filter(([url,init])=>String(url)==='/api/agent-runs'&&init?.method==='POST')).toHaveLength(2);
  });
 });
+
+it('个人调试提交结果未知时，广场能开启独立会话，返回调试仍可核对且不会重发',async()=>{
+ const fetch=vi.fn(async (url:RequestInfo|URL)=>{
+  if(String(url).endsWith('/compile')) return json({versionId,version:1,sourceDraftRevision:1});
+  if(String(url)==='/api/agent-runs') throw new TypeError('response lost');
+  throw new Error('新会话不应请求历史记录');
+ });
+ vi.stubGlobal('fetch',fetch);
+ function Entry({published}:{published:boolean}) {
+  const debug=useAgentDebug(appId,1,published?'live':null,{scopedSessions:true});
+  return <div>
+   <button disabled={debug.submissionUnknown} onClick={()=>void debug.send('仅调试发送')}>提交</button>
+   <button onClick={debug.newSession}>新会话</button>
+   {debug.messages.map(item=><span key={item.id}>{item.content}</span>)}
+  </div>;
+ }
+ await mount(<Entry published={false}/>);
+ await flush(()=>button('提交').click());
+ expect(button('提交').disabled).toBe(true);
+ await mount(<Entry published/>);
+ expect(button('提交').disabled).toBe(false);
+ expect(host.textContent).not.toContain('仅调试发送');
+ await flush(()=>button('新会话').click());
+ await mount(<Entry published={false}/>);
+ expect(button('提交').disabled).toBe(true);
+ expect(host.textContent).toContain('仅调试发送');
+ expect(fetch.mock.calls.map(([url])=>String(url))).toEqual(['/api/agent-applications/'+appId+'/compile','/api/agent-runs']);
+});

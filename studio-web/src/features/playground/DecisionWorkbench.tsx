@@ -26,6 +26,7 @@ import {
   Select,
   Textarea,
 } from '@/shared/ui';
+import { ModelPicker, type ModelOption } from './ModelPicker';
 import './components/decision.css';
 
 type DecisionQuestionType = 'choice' | 'score' | 'noul';
@@ -225,6 +226,17 @@ export function DecisionWorkbench({
   const selectedDeployment =
     decisionModels.find((item) => item.id === deploymentId) ?? decisionModels[0];
 
+  const decisionModelOptions: ModelOption[] = useMemo(
+    () =>
+      decisionModels.map((item) => ({
+        id: item.id,
+        name: item.name,
+        model: item.config.model,
+        provider: item.sourceName ?? 'Jev 结构化决策',
+      })),
+    [decisionModels]
+  );
+
   const requestPreview = useMemo(
     () => ({
       model: selectedDeployment?.config.model ?? 'jev-latest',
@@ -300,12 +312,7 @@ export function DecisionWorkbench({
     <section className="decision-page" aria-label="决策 JEV 测试台">
       <WorkbenchTopbar
         {...topbar}
-        modes={
-          <>
-            {modalities}
-            <span className="topbar-mode-label">JEV 结构化决策</span>
-          </>
-        }
+        modes={modalities}
       >
         <Button
           variant="ghost"
@@ -330,17 +337,14 @@ export function DecisionWorkbench({
               </Button>
             </div>
             {decisionModels.length > 0 ? (
-              <Select
-                aria-label="选择 JEV 决策模型"
-                value={selectedDeployment?.id ?? ''}
-                onChange={(event) => setDeploymentId(event.target.value)}
-              >
-                {decisionModels.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name} · {item.config.model}
-                  </option>
-                ))}
-              </Select>
+              <ModelPicker
+                side="A"
+                showSide={false}
+                value={selectedDeployment?.id}
+                options={decisionModelOptions}
+                disabled={busy}
+                onChange={setDeploymentId}
+              />
             ) : (
               <div className="decision-note">
                 尚未配置 JEV 决策模型。前往「模型管理 → 新增模型 → 自定义模型」，协议选择
