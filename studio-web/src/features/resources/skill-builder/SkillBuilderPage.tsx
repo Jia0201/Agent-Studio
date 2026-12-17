@@ -152,7 +152,7 @@ function Workspace({b, onHref}: {b: SkillBuilder; onHref: (href: string) => void
           {!!b.validation && !b.testing && !b.validation.valid &&
             <button className="sb-problem sb-review" onClick={() => b.setTesting(true)}>查看文件检查与发布条件 <ArrowRight/></button>}
           {b.script && !b.testing && !b.policy && !b.policies.isPending && !b.validation &&
-            <button className="sb-review" onClick={() => b.setTesting(true)}>配置脚本执行策略 <ArrowRight/></button>}
+            <button className="sb-review" onClick={() => b.setTesting(true)}>选择脚本执行环境 <ArrowRight/></button>}
           <footer>
             {base && <Button size="sm" variant="ghost" disabled={b.locked}
               onClick={() => onHref(studioHref('P13', {resource:base.id}))}>查看详情</Button>}

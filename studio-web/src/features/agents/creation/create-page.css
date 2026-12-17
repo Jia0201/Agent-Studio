@@ -6,6 +6,7 @@
 }
 .creation-form, .creation-actions { width:min(100%,var(--create-width)); flex:none; }
 .creation-form { padding-top:clamp(20px,3.5vh,36px); }
+.creation-form > [role=alert] { color:#a4403b; font-size:12px; }
 .creation-basics { display:grid; gap:18px; grid-template-columns:repeat(2,minmax(0,1fr)); }
 .creation-form .as-field { margin-bottom:18px; min-width:0; align-content:start; }
 .creation-form .as-field label, .creation-form .as-field>span:first-child { font-size:13px; font-weight:600; }

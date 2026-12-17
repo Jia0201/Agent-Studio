@@ -1,4 +1,4 @@
-import { executionErrorText } from '@/features/agents/creation/executionErrors';
+import { publicationErrorText } from '@/features/agents/creation/executionErrors';
 import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -20,7 +20,7 @@ import {
   DialogTitle,
   Select,
 } from '@/shared/ui';
-import { api, errorText } from '@/shared/api/client';
+import { api, type Actor } from '@/shared/api/client';
 import { clientUuid } from '@/shared/lib/uuid';
 import type { AgentDraftDefinition } from '@/features/agents/types';
 import { AgentAvatar } from './AgentIconPicker';
@@ -47,12 +47,20 @@ type Pointer = {
   configurationRevision?: number;
 };
 
-function publishedStreamUrl(path?: string) {
+const uuid = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+
+function externalChatUrl(path: string | undefined, applicationId: string, workspaceId?: string) {
+  // Older platforms omit the route until the first deployment. Only use the authenticated scope.
+  if (path === undefined && workspaceId && uuid.test(workspaceId) && uuid.test(applicationId)) {
+    path = `/agent/chat_stream/${workspaceId}/${applicationId}`;
+  }
   if (!path) return '';
   try {
     const url = new URL(path, window.location.origin);
     if (url.origin !== window.location.origin || url.username || url.password ||
-        url.search || url.hash || !url.pathname.startsWith('/agent/chat_stream/')) return '';
+        url.search || url.hash || url.pathname !== path ||
+        !/^\/agent\/chat_stream\/[^/]+\/[^/]+$/.test(path) ||
+        !path.endsWith('/' + applicationId)) return '';
     return url.href;
   } catch {
     return '';
@@ -101,12 +109,13 @@ export function ReleaseWorkspace({
   >(undefined);
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [publishError, setPublishError] = useState('');
   const [comparison, setComparison] = useState('');
   const [rollback, setRollback] = useState<{
     id: string;
     version?: number;
     key: string;
+    error?: string;
   }>();
 
   const pointer = releases.data?.deployment;
@@ -126,6 +135,8 @@ export function ReleaseWorkspace({
       [
         ['agent-versions', applicationId],
         ['agent-releases', applicationId],
+        ['agent-debug-sessions', applicationId],
+        ['agent-runs', applicationId],
         ['agent-application', applicationId],
         ['agent-applications'],
         ['studio-overview'],
@@ -137,11 +148,11 @@ export function ReleaseWorkspace({
   const publish = async () => {
     if (busy || releases.isPending || releases.isError) return;
     setBusy(true);
-    setError('');
+    setPublishError('');
     setNotice('');
     try {
       if (dirty) {
-        setError('请先返回编排保存修改，再发布版本。');
+        setPublishError('请先返回编排保存修改，再发布版本。');
         return;
       }
       const expectedRevision = revision;
@@ -168,7 +179,7 @@ export function ReleaseWorkspace({
       publishAttempt.current = undefined;
       await refresh();
     } catch (cause) {
-      setError(executionErrorText(cause));
+      setPublishError(publicationErrorText(cause, 'publish'));
     } finally {
       setBusy(false);
     }
@@ -177,7 +188,8 @@ export function ReleaseWorkspace({
   const confirmRollback = async () => {
     if (!rollback || !pointer || busy || releases.isError) return;
     setBusy(true);
-    setError('');
+    setRollback({ ...rollback, error: undefined });
+    setPublishError('');
     setNotice('');
     try {
       await api(`/agent-deployments/${pointer.id}/rollback`, {
@@ -194,14 +206,15 @@ export function ReleaseWorkspace({
       setRollback(undefined);
       await refresh();
     } catch (cause) {
-      setError(executionErrorText(cause));
+      setRollback({ ...rollback, error: publicationErrorText(cause, 'rollback') });
     } finally {
       setBusy(false);
     }
   };
 
-  const streamUrl = releases.data?.channels?.external
-    ? publishedStreamUrl(releases.data.streamPath)
+  const streamUrl = tab === 'api' && releases.data?.channels?.external
+    ? externalChatUrl(releases.data.streamPath, applicationId,
+        pointer === null ? client.getQueryData<Actor>(['actor'])?.workspaceId : undefined)
     : '';
   const history = releases.data?.items ?? [];
   const [latest, ...previous] = versions.data?.items ?? [];
@@ -225,10 +238,10 @@ export function ReleaseWorkspace({
           <span>{notice}</span>
         </div>
       )}
-      {(activeQuery.error || (error && !rollback)) && (
+      {(activeQuery.error || (tab === 'publish' && publishError)) && (
         <div role="alert" className="as-release-banner as-release-banner--err">
           <AlertCircle />
-          <span>{activeQuery.error ? errorText(activeQuery.error) : error}</span>
+          <span>{activeQuery.error ? publicationErrorText(activeQuery.error, 'read') : publishError}</span>
           {activeQuery.isError && (
             <Button size="sm" disabled={busy} onClick={() => void activeQuery.refetch()}>
               重新加载
@@ -250,13 +263,7 @@ export function ReleaseWorkspace({
               <span className={`as-release-pill as-release-pill--${statusTone}`}>
                 {statusLabel}
               </span>
-              <span className="as-release-bar__hint">
-                {dirty
-                  ? '请先在编排中保存改动，再发布为正式版本。'
-                  : pending
-                    ? '可将当前已保存配置发布为正式版本。'
-                    : '当前配置与线上正式版本一致。'}
-              </span>
+              {dirty && <span className="as-release-bar__hint">请先返回编排保存修改。</span>}
             </div>
             <div className="as-release-bar__actions">
               <Button
@@ -433,15 +440,13 @@ export function ReleaseWorkspace({
       )}
 
       {tab === 'api' && releases.isSuccess && (
-        pointer && streamUrl ? (
-          <PublishedApiGuide streamUrl={streamUrl} />
+        streamUrl ? (
+          <PublishedApiGuide streamUrl={streamUrl} published={!!pointer} />
         ) : (
           <div className="as-release-empty-box">
-            <p>{!pointer
-              ? '发布智能体后可查看开放接口。'
-              : !releases.data.channels?.external
-                ? '当前未启用开放接口。'
-                : '未获取到有效的开放接口地址。'}</p>
+            <p>{!releases.data.channels?.external
+              ? '当前未启用开放接口。'
+              : '未获取到有效的开放接口地址。请刷新后重试。'}</p>
           </div>
         )
       )}
@@ -605,9 +610,9 @@ export function ReleaseWorkspace({
           <DialogDescription>
             将线上运行版本直接切换到之前发布的正式版，不产生新版本号。正在运行的请求、历史记录和未发布的编辑草稿保持不变。
           </DialogDescription>
-          {error && (
+          {rollback?.error && (
             <p role="alert" className="form-error">
-              {error}
+              {rollback.error}
             </p>
           )}
           <div className="dialog-actions">

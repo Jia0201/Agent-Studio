@@ -2,6 +2,7 @@ import {useLayoutEffect, useRef} from 'react';
 import {CircleCheck, FlaskConical, Play, RefreshCw, ShieldCheck} from 'lucide-react';
 import {Button, Select} from '@/shared/ui';
 import {readText} from '../lib/skillFiles';
+import {environmentProblem} from '../lib/skillExecution';
 import type {SkillDocument} from '@agent-studio/contracts/skill-workspace';
 import type {SkillBuilder} from './useSkillBuilder';
 
@@ -28,50 +29,49 @@ export function SkillChecks({b}: {b: SkillBuilder}) {
   if (!doc) return null;
   const example = script ? jsonExample(doc) : undefined;
   const problems = validation?.issues ?? [];
-  const approval = problems.some(i => i.rule === 'SKILL_SCRIPT_NOT_APPROVED');
-  const missingNode = problems.some(i => i.rule === 'SANDBOX_RUNTIME_NOT_AVAILABLE');
+  const runtimeIssues = problems.filter(i => environmentProblem(i.rule));
   const missingCheck = problems.some(i => i.rule === 'PYTHON_CHECK_UNAVAILABLE');
-  const findings = problems.filter(i => !['SANDBOX_RUNTIME_NOT_AVAILABLE', 'SKILL_SCRIPT_NOT_APPROVED',
-    'PYTHON_CHECK_UNAVAILABLE'].includes(i.rule));
+  const findings = problems.filter(i => !environmentProblem(i.rule) && i.rule !== 'PYTHON_CHECK_UNAVAILABLE');
   const staticFailed = findings.some(i => i.severity === 'error');
-  const blockedReason = b.policies.isPending ? '正在读取当前空间的执行策略…' :
-    b.policies.isError ? '执行策略读取失败。请刷新后再试。' :
-    !b.policyItems.length ? '当前空间没有可用的脚本策略。请管理员启用脚本沙箱、接入禁网节点并配置草稿调试权限。' :
+  const blockedReason = b.policies.isPending ? '正在读取当前空间的执行环境…' :
+    b.policies.isError ? '执行环境读取失败。请刷新环境列表后再试。' :
+    !b.policyItems.length ? '当前空间没有可用的执行环境。可以先保存草稿，待沙箱可用后刷新环境列表并重新校验。' :
     !doc.entrypoint ? '脚本缺少入口文件，请告诉助手需要运行哪个 Python 文件。' :
-    !b.policy ? '请先选择执行策略。标有「可调试草稿」的策略支持直接运行预览。' :
+    !b.policy ? doc.policyVersionId ? '原执行环境已不可用。请选择当前空间的有效环境并重新校验。' : '请选择支持草稿调试的执行环境。' :
     missingCheck ? '服务端未能完成 Python 检查，请检查 Ruff 0.14.3 配置后重试。' :
     staticFailed ? '请先修复文件检查中的错误，再运行脚本。' :
-    !b.previewRun && (!b.saved || approval) ? '当前策略仅支持已审批的脚本包。请管理员为你的账号和该策略配置草稿调试权限（draftGrants），授权后即可反复试跑。' :
-    !b.previewRun && (missingNode || !base?.capabilities.scriptExecution) ? '当前环境未启用脚本沙箱。请管理员检查节点连接与平台脚本开关。' :
+    runtimeIssues.some(i => i.severity === 'error') ? '请按文件检查提示更新执行环境。' :
+    !b.previewRun && !b.saved ? '此环境不支持直接调试草稿。请选择支持草稿调试的环境，或先保存并校验。' :
+    !b.previewRun && !base?.capabilities.scriptExecution ? '当前沙箱不可用。请刷新环境列表，选择可用环境后重新校验。' :
     !b.canRun ? '当前脚本包信息不完整，请重新检查文件。' : '';
   return <section className="sb-checks" aria-label="Skill 验证">
     {script && <div>
       <div className="sb-test-title">
-        <h3><ShieldCheck/>执行策略</h3>
+        <h3><ShieldCheck/>执行环境</h3>
         <Button size="sm" variant="ghost" disabled={b.locked || b.policies.isFetching}
-          onClick={() => void b.policies.refetch()}><RefreshCw/>刷新策略</Button>
+          onClick={() => void b.policies.refetch()}><RefreshCw/>刷新环境</Button>
       </div>
-      {!!b.policyItems.length && <Select aria-label="执行策略" disabled={b.locked}
+      {!!b.policyItems.length && <Select aria-label="执行环境" disabled={b.locked}
         value={b.policy?.id ?? ''} onValueChange={b.selectPolicy}>
-        <option value="" disabled>{doc.policyVersionId ? '原策略不可用' : '选择执行策略'}</option>
+        <option value="" disabled>{doc.policyVersionId ? '原环境不可用' : '选择执行环境'}</option>
         {b.policyItems.map(item => <option key={item.id} value={item.id}>
-          {item.name} · {item.timeoutSeconds} 秒{item.draftExecution ? ' · 可调试草稿' : ' · 仅已审批包'}
+          {item.name} · {item.timeoutSeconds} 秒{item.draftExecution ? ' · 可调试草稿' : ''}
         </option>)}
       </Select>}
-      {b.previewRun && <p>可直接调试当前文件。改动后可再次运行，保存和发布需单独确认。</p>}
+      {b.previewRun && b.canRun && <p>可直接调试当前文件。保存和发布需单独确认。</p>}
       {!b.policyItems.length && <p className="sb-problem" role="status">{blockedReason}</p>}
       {b.policy && <dl><dt>脚本入口</dt><dd>{doc.entrypoint || '未设置'}</dd>
-        <dt>策略版本</dt><dd><code>{b.policy.id}</code></dd>
+        <dt>环境版本</dt><dd><code>{b.policy.id}</code></dd>
         {b.saved && base?.packageHash && <><dt>包摘要</dt><dd><code>{base.packageHash}</code></dd></>}</dl>}
     </div>}
     <div>
       <h3><CircleCheck/>文件检查</h3>
       <p>{!validation ? (script ? '检查当前文件和 Python 脚本，无需发布。' : b.saved ? '检查已保存的文件和引用。' : '请先确认保存草稿。') :
-        staticFailed ? '检查未通过。' : missingCheck ? 'Python 文件尚未完成检查。' : '静态检查通过。'}</p>
+        missingCheck ? 'Python 文件尚未完成检查。' : staticFailed || !validation.valid ? '检查未通过。' : '静态检查通过。'}</p>
       {findings.map((issue,i) => <p key={i} className={issue.severity === 'error' ? 'sb-problem' : ''}>
         {issue.path} · {issue.line} 行　{issue.message}</p>)}
-      {approval && <p>发布条件未满足。当前脚本包还需要发布审批。</p>}
-      {missingNode && <p>发布条件未满足。平台脚本服务尚未启用。</p>}
+      {runtimeIssues.map((issue,i) => <p key={i} className={issue.severity === 'error' ? 'sb-problem' : ''}>
+        {environmentProblem(issue.rule)?.join('。')}</p>)}
       <Button size="sm" onClick={b.validate} disabled={b.locked || (!script && !b.saved)}>
         {validation ? '重新检查' : '检查文件'}
       </Button>

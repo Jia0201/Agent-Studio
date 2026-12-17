@@ -1,24 +1,128 @@
 // @vitest-environment jsdom
-// Controlled HTTP/DOM fixtures, not an online backend or browser acceptance result.
-import {act,createElement} from 'react';
-import {createRoot,type Root} from 'react-dom/client';
-import {afterEach,beforeEach,describe,it,expect,vi} from 'vitest';
-import {OfficialDebug} from '@/features/records/OfficialDebug';
-import type {AgentRunView} from '@agent-studio/contracts/legacy/agent/executions';
-const runId='11111111-1111-4111-8111-111111111111',sessionId='22222222-2222-4222-8222-222222222222',attemptId='33333333-3333-4333-8333-333333333333',agentId='44444444-4444-4444-8444-444444444444',otherRun='55555555-5555-4555-8555-555555555555';
-const run:AgentRunView={id:runId,sessionId,attemptId,applicationVersionId:agentId,status:'unknown',input:'old uncollected input',result:null,errorCode:null,safeMessage:null,lastSequence:'2',createdAt:'2026-11-01T00:00:00Z',capture:{attempt:'captured',input:'not_captured',startedAt:'not_captured',endedAt:'not_captured'}};
-const payload={capture:{timing:'recorded_only'},frameworkEvent:{reply_id:'real-call'}};
-const items=[{schemaVersion:'agent-event/0.1.0',eventId:'1',eventType:'model.call.started',runId,sourceId:'runtime',sourceEventId:'1',sourceSeq:'1',eventSequence:'1',spanId:agentId,occurredAt:'2026-11-01T00:00:00Z',completeness:'partial',payload},{schemaVersion:'agent-event/0.1.0',eventId:'2',eventType:'model.call.completed',runId,sourceId:'runtime',sourceEventId:'2',sourceSeq:'2',eventSequence:'2',spanId:agentId,occurredAt:'2026-11-01T00:00:10Z',completeness:'partial',payload}];
+import { act, createElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+import { OfficialDebug } from '@/features/records/OfficialDebug';
+import type { AgentRunView } from '@agent-studio/contracts/legacy/agent/executions';
+
+const runId='11111111-1111-4111-8111-111111111111', sessionId='22222222-2222-4222-8222-222222222222',
+  attemptId='33333333-3333-4333-8333-333333333333', agentId='44444444-4444-4444-8444-444444444444',
+  secondRun='55555555-5555-4555-8555-555555555555', traceId='1'.repeat(32), secondTrace='2'.repeat(32), otherTrace='5'.repeat(32);
+const startedAt='2026-11-01T00:00:00Z';
+const run:AgentRunView = {
+  id:runId,sessionId,traceId,agentId,attemptId,applicationVersionId:agentId,status:'unknown',input:'old uncollected input',
+  result:{text:'第一轮回复'},errorCode:null,safeMessage:null,lastSequence:'3',createdAt:startedAt,
+  capture:{attempt:'captured',input:'not_captured',startedAt:'not_captured',endedAt:'not_captured'},
+};
+const second:AgentRunView = {
+  ...run,id:secondRun,traceId:secondTrace,status:'succeeded',input:'第二轮提问',result:{text:'第二轮回复'},
+  capture:{attempt:'captured',input:'captured',startedAt:'not_captured',endedAt:'not_captured'},
+};
+const payload={capture:{timing:'recorded_only'},frameworkEvent:{reply_id:'real-call',model_name:'fixture-model'}};
+function events(id:string) {
+  const partial = {schemaVersion:'agent-event/0.1.0',runId:id,sourceId:'runtime',occurredAt:startedAt,completeness:'partial'};
+  return [
+    {...partial,eventId:'1',eventType:'run.started',sourceEventId:'1',sourceSeq:'1',eventSequence:'1',payload:{run_id:id}},
+    {...partial,eventId:'2',eventType:'model.call.started',sourceEventId:'2',sourceSeq:'2',eventSequence:'2',spanId:agentId,parentSpanId:id,payload},
+    {...partial,eventId:'3',eventType:'model.call.completed',sourceEventId:'3',sourceSeq:'3',eventSequence:'3',spanId:agentId,parentSpanId:id,payload:{...payload,response:null}},
+  ];
+}
+
 let root:Root,host:HTMLDivElement;
-beforeEach(()=>{vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);history.replaceState(null,'','/observability/debug?attempt='+attemptId);host=document.createElement('div');document.body.append(host);root=createRoot(host);});
+beforeEach(()=>{
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
+  history.replaceState(null,'','/observability/debug?attempt='+attemptId);
+  host=document.createElement('div');document.body.append(host);root=createRoot(host);
+});
 afterEach(async()=>{await act(async()=>root.unmount());host.remove();vi.unstubAllGlobals();});
-async function flush(action?:()=>void){await act(async()=>{action?.();await new Promise(resolve=>setTimeout(resolve,20));});}
-async function fill(label:string,value:string){const input=host.querySelector(`input[aria-label="${label}"]`) as HTMLInputElement;await flush(()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));});}
-function response(input:RequestInfo|URL){const path=String(input);if(path.includes(otherRun))return new Response(JSON.stringify({code:'RUN_LOCATOR_NOT_CAPTURED'}),{status:404});if(path.startsWith('/v2/'))return new Response(JSON.stringify({session:{id:sessionId,agentId},configuration:{id:agentId,revision:'1',definition:{name:'fixed configuration'}},runtimeEvents:[],officialEvents:[]}));return new Response(JSON.stringify(path.includes('/events')?{items,nextCursor:'2',run}:{run}));}
-describe('Debug locator interaction with controlled fixtures',()=>{
- it('opens an Attempt-only link and displays unknown/capture states without requiring a Session',async()=>{const fetch=vi.fn(async(input:RequestInfo|URL)=>response(input));vi.stubGlobal('fetch',fetch);await flush(()=>root.render(createElement(OfficialDebug,{embedded:true,onHref:()=>undefined})));await flush();expect((host.querySelector('input[aria-label="Debug Session ID"]') as HTMLInputElement).required).toBe(false);expect((host.querySelector('input[aria-label="Debug Session ID"]') as HTMLInputElement).value).toBe(sessionId);expect(host.textContent).toContain(attemptId);expect(host.textContent).toContain('结果未知');expect(host.textContent).toContain('执行耗时：未采集');expect(host.textContent).not.toContain('old uncollected input');expect(host.textContent).not.toContain('10.00 s');expect(fetch).toHaveBeenCalledTimes(3);});
- it('selecting a call changes URL location without refetching the same run',async()=>{const fetch=vi.fn(async(input:RequestInfo|URL)=>response(input));vi.stubGlobal('fetch',fetch);const navigate=(href:string)=>{history.replaceState(null,'',href);root.render(createElement(OfficialDebug,{embedded:true,onHref:navigate}));};await flush(()=>root.render(createElement(OfficialDebug,{embedded:true,onHref:navigate})));await flush();const count=fetch.mock.calls.length;await flush(()=>(host.querySelector('.od-row') as HTMLButtonElement).click());expect(location.search).toContain('call=');expect(fetch).toHaveBeenCalledTimes(count);expect(host.textContent).toContain('仅落库时间');});
- it('a cold locator error removes old run evidence instead of retaining another run',async()=>{const fetch=vi.fn(async(input:RequestInfo|URL)=>response(input));vi.stubGlobal('fetch',fetch);const navigate=(href:string)=>{history.replaceState(null,'',href);root.render(createElement(OfficialDebug,{embedded:true,onHref:navigate}));};await flush(()=>root.render(createElement(OfficialDebug,{embedded:true,onHref:navigate})));await flush();expect(host.textContent).toContain('fixed configuration');await fill('Debug Run ID',otherRun);await fill('Debug Attempt ID','');await fill('Debug Session ID','');await flush(()=>[...host.querySelectorAll('button')].find(button=>button.textContent==='查看运行')!.click());await flush();expect(host.textContent).toContain('尚未采集定位索引');expect(host.textContent).not.toContain('fixed configuration');expect(host.querySelectorAll('.od-row')).toHaveLength(0);});
- it('an explicitly collected null response stays visible as null',async()=>{vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL)=>{if(String(input).includes('/events'))return new Response(JSON.stringify({items:[items[0],{...items[1],payload:{...payload,response:null}}],nextCursor:'2',run}));return response(input);}));await flush(()=>root.render(createElement(OfficialDebug,{embedded:true,onHref:()=>undefined})));await flush();const detail=[...host.querySelectorAll('.od-details details')].find(node=>node.querySelector('summary')?.textContent==='实际模型响应');expect(detail?.querySelector('pre')?.textContent).toBe('null');});
- it('an experience preview locator requires its own session and does not search global attempts',async()=>{history.replaceState(null,'','/observability/debug?'+new URLSearchParams({experience:agentId,attempt:attemptId}));const fetch=vi.fn();vi.stubGlobal('fetch',fetch);await flush(()=>root.render(createElement(OfficialDebug,{embedded:true,onHref:()=>undefined})));await flush();expect((host.querySelector('input[aria-label="Debug Session ID"]') as HTMLInputElement).required).toBe(true);expect(host.textContent).toContain('体验预览定位需要');expect(fetch).not.toHaveBeenCalled();});
+async function flush(action?:()=>void){await act(async()=>{action?.();await new Promise(resolve=>setTimeout(resolve,24));});}
+const button=(label:string)=>[...host.querySelectorAll('button')].find(item=>item.textContent?.trim()===label)!;
+async function fill(value:string){
+  const input=host.querySelector('input[aria-label="搜索调试对话"]') as HTMLInputElement;
+  await flush(()=>{
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,value);
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+}
+function response(input:RequestInfo|URL){
+  const path=String(input);
+  if(path.includes(otherTrace))return Response.json({code:'RUN_LOCATOR_NOT_CAPTURED'},{status:404});
+  if(path.includes('/agent-debug/sessions'))return Response.json({
+    items:[{sessionId,agentId,title:'测试调试对话',createdAt:startedAt,updatedAt:startedAt,lastRunId:secondRun,traceId:secondTrace,canDelete:true}],
+    page:1,pageSize:10,total:1,
+  });
+  if(path.includes('/agent-sessions/'))return Response.json({items:[run,second]});
+  if(path.startsWith('/v2/'))return Response.json({
+    session:{id:sessionId,agentId},configuration:{id:agentId,revision:'1',definition:{name:'fixed configuration'}},runtimeEvents:[],officialEvents:[],
+  });
+  const selected=path.includes(secondRun)||path.includes(secondTrace)?second:run;
+  return Response.json(path.includes('/events')?{items:events(selected.id),nextCursor:'3',run:selected}:{run:selected});
+}
+function mount() {
+  const navigate=(href:string)=>{history.replaceState(null,'',href);render();};
+  const render=()=>root.render(createElement(OfficialDebug,{embedded:true,onHref:navigate}));
+  return flush(render);
+}
+
+describe('Debug conversations, graph and evidence',()=>{
+  it('opens a conversation on its latest round and switches the whole graph to an older round',async()=>{
+    history.replaceState(null,'','/observability/debug');
+    vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL)=>response(input)));
+    const writeText=vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText}});
+    await mount();
+    await flush(()=>(host.querySelector('.od-conversation__open') as HTMLButtonElement).click());
+    expect(button('第 2 轮').getAttribute('aria-pressed')).toBe('true');
+    expect(host.textContent).toContain('第二轮提问');
+    expect(host.textContent).toContain('第二轮回复');
+    expect(host.textContent).toContain(agentId);
+    await flush(()=>button('第 1 轮').click());
+    expect(button('第 1 轮').getAttribute('aria-pressed')).toBe('true');
+    expect(host.textContent).toContain('第一轮回复');
+    expect(host.textContent).not.toContain('第二轮回复');
+    await flush(()=>(host.querySelector('.od-conversation .od-copy') as HTMLButtonElement).click());
+    expect(writeText).toHaveBeenCalledWith(traceId);
+    Reflect.deleteProperty(navigator,'clipboard');
+  });
+  it('opens a legacy Attempt-only link and preserves unknown timing and input capture',async()=>{
+    vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL)=>response(input)));
+    await mount();
+    expect(host.textContent).toContain(sessionId);
+    expect(host.textContent).toContain(traceId);
+    expect(host.textContent).toContain('结果未知');
+    expect(host.textContent).toContain('耗时未采集');
+    expect(host.textContent).not.toContain('old uncollected input');
+  });
+  it('selects a linked model without refetching the run and retains a captured null result',async()=>{
+    const fetch=vi.fn(async(input:RequestInfo|URL)=>response(input));
+    vi.stubGlobal('fetch',fetch);
+    await mount();
+    const count=fetch.mock.calls.length;
+    expect(host.querySelectorAll('.od-edge')).toHaveLength(2);
+    await flush(()=>(host.querySelector('[data-kind="model"]') as HTMLButtonElement).click());
+    expect(location.search).toContain('call=');
+    expect(fetch).toHaveBeenCalledTimes(count);
+    expect(host.textContent).toContain('fixture-model');
+    expect(host.textContent).toContain('仅落库时间');
+    expect(host.textContent).toContain('实际模型响应');
+    expect([...host.querySelectorAll('.od-step__content pre')].some(pre=>pre.textContent==='null')).toBe(true);
+  });
+  it('removes the previous graph when a different Trace ID cannot be located',async()=>{
+    vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL)=>response(input)));
+    await mount();
+    expect(host.textContent).toContain('fixed configuration');
+    await fill(otherTrace);
+    await flush(()=>button('定位').click());
+    expect(location.search).toBe('?trace='+otherTrace);
+    expect(host.textContent).toContain('尚未采集定位索引');
+    expect(host.textContent).not.toContain('fixed configuration');
+    expect(host.querySelectorAll('.od-graph-node')).toHaveLength(0);
+  });
+  it('experience links without their own session never request the global index',async()=>{
+    history.replaceState(null,'','/observability/debug?'+new URLSearchParams({experience:agentId,attempt:attemptId}));
+    const fetch=vi.fn();vi.stubGlobal('fetch',fetch);
+    await mount();
+    expect(host.textContent).toContain('体验预览定位需要');
+    expect(fetch).not.toHaveBeenCalled();
+  });
 });

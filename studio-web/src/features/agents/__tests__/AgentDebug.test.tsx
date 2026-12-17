@@ -15,6 +15,21 @@ const event=(sequence:string,patch:Partial<AgentEvent>={}):AgentEvent=>({schemaV
 const noop=()=>undefined;
 
 describe('AgentScope 真实运行展示契约',()=>{
+  it('发送失败只在消息中显示一次原因，保留可重试的输入和其他操作错误',()=>{
+    const reason='当前执行服务未启用多成员协作。';
+    const draft='介绍一下你的核心能力与适用场景';
+    const render=(error:string)=>renderToStaticMarkup(createElement(AgentConversationWorkspace,{
+      state:'ready',messages:[{id:'attempt',sequence:'0',role:'user',content:draft,createdAt:run.createdAt,
+        deliveryState:'failed',deliveryMessage:reason}],sessionId:'发送后创建',mode:'web',draft,error,
+      onDraftChange:noop,onModeChange:noop,onSend:noop,
+    }));
+    const html=render(reason);
+    expect(html.split(reason)).toHaveLength(2);
+    expect(html).toContain('发送失败');
+    expect(html).toContain(draft+'</textarea>');
+    expect(html).toMatch(/aria-label="发送消息">/);
+    expect(render('关闭会话失败')).toContain('关闭会话失败');
+  });
   it('只认可相同请求编号、提交会话和冻结版本的持久输入事件',()=>{
     const request={applicationId:'app', key:'key-a',body:{applicationVersionId:run.applicationVersionId,sessionId:run.sessionId,input:run.input}};
     const response={accepted:true,sessionId:run.sessionId,run:null,receipt:{studio:{requestKey:request.key},inputEventSeq:'9007199254740993',inputEventId:'source-a'}};
@@ -102,6 +117,8 @@ describe('AgentScope 真实运行展示契约',()=>{
   });
   it('执行前配置加载失败允许再次发送；丢失响应仍保留幂等核对',()=>{
     expect(isAgentSubmissionUnknown(new ApiError('加载失败',503,'RUNTIME_LOAD_FAILED'))).toBe(false);
+    expect(isAgentSubmissionUnknown(new ApiError('未接入原生服务',503,'AGENTSCOPE_NATIVE_UNAVAILABLE'))).toBe(false);
+    expect(isAgentSubmissionUnknown(new ApiError('上游调用失败',503,'AGENTSCOPE_NATIVE_CALL_FAILED'))).toBe(true);
     expect(isAgentSubmissionUnknown(new ApiError('官方回执未知',409,'DELIVERY_RESULT_UNKNOWN'))).toBe(true);
     expect(isAgentSubmissionUnknown(new ApiError('会话创建回执未知',409,'SESSION_PROVISIONING_RESULT_UNKNOWN'))).toBe(true);
     expect(isAgentSubmissionUnknown(new ApiError('未知服务错误',503))).toBe(true);
@@ -130,7 +147,38 @@ describe('AgentScope 真实运行展示契约',()=>{
     const messages=agentRunMessages([{...run,status:'running',result:null}],run.id,[event('1',{eventType:'agent.output.delta',payload:{memberKey:'A',delta:'片段'}}),event('2',{eventType:'agent.instance.completed',payload:{memberKey:'A',output:'完整 A'}}),event('3',{eventType:'agent.output.delta',payload:{memberKey:'B',delta:'进行中 B'}})]);
     expect(messages.slice(1).map(item=>[item.memberLabel,item.content])).toEqual([['A','完整 A'],['B','进行中 B']]);
   });
-  it('手机预览显示原 Run 的失败信息和 ID，保持人工核对入口',()=>{
+  it.each([
+    ['HTTP_401','身份验证','凭据'], ['HTTP_403','拒绝了本次请求','访问限制'],
+    ['HTTP_429','限制了本次请求','可用额度'], ['TIMEOUT','等待模型响应超时','超时设置'],
+    ['CONNECTION','连接异常','网络连通性'], ['TOOL_CONTINUATION','无法接续工具调用','避免重复操作'],
+    ['DNS','无法解析','域名'], ['TLS','安全的模型连接','证书'],
+    ['TRUNCATED','模型响应中断','执行记录'], ['PROTOCOL','无法读取','接口协议'],
+  ])('官方服务包装的模型错误 %s 在错误卡片中只展示原因和处理方式',(category,reason,next)=>{
+    const html=renderToStaticMarkup(createElement(AgentConversationWorkspace,{state:'ready',messages:[],
+      run:{...run,status:'failed',result:null,errorCode:'turn_failed',safeMessage:'MODEL_RESPONSE_UNAVAILABLE_'+category},
+      sessionId:run.sessionId,mode:'web',draft:'',onDraftChange:noop,onModeChange:noop,onSend:noop}));
+    const card=html.split('class="as-run-error"')[1]?.split('</p>')[0];
+    expect(card).toContain(reason);
+    expect(card).toContain(next);
+    expect(html).not.toMatch(/turn_failed|MODEL_RESPONSE|Run run-1|自动重发/);
+    expect(card).not.toContain('run-1');
+  });
+  it('识别未知工具结果和已知业务文案，不展示异常原文或底层阶段',()=>{
+    const failure=(code:string,safeMessage:string,sessionId=run.sessionId)=>renderToStaticMarkup(
+      createElement(AgentConversationWorkspace,{state:'ready',messages:[],sessionId,mode:'web',draft:'',
+        run:{...run,status:'failed',result:null,error:{stage:'internal_stage',code,safeMessage,retryable:true}},
+        onDraftChange:noop,onModeChange:noop,onSend:noop}));
+    const unknown=failure('turn_failed','NATIVE_TOOL_RESULT_UNKNOWN');
+    expect(unknown).toContain('工具执行结果未知');
+    expect(unknown).toContain('确认前不要重复提交');
+    expect(unknown).not.toMatch(/NATIVE_TOOL|internal_stage|turn_failed/);
+    expect(failure('MANAGED_MEMBER_FORBIDDEN','internal error')).toContain('核对入口成员和工具授权');
+    const hidden=failure('turn_failed','请求失败 Trace: secret HTTP_403');
+    expect(hidden).toContain('暂时无法确定原因');
+    expect(hidden).not.toMatch(/secret|HTTP_403|拒绝了本次请求/);
+    expect(failure('turn_failed','MODEL_RESPONSE_UNAVAILABLE_HTTP_403','other')).not.toContain('as-run-error');
+  });
+  it('手机预览保留中断说明、会话运行关联和人工核对入口',()=>{
     const html=renderToStaticMarkup(createElement(AgentConversationWorkspace,{state:'ready',messages:[],run:{...run,status:'unknown',result:null,errorCode:'SUBMIT_UNKNOWN',safeMessage:'连接中断，结果尚未确认'},sessionId:run.sessionId,mode:'mobile',draft:'',onDraftChange:noop,onModeChange:noop,onSend:noop,onReconcile:noop}));
     expect(html).toContain('连接中断，结果尚未确认');expect(html).toContain('run-1');expect(html).toContain('核对本次提交');expect(html).toContain('aria-label="发送消息" disabled');
   });

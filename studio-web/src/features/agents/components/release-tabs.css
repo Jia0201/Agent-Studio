@@ -20,6 +20,15 @@
   flex-shrink: 0;
 }
 
+.as-release-tabs .as-release-banner--err > span {
+  white-space: pre-line;
+}
+
+.as-release-tabs .as-release-banner--err > svg {
+  align-self: flex-start;
+  margin-top: 3px;
+}
+
 .as-release-tabs .as-release-overview > :only-child {
   grid-column: 1 / -1;
 }

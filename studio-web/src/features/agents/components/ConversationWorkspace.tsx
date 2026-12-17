@@ -1,3 +1,6 @@
+import { ConversationRecords, type ConversationExecution } from './ConversationRecords';
+import { conversationRows } from '../lib/conversationRecords';
+import { conversationFailure } from '../lib/conversationFailure';
 import { ScriptModePicker } from './ScriptModePicker';
 import type { ScriptModeControl } from '../hooks/useAgentPython';
 import type { ToolReview } from '../hooks/useToolConfirmations';
@@ -10,6 +13,7 @@ import {
   Check,
   Copy,
   MessageSquarePlus,
+  PanelLeft,
   Monitor,
   RefreshCw,
   Smartphone,
@@ -17,7 +21,7 @@ import {
   Square,
 } from 'lucide-react';
 import { Tooltip } from '@/shared/ui';
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { CitedAnswer } from '@/features/knowledge/CitedAnswer';
 import { A2uiMessage } from '@/shared/ui/A2uiMessage';
 import { formatA2uiUserAction, type A2uiUserAction } from '@agent-studio/contracts/a2ui';
@@ -32,6 +36,7 @@ import type { PlanProgress } from '../hooks/useAgentDebug';
 import { AgentDataState, AgentSkeleton, AgentStatusBadge } from './AgentState';
 import type { AgentRuntimeId } from '@/shared/api/runtimeApi';
 import { RuntimeEngineSelector } from './RuntimeEngineSelector';
+import type { SessionRunner } from '../lib/sessionRunner';
 
 const STARTER_PROMPTS = [
   '介绍一下你的核心能力与适用场景',
@@ -46,9 +51,11 @@ export function AgentConversationWorkspace({
   agentGoal,
   agentIcon,
   runtime,
+  runner,
   experienceMode = false,
   state,
   messages,
+  execution,
   run,
   progress,
   toolReview,
@@ -69,6 +76,7 @@ export function AgentConversationWorkspace({
   onSendText,
   onCancel,
   onRefresh,
+  history,
   onNewSession,
   onReconcile,
 }: {
@@ -80,9 +88,11 @@ export function AgentConversationWorkspace({
   agentGoal?: string;
   agentIcon?: AgentIcon | null;
   runtime?: AgentRuntimeId;
+  runner?: SessionRunner;
   experienceMode?: boolean;
   state: DataState;
   messages: AgentMessageView[];
+  execution?: ConversationExecution;
   run?: AgentRunView | null;
   sessionId: string;
   mode: 'web' | 'mobile';
@@ -101,6 +111,7 @@ export function AgentConversationWorkspace({
   onSendText?: (text: string) => void;
   onCancel?: () => void;
   onRefresh?: () => void;
+  history?: {open: boolean; toggle: () => void};
   onNewSession?: () => void;
   onReconcile?: () => void;
 }) {
@@ -171,6 +182,16 @@ export function AgentConversationWorkspace({
 
   const showWelcome =
     !run && messages.length === 0 && (state === 'empty' || state === 'ready');
+  const activity = mode === 'web' && (!experienceMode || history) && state === 'ready' ? execution : undefined;
+  const rows = conversationRows(messages, activity?.runs ?? [], sessionId, activity ? run : null);
+  const wrapReply = (turn: AgentRunView | undefined, content: ReactNode) => turn
+    ? <ConversationRecords run={turn} current={turn.id===run?.id && turn.sessionId===run.sessionId ? activity : undefined}
+        onRefresh={onRefresh}>{content}</ConversationRecords>
+    : content;
+  const failure = run?.sessionId === sessionId ? conversationFailure(run) : undefined;
+  const latest = messages.at(-1);
+  const failedMessageShowsError = latest?.role === 'user' && latest.deliveryState === 'failed'
+    && latest.deliveryMessage === error;
 
   return (
     <div
@@ -178,7 +199,7 @@ export function AgentConversationWorkspace({
       data-run-id={run?.id}
       data-session-id={sessionId}
     >
-      <div className="as-chat-v2__bar">
+      <div className="as-chat-v2__bar" data-debug={history ? true : undefined}>
         <div className="as-chat-v2__bar-left">
           {!hideModeSwitch && (
             <div className="as-segment" role="group" aria-label="对话视图">
@@ -201,6 +222,12 @@ export function AgentConversationWorkspace({
             </div>
           )}
 
+          {history && <Tooltip content={history.open ? '收起历史会话' : '查看历史会话'}>
+            <button className="as-chat-tool-btn" type="button" aria-label="历史会话"
+              aria-expanded={history.open} onClick={history.toggle}>
+              <PanelLeft aria-hidden="true"/>
+            </button>
+          </Tooltip>}
           <div className="as-chat-session-pill">
             <span className="as-chat-session-pill__label">会话</span>
             <code title={hasRealSession ? sessionId : undefined}>
@@ -224,14 +251,16 @@ export function AgentConversationWorkspace({
         </div>
 
         <div className="as-chat-v2__bar-right">
-          <RuntimeEngineSelector
+          {!history && <RuntimeEngineSelector
             compact
             agentId={agentId}
             value={runtime}
+            runner={runner}
+            managedAccess={files?.managedDebug ? {files: files.enabled, python: !!scriptControl} : undefined}
             disabled={Boolean(active) || submitting}
             onEngineChanged={() => onNewSession?.()}
-          />
-          {onRefresh && (
+          />}
+          {!history && onRefresh && (
             <Tooltip content="刷新运行状态">
               <button
                 className="as-chat-tool-btn"
@@ -315,9 +344,9 @@ export function AgentConversationWorkspace({
             </div>
           )}
 
-          {messages.map((message) => (
+          {rows.map(({ message, execution: turn }) => (
             <article
-              key={message.id}
+              key={turn ? turn.id + ':reply' : message.id}
               className={`as-message as-message--${message.role}`}
               data-sequence={message.sequence}
             >
@@ -334,7 +363,7 @@ export function AgentConversationWorkspace({
                     <small className="as-message-member-name">
                       {message.memberLabel ?? agentName ?? 'Agent'}
                     </small>
-                    <div className="as-message__prose">
+                    {wrapReply(turn, message.content && <div className="as-message__prose">
                       <A2uiMessage
                         text={message.content}
                         renderMarkdown={(chunk) => (
@@ -353,7 +382,7 @@ export function AgentConversationWorkspace({
                           }
                         }}
                       />
-                    </div>
+                    </div>)}
                   </>
                 ) : (
                   <>
@@ -400,7 +429,7 @@ export function AgentConversationWorkspace({
             />
           )}
 
-          {active && !waiting && (!progress || run.status === 'cancel_requested') && (
+          {active && !waiting && (!activity || run.status === 'cancel_requested') && (!progress || run.status === 'cancel_requested') && (
             <div className="as-run-progress" role="status">
               <AgentStatusBadge status={run.status} />
               <span>
@@ -415,25 +444,13 @@ export function AgentConversationWorkspace({
             </div>
           )}
 
-          {run && (run.error || run.errorCode || run.status === 'unknown') && (
+          {failure && (
             <div className="as-run-error" role="alert">
               <div className="as-run-error__head">
                 <AlertCircle aria-hidden="true" />
-                <strong>
-                  {run.status === 'unknown'
-                    ? '执行结果未知，请先核对运行记录'
-                    : run.error?.code || run.errorCode || '运行未完成'}
-                </strong>
+                <strong>{failure.title}</strong>
               </div>
-              <p>
-                {run.error?.safeMessage ||
-                  run.safeMessage ||
-                  '不能确认上游执行结果，系统不会自动重新提交。'}
-              </p>
-              <div className="as-run-error__meta">
-                <code>Run {run.id}</code>
-                {run.error?.stage && <small>阶段：{run.error.stage}</small>}
-              </div>
+              <p>{failure.action}</p>
             </div>
           )}
 
@@ -453,7 +470,7 @@ export function AgentConversationWorkspace({
           {disabledReason && (
             <p className="as-composer-notice">{disabledReason}</p>
           )}
-          {error && state !== 'error' && (
+          {error && state !== 'error' && !failedMessageShowsError && (
             <p className="as-composer-notice as-error" role="alert">
               {error}
             </p>
@@ -473,7 +490,8 @@ export function AgentConversationWorkspace({
           )}
 
           <form className="as-chat-composer" onSubmit={submit}>
-            <SessionFileNotice draft={files} disabled={blocked}/>
+            <SessionFileNotice draft={files} disabled={blocked}
+              showGuidance={runner !== 'managed' || !!files?.files.length}/>
             <textarea
               ref={textarea}
               value={draft}

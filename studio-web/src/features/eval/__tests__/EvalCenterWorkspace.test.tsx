@@ -10,6 +10,7 @@ import { ObservationWorkspace } from '@/features/records/ObservationWorkspace';
 
 let host: HTMLDivElement;
 let root: Root;
+const member = { tenantId: 'tenant', workspaceId: 'space', userId: 'user', role: 'member', tenantRole: 'member' };
 
 const flush = async (work?: () => void) => {
   await act(async () => {
@@ -353,6 +354,7 @@ describe('EvalCenterWorkspace (Agent Evals + Skills Evals + Templates)', () => {
     );
 
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(['actor'], member);
     await flush(() =>
       root.render(
         createElement(
@@ -402,9 +404,36 @@ describe('EvalCenterWorkspace (Agent Evals + Skills Evals + Templates)', () => {
     expect(host.textContent).toContain('skill_trigger_f1');
   });
 
-  it('ObservationWorkspace no longer renders the removed Agent 运行 tab', async () => {
+  it('does not present a slow or failed evaluation request as an empty workspace', async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      if (!String(input).includes('/api/eval/')) return Response.json({ items: [] });
+      await pending;
+      return Response.json({ code: 'EVALUATION_UNAVAILABLE' }, { status: 503 });
+    }));
+    const client = new QueryClient();
+    client.setQueryData(['actor'], member);
+    await flush(() => root.render(
+      <QueryClientProvider client={client}><EvalCenterWorkspace onHref={vi.fn()} /></QueryClientProvider>
+    ));
+    expect(host.textContent).toContain('正在读取目录');
+    expect(host.textContent).not.toMatch(/暂无评测集|运行首次实验|评测集 \(0\)/);
+    await flush(finish);
+    await flush();
+    expect(host.textContent).toContain('评测服务暂不可用');
+    expect(host.textContent).not.toMatch(/暂无评测集|运行首次实验|评测集 \(0\)/);
+    const experiments = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+      .find(button => button.textContent?.startsWith('实验 ('));
+    await flush(() => experiments!.click());
+    expect(host.textContent).toContain('目录读取失败');
+    expect(host.textContent).not.toContain('尚未执行评测实验');
+  });
+
+  it('lets a member read OTel data without granting direct write access', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ items: [], total: 0 }))));
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(['actor'], member);
     await flush(() =>
       root.render(
         createElement(
@@ -435,6 +464,9 @@ describe('EvalCenterWorkspace (Agent Evals + Skills Evals + Templates)', () => {
     expect(host.textContent).toContain('模型记录');
     expect(host.textContent).toContain('模型统计');
     expect(host.textContent).not.toContain('Agent 运行');
+    expect(host.textContent).not.toContain('观测数据读取失败');
+    expect(client.getQueryData(['otel-traces', 'space', 'user', 'member', 'tenant', '', 'all', false, 0]))
+      .toEqual({ items: [], total: 0 });
     const demo = [...host.querySelectorAll('button')].find(b => b.textContent?.includes('写入示例 Trace'));
     expect(demo?.disabled).toBe(true);
     expect(demo?.textContent).toContain('只读');

@@ -324,6 +324,30 @@ describe('首页正式创建会话', () => {
     expect(writes).toEqual([]);
   });
 
+  it('首页按底座回显原生压缩参数，非法值阻止后台同步，显式 0 可保存', async () => {
+    index.sandboxMode = 'execution';
+    serve(({body,key}) => {
+      if (body.action !== 'save') throw Error('意外操作');
+      return Response.json({...session, revision:2, lastRequestKey:key, draft:body.draft, saved:body.draft});
+    });
+    const current = {...draft,runtime:'pi' as const, execution:{
+      ...initialExecution(), piCompaction:{reserveTokens:4000,keepRecentTokens:2000},
+    }};
+    await mount({...session,draft:current,saved:current});
+    expect(field('预留 Token').value).toBe('4000');
+    expect(field('保留最近消息 Token').value).toBe('2000');
+    await fill('预留 Token','65535');
+    await advance();
+    expect(button('保存 Agent').disabled).toBe(true);
+    expect(writes).toHaveLength(0);
+    await fill('预留 Token','0');
+    await click('保存 Agent');
+    expect(writes).toHaveLength(1);
+    expect(writes[0].body).toMatchObject({action:'save',draft:{runtime:'pi',execution:{
+      piCompaction:{reserveTokens:0,keepRecentTokens:2000},
+    }}});
+  });
+
   it('知识库挂载只保存标识和修订号，预览展示真实名称', async () => {
     serve(({body, key}) => {
       if (body.action !== 'save') throw Error('意外操作');

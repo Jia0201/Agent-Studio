@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { QueryClient } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { workbenchScope } from '@/shared/api/workbenchServices';
@@ -16,12 +17,15 @@ afterEach(() => vi.unstubAllGlobals());
 
 it('uses only the active session and query scope for evaluation and read-only telemetry', async () => {
   const client = new QueryClient();
-  client.setQueryData(['actor'], { workspaceId: 'space-a', userId: 'user-a', role: 'admin' });
+  const member = { tenantId: 'tenant-a', workspaceId: 'space-a', userId: 'user-a', role: 'member', tenantRole: 'member' };
+  client.setQueryData(['actor'], member);
   const initial = workbenchScope(client);
-  client.setQueryData(['actor'], { workspaceId: 'space-b', userId: 'user-a', role: 'admin' });
-  expect(workbenchScope(client)).not.toEqual(initial);
-  client.setQueryData(['actor'], { workspaceId: 'space-a', userId: 'user-b', role: 'admin' });
-  expect(workbenchScope(client)).not.toEqual(initial);
+  expect(initial.slice(0, 3)).toEqual(['space-a', 'user-a', 'member']);
+  client.setQueryData(['otel-traces', ...initial], {items: ['private']});
+  for (const change of [{ tenantId: 'tenant-b' }, { workspaceId: 'space-b' }, { userId: 'user-b' }, { role: 'admin' }]) {
+    client.setQueryData(['actor'], { ...member, ...change });
+    expect(client.getQueryData(['otel-traces', ...workbenchScope(client)])).toBeUndefined();
+  }
   client.clear();
   await fetchOtelOverview();
   await fetchOtelTraces({ q: 'a&space_id=x', status: 'ok', hasAnomalies: true });
@@ -80,9 +84,27 @@ it('keeps the edit key and revision, generates independent keys for other writes
   expect(new Set(keys).size).toBe(requests.length);
 });
 
-it('distinguishes insufficient permission from unknown submission and does not retry', async () => {
-  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ code: 'SPACE_ADMIN_REQUIRED' }, { status: 403 }));
-  await expect(fetchOtelOverview()).rejects.toThrow('没有此空间');
+it.each([
+  [401, 'UNAUTHENTICATED', '登录已过期'],
+  [403, 'WORKSPACE_FORBIDDEN', '成员资格'],
+  [403, 'CROSS_ORIGIN_DENIED', '来源'],
+  [403, 'FORBIDDEN', '拒绝'],
+  [503, 'OBSERVABILITY_NOT_CONFIGURED', '服务尚未配置'],
+  [502, 'OBSERVABILITY_UNAVAILABLE', '服务暂不可用'],
+  [502, 'OBSERVABILITY_SCOPE_MISMATCH', '空间'],
+  [500, 'UNEXPECTED', '服务暂不可用'],
+] as const)('maps observation %s %s without disclosing service errors', async (status, code, hint) => {
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ code, message: '内部响应原文' }, { status }));
+  const failure = await fetchOtelOverview().catch((err: Error) => err);
+  expect(failure).toBeInstanceOf(Error);
+  expect((failure as Error).message).toContain(hint);
+  expect((failure as Error).message).not.toMatch(/管理员|内部响应原文/);
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it('distinguishes service authentication from unknown submission and does not retry', async () => {
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ code: 'EVALUATION_SERVICE_UNAUTHORIZED' }, { status: 503 }));
+  await expect(runSkillEval({ suite_id: 'suite' })).rejects.toThrow('服务认证失败');
   vi.mocked(fetch).mockResolvedValueOnce(Response.json({ code: 'EVALUATION_RESULT_UNKNOWN' }, { status: 503 }));
   await expect(runSkillEval({ suite_id: 'suite' })).rejects.toThrow('提交结果未知');
   expect(fetch).toHaveBeenCalledTimes(2);

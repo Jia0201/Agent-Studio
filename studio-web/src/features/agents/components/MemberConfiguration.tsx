@@ -39,6 +39,8 @@ import { NameText } from '@/shared/ui/NameText';
 import { MemberParameters } from './MemberParameters';
 import { RuntimeEngineSelector } from './RuntimeEngineSelector';
 import { ExecutionLimits, ExecutionSettings } from '../creation/ExecutionSettings';
+import { NativeContextSettings } from '../creation/NativeContextSettings';
+import { clearCompaction, existingContextScope, runtimeSettingError, type ContextScope } from '../creation/nativeContext';
 import {
   executionFromDefinition,
   withExecution,
@@ -78,6 +80,7 @@ export function MemberConfigSection({
 export function MemberConfiguration({
   saveInHeader = false,
   applicationId,
+  isolation,
   definition,
   publicationStatus,
   applicationNameField,
@@ -95,6 +98,7 @@ export function MemberConfiguration({
 }: {
   saveInHeader?: boolean;
   applicationId?: string | null;
+  isolation?: ContextScope['isolation'];
   applicationNameField?: ReactNode;
   publicationStatus?: string;
   definition: AgentDraftDefinition;
@@ -141,6 +145,9 @@ export function MemberConfiguration({
   }
 
   const execution = executionFromDefinition(definition);
+  const scope = existingContextScope(definition, isolation);
+  const restricted = !!definition.runtime && definition.runtime !== 'agentscope';
+  const runtimeError = runtimeSettingError(execution, scope);
   const isTeam = execution.collaboration === 'teams';
   const chatModels = deployments.filter((item) =>
     item.config.capabilities.operations.includes('chat')
@@ -168,7 +175,7 @@ export function MemberConfiguration({
     });
 
   const add = (copy = false) => {
-    if (definition.members.length >= 16) return;
+    if (restricted || definition.members.length >= 16) return;
     const key = 'member_' + clientUuid();
     const next: AgentDraftMember = copy
       ? {
@@ -206,11 +213,6 @@ export function MemberConfiguration({
     (entry
       ? { maxTurns: 8, timeoutSeconds: 120 }
       : { maxTurns: 20, timeoutSeconds: 300 });
-  const context = member.contextPolicy ?? {
-    triggerRatio: 0.75,
-    reserveRatio: 0.5,
-    toolResultLimit: 20000,
-  };
   const showDelegation =
     definition.templateKey === 'supervisor' &&
     member.key === definition.members[0].key;
@@ -247,7 +249,7 @@ export function MemberConfiguration({
           type="button"
           className="as-button"
           onClick={() => add()}
-          disabled={definition.members.length >= 16}
+          disabled={restricted || definition.members.length >= 16}
         >
           添加成员
         </button>
@@ -263,7 +265,7 @@ export function MemberConfiguration({
               className="as-icon-button"
               aria-label="添加成员"
               onClick={() => add()}
-              disabled={definition.members.length >= 16}
+              disabled={restricted || definition.members.length >= 16}
             >
               <Plus />
             </button>
@@ -320,7 +322,7 @@ export function MemberConfiguration({
                 className="as-icon-button"
                 aria-label="复制成员"
                 onClick={() => add(true)}
-                disabled={definition.members.length >= 16}
+                disabled={restricted || definition.members.length >= 16}
               >
                 <Copy />
               </button>
@@ -443,6 +445,7 @@ export function MemberConfiguration({
 
               <ExecutionSettings
                 value={execution}
+                runtime={definition.runtime}
                 models={deployments}
                 existing={{
                   mainName:
@@ -452,6 +455,7 @@ export function MemberConfiguration({
                 disabled={saving}
                 onChange={updateExecution}
               />
+              {runtimeError && <p role="alert">{runtimeError} 请在高级设置中检查执行底座。</p>}
 
               {blockedLeader && !!definition.members[0].knowledgeBindings?.length &&
                 <p role="alert">请先移除「{definition.members[0].name}」的知识库挂载，再切换团队负责人。</p>}
@@ -463,6 +467,7 @@ export function MemberConfiguration({
                 </summary>
                 <ExecutionLimits
                   value={execution}
+                  runtime={definition.runtime}
                   disabled={saving}
                   onChange={updateExecution}
                 />
@@ -613,10 +618,14 @@ export function MemberConfiguration({
                     agentId={applicationId}
                     editor
                     value={definition.runtime ?? 'agentscope'}
-                    onChange={(runtime) => onChange({ ...definition, runtime })}
+                    onChange={(runtime) => onChange({
+                      ...definition, runtime,
+                      execution:definition.execution && clearCompaction(definition.execution),
+                    })}
                     disabled={saving}
                   />
                 </div>
+                <NativeContextSettings {...scope} value={execution} disabled={saving} onChange={updateExecution}/>
               </section>
 
               <section className="as-builder-card">
@@ -679,46 +688,10 @@ export function MemberConfiguration({
                       </div>
                     </>
                   )}
-                  <div className="as-field">
-                    <label htmlFor="member-context-trigger">压缩触发比例</label>
-                    <input
-                      id="member-context-trigger"
-                      type="number"
-                      min={0.01}
-                      max={0.9}
-                      step={0.01}
-                      value={context.triggerRatio}
-                      onChange={(event) =>
-                        change({
-                          contextPolicy: {
-                            ...context,
-                            triggerRatio: Number(event.target.value),
-                          },
-                        })
-                      }
-                    />
-                  </div>
-                  <div className="as-field">
-                    <label htmlFor="member-context-reserve">
-                      压缩后保留比例
-                    </label>
-                    <input
-                      id="member-context-reserve"
-                      type="number"
-                      min={0.01}
-                      max={0.89}
-                      step={0.01}
-                      value={context.reserveRatio}
-                      onChange={(event) =>
-                        change({
-                          contextPolicy: {
-                            ...context,
-                            reserveRatio: Number(event.target.value),
-                          },
-                        })
-                      }
-                    />
-                  </div>
+                  {member.contextPolicy && <small className="as-policy-grid__full as-muted">
+                    历史配置仅供查看，触发比例 {member.contextPolicy.triggerRatio}，保留比例 {member.contextPolicy.reserveRatio}。
+                    当前压缩参数由执行底座决定。
+                  </small>}
                 </div>
                 <label className="as-checkbox-row">
                   <input

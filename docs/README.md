@@ -4,6 +4,9 @@
 
 | 内容 | 入口 |
 |---|---|
+| Agent 对话与权限策略 | [2026-12-17 调试与广场对话、历史分页和回复顺序](changes/2026-12-17-agent-chat-workbench.md) · [历史会话接口](../studio-contracts/docs/agent-debug-sessions.md) |
+| Debug 与观测关联 | [2026-12-17 Trace ID、Session ID 与调试运行上报](changes/2026-12-17-debug-observation-correlation.md) |
+| 三底座会话与记忆 | [执行网关存储、原生压缩与 Redis](changes/2026-12-16-runtime-storage.md) |
 | 评测与观测联调 | [2026-12-16 工作台鉴权、MySQL 专库与重启回读](changes/2026-12-16-eval-observation-preview.md) |
 | 工作树差异补齐 | [2026-12-16 外部 Agent 草稿、Anthropic 与数据库访问](changes/2026-12-16-worktree-integration.md) |
 | 本地产物与配置 | [2026-12-16 停止跟踪 output，隔离本机私密配置](changes/2026-12-16-local-artifacts.md) |
@@ -16,7 +19,7 @@
 | AgentScope Java | [2026-12-13 升级到 2.0.5、构建与会话兼容](changes/2026-12-13-agentscope-2.0.5.md) |
 | 会话文件 | [2026-12-15 附件、模型输入与生成文件](changes/2026-12-15-session-files.md) |
 | 对话脚本 | [2026-12-15 按需执行、单次审批和沙箱文件回传](changes/2026-12-15-agent-python.md) |
-| 会话沙箱 | [2026-12-15 默认仅执行时隔离](changes/2026-12-15-execution-isolation.md) · [2026-12-15 在线隔离、脚本审批、验收与回退](changes/2026-12-15-session-sandbox.md) · [2026-12-14 三底座离线验证](changes/2026-12-14-session-sandbox.md) |
+| 会话沙箱 | [2026-12-16 AgentScope 团队与单人成员路由](changes/2026-12-16-agentscope-execution-routing.md) · [2026-12-15 默认仅执行时隔离](changes/2026-12-15-execution-isolation.md) · [2026-12-15 在线隔离、脚本审批、验收与回退](changes/2026-12-15-session-sandbox.md) · [2026-12-14 三底座离线验证](changes/2026-12-14-session-sandbox.md) |
 | 观测数据 | [观测与评测 MySQL 启动及切换](changes/2026-12-15-observation-evaluation-mysql.md) · [0003 独立观测库与 100 张明细分表](decisions/0003-observability-shards.md) · [2026-12-14 分表验证、采集与评测回溯](changes/2026-12-14-observability.md) |
 | 安全与数据迁移 | [凭据保护与平台边界](changes/2026-12-14-credential-storage.md) · [历史凭据及回执](changes/2026-12-14-credential-masks.md) · [Skill 归档](changes/2026-12-14-skill-archive.md) · [评测存储](changes/2026-12-14-eval-storage.md) |
 | 平台 MySQL | [正式结构切换](changes/2026-12-15-platform-cutover.md) · [0002 分库迁移与权限边界](decisions/0002-platform-mysql.md) · [早期表和接口](changes/2026-12-13-platform-mysql.md) · [MySQL 8.0 演练与回退](changes/2026-12-13-mysql8-exercise.md) |

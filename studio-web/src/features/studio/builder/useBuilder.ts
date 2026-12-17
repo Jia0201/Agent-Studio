@@ -5,9 +5,9 @@ import { clientUuid } from '@/shared/lib/uuid';
 import { useSessionFiles } from '@/shared/ui/SessionFiles';
 import { controlledSessionMode } from '@agent-studio/contracts/legacy/agent/sandbox';
 import { commitStudioLocation, currentPathname, currentSearchParams, HOME_HREF } from '@/router';
-import { executionError, creationExecution, initialExecution } from '@/features/agents/creation/execution';
+import { creationExecution, initialExecution } from '@/features/agents/creation/execution';
 import {
-  builderError, changedFields, draftChanged, emptyDraft, needsVerification, sessionPath, sessionsPath, submitCommand,
+  builderError, builderExecutionError, changedFields, draftChanged, emptyDraft, needsVerification, sessionPath, sessionsPath, submitCommand,
   type BuilderRecord, type Command, type Draft, type Mode, type Session, type SessionIndex,
 } from './session';
 
@@ -133,11 +133,11 @@ export function useBuilder(active: boolean, initialSession?: Session) {
     if (command.action === 'save') {
       const value = draft ?? base?.draft;
       if (!base || !value?.deploymentId || !value.name.trim() || !draftChanged({...base, draft: value})
-        || executionError(value.execution)) return;
+        || builderExecutionError(value, index.data?.sandboxMode)) return;
       if (!value.execution && !base.application) command = {...command, draft: {...value, execution: initialExecution()}};
     }
     if ('draft' in command && command.draft?.execution) {
-      if (executionError(command.draft.execution)) return;
+      if (builderExecutionError(command.draft, index.data?.sandboxMode)) return;
       const execution = creationExecution(command.draft.execution, {allowSupervisorMembers:true});
       command = { ...command, draft: {...command.draft, execution} };
     }
@@ -183,7 +183,7 @@ export function useBuilder(active: boolean, initialSession?: Session) {
 
   useEffect(() => {
     if (!active || !local || current?.pending || busy || locked || syncPaused ||
-      executionError(local.execution) || local.systemPrompt.length > 32000) return;
+      builderExecutionError(local, index.data?.sandboxMode) || local.systemPrompt.length > 32000) return;
     const timer = window.setTimeout(() => {
       if (inflight.current || waiting.current || latest.current !== local) return;
       const operation = submit({action: 'edit', draft: local}, true);
@@ -193,7 +193,7 @@ export function useBuilder(active: boolean, initialSession?: Session) {
       });
     }, syncDelay);
     return () => window.clearTimeout(timer);
-  }, [active, local, current, busy, locked, syncPaused]);
+  }, [active, local, current, busy, locked, syncPaused, index.data?.sandboxMode]);
 
   // A timeout can occur after a successful write. Only the exact request key proves completion.
   async function read(id: string, check?: Request) {

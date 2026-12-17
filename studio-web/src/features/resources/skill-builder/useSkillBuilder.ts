@@ -8,6 +8,7 @@ import {api, ApiError, type Actor} from '@/shared/api/client';
 import {clientUuid} from '@/shared/lib/uuid';
 import {sessionsPath, type SessionIndex} from '@/features/studio/builder/session';
 import {draftDocument} from '../lib/skillFiles';
+import {soleDraftPolicy} from '../lib/skillExecution';
 import {getSkill, publishSkill, saveSkill, scriptPolicies, validateSkill} from '../api/skillApi';
 import type {LiveUpdate} from './skillStream';
 import * as service from './service';
@@ -78,6 +79,18 @@ export function useSkillBuilder() {
     !['SKILL_SCRIPT_NOT_APPROVED','SANDBOX_RUNTIME_NOT_AVAILABLE'].includes(i.rule));
   const fixedRun = saved && !!base.capabilities.scriptExecution && !!base.packageHash && validation?.valid !== false;
   const canRun = script && !!policy && !!doc.entrypoint && !staticBlocked && (previewRun || fixedRun);
+
+  const initialPolicy = soleDraftPolicy(policyItems);
+  const hadPolicy = useRef(false);
+  useEffect(() => {
+    if (base || !script || !proposal) return;
+    if (proposal.policyVersionId) hadPolicy.current = true;
+    if (hadPolicy.current || locked || policies.isFetching || !initialPolicy) return;
+    hadPolicy.current = true;
+    propose({...proposal, policyVersionId: initialPolicy});
+    setReceipt(undefined);
+    setValidation(undefined);
+  }, [base, script, proposal, locked, policies.isFetching, initialPolicy]);
 
   useEffect(() => () => active.current?.abort(), []);
 
@@ -291,6 +304,7 @@ export function useSkillBuilder() {
   }
   function selectPolicy(id: string) {
     if (locked || !doc) return;
+    hadPolicy.current = true;
     const next = {...draftDocument(doc), policyVersionId: id};
     propose(base && JSON.stringify(next) === JSON.stringify(draftDocument(base)) ? undefined : next);
     setNotice('');

@@ -9,6 +9,7 @@ const PLATFORM_POLLING_ENGINES = new Set([
   agentScopeEngine,
   'agentscope-service-java-2.0.4',
   'pi-agent-java-0.1.0',
+  'pi-coding-agent-1.10.0',
   'google-adk-java-1.16.0',
 ]);
 
@@ -84,17 +85,17 @@ export const FALLBACK_RUNTIMES: AgentRuntimesPayload = {
     },
     {
       id: 'pi',
-      engineId: 'pi-agent-java-0.1.0',
-      displayName: 'Pi Agent Runtime',
-      version: '0.1.0',
+      engineId: 'pi-coding-agent-1.10.0',
+      displayName: 'Pi Coding Agent',
+      version: '1.10.0',
       enabled: true,
       available: false,
       active: false,
       status: 'degraded',
-      upstreamUrl: 'https://github.com/badlogic/pi-mono',
+      upstreamUrl: 'https://github.com/earendil-works/pi',
       license: 'MIT',
-      capabilities: ['agent-loop', 'session-tree', 'jsonl', 'tool-hooks', 'skills', 'mcp', 'streaming'],
-      detail: '需启动多底座网关（studio-agent-java）后启用',
+      capabilities: [],
+      detail: '暂未取得 Pi 运行状态，请检查网关和 Pi SDK。',
     },
     {
       id: 'google-adk',

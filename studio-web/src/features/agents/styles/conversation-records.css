@@ -1,0 +1,36 @@
+.as-chat-v2 .as-message--assistant:has(.as-conversation-records) .as-message__body {
+  flex: 1;
+}
+
+.as-chat-v2 .as-conversation-records {
+  white-space: normal;
+}
+
+.as-conversation-records [data-tone="danger"],
+.as-conversation-records li[data-tone="error"] svg {
+  color: var(--as-danger);
+}
+
+.as-conversation-records [data-tone="warning"],
+.as-conversation-records li[data-tone="notice"] svg {
+  color: #946018;
+}
+
+.as-conversation-records__note {
+  padding: 4px 0 4px 21px;
+}
+
+.as-conversation-records__note button {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.as-conversation-records li.as-conversation-reply {
+  display: block;
+  padding: 6px 0;
+  color: #252a32;
+  font-size: 14px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

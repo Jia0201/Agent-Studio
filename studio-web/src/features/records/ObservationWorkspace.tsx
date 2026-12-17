@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useIsFetching } from '@tanstack/react-query';
+import { useIsFetching, useQueryClient } from '@tanstack/react-query';
+import { workbenchScope } from '@/shared/api/workbenchServices';
 import { FlaskConical, RefreshCw } from 'lucide-react';
 import { Button } from '@/shared/ui';
 import type { ObservationTab, StudioLocation } from '@/router';
@@ -32,6 +33,7 @@ export function ObservationWorkspace({
   records: (route: 'history' | 'usage', options: RecordOptions) => ReactNode;
 }) {
   const tab: ObservationTab = location.observationTab ?? 'telemetry';
+  const scope = workbenchScope(useQueryClient());
   const [debugBusy, setDebugBusy] = useState(false);
   const queryBusy = useIsFetching({
     predicate: (query) =>
@@ -107,6 +109,7 @@ export function ObservationWorkspace({
         {(visited.has('telemetry') || tab === 'telemetry') && (
           <div className="ob-tab-body obs-tab-host" hidden={tab !== 'telemetry'}>
             <TelemetryObservabilityPanel
+              key={JSON.stringify(scope)}
               active={active && tab === 'telemetry'}
               refreshSignal={refresh}
               initialTraceId={initialTraceId}
@@ -118,6 +121,7 @@ export function ObservationWorkspace({
         {(visited.has('debug') || tab === 'debug') && (
           <div className="ob-tab-body" hidden={tab !== 'debug'}>
             <OfficialDebug
+              key={JSON.stringify(scope)}
               onBusyChange={setDebugBusy}
               embedded
               active={active && tab === 'debug'}

@@ -6,7 +6,8 @@ import type { RuntimeResource } from '@/features/agents/components/ResourceBindi
 import { checkedReceipt, readBuilderReply, type BuilderRecord } from './replyStream';
 import { hashKey } from '@tanstack/react-query';
 import type { AgentRuntimeId } from '@/shared/api/runtimeApi';
-import type { ExecutionDraft } from '@/features/agents/creation/execution';
+import { executionError, initialExecution, type ExecutionDraft } from '@/features/agents/creation/execution';
+import { runtimeSettingError } from '@/features/agents/creation/nativeContext';
 import type { SessionFileInput, SessionFileResult, SessionIsolationMode } from '@agent-studio/contracts/legacy/agent/sandbox';
 
 export const modes = {
@@ -29,6 +30,17 @@ export type Draft = {
 export const emptyDraft = (): Draft => ({
   name: '', deploymentId: null, systemPrompt: '', skillVersionIds: [], mcpConnectionIds: [], memoryResourceIds: [],
 });
+export function builderContextScope(draft: Draft, isolation?: SessionIsolationMode) {
+  return {
+    runtime:draft.runtime, isolation,
+    memory:!!draft.memoryResourceIds.length,
+    managed:!!(draft.memoryResourceIds.length || draft.execution?.members.length),
+  };
+}
+export function builderExecutionError(draft: Draft, isolation?: SessionIsolationMode) {
+  return executionError(draft.execution)
+    || runtimeSettingError(draft.execution ?? initialExecution(), builderContextScope(draft, isolation));
+}
 export type { BuilderRecord };
 export type Turn = SessionFileResult & {
   runId?: string;

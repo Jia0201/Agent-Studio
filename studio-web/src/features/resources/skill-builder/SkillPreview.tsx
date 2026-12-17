@@ -44,7 +44,7 @@ function metadata(skill: SkillDocument) {
     摘要: skill.description,
     入口: skill.entrypoint,
     Python: skill.pythonTarget,
-    执行策略: skill.policyVersionId,
+    执行环境: skill.policyVersionId,
   };
 }
 

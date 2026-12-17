@@ -1,8 +1,24 @@
 import { ApiError, errorText } from '@/shared/api/client';
 
+export const nativeServiceErrors = {
+  AGENTSCOPE_NATIVE_UNAVAILABLE: '当前配置需要 AgentScope 原生服务。请联系管理员检查服务连接和授权。',
+  AGENTSCOPE_NATIVE_FILES_UNSUPPORTED: '当前会话未开通文件访问。请移除附件后发送文字，或在工作台个人调试中检查附件授权。',
+  AGENTSCOPE_NATIVE_SCRIPT_UNSUPPORTED: '当前环境无法运行脚本 Skill。请检查沙箱和原生工具服务，启用后新建调试会话。',
+  MANAGED_SCRIPT_DEBUG_ONLY: '团队脚本目前仅在个人调试会话中可用。请在编排中移除脚本型 Skill 后再发布。',
+  SESSION_FILES_DISABLED: '当前会话尚未启用文件服务。请移除附件后发送文字，或联系管理员检查文件服务。',
+  SESSION_FILE_REQUIRES_SCRIPT: '此文件类型需要已授权的脚本工具。请检查工具权限，或改用文本、图片或 PDF。',
+  PYTHON_DEBUG_SESSION_REQUIRED: '此会话创建时未启用脚本执行。请在工作台个人调试中新建会话并选择权限策略。',
+  MANAGED_MEMBER_FORBIDDEN: '当前成员无权使用本轮工具。请在编排中核对入口成员和工具授权。',
+  MANAGED_SESSION_FORBIDDEN: '当前会话无权使用这项能力。请检查工作空间和会话归属。',
+  MANAGED_GRANT_FORBIDDEN: '本轮工具授权无效。请检查执行记录和工具权限。',
+};
+
 const reasons: Record<string, string> = {
-  INVALID_SCRIPT_MODE: '无法识别脚本权限，请重新选择。',
-  PYTHON_NOT_AUTHORIZED: '当前配置未获 Python 脚本授权，请刷新页面并核对权限。',
+  ...nativeServiceErrors,
+  OFFICIAL_RUNTIME_HTTP_404: '运行服务找不到这段会话。请核对历史会话，或新建会话继续。',
+  SESSION_NOT_FOUND: '会话已失效或无法访问。请核对工作空间，或新建会话继续。',
+  INVALID_SCRIPT_MODE: '无法识别权限策略，请重新选择。',
+  PYTHON_NOT_AUTHORIZED: '此会话无法执行脚本。请检查沙箱是否可用，并在未绑定 MCP 或长期记忆的个人调试中重试。',
   KNOWLEDGE_ENTRY_MEMBER_ONLY: '仅入口智能体可以挂载知识库，请检查负责人和挂载配置。',
   KNOWLEDGE_UNAVAILABLE: '知识库服务暂不可用，请稍后重试。',
   KNOWLEDGE_BASE_NOT_FOUND: '知识库已删除或不可用，请在知识库标签页检查挂载。',
@@ -11,9 +27,9 @@ const reasons: Record<string, string> = {
   KNOWLEDGE_VERIFIED_MEMBER_REQUIRED: '含知识库的智能体仅供已验证的租户成员使用。',
   KNOWLEDGE_MESSAGE_TOO_LONG: '问题过长，请精简后再试。',
   KNOWLEDGE_BUSY: '知识库正在处理其他请求，请稍后重试。',
-  SANDBOX_UNSUPPORTED_TEAM: '隔离模式暂不支持固定团队，请使用单个 Agent。',
-  SANDBOX_UNSUPPORTED_MEMORY: '隔离模式暂不支持长期记忆，请移除记忆绑定和记忆写入设置。',
-  SANDBOX_UNSUPPORTED_EXECUTION_STRATEGY: '隔离模式暂不支持计划模式、团队协作或整次执行预算。',
+  SANDBOX_UNSUPPORTED_TEAM: '当前运行环境只支持单个智能体。请返回编排，只保留一个成员并保存。如需保留团队，请联系管理员启用支持多成员协作的运行环境。',
+  SANDBOX_UNSUPPORTED_MEMORY: '当前运行环境不支持长期记忆。请联系管理员核对记忆绑定和运行环境。',
+  SANDBOX_UNSUPPORTED_EXECUTION_STRATEGY: '当前运行环境不支持此执行设置。请返回编排，选择「自主执行」，清空「执行限制」中的超时和 Token 上限后保存。',
   SANDBOX_UNSUPPORTED_MODEL_OR_BUDGET: '请使用固定模型版本，并将最大轮次设为 1 至 32。',
   SANDBOX_UNSUPPORTED_TEAM_OR_MEMORY: '隔离模式暂不支持团队协作或长期记忆。',
   SANDBOX_UNSUPPORTED_TOOL_POLICY: '当前工具授权无法在隔离环境执行，请检查工具白名单和绑定版本。',
@@ -21,6 +37,9 @@ const reasons: Record<string, string> = {
   SANDBOX_SESSION_MODE_MISMATCH: '会话与当前隔离模式不匹配，请新建会话。',
   SANDBOX_UNAVAILABLE: '隔离节点不可用，本次请求已停止。',
   INVALID_AGENT_RUNTIME: '请选择受支持的应用执行底座。',
+  NATIVE_COMPACTION_INVALID: '上下文压缩参数无效，请在执行底座下检查取值范围。',
+  NATIVE_COMPACTION_ENGINE_MISMATCH: '压缩参数与当前执行底座不匹配，请恢复默认设置后重新配置。',
+  NATIVE_COMPACTION_UNSUPPORTED: '当前执行配置无法使用自定义压缩参数，请恢复默认设置或调整执行配置。',
   FIXED_TEAM_REQUIRES_AGENTSCOPE: '多智能体协作需要 AgentScope，请调整执行底座。',
   EXECUTION_STRATEGY_REQUIRES_AGENTSCOPE: '当前执行设置需要 AgentScope，请调整执行底座。',
   MEMORY_REQUIRES_AGENTSCOPE: '使用记忆需要 AgentScope，请调整执行底座。',
@@ -82,4 +101,40 @@ export function executionErrorText(error: unknown): string {
     if (Object.hasOwn(reasons, code)) return reasons[code];
   }
   return errorText(error);
+}
+
+export function publicationErrorText(error: unknown, action: 'publish' | 'rollback' | 'read'): string {
+  const read = action === 'read';
+  const unknown = read
+    ? '暂时无法读取版本信息。请重新加载，若仍失败，请联系管理员检查发布服务。'
+    : '暂时无法确认操作结果。请刷新「版本记录」核对当前正式版，确认前不要重复提交。';
+  if (!(error instanceof ApiError)) return unknown;
+
+  // Older platforms wrapped the execution reason in both the code and the display text.
+  const code = error.code || /^操作未完成（([A-Z0-9_]+)）$/.exec(error.message)?.[1] || error.message;
+  const reason = code.replace(/^PUBLICATION_LOAD_FAILED_/, '');
+  if (reason === 'SANDBOX_UNSUPPORTED_TEAM') {
+    return action === 'rollback'
+      ? '当前运行环境只支持单个智能体，无法回退到这个团队版本。请选择其他版本，或联系管理员启用支持团队的运行环境。'
+      : '当前运行环境只支持单个智能体，无法发布多成员团队。\n' +
+        '要保留团队，请联系管理员启用支持多成员协作的运行环境。\n' +
+        '要改为单个智能体，请点击「返回编排」，移除其他成员，只保留一个成员，保存后重新发布。';
+  }
+  if (code === 'DELIVERY_RESULT_UNKNOWN' || code === 'IDEMPOTENCY_CONFLICT') return unknown;
+  if (code === 'PUBLICATION_POINTER_CONFLICT' || code === 'REVISION_CONFLICT')
+    return '草稿或正式版已更新。请刷新并核对最新版本后再操作。';
+  if (error.status === 401) return '登录已过期，请重新登录后核对当前正式版。';
+  if (error.status === 403) return '当前账号无权执行此操作。请联系空间管理员核对应用权限。';
+  if (error.status === 429) return '操作过于频繁，请稍后刷新版本记录。';
+  if (action === 'rollback' && (code.startsWith('PUBLICATION_LOAD_FAILED') || code === 'PUBLICATION_REQUIRES_AGENTSCOPE'))
+    return '执行服务无法加载所选版本。请选择其他版本，或联系管理员检查该版本的运行环境。';
+  if (parameterIssue(error)) return executionErrorText(error);
+  // Keep specific platform guidance, never render a raw technical identifier in the dialog.
+  if (/\p{Script=Han}/u.test(error.message) && !/操作未完成|[A-Z]{2,}_[A-Z_]+/.test(error.message))
+    return error.message;
+  if (Object.hasOwn(reasons, reason)) return reasons[reason];
+  if (code.startsWith('PUBLICATION_LOAD_'))
+    return '执行服务未能加载智能体配置。请联系管理员检查执行服务和当前空间的授权。';
+  if (error.status === 404) return '找不到所选智能体或版本。请刷新版本记录并核对当前空间。';
+  return unknown;
 }

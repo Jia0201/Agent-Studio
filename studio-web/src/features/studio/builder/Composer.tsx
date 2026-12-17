@@ -1,33 +1,15 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowUp, Check, ChevronDown, FileInput, Hand, Paperclip, ShieldCheck, Zap } from 'lucide-react';
+import { ArrowUp, FileInput, Hand, Paperclip, ShieldCheck, Zap } from 'lucide-react';
 import { SessionFileNotice, SessionFilePicker, type SessionFileDraft } from '@/shared/ui/SessionFiles';
-import { Popover, PopoverContent, PopoverTrigger, Tooltip } from '@/shared/ui';
+import { Tooltip } from '@/shared/ui';
+import { ModePicker } from '@/shared/ui/ModePicker';
 import { modes, type Mode } from './session';
 
-const icons = { auto: Zap, smart: ShieldCheck, step: Hand };
-
-function ModePicker({ mode, onChange, disabled }: { disabled?: boolean; mode: Mode; onChange: (value: Mode) => void }) {
-  const [open, setOpen] = useState(false);
-  const Icon = icons[mode];
-  return <Popover open={open} onOpenChange={setOpen}>
-    <PopoverTrigger asChild>
-      <button type="button" disabled={disabled} className="ab-mode" aria-label={'草稿修改方式，' + modes[mode].label}>
-        <Icon/>草稿 · {modes[mode].label}<ChevronDown/>
-      </button>
-    </PopoverTrigger>
-    <PopoverContent align="start" side="top" collisionPadding={12} className="ab-mode-list" aria-label="选择草稿修改方式">
-      <strong>草稿修改方式</strong>
-      {(Object.keys(modes) as Mode[]).map(key => {
-        const Symbol = icons[key];
-        return <button type="button" key={key} aria-pressed={key === mode} onClick={() => { onChange(key); setOpen(false); }}>
-          <Symbol/><span>{modes[key].label}<small>{modes[key].help}</small></span>
-          {key === mode && <Check/>}
-        </button>;
-      })}
-      <p>仅控制助手怎样修改草稿，不影响 Agent 运行。新会话沿用上次选择。</p>
-    </PopoverContent>
-  </Popover>;
-}
+const draftModes = {
+  auto: { ...modes.auto, icon: Zap },
+  smart: { ...modes.smart, icon: ShieldCheck },
+  step: { ...modes.step, icon: Hand },
+};
 
 export function Composer({ initial, value, onValue, mode, onMode, onSend, disabled, focusToken, saving, generating, blocked, children, files }: {
   files?: SessionFileDraft;
@@ -84,7 +66,8 @@ export function Composer({ initial, value, onValue, mode, onMode, onSend, disabl
       <Tooltip content={'将 TXT / Markdown 内容填入输入框，最多 ' + limit + ' 字'}>
         <button type="button" className="ab-icon" aria-label="导入需求文本" disabled={disabled || reading} onClick={() => file.current?.click()}>{files?.enabled ? <FileInput/> : <Paperclip/>}</button>
       </Tooltip>
-      <ModePicker disabled={disabled || saving} mode={mode} onChange={onMode}/>
+      <ModePicker disabled={disabled || saving} mode={mode} onChange={onMode} choices={draftModes}
+        prefix="草稿" title="草稿修改方式" footer="仅控制助手怎样修改草稿，不影响 Agent 运行。新会话沿用上次选择。"/>
       {children}
       <button className="ab-send" type="submit" aria-label={initial ? '创建 Agent' : '发送补充要求'} disabled={disabled || blocked || reading || files?.reading || !value.trim()}><ArrowUp/></button>
     </div>

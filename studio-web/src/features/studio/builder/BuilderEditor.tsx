@@ -7,18 +7,21 @@ import { chatModelLabel } from '@/shared/api/modelDefault';
 import { Input, Select, Tooltip } from '@/shared/ui';
 import { PromptFieldButton } from '@/features/prompts/PromptFieldButton';
 import { ExecutionLimits, ExecutionSettings } from '@/features/agents/creation/ExecutionSettings';
+import { NativeContextSettings } from '@/features/agents/creation/NativeContextSettings';
+import { clearCompaction } from '@/features/agents/creation/nativeContext';
 import { ResourceBindingPanel, type useAgentResources } from '@/features/agents/components/ResourceBinding';
 import type { AgentDraftDefinition } from '@/features/agents/types';
 import { BuilderRuntimeField, fitsRuntime } from './BuilderRuntimeField';
 import { BuilderPreview } from './BuilderPreview';
-import { resourceFields, type Draft, type ModelOptions } from './session';
+import { builderContextScope, resourceFields, type Draft, type ModelOptions } from './session';
 
 const tabs = { config: 'Agent 配置', skill: 'Skills', mcp: 'MCP', knowledge: '知识库' };
 type Tab = keyof typeof tabs;
 
-export function BuilderEditor({ draft, savedDefinition, pending, onEdit, models, deployments, runtimeError, directory, query, locked, onKnowledge }: {
+export function BuilderEditor({ draft, savedDefinition, pending, onEdit, models, deployments, runtimeError, isolation, directory, query, locked, onKnowledge }: {
   draft: Draft; savedDefinition?: AgentDraftDefinition; pending: boolean; onEdit: (value: Draft) => void; models: Deployment[]; directory?: ModelOptions['models'];
   deployments: UseQueryResult<Deployment[]>; runtimeError: string;
+  isolation?: ModelOptions['sandboxMode'];
   query: ReturnType<typeof useAgentResources>; locked: boolean; onKnowledge: () => void;
 }) {
   const [tab, setTab] = useState<Tab>('config');
@@ -84,6 +87,8 @@ export function BuilderEditor({ draft, savedDefinition, pending, onEdit, models,
             disabled={locked} value={draft.name} onChange={e => patch({ name:e.target.value })}/></label>
           <BuilderRuntimeField draft={draft} disabled={locked} onChange={runtime => patch({
             runtime, deploymentId:fitsRuntime(runtime, selected, directory) ? draft.deploymentId : null,
+            execution:runtime === (draft.runtime ?? 'agentscope') ? draft.execution
+              : draft.execution && clearCompaction(draft.execution),
           })}/>
           <div><span>模型连接</span>
             <Select aria-label="首页 Agent 模型连接" disabled={locked} value={draft.deploymentId ?? ''}
@@ -113,13 +118,15 @@ export function BuilderEditor({ draft, savedDefinition, pending, onEdit, models,
         <textarea id="builder-prompt" className="ab-prompt" aria-label="Agent 系统提示词" maxLength={32000}
           disabled={locked} placeholder="描述角色、业务目标和工作要求" value={draft.systemPrompt}
           onChange={e => patch({ systemPrompt:e.target.value })}/>
-        <ExecutionSettings allowSupervisorMembers value={draft.execution} onChange={execution => patch({ execution })}
+        <ExecutionSettings allowSupervisorMembers value={draft.execution} runtime={draft.runtime} onChange={execution => patch({ execution })}
           models={choices} disabled={locked}/>
         {delegationNotice && <p className="ab-preview-note">{delegationNotice}</p>}
         <details className="ab-execution-more">
           <summary>执行限制</summary>
-          <ExecutionLimits disabled={locked} value={draft.execution} onChange={execution => patch({execution})}/>
+          <ExecutionLimits disabled={locked} value={draft.execution} runtime={draft.runtime} onChange={execution => patch({execution})}/>
         </details>
+        <NativeContextSettings {...builderContextScope(draft, isolation)} disabled={locked} value={draft.execution}
+          onChange={execution => patch({runtime:draft.runtime ?? 'agentscope', execution})}/>
       </> : tab === 'knowledge' ? <KnowledgeBinding editor value={draft.knowledgeBindings} locked={locked} blocked={lead !== 'main'}
         onChange={knowledgeBindings => patch({knowledgeBindings})} manage={onKnowledge}/> : resourcePanel(tab)}
     </div>

@@ -17,10 +17,11 @@ type Scope = {
   sessionId?: string | null;
   startsNewSession?: boolean;
   personalDebug: boolean;
+  checkingSession?: boolean;
 };
 
 /** Never store a permission choice across actors, drafts or chat sessions. */
-export function useAgentPython({actor, applicationId, revision, sessionId, startsNewSession = false, personalDebug}: Scope):
+export function useAgentPython({actor, applicationId, revision, sessionId, startsNewSession = false, personalDebug, checkingSession}: Scope):
   ScriptModeControl | undefined {
   const eligibility = personalDebug && applicationId && actor?.workspaceId && actor.userId && revision > 0
     ? JSON.stringify([actor.workspaceId, actor.userId, actor.role, applicationId, revision])
@@ -32,7 +33,7 @@ export function useAgentPython({actor, applicationId, revision, sessionId, start
 
   useEffect(() => {
     setAllowed(undefined);
-    if (!eligibility || !applicationId) return;
+    if (!eligibility || !applicationId || checkingSession) return;
     const controller = new AbortController();
     const params = new URLSearchParams({applicationId});
     if (sessionId) params.set('sessionId', sessionId);
@@ -45,13 +46,13 @@ export function useAgentPython({actor, applicationId, revision, sessionId, start
       if (!controller.signal.aborted) setAllowed(undefined);
     });
     return () => controller.abort();
-  }, [eligibility, applicationId, sessionId, accessScope]);
+  }, [eligibility, applicationId, sessionId, accessScope, checkingSession]);
 
   useEffect(() => {
     select(previous => previous?.scope === scope ? previous : undefined);
   }, [scope]);
 
-  if (!eligibility || allowed !== accessScope) return;
+  if (checkingSession || !eligibility || allowed !== accessScope) return;
   return {
     mode: selection?.scope === scope ? selection.mode : 'auto',
     setMode: mode => select({scope, mode}),

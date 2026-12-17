@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { uiFixture, appId, modelId } from './ui-fixtures';
 
 const capture = async (page:Page, name:string) => page.screenshot({
-  path:'output/runs/member-polish/'+name+'.png', animations:'disabled',
+  path:(process.env.UI_SCREENSHOT_DIR ?? 'output/runs/member-polish')+'/'+name+'.png', animations:'disabled',
 });
 const tab = (page:Page, name:string) => page.getByRole('navigation',{name:'配置分类'}).getByRole('button',{name,exact:false});
 
@@ -125,8 +125,8 @@ test('资源区双列、搜索、翻页和已选状态', async ({page})=>{
   }
 });
 
-for(const width of [1440,390]) test('版本与发布四页签及对外调用示例 '+width,async({page})=>{
-  await page.setViewportSize({width,height:width===1440?900:844});
+for(const [width,height] of [[1920,1080],[1440,900],[390,844]]) test('版本与发布四页签及对外调用示例 '+width,async({page})=>{
+  await page.setViewportSize({width,height});
   await openEditor(page);
   await page.route('**/api/agent-applications/'+appId+'/releases',async route=>{
     await route.fulfill({json:{
@@ -141,6 +141,19 @@ for(const width of [1440,390]) test('版本与发布四页签及对外调用示�
   const section=dialog.getByRole('navigation',{name:'版本与发布'});
   await expect(section.getByRole('button')).toHaveText(['发布','开放接口','版本记录','版本对比']);
   await expect(dialog.getByText('当前正式版')).toBeVisible();
+  await page.evaluate(()=>document.fonts.ready);
+  const frame = async () => {
+    const box = await dialog.boundingBox();
+    const header = await section.boundingBox();
+    expect(box!.x).toBeGreaterThanOrEqual(0);
+    expect(box!.y).toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(width);
+    expect(box!.y + box!.height).toBeLessThanOrEqual(height);
+    return {box,header};
+  };
+  const initial = await frame();
+  expect(Math.abs(initial.header!.x + initial.header!.width/2 - initial.box!.x - initial.box!.width/2)).toBeLessThan(1);
+  await expect(dialog.locator('header h2').first()).not.toContainText('版本与发布');
   await expect(dialog.getByText('查看手机体验')).toHaveCount(0);
   await expect(dialog.getByText('发布智能体',{exact:true})).toBeDisabled();
   await capture(page,'release-'+width);
@@ -149,6 +162,7 @@ for(const width of [1440,390]) test('版本与发布四页签及对外调用示�
   await expect(pre).toContainText('"stream": true');
   await expect(pre).toContainText('contentBase64');
   await expect(pre).toContainText('text/event-stream');
+  expect.soft(await frame()).toEqual(initial);
   await capture(page,'api-sse-'+width);
   await dialog.getByRole('switch',{name:'流式输出'}).click();
   await expect(pre).toContainText('"stream": false');
@@ -158,11 +172,91 @@ for(const width of [1440,390]) test('版本与发布四页签及对外调用示�
   await expect(pre).not.toContainText('attachments');
   await expect(pre).not.toContainText('fileAccess');
   await expect(dialog.getByText('调用说明')).toBeVisible();
+  await dialog.getByText('返回示例与运行状态',{exact:true}).click();
+  await dialog.locator('.as-release-page').evaluate(el=>{el.scrollTop=el.scrollHeight;});
+  expect.soft(await frame()).toEqual(initial);
   expect(await dialog.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
   await section.getByText('版本记录').click();
   await expect(dialog.locator('tbody tr')).toHaveCount(2);
+  expect.soft(await frame()).toEqual(initial);
   await capture(page,'history-'+width);
   await section.getByText('版本对比').click();
   await expect(dialog.getByText('与最新正式版对比')).toBeVisible();
+  expect.soft(await frame()).toEqual(initial);
   await capture(page,'compare-'+width);
+});
+
+for (const [width,height] of [[1920,1080],[1440,900],[390,844]]) test('未发布也能查看接口，长名称不挤偏页签 '+width, async ({page})=>{
+  await page.setViewportSize({width,height});
+  await uiFixture(page);
+  const streamPath='/agent/chat_stream/'+modelId+'/'+appId;
+  await page.route('**/api/agent-applications/'+appId+'/releases', route => route.fulfill({
+    json:{items:[],deployment:null,channels:{external:true,mobile:true,web:true},streamPath},
+  }));
+  await page.goto('/agents/overview?application='+appId);
+  await page.getByRole('button',{name:'版本与发布',exact:true}).click();
+  const dialog = page.getByRole('dialog');
+  const nav = dialog.getByRole('navigation',{name:'版本与发布'});
+  await expect(dialog.getByText('尚未发布',{exact:true}).first()).toBeVisible();
+  const title = dialog.locator('header h2').first();
+  await expect(title).not.toContainText('版本与发布');
+  await expect(title).toContainText('企业售后服务');
+  await page.evaluate(()=>document.fonts.ready);
+  const frame = await dialog.boundingBox();
+  const tabs = await nav.boundingBox();
+  const name = await title.boundingBox();
+  const close = await dialog.getByRole('button',{name:'关闭版本与发布'}).boundingBox();
+  expect(Math.abs(tabs!.x + tabs!.width/2 - frame!.x - frame!.width/2)).toBeLessThan(1);
+  expect(name!.x+name!.width).toBeLessThanOrEqual(close!.x);
+  if(width>860) expect(name!.x+name!.width).toBeLessThanOrEqual(tabs!.x);
+  else expect(name!.y+name!.height).toBeLessThanOrEqual(tabs!.y);
+  await capture(page,'unpublished-'+width);
+  await nav.getByText('开放接口').click();
+  const url = new URL(streamPath,page.url()).href;
+  await expect(dialog.getByLabel('开放接口地址')).toHaveValue(url);
+  await expect(dialog.getByText(/发布后可调用/)).toBeVisible();
+  await expect(dialog.getByRole('button',{name:'复制地址'})).toBeEnabled();
+  await expect(dialog.getByRole('button',{name:'复制示例'})).toBeEnabled();
+  await expect(dialog.getByText('调用说明')).toBeVisible();
+  await expect(dialog.locator('.as-api-code pre')).toContainText(url);
+  await capture(page,'unpublished-api-'+width);
+  await dialog.getByRole('switch',{name:'流式输出'}).click();
+  await expect(dialog.locator('.as-api-code pre')).toContainText('"stream": false');
+  expect(await dialog.boundingBox()).toEqual(frame);
+  expect(await dialog.locator('.as-release-page').evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+});
+
+for (const [width,height] of [[1440,900],[390,844]]) test('团队发布受限时说明处理办法，提示不改变弹窗大小，可以返回编排 '+width, async ({page})=>{
+  await page.setViewportSize({width,height});
+  await uiFixture(page);
+  let posts = 0;
+  await page.route('**/api/agent-applications/'+appId+'/releases', route=>
+    route.fulfill({json:{items:[],deployment:null}}));
+  await page.route('**/api/agent-applications/'+appId+'/publish', route=>{
+    posts++;
+    const code = 'PUBLICATION_LOAD_FAILED_SANDBOX_UNSUPPORTED_TEAM';
+    return route.fulfill({status:422,json:{
+      ...(width === 1440 ? {code} : {}), message:'操作未完成（'+code+'）'
+    }});
+  });
+  await page.goto('/agents/overview?application='+appId);
+  await page.getByRole('button',{name:'版本与发布',exact:true}).click();
+  const dialog = page.getByRole('dialog');
+  const publish = dialog.getByRole('button',{name:'发布智能体',exact:true});
+  await expect(publish).toBeEnabled();
+  const initial = await dialog.boundingBox();
+  await publish.click();
+  const alert = dialog.getByRole('alert');
+  await expect(alert).toBeVisible();
+  await capture(page,'release-team-error-'+width);
+  const message = await alert.innerText();
+  expect.soft(message).not.toMatch(/PUBLICATION|SANDBOX|操作未完成/);
+  expect.soft(message).toMatch(/单个智能体|一个成员/);
+  expect.soft(message).toMatch(/返回编排.*保存.*发布/);
+  expect.soft(message).toContain('管理员');
+  expect(await alert.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+  expect.soft(await dialog.boundingBox()).toEqual(initial);
+  await dialog.getByRole('button',{name:'返回编排'}).click();
+  await expect(page.locator('#member-name')).toBeVisible();
+  expect(posts).toBe(1);
 });

@@ -8,7 +8,7 @@ export async function uiFixture(page:Page){
  let run:any=null;
  const detail=()=>({application:{id:appId,name:longName,goal:'处理售后咨询与订单查询',source:'platform',kind:'multi',status:'pending_publish',currentDraftRevision:revision,memberCount:3,updatedAt:'2026-11-01T08:00:00Z'},draft:{id:'draft',applicationId:appId,revision,definition,updatedAt:'2026-11-01T08:00:00Z'}});
  const model={id:modelId,name:'受控模型配置很长的完整名称',providerId:'provider',credentialId:'credential',version:1,config:{name:'受控语言模型',model:'controlled-chat',providerId:'provider',credentialId:'credential',capabilities:{operations:['chat'],parameters:['temperature'],vision:true,cancel:true},parameters:{temperature:0}}};
- await page.route('**/api/**',async route=>{
+ await page.route(url => url.pathname.startsWith('/api/'),async route=>{
   const req=route.request(),url=new URL(req.url()),p=url.pathname.slice(4),method=req.method(),json=(value:unknown,status=200)=>route.fulfill({json:value,status});
   if(p==='/auth/me')return json({userId:'user',workspaceId:'workspace',workspaceName:'页面验收空间',tenantId:'tenant',role:'admin',environment:'test',mockEnabled:false});
   if(p==='/me')return json({id:'user',displayName:'页面验收用户',phone:'19900000001',avatar:null,role:'admin',workspace:{id:'workspace',name:'页面验收空间'}});

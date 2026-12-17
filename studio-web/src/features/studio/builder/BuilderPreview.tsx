@@ -3,6 +3,7 @@ import type { Deployment } from '@/shared/api/client';
 import { Button, Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/shared/ui';
 import type { useAgentResources } from '@/features/agents/components/ResourceBinding';
 import { initialExecution, type ExecutionDraft } from '@/features/agents/creation/execution';
+import { contextSummary } from '@/features/agents/creation/nativeContext';
 import { runtimeNames } from './BuilderRuntimeField';
 import { resourceFields, resourceId, type Draft } from './session';
 import { BindingNames as KnowledgeNames } from '@/features/knowledge/KnowledgeBinding';
@@ -125,6 +126,7 @@ function ExecutionInfo({ value: v }: { value: ExecutionDraft }) {
     v.review && '交叉审核', v.reassign && '重新分配任务'].filter(Boolean);
   return <>
     <p>最大轮次 {v.maxIterations || '默认'} · 超时 {v.timeoutSeconds === '' ? '默认' : v.timeoutSeconds + ' 秒'} · Token 上限 {v.maxTokens === '' ? '默认' : v.maxTokens}</p>
+    {contextSummary(v) && <p>上下文压缩 · {contextSummary(v)}</p>}
     {v.mode === 'plan' && <p>最多 {v.steps || 20} 步 · {v.replan ? '最多重新规划 ' + (v.replans === '' ? 3 : v.replans) + ' 次' : '不调整计划'} · {v.showProgress ? '展示进度' : '隐藏进度'}</p>}
     {v.collaboration === 'teams' && <p>{['最多并行 ' + (v.parallelism || 4) + ' 项任务', ...rules].join(' · ')}</p>}
   </>;

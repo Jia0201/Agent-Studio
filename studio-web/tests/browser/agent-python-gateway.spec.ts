@@ -72,8 +72,8 @@ test('隔离 Java 网关处理 CSV，预览和批准本轮脚本后下载生成�
   });
 
   await page.goto('/agents/debug?application=' + applicationId);
-  await page.getByRole('button', {name: 'Python 脚本权限', exact: true}).click();
-  await page.getByRole('option', {name: '每次确认'}).click();
+  await page.getByRole('button', {name: '权限策略', exact: true}).click();
+  await page.getByRole('dialog', {name: '选择权限策略'}).getByRole('button', {name: '每次确认'}).click();
   await page.getByLabel('选择本轮附件').setInputFiles({
     name: 'rows.csv', mimeType: 'text/csv', buffer: Buffer.from('2,3'),
   });

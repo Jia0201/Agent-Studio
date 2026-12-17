@@ -7,13 +7,14 @@ import {MarkdownMessage} from '@/shared/ui/MarkdownMessage';
 import {errorText,type Actor} from '@/shared/api/client';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {scriptPolicies} from './api/skillApi';
+import {soleDraftPolicy} from './lib/skillExecution';
 import {SkillLimits,SkillDiagnostics} from './SkillFilePanels';
 import './styles/scriptWorkspace.css';
 import {ResizableSplit} from './ResizableSplit';
 const CodeEditor=lazy(()=>import('./CodeEditor').then(module=>({default:module.CodeEditor})));
 import {bytesToBase64,downloadSkillFile,fileBytes,filePathConflict,readText,textFile,validFilePath} from './lib/skillFiles';
 
-export function SkillFileWorkspace({evaluationVersion,onEvaluate,draft,onChange,onBack,onSave,onPublish,onValidate,onFormat,onImport,onVersions,onEdit,onExport,limits,readOnly=false,historical,dirty,busy,busyLabel='',unknown,error,message,validation,format,onApplyFormat,onCloseFormat,canPublish,reason,packageHash,formatAvailable=false}:{evaluationVersion?:string;onEvaluate?:()=>void;draft:SkillDocument;onChange:(doc:SkillDocument)=>void;onBack:()=>void;onSave:()=>void;onPublish:()=>void;onValidate:()=>void;onFormat:(path:string)=>void;onImport:(file:File)=>void;onVersions:()=>void;onEdit:()=>void;onExport:()=>void;limits?:SkillWorkspaceLimits;readOnly?:boolean;historical?:string;dirty:boolean;busy:boolean;busyLabel?:string;unknown:boolean;error:string;message:string;validation?:SkillValidation|null;format?:SkillFormatCandidate|null;onApplyFormat:()=>void;onCloseFormat:()=>void;canPublish:boolean;reason?:string;packageHash?:string;formatAvailable?:boolean}){
+export function SkillFileWorkspace({newDraft=false,evaluationVersion,onEvaluate,draft,onChange,onBack,onSave,onPublish,onValidate,onFormat,onImport,onVersions,onEdit,onExport,limits,readOnly=false,historical,dirty,busy,busyLabel='',unknown,error,message,validation,format,onApplyFormat,onCloseFormat,canPublish,reason,packageHash,formatAvailable=false}:{newDraft?:boolean;evaluationVersion?:string;onEvaluate?:()=>void;draft:SkillDocument;onChange:(doc:SkillDocument)=>void;onBack:()=>void;onSave:()=>void;onPublish:()=>void;onValidate:()=>void;onFormat:(path:string)=>void;onImport:(file:File)=>void;onVersions:()=>void;onEdit:()=>void;onExport:()=>void;limits?:SkillWorkspaceLimits;readOnly?:boolean;historical?:string;dirty:boolean;busy:boolean;busyLabel?:string;unknown:boolean;error:string;message:string;validation?:SkillValidation|null;format?:SkillFormatCandidate|null;onApplyFormat:()=>void;onCloseFormat:()=>void;canPublish:boolean;reason?:string;packageHash?:string;formatAvailable?:boolean}){
  const [path,setPath]=useState('SKILL.md'),[preview,setPreview]=useState(false),[fileAction,setFileAction]=useState<'new'|'rename'|'delete'|null>(null),[target,setTarget]=useState(''),[localError,setLocalError]=useState(''),[jump,setJump]=useState<{path:string;number:number;column:number;token:number}>(),[conflict,setConflict]=useState<{path:string;contentBase64:string}|null>(null),[renameUpload,setRenameUpload]=useState('');
  const [runtimeOpen,setRuntimeOpen]=useState(false);
  const [checksOpen,setChecksOpen]=useState(false);
@@ -35,11 +36,20 @@ export function SkillFileWorkspace({evaluationVersion,onEvaluate,draft,onChange,
  });
  const items=!policies.isError&&policies.data?.status==='configured'?policies.data.items:[];
  const policy=items.find(item=>item.id===draft.policyVersionId);
+ const initialPolicy=soleDraftPolicy(items);
+ const hadPolicy=useRef(false);
+ useEffect(()=>{
+  if(!newDraft||!script||historical||locked)return;
+  if(draft.policyVersionId)hadPolicy.current=true;
+  if(hadPolicy.current||policies.isFetching||!initialPolicy)return;
+  hadPolicy.current=true;
+  onChange({...draft,policyVersionId:initialPolicy});
+ },[newDraft,script,historical,locked,draft,policies.isFetching,initialPolicy,onChange]);
  const scriptReason=!script||readOnly?undefined:
-  policies.isPending?'正在读取执行策略…':policies.isError?'执行策略读取失败，可先保存草稿':
-  !items.length?'当前空间未配置执行策略，可先保存草稿':
-  !policy?'请在运行设置中选择执行策略':!draft.entrypoint?'请在运行设置中选择 Python 入口':
-  dirty?'已修改，请保存草稿后重新校验':validation&&!validation.valid?'校验未通过，请修复后重新校验':'发布时由服务端核验脚本审批';
+  policies.isPending?'正在读取执行环境…':policies.isError?'执行环境读取失败，可先保存草稿':
+  !items.length?'当前空间未配置脚本沙箱，可先保存草稿，待环境可用后重新校验':
+  !policy?draft.policyVersionId?'原执行环境已不可用，请在运行设置中选择当前空间的有效环境并重新校验':'请在运行设置中选择执行环境':!draft.entrypoint?'请在运行设置中选择 Python 入口':
+  dirty?'已修改，请保存草稿后重新校验':validation&&!validation.valid?'校验未通过，请修复后重新校验':'发布前将重新校验脚本和执行环境';
  const changeFile=(value:string)=>{if(active)onChange({...draft,files:draft.files.map(file=>file.path===active.path?textFile(file.path,value):file)});};
  const fileOperation=()=>{if(!active&&fileAction!=='new')return;if(fileAction==='delete'){onChange({...draft,files:draft.files.filter(file=>file.path!==active!.path),...(draft.entrypoint===active!.path?{entrypoint:''}:{})});setFileAction(null);return;}if(!validFilePath(target)||filePathConflict(target,draft.files,fileAction==='rename'?active?.path:undefined)){setLocalError('路径无效或与已有文件冲突。请使用不含隐藏目录、.. 和反斜线的相对路径。');return;}if(fileAction==='new'){if(limits&&draft.files.length>=limits.maxFiles){setLocalError(`最多 ${limits.maxFiles} 个文件`);return;}onChange({...draft,files:[...draft.files,textFile(target,'')]});}else onChange({...draft,files:draft.files.map(file=>file.path===active!.path?{...file,path:target}:file),...(draft.entrypoint===active!.path?{entrypoint:target}:{})});setPath(target);setPreview(false);setFileAction(null);setLocalError('');};
  const addUpload=async(file?:File)=>{if(!file||locked)return;try{if(!limits)throw new Error('文件限制尚未读取，请先保存并读取当前草稿。');if(file.size>limits.maxFileBytes)throw new Error(`单文件不能超过 ${limits.maxFileBytes} 字节`);const folder=active?.path.includes('/')?active.path.slice(0,active.path.lastIndexOf('/')+1):'examples/';const next={path:folder+file.name,contentBase64:bytesToBase64(new Uint8Array(await file.arrayBuffer()))};if(!validFilePath(next.path))throw new Error('上传文件路径无效');const existing=draft.files.find(f=>f.path===next.path);if(existing){setConflict(next);setRenameUpload(next.path);return;}if(draft.files.length>=limits.maxFiles)throw new Error(`最多 ${limits.maxFiles} 个文件`);if(filePathConflict(next.path,draft.files))throw new Error('文件路径与现有目录冲突');if(draft.files.reduce((n,f)=>n+fileBytes(f).length,0)+file.size>limits.maxTotalBytes)throw new Error(`完整包不能超过 ${limits.maxTotalBytes} 字节`);onChange({...draft,files:[...draft.files,next]});setPath(next.path);setPreview(false);}catch(cause){setLocalError(errorText(cause));}finally{if(upload.current)upload.current.value='';}};
@@ -76,13 +86,13 @@ export function SkillFileWorkspace({evaluationVersion,onEvaluate,draft,onChange,
  {script&&<Dialog open={runtimeOpen} onOpenChange={setRuntimeOpen}>
   <DialogContent className="rw-modal rw-skill-runtime">
    <DialogTitle>运行设置</DialogTitle>
-   <DialogDescription>脚本入口和执行策略随草稿保存。系统根据文件计算校验值，用于核对发布审批。</DialogDescription>
+   <DialogDescription>脚本仅在独立禁网沙箱中运行。入口和执行环境随草稿保存，修改后请重新校验。</DialogDescription>
    <div className="rw-form-grid">
     <Field label="Python 入口"><Select aria-label="Python 入口" value={draft.entrypoint??''} disabled={locked} onValueChange={entrypoint=>onChange({...draft,entrypoint})}><option value="">选择入口文件</option>{draft.files.filter(f=>f.path.endsWith('.py')).map(f=><option value={f.path} key={f.path}>{f.path}</option>)}</Select></Field>
- <Field label="执行策略">
-  <Select aria-label="执行策略" value={draft.policyVersionId??''} disabled={locked||!items.length}
-   onValueChange={policyVersionId=>onChange({...draft,policyVersionId})}>
-   <option value="">{policies.isPending?'正在读取…':policies.isError?'读取失败':items.length?'选择执行策略':'暂无执行策略'}</option>
+ <Field label="执行环境">
+  <Select aria-label="执行环境" value={draft.policyVersionId??''} disabled={locked||!items.length}
+   onValueChange={policyVersionId=>{hadPolicy.current=true;onChange({...draft,policyVersionId});}}>
+   <option value="">{policies.isPending?'正在读取…':policies.isError?'读取失败':items.length?'选择执行环境':'暂无执行环境'}</option>
    {draft.policyVersionId&&!policy&&<option disabled value={draft.policyVersionId}>{draft.policyVersionId} · {policies.isPending||policies.isError?'待核对':'不可用'}</option>}
    {items.map(item=><option key={item.id} value={item.id}>{item.name} · {item.id}</option>)}
   </Select>
@@ -91,9 +101,10 @@ export function SkillFileWorkspace({evaluationVersion,onEvaluate,draft,onChange,
   <Input readOnly aria-label="packageHash" value={packageHash??''} placeholder={dirty?'保存草稿后显示':'暂无摘要'}
    onFocus={event=>event.currentTarget.select()} />
  </Field>}
- {policies.isError&&<div className="rw-inline-actions"><span role="alert">执行策略读取失败</span>
-  <Button disabled={busy||policies.isFetching} onClick={()=>void policies.refetch()}>重试</Button>
- </div>}
+ <div className="rw-inline-actions">
+  {policies.isError&&<span role="alert">执行环境读取失败</span>}
+  <Button disabled={busy||policies.isFetching} onClick={()=>void policies.refetch()}>刷新环境</Button>
+ </div>
 
    </div>
    <div className="rw-modal-actions"><Button onClick={()=>setRuntimeOpen(false)}>完成</Button></div>

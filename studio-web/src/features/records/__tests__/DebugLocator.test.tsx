@@ -15,6 +15,24 @@ const evidence:Evidence={session:{id:sessionId,agentId,configurationRevision:'1'
 const event=(seq:string,type:string,payload:Record<string,unknown>={},patch:Partial<AgentEvent>={}):AgentEvent=>({schemaVersion:'agent-event/0.1.0',eventId:'event-'+seq,eventType:type,runId,sourceId:'actual-runtime',sourceEventId:seq,sourceSeq:seq,eventSequence:seq,occurredAt:'2026-11-01T00:00:00Z',completeness:'partial',payload,...patch});
 afterEach(()=>vi.unstubAllGlobals());
 describe('Debug locator uses the frozen management contracts',()=>{
+ it('locates a Trace ID within the requested session',async()=>{
+  const traceId='8'.repeat(32), matched={...run,traceId};
+  const fetch=vi.fn(async(input:RequestInfo|URL)=>new Response(JSON.stringify(String(input).startsWith('/v2/')?evidence:String(input).includes('/events')?{items:[],nextCursor:'0',run:matched}:{run:matched})));
+  vi.stubGlobal('fetch',fetch);
+  const result=await readDebugData({traceId,sessionId,runId:'',attemptId:''});
+  expect(fetch.mock.calls[0][0]).toBe('/api/agent-traces/'+traceId+'?sessionId='+sessionId);
+  expect(result.run.traceId).toBe(traceId);
+  expect(()=>assertLocatedRun(matched,{traceId:'9'.repeat(32),sessionId,runId:'',attemptId:''})).toThrow();
+ });
+ it('uses the latest execution from a Session-only lookup and retains the other rounds',async()=>{
+  const older={...run,id:agentId,traceId:'3'.repeat(32)};
+  const fetch=vi.fn(async(input:RequestInfo|URL)=>new Response(JSON.stringify(String(input).includes('/agent-sessions/')?{items:[older,run]}:String(input).startsWith('/v2/')?evidence:{items:[],nextCursor:'0',run})));
+  vi.stubGlobal('fetch',fetch);
+  const result=await readDebugData({sessionId,runId:'',attemptId:''});
+  expect(fetch.mock.calls[0][0]).toBe('/api/agent-sessions/'+sessionId+'/runs');
+  expect(result.run.id).toBe(runId);
+  expect(result.sessionRuns?.map(item=>item.id)).toEqual([agentId,runId]);
+ });
  it('supports an Attempt-only locator with no invented session',()=>{expect(debugLocatorPath({runId:'',attemptId,sessionId:''})).toBe('/agent-attempts/'+attemptId);});
  it('keeps a provided Run/Attempt pair and session as simultaneous constraints',()=>{const path=new URL(debugLocatorPath({runId,attemptId,sessionId},true),'https://studio.test');expect(path.pathname).toBe('/agent-runs/'+runId+'/events');expect(Object.fromEntries(path.searchParams)).toEqual({sessionId,attemptId,after:'0'});});
  it('rejects malformed or mismatched identifiers without scanning other sessions',()=>{expect(()=>debugLocatorPath({runId:'not-an-id',attemptId:'',sessionId:''})).toThrow();expect(()=>assertLocatedRun({...run,sessionId:agentId},{runId,attemptId,sessionId})).toThrow();expect(()=>assertLocatedRun({...run,attemptId:agentId},{runId,attemptId,sessionId})).toThrow();});

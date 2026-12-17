@@ -97,5 +97,17 @@
 .exe-limits label { display:grid; gap:6px; min-width:0; font-size:13px; font-weight:500; }
 .exe-limits label input { width:100%; min-width:0; height:34px; padding:0 9px; border-radius:7px; border:1px solid #d8dee5; font-weight:400; }
 .exe-limits input:invalid { border-color:#a4403b; }
+.exe-context { margin:14px 0; padding:14px 0 0; border:0; border-top:1px solid #e6e9ed; min-width:0; }
+.exe-context-title { display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; font-size:13px; }
+.exe-context-title strong { font-weight:600; }
+.exe-context-title span, .exe-context small { font-size:12px; color:#636e7b; line-height:1.6; }
+.exe-context-title button { margin-left:auto; font-size:12px; color:#43566f; cursor:pointer; }
+.exe-context-title button:hover { text-decoration:underline; }
+.exe-context .exe-limits { margin:10px 0 0; }
+.exe-context .exe-limits label:only-child { max-width:220px; }
+.exe-context small { display:block; margin-top:6px; }
+.exe-context small[role=alert] { color:#a4403b; }
+.exe-settings label:has(input:disabled), .exe-limits label:has(input:disabled) { opacity:.55; cursor:not-allowed; }
+.exe-formats input:disabled { cursor:not-allowed; }
 .ab-execution-more { margin-top:15px; }
 .ab-execution-more summary { cursor:pointer; font-weight:550; }

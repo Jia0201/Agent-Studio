@@ -180,12 +180,18 @@ for (const [width,height] of [[1920,1080],[1440,900],[390,844]] as const) {
     await expect(page.getByRole('option',{name:/Qwen/})).toHaveCount(0);
     await page.getByRole('option',{name:/DeepSeek/}).click();
     await expect(model).toContainText('DeepSeek');
+    await expect(editor.getByRole('radio',{name:'主从协作'})).toBeDisabled();
+    await expect(editor.getByRole('radio',{name:'计划执行'})).toBeDisabled();
+    await runtime.click();
+    await page.getByRole('option',{name:'AgentScope',exact:true}).click();
     await editor.getByText('主从协作',{exact:true}).click();
     for (const [n, name, responsibility] of [[1,'订单专员','核对订单与退款进度'],[2,'物流专员','查询包裹与配送时效']] as const) {
       await editor.getByRole('button',{name:'添加子智能体'}).click();
       await editor.getByLabel(`子智能体 ${n} 名称`).fill(name);
       await editor.getByLabel(`子智能体 ${n} 职责`).fill(responsibility);
     }
+    await runtime.click();
+    await page.getByRole('option',{name:'Pi',exact:true}).click();
     await expect(page.getByRole('button',{name:'保存 Agent'})).toBeDisabled();
     await expect(runtime).toContainText('Pi');
     await runtime.click();

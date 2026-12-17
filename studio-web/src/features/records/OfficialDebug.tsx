@@ -1,46 +1,229 @@
-import {useEffect,useMemo,useState} from 'react';
-import {eventType,traceNodes,type TraceNode} from '@/entries/java/evidence';
-import {Button} from '@/shared/ui';
-import {NameText} from '@/shared/ui/NameText';
-import {runStatusLabels} from '@/features/studio/contracts';
-import {currentSearchParams} from '@/router';
-import {debugError,readDebugData,type DebugData} from './debugApi';
-import {runTiming} from './debugPresentation';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { ArrowUpRight, ChevronLeft, ChevronRight, Clipboard, GitBranch, Search } from 'lucide-react';
+import type { AgentRunView } from '@agent-studio/contracts/legacy/agent/executions';
+import { listDebugSessions, type SessionPage } from '@/features/agents/lib/debugSessions';
+import { Button, Input } from '@/shared/ui';
+import { formatDate } from '@/shared/api/client';
+import { currentSearchParams } from '@/router';
+import { debugError, readDebugData, readDebugSessionRuns, type DebugData } from './debugApi';
+import { debugGraph } from './debugPresentation';
+import { DebugExecutionGraph } from './DebugExecutionGraph';
+import { DebugExecutionDetail } from './DebugExecutionDetail';
 import './official-debug.css';
 
-const object=(value:unknown):Record<string,unknown>=>value!==null&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{};
-const firstDefined=(...values:unknown[])=>values.find(value=>value!==undefined);
-const json=(value:unknown)=>value===undefined?'未采集':JSON.stringify(value,null,2);
-const duration=(start?:number,end?:number)=>start!==undefined&&end!==undefined&&end>=start?`${((end-start)/1000).toFixed(2)} s`:'未采集';
-function depth(node:TraceNode,nodes:TraceNode[],seen=new Set<string>()):number{if(!node.parentId||seen.has(node.id))return 0;seen.add(node.id);const parent=nodes.find(item=>item.id===node.parentId);return parent?1+depth(parent,nodes,seen):0;}
-export function OfficialDebug({onHref,embedded=false,active=true,refreshSignal=0,onBusyChange}:{onHref:(href:string)=>void;embedded?:boolean;active?:boolean;refreshSignal?:number;onBusyChange?:(busy:boolean)=>void}){
- const params=currentSearchParams(),runId=params.get('run')??'',attemptId=params.get('attempt')??'',sessionId=params.get('session')??'',experienceId=params.get('experience')??'';
- const [runInput,setRunInput]=useState(runId),[attemptInput,setAttemptInput]=useState(attemptId),[sessionInput,setSessionInput]=useState(sessionId),[revision,setRevision]=useState(0),[data,setData]=useState<DebugData|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(false),[selected,setSelected]=useState('');
- useEffect(()=>{setRunInput(runId);setAttemptInput(attemptId);setSessionInput(sessionId);},[runId,attemptId,sessionId]);
- useEffect(()=>{
-  if(!active)return;let alive=true;const abort=new AbortController();setData(null);setError('');setSelected('');setLoading(false);if(!runId&&!attemptId)return;
-  setLoading(true);void readDebugData({runId,attemptId,sessionId,experienceId},abort.signal).then(value=>{if(alive){setData(value);setSessionInput(value.run.sessionId);}}).catch(cause=>{if(alive&&!abort.signal.aborted)setError(debugError(cause));}).finally(()=>{if(alive)setLoading(false);});
-  return()=>{alive=false;abort.abort();};
- },[runId,attemptId,sessionId,experienceId,revision,refreshSignal,active]);
- useEffect(()=>{onBusyChange?.(active&&loading);return()=>onBusyChange?.(false);},[active,loading,onBusyChange]);
- const events=data?.events??[],nodes=useMemo(()=>traceNodes(events),[events]),node=nodes.find(item=>item.id===(params.get('call')??selected))??nodes[0],run=data?.run,timing=run?runTiming(run):null;
- const starts=nodes.flatMap(item=>item.start===undefined?[]:[item.start]),ends=nodes.flatMap(item=>item.end===undefined?[]:[item.end]),first=starts.length?Math.min(...starts):undefined,last=ends.length?Math.max(...ends):undefined,range=first!==undefined&&last!==undefined&&last>=first?last-first:undefined;
- const requestEvent=node?.events.find(event=>['span.model_request_start','model.call.started','context.snapshot.created'].includes(eventType(event))),responseEvent=node?.events.find(event=>['span.model_request_end','model.call.completed'].includes(eventType(event))),request=firstDefined(requestEvent?.payload?.request,requestEvent?.payload?.finalRequest,object(requestEvent?.payload?.frameworkEvent).request),response=firstDefined(responseEvent?.payload?.response,object(responseEvent?.payload?.frameworkEvent).response);
- const memories=events.filter(event=>eventType(event).startsWith('memory.'));
- const locate=(event:React.FormEvent)=>{event.preventDefault();if(!runInput.trim()&&!attemptInput.trim()){setError('请填写 Run ID 或 Attempt ID');return;}const next=currentSearchParams();for(const [name,value]of [['run',runInput],['attempt',attemptInput],['session',sessionInput]]){if(value.trim())next.set(name,value.trim());else next.delete(name);}next.delete('call');onHref('/observability/debug?'+next);};
- const canReturn=!!run&&!!(experienceId||data?.evidence?.session.agentId||params.get('application'));
- const backToSession=()=>{if(!data)return;onHref(experienceId?'/experience?'+new URLSearchParams({experience:experienceId,session:data.run.sessionId,run:data.run.id}):'/agents/debug?'+new URLSearchParams({application:data.evidence?.session.agentId??params.get('application')??'',session:data.run.sessionId,run:data.run.id}));};
- return <section className="official-debug">
- {!embedded&&<header className="studio-content-toolbar"><Button onClick={()=>onHref('/observability')}>返回观测中心</Button><strong>Debug</strong><span className="studio-toolbar-spacer"/>{run&&<Button disabled={!canReturn} onClick={backToSession}>返回原会话</Button>}<Button disabled={loading||!runId&&!attemptId} onClick={()=>setRevision(value=>value+1)}>刷新</Button></header>}
- <div className="od-scroll"><form className="od-locator" onSubmit={locate}><label>Run ID<input aria-label="Debug Run ID" value={runInput} onChange={e=>setRunInput(e.target.value)}/></label><label>Attempt ID<input aria-label="Debug Attempt ID" value={attemptInput} onChange={e=>setAttemptInput(e.target.value)}/></label><label>Session ID（{experienceId?'必填':'可选'}）<input required={Boolean(experienceId)} aria-label="Debug Session ID" value={sessionInput} onChange={e=>setSessionInput(e.target.value)}/></label><Button type="submit" loading={loading} loadingLabel="读取中…" disabled={loading}>查看运行</Button>{embedded&&run&&<Button disabled={!canReturn} onClick={backToSession}>返回原会话</Button>}</form>
- {loading&&<p role="status">正在定位运行并读取证据…</p>}{error&&<p role="alert" className="as-run-error">{error}</p>}{!runId&&!attemptId&&!error&&<p className="studio-muted">输入 Run ID 或 Attempt ID 查看执行证据。</p>}
- {data?.issues.map((issue,index)=><p role="alert" key={index} className="as-run-error">{issue}</p>)}
- {run&&<><div className="od-summary"><strong><NameText name={data?.evidence?.configuration.definition.name??run.presentation?.name??'智能体名称未采集'}/></strong><span>{runStatusLabels[run.status]??run.status}</span><span>配置版本：{run.applicationVersionId}</span><span>执行耗时：{timing?.durationMs===undefined?'未采集':`${(timing.durationMs/1000).toFixed(2)} s`}</span></div>
- <dl className="od-run-facts"><dt>Run</dt><dd>{run.id}</dd><dt>Attempt</dt><dd>{run.capture?.attempt==='not_captured'?'未采集':run.attemptId??'未采集'}</dd><dt>Session</dt><dd>{run.sessionId}</dd><dt>Turn</dt><dd>{run.turnId??'未采集'}</dd><dt>Agent Task</dt><dd>{run.agentTaskId??'未采集'}</dd><dt>起始序列</dt><dd>{run.startSequence??'未采集'}</dd><dt>派发代次</dt><dd>{run.dispatchGeneration??'未采集'}</dd><dt>开始时间</dt><dd>{timing?.startedAt??'未采集'}</dd><dt>结束时间</dt><dd>{timing?.endedAt??'未采集'}</dd></dl>
- {!events.length&&<p role="status">当前运行尚无可展示事件；没有加载其他运行代替。</p>}
- {!!nodes.length&&<div className="od-grid"><section className="od-trace" aria-label="调用记录"><header>调用记录与执行时间轴 <small>{nodes.some(item=>item.parentId)?'仅按已采集的父调用关联展示':'父子关系未采集'}</small></header>{nodes.map(item=><button className={'od-row '+(node?.id===item.id?'is-active':'')} key={item.id+':'+item.events[0]?.seq} onClick={()=>{setSelected(item.id);const next=currentSearchParams();next.set('call',item.id);onHref('/observability/debug?'+next);}}><span style={{paddingLeft:Math.min(6,depth(item,nodes))*12}}><strong>{item.label}</strong><small>{item.callId??'调用标识未采集'}</small></span><span className="od-time">{item.start!==undefined&&item.end!==undefined&&item.end>=item.start&&first!==undefined&&range!==undefined&&range>0?<i style={{marginLeft:Math.max(0,(item.start-first)/range*100)+'%',width:Math.max(1,(item.end-item.start)/range*100)+'%'}} title={duration(item.start,item.end)}/>:<small>执行时间未采集</small>}</span></button>)}</section>
- <section className="od-details" aria-label="调用详情"><strong>{node?.label}</strong><dl><dt>调用 ID</dt><dd>{node?.callId??'未采集'}</dd><dt>父调用 ID</dt><dd>{node?.parentId??'未采集'}</dd><dt>执行耗时</dt><dd>{duration(node?.start,node?.end)}</dd><dt>模型请求</dt><dd>{request===undefined?'未采集':'已采集'}</dd><dt>模型响应</dt><dd>{response===undefined?'未采集':'已采集'}</dd><dt>推理内容</dt><dd>未单独采集</dd></dl>{request!==undefined&&<details open><summary>实际模型请求</summary><pre>{json(request)}</pre></details>}{response!==undefined&&<details open><summary>实际模型响应</summary><pre>{json(response)}</pre></details>}{node?.events.map(event=><details key={event.seq} open={node.kind==='tool'||node.kind==='output'}><summary>{eventType(event)}{object(event.payload?.capture).timing==='recorded_only'?' · 仅落库时间':''}</summary><pre>{json(event.payload??event)}</pre></details>)}</section></div>}
- <details><summary>本轮输入</summary><pre>{run.capture?.input==='not_captured'?'未采集':run.capture?.input==='captured'?run.input:run.input||'未采集'}</pre></details><details><summary>最终输出</summary><pre>{run.result===null?'未采集':run.result.text}</pre></details>{(run.errorCode||run.safeMessage)&&<p role="alert" className="as-run-error">{run.safeMessage||run.errorCode}</p>}
- <details><summary>记忆读写 · {memories.length?`${memories.length} 条已采集事件`:'未采集'}</summary><pre>{memories.length?json(memories.map(event=>event.payload)):'未采集'}</pre></details><details><summary>固定模型与资源版本</summary><pre>{data?.evidence?json(data.evidence.configuration):'未读取到固定配置，不能用当前草稿重建历史配置'}</pre></details><details className="od-raw"><summary>本次运行事件 · {events.length} 条</summary><pre>{json(events)}</pre></details></>}
- </div></section>;
+const tracePattern = /^[0-9a-f]{32}$/i;
+const sessionPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+type Loaded = { key: string; data?: DebugData; error?: string };
+
+export function OfficialDebug({
+  onHref, embedded = false, active = true, refreshSignal = 0, onBusyChange,
+}: {
+  onHref: (href: string) => void;
+  embedded?: boolean;
+  active?: boolean;
+  refreshSignal?: number;
+  onBusyChange?: (busy: boolean) => void;
+}) {
+  const params = currentSearchParams();
+  const traceId = params.get('trace')?.toLowerCase() ?? '';
+  const sessionId = params.get('session') ?? '';
+  const runId = params.get('run') ?? '';
+  const attemptId = params.get('attempt') ?? '';
+  const experienceId = params.get('experience') ?? '';
+  const applicationId = params.get('application') ?? '';
+  const requestedCall = params.get('call') ?? '';
+  const hasLocator = Boolean(traceId || sessionId || runId || attemptId);
+  const loadKey = JSON.stringify([traceId, sessionId, runId, attemptId, experienceId, refreshSignal]);
+  const [loaded, setLoaded]=useState<Loaded>();
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [history, setHistory] = useState<SessionPage>();
+  const [historyState, setHistoryState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [rounds, setRounds] = useState<{ sessionId: string; items?: AgentRunView[]; error?: string }>();
+  const [notice, setNotice] = useState('');
+
+  const data=loaded?.key === loadKey ? loaded.data : undefined;
+  const error=loaded?.key === loadKey ? loaded.error : undefined;
+  const loading=Boolean(active && hasLocator && !data && !error);
+
+  useEffect(() => {
+    if (!active || !hasLocator) return;
+    const abort = new AbortController();
+    void readDebugData({ traceId, sessionId, runId, attemptId, experienceId }, abort.signal)
+      .then(data => { if (!abort.signal.aborted) setLoaded({key: loadKey, data}); })
+      .catch(failure => { if (!abort.signal.aborted) setLoaded({key: loadKey, error: debugError(failure)}); });
+    return () => abort.abort();
+  }, [active, hasLocator, loadKey, traceId, sessionId, runId, attemptId, experienceId]);
+
+  useEffect(() => {
+    if (!active || experienceId) return;
+    const abort = new AbortController();
+    setHistoryState('loading');
+    void listDebugSessions(undefined, page, abort.signal).then(result => {
+      if (!abort.signal.aborted) {
+        setHistory(result);
+        setHistoryState('ready');
+      }
+    }).catch(() => { if (!abort.signal.aborted) setHistoryState('error'); });
+    return () => abort.abort();
+  }, [active, experienceId, page, refreshSignal]);
+
+  const resolvedSession = data?.run.sessionId ?? '';
+  const providedRounds = data?.sessionRuns;
+  useEffect(() => {
+    if (!active || !resolvedSession || experienceId || providedRounds) return;
+    const abort = new AbortController();
+    void readDebugSessionRuns(resolvedSession, abort.signal)
+      .then(items => { if (!abort.signal.aborted) setRounds({sessionId: resolvedSession, items}); })
+      .catch(failure => { if (!abort.signal.aborted) setRounds({sessionId: resolvedSession, error: debugError(failure)}); });
+    return () => abort.abort();
+  }, [active, experienceId, resolvedSession, providedRounds, refreshSignal]);
+
+  useEffect(() => {
+    onBusyChange?.(active && (loading || (!experienceId && historyState === 'loading')));
+    return () => onBusyChange?.(false);
+  }, [active, experienceId, historyState, loading, onBusyChange]);
+
+  const graph = useMemo(() => data ? debugGraph(data.run, data.events) : undefined, [data]);
+  const selected = graph?.nodes.find(node => node.id === requestedCall) ?? graph?.root;
+  const currentSession = resolvedSession || sessionId;
+  const currentRounds = providedRounds ?? (rounds?.sessionId === resolvedSession ? rounds.items : undefined);
+  const activeSessionCard = history?.items.find(item => item.sessionId === currentSession);
+  const agentId = data?.evidence?.session.agentId ?? data?.run.agentId ?? activeSessionCard?.agentId;
+  const searchTerm = search.trim().toLowerCase();
+  const filtered = (history?.items ?? []).filter(item =>
+    [item.title, item.sessionId, item.traceId, item.agentId].some(value => value?.toLowerCase().includes(searchTerm)));
+  const totalPages = Math.max(1, Math.ceil((history?.total ?? 0) / (history?.pageSize ?? 10)));
+
+  function navigateTo(trace: string, session: string, legacyRun?: string) {
+    const next = new URLSearchParams();
+    if (experienceId) next.set('experience', experienceId);
+    if (trace) next.set('trace', trace);
+    if (session) next.set('session', session);
+    if (legacyRun) next.set('run', legacyRun);
+    setNotice('');
+    onHref('/observability/debug?' + next);
+  }
+
+  function submitSearch(event: FormEvent) {
+    event.preventDefault();
+    if (tracePattern.test(searchTerm)) navigateTo(searchTerm, experienceId ? currentSession : '');
+    else if (sessionPattern.test(searchTerm)) navigateTo('', searchTerm);
+  }
+
+  async function copyTrace(value: string | null | undefined) {
+    if (!value) return;
+    try {
+      await navigator.clipboard.writeText(value);
+      setNotice('Trace ID 已复制');
+    } catch {
+      setNotice(value);
+    }
+  }
+
+  function selectNode(id: string) {
+    const next = currentSearchParams();
+    next.set('call', id);
+    onHref('/observability/debug?' + next);
+  }
+
+  function backToSession() {
+    if (!data) return;
+    const route = experienceId ? '/experience?' : '/agents/debug?';
+    const next = new URLSearchParams({ session: data.run.sessionId, run: data.run.id });
+    if (experienceId) next.set('experience', experienceId);
+    else if (agentId || applicationId) next.set('application', agentId || applicationId);
+    onHref(route + next);
+  }
+
+  const isIdSearch = tracePattern.test(searchTerm) || sessionPattern.test(searchTerm);
+  return <section className="official-debug" aria-label="Debug 工作台">
+    {!embedded && <header className="studio-content-toolbar">
+      <Button onClick={() => onHref('/observability')}>返回观测中心</Button><strong>Debug</strong>
+    </header>}
+    <div className="od-shell">
+      <aside className="od-library" aria-label="对话记录">
+        <header className="od-library__head">
+          <h2>对话记录</h2>
+          {!experienceId && history && <span>{history.total} 个会话</span>}
+        </header>
+        <form className="od-search" onSubmit={submitSearch}>
+          <label className="od-search__field">
+            <Search size={16} aria-hidden="true"/>
+            <Input type="search" aria-label="搜索调试对话" placeholder="对话内容、Trace ID 或 Session ID"
+              value={search} onChange={event => setSearch(event.target.value)}/>
+          </label>
+          {isIdSearch && <Button type="submit" size="sm" variant="outline">定位</Button>}
+        </form>
+        {searchTerm && !isIdSearch && !experienceId && <p className="od-search__hint">筛选当前页</p>}
+        <div className="od-library__list">
+          {experienceId ? <p className="od-muted">当前体验预览的对话轮次在执行图上方。</p> : <>
+            {historyState === 'loading' && !history && <p className="od-muted" role="status">正在读取对话…</p>}
+            {historyState === 'error' && <p role="status" className="od-muted">对话列表暂不可读，请刷新重试。</p>}
+            {historyState === 'ready' && !filtered.length && <p className="od-muted">{searchTerm ? '当前页没有匹配的对话' : '暂无调试对话'}</p>}
+            <ul>
+              {filtered.map(item => {
+                const active = currentSession === item.sessionId;
+                const copyValue = active && data?.run.sessionId === item.sessionId ? data.run.traceId : item.traceId;
+                return <li key={item.sessionId} className="od-conversation" data-current={active}>
+                  <button type="button" className="od-conversation__open" aria-current={active ? 'true' : undefined}
+                    onClick={() => navigateTo('', item.sessionId)}>
+                    <strong>{item.title}</strong>
+                    <time dateTime={item.updatedAt}>{formatDate(item.updatedAt)}</time>
+                  </button>
+                  <Button variant="ghost" size="icon" className="od-copy" aria-label={'复制 Trace ID · ' + item.title}
+                    title={copyValue ?? '该轮尚无 Trace ID'} disabled={!copyValue}
+                    onClick={() => void copyTrace(copyValue)}>
+                    <Clipboard size={15} aria-hidden="true"/>
+                  </Button>
+                </li>;
+              })}
+            </ul>
+          </>}
+        </div>
+        {notice && <p className="od-copy-status" role="status">{notice}</p>}
+        {!experienceId && totalPages > 1 && <footer className="od-library__pager" aria-label="对话分页">
+          <Button variant="ghost" size="icon" className="od-copy" aria-label="上一页" disabled={page <= 1 || historyState === 'loading'}
+            onClick={() => setPage(page - 1)}><ChevronLeft size={16}/></Button>
+          <span>{page} / {totalPages}</span>
+          <Button variant="ghost" size="icon" className="od-copy" aria-label="下一页" disabled={page >= totalPages || historyState === 'loading'}
+            onClick={() => setPage(page + 1)}><ChevronRight size={16}/></Button>
+        </footer>}
+      </aside>
+      <section className="od-execution" aria-label="执行详情">
+        <section className="od-graph-panel" aria-label="链路执行图">
+          <header className="od-graph-head">
+            <h2><GitBranch size={18} aria-hidden="true"/> 链路执行图</h2>
+            {data && (experienceId || agentId || applicationId) &&
+              <Button variant="outline" size="sm" onClick={backToSession}><ArrowUpRight size={15}/>原会话</Button>}
+          </header>
+          {data && graph && selected && <>
+            <dl className="od-ids">
+              <div><dt>Agent ID</dt><dd><code>{agentId ?? '未采集'}</code></dd></div>
+              <div><dt>Session ID</dt><dd><code>{data.run.sessionId}</code></dd></div>
+              <div><dt>Trace ID</dt><dd><code>{data.run.traceId ?? '未采集'}</code>
+                {data.run.traceId && <Button variant="ghost" size="icon" className="od-copy" aria-label="复制当前轮 Trace ID"
+                  onClick={() => void copyTrace(data.run.traceId)}><Clipboard size={14}/></Button>}</dd></div>
+            </dl>
+            {currentRounds?.length ? <nav className="od-rounds" aria-label="会话轮次">
+              {currentRounds.map((round, index) => <Button variant="outline" size="sm" key={round.id}
+                aria-pressed={data.run.id === round.id} title={round.capture?.input === 'captured' ? round.input : undefined}
+                onClick={() => navigateTo(round.traceId ?? '', round.sessionId, round.traceId ? undefined : round.id)}>
+                第 {index + 1} 轮
+              </Button>)}
+            </nav> : rounds?.sessionId === resolvedSession && rounds.error
+              ? <p className="od-muted od-round-note" role="status">会话轮次读取失败 · {rounds.error}</p>
+              : <p className="od-muted od-round-note" role="status">正在读取会话轮次…</p>}
+            <DebugExecutionGraph graph={graph} selected={selected.id} onSelect={selectNode}/>
+          </>}
+          {!data && <div className="od-placeholder">
+            {error ? <p role="alert">{error}</p> : loading ? <p role="status">正在读取执行证据…</p>
+              : <p>选择左侧对话，或搜索 Trace ID、Session ID。</p>}
+          </div>}
+        </section>
+        {data?.issues.map(issue => <p role="alert" className="as-run-error" key={issue}>{issue}</p>)}
+        {data && graph && selected && <DebugExecutionDetail key={data.run.id + ':' + selected.id} data={data} graph={graph} node={selected}/>}
+      </section>
+    </div>
+  </section>;
 }

@@ -39,7 +39,7 @@ function CopyButton({ label, value }: { label: string; value: string }) {
   );
 }
 
-export function PublishedApiGuide({ streamUrl }: {streamUrl:string}) {
+export function PublishedApiGuide({ streamUrl, published }: {streamUrl:string; published:boolean}) {
   const [stream, setStream] = useState(true);
   const [withFile, setWithFile] = useState(true);
   const example = chatExample(streamUrl, stream, withFile);
@@ -47,6 +47,7 @@ export function PublishedApiGuide({ streamUrl }: {streamUrl:string}) {
   return (
     <section className="as-api-guide" aria-label="对外调用说明">
       <div className="as-api-endpoint">
+        {!published && <span className="as-release-pill as-release-pill--warn" role="status">未发布 · 发布后可调用</span>}
         <strong>POST</strong>
         <input readOnly value={streamUrl} aria-label="开放接口地址" onFocus={e=>e.currentTarget.select()}/>
         <CopyButton label="复制地址" value={streamUrl}/>
@@ -101,7 +102,7 @@ export function PublishedApiGuide({ streamUrl }: {streamUrl:string}) {
           </details>
           <details>
             <summary>错误处理与重连</summary>
-            <p>400 检查参数，401/403 核对密钥和应用权限。挂载需要验证成员身份的知识库时，API Key 无法代替成员登录。409 检查幂等冲突或文件能力，413 缩小文件，429 降低并发。</p>
+            <p>400 检查参数，401/403 核对密钥和应用权限。挂载需要验证成员身份的知识库时，API Key 无法代替成员登录。409 请先确认已有正式版本，再检查幂等冲突或文件能力。413 缩小文件，429 降低并发。</p>
             <p>收到 <code>stream.error</code>、<code>DELIVERY_RESULT_UNKNOWN</code> 或 <code>status: unknown</code> 时先核对运行状态，不要自动更换幂等键重发。断开连接不会取消执行。</p>
           </details>
         </section>

@@ -1,9 +1,7 @@
 import { useState } from 'react';
 import {
-  Activity,
-  ArrowUpRight,
+  RefreshCw,
   Check,
-  ChevronRight,
   Copy,
   Info,
   Power,
@@ -16,10 +14,9 @@ import { controlledSessionMode, type SessionIsolationMode } from '@agent-studio/
 import type { AgentEvent } from '@agent-studio/contracts/legacy/agent';
 import type { AgentRunView } from '@agent-studio/contracts/legacy/agent/executions';
 import { AgentStatusBadge } from './AgentState';
-import { RunPicker, eventLabels } from './ExecutionEvidence';
+import type { SessionRunner } from '../lib/sessionRunner';
 
 export function DebugInspectorPanel({
-  runs,
   run,
   events,
   sessionId,
@@ -28,17 +25,16 @@ export function DebugInspectorPanel({
   deploymentId,
   runtime,
   isolation,
+  runner,
   closingSandbox = false,
   sessionBusy = false,
   submissionUnknown,
   submitting,
-  onSelectRun,
   onReconcile,
   onCloseSandbox,
-  onNavigate,
+  onRefresh,
   onClose,
 }: {
-  runs: AgentRunView[];
   run?: AgentRunView | null;
   events: AgentEvent[];
   sessionId?: string | null;
@@ -47,18 +43,19 @@ export function DebugInspectorPanel({
   deploymentId?: string | null;
   runtime?: AgentRuntimeId;
   isolation?: SessionIsolationMode;
+  runner?: SessionRunner;
   closingSandbox?: boolean;
   sessionBusy?: boolean;
   submissionUnknown: boolean;
   submitting: boolean;
-  onSelectRun: (run: AgentRunView) => void;
   onReconcile: () => void;
   onCloseSandbox?: () => void;
-  onNavigate: (view: 'trace' | 'context') => void;
+  onRefresh?: () => void;
   onClose?: () => void;
 }) {
   const [copiedKey, setCopiedKey] = useState('');
   const controlled = controlledSessionMode(isolation);
+  const gateway = controlled && (!runner || runner === 'gateway');
 
   const copyText = async (key: string, value?: string | null) => {
     if (!value) return;
@@ -74,8 +71,6 @@ export function DebugInspectorPanel({
   const shortId = (value?: string | null) =>
     value ? (value.length > 16 ? `${value.slice(0, 14)}…` : value) : '未创建';
 
-  const recentEvents = events.slice(-24).reverse();
-
   return (
     <aside className="as-debug-panel" aria-label="执行详情">
       <header className="as-debug-panel__head">
@@ -87,6 +82,11 @@ export function DebugInspectorPanel({
             <span className="as-debug-idle-pill">待命</span>
           )}
         </div>
+        {onRefresh && <Tooltip content="刷新运行状态">
+          <button type="button" className="as-icon-button" aria-label="刷新运行状态" onClick={onRefresh}>
+            <RefreshCw />
+          </button>
+        </Tooltip>}
         {onClose && (
           <Tooltip content="收起执行详情">
             <button
@@ -102,12 +102,6 @@ export function DebugInspectorPanel({
       </header>
 
       <div className="as-debug-panel__scroll">
-        {runs.length > 0 && (
-          <div className="as-debug-run-picker">
-            <RunPicker runs={runs} run={run ?? undefined} onSelect={onSelectRun} />
-          </div>
-        )}
-
         {submissionUnknown && (
           <div className="as-run-error as-debug-reconcile" role="alert">
             <strong>提交结果未知</strong>
@@ -152,7 +146,11 @@ export function DebugInspectorPanel({
               <dt>执行底座</dt>
               <dd>
                 <span>
-                  {runtime === 'pi'
+                  {runner === 'managed'
+                    ? 'AgentScope 原生服务'
+                    : runner === 'mismatch' ? '会话模式不符'
+                    : runner === 'unconfirmed' ? '未确认'
+                    : runtime === 'pi'
                     ? 'Pi Agent'
                     : runtime === 'google-adk'
                       ? 'Google ADK'
@@ -163,7 +161,7 @@ export function DebugInspectorPanel({
               </dd>
             </div>
             <div>
-              <dt>Session</dt>
+              <dt>Session ID</dt>
               <dd>
                 <code title={sessionId ?? undefined}>{shortId(sessionId)}</code>
                 {sessionId && (
@@ -183,20 +181,20 @@ export function DebugInspectorPanel({
               </dd>
             </div>
             <div>
-              <dt>Run</dt>
+              <dt>Trace ID</dt>
               <dd>
-                <code title={run?.id ?? undefined}>{shortId(run?.id)}</code>
-                {run?.id && (
+                <code title={run?.traceId}>{run?.traceId ? shortId(run.traceId) : '未采集'}</code>
+                {run?.traceId && (
                   <Tooltip
-                    content={copiedKey === 'run' ? '已复制' : '复制 Run ID'}
+                    content={copiedKey === 'trace' ? '已复制' : '复制 Trace ID'}
                   >
                     <button
                       type="button"
                       className="as-debug-copy"
-                      aria-label="复制 Run ID"
-                      onClick={() => void copyText('run', run.id)}
+                      aria-label="复制 Trace ID"
+                      onClick={() => void copyText('trace', run.traceId)}
                     >
-                      {copiedKey === 'run' ? <Check /> : <Copy />}
+                      {copiedKey === 'trace' ? <Check /> : <Copy />}
                     </button>
                   </Tooltip>
                 )}
@@ -219,7 +217,7 @@ export function DebugInspectorPanel({
               </dd>
             </div>
           </dl>
-          {controlled && sessionId && onCloseSandbox && (
+          {gateway && sessionId && onCloseSandbox && (
             <div className="as-debug-card__foot">
               <Button
                 size="sm"
@@ -232,58 +230,6 @@ export function DebugInspectorPanel({
                 <Power aria-hidden="true" />
                 {isolation === 'required' ? '关闭并回收沙箱容器' : '关闭网关会话'}
               </Button>
-            </div>
-          )}
-        </section>
-
-        <section className="as-debug-card as-debug-card--events" aria-label="实时事件流">
-          <header className="as-debug-card__head">
-            <span>
-              <Activity aria-hidden="true" />
-              实时事件流
-              {events.length > 0 && (
-                <small className="as-debug-count">{events.length}</small>
-              )}
-            </span>
-            <button
-              type="button"
-              className="as-debug-link-btn"
-              onClick={() => onNavigate('trace')}
-            >
-              <span>完整链路</span>
-              <ArrowUpRight aria-hidden="true" />
-            </button>
-          </header>
-
-          {recentEvents.length > 0 ? (
-            <div className="as-debug-events">
-              {recentEvents.map((event) => (
-                <button
-                  type="button"
-                  key={event.eventId}
-                  className="as-debug-event-row"
-                  onClick={() =>
-                    onNavigate(
-                      event.eventType.startsWith('context.')
-                        ? 'context'
-                        : 'trace'
-                    )
-                  }
-                >
-                  <span className="as-debug-event-seq">
-                    #{event.eventSequence}
-                  </span>
-                  <strong className="as-debug-event-name">
-                    {eventLabels[event.eventType] ?? event.eventType}
-                  </strong>
-                  <ChevronRight aria-hidden="true" />
-                </button>
-              ))}
-            </div>
-          ) : (
-            <div className="as-debug-events-empty">
-              <p>暂无执行事件</p>
-              <small>发送消息后，将在此实时追踪模型调用、工具执行与状态事件。</small>
             </div>
           )}
         </section>

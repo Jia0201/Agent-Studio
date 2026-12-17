@@ -39,6 +39,11 @@ import {
   traceNodes,
 } from './evidence';
 
+const terminalEvents = new Set([
+  'session.status_idle', 'session.error', 'session.interrupted', 'session.run_finished',
+  'session.run_failed', 'session.run_cancelled', 'session.status_terminated',
+]);
+
 const blankDefinition = (): Definition => ({
   schemaVersion: 'agent-definition/1',
   name: '',
@@ -302,7 +307,7 @@ function AgentWorkspacePage() {
               setError((cause as Error).message)
             );
           }
-          if (['session.status_idle', 'session.error'].includes(eventType(event))) {
+          if (terminalEvents.has(eventType(event))) {
             controller.abort();
             setRunning(false);
             await loadEvidence(current);
@@ -320,7 +325,9 @@ function AgentWorkspacePage() {
   }
 
   const sessionIdParam = searchParams.get('session');
-  const files = useSessionFiles(tab === 'chat' ? JSON.stringify([id, sessionIdParam]) : null);
+  const awaitingSession = !!sessionIdParam && session?.id !== sessionIdParam;
+  const managed = !!sessionIdParam && !awaitingSession && session?.runner === 'managed';
+  const files = useSessionFiles(tab === 'chat' && !awaitingSession && !managed ? JSON.stringify([id, sessionIdParam]) : null);
   useEffect(() => {
     if (tab !== 'chat' || !sessionIdParam) return;
     let alive = true;
@@ -337,7 +344,7 @@ function AgentWorkspacePage() {
         if (page.length) {
           await loadEvidence(current);
           const last = eventType(page.at(-1)!);
-          if (!['session.status_idle', 'session.error'].includes(last)) {
+          if (!terminalEvents.has(last)) {
             void follow(current);
           }
         }
@@ -352,10 +359,10 @@ function AgentWorkspacePage() {
   }, [tab, sessionIdParam]);
 
   async function send() {
-    if (!text.trim() || running || busy || !saved || files.reading) return;
+    if (!text.trim() || running || busy || !saved || files.reading || awaitingSession) return;
     setBusy(true);
     setError('');
-    let current = session;
+    let current = sessionIdParam ? session : null;
     try {
       if (!current) {
         current = await api<Session>(
@@ -367,7 +374,13 @@ function AgentWorkspacePage() {
         setSession(current);
         navigate(`/agents/${saved.id}/chat?session=${current.id}`, true);
       }
-      await api(`/sessions/${current.id}/messages`, 'POST', { text, ...files.payload }, key());
+      // Session creation can be the first time we learn the actual runner.
+      if (current.runner === 'managed' && files.files.length) {
+        setError('本次消息和附件均未发送。请在工作台个人调试中检查附件授权，或仅发送文字。');
+        return;
+      }
+      await api(`/sessions/${current.id}/messages`, 'POST',
+        current.runner === 'managed' ? {text} : {text, ...files.payload}, key());
       files.clear();
       setText(value => value === text ? '' : value);
       void follow(current);
@@ -700,7 +713,7 @@ function AgentWorkspacePage() {
             />
             <button
               aria-label="发送"
-              disabled={busy || running || files.reading || !text.trim()}
+              disabled={busy || running || awaitingSession || files.reading || !text.trim()}
               onClick={() => void send()}
             >
               <Send />

@@ -94,11 +94,66 @@ describe('session file interactions', () => {
     vi.restoreAllMocks();
   });
 
-  function Editor({scope}:{scope:string}) {
-    const draft=useSessionFiles(scope);
+  function Editor({scope,managed=false}:{scope:string;managed?:boolean}) {
+    const draft=useSessionFiles(scope,false,managed);
     return <><SessionFilePicker draft={draft}/><SessionFileNotice draft={draft}/>
       <output>{JSON.stringify(draft.payload)}</output></>;
   }
+  it('广场只采用当前部署明确返回的附件能力，切换正式版后重新检查', async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json(access))
+      .mockResolvedValueOnce(Response.json({enabled:false,scriptFiles:false}));
+    vi.stubGlobal('fetch',fetch);
+    function Published({release}:{release:string}) {
+      const files=useSessionFiles(release,false,false,'published');
+      return <SessionFilePicker draft={files}/>;
+    }
+    await act(async()=>root.render(<Published release="first"/>));
+    expect(host.querySelector('input')).not.toBeNull();
+    await act(async()=>root.render(<Published release="second"/>));
+    expect(host.querySelector('input')).toBeNull();
+    expect(fetch.mock.calls.map(args=>args[0])).toEqual(Array(2).fill('/api/agent-deployments/published/agent-session-files'));
+  });
+
+  it('原生会话需要明确的文件授权，不能复用其他会话的权限或附件', async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch',fetch);
+    for (const [i, reply] of [
+      access, {...access,managed:false}, {...access,managed:'true'},
+      {...access,managed:true,enabled:false}, {...access,managed:true},
+    ].entries()) {
+      fetch.mockResolvedValueOnce(Response.json(reply));
+      await act(async () => root.render(<Editor scope={'managed-' + i} managed/>));
+      expect(!!host.querySelector('input')).toBe(i === 4);
+      expect(host.querySelector('output')!.textContent).toBe(i === 4 ? '{"fileAccess":true}' : '{}');
+    }
+    const input = host.querySelector('input')!;
+    Object.defineProperty(input,'files',{value:[sample('report.csv')]});
+    await act(async () => input.dispatchEvent(new Event('change',{bubbles:true})));
+    expect(host.querySelector('output')!.textContent).toContain('report.csv');
+    fetch.mockRejectedValueOnce(new Error('offline'));
+    await act(async () => root.render(<Editor scope="other" managed/>));
+    expect(host.querySelector('input')).toBeNull();
+    expect(host.querySelector('output')!.textContent).toBe('{}');
+  });
+
+  it('原生文字调试不铺设禁用或文件说明，选中附件后仍显示数据发送提示', async () => {
+    vi.stubGlobal('fetch',vi.fn(async () => Response.json({...access,managed:true})));
+    function Chat() {
+      const files = useSessionFiles('debug',false,true);
+      return <AgentConversationWorkspace state="ready" sessionId={sessionId} runner="managed"
+        mode="web" draft="普通文字" messages={[]} files={files}
+        onSend={()=>{}} onModeChange={()=>{}} onDraftChange={()=>{}}/>;
+    }
+    await act(async () => root.render(<Chat/>));
+    expect(host.textContent).not.toContain('原生服务不支持');
+    expect(host.querySelector('[aria-label="本轮文件权限"]')).toBeNull();
+    const input = host.querySelector('[aria-label="选择本轮附件"]')!;
+    Object.defineProperty(input,'files',{value:[sample('report.csv')]});
+    await act(async () => input.dispatchEvent(new Event('change',{bubbles:true})));
+    expect(host.textContent).toContain('图片、PDF 和读取的文本会发送给当前模型');
+  });
+
   it('stages locally, removes, and never carries a previous session file across navigation', async () => {
     const fetch=vi.fn(async () => Response.json(access));
     vi.stubGlobal('fetch',fetch);

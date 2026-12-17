@@ -15,16 +15,6 @@ export function fitsRuntime(runtime: Draft['runtime'], model?: Deployment, direc
   return protocol !== 'openai-responses' && protocol !== 'anthropic' && endpoint?.addressMode !== 'full-url';
 }
 
-export function runtimeConstraint(draft: Draft) {
-  if (!draft.runtime || draft.runtime === 'agentscope') return '';
-  const v = draft.execution;
-  if (v && (v.members.length || v.collaboration !== 'single')) return '多智能体协作';
-  if (draft.memoryResourceIds.length) return '记忆';
-  if (v && (v.mode === 'plan' || typeof v.maxTokens === 'number' || typeof v.timeoutSeconds === 'number'))
-    return '当前执行设置';
-  return '';
-}
-
 export function BuilderRuntimeField({draft, disabled, onChange}: {
   draft: Draft; disabled: boolean; onChange: (runtime:AgentRuntimeId) => void;
 }) {

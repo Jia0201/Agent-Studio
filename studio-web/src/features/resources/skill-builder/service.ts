@@ -2,7 +2,8 @@ import type {
   SkillBuilderReply, SkillBuilderRequest, SkillDraftSaved, SkillPublication,
   SkillSandboxReceipt, SkillSandboxRequest, SkillSandboxPreviewRequest, SkillDocument, SkillPreviewValidation,
 } from '@agent-studio/contracts/skill-workspace';
-import {api, apiResponse, ApiError, errorText} from '@/shared/api/client';
+import {api, apiResponse, ApiError} from '@/shared/api/client';
+import {skillErrorText} from '../lib/skillExecution';
 import {skillReplyStream, verifiedReply, type LiveUpdate} from './skillStream';
 import {builderError} from '@/features/studio/builder/session';
 
@@ -59,12 +60,9 @@ const errors: Record<string, string> = {
   SKILL_DRAFT_VERSION_CONFLICT: '草稿已在其他地方修改，请保留本次内容并重新读取。',
   SKILL_CONTENT_CHANGED: '当前 Skill 的内容已变更，请重新读取后再操作。',
   SKILL_VALIDATION_FAILED: '文件检查未通过，请查看检查结果并修正。',
-  SANDBOX_RUNTIME_NOT_AVAILABLE: '沙箱未启用或节点不可用，无法确认运行结果。',
-  SKILL_DRAFT_EXECUTION_NOT_AUTHORIZED: '当前策略未授权个人草稿调试，请刷新策略或联系管理员。',
-  PYTHON_CHECK_NOT_CONFIGURED: '服务端未配置 Python 检查工具，请联系管理员。',
-  PYTHON_CHECK_VERSION_MISMATCH: '服务端需要 Ruff 0.14.3，请联系管理员。',
+  PYTHON_CHECK_NOT_CONFIGURED: 'Python 检查服务尚未配置。可先保存草稿，服务可用后重新校验。',
+  PYTHON_CHECK_VERSION_MISMATCH: 'Python 检查工具版本不兼容。请在服务端使用 Ruff 0.14.3 后重新校验。',
   PYTHON_CHECK_FAILED: '服务端 Python 检查未完成，请重新检查。',
-  SKILL_SCRIPT_NOT_APPROVED: '当前脚本包尚未获批，请核对入口和执行策略，将下方包摘要交给管理员审批。',
   SKILL_PREVIEW_SCRIPT_FAILED: '脚本运行失败。请检查入口和输入字段，修改后可再次运行。',
   SKILL_PREVIEW_TIMEOUT: '脚本执行超时。请减少输入或优化脚本后重试。',
   SKILL_EXECUTION_BUSY: '沙箱正在处理其他任务，本次未派发，请稍后再试。',
@@ -77,16 +75,18 @@ const errors: Record<string, string> = {
 };
 
 export function messageFor(cause: unknown) {
-  if (!(cause instanceof ApiError)) return errorText(cause);
+  if (!(cause instanceof ApiError)) return skillErrorText(cause);
   const code = cause.code ?? cause.message;
   return Object.hasOwn(errors, code) ? errors[code] :
-    code.startsWith('BUILDER_') ? builderError(cause) : errorText(cause);
+    code.startsWith('BUILDER_') ? builderError(cause) : skillErrorText(cause);
 }
 
 export function uncertain(cause: unknown) {
   if (!(cause instanceof ApiError)) return true;
   const code = cause.code ?? cause.message;
   if (/UNKNOWN|UNCERTAIN|UNCONFIRMED|IN_PROGRESS|RESULT_TIMEOUT/.test(code)) return true;
-  if (Object.hasOwn(errors, code) || /^BUILDER_(MODEL_|SESSION_SANDBOX_|SANDBOX_EXECUTION_FAILED)/.test(code)) return false;
+  if (Object.hasOwn(errors, code)
+      || ['SKILL_SCRIPT_NOT_APPROVED','SANDBOX_RUNTIME_NOT_AVAILABLE','SKILL_DRAFT_EXECUTION_NOT_AUTHORIZED'].includes(code)
+      || /^BUILDER_(MODEL_|SESSION_SANDBOX_|SANDBOX_EXECUTION_FAILED)/.test(code)) return false;
   return cause.status === 408 || cause.status >= 500;
 }

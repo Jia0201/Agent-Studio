@@ -25,7 +25,26 @@ const mockPayload: AgentRuntimesPayload = {
 describe('RuntimeEngineSelector & runtimeApi', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     document.body.innerHTML = '';
+  });
+
+  it('原生底座徽标可聚焦，并只提示已确认的相应权限', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
+    vi.stubGlobal('fetch',vi.fn(async () => Response.json({...mockPayload,sessionIsolation:'execution'})));
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    await act(async () => root.render(<RuntimeEngineSelector compact runner="managed"
+      managedAccess={{files:true, python:false}}/>));
+    const badge = host.querySelector<HTMLSpanElement>('.as-sandbox-badge')!;
+    expect(badge.tabIndex).toBe(0);
+    expect(badge.textContent).toBe('AgentScope 原生服务');
+    await act(async () => badge.focus());
+    const tip = document.querySelector('[role="tooltip"]');
+    expect(tip?.textContent).toContain('可上传附件');
+    expect(tip?.textContent).toContain('脚本执行尚未启用');
+    await act(async () => root.unmount());
   });
 
   it('uses 2.0.5 for new AgentScope sessions and recognizes historical 2.0.4 runs', () => {

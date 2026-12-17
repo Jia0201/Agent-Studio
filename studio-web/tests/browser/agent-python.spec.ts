@@ -5,7 +5,9 @@ import { appId, modelId, sessionId, runId, uiFixture } from './ui-fixtures';
 
 const path = '/agents/debug?application=' + appId;
 const versionId = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
-const picker = (page: Page) => page.getByRole('button', {name:'Python 脚本权限', exact:true});
+const picker = (page: Page) => page.getByRole('button', {name:'权限策略', exact:true});
+const menu = (page: Page) => page.getByRole('dialog', {name:'选择权限策略'});
+const choice = (page: Page, name: string) => menu(page).getByRole('button', {name});
 
 async function debugPage(page: Page, enabled = true, sessionEnabled = enabled) {
   await uiFixture(page);
@@ -34,14 +36,14 @@ async function debugPage(page: Page, enabled = true, sessionEnabled = enabled) {
 }
 
 async function capture(page: Page, name: string) {
-  if (process.env.STUDIO_CREATE_SCREENSHOTS)
-    await page.screenshot({path:'output/runs/agent-python-ui/'+name+'.png',animations:'disabled'});
+  if (process.env.UI_SCREENSHOT_DIR || process.env.STUDIO_CREATE_SCREENSHOTS)
+    await page.screenshot({path:(process.env.UI_SCREENSHOT_DIR ?? 'output/runs/agent-python-ui')+'/'+name+'.png',animations:'disabled'});
 }
 
 test('调试中选择脚本权限与附件一起发送，最大权限不带到新会话', async ({page}) => {
   const state = await debugPage(page);
   let run:Record<string, unknown> | undefined;
-  await page.route('**/api/agent-applications/'+appId+'/runs', route => route.fulfill({json:{items:run?[run]:[]}}));
+  await page.route('**/api/agent-applications/'+appId+'/runs*', route => route.fulfill({json:{items:run?[run]:[]}}));
   await page.route('**/api/agent-runs/'+runId+'?*', route => route.fulfill({json:{run}}));
   await page.route('**/api/agent-runs/'+runId+'/events?*', route => route.fulfill({json:{items:[],run,nextCursor:null}}));
   await page.route('**/api/agent-runs', route => {
@@ -55,7 +57,7 @@ test('调试中选择脚本权限与附件一起发送，最大权限不带到�
       receipt:{inputEventSeq:'1', studio:{requestKey:request.headers()['idempotency-key']}}}});
   });
   await page.goto(path);
-  await expect(picker(page)).toHaveText('按需执行');
+  await expect(picker(page)).toHaveText('权限策略 · 按需执行');
   await page.getByLabel('给 Agent 发送消息').fill('请按地区汇总销售额，找出销售额最高的地区。');
   await page.getByLabel('选择本轮附件').setInputFiles({
     name:'sales.csv', mimeType:'text/csv', buffer:Buffer.from('region,sales\n杭州,10\n上海,20\n'),
@@ -64,15 +66,21 @@ test('调试中选择脚本权限与附件一起发送，最大权限不带到�
   for (const [width,height] of [[1920,1080],[1440,900],[760,820]]) {
     await page.setViewportSize({width,height});
     await picker(page).click();
-    await expect(page.getByRole('option',{name:'每次确认'})).toBeVisible();
-    await capture(page,'python-mode-'+width);
+    await expect(choice(page,'按需执行')).toHaveAttribute('aria-pressed','true');
+    await expect(choice(page,'每次确认')).toBeVisible();
+    await expect(choice(page,'最大权限')).toHaveAttribute('aria-pressed','false');
+    await expect(menu(page).locator('small')).toHaveCount(3);
+    await expect(menu(page).getByText(/独立禁网沙箱/)).toBeInViewport();
+    await expect(menu(page)).toBeInViewport({ratio:1});
+    await capture(page,'python-modes-'+width);
     await page.keyboard.press('Escape');
+    await expect(menu(page)).toHaveCount(0);
     await expect(picker(page)).toBeInViewport();
     await expect(page.getByRole('button',{name:'发送消息'})).toBeInViewport();
   }
   await page.setViewportSize({width:1440,height:900});
   await picker(page).click();
-  await page.getByRole('option',{name:'最大权限'}).click();
+  await choice(page,'最大权限').click();
   const next = page.waitForRequest(r=>r.method()==='POST' && r.url().endsWith('/api/agent-runs'));
   await page.getByRole('button',{name:'发送消息'}).click();
   const body=(await next).postDataJSON();
@@ -81,9 +89,9 @@ test('调试中选择脚本权限与附件一起发送，最大权限不带到�
   expect(body).not.toHaveProperty('code');
   expect(body).not.toHaveProperty('scriptContext');
   await expect.poll(() => state.sessions).toEqual([null,sessionId]);
-  await expect(picker(page)).toHaveText('最大权限');
+  await expect(picker(page)).toHaveText('权限策略 · 最大权限');
   await page.getByRole('button',{name:'新会话',exact:true}).first().click();
-  await expect(picker(page)).toHaveText('按需执行');
+  await expect(picker(page)).toHaveText('权限策略 · 按需执行');
   expect(state.sessions).toEqual([null,sessionId,null]);
 });
 
@@ -109,10 +117,14 @@ for (const [mode,label] of [['auto','按需执行'],['confirm','每次确认']] 
   test('无附件的本人调试提交使用'+label, async ({page}) => {
     await debugPage(page);
     await page.goto(path);
-    await expect(picker(page)).toHaveText('按需执行');
+    await expect(picker(page)).toHaveText('权限策略 · 按需执行');
     if (mode === 'confirm') {
       await picker(page).click();
-      await page.getByRole('option',{name:label}).click();
+      await expect(choice(page,'按需执行')).toBeFocused();
+      await page.keyboard.press('ArrowDown');
+      await expect(choice(page,label)).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(picker(page)).toHaveText('权限策略 · 每次确认');
     }
     await page.getByLabel('给 Agent 发送消息').fill('算出这组数字的中位数 3、4、5');
     const next = page.waitForRequest(r=>r.method()==='POST' && r.url().endsWith('/api/agent-runs'));
@@ -131,7 +143,7 @@ async function openExistingSession(page: Page, fields: Record<string, unknown>, 
     engine:'agentscope-service-java-2.0.5', lastSequence:'4', createdAt:'2026-12-15T01:00:00Z', result:null,
     errorCode:null, safeMessage:null, ...fields,
   };
-  await page.route('**/api/agent-applications/'+appId+'/runs', route => route.fulfill({json:{items:[run]}}));
+  await page.route('**/api/agent-applications/'+appId+'/runs*', route => route.fulfill({json:{items:[run]}}));
   await page.route('**/api/agent-runs/'+runId+'?*', route => route.fulfill({json:{run}}));
   await page.route('**/api/agent-runs/'+runId+'/events?*', route => route.fulfill({json:{items:[],run,nextCursor:null}}));
   await page.setViewportSize({width:1440,height:900});
@@ -161,10 +173,10 @@ test('编译版本发生变化时禁止将原会话的最大权限带到隐式�
   });
   await expect(page.getByText('请计算季度销售额的中位数。').first()).toBeVisible();
   await picker(page).click();
-  await page.getByRole('option',{name:'最大权限'}).click();
+  await choice(page,'最大权限').click();
   await page.getByLabel('给 Agent 发送消息').fill('换一个季度');
   await page.getByRole('button',{name:'发送消息'}).click();
-  await expect(page.getByText(/请新建会话并重新选择脚本权限/).first()).toBeVisible();
+  await expect(page.getByText(/请新建会话并重新选择权限策略/).first()).toBeVisible();
   expect(attempts).toBe(0);
 });
 

@@ -71,7 +71,49 @@ describe('Skill draft interaction state using controlled DOM fixtures',()=>{
   expect(submitted).toMatchObject([{description:'新的用途说明'}]);
   expect(panel()).toBeNull();
  });
- it('retains an unavailable policy and blocks publication when no approved environment is listed',async()=>{
+ it.each([
+  {enabled:true,expected:'默认禁网环境'},
+  {enabled:false,expected:'选择执行环境'},
+ ])('only preselects the sole environment for a new script if draft execution is enabled ($enabled)',async({enabled,expected})=>{
+  const fetch=vi.fn(async(_input:RequestInfo|URL,_init?:RequestInit)=>Response.json({
+   items:[{id:'default',name:'默认禁网环境',timeoutSeconds:20,draftExecution:enabled}],status:'configured',
+  }));
+  vi.stubGlobal('fetch',fetch);
+  window.history.replaceState(null,'','/skills?resource=new&kind=script');
+  await flush(()=>root.render(createElement(QueryClientProvider,{client},createElement(SkillsPage))));
+  await flush();await flush();
+  await flush(()=>button('运行设置').click());
+  const selector=()=>document.querySelector<HTMLButtonElement>('[role="dialog"] button[aria-label="执行环境"]')!;
+  expect(selector().textContent).toContain(expected);
+  if(enabled){
+   await flush(()=>selector().click());
+   const clear=[...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(el=>el.textContent?.includes('选择执行环境'));
+   await flush(()=>clear!.click());
+   expect(selector().textContent).toContain('选择执行环境');
+  }
+  expect(fetch.mock.calls.every(([,init])=>!init?.method||init.method==='GET')).toBe(true);
+ });
+ it('preserves a saved environment and gives actionable diagnostics if its version is no longer available',async()=>{
+  const current={...skill,skillType:'script',policyVersionId:'old-policy',entrypoint:'main.py'};
+  vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL)=>{
+   if(String(input).endsWith('/agent-sandbox/policies'))return Response.json({items:[
+    {id:'replacement',name:'新环境',timeoutSeconds:20,draftExecution:true}],status:'configured'});
+   if(String(input).endsWith('/validate'))return Response.json({valid:false,contentDigest:current.contentDigest,
+    issues:[{path:'main.py',line:1,column:1,severity:'error',rule:'SKILL_SCRIPT_NOT_APPROVED',message:'旧版处理提示'}]});
+   return Response.json(current);
+  }));
+  window.history.replaceState(null,'','/skills?resource='+id);
+  await flush(()=>root.render(createElement(QueryClientProvider,{client},createElement(SkillsPage))));
+  await flush();await flush(()=>button('编辑').click());
+  expect(host.textContent).toContain('原执行环境已不可用');
+  expect(button('发布').disabled).toBe(true);
+  await flush(()=>button('校验').click());
+  const result=host.querySelector('[aria-label="Skill 校验结果"]')?.textContent;
+  expect(result).toContain('选择当前空间的有效执行环境');
+  expect(result).not.toContain('旧版处理提示');
+  expect(result).not.toContain('SKILL_SCRIPT_NOT_APPROVED');
+ });
+ it('retains an unavailable policy and blocks publication when no sandbox environment is listed',async()=>{
   const current={...skill,skillType:'script',policyVersionId:'old-policy',entrypoint:'main.py'};
   const fetch=vi.fn(async(input:RequestInfo|URL)=>String(input).endsWith('/agent-sandbox/policies')
    ?Response.json({items:[],status:'not_configured',runtimeStatus:'not_verified'}):Response.json(current));
@@ -80,13 +122,13 @@ describe('Skill draft interaction state using controlled DOM fixtures',()=>{
   await flush(()=>root.render(createElement(QueryClientProvider,{client},createElement(SkillsPage))));
   await flush();
   await flush(()=>button('编辑').click());
-  expect(host.querySelector('[aria-label="执行策略"]')).toBeNull();
+  expect(host.querySelector('[aria-label="执行环境"]')).toBeNull();
   await flush(()=>button('运行设置').click());
-  const selector=document.querySelector<HTMLButtonElement>('[role="dialog"] button[aria-label="执行策略"]');
+  const selector=document.querySelector<HTMLButtonElement>('[role="dialog"] button[aria-label="执行环境"]');
   expect(selector?.disabled).toBe(true);
   expect(selector?.textContent).toContain('old-policy');
   expect(button('发布').disabled).toBe(true);
-  expect(host.textContent).toContain('未配置执行策略');
+  expect(host.textContent).toContain('未配置脚本沙箱');
   expect(fetch.mock.calls.every(([url])=>!String(url).includes('/publish'))).toBe(true);
  });
  it('saves the selected sandbox policy and only publishes the saved revision after confirmation',async()=>{
@@ -94,9 +136,9 @@ describe('Skill draft interaction state using controlled DOM fixtures',()=>{
   let current={...skill,skillType:'script',entrypoint:'main.py',pythonTarget:'py311',packageHash:hash,files:[textFile('SKILL.md','说明'),textFile('main.py','pass')]};
   const fetch=vi.fn(async(input:RequestInfo|URL,init?:RequestInit)=>{
    const path=new URL(String(input),'http://studio.test').pathname;
-   if(path==='/api/agent-sandbox/policies')return Response.json({items:[{id:policy,name:'受控 Python',timeoutSeconds:10}],status:'configured',runtimeStatus:'not_verified'});
+   if(path==='/api/agent-sandbox/policies')return Response.json({items:[{id:policy,name:'受控 Python',timeoutSeconds:10,draftExecution:true}],status:'configured',runtimeStatus:'not_verified'});
    if(init?.method==='PUT'){current={...current,...JSON.parse(String(init.body)),draftRevision:'6',contentDigest:'d'.repeat(64)};return Response.json({id,draftRevision:'6'});}
-   if(path.endsWith('/publish'))return Response.json({message:'当前脚本未获审批',code:'SKILL_SCRIPT_NOT_APPROVED'},{status:403});
+   if(path.endsWith('/publish'))return Response.json({message:'旧版处理提示',code:'SKILL_SCRIPT_NOT_APPROVED'},{status:403});
    return Response.json(current);
   });
   vi.stubGlobal('fetch',fetch);
@@ -104,9 +146,9 @@ describe('Skill draft interaction state using controlled DOM fixtures',()=>{
   await flush(()=>root.render(createElement(QueryClientProvider,{client},createElement(SkillsPage))));
   await flush();
   await flush(()=>button('编辑').click());
-  expect(host.querySelector('[aria-label="执行策略"]')).toBeNull();
+  expect(host.querySelector('[aria-label="执行环境"]')).toBeNull();
   await flush(()=>button('运行设置').click());
-  const selector=document.querySelector<HTMLButtonElement>('[role="dialog"] button[aria-label="执行策略"]');
+  const selector=document.querySelector<HTMLButtonElement>('[role="dialog"] button[aria-label="执行环境"]');
   expect(selector).toBeTruthy();
   expect(button('发布').disabled).toBe(true);
   await flush(()=>selector!.click());
@@ -133,7 +175,9 @@ describe('Skill draft interaction state using controlled DOM fixtures',()=>{
   await flush(()=>confirm!.click());
   const publication=fetch.mock.calls.find(([url])=>String(url).endsWith('/publish'));
   expect(JSON.parse(String(publication?.[1]?.body))).toEqual({expectedRevision:'6',contentDigest:'d'.repeat(64)});
-  expect(document.body.textContent).toContain('当前脚本未获审批');
+  expect(document.body.textContent).toContain('选择当前空间的有效执行环境');
+  expect(document.body.textContent).not.toContain('旧版处理提示');
+  expect(document.body.textContent).not.toContain('SKILL_SCRIPT_NOT_APPROVED');
   expect(fetch.mock.calls.some(([url])=>String(url).includes('/execute'))).toBe(false);
  });
 });

@@ -3,6 +3,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {afterEach,describe,expect,it,vi} from 'vitest';
 import type {McpJson,McpSchema,McpWorkspaceDetail} from '@agent-studio/contracts/mcp/workspace';
 import {ApiError} from '@/shared/api/client';
+import {skillErrorText,soleDraftPolicy} from '@/features/resources/lib/skillExecution';
 import {SchemaDefinition,SchemaForm} from '@/features/resources/SchemaForm';
 import {McpWorkspaceView} from '@/features/resources/McpWorkspaceView';
 import {ResourceDirectory} from '@/features/resources/ResourceDirectory';
@@ -12,6 +13,32 @@ import * as mcp from '@/features/resources/api/mcpApi';
 import * as skills from '@/features/resources/api/skillApi';
 const noop=()=>undefined;
 afterEach(()=>vi.unstubAllGlobals());
+describe('Skill sandbox selection and actionable errors',()=>{
+ it('requires an explicit draft capability and a single choice',()=>{
+  const policy={id:'one',name:'默认沙箱',timeoutSeconds:20};
+  expect(soleDraftPolicy([])).toBeUndefined();
+  expect(soleDraftPolicy([policy])).toBeUndefined();
+  expect(soleDraftPolicy([{...policy,draftExecution:true},{...policy,id:'two'}])).toBeUndefined();
+  expect(soleDraftPolicy([{...policy,draftExecution:true}])).toBe('one');
+ });
+ it.each([
+  ['SKILL_DRAFT_EXECUTION_NOT_AUTHORIZED','选择支持草稿调试的环境'],
+  ['SANDBOX_POLICY_NOT_APPROVED','当前空间的有效执行环境'],
+  ['SANDBOX_RUNTIME_NOT_AVAILABLE','可以先保存草稿'],
+  ['SKILL_DRAFT_HASH_MISMATCH','重新读取当前草稿'],
+  ['SKILL_RESOURCE_HASH_MISMATCH','核对当前版本和原请求结果'],
+  ['SKILL_VALIDATION_FAILED','点击「校验」'],
+  ['SKILL_DRAFT_VERSION_CONFLICT','保留本次修改'],
+ ])('explains %s without exposing stale server instructions',(code,action)=>{
+  const message=skillErrorText(new ApiError('旧版处理提示',409,code));
+  expect(message).toContain(action);
+  expect(message).not.toContain(code);
+  expect(message).not.toContain('旧版处理提示');
+ });
+ it('preserves real access denials',()=>{
+  expect(skillErrorText(new ApiError('无权访问当前空间',403,'FORBIDDEN'))).toBe('无权访问当前空间');
+ });
+});
 describe('Skill files remain immutable in old versions; editing is text-only',()=>{
  it('UTF-8 survives Base64 roundtrip including emoji',()=>{const file=textFile('SKILL.md','说明\n🙂 0 false');expect(readText(file)).toBe('说明\n🙂 0 false');expect(file.sha256).toBeUndefined();});
  it('binary bytes are preserved and never decoded as text',()=>{const raw=new Uint8Array([0,255,160,42]);const file={path:'examples/sample.bin',contentBase64:bytesToBase64(raw)};expect(readText(file)).toBeNull();expect(fileBytes(file)).toEqual(raw);});

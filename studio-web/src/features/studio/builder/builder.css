@@ -15,26 +15,18 @@
   min-height:44px; resize:none; box-shadow:none; border:0; outline:none; background:none;
 }
 .ab-initial textarea, .studio-shell .ab-initial textarea:focus-visible { font-size:14px; }
-.ab-composer>div, .ab-composer button, .ab-icon, .ab-mode-list button {
+.ab-composer>div, .ab-composer button, .ab-icon {
   display:flex; align-items:center; gap:7px; font-size:12px; color:#515c6a;
 }
 .ab-composer>div { padding-top:7px; gap:4px; }
 .ab-composer button, .ab-icon { border-radius:8px; height:30px; padding:0 8px; }
 .ab-icon, .ab-composer .ab-icon { width:30px; padding:0; justify-content:center; }
-.ab-composer svg, .ab-workspace svg, .ab-mode-list svg { width:16px; height:16px; flex:none; }
-.ab-mode svg:last-child { width:13px; }
-.ab-composer button:hover, .ab-icon:hover, .ab-mode-list button:hover, .ab-mode-list [aria-pressed=true], .ab-mode[aria-expanded=true] { background:#f3f5f7; }
+.ab-composer svg, .ab-workspace svg { width:16px; height:16px; flex:none; }
+.ab-composer button:hover, .ab-icon:hover { background:#f3f5f7; }
 .ab-composer .ab-send, .ab-composer .ab-send:hover { background:#202226; border-radius:50%; margin-left:auto; color:#fff; justify-content:center; height:32px; width:32px; }
 .ab-composer .ab-send:not(:disabled):hover { background:#414852; }
 .ab-send svg { width:18px; height:18px; }
 .ab-composer .ab-send:disabled { opacity:1; background:#eceef1; color:#929aa4; }
-.ab-mode-list.popover-content { width:min(318px,calc(100vw - 24px)); padding:7px; border-radius:14px; max-height: min(400px,var(--radix-popover-content-available-height)); overflow:auto; }
-.ab-mode-list>strong, .ab-mode-list p { display:block; font-size:12px; color:#697380; padding:6px 10px; }
-.ab-mode-list p { margin:5px 3px 0; border-top:1px solid #e9ebee; padding-top:10px; font-size:11px; }
-.ab-mode-list button { width:100%; text-align:left; padding:10px; gap:11px; border-radius:9px; font-size:13px; font-weight:550; color:#272c32; }
-.ab-mode-list button span { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
-.ab-mode-list small { display:block; font-size:11.5px; font-weight:400; color:#68717d; margin-top:2px; white-space:normal; }
-.ab-mode-list button>svg:first-child { align-self:flex-start; margin-top:3px; }
 .studio-home.studio-home--building { padding:0; overflow:hidden; }
 .ab-workspace {
   --edge:#e2e6ec; --quiet:#697483; --positive:#167758;

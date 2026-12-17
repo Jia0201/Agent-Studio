@@ -23,7 +23,7 @@ async function controlledRun(page:Page, tickets:ToolConfirmationView[]) {
   };
   const submissions: {id:string;decision:string}[] = [];
   const control = {run, submissions, receipt:'ok' as 'ok'|'lost'|'wrong'|'denied'|'conflict', reads:0};
-  await page.route('**/api/agent-applications/' + appId + '/runs', route => route.fulfill({json:{items:[run]}}));
+  await page.route('**/api/agent-applications/' + appId + '/runs*', route => route.fulfill({json:{items:[run]}}));
   await page.route('**/api/agent-runs/' + run.id + '?*', route => route.fulfill({json:{run}}));
   await page.route('**/api/agent-runs/' + run.id + '/events?*', route => {
     control.reads++;

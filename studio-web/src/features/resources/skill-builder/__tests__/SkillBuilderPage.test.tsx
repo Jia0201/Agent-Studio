@@ -276,6 +276,22 @@ describe('Skill assistant', () => {
     expect(button('发送要求').disabled).toBe(true);
     expect(host.querySelector('.skill-preview')).toBeTruthy();
   });
+  it('uses the only environment explicitly enabled for draft runs on a new suggestion',async () => {
+    scratch=true;scriptDoc();delete candidate.policyVersionId;
+    await mount();await create();await flush();await click('沙箱验证');
+    expect(writes.map(w=>w.url)).toEqual([generate]);
+    await click('在沙箱运行');
+    expect(writes.map(w=>w.url)).toEqual([generate,skills+'/sandbox-preview/validate',skills+'/sandbox-preview']);
+    expect(writes[1].body.document.policyVersionId).toBe('policy');
+    expect(writes[2].body.document.policyVersionId).toBe('policy');
+  });
+  it('does not switch an existing script to a new environment when the saved one was removed',async () => {
+    scratch=true;scriptDoc();current={...current,...candidate,policyVersionId:'old-policy',draftRevision:'4'};
+    await mount();await existing();await flush();await click('沙箱验证');
+    expect(host.textContent).toContain('原执行环境已不可用');
+    expect(host.textContent).not.toContain('在沙箱运行');
+    expect(writes).toHaveLength(0);
+  });
   it('allows repeated scratch runs before saving and reconciles a missing response without a second run',async () => {
     scratch=true;scriptDoc();await mount();await create();await flush();
     await click('沙箱验证');
@@ -311,9 +327,9 @@ describe('Skill assistant', () => {
   });
   it('blocks dispatch on invalid files and explains an unconfigured sandbox',async () => {
     configured=false;scriptDoc();await mount();await create();await flush();await click('沙箱验证');
-    expect(host.textContent).toContain('当前空间没有可用的脚本策略');
+    expect(host.textContent).toContain('当前空间没有可用的执行环境');
     expect(host.textContent).not.toContain('在沙箱运行');
-    configured=true;scratch=true;invalid=true;await click('刷新策略');await flush();
+    configured=true;scratch=true;invalid=true;await click('刷新环境');await flush();
     await click('在沙箱运行');
     expect(host.textContent).toContain('未定义变量');
     expect(writes.map(w=>w.url)).toEqual([generate,skills+'/sandbox-preview/validate']);

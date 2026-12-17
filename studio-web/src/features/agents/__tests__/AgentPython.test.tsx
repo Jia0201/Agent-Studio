@@ -40,6 +40,33 @@ afterEach(() => {
 });
 
 describe('对话脚本授权', () => {
+  it('权限菜单显示当前模式、三档说明和沙箱边界，选择后关闭并可切换回来', async () => {
+    await render();
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="权限策略"]')!;
+    expect(trigger.textContent).toBe('权限策略 · 按需执行');
+    const open = async () => {
+      await act(async () => trigger.click());
+      return document.querySelector<HTMLElement>('[aria-label="选择权限策略"]')!;
+    };
+    const menu = await open();
+    const choices = [...menu.querySelectorAll('button')];
+    expect(choices.map(node => node.querySelector('span')?.firstChild?.textContent))
+      .toEqual(['按需执行','每次确认','最大权限']);
+    expect(choices.map(node => node.querySelector('small')?.textContent))
+      .toEqual([expect.stringMatching(/附件.*自动.*确认/),expect.stringContaining('执行前'),expect.stringContaining('自动执行')]);
+    expect(menu.querySelector('p')?.textContent).toMatch(/禁网沙箱.*新会话.*按需执行/);
+    expect(choices.map(node => node.getAttribute('aria-pressed'))).toEqual(['true','false','false']);
+    await act(async () => choices[2].click());
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(control?.mode).toBe('full');
+    expect(trigger.textContent).toBe('权限策略 · 最大权限');
+    const reopened = await open();
+    expect(reopened.querySelector('[aria-pressed=true]')?.textContent).toContain('最大权限');
+    await act(async () => reopened.querySelector('button')!.click());
+    expect(control?.mode).toBe('auto');
+    expect(api).toHaveBeenCalledTimes(1);
+  });
+
   it('默认按需，非本人调试、无身份和缺修订的入口均不发授权请求', async () => {
     for (const props of [{personalDebug:false}, {actor:undefined}, {applicationId:null}, {revision:0}]) {
       await render(props);
@@ -74,8 +101,11 @@ describe('对话脚本授权', () => {
     act(() => control?.setMode('confirm'));
     await act(async () => {
       control?.bindFirstSession('accepted');
-      root.render(<Harness {...initial} sessionId="accepted"/>);
+      root.render(<Harness {...initial} sessionId="accepted" checkingSession/>);
     });
+    expect(control).toBeUndefined();
+    expect(api).toHaveBeenCalledTimes(1);
+    await render({sessionId:'accepted'});
     expect(control?.mode).toBe('confirm');
     expect(vi.mocked(api).mock.calls[1][0]).toBe('/agent-python?applicationId='+initial.applicationId+'&sessionId=accepted');
     await render({sessionId:'other'});

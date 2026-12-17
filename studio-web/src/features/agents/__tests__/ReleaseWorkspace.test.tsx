@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react';
+import { readFileSync } from 'node:fs';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -84,7 +85,59 @@ it('发布后仅在开放接口页显示实际部署对应的流地址', async (
 });
 
 it.each([
-  [{ deployment: null }, '发布智能体后'],
+  ['PUBLICATION_LOAD_FAILED_SANDBOX_UNSUPPORTED_TEAM', /管理员.*返回编排.*一个成员.*保存.*发布/s],
+  ['SANDBOX_UNSUPPORTED_TEAM', /管理员.*返回编排.*一个成员.*保存.*发布/s],
+  ['PUBLICATION_POINTER_CONFLICT', /刷新.*版本/],
+  ['PUBLICATION_LOAD_FAILED_UNRECOGNISED', /管理员.*执行服务/],
+  ['DELIVERY_RESULT_UNKNOWN', /版本记录.*重复/],
+] as const)('旧版发布错误 %s 给出下一步，隐藏内部编号', async (code, hint) => {
+  await render('publish');
+  request.mockResolvedValueOnce(Response.json({code,message:'操作未完成（'+code+'）'},{status:422}));
+  await act(async () => button('发布智能体').click());
+  const message = host.querySelector('[role=alert]')?.textContent;
+  expect(message).toMatch(hint);
+  expect(message).not.toContain(code);
+  expect(request).toHaveBeenCalledTimes(1);
+  await render('api');
+  expect(host.querySelector('[role=alert]')).toBeNull();
+});
+
+it('回退失败指向其他已发布版本，取消后不残留错误', async () => {
+  await render('history');
+  await act(async () => button('回退到 v1').click());
+  request.mockResolvedValueOnce(Response.json({error:'PUBLICATION_LOAD_FAILED_SANDBOX_UNSUPPORTED_TEAM'},{status:422}));
+  await act(async () => button('确认回退').click());
+  const message = document.querySelector('[role=alert]')?.textContent;
+  expect(message).toMatch(/单个智能体.*其他版本/);
+  expect(message).not.toMatch(/SANDBOX|返回编排/);
+  await act(async () => button('取消').click());
+  expect(document.querySelector('[role=alert]')).toBeNull();
+});
+
+it.each([true, false])('未发布时可查看和复制同一地址、示例和说明，服务端提供地址=%s', async hasPath => {
+  const [unpublished] = JSON.parse(readFileSync('../studio-contracts/fixtures/external-agent-v1.json', 'utf-8')).releaseEndpoint.valid;
+  const [, , , workspaceId, app] = unpublished.streamPath.split('/');
+  const url = window.location.origin + unpublished.streamPath;
+  client.setQueryData(['actor'], {workspaceId});
+  client.setQueryData(['agent-releases', app], {
+    ...unpublished, items: [], streamPath: hasPath ? unpublished.streamPath : undefined,
+  });
+  await act(() => root.render(<QueryClientProvider client={client}>
+    <ReleaseWorkspace tab="api" applicationId={app} revision={1} dirty={false}
+      applicationName="订单" savedDraft={null} onEdit={vi.fn()}/>
+  </QueryClientProvider>));
+  expect(host.querySelector<HTMLInputElement>('[aria-label="开放接口地址"]')?.value).toBe(url);
+  expect(host.textContent).toContain('发布后可调用');
+  expect(host.textContent).toContain('调用说明');
+  expect(button('复制地址').disabled).toBe(false);
+  expect(button('复制示例').disabled).toBe(false);
+  expect(host.querySelector('pre')?.textContent).toContain(url);
+  expect(request).not.toHaveBeenCalled();
+});
+
+it.each([
+  [{ deployment: null, streamPath: undefined }, '有效的开放接口地址'],
+  [{ deployment: null, channels: { external: false } }, '未启用'],
   [{ channels: { external: false } }, '未启用'],
   [{ streamPath: 'https://invalid.example/agent/chat_stream/test/app' }, '有效的开放接口地址'],
   [{ streamPath: '//invalid host' }, '有效的开放接口地址'],

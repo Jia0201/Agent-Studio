@@ -6,6 +6,9 @@ import { RuntimeEngineSelector } from './RuntimeEngineSelector';
 import type { Deployment } from '@/shared/api/client';
 import { ExecutionLimits, ExecutionPreview, ExecutionSettings } from '../creation/ExecutionSettings';
 import { executionError, initialExecution, creationExecution, type ExecutionDraft } from '../creation/execution';
+import { NativeContextSettings } from '../creation/NativeContextSettings';
+import { clearCompaction, hasCompaction, runtimeSettingError, type ContextScope } from '../creation/nativeContext';
+import { isolationPolicy } from '@/shared/api/runtimeApi';
 import '../creation/create-page.css';
 
 export type AgentCreateValue = {
@@ -26,7 +29,7 @@ export function createRequestBody(value: AgentCreateValue) {
   const { name, goal, deploymentId, systemPrompt, kind, templateKey, runtime } = value;
   return JSON.stringify({
     name, goal, deploymentId, systemPrompt, kind, execution,
-    ...(runtime ? { runtime } : {}),
+    ...(runtime || hasCompaction(execution) ? { runtime: runtime ?? 'agentscope' } : {}),
     templateKey: kind === 'single' ? 'single'
       : execution.collaboration === 'teams' || !templateKey || templateKey === 'single' ? 'supervisor' : templateKey,
   });
@@ -40,7 +43,11 @@ export function AgentApplicationCreate({ value, errors = {}, submitting, deploym
   const [preview, setPreview] = useState(false);
   const [resource, setResource] = useState<'skill'|'mcp'>();
   const [expanded, setExpanded] = useState(false);
+  const [isolation, setIsolation] = useState<ContextScope['isolation']>();
   const execution = value.execution ?? { ...initialExecution(), collaboration: value.kind === 'multi' ? 'supervisor' : 'single' };
+  const scope = {runtime:value.runtime, isolation, managed:execution.members.length > 0};
+  const runtimeError = runtimeSettingError(execution, scope);
+  const invalid = !!(executionError(execution) || runtimeError);
   const models = deployments.filter(model => model.config.capabilities.operations.includes('chat'));
   function handleExecution(next: ExecutionDraft) {
     const single = next.collaboration === 'single';
@@ -49,7 +56,7 @@ export function AgentApplicationCreate({ value, errors = {}, submitting, deploym
   }
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (submitting || executionError(execution)) return;
+    if (submitting || invalid) return;
     if (previewOnly) setPreview(true);
     else onSubmit();
   }
@@ -79,7 +86,7 @@ export function AgentApplicationCreate({ value, errors = {}, submitting, deploym
           maxLength={32768} rows={5} placeholder="描述这个智能体的职责、回答方式和执行边界。"
           onChange={event => onChange({ ...value, systemPrompt: event.target.value })}/>
       </div>
-      <ExecutionSettings value={execution} models={models} onChange={handleExecution} disabled={submitting}
+      <ExecutionSettings value={execution} runtime={value.runtime} models={models} onChange={handleExecution} disabled={submitting}
         supervisorOptions={<div className="creation-template">
           <Select aria-label="协作模式" disabled={submitting} value={value.templateKey ?? 'supervisor'}
             onValueChange={templateKey => onChange({ ...value, templateKey: templateKey as AgentCreateValue['templateKey'] })}>
@@ -102,18 +109,22 @@ export function AgentApplicationCreate({ value, errors = {}, submitting, deploym
         </div>
         {expanded && resource && <ResourceBinding editor locked={submitting} type={resource} selected={execution.resources?.[resource] ?? []}
           onChange={ids => handleExecution({...execution, resources:{...execution.resources, [resource]:ids}})}/>}
-        <ExecutionLimits value={execution} onChange={handleExecution} disabled={submitting}/>
+        <ExecutionLimits value={execution} runtime={value.runtime} onChange={handleExecution} disabled={submitting}/>
         {expanded && <div className="creation-engine"><span>应用执行底座</span>
-          <RuntimeEngineSelector compact value={value.runtime ?? 'agentscope'} onChange={runtime => onChange({ ...value, runtime })} disabled={submitting || previewOnly}/>
+          <RuntimeEngineSelector compact value={value.runtime ?? 'agentscope'}
+            onStatusLoaded={(payload, connected) => setIsolation(connected ? isolationPolicy(payload) : undefined)}
+            onChange={runtime => onChange({...value, runtime, execution:clearCompaction(execution)})} disabled={submitting || previewOnly}/>
           <small>{previewOnly ? '预览时沿用工作台设置' : '随应用配置保存并固定于新会话'}</small>
         </div>}
+        {expanded && !previewOnly && <NativeContextSettings {...scope} value={execution} onChange={handleExecution} disabled={submitting}/>}
         {!previewOnly && <p>绑定到主智能体的资源会随草稿保存。可以在编排中分别调整各成员的资源与授权。</p>}
       </details>
+      {runtimeError && !expanded && <p role="alert">{runtimeError}</p>}
     </section>
     <footer className="creation-actions">
       {previewOnly && <small>仅本页预览，未保存</small>}
       <Button variant="outline" disabled={submitting} onClick={onCancel}>取消</Button>
-      <Button type="submit" variant="default" disabled={submitting || !!executionError(execution)}>
+      <Button type="submit" variant="default" disabled={submitting || invalid}>
         {previewOnly ? '预览配置' : submitting ? '创建中…' : '创建智能体'}
       </Button>
     </footer>

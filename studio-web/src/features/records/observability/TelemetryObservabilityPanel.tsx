@@ -292,7 +292,7 @@ export function TelemetryObservabilityPanel({
           <aside className="obs-trace-col" aria-label="OTel Trace 列表">
             <div className="obs-col-head">
               <h3>Trace 列表</h3>
-              <span className="obs-count-badge">{traces.data?.total ?? 0}</span>
+              <span className="obs-count-badge">{traces.data?.total ?? '—'}</span>
             </div>
             <div className="obs-col-scroll">
               {(traces.data?.items ?? []).map((item) => (

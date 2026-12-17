@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Cpu, ShieldCheck } from 'lucide-react';
-import { Select } from '@/shared/ui';
-import { controlledSessionMode, gatewaySessionMatches } from '@agent-studio/contracts/legacy/agent/sandbox';
+import { Select, Tooltip } from '@/shared/ui';
+import { controlledSessionMode } from '@agent-studio/contracts/legacy/agent/sandbox';
+import { sessionRunner, type SessionIdentity, type SessionRunner } from '../lib/sessionRunner';
 import {
   bindAgentRuntime,
   FALLBACK_RUNTIMES,
@@ -36,6 +37,8 @@ export function RuntimeEngineSelector({
   onEngineChanged,
   onStatusLoaded,
   session,
+  runner,
+  managedAccess,
 }: {
   agentId?: string | null;
   value?: AgentRuntimeId;
@@ -45,7 +48,9 @@ export function RuntimeEngineSelector({
   disabled?: boolean;
   onEngineChanged?: (runtimeId: AgentRuntimeId) => void;
   onStatusLoaded?: (payload: AgentRuntimesPayload, connected: boolean) => void;
-  session?: { officialSessionId: string; officialRuntimeSessionId: string } | null;
+  session?: SessionIdentity | null;
+  runner?: SessionRunner;
+  managedAccess?: {files: boolean; python: boolean};
 }) {
   const [state, setState] = useState<AgentRuntimesPayload>(FALLBACK_RUNTIMES);
   const [connected, setConnected] = useState(false);
@@ -66,14 +71,24 @@ export function RuntimeEngineSelector({
 
   const mode = connected ? isolationPolicy(state) : undefined;
   const controlled = controlledSessionMode(mode);
-  const mismatch = session && controlled && (session.officialSessionId !== session.officialRuntimeSessionId ||
-    !gatewaySessionMatches(mode, session.officialRuntimeSessionId));
-  const badge = mode && !mismatch ? (
-    <span className="as-sandbox-badge" data-isolation={mode} title={isolationDescriptions[mode]}>
+  const route = session && controlled ? sessionRunner(mode, session) : runner;
+  const managed = mode === 'execution' && route === 'managed';
+  const mismatch = route === 'mismatch' || (route === 'managed' && mode && !managed);
+  const managedDescription = managedAccess
+    ? [managedAccess.files ? '可上传附件。' : '附件权限尚未确认，请检查文件服务授权。',
+       managedAccess.python ? '脚本仅在沙箱中执行。' : '脚本执行尚未启用，请检查当前应用的权限策略。'].join('')
+    : '此入口可发送文字。附件和权限策略请在工作台个人调试中查看。';
+  const description = managed ? managedDescription : mode === 'required'
+    ? isolationDescriptions.required + '暂不支持固定团队、长期记忆和高级执行策略。'
+    : mode ? isolationDescriptions[mode] : '暂未确认平台隔离策略。';
+  const badge = mode && !mismatch && route !== 'unconfirmed' ? (
+    managed ? <Tooltip content={description}>
+      <span className="as-sandbox-badge" data-isolation={mode} tabIndex={0}>AgentScope 原生服务</span>
+    </Tooltip> : <span className="as-sandbox-badge" data-isolation={mode} title={description}>
       {controlled && <ShieldCheck aria-hidden="true"/>}
       <span>{isolationLabels[mode]}</span>
     </span>
-  ) : <span className="as-debug-muted">{mismatch ? '会话模式不符' : '策略未确认'}</span>;
+  ) : <span className="as-debug-muted">{mismatch ? '会话模式不符' : route === 'unconfirmed' ? '会话方式未确认' : '策略未确认'}</span>;
   const locked = disabled || switching || (!onChange && (!connected || controlled));
   const currentId: AgentRuntimeId =
     value ??
@@ -127,7 +142,7 @@ export function RuntimeEngineSelector({
               <option key={item.id} value={item.id}>
                 {LABELS[item.id] ?? item.displayName}
                 {item.version ? ` ${item.version}` : ''}
-                {!item.available && connected ? ' (离线)' : ''}
+                {!managed && !item.available && connected ? ' (离线)' : ''}
               </option>
             ))}
         </Select>
@@ -171,8 +186,8 @@ export function RuntimeEngineSelector({
       </Select>
       {!editor && current && (
         <p className="as-muted" style={{ fontSize: 12 }}>
-          当前选择 <strong>{controlled ? runnerLabel : current.displayName}</strong>（{current.license}）。
-          {mode ? isolationDescriptions[mode] : '暂未确认平台隔离策略。'}
+          当前选择 <strong>{managed ? 'AgentScope 原生服务' : controlled ? runnerLabel : current.displayName}</strong>（{current.license}）。
+          {description}
           底座随配置版本保存并作用于新会话。
         </p>
       )}

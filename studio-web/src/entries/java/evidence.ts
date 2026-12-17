@@ -45,7 +45,7 @@ export function traceNodes(events:Event[]):TraceNode[]{
    const id=call??event.instanceId??'agent:'+event.id;const node=add(event,'agent',text(framework.name)??text(payload.memberKey)??'Agent 记录',id,true);if(call)pending.set('agent:'+call,node);
   }else if(type==='span.agent.end'||type==='agent.instance.completed'){
    const node=call?pending.get('agent:'+call):undefined;if(node){node.end=executionTimestamp(event);node.events.push(event);pending.delete('agent:'+call);}else add(event,'agent','Agent 输出（缺少开始记录）','agent-result:'+event.id);
-  }else if(type==='agent.message'||type==='agent.output.completed')add(event,'output','回复输出','output:'+event.id);
+  }else if(type==='agent.message'||type==='agent.child_message'||type==='agent.output.completed')add(event,'output','回复输出','output:'+event.id);
   else if(['session.status_idle','session.error','session.interrupted','run.succeeded','run.failed','run.cancelled','run.timed_out'].includes(type)){
    if(type==='session.interrupted'&&payload.status!=='interrupted')continue;if(text(payload.source)||text(payload.member_instance_id)||text(payload.memberInstanceId)||text(framework.source)||text(framework.member_instance_id))continue;const root=nodes.find(node=>node.kind==='agent'&&(!event.runId||node.id===event.runId));if(root){root.end=executionTimestamp(event);root.events.push(event);}
   }

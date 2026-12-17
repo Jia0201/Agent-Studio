@@ -5,6 +5,7 @@ import { chatModelLabel } from '@/shared/api/modelDefault';
 import { clientUuid } from '@/shared/lib/uuid';
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Select } from '@/shared/ui';
 import { creationExecution, executionError, executionLimits, initialExecution, maxExtraMembers, type ExecutionDraft, type TeamMember } from './execution';
+import { contextSummary, type ContextScope } from './nativeContext';
 import './execution.css';
 
 const strategies = [
@@ -24,6 +25,7 @@ const rules = [
 type SwitchKey = 'replan' | 'showProgress' | typeof rules[number][0];
 type LimitKey = 'steps' | 'replans' | 'parallelism' | 'rounds';
 type Props = {
+  runtime?: ContextScope['runtime'];
   value?: ExecutionDraft;
   onChange: (value: ExecutionDraft) => void;
   models: Deployment[];
@@ -33,10 +35,11 @@ type Props = {
   existing?: { mainName: string };
 };
 
-export function ExecutionSettings({ value: v = initialExecution(), onChange, models, disabled, allowSupervisorMembers, supervisorOptions, existing }: Props) {
+export function ExecutionSettings({ value: v = initialExecution(), onChange, models, disabled, allowSupervisorMembers, supervisorOptions, existing, runtime }: Props) {
   const id = useId();
   const [pending, setPending] = useState<{source: ExecutionDraft; next: ExecutionDraft}>();
   const teams = v.collaboration === 'teams';
+  const restricted = !!runtime && runtime !== 'agentscope';
   const manualSupervisor = allowSupervisorMembers && !existing && supervisorOptions == null;
   const memberLabel = teams ? '成员' : '子智能体';
   const change = (patch: Partial<ExecutionDraft>) => onChange({ ...v, ...patch });
@@ -74,11 +77,13 @@ export function ExecutionSettings({ value: v = initialExecution(), onChange, mod
         {strategies.map(({id: mode, title, tag, hint, icon: Icon}) =>
           <label className="exe-strategy" key={mode} data-active={v.mode === mode}>
             <Icon aria-hidden="true"/>
-            <span><strong>{title}</strong><small>{tag}</small><span>{hint}</span></span>
+            <span><strong>{title}</strong><small>{restricted && mode === 'react' ? (runtime === 'pi' ? 'Pi Agent' : 'LlmAgent') : tag}</small><span>{hint}</span></span>
             <input name={id + '-mode'} type="radio" aria-label={title} checked={v.mode === mode}
+              disabled={restricted && mode === 'plan'}
               onChange={() => change({mode})}/>
           </label>)}
       </div>
+      {restricted && <p className="exe-note">当前底座已接入单智能体自主执行。计划、团队、超时与 Token 上限需选择 AgentScope。</p>}
       {v.mode === 'plan' && <div className="exe-detail">
         <div className="exe-note"><ShieldCheck/>按计划推进。调试时，收到工具确认单后可逐项同意或拒绝。</div>
         <div className="exe-pairs">
@@ -95,6 +100,7 @@ export function ExecutionSettings({ value: v = initialExecution(), onChange, mod
         {formats.map(({ id: collaboration, title, icon: Icon }) =>
           <label key={collaboration} data-active={v.collaboration === collaboration}>
             <input type="radio" name={id + '-collab'} aria-label={title} checked={v.collaboration === collaboration}
+              disabled={restricted && collaboration !== 'single'}
               onChange={() => switchCollaboration(collaboration)}/>
             <Icon aria-hidden="true"/>{title}
           </label>)}
@@ -163,11 +169,12 @@ export function ExecutionSettings({ value: v = initialExecution(), onChange, mod
   </fieldset>;
 }
 
-export function ExecutionLimits({ value: v = initialExecution(), disabled, onChange }: Pick<Props, 'value'|'onChange'|'disabled'>) {
+export function ExecutionLimits({ value: v = initialExecution(), disabled, onChange, runtime }: Pick<Props, 'value'|'onChange'|'disabled'|'runtime'>) {
   const limits = ['maxIterations', 'timeoutSeconds', 'maxTokens'] as const;
   return <div className="exe-limits">
     {limits.map(key => <label key={key}>{executionLimits[key][2]}
-      <input type="number" disabled={disabled} min={executionLimits[key][0]} max={executionLimits[key][1]} step={1} inputMode="numeric" placeholder="默认"
+      <input type="number" disabled={disabled || (!!runtime && runtime !== 'agentscope' && key !== 'maxIterations' && v[key] === '')}
+        min={executionLimits[key][0]} max={executionLimits[key][1]} step={1} inputMode="numeric" placeholder="默认"
         value={v[key]} onChange={e => onChange({...v, [key]:e.target.value === '' ? '' : e.target.valueAsNumber})}/>
     </label>)}
   </div>;
@@ -205,6 +212,7 @@ export function ExecutionPreview({ name, value: v = initialExecution(), open, on
             <span key={label}><Check/>{label}</span>)}最多并行 {v.parallelism || 4} 项任务{v.discussion && '，最多讨论 ' + (v.rounds || 3) + ' 轮'}</dd></div>
         </>}
         {selected && <div><dt>关联资源</dt><dd>Skills {selected.skill?.length ?? 0} · MCP {selected.mcp?.length ?? 0}</dd></div>}
+        {contextSummary(v) && <div><dt>上下文压缩</dt><dd>{contextSummary(v)}</dd></div>}
         {v.maxIterations !== '' && <div><dt>最大轮次</dt><dd>{v.maxIterations}</dd></div>}
         {v.timeoutSeconds !== '' && <div><dt>超时时间</dt><dd>{v.timeoutSeconds} 秒</dd></div>}
         {v.maxTokens !== '' && <div><dt>Token 上限</dt><dd>{v.maxTokens}</dd></div>}

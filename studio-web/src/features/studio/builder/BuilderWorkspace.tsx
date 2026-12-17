@@ -7,12 +7,11 @@ import { SessionDownloads } from '@/shared/ui/SessionFiles';
 import { Button } from '@/shared/ui';
 import { StudioBrandMark } from '@/layout/AgentSidebar';
 import type { RuntimeResource, useAgentResources } from '@/features/agents/components/ResourceBinding';
-import { executionError } from '@/features/agents/creation/execution';
 import { Composer } from './Composer';
-import {fitsRuntime, runtimeConstraint, runtimeNames} from './BuilderRuntimeField';
+import {fitsRuntime} from './BuilderRuntimeField';
 import { BuilderEditor } from './BuilderEditor';
 import { BuilderRecords } from './BuilderRecords';
-import { builderError, draftChanged, resourceFields, resourceId, type Draft, type Session } from './session';
+import { builderError, builderExecutionError, draftChanged, resourceFields, resourceId, type Draft, type Session } from './session';
 import type { Builder } from './useBuilder';
 
 export function BuilderNotice({ builder: b }: { builder: Builder }) {
@@ -81,16 +80,14 @@ export function BuilderWorkspace({ session: s, builder: b, models, home, onHref,
   const deployments = useQuery({queryKey:['deployments'],queryFn:({signal})=>api<Deployment[]>('/deployments',{signal})});
   const choices = deployments.data ?? models;
   const directory = b.index.data?.models;
-  const constraint = runtimeConstraint(s.draft);
+  const isolation = b.index.data?.sandboxMode;
   const incompatible = !fitsRuntime(s.draft.runtime, choices.find(item => item.id === s.draft.deploymentId), directory);
   const [pane, setPane] = useState<'chat'|'config'>('chat');
   const log = useRef<HTMLDivElement>(null);
   const dirty = draftChanged(s);
-  const validation = executionError(s.draft.execution) || (s.draft.knowledgeBindings?.length && s.draft.execution?.leader
+  const validation = builderExecutionError(s.draft, isolation) || (s.draft.knowledgeBindings?.length && s.draft.execution?.leader
     ? '请取消知识库挂载，或恢复主智能体为团队负责人。' : '');
-  const runtimeError = constraint && s.draft.runtime
-    ? runtimeNames[s.draft.runtime] + ' 不支持' + constraint + '，请调整配置或选择 AgentScope。'
-    : incompatible ? '请在 Agent 配置中重新选择兼容模型。' : '';
+  const runtimeError = incompatible ? '请在 Agent 配置中重新选择兼容模型。' : '';
   const tooLong = (s.pending?.systemPrompt ?? s.draft.systemPrompt).length > 32000;
   const locked = b.locked || !!s.pending;
   const saving = b.busy?.action === 'save';
@@ -174,7 +171,7 @@ export function BuilderWorkspace({ session: s, builder: b, models, home, onHref,
           '手动修改自动同步到本次会话。点击「保存 Agent」写入应用草稿。')}</div>
       </section>
       <BuilderEditor draft={s.draft} savedDefinition={s.application?.draft?.definition} pending={!!s.pending}
-        runtimeError={runtimeError} deployments={deployments} models={choices} directory={directory} query={query} locked={locked}
+        runtimeError={runtimeError} isolation={isolation} deployments={deployments} models={choices} directory={directory} query={query} locked={locked}
         onEdit={b.setEdited} onKnowledge={() => onHref('/knowledge')}/>
     </div>
   </div>;

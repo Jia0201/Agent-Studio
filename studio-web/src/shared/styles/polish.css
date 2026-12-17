@@ -176,27 +176,85 @@
   line-height: 1.5;
 }
 
-/* 4. Model Playground (#/playground/chat): Claude / ChatGPT-inspired clean studio */
-.studio-model-host .chat-topbar {
-  min-height: 52px;
-  padding: 6px 20px;
-  border-bottom: 1px solid #eef0f3;
+/* 4. Model Playground (/playground/*): unified topbar, tabs, segment, and model picker across all 6 modalities */
+.studio-model-host .chat-page,
+.studio-model-host .chat-page.conversation-page,
+.studio-model-host .chat-page.media-page {
+  padding-inline: 0;
 }
-.studio-model-host .studio-modality-tabs,
+.studio-model-host .chat-topbar {
+  height: 52px;
+  min-height: 52px;
+  padding: 0 24px;
+  gap: 16px;
+  border-bottom: 1px solid #eef0f3;
+  background: #fff;
+}
+.studio-model-host .chat-topbar .topbar-primary {
+  height: 100%;
+  gap: 18px;
+  align-items: center;
+  flex-wrap: nowrap;
+}
+.studio-model-host .studio-modality-tabs {
+  height: 52px;
+  gap: 22px;
+  padding: 0;
+  border: 0;
+  align-items: center;
+}
 .studio-model-host .studio-modality-tabs > button {
-  height: 36px;
+  height: 52px;
+  font-size: 14px;
+  font-weight: 500;
+  color: #6b7280;
+  transition: color 140ms ease;
+}
+.studio-model-host .studio-modality-tabs > button:hover {
+  color: #18181b;
+}
+.studio-model-host .studio-modality-tabs > button[aria-current='page'] {
+  color: #18181b;
+  font-weight: 600;
+}
+.studio-model-host .studio-modality-tabs > button[aria-current='page']::after {
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: #18181b;
+}
+.studio-model-host .topbar-mode-divider {
+  width: 1px;
+  height: 18px;
+  background: #e5e7eb;
+  flex-shrink: 0;
 }
 .studio-model-host .chat-topbar .segment {
-  height: 34px;
+  height: 32px;
   display: inline-flex;
   align-items: center;
   padding: 2px;
   border-radius: 8px;
+  background: #f3f4f6;
+  border: 1px solid rgba(15, 23, 42, 0.04);
 }
 .studio-model-host .chat-topbar .segment button {
-  min-height: 28px;
-  height: 28px;
-  padding: 0 10px;
+  min-height: 26px;
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: #6b7280;
+}
+.studio-model-host .chat-topbar .segment button.active {
+  background: #fff;
+  color: #18181b;
+  font-weight: 500;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+.studio-model-host .topbar-actions {
+  gap: 6px;
+  flex-shrink: 0;
 }
 .studio-model-host .topbar-actions > .btn {
   height: 34px;
@@ -204,31 +262,53 @@
   border-radius: 8px;
 }
 .studio-model-host .conversation-page .model-pickers {
-  padding: 10px 20px 6px;
+  width: 100%;
+  max-width: none;
+  padding: 12px 24px 6px;
   gap: 12px;
 }
-.studio-model-host .conversation-page .model-picker-trigger {
-  height: 34px;
-  max-width: 480px;
-  padding: 0 12px;
-  background: #f6f7f9;
-  border: 1px solid #e6e8ec;
-  border-radius: 10px;
-  color: #202226;
-  font-weight: 500;
-  transition: background 140ms, border-color 140ms;
+.studio-model-host .conversation-page .chat-scroll,
+.studio-model-host .conversation-page .dual-conversation {
+  padding-inline: 24px;
 }
-.studio-model-host .conversation-page .model-picker-trigger:hover {
-  background: #eff1f4;
-  border-color: #d5dae0;
+.studio-model-host .model-picker-trigger,
+.studio-model-host .conversation-page .model-picker-trigger,
+.studio-model-host .media-controls .model-picker-trigger,
+.studio-model-host .decision-builder .model-picker-trigger {
+  height: 36px;
+  padding: 0 12px;
+  background: #fff;
+  border: 1px solid #e2e5ea;
+  border-radius: 8px;
+  color: #18181b;
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.02);
+  transition: background 140ms ease, border-color 140ms ease;
+}
+.studio-model-host .conversation-page .model-picker-trigger {
+  max-width: 360px;
+}
+.studio-model-host .media-controls .model-picker-trigger,
+.studio-model-host .decision-builder .model-picker-trigger {
+  width: 100%;
+  max-width: none;
+}
+.studio-model-host .model-picker-trigger:hover:not(:disabled),
+.studio-model-host .conversation-page .model-picker-trigger:hover:not(:disabled),
+.studio-model-host .media-controls .model-picker-trigger:hover:not(:disabled),
+.studio-model-host .decision-builder .model-picker-trigger:hover:not(:disabled) {
+  background: #f9fafb;
+  border-color: #cbd2db;
 }
 .studio-model-host .conversation-page .side-tag {
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   border-radius: 6px;
   font-size: 11px;
   font-weight: 600;
-  background: #23262b;
+  background: #18181b;
+  border-color: #18181b;
   color: #fff;
 }
 
@@ -296,40 +376,11 @@
 }
 
 /* Media Studio (图像 / 音频 / 视频): clean split studio matching Claude/ChatGPT polish */
-.studio-model-host .chat-page.media-page {
-  padding-inline: 0;
-}
-.studio-model-host .media-page .chat-topbar {
-  padding-inline: 16px;
-  gap: 8px;
-}
-.studio-model-host .media-page .topbar-actions {
-  gap: 6px;
-  flex-shrink: 0;
-}
-.studio-model-host .media-studio {
-  border-top: 0;
-  grid-template-columns: 340px minmax(0, 1fr);
-}
-.studio-model-host .media-controls {
-  padding: 20px;
-  background: #fafbfc;
-  border-right: 1px solid #eceef2;
-  gap: 16px;
-}
 .studio-model-host .media-field-label,
 .studio-model-host .media-controls .field > span {
   font-size: 12.5px;
   font-weight: 600;
   color: #374151;
-}
-.studio-model-host .media-controls .model-picker-trigger {
-  width: 100%;
-  height: 38px;
-  padding: 0 12px;
-  background: #fff;
-  border: 1px solid #dcdfe4;
-  border-radius: 10px;
 }
 .studio-model-host .media-controls > .field > .textarea {
   min-height: 132px;

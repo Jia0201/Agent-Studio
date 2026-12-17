@@ -13,7 +13,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Select } from '@/shared/ui';
-import { api, errorText, type Actor } from '@/shared/api/client';
+import { api, errorText } from '@/shared/api/client';
 import { clientUuid } from '@/shared/lib/uuid';
 import { currentFullPath, currentSearchParams, subscribeLocationChange } from '@/router';
 import {
@@ -67,9 +67,9 @@ function emptyCase(index: number): EvalCaseItem {
 }
 
 export function EvalCenterWorkspace({ onHref }: { onHref: (href: string) => void }) {
-  const actor = useQueryClient().getQueryData<Actor>(['actor']);
+  const scope = workbenchScope(useQueryClient());
   const location = useSyncExternalStore(subscribeLocationChange, currentFullPath, currentFullPath);
-  return <EvalCenter key={JSON.stringify([actor?.workspaceId, actor?.userId, location])} onHref={onHref} />;
+  return <EvalCenter key={JSON.stringify([...scope, location])} onHref={onHref} />;
 }
 
 function EvalCenter({ onHref }: { onHref: (href: string) => void }) {
@@ -141,6 +141,7 @@ function EvalCenter({ onHref }: { onHref: (href: string) => void }) {
 
   const suiteList = suites.data?.items ?? [];
   const expList = experiments.data?.items ?? [];
+  const directory = railTab === 'suites' ? suites : experiments;
 
   const activeSuite: EvalSuiteRecord | undefined =
     suiteList.find((s) => s.id === selectedSuiteId) ?? suiteList[0];
@@ -466,7 +467,7 @@ function EvalCenter({ onHref }: { onHref: (href: string) => void }) {
                 className={railTab === 'suites' ? 'is-active' : ''}
                 onClick={() => setRailTab('suites')}
               >
-                评测集 ({suiteList.length})
+                评测集 ({suites.data ? suiteList.length : '—'})
               </button>
               <button
                 type="button"
@@ -475,13 +476,17 @@ function EvalCenter({ onHref }: { onHref: (href: string) => void }) {
                 className={railTab === 'experiments' ? 'is-active' : ''}
                 onClick={() => setRailTab('experiments')}
               >
-                实验 ({expList.length})
+                实验 ({experiments.data ? expList.length : '—'})
               </button>
             </div>
           </div>
 
           <div className="evalc-panel__scroll">
-            {railTab === 'suites' ? (
+            {!directory.data ? (
+              <div className="obs-empty-state" role="status">
+                {directory.isError ? '目录读取失败，请刷新重试。' : '正在读取目录…'}
+              </div>
+            ) : railTab === 'suites' ? (
               suiteList.length > 0 ? (
                 suiteList.map((suite) => (
                   <button
@@ -831,7 +836,7 @@ function EvalCenter({ onHref }: { onHref: (href: string) => void }) {
                   </section>
                 )}
               </>
-            ) : (
+            ) : suites.isSuccess && experiments.isSuccess && (
               <div className="obs-empty-state">
                 <FlaskConical aria-hidden="true" />
                 <strong>选择评测集并运行首次实验</strong>
