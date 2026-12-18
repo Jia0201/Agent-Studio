@@ -47,22 +47,24 @@ final class KnowledgeStore {
                 });
     }
 
-    private static final String BASE_ROWS =
+    private static final String BASE_HEADS =
             """
-            SELECT b.id,b.space_id,b.owner_id,b.revision,v.body_json,v.created_at
+            SELECT b.id,b.tenant_id,b.space_id,b.owner_id,b.revision,v.body_json,v.created_at
               FROM studio_res_item_view b JOIN studio_res_version_view v
                 ON v.resource_id=b.id AND v.revision=b.revision
-             WHERE b.kind='knowledge-base' AND b.deleted=FALSE AND b.tenant_id=?
+             WHERE b.kind='knowledge-base' AND b.deleted=FALSE
             """;
-    private static final String FILE_ROWS =
+    private static final String BASE_ROWS = BASE_HEADS + " AND b.tenant_id=?";
+    private static final String FILE_HEADS =
             """
-SELECT d.id,d.revision,v.body_json,v.created_at,v.id AS version_id
+SELECT d.id,d.tenant_id,d.space_id,d.revision,v.body_json,v.created_at,v.id AS version_id,dep.target_id
   FROM studio_res_item_view d JOIN studio_res_version_view v
     ON v.resource_id=d.id AND v.revision=d.revision
   JOIN studio_res_dependency dep ON dep.version_id=v.id AND dep.relation_code='baseId'
- WHERE d.kind='knowledge-document' AND d.deleted=FALSE AND d.tenant_id=? AND d.space_id=?
-   AND dep.target_id=?
+ WHERE d.kind='knowledge-document' AND d.deleted=FALSE
 """;
+    private static final String FILE_ROWS =
+            FILE_HEADS + " AND d.tenant_id=? AND d.space_id=? AND dep.target_id=?";
 
     record Base(
             String id,
@@ -228,39 +230,97 @@ SELECT dep.target_id,d.space_id,COUNT(*) AS total,MAX(v.created_at) AS latest
         return resources.db.read(c -> snapshot(c, actor, id, false));
     }
 
+    /**
+     * Check live membership and read every bound library head plus its current documents in one
+     * statement. LEFT JOIN preserves the distinction between a revoked member, a missing library
+     * and an empty library. Jdbc.rows hydrates the selected immutable values in bounded batches.
+     */
+    private List<Map<String, Object>> pinnedRows(
+            WorkspacePrincipal principal, JsonNode pins, boolean includeDocuments) throws Exception {
+        var parameters = new ArrayList<String>();
+        parameters.add(principal.userId());
+        parameters.add(principal.workspaceId());
+        parameters.add(principal.tenantId());
+        for (var pin : pins) parameters.add(pin.path("id").asText());
+        String searchColumns = includeDocuments
+                ? ",b.space_id,b.owner_id,b.body_json,b.created_at,"
+                        + "d.id AS doc_id,d.revision AS doc_revision,d.version_id,"
+                        + "d.created_at AS doc_created_at,d.body_json AS doc_body_json" : "";
+        String documentJoin = includeDocuments
+                ? "LEFT JOIN (" + FILE_HEADS + ") d"
+                        + " ON d.tenant_id=b.tenant_id AND d.space_id=b.space_id AND d.target_id=b.id"
+                        + " ORDER BY b.id,d.created_at DESC,d.id" : "";
+        String sql = """
+                SELECT b.id,b.revision%s
+                  FROM (%s AND u.id=? AND s.id=? AND t.id=?) member_scope
+                  LEFT JOIN (%s) b ON b.tenant_id=member_scope.tenant_id AND b.id IN (%s)
+                  %s
+                """.formatted(searchColumns, Accounts.CONTEXT, BASE_HEADS,
+                        String.join(",", Collections.nCopies(pins.size(), "?")), documentJoin);
+        var rows = resources.db.read(c -> rows(c, sql, parameters.toArray()));
+        if (rows.isEmpty()) throw fail(403, "WORKSPACE_FORBIDDEN");
+        return rows;
+    }
+
+    /** Admission and model callbacks need live version heads only. Never cache their authorization. */
+    void require(WorkspacePrincipal principal, JsonNode pins) throws Exception {
+        var revisions = new HashMap<String, String>();
+        for (var row : pinnedRows(principal, pins, false))
+            if (row.get("id") != null)
+                revisions.put(text(row, "id"), Long.toString(number(row, "revision")));
+        var seen = new HashSet<String>();
+        for (var pin : pins) {
+            String id = pin.path("id").asText();
+            String revision = revisions.get(id);
+            if (revision == null) throw fail(404, "KNOWLEDGE_BASE_NOT_FOUND");
+            if (!seen.add(id) || !revision.equals(pin.path("revision").asText()))
+                throw fail(409, "KNOWLEDGE_VERSION_CONFLICT");
+        }
+    }
+
+    List<Snapshot> pinned(WorkspacePrincipal principal, JsonNode pins) throws Exception {
+        var bases = new HashMap<String, Base>();
+        var documents = new HashMap<String, List<Doc>>();
+        for (var row : pinnedRows(principal, pins, true)) {
+            if (row.get("id") == null) continue;
+            String id = text(row, "id");
+            if (!bases.containsKey(id)) bases.put(id, readBase(row));
+            if (row.get("doc_id") == null) continue;
+            var body = JSON.readTree(text(row, "doc_body_json"));
+            if (!id.equals(body.path("baseId").asText())) throw fail(409, "KNOWLEDGE_INDEX_INVALID");
+            documents.computeIfAbsent(id, ignored -> new ArrayList<>()).add(new Doc(
+                    text(row, "doc_id"), Long.toString(number(row, "doc_revision")),
+                    text(row, "version_id"), number(row, "doc_created_at"), body));
+        }
+        var result = new ArrayList<Snapshot>();
+        // Preserve binding order for equal-ranked search hits, including empty libraries.
+        for (var pin : pins) {
+            var base = bases.get(pin.path("id").asText());
+            if (base == null) throw fail(404, "KNOWLEDGE_BASE_NOT_FOUND");
+            if (!base.revision().equals(pin.path("revision").asText()))
+                throw fail(409, "KNOWLEDGE_VERSION_CONFLICT");
+            result.add(new Snapshot(base, List.copyOf(documents.getOrDefault(base.id(), List.of()))));
+        }
+        return result;
+    }
+
     boolean visible(WorkspacePrincipal p, JsonNode pin, String docId, String revision)
             throws Exception {
-        return resources.db.read(
-                c -> {
-                    var row =
-                            one(
-                                    c,
-                                    Accounts.CONTEXT + " AND u.id=? AND s.id=? AND t.id=?",
-                                    p.userId(),
-                                    p.workspaceId(),
-                                    p.tenantId());
-                    if (row == null) return false;
-                    var match =
-                            one(
-                                    c,
-                                    """
-SELECT b.revision AS library_revision, d.revision AS file_revision
-FROM studio_res_item_view b
-JOIN studio_res_item_view d ON d.tenant_id=b.tenant_id AND d.space_id=b.space_id
-JOIN studio_res_version_view v ON v.resource_id=d.id AND v.revision=d.revision
-JOIN studio_res_dependency dep ON dep.version_id=v.id AND dep.relation_code='baseId'
-    AND dep.target_id=b.id
-WHERE b.tenant_id=? AND b.kind='knowledge-base' AND b.id=? AND b.deleted=FALSE
-  AND d.kind='knowledge-document' AND d.id=? AND d.deleted=FALSE
-""",
-                                    p.tenantId(),
-                                    pin.path("id").asText(),
-                                    docId);
-                    return match != null
-                            && Long.toString(number(match, "library_revision"))
-                                    .equals(pin.path("revision").asText())
-                            && Long.toString(number(match, "file_revision")).equals(revision);
-                });
+        var match = resources.db.read(c -> one(c, """
+                SELECT b.revision AS library_revision, d.revision AS file_revision
+                  FROM studio_res_item_view b
+                  JOIN studio_res_item_view d ON d.tenant_id=b.tenant_id AND d.space_id=b.space_id
+                  JOIN studio_res_version_view v ON v.resource_id=d.id AND v.revision=d.revision
+                  JOIN studio_res_dependency dep ON dep.version_id=v.id AND dep.relation_code='baseId'
+                   AND dep.target_id=b.id
+                 WHERE b.tenant_id=? AND b.kind='knowledge-base' AND b.id=? AND b.deleted=FALSE
+                   AND d.kind='knowledge-document' AND d.id=? AND d.deleted=FALSE
+                   AND EXISTS (
+                """ + Accounts.CONTEXT + " AND u.id=? AND s.id=? AND t.id=?)",
+                p.tenantId(), pin.path("id").asText(), docId, p.userId(), p.workspaceId(), p.tenantId()));
+        return match != null
+                && Long.toString(number(match, "library_revision")).equals(pin.path("revision").asText())
+                && Long.toString(number(match, "file_revision")).equals(revision);
     }
 
     JsonNode create(Actor actor, String key, JsonNode input, ObjectNode config) throws Exception {

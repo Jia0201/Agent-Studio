@@ -57,20 +57,7 @@ public final class KnowledgeService implements KnowledgeAccess {
         if (pins == null || pins.isMissingNode()) return;
         check("bindings", pins);
         if (pins.isEmpty()) return;
-        var actor = store.actor(p);
-        var seen = new HashSet<String>();
-        store.resources.db.read(
-                c -> {
-                    for (var pin : pins) {
-                        String id = pin.path("id").asText();
-                        if (!seen.add(id)
-                                || !store.base(c, actor, id, false)
-                                        .revision()
-                                        .equals(pin.path("revision").asText()))
-                            throw fail(409, "KNOWLEDGE_VERSION_CONFLICT");
-                    }
-                    return null;
-                });
+        store.require(p, pins);
     }
 
     @Override
@@ -320,13 +307,9 @@ public final class KnowledgeService implements KnowledgeAccess {
         if (pins == null || pins.isMissingNode()) return result;
         check("bindings", pins);
         if (pins.isEmpty() || query == null || query.isBlank()) return result;
-        var actor = store.actor(principal);
         String question = query.substring(0, Math.min(query.length(), 2048));
         var candidates = new ArrayList<JsonNode>();
-        for (var pin : pins) {
-            var snapshot = store.snapshot(actor, pin.path("id").asText());
-            if (!snapshot.base().revision().equals(pin.path("revision").asText()))
-                throw fail(409, "KNOWLEDGE_VERSION_CONFLICT");
+        for (var snapshot : store.pinned(principal, pins)) {
             hits(snapshot, question, true, 6).forEach(candidates::add);
         }
         candidates.sort(
