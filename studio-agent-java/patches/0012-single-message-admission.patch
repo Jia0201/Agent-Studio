@@ -1,0 +1,147 @@
+--- a/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/api/DataSessionApiController.java
++++ b/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/api/DataSessionApiController.java
+@@ -107,6 +107,15 @@
+         String userId = (String) auth.getPrincipal();
+         return Mono.fromCallable(
+                         () -> {
++                            // A single message goes straight to DataSessionService.runTurn, which
++                            // resolves and verifies its owner before acquiring the turn lease.
++                            // Keep the batch preflight for every other event and mixed requests.
++                            if (body.events() != null && body.events().size() == 1) {
++                                InboundEvent only = body.events().get(0);
++                                if (only != null && SessionEventTypes.USER_MESSAGE.equals(only.type())) {
++                                    return List.of(handleInboundEvent(userId, id, only));
++                                }
++                            }
+                             sessionService.get(userId, id);
+                             if (body.events() == null || body.events().isEmpty()) {
+                                 throw new ResponseStatusException(
+--- /dev/null
++++ b/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/managed/MessageAdmissionTest.java
+@@ -0,0 +1,126 @@
++package io.agentscope.builder.web.managed;
++
++import static org.junit.jupiter.api.Assertions.*;
++import static org.mockito.ArgumentMatchers.*;
++import static org.mockito.Mockito.*;
++
++import io.agentscope.builder.control.ControlPlaneClient;
++import io.agentscope.builder.control.SessionResolveResult;
++import io.agentscope.builder.web.api.DataSessionApiController;
++import io.agentscope.builder.web.api.DataSessionApiController.InboundEvent;
++import io.agentscope.builder.web.api.DataSessionApiController.PostEventsRequest;
++import io.agentscope.builder.web.coord.CoordinationStore;
++import io.agentscope.builder.web.coord.TurnLeaseService;
++import io.agentscope.builder.web.managed.service.DeletedSessionRegistry;
++import io.agentscope.builder.web.managed.service.SessionEventLog;
++import io.agentscope.builder.web.toolbus.ToolConfirmationCoordinator;
++import java.time.Duration;
++import java.util.List;
++import java.util.Map;
++import org.junit.jupiter.api.Test;
++import org.springframework.http.HttpStatus;
++import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
++import org.springframework.web.server.ResponseStatusException;
++
++class MessageAdmissionTest {
++    private final ControlPlaneClient control = mock(ControlPlaneClient.class);
++    private final TurnLeaseService leases = mock(TurnLeaseService.class);
++    private final SessionEventLog events = mock(SessionEventLog.class);
++    private final SessionResolveResult resolved = mock(SessionResolveResult.class);
++    private final InboundEvent message =
++            new InboundEvent(SessionEventTypes.USER_MESSAGE, Map.of("text", "hello"));
++    private final ManagedSessionDto session =
++            new ManagedSessionDto(
++                    "session", "owner", "agent", "owner", 1, null, null, null, null,
++                    List.of(), List.of(), List.of(), "idle", Map.of(), 0L, 0L, null);
++
++    MessageAdmissionTest() {
++        when(resolved.session()).thenReturn(session);
++        when(control.resolveSession("session")).thenReturn(resolved);
++    }
++
++    private List<SessionEventDto> post(String user, SessionTurnRunner runner, InboundEvent... body) {
++        var service = new DataSessionService(control, events, null, runner);
++        var controller = new DataSessionApiController(service, events, null, null, runner, null, null);
++        return controller
++                .postEvents(
++                        "session",
++                        new PostEventsRequest(List.of(body)),
++                        new UsernamePasswordAuthenticationToken(user, null))
++                .block(Duration.ofSeconds(5));
++    }
++
++    private SessionTurnRunner realRunner() {
++        return new SessionTurnRunner(
++                null, new DataSessionService(control, events, null, null), events, null,
++                null, null, null, leases, mock(CoordinationStore.class),
++                new DeletedSessionRegistry(), control, mock(ToolConfirmationCoordinator.class),
++                new AgentRunRegistry());
++    }
++
++    @Test
++    void singleMessageResolvesOwnerOnceAndReturnsOnlyTheAdmittedEvent() {
++        var runner = mock(SessionTurnRunner.class);
++        var receipt = new SessionEventDto(
++                "event", "session", 1, message.type(), message.payload(), null, 1);
++        when(events.append("session", message.type(), message.payload())).thenReturn(receipt);
++        doAnswer(call -> {
++            call.getArgument(2, Runnable.class).run();
++            return null;
++        }).when(runner).runTurnAsync(same(session), eq("hello"), any(Runnable.class));
++
++        assertEquals(List.of(receipt), post("owner", runner, message));
++        verify(control).resolveSession("session");
++        verify(runner).runTurnAsync(same(session), eq("hello"), any(Runnable.class));
++        verify(events).append("session", message.type(), message.payload());
++    }
++
++    @Test
++    void wrongOwnerCannotStartOrAppendEitherSingleOrMixedEvents() {
++        var runner = mock(SessionTurnRunner.class);
++        var stop = new InboundEvent(SessionEventTypes.USER_INTERRUPT, Map.of("run_id", "run"));
++        for (var batch : List.of(List.of(message), List.of(stop, message), List.of(message, stop))) {
++            var error = assertThrows(ResponseStatusException.class,
++                    () -> post("other", runner, batch.toArray(InboundEvent[]::new)));
++            assertEquals(HttpStatus.FORBIDDEN, error.getStatusCode());
++        }
++        verify(control, times(3)).resolveSession("session");
++        verifyNoInteractions(events, runner);
++    }
++
++    @Test
++    void conflictingLeaseDoesNotRecordRejectedInputEvenOnRetry() {
++        var runner = realRunner();
++        when(leases.acquireOrConflictFenced(eq("session"), eq("owner"), any()))
++                .thenThrow(new ResponseStatusException(HttpStatus.CONFLICT));
++        for (int i = 0; i < 2; i++) {
++            var error = assertThrows(ResponseStatusException.class, () -> post("owner", runner, message));
++            assertEquals(HttpStatus.CONFLICT, error.getStatusCode());
++        }
++        verify(control, times(2)).resolveSession("session");
++        verify(leases, times(2)).acquireOrConflictFenced(eq("session"), eq("owner"), any());
++        verify(control, never()).beginManagedExecution(anyString());
++        verifyNoInteractions(events);
++    }
++
++    @Test
++    void ownershipIsRecheckedAfterAdmissionBeforeRunningAndFailureReleasesTheLease() {
++        var runner = realRunner();
++        var lease = mock(TurnLeaseService.TurnLease.class);
++        when(leases.acquireOrConflictFenced(eq("session"), eq("owner"), any())).thenReturn(lease);
++        when(control.resolveSession("session"))
++                .thenReturn(resolved)
++                .thenThrow(new ResponseStatusException(HttpStatus.FORBIDDEN));
++        var error = assertThrows(ResponseStatusException.class, () -> post("owner", runner, message));
++        assertEquals(HttpStatus.FORBIDDEN, error.getStatusCode());
++        var order = inOrder(control, leases, events, lease);
++        order.verify(control).resolveSession("session");
++        order.verify(leases).acquireOrConflictFenced(eq("session"), eq("owner"), any());
++        order.verify(control).beginManagedExecution("session");
++        order.verify(events).append("session", message.type(), message.payload());
++        order.verify(control).resolveSession("session");
++        order.verify(control).endManagedExecution("session", null);
++        order.verify(lease).close();
++        verifyNoMoreInteractions(events);
++    }
++}

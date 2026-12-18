@@ -57,6 +57,34 @@
     {
       "file": "patches/0011-debug-reply-preview.patch",
       "sha256": "9cb8c0d285b74b519af2fbb2eecddeadadd700f700b56693d1c89bdda5009c22"
+    },
+    {
+      "file": "patches/0012-single-message-admission.patch",
+      "sha256": "66c8b5fd4006df21780d6f3d5fd9c530a9c8a8b41b5965961a5c5fbc28257633"
+    },
+    {
+      "file": "patches/0013-managed-turn-environment.patch",
+      "sha256": "0813e5b34106fa82da09cd1942098de17da961ee1dde7ba96caaa9a6a5dc500e"
+    },
+    {
+      "file": "patches/0014-authorized-turn-views.patch",
+      "sha256": "40b0c81126990a3c0e91c5cdd4a41764376a6b3978857c37a0fda64868d9b0b2"
+    },
+    {
+      "file": "patches/0015-definition-registration.patch",
+      "sha256": "9bbe00f22b7385697d5eb140ab45e7ba32a8baa0a8676979dd71dcefe0a67b36"
+    },
+    {
+      "file": "patches/0016-registered-chat.patch",
+      "sha256": "ec98f21207bc1e60d7ab030ae84cc80f403581119d0f4cdc1ea240f0359c22bf"
+    },
+    {
+      "file": "patches/0017-postgres-turn-events.patch",
+      "sha256": "4b78c8ec00f8337f7629681500664cd62ff12c3a13b88d7de1ede5d39ffa5541"
+    },
+    {
+      "file": "patches/0018-postgres-event-mirror.patch",
+      "sha256": "c3bdf47f3b25e55d0fa98babd98b3719ca21c17a2182ff33fe35ee163eb5c45e"
     }
   ]
 }

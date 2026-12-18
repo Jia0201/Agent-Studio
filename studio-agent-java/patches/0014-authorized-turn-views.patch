@@ -1,0 +1,770 @@
+--- a/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/control/ControlPlaneClient.java
++++ b/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/control/ControlPlaneClient.java
+@@ -19,6 +19,7 @@
+ import com.fasterxml.jackson.databind.ObjectMapper;
+ import io.agentscope.builder.web.auth.InternalTokenAuthFilter;
+ import io.agentscope.builder.web.managed.EnvironmentDto;
++import io.agentscope.builder.web.managed.ManagedSessionDto;
+ import io.agentscope.builder.web.managed.SessionEventDto;
+ import java.util.LinkedHashMap;
+ import java.util.List;
+@@ -173,15 +174,26 @@
+ 
+     /** Resolves a session, optionally attributing the call to {@code actingUserId}. */
+     public SessionResolveResult resolveSession(String sessionId, String actingUserId) {
+-        try {
+-            String body =
++        return readSession(sessionId, actingUserId, "").result();
++    }
++
++    public ManagedSessionDto readTurnOwner(String sessionId, String ownerId) {
++        return readSession(sessionId, ownerId, "?view=turn-owner").result().session();
++    }
++
++    private record SessionView(SessionResolveResult result, boolean checkedStart) {}
++
++    private SessionView readSession(String sessionId, String actingUserId, String query) {
++        try {
++            var response =
+                     resolveClient
+                             .get()
+-                            .uri("/api/internal/sessions/{id}/resolve", sessionId)
++                            .uri("/api/internal/sessions/{id}/resolve" + query, sessionId)
+                             .headers(internalHeaders(actingUserId))
+                             .retrieve()
+-                            .bodyToMono(String.class)
+-                            .block();
++                            .toEntity(String.class)
++                            .block();
++            String body = response == null ? null : response.getBody();
+             SessionResolveResult result =
+                     body == null || body.isBlank()
+                             ? null
+@@ -190,7 +202,15 @@
+                 throw new ResponseStatusException(
+                         HttpStatus.NOT_FOUND, "Session not found: " + sessionId);
+             }
+-            return result;
++            if (!query.isEmpty()
++                    && (actingUserId == null || actingUserId.isBlank()
++                            || !sessionId.equals(result.session().id())
++                            || !actingUserId.equals(result.session().ownerId())
++                            || result.session().archivedAt() != null)) {
++                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Session access denied");
++            }
++            return new SessionView(result, "1".equals(
++                    response.getHeaders().getFirst("X-Studio-Checked-Start")));
+         } catch (ResponseStatusException ex) {
+             throw ex;
+         } catch (WebClientResponseException ex) {
+@@ -218,7 +238,19 @@
+      * it until {@link #endManagedExecution(String)} is called.
+      */
+     public ManagedExecutionScope beginManagedExecution(String sessionId) {
+-        SessionResolveResult result = TurnResolve.LEASE.measure(() -> resolveSession(sessionId));
++        return installScope(sessionId, resolveSession(sessionId));
++    }
++
++    public record TurnAdmission(ManagedExecutionScope scope, boolean checkedStart) {}
++
++    /** Negotiate the checked operation per lease. No authorization survives a turn boundary. */
++    public TurnAdmission admitTurn(String sessionId, String ownerId) {
++        SessionView view = TurnResolve.LEASE.measure(
++                () -> readSession(sessionId, ownerId, "?view=turn-lease"));
++        return new TurnAdmission(installScope(sessionId, view.result()), view.checkedStart());
++    }
++
++    private ManagedExecutionScope installScope(String sessionId, SessionResolveResult result) {
+         ManagedExecutionScope scope = executionScope(result.executionContext());
+         if (scope == null) {
+             managedExecutionScopes.remove(sessionId);
+@@ -441,6 +473,17 @@
+             Map<String, Object> stopReason,
+             String actingUserId,
+             ManagedExecutionScope scope) {
++        patchRuntime(sessionId, status, stopReason, actingUserId, scope, "/runtime");
++    }
++
++    /** Never retry or downgrade after a write. An old control plane cannot match this route. */
++    public void startChecked(String sessionId, String ownerId, ManagedExecutionScope scope) {
++        patchRuntime(sessionId, "running", null, ownerId, scope, "/runtime/checked-start");
++    }
++
++    private void patchRuntime(
++            String sessionId, String status, Map<String, Object> stopReason,
++            String actingUserId, ManagedExecutionScope scope, String route) {
+         Map<String, Object> body = new LinkedHashMap<>();
+         if (status != null) {
+             body.put("status", status);
+@@ -459,7 +502,7 @@
+         try {
+             webClient
+                     .patch()
+-                    .uri("/api/internal/sessions/{id}/runtime", sessionId)
++                    .uri("/api/internal/sessions/{id}" + route, sessionId)
+                     .contentType(MediaType.APPLICATION_JSON)
+                     .headers(internalHeaders(actingUserId))
+                     .bodyValue(body)
+--- a/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/DataSessionService.java
++++ b/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/DataSessionService.java
+@@ -117,19 +117,7 @@
+                         ? TurnResolve.RUNNING.measure(() -> get(ownerId, sessionId))
+                         : get(ownerId, sessionId);
+         controlPlaneClient.patchSessionRuntime(sessionId, status, stopReason, ownerId, scope);
+-        Map<String, Object> payload = new LinkedHashMap<>();
+-        payload.put("status", status);
+-        if (stopReason != null) {
+-            payload.put("stopReason", stopReason);
+-        }
+-        SessionEventDto statusEvent =
+-                scope == null
+-                        ? eventLog.append(sessionId, "session.status_" + status, payload)
+-                        : eventLog.appendLocal(
+-                                sessionId, "session.status_" + status, payload, null);
+-        if (scope != null) {
+-            controlPlaneClient.appendSessionEvent(statusEvent, scope);
+-        }
++        appendStatus(sessionId, status, stopReason, scope);
+         long now = System.currentTimeMillis();
+         return new ManagedSessionDto(
+                 current.id(),
+@@ -151,6 +139,30 @@
+                 current.archivedAt());
+     }
+ 
++    /** The confirmed control-plane route checks owner and environment under the write lock. */
++    void startChecked(ManagedSessionDto session, ManagedExecutionScope scope) {
++        controlPlaneClient.startChecked(session.id(), session.ownerId(), scope);
++        appendStatus(session.id(), SessionStatuses.RUNNING, null, scope);
++    }
++
++    private void appendStatus(
++            String sessionId, String status, Map<String, Object> stopReason,
++            ManagedExecutionScope scope) {
++        Map<String, Object> payload = new LinkedHashMap<>();
++        payload.put("status", status);
++        if (stopReason != null) {
++            payload.put("stopReason", stopReason);
++        }
++        SessionEventDto statusEvent =
++                scope == null
++                        ? eventLog.append(sessionId, "session.status_" + status, payload)
++                        : eventLog.appendLocal(
++                                sessionId, "session.status_" + status, payload, null);
++        if (scope != null) {
++            controlPlaneClient.appendSessionEvent(statusEvent, scope);
++        }
++    }
++
+     /**
+      * Merges session-scoped agent overrides. Persistence of overrides requires a control-plane API;
+      * for fast-dev this logs a warning, appends a local event, and returns the current session
+@@ -184,7 +196,11 @@
+             String sessionId,
+             Map<String, Object> messagePayload,
+             Runnable onAdmitted) {
+-        ManagedSessionDto session = TurnResolve.OWNER.measure(() -> get(ownerId, sessionId));
++        ManagedSessionDto session = TurnResolve.OWNER.measure(
++                () -> controlPlaneClient.readTurnOwner(sessionId, ownerId));
++        if (!ownerId.equals(session.ownerId()) || !sessionId.equals(session.id())) {
++            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Session access denied");
++        }
+         String userMessage = extractUserMessage(messagePayload);
+         // Turn lease is acquired inside runTurnAsync on this thread; CONFLICT throws before
+         // status flips to running.
+--- a/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/SessionTurnRunner.java
++++ b/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/SessionTurnRunner.java
+@@ -235,6 +235,7 @@
+                         });
+         admittedLeaseRef.set(lease);
+         ManagedExecutionScope executionScope = null;
++        ControlPlaneClient.TurnAdmission admission;
+         AtomicBoolean interrupted = new AtomicBoolean(false);
+         try {
+             synchronized (turnMutex(session.id())) {
+@@ -243,19 +244,28 @@
+                 // reused safely. Establish all local turn identity while holding the same mutex
+                 // used by fenced cancellation, closing the admission/abort TOCTOU window.
+                 interruptLocalLocked(session.id(), "new_turn_admitted");
+-                executionScope = controlPlaneClient.beginManagedExecution(session.id());
++                admission = controlPlaneClient.admitTurn(session.id(), session.ownerId());
++                executionScope = admission.scope();
+                 admittedScopeRef.set(executionScope);
+                 activeTurnLeases.put(session.id(), lease);
+                 interruptedTurns.put(session.id(), interrupted);
+             }
+             ManagedExecutionScope admittedScope = executionScope;
++            long acceptedAt = System.nanoTime();
+             onAdmitted.run();
+-            sessionService.updateStatus(
+-                    session.ownerId(),
+-                    session.id(),
+-                    DataSessionService.STATUS_RUNNING,
+-                    null,
+-                    admittedScope);
++            long recordedAt = System.nanoTime();
++            if (admission.checkedStart()) {
++                sessionService.startChecked(session, admittedScope);
++            } else {
++                // Old control planes and sessions with vaults or memory need the full recheck.
++                sessionService.updateStatus(
++                        session.ownerId(), session.id(), DataSessionService.STATUS_RUNNING,
++                        null, admittedScope);
++            }
++            long runningAt = System.nanoTime();
++            log.info("turn_dispatch input_ms={} running_ms={}",
++                    TimeUnit.NANOSECONDS.toMillis(recordedAt - acceptedAt),
++                    TimeUnit.NANOSECONDS.toMillis(runningAt - recordedAt));
+             Schedulers.boundedElastic()
+                     .schedule(
+                             () -> {
+--- a/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/managed/MessageAdmissionTest.java
++++ b/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/managed/MessageAdmissionTest.java
+@@ -37,6 +37,9 @@
+     MessageAdmissionTest() {
+         when(resolved.session()).thenReturn(session);
+         when(control.resolveSession("session")).thenReturn(resolved);
++        when(control.readTurnOwner(eq("session"), anyString())).thenReturn(session);
++        when(control.admitTurn("session", "owner"))
++                .thenReturn(new ControlPlaneClient.TurnAdmission(null, false));
+     }
+ 
+     private List<SessionEventDto> post(String user, SessionTurnRunner runner, InboundEvent... body) {
+@@ -70,7 +73,8 @@
+         }).when(runner).runTurnAsync(same(session), eq("hello"), any(Runnable.class));
+ 
+         assertEquals(List.of(receipt), post("owner", runner, message));
+-        verify(control).resolveSession("session");
++        verify(control).readTurnOwner("session", "owner");
++        verify(control, never()).resolveSession(anyString());
+         verify(runner).runTurnAsync(same(session), eq("hello"), any(Runnable.class));
+         verify(events).append("session", message.type(), message.payload());
+     }
+@@ -84,7 +88,8 @@
+                     () -> post("other", runner, batch.toArray(InboundEvent[]::new)));
+             assertEquals(HttpStatus.FORBIDDEN, error.getStatusCode());
+         }
+-        verify(control, times(3)).resolveSession("session");
++        verify(control).readTurnOwner("session", "other");
++        verify(control, times(2)).resolveSession("session");
+         verifyNoInteractions(events, runner);
+     }
+ 
+@@ -97,10 +102,33 @@
+             var error = assertThrows(ResponseStatusException.class, () -> post("owner", runner, message));
+             assertEquals(HttpStatus.CONFLICT, error.getStatusCode());
+         }
+-        verify(control, times(2)).resolveSession("session");
++        verify(control, times(2)).readTurnOwner("session", "owner");
+         verify(leases, times(2)).acquireOrConflictFenced(eq("session"), eq("owner"), any());
+-        verify(control, never()).beginManagedExecution(anyString());
++        verify(control, never()).admitTurn(anyString(), anyString());
+         verifyNoInteractions(events);
++    }
++
++    @Test
++    void failedCheckedStartReleasesLeaseWithoutReplayingOrDowngrading() {
++        var runner = realRunner();
++        var lease = mock(TurnLeaseService.TurnLease.class);
++        when(leases.acquireOrConflictFenced(eq("session"), eq("owner"), any())).thenReturn(lease);
++        var scope = new ControlPlaneClient.ManagedExecutionScope("ns", "task", "attempt", 1, "turn");
++        when(control.admitTurn("session", "owner"))
++                .thenReturn(new ControlPlaneClient.TurnAdmission(scope, true));
++        doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN))
++                .when(control).startChecked("session", "owner", scope);
++        var error = assertThrows(ResponseStatusException.class, () -> post("owner", runner, message));
++        assertEquals(HttpStatus.FORBIDDEN, error.getStatusCode());
++        var order = inOrder(control, leases, events, lease);
++        order.verify(control).readTurnOwner("session", "owner");
++        order.verify(leases).acquireOrConflictFenced(eq("session"), eq("owner"), any());
++        order.verify(control).admitTurn("session", "owner");
++        order.verify(events).append("session", message.type(), message.payload());
++        order.verify(control).startChecked("session", "owner", scope);
++        order.verify(control).endManagedExecution("session", scope);
++        order.verify(lease).close();
++        verifyNoMoreInteractions(control, events);
+     }
+ 
+     @Test
+@@ -109,14 +137,13 @@
+         var lease = mock(TurnLeaseService.TurnLease.class);
+         when(leases.acquireOrConflictFenced(eq("session"), eq("owner"), any())).thenReturn(lease);
+         when(control.resolveSession("session"))
+-                .thenReturn(resolved)
+                 .thenThrow(new ResponseStatusException(HttpStatus.FORBIDDEN));
+         var error = assertThrows(ResponseStatusException.class, () -> post("owner", runner, message));
+         assertEquals(HttpStatus.FORBIDDEN, error.getStatusCode());
+         var order = inOrder(control, leases, events, lease);
+-        order.verify(control).resolveSession("session");
++        order.verify(control).readTurnOwner("session", "owner");
+         order.verify(leases).acquireOrConflictFenced(eq("session"), eq("owner"), any());
+-        order.verify(control).beginManagedExecution("session");
++        order.verify(control).admitTurn("session", "owner");
+         order.verify(events).append("session", message.type(), message.payload());
+         order.verify(control).resolveSession("session");
+         order.verify(control).endManagedExecution("session", null);
+--- a/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/managed/SessionTurnAdmissionTest.java
++++ b/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/managed/SessionTurnAdmissionTest.java
+@@ -173,7 +173,9 @@
+         ControlPlaneClient.ManagedExecutionScope scopeB =
+                 new ControlPlaneClient.ManagedExecutionScope(
+                         "tenant-a", "task-a", "attempt-b", 4, "turn-b");
+-        when(controlPlane.beginManagedExecution("sess_lead")).thenReturn(scopeA, scopeB);
++        when(controlPlane.admitTurn("sess_lead", "user_1")).thenReturn(
++                new ControlPlaneClient.TurnAdmission(scopeA, false),
++                new ControlPlaneClient.TurnAdmission(scopeB, false));
+         HarnessAgentBuildService builds = mock(HarnessAgentBuildService.class);
+         HarnessAgent agentA = mock(HarnessAgent.class);
+         HarnessAgent agentB = mock(HarnessAgent.class);
+@@ -310,6 +312,8 @@
+             ControlPlaneClient controlPlaneClient,
+             ToolConfirmationCoordinator confirmationCoordinator,
+             CoordinationStore coordinationStore) {
++        when(controlPlaneClient.admitTurn("sess_lead", "user_1"))
++                .thenReturn(new ControlPlaneClient.TurnAdmission(null, false));
+         return new SessionTurnRunner(
+                 mock(HarnessAgentBuildService.class),
+                 mock(DataSessionService.class),
+--- a/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/managed/SessionTurnRunnerEvidenceTest.java
++++ b/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/managed/SessionTurnRunnerEvidenceTest.java
+@@ -71,7 +71,7 @@
+         var admitted=new ManagedExecutionScope("tenant","task","attempt-old",2,"turn-old");
+         var replacement=new ManagedExecutionScope("tenant","task","attempt-new",3,"turn-new");
+         var current=new AtomicReference<>(managed?admitted:null);
+-        var cp=mock(ControlPlaneClient.class);when(cp.beginManagedExecution("session")).thenAnswer(i->current.get());
++        var cp=mock(ControlPlaneClient.class);when(cp.admitTurn("session","owner")).thenAnswer(i->new ControlPlaneClient.TurnAdmission(current.get(),false));
+         when(cp.managedExecutionScope("session")).thenAnswer(i->current.get());
+         var leases=mock(TurnLeaseService.class);var lease=mock(TurnLeaseService.TurnLease.class);when(lease.coordinationId()).thenReturn("lease");
+         when(leases.acquireOrConflictFenced(anyString(),anyString(),any())).thenReturn(lease);
+--- /dev/null
++++ b/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/managed/TurnAdmissionClientTest.java
+@@ -0,0 +1,81 @@
++package io.agentscope.builder.web.managed;
++
++import static org.junit.jupiter.api.Assertions.*;
++
++import com.fasterxml.jackson.databind.ObjectMapper;
++import io.agentscope.builder.control.ControlPlaneClient;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Map;
++import org.junit.jupiter.api.Test;
++import org.springframework.http.HttpStatus;
++import org.springframework.web.reactive.function.client.ClientResponse;
++import org.springframework.web.reactive.function.client.ExchangeFunction;
++import org.springframework.web.reactive.function.client.WebClient;
++import org.springframework.web.server.ResponseStatusException;
++import reactor.core.publisher.Mono;
++
++class TurnAdmissionClientTest {
++    private static final ObjectMapper JSON = new ObjectMapper();
++    private static final String BASE = "http://test.invalid";
++    private static final String SESSION = "/api/internal/sessions/s/";
++
++    private static ControlPlaneClient withTransport(ExchangeFunction transport) throws Exception {
++        var control = new ControlPlaneClient(BASE, "fixture", JSON);
++        var client = WebClient.builder().baseUrl(BASE).exchangeFunction(transport).build();
++        for (var name : List.of("resolveClient", "webClient")) {
++            var field = ControlPlaneClient.class.getDeclaredField(name);
++            field.setAccessible(true);
++            field.set(control, client);
++        }
++        return control;
++    }
++
++    @Test
++    void onlyTheLeaseCanAdvertiseCheckedStartAndRejectionIsNotReplayed() throws Exception {
++        var body = JSON.writeValueAsString(Map.of(
++                "session", Map.of("id", "s", "ownerId", "owner"),
++                "executionContext", Map.of(
++                        "taskContext", Map.of("task", Map.of("id", "task", "tenant", "tenant")),
++                        "attemptId", "attempt", "dispatchGeneration", 2, "turnId", "turn")));
++        var requests = new ArrayList<String>();
++        var client = withTransport(request -> {
++            assertEquals("owner", request.headers().getFirst("X-Builder-Internal-User"));
++            requests.add(request.method() + " " + request.url().getRawPath()
++                    + (request.url().getQuery() == null ? "" : "?" + request.url().getQuery()));
++            if (requests.size() == 3) {
++                return Mono.just(ClientResponse.create(HttpStatus.CONFLICT).build());
++            }
++            var response = ClientResponse.create(HttpStatus.OK).body(body);
++            if (requests.size() == 2) response.header("X-Studio-Checked-Start", "1");
++            return Mono.just(response.build());
++        });
++        assertEquals("owner", client.readTurnOwner("s", "owner").ownerId());
++        var admission = client.admitTurn("s", "owner");
++        assertTrue(admission.checkedStart());
++        assertEquals(new ControlPlaneClient.ManagedExecutionScope(
++                "tenant", "task", "attempt", 2L, "turn"), admission.scope());
++        var failure = assertThrows(ResponseStatusException.class,
++                () -> client.startChecked("s", "owner", admission.scope()));
++        assertEquals(HttpStatus.CONFLICT, failure.getStatusCode());
++        assertEquals(List.of("GET " + SESSION + "resolve?view=turn-owner",
++                "GET " + SESSION + "resolve?view=turn-lease",
++                "PATCH " + SESSION + "runtime/checked-start"), requests);
++        client.endManagedExecution("s", admission.scope());
++        assertFalse(client.admitTurn("s", "owner").checkedStart());
++    }
++
++    @Test
++    void olderControlPlaneCannotBypassTheCallerOrLeaseChecks() throws Exception {
++        var body = JSON.writeValueAsString(Map.of(
++                "session", Map.of("id", "s", "ownerId", "owner"),
++                "agentSnapshot", Map.of(), "definitionFiles", Map.of()));
++        var client = withTransport(request -> Mono.just(
++                ClientResponse.create(HttpStatus.OK).body(body).build()));
++        assertThrows(ResponseStatusException.class, () -> client.readTurnOwner("s", "other"));
++        assertThrows(ResponseStatusException.class, () -> client.admitTurn("other", "owner"));
++        var personal = client.admitTurn("s", "owner");
++        assertFalse(personal.checkedStart());
++        assertNull(personal.scope());
++    }
++}
+--- a/agentscope-service/aistio/internal/product/handlers_internal.go
++++ b/agentscope-service/aistio/internal/product/handlers_internal.go
+@@ -51,6 +51,7 @@
+ 	r.GET("/api/internal/sessions/:id/resolve", s.internalResolveSession)
+ 	r.POST("/api/internal/sessions/find-or-create", s.internalFindOrCreateSession)
+ 	r.PATCH("/api/internal/sessions/:id/runtime", s.internalPatchSessionRuntime)
++	r.PATCH("/api/internal/sessions/:id/runtime/checked-start", s.internalCheckedStart)
+ 	r.PATCH("/api/internal/sessions/:id/overrides", s.internalPatchSessionOverrides)
+ 	r.GET("/api/internal/environments/:id", s.internalGetEnvironment)
+ 	r.POST("/api/internal/environments/:id/verify-key", s.internalVerifyEnvironmentKey)
+@@ -112,6 +113,11 @@
+ 		writeErr(c, http.StatusNotFound, "session not found")
+ 		return
+ 	}
++	view := c.Query("view")
++	turnOnly := view == "turn-owner" || view == "turn-lease"
++	if turnOnly && !authorizeTurnView(c, sess) {
++		return
++	}
+ 	agentOwner := sess.OwnerID
+ 	if sess.AgentOwnerID != nil && *sess.AgentOwnerID != "" {
+ 		agentOwner = *sess.AgentOwnerID
+@@ -123,30 +129,32 @@
+ 
+ 	var snap any
+ 	var workspace string
+-	var snapStr string
+-	err = s.db.Pool.QueryRow(c.Request.Context(),
+-		`SELECT snapshot_json FROM agent_versions WHERE owner_id=$1 AND agent_id=$2 AND version=$3`,
+-		agentOwner, sess.AgentID, ver).Scan(&snapStr)
+-	if err == nil {
+-		_ = json.Unmarshal([]byte(snapStr), &snap)
+-		if m, ok := snap.(map[string]any); ok {
+-			if wp, ok := m["workspacePath"].(string); ok {
+-				workspace = wp
+-			}
+-		}
+-	}
+-	if workspace == "" {
+-		a, aerr := s.loadAgent(c.Request.Context(), agentOwner, sess.AgentID)
+-		if aerr == nil {
+-			if snap == nil {
+-				snap = a.toJSON()
+-			}
+-			if a.WorkspacePath != nil {
+-				workspace = *a.WorkspacePath
+-			}
+-		}
+-	}
+-
++	if !turnOnly {
++		var snapStr string
++		err = s.db.Pool.QueryRow(c.Request.Context(),
++			`SELECT snapshot_json FROM agent_versions WHERE owner_id=$1 AND agent_id=$2 AND version=$3`,
++			agentOwner, sess.AgentID, ver).Scan(&snapStr)
++		if err == nil {
++			_ = json.Unmarshal([]byte(snapStr), &snap)
++			if m, ok := snap.(map[string]any); ok {
++				if wp, ok := m["workspacePath"].(string); ok {
++					workspace = wp
++				}
++			}
++		}
++		if workspace == "" {
++			a, aerr := s.loadAgent(c.Request.Context(), agentOwner, sess.AgentID)
++			if aerr == nil {
++				if snap == nil {
++					snap = a.toJSON()
++				}
++				if a.WorkspacePath != nil {
++					workspace = *a.WorkspacePath
++				}
++			}
++		}
++
++	}
+ 	env, err := s.loadEnv(c.Request.Context(), sess.EnvironmentID)
+ 	if err != nil || env.OwnerID != sess.OwnerID || env.ArchivedAt != nil {
+ 		writeErr(c, http.StatusConflict, "Session environment is unavailable")
+@@ -175,6 +183,44 @@
+ 		refType = "latest"
+ 	}
+ 
++	if view == "turn-lease" {
++		out := gin.H{"session": gin.H{"id": sess.SessionID, "ownerId": sess.OwnerID}}
++		if s.executionContextLookup != nil {
++			scope, err := projectAttemptFence(s.executionContextLookup(c.Request.Context(), sess.SessionID))
++			if err != nil {
++				writeErr(c, http.StatusConflict, "Session attempt unavailable")
++				return
++			}
++			if scope != nil {
++				out["executionContext"] = scope
++			}
++		}
++		if checkedStartEligible(sess) {
++			c.Header("X-Studio-Checked-Start", "1")
++		}
++		c.JSON(http.StatusOK, out)
++		return
++	}
++	summary := gin.H{
++		"id":                 sess.SessionID,
++		"ownerId":            sess.OwnerID,
++		"agentId":            sess.AgentID,
++		"agentOwnerId":       agentOwner,
++		"agentVersion":       ver,
++		"agentRefType":       refType,
++		"agentOverridesJson": nullStrPtr(sess.AgentOverridesJSON),
++		"environmentId":      sess.EnvironmentID,
++		"externalKey":        nullStrPtr(sess.ExternalKey),
++		"memoryStoreIds":     memIDs,
++		"vaultIds":           vaultIDs,
++		"resources": s.expandFileResources(c.Request.Context(), sess.OwnerID,
++			parseJSONRaw(deref(sess.ResourcesJSON))),
++		"status": sess.Status,
++	}
++	if view == "turn-owner" {
++		c.JSON(http.StatusOK, gin.H{"session": summary})
++		return
++	}
+ 	definitionFiles := map[string]string{}
+ 	workspaceID := ""
+ 	workspaceVersion := 0
+@@ -204,22 +250,7 @@
+ 	}
+ 
+ 	out := gin.H{
+-		"session": gin.H{
+-			"id":                 sess.SessionID,
+-			"ownerId":            sess.OwnerID,
+-			"agentId":            sess.AgentID,
+-			"agentOwnerId":       agentOwner,
+-			"agentVersion":       ver,
+-			"agentRefType":       refType,
+-			"agentOverridesJson": nullStrPtr(sess.AgentOverridesJSON),
+-			"environmentId":      sess.EnvironmentID,
+-			"externalKey":        nullStrPtr(sess.ExternalKey),
+-			"memoryStoreIds":     memIDs,
+-			"vaultIds":           vaultIDs,
+-			"resources": s.expandFileResources(c.Request.Context(), sess.OwnerID,
+-				parseJSONRaw(deref(sess.ResourcesJSON))),
+-			"status": sess.Status,
+-		},
++		"session":          summary,
+ 		"agentSnapshot":    snap,
+ 		"workspacePath":    workspace,
+ 		"workspaceId":      nullStr(workspaceID),
+@@ -721,6 +752,15 @@
+ }
+ 
+ func (s *Server) internalPatchSessionRuntime(c *gin.Context) {
++	s.patchSessionRuntime(c, false)
++}
++
++// A dedicated route prevents older control planes from silently ignoring the additional checks.
++func (s *Server) internalCheckedStart(c *gin.Context) {
++	s.patchSessionRuntime(c, true)
++}
++
++func (s *Server) patchSessionRuntime(c *gin.Context, checkedStart bool) {
+ 	var req struct {
+ 		Status *string `json:"status"`
+ 		ManagedRuntimeFence
+@@ -740,6 +780,24 @@
+ 	if err != nil {
+ 		writeErr(c, http.StatusNotFound, "session not found")
+ 		return
++	}
++	if checkedStart {
++		if !authorizeTurnView(c, sess) {
++			return
++		}
++		if req.Status == nil || *req.Status != "running" || req.StopReason != nil || !checkedStartEligible(sess) {
++			writeErr(c, http.StatusConflict, "Session requires fresh authorization")
++			return
++		}
++		// Lock the authorized environment on this same connection. A concurrent archive
++		// cannot race the session update or require another connection from the pool.
++		var ok int
++		if err = tx.QueryRow(c.Request.Context(), `SELECT 1 FROM environments
++            WHERE environment_id=$1 AND owner_id=$2 AND archived_at IS NULL FOR SHARE`,
++			sess.EnvironmentID, sess.OwnerID).Scan(&ok); err != nil {
++			writeErr(c, http.StatusConflict, "Session environment is unavailable")
++			return
++		}
+ 	}
+ 	fence := req.ManagedRuntimeFence
+ 	managed := false
+@@ -801,6 +859,10 @@
+ 	if req.Status != nil && s.teamMemberActivityHook != nil {
+ 		s.teamMemberActivityHook(c.Request.Context(), sess.SessionID, status)
+ 	}
++	if checkedStart {
++		c.Status(http.StatusNoContent)
++		return
++	}
+ 	out, _ := s.loadSession(c.Request.Context(), sess.SessionID)
+ 	c.JSON(http.StatusOK, out.toJSON())
+ }
+--- /dev/null
++++ b/agentscope-service/aistio/internal/product/studio_turn.go
+@@ -0,0 +1,65 @@
++package product
++
++import (
++	"encoding/json"
++	"errors"
++	"net/http"
++
++	"github.com/gin-gonic/gin"
++)
++
++// The internal token identifies the calling service, not the session's owner.
++func authorizeTurnView(c *gin.Context, session sessionRow) bool {
++	if session.OwnerID == "" || session.OwnerID != currentUserID(c) {
++		writeErr(c, http.StatusForbidden, "Session access denied")
++		return false
++	}
++	if session.ArchivedAt != nil {
++		writeErr(c, http.StatusConflict, "Session is archived")
++		return false
++	}
++	return true
++}
++
++// Sessions with additional resources retain the separate permission check, including
++// decryption and memory mounts. Recheck eligibility under the session row lock.
++func checkedStartEligible(session sessionRow) bool {
++	if session.EnvironmentID == "" || session.OwnerID == "" || session.ArchivedAt != nil {
++		return false
++	}
++	for _, raw := range []*string{session.MemoryStoreIDsJSON, session.VaultIDsJSON} {
++		if raw != nil && *raw != "" {
++			var ids []string
++			if err := json.Unmarshal([]byte(*raw), &ids); err != nil || len(ids) > 0 {
++				return false
++			}
++		}
++	}
++	return true
++}
++
++// Expose the current fence, never task tokens or private context, to lease admission.
++func projectAttemptFence(raw json.RawMessage) (any, error) {
++	if len(raw) == 0 {
++		return nil, nil
++	}
++	var scope struct {
++		AttemptID   string `json:"attemptId"`
++		Generation  int64  `json:"dispatchGeneration"`
++		TurnID      string `json:"turnId"`
++		AgentTaskID string `json:"agentTaskId,omitempty"`
++		Context     struct {
++			Task struct {
++				ID     string `json:"id"`
++				Tenant string `json:"tenant"`
++			} `json:"task"`
++		} `json:"taskContext"`
++	}
++	if err := json.Unmarshal(raw, &scope); err != nil {
++		return nil, err
++	}
++	if scope.AttemptID == "" || scope.TurnID == "" || scope.Generation <= 0 || scope.AgentTaskID == "" && scope.Context.Task.ID == "" {
++		return nil, errors.New("incomplete attempt fence")
++	}
++	return scope, nil
++}
+--- /dev/null
++++ b/agentscope-service/aistio/internal/product/studio_turn_test.go
+@@ -0,0 +1,77 @@
++package product
++
++import (
++	"encoding/json"
++	"net/http"
++	"net/http/httptest"
++	"strings"
++	"testing"
++
++	"github.com/gin-gonic/gin"
++)
++
++func TestStudioTurnOwnerIsVerifiedBeforeEitherViewOrStart(t *testing.T) {
++	archived := int64(1)
++	for _, tc := range []struct {
++		caller   string
++		archived *int64
++		ok       bool
++		status   int
++	}{
++		{"owner", nil, true, http.StatusOK},
++		{"", nil, false, http.StatusForbidden},
++		{"other", nil, false, http.StatusForbidden},
++		{"owner", &archived, false, http.StatusConflict},
++	} {
++		w := httptest.NewRecorder()
++		c, _ := gin.CreateTestContext(w)
++		c.Set(ctxUserID, tc.caller)
++		if ok := authorizeTurnView(c, sessionRow{OwnerID: "owner", ArchivedAt: tc.archived}); ok != tc.ok || w.Code != tc.status {
++			t.Fatal("unexpected turn permission result")
++		}
++	}
++}
++
++func TestStudioTurnRequiresSeparateChecksForSensitiveResources(t *testing.T) {
++	row := sessionRow{OwnerID: "owner", EnvironmentID: "env"}
++	if !checkedStartEligible(row) {
++		t.Fatal("expected ordinary session")
++	}
++	for _, tc := range []struct {
++		ids string
++		ok  bool
++	}{
++		{"[]", true}, {"null", true}, {`["resource"]`, false}, {"malformed", false},
++	} {
++		row.VaultIDsJSON = &tc.ids
++		if checkedStartEligible(row) != tc.ok {
++			t.Fatal("vault eligibility")
++		}
++		row.VaultIDsJSON = nil
++		row.MemoryStoreIDsJSON = &tc.ids
++		if checkedStartEligible(row) != tc.ok {
++			t.Fatal("memory eligibility")
++		}
++		row.MemoryStoreIDsJSON = nil
++	}
++}
++
++func TestStudioTurnLeaseProjectionRetainsIdentityWithoutPrivateContext(t *testing.T) {
++	projection, err := projectAttemptFence(json.RawMessage(`{"attemptId":"attempt","dispatchGeneration":5,"turnId":"turn","taskContext":{"task":{"id":"task","tenant":"namespace","label":"private"},"taskToken":"private"}}`))
++	if err != nil {
++		t.Fatal(err)
++	}
++	raw, _ := json.Marshal(projection)
++	if strings.Contains(string(raw), "private") || strings.Contains(string(raw), "taskToken") {
++		t.Fatal("unexpected private context")
++	}
++	if string(raw) != `{"attemptId":"attempt","dispatchGeneration":5,"turnId":"turn","taskContext":{"task":{"id":"task","tenant":"namespace"}}}` {
++		t.Fatal("fence changed")
++	}
++	if scope, err := projectAttemptFence(nil); scope != nil || err != nil {
++		t.Fatal("personal session must stay unfenced")
++	}
++	if _, err := projectAttemptFence(json.RawMessage(`{"attemptId":"missing-generation"}`)); err == nil {
++		t.Fatal("must reject partial fence")
++	}
++}

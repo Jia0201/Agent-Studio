@@ -1,0 +1,407 @@
+--- a/agentscope-service/service-common/src/main/java/io/agentscope/builder/web/managed/service/SessionEventLog.java
++++ b/agentscope-service/service-common/src/main/java/io/agentscope/builder/web/managed/service/SessionEventLog.java
+@@ -16,6 +16,7 @@
+ package io.agentscope.builder.web.managed.service;
+ 
+ import io.agentscope.builder.web.managed.SessionEventDto;
++import io.agentscope.builder.web.managed.SessionEventTypes;
+ import io.agentscope.builder.web.persistence.jpa.SessionEventEntity;
+ import io.agentscope.builder.web.persistence.jpa.SessionEventEntityRepository;
+ import java.time.Duration;
+@@ -32,6 +33,7 @@
+ import org.springframework.http.HttpStatus;
+ import org.springframework.stereotype.Service;
+ import org.springframework.transaction.annotation.Transactional;
++import org.springframework.transaction.support.TransactionSynchronizationManager;
+ import org.springframework.transaction.support.TransactionTemplate;
+ import org.springframework.web.server.ResponseStatusException;
+ import reactor.core.publisher.Flux;
+@@ -58,6 +60,18 @@
+     private final SessionEventNotifier notifier;
+     private final List<SessionEventMirror> mirrors;
+     private final long recoveryIntervalMs;
++    private TurnWriter turnWriter;
++
++    /** Optional single-statement writer installed by the data plane only. */
++    public interface TurnWriter {
++        // Positive committed seq, zero for a known seq collision, negative only before any SQL.
++        long insert(SessionEventEntity event, String notification);
++    }
++
++    @Autowired(required = false)
++    void setTurnWriter(TurnWriter writer) {
++        this.turnWriter = writer;
++    }
+ 
+     @Autowired
+     public SessionEventLog(
+@@ -128,6 +142,47 @@
+         if (deletedSessions.isDeleted(sessionId)) {
+             log.debug("Dropping {} event for deleted session {}", type, sessionId);
+             return droppedEvent(sessionId, type, payload, eventId);
++        }
++        // Do not detach writes from a caller transaction. Explicit IDs (replay, stream preview)
++        // and all other event types retain the original repository path.
++        if (turnWriter != null
++                && eventId == null
++                && (SessionEventTypes.USER_MESSAGE.equals(type)
++                        || SessionEventTypes.SESSION_STATUS_RUNNING.equals(type))
++                && !TransactionSynchronizationManager.isActualTransactionActive()
++                && !TransactionSynchronizationManager.isSynchronizationActive()) {
++            String notification = notifier.postgresPayload(sessionId);
++            if (notification != null) {
++                long started = System.nanoTime();
++                SessionEventEntity event = newEvent(sessionId, type, payload, null);
++                for (int attempt = 0; attempt < MAX_SEQ_RETRIES; attempt++) {
++                    if (deletedSessions.isDeleted(sessionId)) {
++                        return droppedEvent(sessionId, type, payload, event.getEventId());
++                    }
++                    long seq = turnWriter.insert(event, notification);
++                    if (seq < 0 && attempt == 0) {
++                        break; // Auto-commit unavailable; no statement executed.
++                    }
++                    if (seq == 0 && attempt + 1 < MAX_SEQ_RETRIES) {
++                        continue;
++                    }
++                    if (seq <= 0) {
++                        throw new IllegalStateException("Could not allocate session event sequence");
++                    }
++                    event.setSeq(seq);
++                    SessionEventDto committed = toDto(event);
++                    log.info("turn_write phase={} elapsed_ms={} attempts={}",
++                            SessionEventTypes.USER_MESSAGE.equals(type) ? "INPUT" : "RUNNING",
++                            java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(
++                                    System.nanoTime() - started),
++                            attempt + 1);
++                    notifier.publishLocal(sessionId);
++                    if (mirror) {
++                        mirrorBestEffort(committed);
++                    }
++                    return committed;
++                }
++            }
+         }
+         RuntimeException lastConflict = null;
+         for (int attempt = 0; attempt < MAX_SEQ_RETRIES; attempt++) {
+@@ -221,20 +276,25 @@
+ 
+     private SessionEventDto appendOnce(
+             String sessionId, String type, Map<String, Object> payload, String eventId) {
++        SessionEventEntity entity = newEvent(sessionId, type, payload, eventId);
++        entity.setSeq(repository.maxSeq(sessionId) + 1);
++        return toDto(repository.saveAndFlush(entity));
++    }
++
++    private SessionEventEntity newEvent(
++            String sessionId, String type, Map<String, Object> payload, String eventId) {
+         long now = System.currentTimeMillis();
+-        long seq = repository.maxSeq(sessionId) + 1;
+         SessionEventEntity entity = new SessionEventEntity();
+         entity.setEventId(
+                 eventId != null && !eventId.isBlank()
+                         ? eventId
+                         : "evt_" + UUID.randomUUID().toString().replace("-", ""));
+         entity.setSessionId(sessionId);
+-        entity.setSeq(seq);
+         entity.setEventType(type);
+         entity.setPayloadJson(jsonHelper.writeJson(payload));
+         entity.setProcessedAt(now);
+         entity.setCreatedAt(now);
+-        return toDto(repository.saveAndFlush(entity));
++        return entity;
+     }
+ 
+     private static boolean isSeqConflict(Throwable ex) {
+--- a/agentscope-service/service-common/src/main/java/io/agentscope/builder/web/managed/service/SessionEventNotifier.java
++++ b/agentscope-service/service-common/src/main/java/io/agentscope/builder/web/managed/service/SessionEventNotifier.java
+@@ -47,7 +47,7 @@
+ public class SessionEventNotifier {
+ 
+     private static final Logger log = LoggerFactory.getLogger(SessionEventNotifier.class);
+-    private static final String CHANNEL = "builder_session_events";
++    static final String CHANNEL = "builder_session_events";
+ 
+     private final DataSource dataSource;
+     private final long reconnectDelayMs;
+@@ -90,16 +90,25 @@
+         }
+     }
+ 
++    String postgresPayload(String sessionId) {
++        return postgres ? instanceId + "\n" + sessionId : null;
++    }
++
++    /** A writer that already sent pg_notify must only wake local subscribers. */
++    void publishLocal(String sessionId) {
++        wakeups.tryEmitNext(sessionId);
++    }
++
+     /** Emits a local wakeup and best-effort PostgreSQL notification after the event commits. */
+     public void publish(String sessionId) {
+-        wakeups.tryEmitNext(sessionId);
++        publishLocal(sessionId);
+         if (!postgres) {
+             return;
+         }
+         try (Connection connection = dataSource.getConnection();
+                 PreparedStatement statement =
+                         connection.prepareStatement("SELECT pg_notify('" + CHANNEL + "', ?)")) {
+-            statement.setString(1, instanceId + "\n" + sessionId);
++            statement.setString(1, postgresPayload(sessionId));
+             statement.execute();
+         } catch (SQLException ex) {
+             // The durable row is already committed. The recovery read will find it even if this
+--- /dev/null
++++ b/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/service/PostgresTurnEventWriter.java
+@@ -0,0 +1,63 @@
++package io.agentscope.builder.web.managed.service;
++
++import io.agentscope.builder.web.persistence.jpa.SessionEventEntity;
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import javax.sql.DataSource;
++import org.springframework.stereotype.Component;
++
++/** One committed PostgreSQL statement per admission event, never spanning the authorization check. */
++@Component
++final class PostgresTurnEventWriter implements SessionEventLog.TurnWriter {
++    // NOTIFY is transactional. RETURNING only runs for the winning insert, so a sequence
++    // collision never wakes listeners. The unique event_id constraint remains authoritative.
++    private static final String INSERT = """
++            INSERT INTO builder_session_event
++              (event_id, session_id, seq, event_type, payload_json, processed_at, created_at)
++            SELECT ?, ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ?, ?
++              FROM builder_session_event WHERE session_id = ?
++            ON CONFLICT (session_id, seq) DO NOTHING
++            RETURNING seq, pg_notify(?, ?)
++            """;
++
++    private final DataSource dataSource;
++
++    PostgresTurnEventWriter(DataSource dataSource) {
++        this.dataSource = dataSource;
++    }
++
++    @Override
++    public long insert(SessionEventEntity event, String notification) {
++        try (Connection connection = dataSource.getConnection()) {
++            if (!connection.getAutoCommit()) {
++                return -1;
++            }
++            try (PreparedStatement query = connection.prepareStatement(INSERT)) {
++                query.setString(1, event.getEventId());
++                query.setString(2, event.getSessionId());
++                query.setString(3, event.getEventType());
++                query.setString(4, event.getPayloadJson());
++                query.setLong(5, event.getProcessedAt());
++                query.setLong(6, event.getCreatedAt());
++                query.setString(7, event.getSessionId());
++                query.setString(8, SessionEventNotifier.CHANNEL);
++                query.setString(9, notification);
++                try (ResultSet result = query.executeQuery()) {
++                    if (!result.next()) {
++                        return 0;
++                    }
++                    long committed = result.getLong(1);
++                    if (committed <= 0) {
++                        throw new IllegalStateException("Invalid committed session sequence");
++                    }
++                    return committed;
++                }
++            }
++        } catch (SQLException failure) {
++            // A broken connection can mean COMMIT succeeded. Never replay it through JPA.
++            throw new IllegalStateException("Could not confirm session event persistence", failure);
++        }
++    }
++}
+--- /dev/null
++++ b/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/managed/service/PostgresTurnEventWriterTest.java
+@@ -0,0 +1,185 @@
++package io.agentscope.builder.web.managed.service;
++
++import static org.junit.jupiter.api.Assertions.*;
++import static org.mockito.ArgumentMatchers.*;
++import static org.mockito.Mockito.*;
++
++import com.fasterxml.jackson.databind.ObjectMapper;
++import io.agentscope.builder.web.managed.SessionEventDto;
++import io.agentscope.builder.web.persistence.jpa.SessionEventEntity;
++import io.agentscope.builder.web.persistence.jpa.SessionEventEntityRepository;
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.util.List;
++import java.util.Map;
++import javax.sql.DataSource;
++import org.junit.jupiter.api.BeforeEach;
++import org.junit.jupiter.api.Test;
++import org.mockito.ArgumentCaptor;
++import org.springframework.context.annotation.AnnotationConfigApplicationContext;
++import org.springframework.transaction.support.TransactionCallback;
++import org.springframework.transaction.support.TransactionSynchronizationManager;
++import org.springframework.transaction.support.TransactionTemplate;
++
++class PostgresTurnEventWriterTest {
++    private static final String INPUT = "user.message";
++    private static final String RUNNING = "session.status_running";
++    private final DataSource pool = mock(DataSource.class);
++    private final Connection connection = mock(Connection.class);
++    private final PreparedStatement query = mock(PreparedStatement.class);
++    private final ResultSet rows = mock(ResultSet.class);
++    private final SessionEventEntityRepository events = mock(SessionEventEntityRepository.class);
++    private final TransactionTemplate transactions = mock(TransactionTemplate.class);
++    private final DeletedSessionRegistry deleted = new DeletedSessionRegistry();
++    private final SessionEventNotifier notifier = mock(SessionEventNotifier.class);
++    private final SessionEventMirror mirror = mock(SessionEventMirror.class);
++    private final ManagedJsonHelper json = new ManagedJsonHelper(new ObjectMapper());
++    private final SessionEventLog log = new SessionEventLog(
++            events, json, transactions, deleted, notifier, List.of(mirror), 1000L);
++
++    @BeforeEach
++    void prepare() throws Exception {
++        log.setTurnWriter(new PostgresTurnEventWriter(pool));
++        when(pool.getConnection()).thenReturn(connection);
++        when(connection.getAutoCommit()).thenReturn(true);
++        when(connection.prepareStatement(anyString())).thenReturn(query);
++        when(query.executeQuery()).thenReturn(rows);
++        when(rows.next()).thenReturn(true);
++        when(rows.getLong(1)).thenReturn(9L);
++        when(notifier.postgresPayload("s")).thenReturn("instance\ns");
++        when(events.maxSeq("s")).thenReturn(8L);
++        when(events.saveAndFlush(any(SessionEventEntity.class))).thenAnswer(i -> i.getArgument(0));
++        when(transactions.execute(any())).thenAnswer(i ->
++                i.getArgument(0, TransactionCallback.class).doInTransaction(null));
++    }
++
++    @Test
++    void dataPlaneWiresOneCommittedStatementBeforeLocalWakeupAndControlMirror() throws Exception {
++        try (var ctx = new AnnotationConfigApplicationContext()) {
++            ctx.registerBean(DataSource.class, () -> pool);
++            ctx.registerBean(SessionEventEntityRepository.class, () -> events);
++            ctx.registerBean(TransactionTemplate.class, () -> transactions);
++            ctx.registerBean(DeletedSessionRegistry.class, () -> deleted);
++            ctx.registerBean(SessionEventNotifier.class, () -> notifier);
++            ctx.registerBean(ManagedJsonHelper.class, () -> json);
++            ctx.registerBean(SessionEventMirror.class, () -> mirror);
++            ctx.register(PostgresTurnEventWriter.class, SessionEventLog.class);
++            ctx.refresh();
++            clearInvocations(events, transactions);
++            var payload = Map.<String, Object>of("text", "sample");
++            SessionEventDto event = ctx.getBean(SessionEventLog.class).append("s", INPUT, payload);
++            assertEquals(9L, event.seq());
++            assertEquals(payload, event.payload());
++            var sql = ArgumentCaptor.forClass(String.class);
++            verify(connection).prepareStatement(sql.capture());
++            assertTrue(sql.getValue().contains("COALESCE(MAX(seq), 0) + 1"));
++            assertTrue(sql.getValue().contains("ON CONFLICT (session_id, seq) DO NOTHING"));
++            assertTrue(sql.getValue().contains("RETURNING seq, pg_notify(?, ?)"));
++            verify(query).setString(1, event.id());
++            verify(query).setString(2, "s");
++            verify(query).setString(3, INPUT);
++            verify(query).setString(4, json.writeJson(payload));
++            verify(query).setString(7, "s");
++            verify(query).setString(8, "builder_session_events");
++            verify(query).setString(9, "instance\ns");
++            var order = inOrder(query, rows, connection, notifier, mirror);
++            order.verify(query).executeQuery();
++            order.verify(rows).close();
++            order.verify(query).close();
++            order.verify(connection).close();
++            order.verify(notifier).publishLocal("s");
++            order.verify(mirror).mirror(event);
++            verify(notifier, never()).publish("s");
++            verifyNoInteractions(events, transactions);
++        }
++    }
++
++    @Test
++    void scopedRunningDoesNotInvokeTheUnfencedMirror() throws Exception {
++        var event = log.appendLocal("s", RUNNING, Map.of("status", "running"), null);
++        assertEquals(9L, event.seq());
++        verify(query).setString(3, RUNNING);
++        verify(query).executeQuery();
++        verify(notifier).publishLocal("s");
++        verifyNoInteractions(events, transactions, mirror);
++    }
++
++    @Test
++    void onlyAnExplicitSequenceConflictCanRetryAndTheIdDoesNotChange() throws Exception {
++        when(rows.next()).thenReturn(false, true);
++        var event = log.append("s", INPUT, Map.of());
++        verify(query, times(2)).setString(1, event.id());
++        verify(query, times(2)).executeQuery();
++        verify(notifier).publishLocal("s");
++        verify(mirror).mirror(event);
++        verifyNoInteractions(events, transactions);
++    }
++
++    @Test
++    void sequenceRetriesAreBoundedAndNeverFallThroughToJpa() throws Exception {
++        when(rows.next()).thenReturn(false);
++        assertThrows(IllegalStateException.class, () -> log.append("s", INPUT, Map.of()));
++        verify(query, times(16)).executeQuery();
++        verify(notifier, never()).publishLocal(anyString());
++        verifyNoInteractions(events, transactions, mirror);
++    }
++
++    @Test
++    void aConnectionLostAfterWriteCannotCauseReplayOrASuccessNotification() throws Exception {
++        doThrow(new SQLException("unknown outcome", "08006")).when(connection).close();
++        assertThrows(IllegalStateException.class, () -> log.append("s", INPUT, Map.of()));
++        verify(query).executeQuery();
++        verify(notifier, never()).publishLocal(anyString());
++        verifyNoInteractions(events, transactions, mirror);
++    }
++
++    @Test
++    void eventIdConflictsAreNotSequenceConflicts() throws Exception {
++        when(query.executeQuery()).thenThrow(new SQLException("unique event_id", "23505"));
++        assertThrows(IllegalStateException.class, () -> log.append("s", INPUT, Map.of()));
++        verify(query).executeQuery();
++        verifyNoInteractions(events, transactions, mirror);
++    }
++
++    @Test
++    void deletionBetweenAttemptsCannotRecreateTheSessionLog() throws Exception {
++        when(rows.next()).thenAnswer(i -> { deleted.markDeleted("s"); return false; });
++        assertEquals(-1L, log.append("s", INPUT, Map.of()).seq());
++        assertEquals(-1L, log.append("s", RUNNING, Map.of()).seq());
++        verify(query).executeQuery();
++        verify(notifier, never()).publishLocal(anyString());
++        verifyNoInteractions(events, transactions, mirror);
++    }
++
++    @Test
++    void nonAutocommitFallsBackOnlyBeforeTheFirstStatement() throws Exception {
++        when(connection.getAutoCommit()).thenReturn(false);
++        var event = log.append("s", INPUT, Map.of());
++        assertEquals(9L, event.seq());
++        verify(connection, never()).prepareStatement(anyString());
++        verify(events).saveAndFlush(any());
++        verify(notifier).publish("s");
++        verify(mirror).mirror(event);
++    }
++
++    @Test
++    void nonPostgresTransactionsOtherTypesAndIdempotentReplaysRetainTheOriginalPath() {
++        TransactionSynchronizationManager.setActualTransactionActive(true);
++        try {
++            log.append("s", INPUT, Map.of());
++        } finally {
++            TransactionSynchronizationManager.setActualTransactionActive(false);
++        }
++        log.append("s", "agent.message", Map.of());
++        var replay = log.appendIdempotent("s", INPUT, Map.of(), "receipt");
++        assertEquals("receipt", replay.id());
++        verify(events).findByEventId("receipt");
++        when(notifier.postgresPayload("s")).thenReturn(null);
++        log.append("s", INPUT, Map.of());
++        verify(events, times(4)).saveAndFlush(any());
++        verify(notifier, times(4)).publish("s");
++        verifyNoInteractions(pool, query);
++    }
++}

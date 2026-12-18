@@ -1,0 +1,53 @@
+--- a/agentscope-service/aistio/internal/httpapi/agent_catalog_handler.go
++++ b/agentscope-service/aistio/internal/httpapi/agent_catalog_handler.go
+@@ -596,7 +596,24 @@
+ 		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: err.Error()})
+ 		return
+ 	}
+-	c.JSON(http.StatusOK, gin.H{"agentId": agent.ID, "definition": definition})
++	// The definition route already requires inspect. A client preparing a
++	// chat can also request the public registration fields from this read.
++	include := c.Query("includeAgent") == "true"
++	if a := accessFrom(c); include && a != nil {
++		include = a.Namespace.Decide(a.User, "agent:"+agent.ID.String(), "discover").Allowed
++	}
++	c.JSON(http.StatusOK, managedDefinitionResponse(agent, definition, include))
++}
++
++func managedDefinitionResponse(agent *controlmodel.Agent, definition map[string]any, include bool) gin.H {
++	out := gin.H{"agentId": agent.ID, "definition": definition}
++	if include {
++		out["agent"] = gin.H{
++			"id": agent.ID, "tenant": agent.Tenant, "namespace": agent.Namespace,
++			"agentKey": agent.AgentKey, "status": agent.Status,
++		}
++	}
++	return out
+ }
+ 
+ func (s *Server) listManagedAgentVersions(c *gin.Context) {
+--- a/agentscope-service/aistio/internal/httpapi/agent_catalog_handler_test.go
++++ b/agentscope-service/aistio/internal/httpapi/agent_catalog_handler_test.go
+@@ -33,6 +33,22 @@
+ 	"github.com/spring-ai-alibaba/aistio/internal/store"
+ 	_ "github.com/spring-ai-alibaba/aistio/internal/store/memory"
+ )
++
++func TestManagedDefinitionRegistrationFieldsAreOptIn(t *testing.T) {
++	agent := &controlmodel.Agent{ID: uuid.New(), AgentKey: "stable", OwnerRef: "private", Status: controlmodel.AgentActive}
++	definition := map[string]any{"version": 1}
++	if original := managedDefinitionResponse(agent, definition, false); len(original) != 2 || original["agent"] != nil {
++		t.Fatal("default definition response changed")
++	}
++	out := managedDefinitionResponse(agent, definition, true)
++	var fields map[string]any
++	data, err := json.Marshal(out["agent"])
++	if err != nil || json.Unmarshal(data, &fields) != nil || len(fields) != 5 ||
++		fields["id"] != agent.ID.String() || fields["agentKey"] != "stable" ||
++		fields["status"] != string(agent.Status) || fields["tenant"] != "" || fields["namespace"] != "" {
++		t.Fatal("unexpected managed registration fields")
++	}
++}
+ 
+ func TestExternalAgentRegistrationIsOpenAndKeepsStableIdentity(t *testing.T) {
+ 	ctx := context.Background()

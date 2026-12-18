@@ -1,0 +1,422 @@
+--- a/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/control/ControlPlaneClient.java
++++ b/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/control/ControlPlaneClient.java
+@@ -24,7 +24,9 @@
+ import java.util.List;
+ import java.util.Map;
+ import java.util.concurrent.ConcurrentHashMap;
++import java.util.concurrent.TimeUnit;
+ import java.util.function.Consumer;
++import java.util.function.Supplier;
+ import org.slf4j.Logger;
+ import org.slf4j.LoggerFactory;
+ import org.springframework.beans.factory.annotation.Value;
+@@ -49,6 +51,26 @@
+ public class ControlPlaneClient {
+ 
+     private static final Logger log = LoggerFactory.getLogger(ControlPlaneClient.class);
++
++    /** One monotonic duration per turn phase, without session identifiers or payloads. */
++    public enum TurnResolve {
++        OWNER,
++        LEASE,
++        RUNNING,
++        BUILD;
++
++        public <T> T measure(Supplier<T> resolve) {
++            long start = System.nanoTime();
++            try {
++                return resolve.get();
++            } finally {
++                log.info(
++                        "turn_resolve phase={} elapsed_ms={}",
++                        name(),
++                        TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start));
++            }
++        }
++    }
+ 
+     private final WebClient webClient;
+     static final int MAX_RESOLVE_BYTES = 16 * 1024 * 1024;
+@@ -196,7 +218,7 @@
+      * it until {@link #endManagedExecution(String)} is called.
+      */
+     public ManagedExecutionScope beginManagedExecution(String sessionId) {
+-        SessionResolveResult result = resolveSession(sessionId);
++        SessionResolveResult result = TurnResolve.LEASE.measure(() -> resolveSession(sessionId));
+         ManagedExecutionScope scope = executionScope(result.executionContext());
+         if (scope == null) {
+             managedExecutionScopes.remove(sessionId);
+@@ -223,7 +245,8 @@
+         return managedExecutionScopes.get(sessionId);
+     }
+ 
+-    private static ManagedExecutionScope executionScope(Map<String, Object> executionContext) {
++    /** Decode an already resolved turn fence without installing or replacing it. */
++    public static ManagedExecutionScope executionScope(Map<String, Object> executionContext) {
+         if (executionContext == null
+                 || !(executionContext.get("attemptId") instanceof String attemptId)
+                 || attemptId.isBlank()) {
+--- a/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/catalog/HarnessAgentBuildService.java
++++ b/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/catalog/HarnessAgentBuildService.java
+@@ -17,6 +17,8 @@
+ 
+ import com.fasterxml.jackson.databind.ObjectMapper;
+ import io.agentscope.builder.control.ControlPlaneClient;
++import io.agentscope.builder.control.ControlPlaneClient.ManagedExecutionScope;
++import io.agentscope.builder.control.ControlPlaneClient.TurnResolve;
+ import io.agentscope.builder.control.SessionResolveResult;
+ import io.agentscope.builder.runtime.config.SkillRepositorySupport;
+ import io.agentscope.builder.web.catalog.spec.AgentSpecCodec;
+@@ -24,6 +26,8 @@
+ import io.agentscope.builder.web.catalog.spec.AgentSpecTypes.McpServerSpec;
+ import io.agentscope.builder.web.catalog.spec.AgentSpecTypes.SkillRef;
+ import io.agentscope.builder.web.managed.AgentVersionSnapshot;
++import io.agentscope.builder.web.managed.DataEnvironmentService;
++import io.agentscope.builder.web.managed.EnvironmentDto;
+ import io.agentscope.builder.web.managed.EnvironmentSpecFactory;
+ import io.agentscope.builder.web.managed.ManagedSessionDto;
+ import io.agentscope.builder.web.managed.MemoryMountService;
+@@ -52,6 +56,7 @@
+ import java.util.LinkedHashSet;
+ import java.util.List;
+ import java.util.Map;
++import java.util.Objects;
+ import java.util.Optional;
+ import java.util.concurrent.ConcurrentHashMap;
+ import org.slf4j.Logger;
+@@ -143,7 +148,67 @@
+ 
+     /** Resolves (and caches) the {@link HarnessAgent} for a managed-session turn. */
+     public HarnessAgent getOrBuildAgent(ManagedSessionDto session, SessionAgentBuildSpec spec) {
+-        SessionResolveResult resolved = resolveSession(session);
++        return buildResolvedAgent(session, spec, resolveSession(session));
++    }
++
++    public record PreparedTurn(HarnessAgent agent, EnvironmentDto environment) {}
++
++    /** Resolve afresh after admission. Agent construction and Hands must see the same environment. */
++    public PreparedTurn prepareTurn(
++            ManagedSessionDto session,
++            ManagedExecutionScope admittedScope,
++            DataEnvironmentService environments) {
++        SessionResolveResult resolved = TurnResolve.BUILD.measure(() -> resolveSession(session));
++        ManagedSessionDto current = resolved.session();
++        if (current == null
++                || !session.id().equals(current.id())
++                || session.ownerId() == null
++                || session.ownerId().isBlank()
++                || !session.ownerId().equals(current.ownerId())
++                || session.agentId() == null
++                || !session.agentId().equals(current.agentId())
++                || !Objects.equals(session.agentOwnerId(), current.agentOwnerId())
++                || !Objects.equals(session.agentVersion(), current.agentVersion())
++                || !Objects.equals(session.environmentId(), current.environmentId())
++                || current.archivedAt() != null
++                || !Objects.equals(
++                        admittedScope, ControlPlaneClient.executionScope(resolved.executionContext()))) {
++            throw new ResponseStatusException(HttpStatus.CONFLICT, "Session changed before agent build");
++        }
++
++        EnvironmentDto environment = resolved.environment();
++        String environmentId = session.environmentId();
++        if (environmentId != null && environment == null) {
++            // Older control planes may omit the DTO. Never retry a mismatched or archived DTO.
++            environment = environments.get(session.ownerId(), environmentId);
++        }
++        if (environmentId != null || environment != null) {
++            if (environmentId == null
++                    || environmentId.isBlank()
++                    || environment == null
++                    || !environmentId.equals(environment.id())
++                    || !session.ownerId().equals(environment.ownerId())
++                    || environment.archivedAt() != null
++                    || environment.type() == null
++                    || environment.type().isBlank()) {
++                throw new ResponseStatusException(
++                        HttpStatus.CONFLICT, "Session environment is unavailable");
++            }
++        }
++        SessionAgentBuildSpec spec =
++                new SessionAgentBuildSpec(
++                        session.agentVersion(),
++                        environmentId,
++                        environment,
++                        session.agentOverridesJson(),
++                        session.memoryStoreIds(),
++                        session.vaultIds(),
++                        session.resources());
++        return new PreparedTurn(buildResolvedAgent(session, spec, resolved), environment);
++    }
++
++    HarnessAgent buildResolvedAgent(
++            ManagedSessionDto session, SessionAgentBuildSpec spec, SessionResolveResult resolved) {
+         String prefix =
+                 session.ownerId() + "/" + session.agentId() + "/session/" + session.id() + "/";
+         String cacheKey = prefix + materializationFingerprint(resolved, spec);
+--- a/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/DataSessionService.java
++++ b/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/DataSessionService.java
+@@ -17,6 +17,7 @@
+ 
+ import io.agentscope.builder.control.ControlPlaneClient;
+ import io.agentscope.builder.control.ControlPlaneClient.ManagedExecutionScope;
++import io.agentscope.builder.control.ControlPlaneClient.TurnResolve;
+ import io.agentscope.builder.control.SessionResolveResult;
+ import io.agentscope.builder.web.managed.service.ManagedJsonHelper;
+ import io.agentscope.builder.web.managed.service.SessionEventLog;
+@@ -111,7 +112,10 @@
+                     HttpStatus.BAD_REQUEST,
+                     "Lifecycle status '" + status + "' is owned by the control plane");
+         }
+-        ManagedSessionDto current = get(ownerId, sessionId);
++        ManagedSessionDto current =
++                SessionStatuses.RUNNING.equals(status)
++                        ? TurnResolve.RUNNING.measure(() -> get(ownerId, sessionId))
++                        : get(ownerId, sessionId);
+         controlPlaneClient.patchSessionRuntime(sessionId, status, stopReason, ownerId, scope);
+         Map<String, Object> payload = new LinkedHashMap<>();
+         payload.put("status", status);
+@@ -180,7 +184,7 @@
+             String sessionId,
+             Map<String, Object> messagePayload,
+             Runnable onAdmitted) {
+-        ManagedSessionDto session = get(ownerId, sessionId);
++        ManagedSessionDto session = TurnResolve.OWNER.measure(() -> get(ownerId, sessionId));
+         String userMessage = extractUserMessage(messagePayload);
+         // Turn lease is acquired inside runTurnAsync on this thread; CONFLICT throws before
+         // status flips to running.
+--- a/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/SessionTurnRunner.java
++++ b/agentscope-service/service-dataplane/src/main/java/io/agentscope/builder/web/managed/SessionTurnRunner.java
+@@ -514,24 +514,12 @@
+         if (interrupted.get()) {
+             return;
+         }
+-        EnvironmentDto environment = null;
+-        if (session.environmentId() != null) {
+-            environment = environmentService.get(session.ownerId(), session.environmentId());
+-        }
+-        SessionAgentBuildSpec spec =
+-                new SessionAgentBuildSpec(
+-                        session.agentVersion(),
+-                        session.environmentId(),
+-                        environment,
+-                        session.agentOverridesJson(),
+-                        session.memoryStoreIds(),
+-                        session.vaultIds(),
+-                        session.resources());
+-
+-        HarnessAgent agent = agentBuildService.getOrBuildAgent(session, spec);
+-        if (agent == null) {
+-            throw new IllegalStateException("Agent not available: " + session.agentId());
+-        }
++        var turn = agentBuildService.prepareTurn(session, executionScope, environmentService);
++        if (turn == null || turn.agent() == null) {
++            throw new IllegalStateException("Agent not available");
++        }
++        HarnessAgent agent = turn.agent();
++        EnvironmentDto environment = turn.environment();
+         if (interrupted.get()) {
+             return;
+         }
+--- /dev/null
++++ b/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/catalog/TurnEnvironmentTest.java
+@@ -0,0 +1,150 @@
++package io.agentscope.builder.web.catalog;
++
++import static org.junit.jupiter.api.Assertions.*;
++import static org.mockito.ArgumentMatchers.*;
++import static org.mockito.Mockito.*;
++
++import ch.qos.logback.classic.Logger;
++import ch.qos.logback.classic.spi.ILoggingEvent;
++import ch.qos.logback.core.read.ListAppender;
++import io.agentscope.builder.control.ControlPlaneClient;
++import io.agentscope.builder.control.ControlPlaneClient.ManagedExecutionScope;
++import io.agentscope.builder.control.ControlPlaneClient.TurnResolve;
++import io.agentscope.builder.control.SessionResolveResult;
++import io.agentscope.builder.web.managed.DataEnvironmentService;
++import io.agentscope.builder.web.managed.EnvironmentDto;
++import io.agentscope.builder.web.managed.ManagedSessionDto;
++import io.agentscope.builder.web.managed.SessionAgentBuildSpec;
++import io.agentscope.harness.agent.HarnessAgent;
++import java.util.List;
++import java.util.Map;
++import java.util.Optional;
++import org.junit.jupiter.api.Test;
++import org.mockito.ArgumentCaptor;
++import org.slf4j.LoggerFactory;
++import org.springframework.web.server.ResponseStatusException;
++
++class TurnEnvironmentTest {
++    private final ControlPlaneClient control = mock(ControlPlaneClient.class);
++    private final DataEnvironmentService environments = mock(DataEnvironmentService.class);
++    private final HarnessAgent agent = mock(HarnessAgent.class);
++    private final HarnessAgentBuildService builds = spy(new HarnessAgentBuildService(
++            Optional.empty(), null, null, null, null, null, null, null, null, null, control));
++    private final ManagedSessionDto admitted = session("s", "owner", "env");
++    private final EnvironmentDto first = env("env", "owner", null, 1);
++
++    TurnEnvironmentTest() {
++        doReturn(agent).when(builds).buildResolvedAgent(any(), any(), any());
++    }
++
++    private static ManagedSessionDto session(String id, String owner, String envId) {
++        return new ManagedSessionDto(id, owner, "agent", "author", 2, null, null, envId, null,
++                List.of(), List.of(), List.of(), "running", null, 1L, 1L, null);
++    }
++
++    private static EnvironmentDto env(String id, String owner, Long archived, long revision) {
++        return new EnvironmentDto(id, "sandbox", "self_hosted", Map.of(), owner, archived,
++                1L, revision, null);
++    }
++
++    private static SessionResolveResult resolve(
++            ManagedSessionDto session, EnvironmentDto env, Map<String, Object> execution) {
++        return new SessionResolveResult(session, Map.of(), null, null, null, Map.of(), env,
++                List.of(), List.of(), null, execution);
++    }
++
++    @Test
++    void sharesOneSnapshotWithHandsAndRechecksEachTurnEvenForTheSameSession() {
++        var changed = env("env", "owner", null, 2);
++        var one = resolve(admitted, first, null);
++        var two = resolve(admitted, changed, null);
++        when(control.resolveSession("s")).thenReturn(one, two);
++
++        var turn = builds.prepareTurn(admitted, null, environments);
++        assertSame(agent, turn.agent());
++        assertSame(first, turn.environment());
++        assertSame(changed, builds.prepareTurn(admitted, null, environments).environment());
++        verify(control, times(2)).resolveSession("s");
++        verifyNoMoreInteractions(control);
++        verifyNoInteractions(environments);
++        var spec = ArgumentCaptor.forClass(SessionAgentBuildSpec.class);
++        verify(builds).buildResolvedAgent(same(admitted), spec.capture(), same(one));
++        assertSame(first, spec.getValue().environment());
++        verify(builds).buildResolvedAgent(same(admitted), spec.capture(), same(two));
++        assertSame(changed, spec.getValue().environment());
++    }
++
++    @Test
++    void absentEnvironmentUsesOwnerScopedLookupAndValidatesTheResult() {
++        when(control.resolveSession("s")).thenReturn(resolve(admitted, null, null));
++        when(environments.get("owner", "env")).thenReturn(first, env("env", "other", null, 2));
++        assertSame(first, builds.prepareTurn(admitted, null, environments).environment());
++        assertThrows(ResponseStatusException.class,
++                () -> builds.prepareTurn(admitted, null, environments));
++        verify(environments, times(2)).get("owner", "env");
++        verify(builds).buildResolvedAgent(any(), any(), any());
++    }
++
++    @Test
++    void refusesIdentityChangesAndArchivedEnvironmentsWithoutFallbackOrAgentBuild() {
++        for (var invalid : List.of(
++                resolve(session("other", "owner", "env"), first, null),
++                resolve(session("s", "other", "env"), first, null),
++                resolve(session("s", "owner", "other"), first, null),
++                resolve(admitted, env("env", "other", null, 1), null),
++                resolve(admitted, env("other", "owner", null, 1), null),
++                resolve(admitted, env("env", "owner", 2L, 1), null))) {
++            when(control.resolveSession("s")).thenReturn(invalid);
++            assertThrows(ResponseStatusException.class,
++                    () -> builds.prepareTurn(admitted, null, environments));
++        }
++        verifyNoInteractions(environments);
++        verify(builds, never()).buildResolvedAgent(any(), any(), any());
++    }
++
++    @Test
++    void neverAdoptsAReplacementAttemptOrDowngradesToAnUnfencedBuild() {
++        var scope = new ManagedExecutionScope(null, "task", "attempt", 2L, "turn");
++        var active = resolve(admitted, first, Map.of(
++                "agentTaskId", "task", "attemptId", "attempt", "dispatchGeneration", 2,
++                "turnId", "turn"));
++        var newer = resolve(admitted, first, Map.of(
++                "agentTaskId", "task", "attemptId", "attempt", "dispatchGeneration", 3,
++                "turnId", "turn"));
++        when(control.resolveSession("s")).thenReturn(active, newer, resolve(admitted, first, null), active);
++        assertSame(agent, builds.prepareTurn(admitted, scope, environments).agent());
++        for (int i = 0; i < 2; i++) {
++            assertThrows(ResponseStatusException.class,
++                    () -> builds.prepareTurn(admitted, scope, environments));
++        }
++        assertThrows(ResponseStatusException.class,
++                () -> builds.prepareTurn(admitted, null, environments));
++        verify(builds).buildResolvedAgent(any(), any(), same(active));
++        verify(builds).buildResolvedAgent(any(), any(), any());
++        verifyNoInteractions(environments);
++    }
++
++    @Test
++    void durationsContainOnlyAFixedPhaseAndMillisecondsEvenOnFailure() {
++        var log = (Logger) LoggerFactory.getLogger(ControlPlaneClient.class);
++        var capture = new ListAppender<ILoggingEvent>();
++        capture.start();
++        log.addAppender(capture);
++        try {
++            for (var phase : TurnResolve.values()) {
++                assertThrows(IllegalStateException.class,
++                        () -> phase.measure(() -> { throw new IllegalStateException("private"); }));
++            }
++            var timings = capture.list.stream()
++                    .filter(event -> event.getMessage().startsWith("turn_resolve "))
++                    .map(ILoggingEvent::getFormattedMessage).toList();
++            for (var phase : TurnResolve.values()) {
++                assertTrue(timings.stream().anyMatch(
++                        line -> line.matches("turn_resolve phase=" + phase + " elapsed_ms=[0-9]+")));
++            }
++        } finally {
++            log.detachAppender(capture);
++            capture.stop();
++        }
++    }
++}
+--- a/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/managed/SessionTurnAdmissionTest.java
++++ b/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/managed/SessionTurnAdmissionTest.java
+@@ -182,15 +182,15 @@
+         CountDownLatch replacementSubscribed = new CountDownLatch(1);
+         AtomicInteger buildCalls = new AtomicInteger();
+         AtomicReference<AgentRun<AgentEvent>> replacementRun = new AtomicReference<>();
+-        when(builds.getOrBuildAgent(any(), any()))
++        when(builds.prepareTurn(any(), any(), any()))
+                 .thenAnswer(
+                         invocation -> {
+                             if (buildCalls.incrementAndGet() == 1) {
+                                 buildAEntered.countDown();
+                                 releaseBuildA.await(2, TimeUnit.SECONDS);
+-                                return agentA;
++                                return new HarnessAgentBuildService.PreparedTurn(agentA, null);
+                             }
+-                            return agentB;
++                            return new HarnessAgentBuildService.PreparedTurn(agentB, null);
+                         });
+         when(agentB.prepareRun(
+                         org.mockito.ArgumentMatchers.<List<Msg>>any(), any(RuntimeContext.class)))
+--- a/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/managed/SessionTurnRunnerEvidenceTest.java
++++ b/agentscope-service/service-dataplane/src/test/java/io/agentscope/builder/web/managed/SessionTurnRunnerEvidenceTest.java
+@@ -78,7 +78,9 @@
+         var closed=new CountDownLatch(1);doAnswer(i->{closed.countDown();return null;}).when(lease).close();
+         var entered=new CountDownLatch(1);var proceed=new CountDownLatch(1);
+         var builds=mock(HarnessAgentBuildService.class);var agent=mock(HarnessAgent.class);
+-        when(builds.getOrBuildAgent(any(),any())).thenAnswer(i->{entered.countDown();if(!proceed.await(3,TimeUnit.SECONDS))throw new IllegalStateException("controlled build timeout");return agent;});
++        var environment=new EnvironmentDto("env","sandbox","self_hosted",Map.of(),"owner",null,1L,1L,null);
++        var environments=mock(DataEnvironmentService.class);
++        when(builds.prepareTurn(any(),any(),same(environments))).thenAnswer(i->{entered.countDown();if(!proceed.await(3,TimeUnit.SECONDS))throw new IllegalStateException("controlled build timeout");return new HarnessAgentBuildService.PreparedTurn(agent, environment);});
+         AgentRun<AgentEvent> run=AgentRun.create("actual-agent",()->Flux.empty());
+         when(agent.prepareRun(org.mockito.ArgumentMatchers.<List<Msg>>any(),any(RuntimeContext.class))).thenReturn(run);
+         var hands=mock(HandsLeaseService.class);when(hands.acquire(any(),any(),anyString())).thenReturn(Optional.empty());
+@@ -90,11 +92,13 @@
+         };
+         when(logs.append(anyString(),anyString(),anyMap(),nullable(String.class))).thenAnswer(append);
+         when(logs.appendLocal(anyString(),anyString(),anyMap(),nullable(String.class))).thenAnswer(append);
+-        var runner=new SessionTurnRunner(builds,mock(DataSessionService.class),logs,new SessionEventMapper(new com.fasterxml.jackson.databind.ObjectMapper()),mock(SessionEventPreviewBus.class),mock(DataEnvironmentService.class),hands,leases,mock(CoordinationStore.class),new DeletedSessionRegistry(),cp,mock(ToolConfirmationCoordinator.class),new AgentRunRegistry());
+-        var session=new ManagedSessionDto("session","owner","agent","owner",1,null,null,null,null,List.of(),List.of(),List.of(),"idle",Map.of(),0L,0L,null);
++        var runner=new SessionTurnRunner(builds,mock(DataSessionService.class),logs,new SessionEventMapper(new com.fasterxml.jackson.databind.ObjectMapper()),mock(SessionEventPreviewBus.class),environments,hands,leases,mock(CoordinationStore.class),new DeletedSessionRegistry(),cp,mock(ToolConfirmationCoordinator.class),new AgentRunRegistry());
++        var session=new ManagedSessionDto("session","owner","agent","owner",1,null,null,"env",null,List.of(),List.of(),List.of(),"idle",Map.of(),0L,0L,null);
+         try {
+             runner.runTurnAsync(session,"controlled input",()->{});assertTrue(entered.await(3,TimeUnit.SECONDS));
+             if(managed)current.set(replacement);proceed.countDown();assertTrue(closed.await(5,TimeUnit.SECONDS));
++            verify(hands).acquire(same(session),same(environment),eq("lease"));
++            verifyNoInteractions(environments);
+             var event=stored.get();assertNotNull(event);assertEquals(run.runId(),event.payload().get("run_id"));
+             if(managed){assertEquals("attempt-old",event.payload().get("attempt_id"));assertEquals("turn-old",event.payload().get("turn_id"));assertEquals(2L,event.payload().get("dispatch_generation"));verify(cp).appendSessionEvent(event,admitted);verify(logs,never()).append(anyString(),eq(SessionEventTypes.SESSION_RUN_STARTED),anyMap(),nullable(String.class));}
+             else {assertEquals(Map.of("run_id",run.runId()),event.payload());verify(cp,never()).appendSessionEvent(any(),any());}

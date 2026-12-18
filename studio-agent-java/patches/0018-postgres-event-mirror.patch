@@ -1,0 +1,360 @@
+--- a/agentscope-service/aistio/internal/store/postgres/events.go
++++ b/agentscope-service/aistio/internal/store/postgres/events.go
+@@ -16,6 +16,7 @@
+ 
+ import (
+ 	"context"
++	"encoding/json"
+ 	"errors"
+ 	"fmt"
+ 	"strings"
+@@ -28,8 +29,14 @@
+ 	"github.com/spring-ai-alibaba/aistio/internal/store"
+ )
+ 
++type eventPool interface {
++	QueryRow(context.Context, string, ...any) pgx.Row
++	Query(context.Context, string, ...any) (pgx.Rows, error)
++	Acquire(context.Context) (*pgxpool.Conn, error)
++}
++
+ type eventRepo struct {
+-	pool *pgxpool.Pool
++	pool eventPool
+ }
+ 
+ const sessionEventNotifyChannel = "aistio_session_events"
+@@ -38,38 +45,52 @@
+ 	if event.OccurredAt.IsZero() {
+ 		event.OccurredAt = time.Now().UTC()
+ 	}
+-	tx, err := r.pool.Begin(ctx)
+-	if err != nil {
+-		return fmt.Errorf("postgres events begin append: %w", err)
+-	}
+-	defer func() { _ = tx.Rollback(ctx) }()
+-	err = tx.QueryRow(ctx, `
++	// A single implicit transaction publishes only for the winning insert.
++	// QueryRow.Scan closes the result and checks the final command error.
++	var id int64
++	err := r.pool.QueryRow(ctx, `
+ 		INSERT INTO session_events (
+ 			session_fk, seq, event_type, role, content, tool_name, tool_input,
+ 			tool_output, tokens_in, tokens_out, duration_ms, framework_meta, occurred_at
+ 		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+ 		ON CONFLICT (session_fk, seq) DO NOTHING
+-		RETURNING id`,
++		RETURNING id, pg_notify('`+sessionEventNotifyChannel+`', session_fk::text)`,
+ 		event.SessionFK, event.Seq, event.EventType, nullStr(event.Role), nullStr(event.Content),
+ 		nullStr(event.ToolName), nullJSON(event.ToolInput), nullStr(event.ToolOutput),
+ 		nullInt(event.TokensIn), nullInt(event.TokensOut), nullInt(event.DurationMs),
+ 		nullJSON(event.FrameworkMeta), event.OccurredAt,
+-	).Scan(&event.ID)
++	).Scan(&id, nil)
+ 	if err != nil {
+ 		if errors.Is(err, pgx.ErrNoRows) {
+-			// (session_fk, seq) already exists — idempotent success, aligned
+-			// with the memory driver.
+ 			return store.ErrConflict
+ 		}
+ 		return fmt.Errorf("postgres events append: %w", err)
+ 	}
+-	if _, err := tx.Exec(ctx, "SELECT pg_notify('"+sessionEventNotifyChannel+"', $1)", event.SessionFK.String()); err != nil {
+-		return fmt.Errorf("postgres events notify: %w", err)
+-	}
+-	if err := tx.Commit(ctx); err != nil {
+-		return fmt.Errorf("postgres events commit: %w", err)
+-	}
++	event.ID = id
+ 	return nil
++}
++
++// SessionEventCursor avoids transferring the entire transcript to the control plane.
++// Keep the same Go decoding rules for candidate metadata (including invalid numbers).
++func (r *eventRepo) SessionEventCursor(ctx context.Context, sessionFK uuid.UUID, sourceKey string) (bool, int, error) {
++	var maxSeq int
++	var candidates []json.RawMessage
++	err := r.pool.QueryRow(ctx, `
++        SELECT GREATEST(MAX(seq), 0),
++               COALESCE(jsonb_agg(framework_meta) FILTER (
++                   WHERE framework_meta->'sourceKey' = to_jsonb($2::text)
++               ), '[]'::jsonb)
++          FROM session_events WHERE session_fk=$1`, sessionFK, sourceKey).Scan(&maxSeq, &candidates)
++	if err != nil {
++		return false, 0, fmt.Errorf("postgres events cursor: %w", err)
++	}
++	for _, raw := range candidates {
++		var metadata map[string]any
++		if json.Unmarshal(raw, &metadata) == nil && metadata["sourceKey"] == sourceKey {
++			return true, maxSeq, nil
++		}
++	}
++	return false, maxSeq, nil
+ }
+ 
+ func (r *eventRepo) WaitForNew(ctx context.Context, sessionFK uuid.UUID, afterSeq int) error {
+--- a/agentscope-service/aistio/internal/httpapi/hosted_conversation.go
++++ b/agentscope-service/aistio/internal/httpapi/hosted_conversation.go
+@@ -349,19 +349,9 @@
+ 
+ func (s *Server) appendSessionEventLocked(ctx context.Context, sessionFK uuid.UUID, sourceKey string,
+ 	event *store.SessionEvent) error {
+-	events, err := s.store.Events().List(ctx, sessionFK)
+-	if err != nil {
+-		return err
+-	}
+-	maxSeq := 0
+-	for _, existing := range events {
+-		if existing.Seq > maxSeq {
+-			maxSeq = existing.Seq
+-		}
+-		var metadata map[string]any
+-		if json.Unmarshal(existing.FrameworkMeta, &metadata) == nil && metadata["sourceKey"] == sourceKey {
+-			return nil
+-		}
++	duplicate, maxSeq, err := s.sessionEventCursor(ctx, sessionFK, sourceKey)
++	if err != nil || duplicate {
++		return err
+ 	}
+ 	metadata := map[string]any{}
+ 	_ = json.Unmarshal(event.FrameworkMeta, &metadata)
+--- a/agentscope-service/aistio/internal/httpapi/managed_session_event.go
++++ b/agentscope-service/aistio/internal/httpapi/managed_session_event.go
+@@ -89,7 +89,7 @@
+ 	event := managedReportToSessionEvent(&report)
+ 	err = s.store.WithSessionLock(c.Request.Context(), session.ID.String(), func(lockCtx context.Context) error {
+ 		sourceKey := "managed:" + report.ID
+-		duplicate, err := s.sessionEventSourceExists(lockCtx, session.ID, sourceKey)
++		duplicate, _, err := s.sessionEventCursor(lockCtx, session.ID, sourceKey)
+ 		if err != nil || duplicate {
+ 			return err
+ 		}
+@@ -131,18 +131,32 @@
+ 	}
+ }
+ 
+-func (s *Server) sessionEventSourceExists(ctx context.Context, sessionFK uuid.UUID, sourceKey string) (bool, error) {
+-	events, err := s.store.Events().List(ctx, sessionFK)
+-	if err != nil {
+-		return false, err
+-	}
++// This is an optional store capability. Keep both reads inside the same session
++// lock: before projecting any side effects and again immediately before append.
++type sessionEventCursorReader interface {
++	SessionEventCursor(context.Context, uuid.UUID, string) (bool, int, error)
++}
++
++func (s *Server) sessionEventCursor(ctx context.Context, sessionFK uuid.UUID, sourceKey string) (bool, int, error) {
++	repo := s.store.Events()
++	if cursor, ok := repo.(sessionEventCursorReader); ok && !strings.ContainsRune(sourceKey, 0) {
++		return cursor.SessionEventCursor(ctx, sessionFK, sourceKey)
++	}
++	events, err := repo.List(ctx, sessionFK)
++	if err != nil {
++		return false, 0, err
++	}
++	maxSeq := 0
+ 	for _, event := range events {
++		if event.Seq > maxSeq {
++			maxSeq = event.Seq
++		}
+ 		var metadata map[string]any
+ 		if json.Unmarshal(event.FrameworkMeta, &metadata) == nil && metadata["sourceKey"] == sourceKey {
+-			return true, nil
+-		}
+-	}
+-	return false, nil
++			return true, maxSeq, nil
++		}
++	}
++	return false, maxSeq, nil
+ }
+ 
+ func managedReportToSessionEvent(report *managedSessionEventReport) *store.SessionEvent {
+--- /dev/null
++++ b/agentscope-service/aistio/internal/store/postgres/studio_event_test.go
+@@ -0,0 +1,96 @@
++package postgres
++
++import (
++	"context"
++	"encoding/json"
++	"errors"
++	"strings"
++	"testing"
++
++	"github.com/google/uuid"
++	"github.com/jackc/pgx/v5"
++	"github.com/spring-ai-alibaba/aistio/internal/store"
++)
++
++type studioEventPool struct {
++	eventPool
++	calls int
++	sql   string
++	args  []any
++	scan  func(...any) error
++}
++
++func (p *studioEventPool) QueryRow(_ context.Context, sql string, args ...any) pgx.Row {
++	p.calls++
++	p.sql = strings.Join(strings.Fields(sql), " ")
++	p.args = args
++	return p
++}
++func (p *studioEventPool) Scan(dest ...any) error { return p.scan(dest...) }
++
++func TestStudioEventInsertAndNotify(t *testing.T) {
++	failure := errors.New("unconfirmed commit")
++	for _, tc := range []struct {
++		name         string
++		result, want error
++		id           int64
++	}{
++		{"committed", nil, nil, 12},
++		{"conflict", pgx.ErrNoRows, store.ErrConflict, 0},
++		{"commit not confirmed", failure, failure, 0},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			event := &store.SessionEvent{SessionFK: uuid.New(), Seq: 5, EventType: "user.message", Content: "synthetic"}
++			pool := &studioEventPool{scan: func(dest ...any) error {
++				if len(dest) != 2 || dest[1] != nil {
++					t.Fatal("expected id and ignored notification result")
++				}
++				*dest[0].(*int64) = 12
++				return tc.result
++			}}
++			err := (&eventRepo{pool: pool}).Append(context.Background(), event)
++			if !errors.Is(err, tc.want) || event.ID != tc.id || pool.calls != 1 || event.OccurredAt.IsZero() {
++				t.Fatalf("err=%v id=%d calls=%d", err, event.ID, pool.calls)
++			}
++			if len(pool.args) != 13 || pool.args[0] != event.SessionFK || pool.args[1] != event.Seq || pool.args[4] != event.Content ||
++				!strings.Contains(pool.sql, "ON CONFLICT (session_fk, seq) DO NOTHING RETURNING id, pg_notify('aistio_session_events', session_fk::text)") {
++				t.Fatal("insert and notification must share the winning row")
++			}
++		})
++	}
++}
++
++func TestStudioEventCursor(t *testing.T) {
++	id := uuid.New()
++	failure := errors.New("query failed")
++	for _, tc := range []struct {
++		name, metadata string
++		duplicate      bool
++		result         error
++	}{
++		{"none", "[]", false, nil},
++		{"exact", `[{"sourceKey":"managed:e"}]`, true, nil},
++		{"different case", `[{"sourceKey":"managed:E"}]`, false, nil},
++		{"invalid number", `[{"sourceKey":"managed:e","value":1e400}]`, false, nil},
++		{"error", "[]", false, failure},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			pool := &studioEventPool{scan: func(dest ...any) error {
++				*dest[0].(*int) = 7
++				if err := json.Unmarshal([]byte(tc.metadata), dest[1]); err != nil {
++					t.Fatal(err)
++				}
++				return tc.result
++			}}
++			dup, maxSeq, err := (&eventRepo{pool: pool}).SessionEventCursor(context.Background(), id, "managed:e")
++			if dup != tc.duplicate || !errors.Is(err, tc.result) || (err == nil && maxSeq != 7) || pool.calls != 1 {
++				t.Fatalf("dup=%v max=%d err=%v", dup, maxSeq, err)
++			}
++			if len(pool.args) != 2 || pool.args[0] != id || pool.args[1] != "managed:e" ||
++				!strings.Contains(pool.sql, "GREATEST(MAX(seq), 0)") || !strings.Contains(pool.sql, "WHERE session_fk=$1") ||
++				!strings.Contains(pool.sql, "FILTER ( WHERE framework_meta->'sourceKey' = to_jsonb($2::text)") {
++				t.Fatal("scope, metadata filter or cursor missing")
++			}
++		})
++	}
++}
+--- /dev/null
++++ b/agentscope-service/aistio/internal/httpapi/studio_mirror_test.go
+@@ -0,0 +1,85 @@
++package httpapi
++
++import (
++	"bytes"
++	"context"
++	"encoding/json"
++	"errors"
++	"net/http"
++	"net/http/httptest"
++	"testing"
++
++	"github.com/google/uuid"
++	"github.com/spring-ai-alibaba/aistio/internal/store"
++	_ "github.com/spring-ai-alibaba/aistio/internal/store/memory"
++)
++
++type studioCursorStore struct {
++	store.Store
++	events *studioCursorRepo
++}
++
++func (s studioCursorStore) Events() store.EventRepository { return s.events }
++
++type studioCursorRepo struct {
++	store.EventRepository
++	session              uuid.UUID
++	checks               int
++	duplicateAt, errorAt int
++	writes               int
++}
++
++func (r *studioCursorRepo) SessionEventCursor(_ context.Context, id uuid.UUID, key string) (bool, int, error) {
++	r.checks++
++	if id != r.session || key != "managed:evt_a" || r.checks == r.errorAt {
++		return false, 0, errors.New("cursor rejected")
++	}
++	return r.checks == r.duplicateAt, 5 + r.checks, nil
++}
++func (r *studioCursorRepo) List(context.Context, uuid.UUID, ...store.EventOption) ([]*store.SessionEvent, error) {
++	return nil, errors.New("must not load full history")
++}
++func (r *studioCursorRepo) Append(_ context.Context, event *store.SessionEvent) error {
++	var meta map[string]any
++	if event.SessionFK != r.session || event.Seq != 8 || json.Unmarshal(event.FrameworkMeta, &meta) != nil || meta["sourceKey"] != "managed:evt_a" {
++		return errors.New("wrong sequence or scope")
++	}
++	r.writes++
++	return nil
++}
++func TestStudioMirrorRechecksSourceUnderLock(t *testing.T) {
++	ctx := context.Background()
++	st, err := store.Open(ctx, store.Config{Driver: store.DriverMemory})
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer st.Close()
++	sess, err := st.Sessions().Upsert(ctx, &store.Session{Tenant: "tenant", Namespace: "default", AgentID: uuid.New(), SessionID: "synthetic", AgentName: "test", Phase: store.SessionPhaseIdle})
++	if err != nil {
++		t.Fatal(err)
++	}
++	for _, tc := range []struct {
++		name                                         string
++		duplicateAt, errorAt, checks, writes, status int
++	}{
++		{"fresh", 0, 0, 2, 1, 204},
++		{"duplicate before projection", 1, 0, 1, 0, 204},
++		{"duplicate before append", 2, 0, 2, 0, 204},
++		{"first check failed", 0, 1, 1, 0, 500},
++		{"second check failed", 0, 2, 2, 0, 500},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			repo := &studioCursorRepo{EventRepository: st.Events(), session: sess.ID, duplicateAt: tc.duplicateAt, errorAt: tc.errorAt}
++			srv := NewServer(ServerOptions{Store: studioCursorStore{st, repo}, InternalToken: "test"})
++			req := httptest.NewRequest(http.MethodPost, "/api/internal/runtime-sessions/synthetic/events",
++				bytes.NewBufferString(`{"id":"evt_a","type":"user.message","seq":1,"payload":{"text":"synthetic"}}`))
++			req.Header.Set("Content-Type", "application/json")
++			req.Header.Set("X-Builder-Internal-Token", "test")
++			res := httptest.NewRecorder()
++			srv.router.ServeHTTP(res, req)
++			if res.Code != tc.status || repo.checks != tc.checks || repo.writes != tc.writes {
++				t.Fatalf("status=%d checks=%d writes=%d", res.Code, repo.checks, repo.writes)
++			}
++		})
++	}
++}
