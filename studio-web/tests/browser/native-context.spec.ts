@@ -10,6 +10,25 @@ async function setup(page: Page) {
       .map(([id, displayName]) => ({id, displayName, enabled:true, available:true})),
   }}));
 }
+
+test('开发服务允许契约更新，创建和编排可加载同一个提示词上限', async ({page}) => {
+  await setup(page);
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  let cacheControl: string | undefined;
+  page.on('response', response => {
+    if (new URL(response.url()).pathname.endsWith('/legacy/agent/applications.ts')) {
+      cacheControl = response.headers()['cache-control'];
+    }
+  });
+  await page.goto('/agents/new');
+  await expect(page.locator('#agent-instructions')).toHaveAttribute('maxlength', '32768');
+  expect(cacheControl).toBe('no-cache');
+  await page.goto('/agents/members?application=' + appId);
+  await expect(page.locator('#member-prompt')).toHaveAttribute('maxlength', '32768');
+  expect(errors).toEqual([]);
+});
+
 async function capture(page: Page, name: string) {
   await page.evaluate(()=>document.fonts.ready);
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);

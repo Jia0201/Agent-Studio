@@ -21,8 +21,8 @@ import {
   Square,
 } from 'lucide-react';
 import { Tooltip } from '@/shared/ui';
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
-import { CitedAnswer } from '@/features/knowledge/CitedAnswer';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { ReplyText } from './ReplyText';
 import { A2uiMessage } from '@/shared/ui/A2uiMessage';
 import { formatA2uiUserAction, type A2uiUserAction } from '@agent-studio/contracts/a2ui';
 import { SessionDownloads, SessionFileNotice, SessionFilePicker, type SessionFileDraft } from '@/shared/ui/SessionFiles';
@@ -43,6 +43,10 @@ const STARTER_PROMPTS = [
   '帮我梳理一个典型的业务处理流程',
   '给我演示一次快速任务拆解与执行',
 ] as const;
+
+function Thinking() {
+  return <span className="as-reply-thinking" role="status">正在思考</span>;
+}
 
 export function AgentConversationWorkspace({
   hideModeSwitch = false,
@@ -140,12 +144,13 @@ export function AgentConversationWorkspace({
     }
   }, [draft]);
 
-  useEffect(() => {
+  const followReply = useCallback(() => {
     const node = viewport.current;
     if (node && follow.current && node.scrollHeight > node.clientHeight) {
       node.scrollTop = node.scrollHeight;
     }
-  }, [messages]);
+  }, []);
+  useEffect(followReply, [followReply,messages]);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -190,6 +195,17 @@ export function AgentConversationWorkspace({
     : content;
   const failure = run?.sessionId === sessionId ? conversationFailure(run) : undefined;
   const latest = messages.at(-1);
+  const pending = latest?.role === 'user' &&
+    (latest.deliveryState === 'preparing' || latest.deliveryState === 'sending' || latest.deliveryState === 'accepted');
+  // A first poll can already contain the final answer. Keep its animation through the
+  // terminal transition, but never replay an already finished turn opened from history.
+  const previous = useRef<{pending:boolean; live?:string}>({pending:false});
+  const live = run?.sessionId === sessionId && !pending &&
+    (run.status === 'running' || previous.current.pending || previous.current.live === run.id)
+    ? run.id : undefined;
+  useLayoutEffect(() => { previous.current = {pending,live}; },[pending,live]);
+  const thinking = active && !waiting && run.sessionId === sessionId &&
+    !['cancel_requested','waiting_input'].includes(run.status) && !activity?.eventsError;
   const failedMessageShowsError = latest?.role === 'user' && latest.deliveryState === 'failed'
     && latest.deliveryMessage === error;
 
@@ -363,13 +379,17 @@ export function AgentConversationWorkspace({
                     <small className="as-message-member-name">
                       {message.memberLabel ?? agentName ?? 'Agent'}
                     </small>
-                    {wrapReply(turn, message.content && <div className="as-message__prose">
+                    {wrapReply(turn, <>
+                      {!message.content && !message.files?.length && message.runId === run?.id && thinking && <Thinking/>}
+                      <div className="as-message__prose">
                       <A2uiMessage
                         text={message.content}
                         renderMarkdown={(chunk) => (
-                          <CitedAnswer
+                          <ReplyText
                             text={chunk}
                             citations={message.citations}
+                            live={!!live && message.runId === live}
+                            onReveal={followReply}
                           />
                         )}
                         onAction={(action: A2uiUserAction) => {
@@ -382,12 +402,13 @@ export function AgentConversationWorkspace({
                           }
                         }}
                       />
-                    </div>)}
+                      </div>
+                    </>)}
                   </>
                 ) : (
                   <>
                     <div className="as-message__user-text">{message.content}</div>
-                    {message.deliveryState && (
+                    {message.deliveryState === 'failed' && (
                       <SubmissionFeedback
                         phase={message.deliveryState}
                         error={message.deliveryMessage}
@@ -400,6 +421,18 @@ export function AgentConversationWorkspace({
               </div>
             </article>
           ))}
+
+          {(pending || (thinking && !activity && latest?.role === 'user')) && !onReconcile && (
+            <article className="as-message as-message--assistant">
+              <span className="as-message-badge"><span className="as-message-avatar">
+                <AgentAvatar icon={agentIcon ?? undefined} />
+              </span></span>
+              <div className="as-message__body">
+                <small className="as-message-member-name">{agentName ?? 'Agent'}</small>
+                <Thinking/>
+              </div>
+            </article>
+          )}
 
           {run && run.sessionId === sessionId && progress && (
             <div className="as-run-progress" role="status">
@@ -429,18 +462,10 @@ export function AgentConversationWorkspace({
             />
           )}
 
-          {active && !waiting && (!activity || run.status === 'cancel_requested') && (!progress || run.status === 'cancel_requested') && (
+          {active && run.status === 'cancel_requested' && (
             <div className="as-run-progress" role="status">
               <AgentStatusBadge status={run.status} />
-              <span>
-                {run.status === 'cancel_requested'
-                  ? '正在等待执行器确认取消；已发生的操作不会撤销。'
-                  : run.status === 'queued'
-                    ? '任务已进入队列。'
-                    : run.status === 'dispatching'
-                      ? '正在连接所选执行底座。'
-                      : '正在等待执行器的持久事件与结果。'}
-              </span>
+              <span>正在等待取消确认，已发生的操作不会撤销。</span>
             </div>
           )}
 
@@ -477,6 +502,7 @@ export function AgentConversationWorkspace({
           )}
           {onReconcile && (
             <div className="as-composer-notice">
+              {latest?.deliveryState === 'unknown' && <SubmissionFeedback phase="unknown" error={latest.deliveryMessage}/>}
               <button
                 type="button"
                 className="as-button"
@@ -485,7 +511,6 @@ export function AgentConversationWorkspace({
               >
                 核对本次提交
               </button>
-              <span>只读取运行记录，不重新派发。</span>
             </div>
           )}
 

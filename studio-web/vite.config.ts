@@ -1,5 +1,6 @@
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { defineConfig } from 'vite';
+import { defineConfig, normalizePath } from 'vite';
 import { skillOcrAssets } from './config/skill-ocr.ts';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
@@ -11,6 +12,7 @@ import {
 
 const rootDir = fileURLToPath(new URL('.', import.meta.url));
 const srcDir = fileURLToPath(new URL('./src', import.meta.url));
+const contractsDir = normalizePath(fileURLToPath(new URL('../studio-contracts/typescript', import.meta.url)));
 
 // Local controlled-test bridge only. Credentials never enter the browser bundle.
 // Production serving requires the platform's account/channel identity integration.
@@ -20,17 +22,29 @@ export default defineConfig(({ command }) => {
   return {
     root: rootDir,
     envDir: false,
-    // The local TypeScript package changes without a lockfile/version bump.
-    // Serving it as ESM avoids stale named exports in Vite's dependency cache.
     optimizeDeps: {
       exclude: ['@agent-studio/contracts'],
     },
     resolve: {
       alias: {
         '@': srcDir,
+        // pnpm file: copies get immutable module URLs. Watch the source during development.
+        ...(command === 'serve' ? { '@agent-studio/contracts': contractsDir } : {}),
       },
     },
     plugins: [
+      {
+        name: 'studio-contract-dependencies',
+        apply: 'serve',
+        enforce: 'pre',
+        resolveId(id, importer) {
+          // A web-only install provides Zod 4 through contracts. A2UI still needs its own Zod 3.
+          if (id === 'zod' && importer?.startsWith(contractsDir + '/')) {
+            const entry = createRequire(import.meta.url).resolve('@agent-studio/contracts/legacy');
+            return this.resolve(id, entry, { skipSelf: true });
+          }
+        },
+      },
       react(),
       skillOcrAssets(),
       tailwindcss(),
@@ -40,6 +54,7 @@ export default defineConfig(({ command }) => {
       host: '127.0.0.1',
       port: 5180,
       strictPort: true,
+      fs: { allow: [rootDir, contractsDir] },
       watch: {
         ignored: ['**/output/**', '**/.playwright-cli/**', '**/dist/**'],
       },

@@ -22,6 +22,9 @@ export function useSessionFiles(scope: string | null, noScripts = false, managed
     : '/agent-session-files';
   const epoch = useRef(0);
   const clear = () => { epoch.current++; setSelection(undefined); };
+  // A delayed acknowledgement must not clear the next selection or another session.
+  const submittedEpoch = epoch.current;
+  const clearSubmitted = () => { if (epoch.current === submittedEpoch) clear(); };
   useEffect(() => {
     setPermission(undefined);
     if (!accessScope) return;
@@ -53,7 +56,7 @@ export function useSessionFiles(scope: string | null, noScripts = false, managed
       if (stamp === epoch.current) setSelection({scope, files, payload, error: errorText(cause)});
     }
   };
-  return {enabled, scriptFiles, files, payload, clear, replace, error: selected?.error, reading: !!selected?.reading,
+  return {enabled, scriptFiles, files, payload, clear, clearSubmitted, replace, error: selected?.error, reading: !!selected?.reading,
     managedDebug: managed && !!scope};
 }
 

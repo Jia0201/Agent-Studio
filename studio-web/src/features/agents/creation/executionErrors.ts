@@ -15,6 +15,9 @@ export const nativeServiceErrors = {
 
 const reasons: Record<string, string> = {
   ...nativeServiceErrors,
+  CHAT_ACCESS_CHANGED: '会话权限或发布版本已变更。请刷新页面，确认能访问该智能体后再新建会话。',
+  CHAT_DISPATCH_BUSY: '提交服务正忙，本条消息未发送，请稍后重试。',
+  CHAT_PREPARATION_FAILED: '会话准备失败，本条消息未发送，请检查底座连接和智能体配置后重试。',
   OFFICIAL_RUNTIME_HTTP_404: '运行服务找不到这段会话。请核对历史会话，或新建会话继续。',
   SESSION_NOT_FOUND: '会话已失效或无法访问。请核对工作空间，或新建会话继续。',
   INVALID_SCRIPT_MODE: '无法识别权限策略，请重新选择。',
@@ -116,9 +119,9 @@ export function publicationErrorText(error: unknown, action: 'publish' | 'rollba
   if (reason === 'SANDBOX_UNSUPPORTED_TEAM') {
     return action === 'rollback'
       ? '当前运行环境只支持单个智能体，无法回退到这个团队版本。请选择其他版本，或联系管理员启用支持团队的运行环境。'
-      : '当前运行环境只支持单个智能体，无法发布多成员团队。\n' +
+      : '当前运行环境只支持单个智能体，无法发布团队配置。\n' +
         '要保留团队，请联系管理员启用支持多成员协作的运行环境。\n' +
-        '要改为单个智能体，请点击「返回编排」，移除其他成员，只保留一个成员，保存后重新发布。';
+        '请点击「返回编排」，移除其他成员。若草稿原本只有一个成员，请点击「转为单智能体」。保存后重新发布。';
   }
   if (code === 'DELIVERY_RESULT_UNKNOWN' || code === 'IDEMPOTENCY_CONFLICT') return unknown;
   if (code === 'PUBLICATION_POINTER_CONFLICT' || code === 'REVISION_CONFLICT')

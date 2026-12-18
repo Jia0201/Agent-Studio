@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { AGENT_SYSTEM_PROMPT_LIMIT } from '@agent-studio/contracts/legacy/agent/applications';
 import { ChevronDown, SlidersHorizontal } from 'lucide-react';
 import { Button, Select } from '@/shared/ui';
 import { ResourceBinding } from './ResourceBinding';
@@ -81,9 +82,9 @@ export function AgentApplicationCreate({ value, errors = {}, submitting, deploym
         </div>
       </div>
       <div className="as-field">
-        <label htmlFor="agent-instructions">系统提示词 <small>{value.systemPrompt?.length ?? 0} / 32768</small></label>
+        <label htmlFor="agent-instructions">系统提示词 <small>{value.systemPrompt?.length ?? 0} / {AGENT_SYSTEM_PROMPT_LIMIT}</small></label>
         <textarea id="agent-instructions" value={value.systemPrompt ?? ''} disabled={submitting}
-          maxLength={32768} rows={5} placeholder="描述这个智能体的职责、回答方式和执行边界。"
+          maxLength={AGENT_SYSTEM_PROMPT_LIMIT} rows={5} placeholder="描述这个智能体的职责、回答方式和执行边界。"
           onChange={event => onChange({ ...value, systemPrompt: event.target.value })}/>
       </div>
       <ExecutionSettings value={execution} runtime={value.runtime} models={models} onChange={handleExecution} disabled={submitting}

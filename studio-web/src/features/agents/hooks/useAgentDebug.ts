@@ -28,6 +28,7 @@ export function agentSessionContinuation(runs:AgentRunView[]) {
   return {busy:runs.some(run=>isAgentRunActive(run.status)),newSession:runs.some(run=>run.status==='unknown'||run.errorCode==='TOOL_RESULT_UNKNOWN')};
 }
 export function isAgentSubmissionUnknown(cause:unknown) {
+  if(cause instanceof AdmissionRejected)return false;
   if(cause instanceof ApiError&&(cause.status===408||['DELIVERY_RESULT_UNKNOWN','SESSION_PROVISIONING_RESULT_UNKNOWN'].includes(cause.code??'')))return true;
   // These errors are raised before createRun/dispatch. A generic 5xx or lost
   // response can still follow a committed Run and must retain its idempotency key.
@@ -41,15 +42,35 @@ export function mergeAgentEvents(existing:AgentEvent[],incoming:AgentEvent[],run
   for(const event of [...existing,...incoming])if(event.runId===runId&&event.eventSequence)bySequence.set(event.eventSequence,event);
   return [...bySequence.values()].sort((a,b)=>BigInt(a.eventSequence!)<BigInt(b.eventSequence!)?-1:1);
 }
-/** A history disclosure uses the same authorised, paginated read as the active conversation. */
-export async function readRunEvents(runId:string, sessionId:string, signal:AbortSignal, after='0') {
+type LivePage = {after:string; snapshot:AgentRunView};
+type EventPage = {
+  items:AgentEvent[]; nextCursor:string|null; run?:AgentRunView; replyPreview?:unknown; replyAllowed?:boolean;
+  unchanged?:boolean; sessionId?:string; runId?:string;
+};
+/** A history disclosure uses the same authorised, paginated read as the active conversation.
+ * Only a verified live snapshot can opt into an unchanged first page. */
+export async function readRunEvents(runId:string, sessionId:string, signal:AbortSignal, after='0', prior?:LivePage) {
   let cursor=after, snapshot:AgentRunView|undefined;
   let result:AgentEvent[]=[];
   for(let page=0;page<100;page++){
-    const response=await api<{items:AgentEvent[];nextCursor:string|null;run?:AgentRunView;replyPreview?:unknown}>(
-      `/agent-runs/${encodeURIComponent(runId)}/events?after=${cursor}&sessionId=${encodeURIComponent(sessionId)}`, {signal},
+    const minimal=page===0 && /^[1-9]\d{0,17}$/.test(cursor) && prior?.after===cursor
+      && prior.snapshot.id===runId && prior.snapshot.sessionId===sessionId && prior.snapshot.status==='running'
+      && sequenceReached(cursor,prior.snapshot.lastSequence);
+    const response=await api<EventPage>(
+      `/agent-runs/${encodeURIComponent(runId)}/events?after=${cursor}&sessionId=${encodeURIComponent(sessionId)}`,
+      minimal ? {signal,headers:{Prefer:'return=minimal'}} : {signal},
     );
     signal.throwIfAborted();
+    const replyAllowed=response.replyAllowed!==false;
+    if(response.unchanged===true){
+      if(!minimal || response.runId!==runId || response.sessionId!==sessionId || response.nextCursor!==cursor
+        || response.run!==undefined || !Array.isArray(response.items) || response.items.length)
+        throw new Error('增量事件与上次运行不匹配，请重新读取。');
+      const replyPreview=replyAllowed ? readPreview(response.replyPreview,runId) : undefined;
+      if(replyAllowed && response.replyPreview!==undefined && !replyPreview)
+        throw new Error('增量回复与当前运行不匹配，请重新读取。');
+      return {events:result, snapshot:prior.snapshot, nextCursor:cursor, replyPreview, replyAllowed, unchanged:true};
+    }
     if (response.run) {
       if (response.run.id !== runId || response.run.sessionId !== sessionId) throw new Error('事件与当前运行不匹配，请重新读取。');
       snapshot=latestRunView(snapshot,response.run);
@@ -62,8 +83,8 @@ export async function readRunEvents(runId:string, sessionId:string, signal:Abort
       cursor=next;
       continue;
     }
-    const replyPreview = response.run?.status==='running' ? readPreview(response.replyPreview,runId) : undefined;
-    return {events:result, snapshot, nextCursor:next, replyPreview};
+    const replyPreview = replyAllowed && response.run?.status==='running' ? readPreview(response.replyPreview,runId) : undefined;
+    return {events:result, snapshot, nextCursor:next, replyPreview, replyAllowed, unchanged:false};
   }
   throw new Error('运行事件超过本次读取上限，请分段查看服务端运行记录。');
 }
@@ -132,11 +153,45 @@ type InputReceipt={inputEventSeq:string;inputEventId?:string;sessionId:string;ap
 type PendingSubmission={
   applicationId:string;deploymentId?:string|null;key:string;url?:string;body:{applicationVersionId?:string;sessionId?:string;input:string;scriptMode?:ScriptMode};
   receipt?:InputReceipt;
+  ticket?:RunSubmission;
+  onConfirmed?:(id:string)=>void;
 };
 type RunSubmission={
+  state?:'submitting'|'rejected';requestKey?:string;code?:string;
   run:AgentRunView|null;accepted?:boolean;sessionId?:string;applicationVersionId?:string;
   receipt?:{studio?:{requestKey?:string};inputEventSeq?:string;inputEventId?:string};
 };
+
+// Only an explicit "rejected" status proves that a ticket was not dispatched.
+// An HTTP error while looking up the run (including 422) is not a rejection.
+class AdmissionRejected extends ApiError {}
+
+// The short POST acknowledges only a durable claim. A status read never submits input.
+export async function awaitAdmission(request:PendingSubmission, ticket:RunSubmission, signal:AbortSignal) {
+  const {sessionId,applicationVersionId}=ticket;
+  if(!sessionId || !applicationVersionId || ticket.requestKey!==request.key ||
+    (request.body.sessionId && request.body.sessionId!==sessionId) ||
+    (request.body.applicationVersionId && request.body.applicationVersionId!==applicationVersionId))
+    throw new Error('提交信息与当前会话不符，请核对历史会话。');
+  const query=new URLSearchParams({requestKey:request.key});
+  if(request.deploymentId)query.set('deploymentId',request.deploymentId);
+  const path='/agent-sessions/'+encodeURIComponent(sessionId)+'/submission?'+query;
+  for(let i=0;i<30&&!signal.aborted;i++){
+    const start=Date.now();
+    const result=await api<RunSubmission>(path,{signal}).catch(()=>{
+      // A failed status read says nothing about whether the original message ran.
+      throw new Error('暂时无法核对提交结果。请稍后查看历史会话。');
+    });
+    if(result.requestKey!==request.key || result.sessionId!==sessionId)break;
+    if(result.state==='rejected')
+      throw new AdmissionRejected('消息未发送，请检查智能体配置后重试。',422,result.code);
+    if(result.accepted===true)return {...result,applicationVersionId};
+    if(result.state!=='submitting')break;
+    // A different server may have handled the POST. Bound the read rate on fast responses.
+    if(Date.now()-start<200)await new Promise(resolve=>setTimeout(resolve,Math.min(200+i*100,1000)));
+  }
+  throw new Error('提交结果尚未确认。请稍后核对历史会话。');
+}
 
 export function confirmedInput(request:PendingSubmission, response:RunSubmission):InputReceipt|undefined {
   const {sessionId,receipt}=response;
@@ -166,17 +221,38 @@ function sessionRunsPath(applicationId:string, sessionId:string, deploymentId?:s
 const sessionRunsKey = (applicationId:string|null, sessionId:string, deploymentId?:string|null, releaseId?:string|null) =>
   ['agent-runs',applicationId,sessionId,deploymentId??null,releaseId??null];
 
+async function readSessionRuns(applicationId:string,sessionId:string,deploymentId?:string|null,signal?:AbortSignal) {
+  const {items}=await api<{items:AgentRunView[]}>(sessionRunsPath(applicationId,sessionId,deploymentId),{signal});
+  if(items.some(item=>item.sessionId!==sessionId)) throw new Error('会话与运行记录不匹配，请重新选择。');
+  return items;
+}
+
+async function readDebugRunLink(applicationId:string,runId:string,signal:AbortSignal) {
+  const mismatch=new Error('运行与当前应用的调试会话不匹配，请重新选择。');
+  if(!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(runId)) throw mismatch;
+  // The locator is only a session hint. The scoped endpoint verifies application and debug origin.
+  const {run}=await api<{run:AgentRunView}>('/agent-runs/'+runId,{signal,cache:'no-store'});
+  if(run.id!==runId || !run.sessionId || (run.agentId!=null && run.agentId!==applicationId)) throw mismatch;
+  signal.throwIfAborted();
+  const items=await readSessionRuns(applicationId,run.sessionId,null,signal);
+  const matches=items.filter(item=>item.id===runId);
+  if(items.some(item=>item.agentId!=null && item.agentId!==applicationId) ||
+     matches.length!==1 || matches[0].applicationVersionId!==run.applicationVersionId) throw mismatch;
+  return items;
+}
+
 async function lookupInputRun(request:PendingSubmission,signal?:AbortSignal) {
   if(!request.receipt)return;
-  const {items}=await api<{items:AgentRunView[]}>(sessionRunsPath(request.applicationId,request.receipt.sessionId,request.deploymentId),{signal});
-  return matchInputRun(request.receipt,items);
+  const items=await readSessionRuns(request.applicationId,request.receipt.sessionId,request.deploymentId,signal);
+  const next=matchInputRun(request.receipt,items);
+  if(next) return {next,items};
 }
 type LocalAgentSubmission=LocalSubmission&{scope:string;displaySessionId?:string;createdAt:string;knownRunIds:string[]};
 type Selection={deploymentId?:string|null;applicationId:string|null;sessionId:string|null|undefined;runId:string|null};
 export const selectedAgentSession=(params:URLSearchParams)=>params.get('session')==='new'?null:params.get('session')??undefined;
 const selectionFromUrl=(applicationId:string|null):Selection=>{const params=currentSearchParams();return {applicationId,deploymentId:params.get('deployment'),sessionId:selectedAgentSession(params),runId:params.get('run')};};
 
-export function useAgentDebug(applicationId:string|null,revision:number,deploymentId?:string|null,options:{enabled?:boolean; scopedSessions?:boolean;releaseId?:string|null}={}) {
+export function useAgentDebug(applicationId:string|null,revision:number,deploymentId?:string|null,options:{enabled?:boolean; scopedSessions?:boolean;releaseId?:string|null;inspectEvents?:boolean}={}) {
   const client=useQueryClient(),observed=options.enabled!==false;
   // A deployment can point at a different release after publication or rollback.
   const scope=JSON.stringify([applicationId,deploymentId,options.releaseId]);
@@ -191,34 +267,47 @@ export function useAgentDebug(applicationId:string|null,revision:number,deployme
   const [localSubmissions,setLocalSubmissions]=useState<LocalAgentSubmission[]>([]);
   useEffect(()=>{setError('');setDisconnectedRunId(null);},[scope]);
   const updateLocal=(id:string,patch:Partial<LocalAgentSubmission>)=>setLocalSubmissions(items=>items.map(item=>item.id===id?{...item,...patch}:item));
-  // The unfiltered endpoint only covers recent sessions. Explicit history selections must
-  // be read through the application-scoped session endpoint, including on a browser reload.
-  const explicitSession = options.scopedSessions && selected.sessionId || undefined;
+  // Unfiltered evidence now opens just the latest session. An explicit selection, including
+  // a link to an older trace or context view, must always be read in the application scope.
+  const explicitSession = (options.scopedSessions || options.inspectEvents) && selected.sessionId || undefined;
+  const linkedRun = !deploymentId && selected.sessionId===undefined && selected.runId || undefined;
+  // A verified receipt already drives an application- and session-scoped lookup. Let that
+  // read resolve first. Other sessions and uncertain submissions keep their normal query.
+  const polling = observed && !selected.runId && pending?.receipt &&
+    pending.receipt.sessionId===selected.sessionId &&
+    localSubmissions.some(item=>item.scope===scope && item.id===pending.key &&
+      item.displaySessionId===selected.sessionId && item.phase==='accepted') ? pending : null;
   // A fresh chat doesn't depend on any older runtime session still being available.
   const emptySession = options.scopedSessions && !explicitSession && (!selected.runId || !!deploymentId || selected.sessionId===null);
-  const runsKey = explicitSession ? sessionRunsKey(applicationId,explicitSession,deploymentId,options.releaseId) : ['agent-runs',applicationId];
+  const runsKey = explicitSession ? sessionRunsKey(applicationId,explicitSession,deploymentId,options.releaseId)
+    : linkedRun ? ['agent-runs',applicationId,'debug-link',linkedRun] : ['agent-runs',applicationId];
   const runsQuery=useQuery({
     queryKey:runsKey,
+    gcTime:linkedRun ? 0 : undefined,
     queryFn:async({signal})=>{
-      const path = explicitSession ? sessionRunsPath(applicationId!,explicitSession,deploymentId)
-        : `/agent-applications/${applicationId}/runs`;
-      const {items}=await api<{items:AgentRunView[]}>(path,{signal});
-      if(explicitSession && items.some(item=>item.sessionId!==explicitSession))
-        throw new Error('会话与运行记录不匹配，请重新选择。');
+      if(explicitSession) return readSessionRuns(applicationId!,explicitSession,deploymentId,signal);
+      if(linkedRun) return readDebugRunLink(applicationId!,linkedRun,signal);
+      const {items}=await api<{items:AgentRunView[]}>(`/agent-applications/${applicationId}/runs`,{signal});
       return items;
     },
-    enabled:observed&&!!applicationId&&!emptySession, retry:false,
+    enabled:observed&&!!applicationId&&!emptySession&&!(explicitSession && polling), retry:false,
     refetchInterval:query=>query.state.data?.some(item=>!usesPlatformPollingEngine(item.engine)&&isAgentRunActive(item.status))?5000:false,
   });
-  const orderedRuns=useMemo(()=>emptySession?[]:[...(runsQuery.data??[])].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)),[emptySession,runsQuery.data]);
+  const hideRuns=emptySession || !!linkedRun && runsQuery.isError;
+  const orderedRuns=useMemo(()=>hideRuns?[]:[...(runsQuery.data??[])].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)),[hideRuns,runsQuery.data]);
   const requestedRun=orderedRuns.find(item=>item.id===selected.runId && (selected.sessionId===undefined || item.sessionId===selected.sessionId));
   const sessionId=selected.sessionId===undefined?(requestedRun?.sessionId??(deploymentId?undefined:orderedRuns[0]?.sessionId)):null===selected.sessionId?undefined:selected.sessionId;
   // 先由应用列表确认归属；不能让任意 hash 中的 Run 绕过当前应用范围。
   const pendingForSession=[...localSubmissions].reverse().find(item=>item.scope===scope&&item.displaySessionId===sessionId&&['preparing','sending','accepted','unknown'].includes(item.phase));
   // A later session Run can belong to another client, even if it is the only new record.
   const selectedRunId=selected.runId?requestedRun?.id:pendingForSession?undefined:orderedRuns.find(run=>run.sessionId===sessionId)?.id;
+  const listed=orderedRuns.find(item=>item.id===selectedRunId);
+  // A scoped event page carries its authoritative Run snapshot. Keep the separate
+  // detail check for approval actions, where a cached/listed Run never grants authority.
+  const combined=options.scopedSessions && listed && usesPlatformPollingEngine(listed.engine);
+  const needDetail=!combined || listed?.status==='waiting_tool_confirmation' || listed?.status==='waiting_input';
   const runQuery = useQuery({
-    queryKey:['agent-run',selectedRunId], enabled:observed && !!selectedRunId, retry:false,
+    queryKey:['agent-run',selectedRunId], enabled:observed && !!selectedRunId && needDetail, retry:false,
     queryFn:async ({signal}) => {
       const {run:detail} = await api<{run:AgentRunView}>(
         `/agent-runs/${selectedRunId}?sessionId=${encodeURIComponent(sessionId!)}`, {signal},
@@ -228,18 +317,26 @@ export function useAgentDebug(applicationId:string|null,revision:number,deployme
     },
     refetchInterval:query=>query.state.data&&!usesPlatformPollingEngine(query.state.data.engine)&&isAgentRunActive(query.state.data.status)?5000:false,
   });
-  const run=runQuery.data??orderedRuns.find(item=>item.id===selectedRunId);
+  const run=listed ? latestRunView(runQuery.data,listed) : runQuery.data;
   const active=Boolean(run&&isAgentRunActive(run.status));
   const scannedTerminal = useRef<string | undefined>(undefined);
   const checkedTerminal = useRef<string | undefined>(undefined);
-  const liveCursor = useRef<{runId:string;sessionId:string;after:string} | undefined>(undefined);
+  const liveCursor = useRef<LivePage | undefined>(undefined);
   // Native previews have no event sequence. Replace the current snapshot, never append it
   // to the durable event cache or use it as a cursor for replay.
   const [preview,setPreview]=useState<{sessionId:string;value:ReplyPreview}>();
   const platformPolling = usesPlatformPollingEngine(run?.engine);
+  const needEvents=options.inspectEvents || !(combined && listed?.status==='succeeded' && listed.hasActions===false);
   const eventsQuery = useQuery<AgentEvent[]>({
-    queryKey:['agent-events',selectedRunId], enabled:observed && !!selectedRunId, retry:false,
-    refetchInterval:query=>!active ? false : platformPolling && (!deploymentId || options.scopedSessions) && run?.status==='running' && !query.state.error ? (preview?.value.runId===selectedRunId ? 450 : 1000) : 5000,
+    queryKey:['agent-events',selectedRunId], enabled:observed && !!selectedRunId && needEvents, retry:false,
+    refetchInterval:query=>{
+      if(!active) return false;
+      if(!platformPolling || (deploymentId && !options.scopedSessions) || run?.status!=='running' || query.state.error) return 5000;
+      const latest=query.state.data?.at(-1);
+      const streaming=preview?.sessionId===sessionId && preview?.value.runId===selectedRunId ||
+        latest?.eventType==='agent.output.delta' && latest.runId===selectedRunId;
+      return streaming ? 250 : 500;
+    },
     queryFn: async ({signal}) => {
       const runId=selectedRunId!;
       const eventsKey=['agent-events',runId];
@@ -247,15 +344,32 @@ export function useAgentDebug(applicationId:string|null,revision:number,deployme
       // Re-open, missing cache, failure and terminal catch-up all fall back to a full read.
       const previous = liveCursor.current;
       liveCursor.current = undefined;
-      const after = platformPolling && active && previous?.runId===runId && previous.sessionId===sessionId
+      const after = platformPolling && active && previous?.snapshot.id===runId && previous.snapshot.sessionId===sessionId
         && client.getQueryData(eventsKey) ? previous.after : '0';
-      const {events:result,snapshot,nextCursor,replyPreview}=await readRunEvents(runId,sessionId!,signal,after);
+      const prior=options.scopedSessions && run?.id===runId && run.sessionId===sessionId && run.status==='running'
+        && previous?.snapshot.lastSequence===run.lastSequence ? previous : undefined;
+      const {events:result,snapshot,nextCursor,replyPreview,replyAllowed,unchanged}=await readRunEvents(runId,sessionId!,signal,after,prior);
       signal.throwIfAborted();
-      if(options.scopedSessions) setPreview(replyPreview ? {sessionId:sessionId!,value:replyPreview} : undefined);
-      const merged=mergeAgentEvents(client.getQueryData<AgentEvent[]>(eventsKey)??[],result,runId);
+      const cached=client.getQueryData<AgentEvent[]>(eventsKey);
+      if(unchanged && !cached) throw new Error('上次运行的事件已清除，请重新读取。');
+      if(options.scopedSessions) setPreview(current=>{
+        if(!replyAllowed) return undefined;
+        if(replyPreview) return {sessionId:sessionId!,value:replyPreview};
+        // A transient preview miss at the same cursor is not a new model call.
+        // Drop the preview on a real event, terminal snapshot or session change.
+        if(snapshot?.status==='running' && after!=='0' && nextCursor===after && result.length===0
+          && current?.sessionId===sessionId && current?.value.runId===runId) return current;
+        return undefined;
+      });
+      if(unchanged){
+        // No durable changes. Do not overwrite newer run data or re-sort the entire event history.
+        liveCursor.current=prior;
+        return cached!;
+      }
+      const merged=mergeAgentEvents(cached??[],result,runId);
       if(snapshot){
         if(platformPolling && isAgentRunActive(snapshot.status) && nextCursor) {
-          liveCursor.current = {runId, sessionId:snapshot.sessionId, after:nextCursor};
+          liveCursor.current = {snapshot, after:nextCursor};
         }
         // Publish event evidence before exposing its Run status. Otherwise a newly terminal
         // Run can stop polling while the conversation is still displaying a previous plan.
@@ -301,11 +415,17 @@ export function useAgentDebug(applicationId:string|null,revision:number,deployme
     commitStudioLocation(agentHref(currentLoc.agentView,params,currentLoc.navigationPage),true);
   };
   const setRunSelection=(next:AgentRunView)=>selectSession(next.sessionId,next.id);
-  const acceptRun=(next:AgentRunView,request:PendingSubmission)=>{
+  const confirmSubmission=(request:PendingSubmission,id:string)=>{
+    if(!isCurrent() || !request.onConfirmed) return;
+    request.onConfirmed(id);
+    request.onConfirmed=undefined;
+  };
+  const acceptRun=(next:AgentRunView,request:PendingSubmission,sessionHistory=orderedRuns)=>{
+    confirmSubmission(request,next.sessionId);
     client.setQueryData(['agent-run',next.id],next);
     if(!request.deploymentId) client.setQueryData<AgentRunView[]>(['agent-runs',request.applicationId],current=>[next,...(current??[]).filter(item=>item.id!==next.id)]);
     if(options.scopedSessions) {
-      const previous=orderedRuns.filter(item=>item.sessionId===next.sessionId && item.id!==next.id);
+      const previous=sessionHistory.filter(item=>item.sessionId===next.sessionId && item.id!==next.id);
       client.setQueryData(sessionRunsKey(request.applicationId,next.sessionId,request.deploymentId,options.releaseId),[next,...previous]);
     }
     if(isCurrent())setRunSelection(next);
@@ -315,19 +435,17 @@ export function useAgentDebug(applicationId:string|null,revision:number,deployme
       if(isCurrent()) setError('');
     }
   };
-  const polling=observed && !selected.runId && pendingForSession?.phase==='accepted' &&
-    pending?.key===pendingForSession.id ? pending : null;
   useEffect(()=>{
     if(!polling)return;
     const controller=new AbortController();
     const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(15000)]);
-    const waits=[400,800,1600,2500,4000];
+    const waits=[200,400,1000,2500,4000];
     let timer:ReturnType<typeof setTimeout>|undefined;
     const poll=async(attempt:number)=>{
       if(controller.signal.aborted || pendingByScope.current.get(scope)!==polling)return;
-      const next=await lookupInputRun(polling,signal).catch(()=>undefined);
+      const match=await lookupInputRun(polling,signal).catch(()=>undefined);
       if(controller.signal.aborted || pendingByScope.current.get(scope)!==polling)return;
-      if(next){acceptRun(next,polling);return;}
+      if(match){acceptRun(match.next,polling,match.items);return;}
       if(!signal.aborted && attempt<waits.length){
         timer=setTimeout(()=>void poll(attempt+1),waits[attempt]);
         return;
@@ -339,14 +457,19 @@ export function useAgentDebug(applicationId:string|null,revision:number,deployme
     return()=>{controller.abort();clearTimeout(timer);};
   },[polling]);
 
-  const postPending=async(request:PendingSubmission, files:SessionFileInput, bindFirstSession?:(id:string)=>void)=>{
+  const postPending=async(request:PendingSubmission, files:SessionFileInput)=>{
     try{
-      const response=await api<RunSubmission>(request.url??'/agent-runs',{method:'POST',headers:{'Idempotency-Key':request.key},body:JSON.stringify({...request.body,...files})});
+      const headers:Record<string,string>={'Idempotency-Key':request.key};
+      if(options.scopedSessions) headers.Prefer='respond-async, wait=0';
+      let response=await api<RunSubmission>(request.url??'/agent-runs',{method:'POST',headers,body:JSON.stringify({...request.body,...files})});
+      if(response.state==='submitting'){
+        request.ticket=response;
+        response=await awaitAdmission(request,response,AbortSignal.timeout(35000));
+      }
       if(response.run&&!response.accepted&&!response.receipt&&!usesPlatformPollingEngine(response.run.engine))acceptRun(response.run,request);
       else if(response.accepted&&response.sessionId){
         request.receipt=confirmedInput(request,response);
-        if(request.receipt && request.body.scriptMode && !request.body.sessionId)
-          bindFirstSession?.(request.receipt.sessionId);
+        if(request.receipt)confirmSubmission(request,request.receipt.sessionId);
         const matched=request.receipt && response.run && matchInputRun(request.receipt,[response.run]);
         if(matched){acceptRun(matched,request);return true;}
         const displaySessionId=request.body.sessionId ?? response.sessionId;
@@ -366,21 +489,28 @@ export function useAgentDebug(applicationId:string|null,revision:number,deployme
       return unknown ? undefined : false;
     }
   };
-  const send=async(input:string,files:SessionFileInput={},scriptMode?:ScriptMode,bindFirstSession?:(id:string)=>void)=>{
+  const send=async(input:string,files:SessionFileInput={},scriptMode?:ScriptMode,bindFirstSession?:(id:string)=>void,clearSubmittedFiles?:()=>void)=>{
     if(!observed||!applicationId||submittingRef.current||sessionBusy||!input.trim())return false;
     if(pendingByScope.current.has(scope)){setError('仍有未确认的提交，请先核对本次提交。');return false;}
     const key=clientUuid(),cacheKey=`${applicationId}:${revision}`;
     setSelection({applicationId,deploymentId,sessionId:sessionId??null,runId:selected.runId});
     submittingRef.current=true;setSubmitting(true);setError('');
-    setLocalSubmissions(items=>[...items,{id:key,text:input,phase:deploymentId?'sending':'preparing',scope,displaySessionId:sessionId,createdAt:new Date().toISOString(),knownRunIds:orderedRuns.map(item=>item.id)}]);
+    // A rejected attempt belongs to the composer, not the persisted conversation.
+    // Dismiss that feedback when sending again in the same session.
+    setLocalSubmissions(items=>[...items.filter(item=>!(item.phase==='failed' && item.scope===scope && item.displaySessionId===sessionId)),
+      {id:key,text:input,phase:deploymentId?'sending':'preparing',scope,displaySessionId:sessionId,createdAt:new Date().toISOString(),knownRunIds:orderedRuns.map(item=>item.id)}]);
     try{
       let version=deploymentId?undefined:compiled.current.get(cacheKey);
       if(!deploymentId&&!version){version=await api<AgentCompileResult>(`/agent-applications/${applicationId}/compile`,{method:'POST',body:JSON.stringify({expectedRevision:revision})});if(version.sourceDraftRevision!==revision)throw new Error('编译结果与当前已保存配置不一致，请重新读取配置');compiled.current.set(cacheKey,version);}
       const sameVersion = !version || run?.applicationVersionId === version.versionId;
       if (scriptMode === 'full' && sessionId && !continuation.newSession && !sameVersion)
         throw new Error('当前会话与编译版本不一致，请新建会话并重新选择权限策略。');
-      const request:PendingSubmission={applicationId,deploymentId,key,url:deploymentId?`/agent-deployments/${deploymentId}/runs`:'/agent-runs',body:{...(version?{applicationVersionId:version.versionId}:{}),...(!deploymentId&&scriptMode?{scriptMode}:{}),...(sessionId&&!continuation.newSession&&sameVersion?{sessionId}:{}),input}};
-      pendingByScope.current.set(scope,request);updateLocal(key,{phase:'sending'});return await postPending(request, files, bindFirstSession);
+      const request:PendingSubmission={applicationId,deploymentId,key,url:deploymentId?`/agent-deployments/${deploymentId}/runs`:undefined,body:{...(version?{applicationVersionId:version.versionId}:{}),...(!deploymentId&&scriptMode?{scriptMode}:{}),...(sessionId&&!continuation.newSession&&sameVersion?{sessionId}:{}),input}};
+      request.onConfirmed=id=>{
+        clearSubmittedFiles?.();
+        if(request.body.scriptMode && !request.body.sessionId)bindFirstSession?.(id);
+      };
+      pendingByScope.current.set(scope,request);updateLocal(key,{phase:'sending'});return await postPending(request, files);
     }catch(cause){compiled.current.delete(cacheKey);updateLocal(key,{phase:'failed',error:executionErrorText(cause)});if(isCurrent())setError(executionErrorText(cause));return false;}
     finally{submittingRef.current=false;setSubmitting(false);}
   };
@@ -388,10 +518,14 @@ export function useAgentDebug(applicationId:string|null,revision:number,deployme
     const request=pendingByScope.current.get(scope);if(!request||!isCurrent()||submittingRef.current)return false;
     submittingRef.current=true;setSubmitting(true);setError('');
     try{
+      if(request.ticket&&!request.receipt){
+        const result=await awaitAdmission(request,request.ticket,AbortSignal.timeout(8000));
+        request.receipt=confirmedInput(request,result);
+      }
       if(request.receipt){
-        const next=await lookupInputRun(request);
+        const match=await lookupInputRun(request);
         if(!isCurrent()||pendingByScope.current.get(scope)!==request)return false;
-        if(next){acceptRun(next,request);return true;}
+        if(match){acceptRun(match.next,request,match.items);return true;}
       }else if(options.scopedSessions){
         await client.invalidateQueries({queryKey:['agent-debug-sessions',request.applicationId]});
         if(request.body.sessionId) await client.invalidateQueries({
@@ -403,7 +537,15 @@ export function useAgentDebug(applicationId:string|null,revision:number,deployme
         client.setQueryData(['agent-runs',request.applicationId],response.items);
       }
       if(isCurrent())setError('尚无法确认原提交。请核对历史会话或联系管理员查看运行记录。系统不会自动重发。');return false;
-    }catch{if(isCurrent())setError('暂时无法核对结果。请稍后再查，系统不会重发原请求。');return false;}
+    }catch(cause){
+      if(cause instanceof AdmissionRejected && pendingByScope.current.get(scope)===request){
+        pendingByScope.current.delete(scope);
+        const message=executionErrorText(cause);
+        updateLocal(request.key,{phase:'failed',error:message});
+        if(isCurrent())setError(message);
+      }else if(isCurrent())setError('暂时无法核对结果。请稍后再查，系统不会重发原请求。');
+      return false;
+    }
     finally{submittingRef.current=false;setSubmitting(false);}
   };
   const cancel=async()=>{if(!run||cancelPending||!isAgentRunActive(run.status)||run.status==='cancel_requested')return;setCancelPending(true);setError('');try{await api(`/agent-runs/${run.id}/cancel?sessionId=${encodeURIComponent(run.sessionId)}`,{method:'POST',body:'{}'});refresh();}catch(cause){setError('取消结果尚未确认。请刷新执行详情，核对运行状态。');}finally{setCancelPending(false);}};
@@ -424,9 +566,9 @@ export function useAgentDebug(applicationId:string|null,revision:number,deployme
   const sessionRuns=orderedRuns.filter(item=>item.sessionId===sessionId).map(item=>item.id===run?.id?run:item);if(run&&run.sessionId===sessionId&&!sessionRuns.some(item=>item.id===run.id))sessionRuns.push(run);
   const continuation=agentSessionContinuation(sessionRuns),sessionBusy=continuation.busy;
   const continuationNotice=continuation.newSession?'上一轮结果未知，本次发送将开启新会话，不会重试上一轮。涉及写入操作请先核对原操作。':undefined;
-  const outsideApplication=selected.runId&&runsQuery.isSuccess&&!requestedRun?new Error('当前应用的最近运行中不存在此 Run，请重新选择运行记录。'):null;
+  const outsideApplication=selected.runId&&runsQuery.isSuccess&&!requestedRun?new Error('当前应用的会话中不存在此 Run，请重新选择运行记录。'):null;
   const messageRuns=pendingForSession&&(!selected.runId||pendingForSession.knownRunIds.includes(selected.runId))?sessionRuns.filter(item=>pendingForSession.knownRunIds.includes(item.id)):sessionRuns;
   const localMessages:AgentMessageView[]=localSubmissions.filter(item=>item.scope===scope&&item.displaySessionId===sessionId).map(item=>({id:item.id,sequence:'0',role:'user',content:item.text,createdAt:item.createdAt,deliveryState:item.phase,deliveryMessage:item.error}));
   const closeSandboxSession=async()=>{if(!sessionId||closingSandbox||submittingRef.current||sessionBusy)return false;setClosingSandbox(true);setError('');try{await closeAgentSandboxSession(sessionId);newSession();return true;}catch(cause){setError(executionErrorText(cause));return false;}finally{setClosingSandbox(false);}};
-  return {run,runs:orderedRuns,sessionId,events,toolReview,progress:run?.id===selectedRunId&&!pendingForSession?latestPlanProgress(run,sessionId,events):undefined,messages:[...agentRunMessages(messageRuns,run?.id,events,options.scopedSessions ? {preview:preview && preview.sessionId===sessionId ? preview.value : undefined} : undefined),...localMessages],submitting:submitting||!!polling,cancelPending,closingSandbox,submissionUnknown:!!pending&&localSubmissions.some(item=>item.id===pending.key&&(item.phase==='unknown'||(item.phase==='accepted'&&!polling))),sessionBusy,continuationNotice,error,loadError:emptySession?null:runsQuery.error||runQuery.error||outsideApplication,eventsError:eventsQuery.error,loading:!emptySession&&runsQuery.isPending,eventsLoading:eventsQuery.isPending&&!!selectedRunId,reconnecting:active&&disconnectedRunId===selectedRunId,send,cancel,closeSandboxSession,refresh,newSession,selectSession,forgetSession,selectRun:setRunSelection,reconcileSubmission};
+  return {run,runs:orderedRuns,sessionId,events,toolReview,progress:run?.id===selectedRunId&&!pendingForSession?latestPlanProgress(run,sessionId,events):undefined,messages:[...agentRunMessages(messageRuns,run?.id,events,options.scopedSessions ? {preview:preview && preview.sessionId===sessionId ? preview.value : undefined} : undefined),...localMessages],submitting:submitting||!!polling,cancelPending,closingSandbox,submissionUnknown:!!pending&&localSubmissions.some(item=>item.id===pending.key&&(item.phase==='unknown'||(item.phase==='accepted'&&!polling))),sessionBusy,continuationNotice,error,loadError:emptySession?null:runsQuery.error||runQuery.error||outsideApplication,eventsError:eventsQuery.error,loading:!emptySession&&!polling&&runsQuery.isPending,eventsLoading:needEvents&&eventsQuery.isPending&&!!selectedRunId,reconnecting:active&&disconnectedRunId===selectedRunId,send,cancel,closeSandboxSession,refresh,newSession,selectSession,forgetSession,selectRun:setRunSelection,reconcileSubmission};
 }

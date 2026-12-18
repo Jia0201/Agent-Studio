@@ -139,7 +139,8 @@ test('发送开始即清空，接口明确失败后保留后续输入，未知�
   const input=page.getByLabel('给 Agent 发送消息');
   await input.fill(text);
   await input.press('Enter');
-  await expect(page.locator('.submission-notice')).toContainText('正在发送');
+  await expect(page.locator('.as-message--user')).toHaveText(text);
+  await expect(page.locator('.as-message--assistant')).toContainText('正在思考');
   await expect(input).toHaveValue('');
   await expect(page.locator('.as-message--user')).toHaveCount(1);
   await input.fill('另一条草稿');
@@ -151,6 +152,81 @@ test('发送开始即清空，接口明确失败后保留后续输入，未知�
   await expect(input).toHaveValue('');
   await expect(page.getByRole('button',{name:'发送消息',exact:true})).toBeDisabled();
   expect(posts).toBe(2);
+});
+
+test('已受理首轮只查一次归属，同游标的原生正文逐段替换，终稿只出现一次',async({page})=>{
+  await setup(page,'execution',true);
+  const createdAt='2026-12-16T08:00:00Z';
+  const run={id:runId,sessionId,applicationVersionId:versionId,engine:'agentscope-service-java-2.0.5',
+    createdAt,status:'running',input:text,inputEventSeq:'1',inputEventId:'input-1',
+    result:null as null|{text:string},lastSequence:'4'};
+  const first='我可以核对订单',second=first+'，也可以汇总金额',final=second+'。';
+  let current=first,lookups=0,posts=0;
+  let release!:()=>void;
+  const gate=new Promise<void>(resolve=>{release=resolve;});
+  const cursors:string[]=[];
+  await page.route('**/api/agent-runs',route=>{
+    const headers=route.request().headers();
+    expect(headers.prefer).toBe('respond-async, wait=0');
+    posts++;
+    return route.fulfill({status:202,json:{state:'submitting',sessionId,requestKey:headers['idempotency-key'],applicationVersionId:versionId,run:null}});
+  });
+  await page.route('**/api/agent-sessions/'+sessionId+'/submission?*',route=>{
+    expect(route.request().method()).toBe('GET');
+    const requestKey=new URL(route.request().url()).searchParams.get('requestKey');
+    return route.fulfill({json:{accepted:true,sessionId,requestKey,run:null,
+      receipt:{inputEventSeq:'1',inputEventId:'input-1',studio:{requestKey}}}});
+  });
+  await page.route('**/api/agent-applications/'+appId+'/runs*',async route=>{
+    expect(new URL(route.request().url()).searchParams.get('sessionId')).toBe(sessionId);
+    lookups++;
+    await gate;
+    await route.fulfill({json:{items:[run]}});
+  });
+  await page.route('**/api/agent-runs/'+runId+'?*',route=>route.fulfill({json:{run}}));
+  await page.route('**/api/agent-runs/'+runId+'/events?*',route=>{
+    const after=new URL(route.request().url()).searchParams.get('after')!;
+    cursors.push(after);
+    const items:unknown[]=after==='0'?[{runId,eventSequence:'4',eventType:'model.call.started',
+      payload:{reply_id:'reply'},occurredAt:createdAt,completeness:'partial'}]:[];
+    if(run.result)items.push({runId,eventSequence:'6',eventType:'agent.output.completed',
+      payload:{reply_id:'reply',text:final},occurredAt:createdAt,completeness:'partial'});
+    if(after==='4' && !run.result) {
+      expect(route.request().headers().prefer).toBe('return=minimal');
+      return route.fulfill({json:{unchanged:true,runId,sessionId,items,nextCursor:after,
+        replyPreview:{runId,replyId:'reply',eventId:'evt_'+'a'.repeat(32),text:current}}});
+    }
+    return route.fulfill({json:{run,items,nextCursor:run.lastSequence,
+      replyPreview:run.result?undefined:{runId,replyId:'reply',eventId:'evt_'+'a'.repeat(32),text:current}}});
+  });
+  await page.route('**/v2/sessions/'+sessionId,route=>route.fulfill({json:{
+    id:sessionId,runner:'managed',officialSessionId:'official',officialRuntimeSessionId:'runtime',
+  }}));
+  await page.goto(path);
+  const input=page.getByLabel('给 Agent 发送消息');
+  await input.fill(text);
+  await input.press('Enter');
+  try {
+    await expect(page.locator('.as-message--assistant')).toContainText('正在思考');
+    await expect(page.locator('.as-message--user .submission-notice')).toHaveCount(0);
+    await expect.poll(()=>lookups).toBe(1);
+  } finally { release(); }
+  const message=page.locator('.as-message--assistant');
+  await expect(message.getByText(first,{exact:true})).toBeVisible();
+  current=second;
+  await expect(message.getByText(second,{exact:true})).toBeVisible();
+  expect(cursors).toContain('4');
+  expect((await message.innerText()).split(first)).toHaveLength(2);
+  await expect(page.getByLabel('请求取消运行')).toBeVisible();
+  run.status='succeeded';
+  run.lastSequence='6';
+  run.result={text:final};
+  await expect(message.getByText(final,{exact:true})).toBeVisible();
+  await expect(message).toHaveCount(1);
+  await expect(message.locator('details')).toHaveCount(0);
+  expect((await message.innerText()).split(first)).toHaveLength(2);
+  expect(lookups).toBe(1);
+  expect(posts).toBe(1);
 });
 
 test('调试页按原顺序显示原生临时正文、工具与正式回复，停止为黑色，摘要独立滚动',async({page})=>{
@@ -165,12 +241,12 @@ test('调试页按原顺序显示原生临时正文、工具与正式回复，�
     items.push({runId,eventSequence:sequence,eventType,payload,occurredAt:createdAt,completeness:'partial'});
     run.lastSequence=sequence;
   };
-  add('model.call.started');
+  add('model.call.started',{reply_id:'call-1'});
   await page.route('**/api/agent-applications/'+appId+'/runs*', route=>route.fulfill({json:{items:[run]}}));
   await page.route('**/api/agent-runs/'+runId+'?*',route=>route.fulfill({json:{run}}));
   await page.route('**/api/agent-runs/'+runId+'/events?*',route=>route.fulfill({json:{run,
     items:items.slice(Number(new URL(route.request().url()).searchParams.get('after'))),
-    nextCursor:run.lastSequence,replyPreview:preview?{runId,replyId:'reply',eventId:'event',text:preview}:undefined}}));
+    nextCursor:run.lastSequence,replyPreview:preview?{runId,replyId:run.lastSequence==='1'?'call-1':'call-2',eventId:'event',text:preview}:undefined}}));
   await page.route('**/v2/sessions/'+sessionId,route=>route.fulfill({json:{
     id:sessionId,runner:'managed',officialSessionId:'official',officialRuntimeSessionId:'runtime',
   }}));
@@ -182,11 +258,11 @@ test('调试页按原顺序显示原生临时正文、工具与正式回复，�
   await expect(bar.getByLabel('刷新运行状态')).toHaveCount(0);
   await expect(page.getByLabel('请求取消运行')).toHaveCSS('background-color','rgb(32, 34, 38)');
   preview='金额已核对';
-  add('model.call.completed',{studioReply:'我先核对订单。'});
-  add('tool.call',{toolName:'query_orders'});
-  add('tool.result',{toolName:'query_orders'});
-  add('model.call.started');
-  await expect(message).toContainText(/我先核对订单。.*发起工具调用.*收到工具结果.*金额已核对/s);
+  add('tool.operation.arguments_ready',{toolName:'query_orders'});
+  add('model.call.completed',{reply_id:'call-1',studioReply:'我先核对订单。'});
+  add('tool.operation.succeeded',{toolName:'query_orders'});
+  add('model.call.started',{reply_id:'call-2'});
+  await expect(message).toContainText(/我先核对订单。.*准备调用工具.*已调用工具.*金额已核对/s);
   await expect(message.getByText('我先核对订单。')).toHaveCount(1);
   await captureDebug(page,'debug-steps');
   await page.setViewportSize({width:1440,height:436});
@@ -266,6 +342,77 @@ test('侧栏分页、复制最后一轮真实 Trace ID、回读旧会话、确�
   await expect(page.getByRole('button',{name:'新会话',exact:true})).toBeInViewport();
 });
 
+test('广场异步受理按会话回执找到第十二轮，按真实增量更新且不重复发送',async({page})=>{
+  await setup(page,'execution',true);
+  const inputText='请查询当天的销售额';
+  const createdAt='2026-12-16T08:12:00Z';
+  const run={id:runId,sessionId,applicationVersionId:modelId,engine:'agentscope-service-java-2.0.5',
+    createdAt,status:'running',input:inputText,inputEventSeq:'120',inputEventId:'current-input',
+    result:null as null|{text:string},lastSequence:'122'};
+  const previous=Array.from({length:11},(_,i)=>({...run,id:'previous-'+i,status:'succeeded',
+    inputEventSeq:String((i+1)*10),inputEventId:'earlier-'+i,result:{text:'旧数据 '+i},
+    createdAt:'2026-12-16T08:'+String(i).padStart(2,'0')+':00Z',lastSequence:String((i+1)*10+5)}));
+  const first='今日销售额',second='为 120 元',answer=first+second+'。';
+  const cursors:string[]=[];
+  let submissions=0,lookups=0;
+  await page.route('**/api/agent-deployments/'+versionId+'/agent-session-files',route=>
+    route.fulfill({json:{enabled:true,scriptFiles:false}}));
+  await page.route('**/api/agent-deployments/'+versionId+'/runs',route=>{
+    const request=route.request();
+    submissions++;
+    expect(request.headers().prefer).toBe('respond-async, wait=0');
+    return route.fulfill({status:202,json:{state:'submitting',sessionId,requestKey:request.headers()['idempotency-key'],applicationVersionId:modelId,run:null}});
+  });
+  await page.route('**/api/agent-sessions/'+sessionId+'/submission?*',route=>{
+    const params=new URL(route.request().url()).searchParams;
+    expect(params.get('deploymentId')).toBe(versionId);
+    const requestKey=params.get('requestKey');
+    return route.fulfill({json:{accepted:true,run:null,sessionId,requestKey,
+      receipt:{inputEventSeq:run.inputEventSeq,inputEventId:run.inputEventId,studio:{requestKey}}}});
+  });
+  await page.route('**/api/agent-applications/'+appId+'/runs*',route=>{
+    expect(Object.fromEntries(new URL(route.request().url()).searchParams)).toEqual({sessionId,deploymentId:versionId});
+    lookups++;
+    return route.fulfill({json:{items:lookups===1 ? previous : [...previous,run]}});
+  });
+  await page.route('**/api/agent-runs/*/events?*',route=>{
+    const url=new URL(route.request().url());
+    expect(url.pathname).toBe('/api/agent-runs/'+runId+'/events');
+    expect(url.searchParams.get('sessionId')).toBe(sessionId);
+    const after=url.searchParams.get('after')!;
+    cursors.push(after);
+    const items=[
+      {eventSequence:'122',eventType:'agent.output.delta',payload:{reply_id:'current',delta:first}},
+      {eventSequence:'123',eventType:'agent.output.delta',payload:{reply_id:'current',delta:second}},
+      {eventSequence:'124',eventType:'agent.output.completed',payload:{text:answer}},
+    ].filter(item=>Number(item.eventSequence)>Number(after)&&Number(item.eventSequence)<=Number(run.lastSequence))
+      .map(event=>({...event,runId,occurredAt:createdAt,completeness:'partial'}));
+    return route.fulfill({json:{run,items,nextCursor:run.lastSequence}});
+  });
+  await page.route('**/v2/sessions/'+sessionId,route=>route.fulfill({json:{
+    id:sessionId,runner:'harness',officialSessionId:'exec_'+'1'.repeat(32),officialRuntimeSessionId:'exec_'+'1'.repeat(32),
+  }}));
+  await page.goto('/explore/agents/chat?application='+appId+'&deployment='+versionId+'&release='+modelId);
+  const input=page.getByLabel('给 Agent 发送消息');
+  await input.fill(inputText);
+  await input.press('Enter');
+  const latest=page.locator('.as-message--assistant').last();
+  await expect(latest.getByText(first,{exact:true})).toBeVisible();
+  run.lastSequence='123';
+  await expect(latest.getByText(first+second,{exact:true})).toBeVisible();
+  await expect(page.getByLabel('请求取消运行')).toBeVisible();
+  run.status='succeeded';
+  run.lastSequence='124';
+  run.result={text:answer};
+  await expect(latest.getByText(answer,{exact:true})).toBeVisible();
+  expect((await latest.innerText()).split(first)).toHaveLength(2);
+  expect(cursors[0]).toBe('0');
+  expect(cursors).toContain('122');
+  expect(cursors).toContain('123');
+  expect(lookups).toBe(2);
+  expect(submissions).toBe(1);
+});
+
 test('广场新对话不读取旧运行，按发布范围选择及删除会话，按原顺序展示回复和执行', async ({page})=>{
   await setup(page,'execution',true);
   await page.setViewportSize({width:1440,height:900});
@@ -303,9 +450,10 @@ test('广场新对话不读取旧运行，按发布范围选择及删除会话�
   });
   await page.route('**/api/agent-deployments/'+versionId+'/runs',route=>{
     const request=route.request();
+    expect(request.headers().prefer).toBe('respond-async, wait=0');
     submitted++;
     expect(request.postDataJSON()).toEqual({input:run.input,fileAccess:true});
-    return route.fulfill({json:{accepted:true,sessionId,applicationVersionId:modelId,run:null,
+    return route.fulfill({status:202,json:{accepted:true,sessionId,applicationVersionId:modelId,run:null,
       receipt:{inputEventSeq:'1',studio:{requestKey:request.headers()['idempotency-key']}}}});
   });
   await page.route('**/api/agent-runs/'+runId+'?*',route=>route.fulfill({json:{run}}));
@@ -337,7 +485,7 @@ test('广场新对话不读取旧运行，按发布范围选择及删除会话�
   const steps=message.locator('details');
   await expect(steps).not.toHaveAttribute('open','');
   await steps.locator('summary').click();
-  await expect(message).toContainText(/我先查一下销售明细。.*发起工具调用.*收到工具结果.*本月销售额合计/s);
+  await expect(message).toContainText(/我先查一下销售明细。.*调用工具.*已调用工具.*本月销售额合计/s);
   await captureDebug(page,'gallery-conversation');
   expect(scoped).toBeGreaterThan(0);
   expect(unrestricted).toBe(0);

@@ -37,7 +37,7 @@ import { ExecutionEvidence } from './components/ExecutionEvidence';
 import { ReleaseWorkspace, type ReleaseTab } from './components/ReleaseWorkspace';
 import { TestWorkspace } from './components/TestWorkspace';
 import type { AgentRunView } from '@agent-studio/contracts/legacy/agent/executions';
-import { patchAgentDraftSchema } from '@agent-studio/contracts/legacy/agent/applications';
+import { AGENT_SYSTEM_PROMPT_LIMIT, patchAgentDraftSchema } from '@agent-studio/contracts/legacy/agent/applications';
 import { RuntimeResources } from './components/RuntimeResources';
 import type { AgentView, AgentDraftDefinition, FeatureAction } from './types';
 
@@ -74,7 +74,7 @@ export function AgentStudioRoute({active=true,sidebarOpen,openSidebar,view:contr
     setReleaseTab('publish');
   }, [applicationId]);
   const [applicationName,setApplicationName]=useState('');
-  const [versionsOpen,setVersionsOpen]=useState(false),[externalOpen,setExternalOpen]=useState(false),[inspectorOpen,setInspectorOpen]=useState(()=>navigationPage!=='P01' && window.innerWidth>820),[debugConfirm,setDebugConfirm]=useState(false),[notice,setNotice]=useState(''),[canvasMode,setCanvasMode]=useState<'graph'|'list'>('graph');
+  const [versionsOpen,setVersionsOpen]=useState(false),[externalOpen,setExternalOpen]=useState(false),[inspectorOpen,setInspectorOpen]=useState(()=>navigationPage!=='P01' && typeof window!=='undefined' && window.innerWidth>820),[debugConfirm,setDebugConfirm]=useState(false),[notice,setNotice]=useState(''),[canvasMode,setCanvasMode]=useState<'graph'|'list'>('graph');
   useEffect(()=>{
     if (!window.matchMedia) return;
     const narrow=window.matchMedia('(max-width: 820px)');
@@ -88,8 +88,11 @@ export function AgentStudioRoute({active=true,sidebarOpen,openSidebar,view:contr
   const applications=useQuery({queryKey:['agent-applications'],queryFn:async()=>{const items:ApplicationListResponse['items']=[];let cursor:string|null=null;do {const result:ApplicationListResponse=await api(`/agent-applications?limit=100${cursor?`&cursor=${encodeURIComponent(cursor)}`:''}`);items.push(...result.items);cursor=result.nextCursor;} while(cursor);return items;},retry:false,enabled:active&&(view==='applications'||view==='external')});
   const resourceQuery=useQuery({queryKey:['agent-resources'],queryFn:async()=>(await api<{items:{id:string;versionId:string;name:string}[]}>('/agent-resources')).items,enabled:active&&!!applicationId&&(view==='preview'||view==='releases')});
   const detail=useQuery({queryKey:['agent-application',applicationId],queryFn:()=>api<AgentApplicationDetail>(`/agent-applications/${applicationId}`),enabled:active&&!!applicationId,retry:false,refetchOnWindowFocus:false});
-  const deployments=useQuery({queryKey:['deployments'],queryFn:()=>api<Deployment[]>('/deployments'),enabled:active&&(!!applicationId||view==='create')});
-  const runtimeCatalog=useQuery({queryKey:['agent-runtimes'],queryFn:({signal})=>fetchAgentRuntimes(signal),enabled:active&&!!applicationId,staleTime:15000});
+  const editing=view==='orchestration'||view==='member';
+  const preview=view==='preview'||view==='releases';
+  const deployments=useQuery({queryKey:['deployments'],queryFn:({signal})=>api<Deployment[]>('/deployments',{signal}),
+    enabled:active&&(view==='create'||(!!applicationId&&(editing||preview)))});
+  const runtimeCatalog=useQuery({queryKey:['agent-runtimes'],queryFn:({signal})=>fetchAgentRuntimes(signal),enabled:active&&!!applicationId&&(editing||view==='conversation'),staleTime:15000});
   const isolation=runtimeCatalog.data?.connected ? isolationPolicy(runtimeCatalog.data.payload) : undefined;
   const creating = active && view === 'create';
   const actor = client.getQueryData<Actor>(['actor']);
@@ -153,6 +156,7 @@ export function AgentStudioRoute({active=true,sidebarOpen,openSidebar,view:contr
   },[applicationId,actor?.userId,actor?.workspaceId,deploymentId,releaseId]);
   const debug=useAgentDebug(applicationId,revision,deploymentId,{
     scopedSessions:view==='conversation'||!!deploymentId,releaseId,
+    inspectEvents:inspectorOpen || view==='trace' || view==='context',
     enabled:active&&!invalidGallery&&(view==='conversation'||view==='trace'||view==='context'),
   });
   const sessionId = debug.sessionId;
@@ -188,8 +192,8 @@ export function AgentStudioRoute({active=true,sidebarOpen,openSidebar,view:contr
     const sent=conversationDraft;
     const generation=++draftGeneration.current;
     setConversationDraft('');
-    const accepted=await debug.send(sent,files.payload,scriptControl?.mode,scriptControl?.bindFirstSession);
-    if(accepted) files.clear();
+    const accepted=await debug.send(sent,files.payload,scriptControl?.mode,scriptControl?.bindFirstSession,
+      files.files.length ? files.clearSubmitted : undefined);
     // Never restore a potentially accepted submission or overwrite a later edit.
     if(accepted===false && generation===draftGeneration.current) setConversationDraft(sent);
   };
@@ -231,7 +235,7 @@ export function AgentStudioRoute({active=true,sidebarOpen,openSidebar,view:contr
         applicationName: ['config','请填写应用名称。','agent-application-name'],
         name: ['config','请填写成员名称。','member-name'],
         role: ['advanced','请填写职责，最多 80 个字符。','member-role'],
-        systemPrompt: ['config','请检查系统提示词，最多 32000 个字符。','member-prompt'],
+        systemPrompt: ['config',`请检查系统提示词，最多 ${AGENT_SYSTEM_PROMPT_LIMIT} 个字符。`,'member-prompt'],
         deploymentId: ['config','请重新选择可用的模型连接。'],
         executionPolicy: ['advanced','请检查上下文阈值、轮次和超时设置。'],
         parameterSettings: ['advanced','请检查模型参数，或恢复默认设置。'],
@@ -287,8 +291,6 @@ export function AgentStudioRoute({active=true,sidebarOpen,openSidebar,view:contr
   if(view==='applications'||view==='external')actions.push({label:'接入外部 Agent',onClick:()=>setExternalOpen(true),icon:<Link2/>},{label:'创建应用',onClick:()=>navigate('create'),kind:'primary',icon:<Plus/>});
   else if(view==='create')actions.push({label:'返回应用',onClick:()=>navigate('applications'),icon:<ArrowLeft/>});
   const inside=applicationViews.includes(view);
-  const editing=view==='orchestration'||view==='member';
-  const preview=view==='preview'||view==='releases';
   const displayName=editing&&draft?.kind==='single'?draft.members[0]?.name??applicationName:applicationName||detail.data?.application.name||'智能体';
   const nameField=draft?.kind==='multi'?<div className="as-application-name"><div className="as-field"><label htmlFor="agent-application-name">应用名称</label><input id="agent-application-name" value={applicationName} required maxLength={80} placeholder="为多智能体应用取一个名称" aria-describedby="application-name-hint" onChange={event=>{setApplicationName(event.target.value);setActionError('');}}/><small id="application-name-hint" className="as-muted">多智能体应用独立命名，不随成员名称改变。</small></div><details className="as-application-icon-disclosure"><summary>应用图标</summary><AgentIconPicker label="应用图标" value={draft.icon} onChange={icon=>changeDraft({...draft,icon})}/></details></div>:null;
   const appIcon=draft?.kind==='single'?draft.members[0]?.icon:draft?.icon??detail.data?.application.icon;
@@ -395,7 +397,7 @@ export function AgentStudioRoute({active=true,sidebarOpen,openSidebar,view:contr
           ?<span className="as-header-pill as-header-pill--published">已发布{detail.data.application.publishedVersion?` v${detail.data.application.publishedVersion}`:''}</span>
           :undefined;
   const body=<><div className="as-route-body">{actionError&&<div className="as-route-warning" role="alert">{actionError}</div>}
-    {inside&&draft&&<div className="as-editing-layout" hidden={!preview}>
+    {inside&&draft&&(preview||editing)&&<div className="as-editing-layout" hidden={!preview}>
       <div className="as-canvas-preserved"><AgentOrchestrationWorkspace resourceLabels={Object.fromEntries((resourceQuery.data??[]).flatMap(item=>[[item.id,item.name],[item.versionId,item.name]]))} compactToolbar mode={canvasMode} onModeChange={setCanvasMode} definition={savedDraft??undefined} templateKey={(savedDraft??draft).templateKey} state="ready" members={(savedDraft??draft).members.map(member=>({...member,modelLabel:deployments.data?.find(model=>model.id===member.deploymentId)?.name,skillCount:member.skillVersionIds.length,mcpCount:member.mcpConnectionIds.length}))} selectedMemberKey={selectedKey} onSelectMember={setSelectedKey}/></div>
     </div>}
     {editing&&draft&&<div className="as-member-page" inert={saving||undefined}>{memberEditor}</div>}

@@ -5,6 +5,17 @@ export type ExecutionDraft = NonNullable<CreateAgentApplication['execution']>;
 export type TeamMember = ExecutionDraft['members'][number];
 export const maxExtraMembers = 15;
 
+// Only edit the draft. Never infer a team leader or discard a second member.
+export function singleMemberDraft(definition: AgentDraftDefinition): AgentDraftDefinition {
+  if (definition.members.length !== 1) return definition;
+  const next: AgentDraftDefinition = {
+    ...definition, kind:'single', templateKey:'single',
+    members:[{...definition.members[0], allowTargets:[]}],
+  };
+  if (definition.execution) next.execution = {...definition.execution, collaboration:'single', leader:''};
+  return next;
+}
+
 export function initialExecution(): ExecutionDraft {
   return {
     maxIterations: '', timeoutSeconds: '', maxTokens: '',

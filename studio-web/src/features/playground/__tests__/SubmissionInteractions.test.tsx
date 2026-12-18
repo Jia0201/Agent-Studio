@@ -10,6 +10,7 @@ import {Workbench} from '@/features/playground/Workbench';
 import {useAgentDebug} from '@/features/agents/hooks/useAgentDebug';
 import {AgentConversationWorkspace} from '@/features/agents/components/ConversationWorkspace';
 import {clearSubmittedDraft} from '@/shared/ui/SubmissionFeedback';
+import {useSessionFiles} from '@/shared/ui/SessionFiles';
 import type {Deployment,Provider,Credential} from '@/shared/api/client';
 
 vi.mock('@/features/playground/DebugPanel',()=>({DebugPanel:()=>null}));
@@ -72,6 +73,199 @@ describe('Agent feedback and safe reconciliation',()=>{
  const scopedPath='/api/agent-applications/'+appId+'/runs?sessionId='+sessionId;
  const inputEvent={inputEventSeq:'9007199254740993',inputEventId:'input-a'};
  const admitted={...agentRun,...inputEvent,engine:'agentscope-service-java-2.0.5'};
+ const previous={...admitted,id:'earlier',inputEventSeq:'2',hasActions:false,createdAt:'2026-11-06T00:00:00Z'};
+ let debug:ReturnType<typeof useAgentDebug>;
+ let files:ReturnType<typeof useSessionFiles>;
+ function ScopedConversation({inspectEvents=false,uploads=false}:{inspectEvents?:boolean;uploads?:boolean}) {
+  debug=useAgentDebug(appId,1,null,{scopedSessions:true,inspectEvents});
+  files=useSessionFiles(uploads?'current-session':null);
+  return null;
+ }
+ function openSession(){
+  history.replaceState(null,'','/agents/debug?'+new URLSearchParams({application:appId,session:sessionId}));
+ }
+ it.each(['ok','other app','wrong origin','missing run'])('loads only the verified session for a run-only debug link (%s)',async(reason)=>{
+  history.replaceState(null,'','/agents/debug?'+new URLSearchParams({application:appId,run:admitted.id}));
+  const locator='/api/agent-runs/'+admitted.id;
+  const fetch=vi.fn(async(url:RequestInfo|URL)=>{
+   if(url===locator)return json({run:{...admitted,agentId:reason==='other app'?modelId:appId}});
+   if(url===scopedPath){
+    if(reason==='wrong origin')return json({code:'SESSION_NOT_FOUND'},404);
+    return json({items:reason==='missing run'?[previous]:[previous,{...admitted,agentId:appId,hasActions:false}]});
+   }
+   throw new Error('Unexpected request '+url);
+  });
+  vi.stubGlobal('fetch',fetch);
+  await mount(<ScopedConversation/>);
+  expect(fetch.mock.calls.map(([url])=>url)).toEqual(reason==='other app'?[locator]:[locator,scopedPath]);
+  if(reason==='ok'){
+   expect(debug.sessionId).toBe(sessionId);
+   expect(debug.run?.id).toBe(admitted.id);
+   expect(debug.runs).toHaveLength(2);
+  }else{
+   expect(debug.loadError).toBeTruthy();
+   expect(debug.run).toBeUndefined();
+   expect(debug.messages).toEqual([]);
+  }
+ });
+ it('keeps a confirmed ticket pending on a failed run lookup and clears only the sent attachment once reconciled',async()=>{
+  openSession();
+  let key='',statusReads=0,reads=0;
+  const fetch=vi.fn(async(url:RequestInfo|URL,init?:RequestInit)=>{
+   const path=String(url);
+   if(path==='/api/agent-session-files')return json({enabled:true,scriptFiles:false});
+   if(path.endsWith('/compile'))return json({versionId,sourceDraftRevision:1});
+   if(path==='/api/agent-runs'){
+    key=new Headers(init?.headers).get('Idempotency-Key')!;
+    return json({state:'submitting',sessionId,requestKey:key,applicationVersionId:versionId,run:null},202);
+   }
+   if(path.startsWith('/api/agent-sessions/'+sessionId+'/submission?')){
+    if(++statusReads===1)throw new TypeError('status response lost');
+    return json({requestKey:key,sessionId,accepted:true,receipt:{...inputEvent,studio:{requestKey:key}}});
+   }
+   if(path===scopedPath){
+    if(!key)return json({items:[previous]});
+    if(++reads===1)return json({code:'RUN_LOOKUP_FAILED'},422);
+    return json({items:[previous,{...admitted,hasActions:false}]});
+   }
+   throw new Error('Unexpected request '+path);
+  });
+  vi.stubGlobal('fetch',fetch);
+  await mount(<ScopedConversation uploads/>);
+  const file=Object.assign(new File(['abc'],'sample.txt'),{arrayBuffer:async()=>new Uint8Array([97,98,99]).buffer});
+  await act(async()=>{await files.replace([file]);});
+  expect(files.payload.attachments?.[0].name).toBe('sample.txt');
+  await act(async()=>{await debug.send(admitted.input,files.payload,undefined,undefined,files.clearSubmitted);});
+  expect(debug.submissionUnknown).toBe(true);
+  await act(async()=>{expect(await debug.reconcileSubmission()).toBe(false);});
+  expect(debug.submissionUnknown).toBe(true);
+  expect(files.files).toHaveLength(1);
+  await act(async()=>{expect(await debug.send('不得再次发送')).toBe(false);});
+  await act(async()=>{expect(await debug.reconcileSubmission()).toBe(true);});
+  await flush();
+  expect(debug.submissionUnknown).toBe(false);
+  expect(debug.run?.id).toBe(admitted.id);
+  expect(files.payload.attachments).toBeUndefined();
+  expect(fetch.mock.calls.filter(([url])=>url==='/api/agent-runs')).toHaveLength(1);
+  expect(statusReads).toBe(2);
+ });
+ it('only treats an explicit ticket rejection as unsent and retires the old failure on retry',async()=>{
+  openSession();
+  let key='',posts=0;
+  vi.stubGlobal('fetch',vi.fn(async(url:RequestInfo|URL,init?:RequestInit)=>{
+   const path=String(url);
+   if(path.endsWith('/compile'))return json({versionId,sourceDraftRevision:1});
+   if(path===scopedPath)return json({items:posts<2?[previous]:[previous,{...admitted,hasActions:false}]});
+   if(path==='/api/agent-runs'){
+    posts++;
+    key=new Headers(init?.headers).get('Idempotency-Key')!;
+    return json({state:'submitting',sessionId,requestKey:key,applicationVersionId:versionId,run:null},202);
+   }
+   if(path.startsWith('/api/agent-sessions/'+sessionId+'/submission?'))return json(posts===1
+    ? {state:'rejected',sessionId,requestKey:key,code:'CHAT_PREPARATION_FAILED'}
+    : {sessionId,requestKey:key,accepted:true,receipt:{...inputEvent,studio:{requestKey:key}}});
+   throw new Error('Unexpected request '+path);
+  }));
+  await mount(<ScopedConversation/>);
+  await act(async()=>{expect(await debug.send('第一次')).toBe(false);});
+  expect(debug.submissionUnknown).toBe(false);
+  expect(debug.messages.at(-1)?.deliveryState).toBe('failed');
+  await act(async()=>{expect(await debug.send(admitted.input)).toBe(true);});
+  await flush();
+  expect(debug.messages.some(m=>m.deliveryState==='failed')).toBe(false);
+  expect(debug.messages.at(-1)?.content).toBe('受控结果');
+  expect(posts).toBe(2);
+ });
+ it('loads a completed plain turn’s events on opening the inspector without fetching a second detail',async()=>{
+  openSession();
+  let eventReads=0;
+  const fetch=vi.fn(async(url:RequestInfo|URL)=>{
+   const path=String(url);
+   if(path===scopedPath)return json({items:[previous]});
+   if(path.includes('/events?')){
+    eventReads++;
+    return json({run:previous,items:[{runId:previous.id,eventSequence:'1',eventType:'run.started',payload:{}}],nextCursor:'12'});
+   }
+   throw new Error('Unexpected request '+path);
+  });
+  vi.stubGlobal('fetch',fetch);
+  await mount(<ScopedConversation/>);
+  expect(eventReads).toBe(0);
+  expect(debug.messages.at(-1)?.content).toBe('受控结果');
+  await mount(<ScopedConversation inspectEvents/>);
+  expect(eventReads).toBe(1);
+  expect(debug.events).toHaveLength(1);
+  expect(fetch.mock.calls.some(([url])=>String(url).includes('/agent-runs/earlier?'))).toBe(false);
+ });
+ it('keeps the visible native prefix through a transient miss at the same cursor but drops it on a tool event',async()=>{
+  openSession();
+  const running={...admitted,status:'running' as const,result:null};
+  const preview={runId:running.id,replyId:'reply',eventId:'preview',text:'第一段'};
+  const pages=[
+   {run:running,items:[],nextCursor:'12',replyPreview:preview},
+   {run:running,items:[],nextCursor:'12'},
+   {run:running,items:[],nextCursor:'12',replyPreview:{...preview,text:'第一段，第二段'}},
+   {run:{...running,lastSequence:'13'},items:[{runId:running.id,eventSequence:'13',eventType:'tool.call',payload:{toolName:'lookup'}}],nextCursor:'13'},
+  ];
+  vi.stubGlobal('fetch',vi.fn(async(url:RequestInfo|URL)=>{
+   if(String(url)===scopedPath)return json({items:[running]});
+   if(String(url).includes('/events?'))return json(pages.shift());
+   throw new Error('Unexpected request '+url);
+  }));
+  await mount(<ScopedConversation/>);await flush();
+  const refreshEvents=()=>act(async()=>{await client.refetchQueries({queryKey:['agent-events',running.id]});});
+  expect(debug.messages.at(-1)?.content).toBe('第一段');
+  await refreshEvents();
+  expect(debug.messages.at(-1)?.content).toBe('第一段');
+  await refreshEvents();
+  expect(debug.messages.at(-1)?.content).toBe('第一段，第二段');
+  await refreshEvents();
+  expect(debug.messages.at(-1)?.role).toBe('user');
+ });
+ it('replaces minimal previews, respects revoked visibility, and starts at zero after a cursor mismatch',async()=>{
+  openSession();
+  const running={...admitted,status:'running' as const,result:null};
+  const preview={runId:running.id,replyId:'reply',eventId:'preview',text:'第一段'};
+  const same={unchanged:true,sessionId,runId:running.id,items:[],nextCursor:'12'};
+  const first={runId:running.id,eventSequence:'1',eventType:'run.started',payload:{}};
+  const pages=[
+   {run:running,items:[first],nextCursor:'12',replyPreview:preview},
+   {...same,replyPreview:{...preview,text:'第一段，第二段'}},
+   same,
+   {run:running,items:[],nextCursor:'12',replyAllowed:false,replyPreview:preview},
+   {...same,nextCursor:'99'},
+   {run:{...admitted,lastSequence:'13'},items:[first],nextCursor:'13'},
+  ];
+  const requests:(string|null)[][]=[];
+  vi.stubGlobal('fetch',vi.fn(async(url:RequestInfo|URL,init?:RequestInit)=>{
+   if(String(url)===scopedPath)return json({items:[running]});
+   if(String(url).includes('/events?')){
+    requests.push([new URL(String(url),location.origin).searchParams.get('after'),new Headers(init?.headers).get('Prefer')]);
+    return json(pages.shift());
+   }
+   throw new Error('Unexpected request '+url);
+  }));
+  await mount(<ScopedConversation/>);await flush();
+  const refresh=async()=>{
+   await act(async()=>{await client.refetchQueries({queryKey:['agent-events',running.id]});});
+   await flush();
+  };
+  expect(debug.messages.at(-1)?.content).toBe('第一段');
+  await refresh();
+  expect(debug.messages.at(-1)?.content).toBe('第一段，第二段');
+  expect(debug.events).toEqual([first]);
+  await refresh();
+  expect(debug.messages.at(-1)?.content).toBe('第一段，第二段');
+  await refresh();
+  expect(debug.messages.at(-1)?.role).toBe('user');
+  await refresh();
+  expect(debug.eventsError).toBeInstanceOf(Error);
+  await refresh();
+  expect(debug.eventsError).toBeNull();
+  expect(debug.messages.at(-1)?.content).toBe('受控结果');
+  expect(debug.events).toEqual([first]);
+  expect(requests).toEqual([['0',null],...Array(4).fill(['12','return=minimal']),['0',null]]);
+ });
  async function startAccepted(){
   const f=agentFixture();f.compile.resolve(json({versionId,version:1,sourceDraftRevision:1}));
   await mountAgent();await fill('Agent 输入','给 Agent 发送消息');await flush(()=>button('发送消息').click());
@@ -90,7 +284,8 @@ describe('Agent feedback and safe reconciliation',()=>{
   const other={...admitted,id:'unrelated',inputEventSeq:'9007199254740992',result:{text:'其他客户端'}};
   f.setRuns([other]);
   await flush(()=>f.submit.resolve(json({accepted:true,sessionId,receipt,run:null})));await flush();
-  expect(host.querySelector('.submission-notice')?.getAttribute('data-state')).toBe('accepted');
+  expect(host.querySelector('.as-message--user .submission-notice')).toBeNull();
+  expect(host.querySelector('.as-message--assistant')?.textContent).toContain('正在思考');
   expect(host.textContent).not.toContain('其他客户端');
   const input=await fill('下一条草稿','给 Agent 发送消息');
   f.setRuns([admitted,other]);
@@ -148,7 +343,10 @@ describe('Agent feedback and safe reconciliation',()=>{
   const f=agentFixture();f.compile.resolve(json({versionId,version:1,sourceDraftRevision:1}));await mountAgent();await fill('Agent 输入','给 Agent 发送消息');await flush(()=>button('发送消息').click());await flush(()=>f.submit.resolve(json({run:null,accepted:true,sessionId,receipt:{studio:{beforeSequence:'10'}}})));f.setRuns([agentRun,{...agentRun,id:'other',startSequence:'20'}]);await flush(()=>button('核对本次提交').click());await flush();expect(host.querySelector('.submission-notice')).not.toBeNull();expect(host.querySelector('.as-conversation')?.getAttribute('data-run-id')).toBeNull();
  });
  it('renders input while compile is unresolved, then replaces it with the authoritative direct Run and preserves new typing',async()=>{
-  const f=agentFixture();await mountAgent();await fill('Agent 输入','给 Agent 发送消息');await flush(()=>button('发送消息').click());expect(host.querySelector('.as-message--user')?.textContent).toContain('Agent 输入');expect(host.textContent).toContain('正在准备请求');expect(f.fetch.mock.calls.filter(([url])=>String(url)==='/api/agent-runs')).toHaveLength(0);
+  const f=agentFixture();await mountAgent();await fill('Agent 输入','给 Agent 发送消息');await flush(()=>button('发送消息').click());
+  expect(host.querySelector('.as-message--user')?.textContent).toBe('Agent 输入');
+  expect(host.querySelector('.as-message--assistant')?.textContent).toContain('正在思考');
+  expect(f.fetch.mock.calls.filter(([url])=>String(url)==='/api/agent-runs')).toHaveLength(0);
   await flush(()=>f.compile.resolve(json({versionId,version:1,sourceDraftRevision:1})));const input=await fill('新的 Agent 草稿','给 Agent 发送消息');f.setRuns([agentRun]);await flush(()=>f.submit.resolve(json({run:agentRun})));await flush();
   expect(input.value).toBe('新的 Agent 草稿');expect(host.querySelectorAll('.as-message--user')).toHaveLength(1);expect(host.querySelector('.submission-notice')).toBeNull();
  });

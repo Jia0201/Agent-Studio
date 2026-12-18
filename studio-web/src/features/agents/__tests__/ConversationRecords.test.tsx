@@ -27,7 +27,7 @@ const event = (sequence:string, type:string, payload:AgentEvent['payload']={}, i
 });
 
 describe('对话执行步骤', () => {
-  it('按事件顺序去重，只展示当前运行的工具结果、模型、委派和真实成员名称', () => {
+  it('按明确调用标识合并委派和结果，不显示模型调用、生命周期或身份不明的信息', () => {
     const start = event('1','model.call.started',{frameworkEvent:{model_name:'gpt-6',request:'SECRET'}});
     const steps = conversationRecords(run,[
       event('11','agent.output.completed',{memberKey:'checker',output:'SECRET'}),
@@ -38,9 +38,8 @@ describe('对话执行步骤', () => {
       event('4','model.call.completed',{response:'SECRET'}),start,start,
       event('3','tool.call',{toolName:'SECRET'},'other'),
     ]);
-    expect(steps.map(r=>r.title)).toEqual(['发起模型请求','收到模型响应','已准备成员委派','收到成员委派结果','收到成员回复']);
-    expect(steps[0].detail).toBe('gpt-6');
-    expect(steps[2].detail).toBe('核对员');
+    expect(steps.map(r=>r.title)).toEqual(['已委派成员']);
+    expect(steps[0].detail).toBe('核对员');
     expect(JSON.stringify(steps)).not.toContain('SECRET');
   });
 
@@ -51,10 +50,21 @@ describe('对话执行步骤', () => {
       event('3','tool.operation.unknown',{toolName:'query'}),
       event('4','model.call.failed',{error:'SECRET'}),
     ]);
-    expect(steps[1]).toMatchObject({title:'工具调用失败',detail:'studio_python',tone:'error'});
-    expect(steps[1].at).toBeUndefined();
-    expect(steps[2].title).toBe('工具结果未知');
-    expect(steps[3].tone).toBe('error');
+    expect(steps).toHaveLength(2);
+    expect(steps[0]).toMatchObject({title:'执行命令失败',detail:'Python',tone:'error'});
+    expect(steps[0].at).toBeUndefined();
+    expect(steps[1].title).toBe('调用工具结果未知');
+  });
+
+  it('不同工具重复使用调用标识时，后来的结果不会更改之前的步骤',()=>{
+    const steps = conversationRecords(run,[
+      event('1','tool.call',{toolName:'lookup',callId:'t'}),
+      event('2','tool.call',{toolName:'studio_python',callId:'t'}),
+      event('3','tool.result',{callId:'t'}),
+    ]);
+    expect(steps.map(step=>[step.sequence,step.title,step.detail])).toEqual([
+      ['1','调用工具','lookup'],['2','已执行命令','Python'],
+    ]);
   });
 
   it('多个成员流式输出只绑定一次执行记录，不接受跨会话运行',()=>{
@@ -79,6 +89,7 @@ describe('对话执行记录展开和回放',()=>{
   afterEach(()=>{
     act(()=>root.unmount());
     client.clear();
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
   const show = (current:AgentRunView, events:AgentEvent[], historyRuns:AgentRunView[]=[], experienceMode=false) => {
@@ -99,29 +110,64 @@ describe('对话执行记录展开和回放',()=>{
     });
   };
 
-  it('回复之前已展开，收到流式内容只保留一处，终态自动收起且可以重看',async()=>{
+  it('纯文本回复只展示思考占位和真实文字，不显示诊断与折叠栏',async()=>{
     const events=[event('1','model.call.started')];
     await show(active,events);
-    expect(disclosure().open).toBe(true);
-    expect(disclosure().textContent).toContain('发起模型请求');
+    expect(disclosure()).toBeNull();
+    expect(host.textContent).toContain('正在思考');
     await show(active,[...events,event('2','agent.output.delta',{delta:'生成中'})]);
-    expect(host.querySelectorAll('.as-conversation-records')).toHaveLength(1);
+    expect(host.querySelectorAll('.as-conversation-records')).toHaveLength(0);
+    expect(host.textContent).not.toContain('正在思考');
     expect(host.textContent).toContain('生成中');
     await show(run,[...events,event('3','model.call.completed'),event('4','agent.output.completed',{output:'最终答案'})]);
-    expect(disclosure().open).toBe(false);
+    expect(disclosure()).toBeNull();
     expect(host.textContent?.match(/最终答案/g)).toHaveLength(1);
     expect(host.textContent).not.toContain('生成中');
-    await toggle(disclosure());
-    expect(disclosure().open).toBe(true);
-    expect(disclosure().textContent).toContain('收到模型响应');
+    expect(host.textContent).not.toContain('收到模型响应');
     expect(api).not.toHaveBeenCalled();
   });
 
-  it('直接回答不被六条诊断事件挡住，终态正文位于折叠记录之前',async()=>{
+  it('历史直接回答没有任何执行记录',async()=>{
+    vi.stubGlobal('matchMedia',()=>({matches:false}));
     await show(run,[event('1','model.call.started'),event('2','model.call.completed')]);
     const answer = host.querySelector('.as-message__prose')!;
-    expect(answer.compareDocumentPosition(disclosure()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(disclosure().open).toBe(false);
+    expect(answer.textContent).toContain('最终答案');
+    expect(disclosure()).toBeNull();
+  });
+
+  it('真实增量逐字展示，终稿接续已显示的前缀，历史正文不重播',async()=>{
+    vi.stubGlobal('matchMedia',()=>({matches:false}));
+    vi.useFakeTimers();
+    const body=()=>host.querySelector('.as-message--assistant:last-child .as-message__prose')?.textContent;
+    const first='👩‍💻本月销售额';
+    const answer=first+'合计 120 元。';
+    const events=[event('1','agent.output.delta',{delta:first})];
+    await show(active,events,[history]);
+    expect(host.textContent).toContain('历史答案');
+    expect(body()).toBe('👩‍💻');
+    await act(async()=>{await vi.advanceTimersByTimeAsync(60);});
+    const prefix=body()!;
+    expect(prefix).toBe('👩‍💻本月');
+    await show({...run,result:{text:answer}},events,[history]);
+    expect(body()?.startsWith(prefix)).toBe(true);
+    expect(body()).not.toBe(answer);
+    await act(async()=>{await vi.advanceTimersByTimeAsync(1000);});
+    expect(body()).toBe(answer);
+    expect(host.textContent?.match(/本月销售额/g)).toHaveLength(1);
+    expect(disclosure()).toBeNull();
+  });
+
+  it('运行结束时才到达的整段回复也渐显，减少动态效果时直接显示完整文字',async()=>{
+    vi.stubGlobal('matchMedia',()=>({matches:false}));
+    vi.useFakeTimers();
+    await show(active,[]);
+    await show(run,[]);
+    expect(host.querySelector('.as-message__prose')?.textContent).toBe('最');
+    await act(async()=>{await vi.advanceTimersByTimeAsync(1000);});
+    expect(host.textContent).toContain('最终答案');
+    vi.stubGlobal('matchMedia',()=>({matches:true}));
+    await show(active,[event('2','agent.output.delta',{delta:'完整的无动画回复'})]);
+    expect(host.textContent).toContain('完整的无动画回复');
   });
 
   it('流式正文、工具和后续回复按原始事件交错，重放去重且不展示内部数据',async()=>{
@@ -135,13 +181,13 @@ describe('对话执行记录展开和回放',()=>{
       event('7','agent.output.delta',{delta:'已查完。'}),
     ];
     await show(active,[...events.reverse(),events[4]]);
-    expect(host.textContent).toMatch(/先查本月订单。.*发起工具调用.*收到工具结果.*已查完。/s);
+    expect(host.textContent).toMatch(/先查本月订单。.*调用工具.*已调用工具.*已查完。/s);
     expect(host.textContent?.match(/先查本月订单。/g)).toHaveLength(1);
     expect(host.textContent).not.toContain('SECRET');
     await show(run,events);
     expect(disclosure().open).toBe(false);
     await toggle(disclosure());
-    expect(host.textContent).toMatch(/先查本月订单。.*发起工具调用.*收到工具结果.*最终答案/s);
+    expect(host.textContent).toMatch(/先查本月订单。.*调用工具.*已调用工具.*最终答案/s);
     expect(host.textContent).not.toContain('已查完。');
   });
 
@@ -158,6 +204,20 @@ describe('对话执行记录展开和回放',()=>{
     expect(host.textContent).not.toContain('SECRET');
   });
 
+  it('AgentScope 先持久化工具参数时，仅将同一次模型请求已确认的前置正文放在工具之前',async()=>{
+    const events=[
+      event('1','model.call.started',{reply_id:'first'}),
+      event('2','tool.operation.arguments_ready',{toolName:'sales'}),
+      event('3','model.call.completed',{reply_id:'first',studioReply:'先核对销售额。'}),
+      event('4','tool.operation.succeeded',{toolName:'sales'}),
+      event('5','model.call.started',{reply_id:'second'}),
+      event('6','tool.operation.arguments_ready',{toolName:'stocks'}),
+      event('7','model.call.completed',{reply_id:'third',studioReply:'继续核实库存。'}),
+    ];
+    await show(active,events);
+    expect(host.textContent).toMatch(/先核对销售额。.*准备调用工具.*sales.*已调用工具.*stocks.*继续核实库存。/s);
+  });
+
   it('原生预览快照不累加，不作为事件持久化，终态由正式答案接替',async()=>{
     const preview={runId:run.id,replyId:'reply',eventId:'evt',text:'正在核对'};
     const controller=new AbortController();
@@ -171,7 +231,7 @@ describe('对话执行记录展开和回放',()=>{
   });
 
   it.each(['failed','cancelled','timed_out','unknown'] as const)('%s 后收起，用户重新展开后不会被刷新再次收起', async status => {
-    const events=[event('1','run.started')];
+    const events=[event('1','session.requires_action')];
     await show({...active,status:'waiting_tool_confirmation'},events);
     expect(disclosure().open).toBe(true);
     const terminal={...active,status};
@@ -184,16 +244,25 @@ describe('对话执行记录展开和回放',()=>{
 
   it('重新打开会话时，旧的运行中缓存不能展开已结束的历史轮次',async()=>{
     client.setQueryData(['agent-conversation-records',history.sessionId,history.id], {
-      snapshot:{...history,status:'running',lastSequence:'1'},events:[event('1','run.started',{},history.id)],
+      snapshot:{...history,status:'running',lastSequence:'1'},events:[event('1','tool.call',{toolName:'lookup'},history.id)],
     });
     await show(run,[],[history]);
     expect(disclosure(history.id).open).toBe(false);
-    expect(disclosure(history.id).textContent).toContain('已完成');
+    expect(disclosure(history.id).textContent).toContain('lookup');
+    expect(api).not.toHaveBeenCalled();
+  });
+
+  it('历史不复用其他会话的事件缓存',async()=>{
+    client.setQueryData(['agent-run',history.id],{...history,sessionId:'other'});
+    client.setQueryData(['agent-events',history.id],[event('1','tool.call',{toolName:'OTHER'},history.id)]);
+    await show(run,[],[history]);
+    expect(disclosure(history.id)).toBeNull();
+    expect(host.textContent).not.toContain('OTHER');
     expect(api).not.toHaveBeenCalled();
   });
 
   it('回放按需拉取对应会话和运行，不把其他轮次事件插入当前回复',async()=>{
-    await show(run,[event('1','run.started')],[history]);
+    await show(run,[event('1','run.started')],[{...history,hasActions:true}]);
     expect(disclosure(history.id).open).toBe(false);
     expect(api).not.toHaveBeenCalled();
     vi.mocked(api).mockResolvedValueOnce({
@@ -204,7 +273,7 @@ describe('对话执行记录展开和回放',()=>{
     await act(async()=>{await new Promise(resolve=>setTimeout(resolve,15));});
     expect(api).toHaveBeenCalledWith('/agent-runs/older/events?after=0&sessionId=session',expect.anything());
     expect(disclosure(history.id).textContent).toContain('lookup');
-    expect(disclosure().textContent).not.toContain('lookup');
+    expect(disclosure()).toBeNull();
     expect(host.textContent).not.toContain('OTHER');
     expect(host.textContent).toContain('历史答案');
   });
@@ -231,5 +300,47 @@ describe('对话执行记录展开和回放',()=>{
     expect(result.events).toEqual([]);
     expect(result.snapshot?.status).toBe('waiting_tool_confirmation');
     expect(result.nextCursor).toBe(after);
+  });
+
+  const unchanged={unchanged:true,runId:active.id,sessionId:active.sessionId,nextCursor:'12',items:[]};
+  const prior={after:'12',snapshot:active};
+  const preview={runId:active.id,replyId:'reply',eventId:'snapshot',text:'新正文'};
+  it('已有运行和游标时才请求增量短响应，回复沿用上轮运行但不写入事件',async()=>{
+    vi.mocked(api).mockResolvedValueOnce({...unchanged,replyPreview:preview});
+    const page=await readRunEvents(run.id,run.sessionId,new AbortController().signal,'12',prior);
+    expect(api).toHaveBeenCalledWith('/agent-runs/turn/events?after=12&sessionId=session',
+      expect.objectContaining({headers:{Prefer:'return=minimal'}}));
+    expect(page.snapshot).toBe(active);
+    expect(page.events).toEqual([]);
+    expect(page.replyPreview).toEqual(preview);
+  });
+  it('兼容未支持短响应的服务，旧服务返回的正式答案覆盖上一轮预览',async()=>{
+    const completed={...run,lastSequence:'13'};
+    vi.mocked(api).mockResolvedValueOnce({items:[event('13','run.succeeded')],nextCursor:'13',run:completed});
+    const page=await readRunEvents(run.id,run.sessionId,new AbortController().signal,'12',prior);
+    expect(page.snapshot).toBe(completed);
+    expect(page.events).toHaveLength(1);
+    expect(page.replyPreview).toBeUndefined();
+  });
+  it.each([
+    ['首次读取','0',undefined],
+    ['没有上轮快照','12',undefined],
+    ['上轮游标不同','12',{...prior,after:'11'}],
+    ['上轮已结束','12',{...prior,snapshot:run}],
+    ['上轮属于其他运行','12',{...prior,snapshot:{...active,id:'other'}}],
+    ['上轮属于其他会话','12',{...prior,snapshot:{...active,sessionId:'other'}}],
+    ['上轮未读到末尾','12',{...prior,snapshot:{...active,lastSequence:'13'}}],
+  ] as const)('%s时不请求也不接收短响应',async(_,after,previous)=>{
+    vi.mocked(api).mockResolvedValueOnce({...unchanged,nextCursor:after});
+    await expect(readRunEvents(run.id,run.sessionId,new AbortController().signal,after,previous)).rejects.toThrow('不匹配');
+    expect(vi.mocked(api).mock.calls[0][1]?.headers).toBeUndefined();
+  });
+  it.each([
+    {sessionId:'other'}, {runId:'other'}, {nextCursor:'13'}, {nextCursor:12},
+    {items:[event('13','run.succeeded')]}, {items:null}, {run},
+    {replyPreview:{...preview,runId:'other'}},
+  ])('拒绝与本地运行不一致的短响应 %j',async patch=>{
+    vi.mocked(api).mockResolvedValueOnce({...unchanged,...patch});
+    await expect(readRunEvents(run.id,run.sessionId,new AbortController().signal,'12',prior)).rejects.toThrow('不匹配');
   });
 });

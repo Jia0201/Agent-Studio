@@ -1,36 +1,61 @@
-.as-chat-v2 .as-message--assistant:has(.as-conversation-records) .as-message__body {
+.as-chat-v2 .as-message--assistant .as-message__body {
   flex: 1;
+  overflow-wrap: anywhere;
 }
 
-.as-chat-v2 .as-conversation-records {
+.as-reply-thinking {
+  display: inline-block;
+  color: var(--as-muted, #697383);
+  font-size: 13px;
+  line-height: 1.8;
+}
+
+.as-conversation-records {
+  margin: 4px 0 8px;
+  color: #616b79;
+  font-size: 13px;
+  line-height: 1.65;
   white-space: normal;
 }
 
-.as-conversation-records [data-tone="danger"],
-.as-conversation-records li[data-tone="error"] svg {
-  color: var(--as-danger);
+.as-conversation-records summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  list-style: none;
 }
 
-.as-conversation-records [data-tone="warning"],
-.as-conversation-records li[data-tone="notice"] svg {
-  color: #946018;
+.as-conversation-records summary::-webkit-details-marker { display: none; }
+.as-conversation-records summary:hover { color: #222831; }
+.as-conversation-records[open] summary > svg { transform: rotate(90deg); }
+.as-conversation-records svg { width: 14px; height: 14px; flex: none; }
+.as-conversation-records ol { margin: 3px 0 0; padding: 0; list-style: none; }
+.as-conversation-records li {
+  display: flex;
+  gap: 7px;
+  padding: 2px 0;
+  align-items: baseline;
 }
 
-.as-conversation-records__note {
-  padding: 4px 0 4px 21px;
-}
-
-.as-conversation-records__note button {
-  color: inherit;
-  text-decoration: underline;
-}
-
+.as-conversation-records li svg { align-self: flex-start; margin-top: 4px; }
+.as-conversation-records li strong { margin-left: 6px; color: #373e48; font-weight: 500; }
+.as-conversation-records li[data-tone="error"],
+.as-conversation-records__note { color: var(--as-danger); }
+.as-conversation-records li[data-tone="notice"] { color: #946018; }
+.as-conversation-records__note button { color: inherit; text-decoration: underline; }
 .as-conversation-records li.as-conversation-reply {
   display: block;
-  padding: 6px 0;
-  color: #252a32;
+  padding: 4px 0;
+  color: #262b33;
   font-size: 14px;
   line-height: 1.75;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .as-reply-thinking { animation: as-reply-pulse 1.6s ease-in-out infinite; }
+  .as-conversation-records li[data-busy] svg { animation: as-action-spin 1.2s linear infinite; }
+}
+
+@keyframes as-reply-pulse { 50% { opacity: .52; } }
+@keyframes as-action-spin { to { transform: rotate(360deg); } }

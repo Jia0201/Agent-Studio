@@ -99,6 +99,22 @@ describe('session file interactions', () => {
     return <><SessionFilePicker draft={draft}/><SessionFileNotice draft={draft}/>
       <output>{JSON.stringify(draft.payload)}</output></>;
   }
+  it('延迟核对成功只清除原提交的附件，保留之后选择的文件', async () => {
+    vi.stubGlobal('fetch',vi.fn(async()=>Response.json(access)));
+    let files!: ReturnType<typeof useSessionFiles>;
+    function Composer(){
+      files=useSessionFiles('current');
+      return null;
+    }
+    await act(async()=>root.render(<Composer/>));
+    await act(async()=>{await files.replace([sample('first.csv')]);});
+    const confirmFirst=files.clearSubmitted;
+    await act(async()=>{await files.replace([sample('second.csv')]);});
+    await act(async()=>confirmFirst());
+    expect(files.payload.attachments?.[0].name).toBe('second.csv');
+    await act(async()=>files.clearSubmitted());
+    expect(files.payload.attachments).toBeUndefined();
+  });
   it('广场只采用当前部署明确返回的附件能力，切换正式版后重新检查', async () => {
     const fetch = vi.fn()
       .mockResolvedValueOnce(Response.json(access))

@@ -38,11 +38,13 @@ import { AgentAvatar, AgentIconPicker } from './AgentIconPicker';
 import { NameText } from '@/shared/ui/NameText';
 import { MemberParameters } from './MemberParameters';
 import { RuntimeEngineSelector } from './RuntimeEngineSelector';
+import { AGENT_SYSTEM_PROMPT_LIMIT } from '@agent-studio/contracts/legacy/agent/applications';
 import { ExecutionLimits, ExecutionSettings } from '../creation/ExecutionSettings';
 import { NativeContextSettings } from '../creation/NativeContextSettings';
 import { clearCompaction, existingContextScope, runtimeSettingError, type ContextScope } from '../creation/nativeContext';
 import {
   executionFromDefinition,
+  singleMemberDraft,
   withExecution,
   type ExecutionDraft,
 } from '../creation/execution';
@@ -409,7 +411,7 @@ export function MemberConfiguration({
                 <TextAlignStart />
                 <label htmlFor="member-prompt">系统提示词</label>
                 <span className="as-builder-prompt-count">
-                  {member.systemPrompt.length} / 32000
+                  {member.systemPrompt.length} / {AGENT_SYSTEM_PROMPT_LIMIT}
                 </span>
                 <PromptFieldButton
                   key={member.key}
@@ -435,7 +437,7 @@ export function MemberConfiguration({
                 id="member-prompt"
                 className="as-builder-prompt"
                 value={member.systemPrompt}
-                maxLength={32000}
+                maxLength={AGENT_SYSTEM_PROMPT_LIMIT}
                 disabled={saving}
                 placeholder="定义当前成员的职责、业务目标、约束和输出要求"
                 onChange={(event) =>
@@ -443,6 +445,14 @@ export function MemberConfiguration({
                 }
               />
 
+              {isolation === 'required' && definition.members.length === 1 &&
+                (definition.kind === 'multi' || execution.collaboration !== 'single') && (
+                <div className="as-builder-option">
+                  <span>当前环境仅支持单智能体。这个草稿还保留着团队设置。</span>
+                  <button type="button" className="as-button" disabled={saving}
+                    onClick={() => onChange(singleMemberDraft(definition))}>转为单智能体</button>
+                </div>
+              )}
               <ExecutionSettings
                 value={execution}
                 runtime={definition.runtime}
@@ -765,18 +775,7 @@ export function MemberConfiguration({
                     ),
                   }));
                 const next = { ...definition, members: remaining };
-                if (remaining.length === 1) {
-                  next.kind = 'single';
-                  next.templateKey = 'single';
-                  if (next.execution) {
-                    next.execution = {
-                      ...next.execution,
-                      collaboration: 'single',
-                      leader: '',
-                    };
-                  }
-                }
-                onChange(next);
+                onChange(singleMemberDraft(next));
                 onSelect(remaining[0].key);
                 setRemoving(false);
               }}

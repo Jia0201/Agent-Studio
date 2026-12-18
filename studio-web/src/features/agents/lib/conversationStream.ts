@@ -23,7 +23,8 @@ export function publicDelta(event: AgentEvent) {
 }
 
 export function isAction(type: string) {
-  return type.startsWith('tool.') || type === 'skill.loaded' || type === 'user.tool_confirmation'
+  return /^(?:tool\.(?:call|result)|tool\.operation\.(?:arguments_ready|started|completed|succeeded|failed|unknown))$/.test(type)
+    || type === 'skill.loaded' || type === 'user.tool_confirmation'
     || type === 'session.requires_action' || type === 'session.status_requires_action';
 }
 
@@ -34,6 +35,7 @@ export function conversationStages(ordered: AgentEvent[]) {
   const consumed = new Set<string>();
   const pending = new Map<string,{sequence:string;text:string}>();
   const sequences: string[]=[];
+  let rootCall:{replyId:string;start:string;declaredTool:boolean}|undefined;
   const flush = () => {
     for (const sequence of sequences) consumed.add(sequence);
     sequences.length=0;
@@ -44,6 +46,13 @@ export function conversationStages(ordered: AgentEvent[]) {
     if (event.completeness === 'not_captured' || event.completeness === 'redacted') continue;
     const p = event.payload;
     const seq = event.eventSequence!;
+    const framework = p.frameworkEvent as Record<string,unknown> | undefined;
+    const replyId = p.reply_id ?? framework?.reply_id;
+    const member = p.source || p.memberInstanceId || framework?.source || framework?.member_instance_id;
+    if (!member && event.eventType === 'model.call.started') {
+      rootCall = typeof replyId === 'string' && replyId
+        ? {replyId, start:seq, declaredTool:false} : undefined;
+    }
     const text = publicDelta(event);
     if (text) {
       const f = p.frameworkEvent as Record<string,unknown> | undefined;
@@ -53,12 +62,20 @@ export function conversationStages(ordered: AgentEvent[]) {
       else pending.set(key,{sequence:seq,text});
       sequences.push(seq);
     }
-    if (isAction(event.eventType)) flush();
+    if (isAction(event.eventType)) {
+      flush();
+      if (rootCall && !member && event.eventType === 'tool.operation.arguments_ready') rootCall.declaredTool = true;
+      else rootCall = undefined;
+    }
     // This field is projected by the platform for a verified root response with tools.
     if (event.eventType === 'model.call.completed' && typeof p.studioReply === 'string' && p.studioReply) {
-      if (!pending.size) replies.set(seq,p.studioReply);
+      // AgentScope persists agent.tool_use before model_request_end. The platform verifies
+      // studioReply is text preceding that tool. Anchor it to the same model call only.
+      const anchor = !member && rootCall?.declaredTool && rootCall.replyId === replyId ? rootCall.start : seq;
+      if (!pending.size) replies.set(anchor,p.studioReply);
       else flush();
     }
+    if (!member && event.eventType === 'model.call.completed') rootCall = undefined;
   }
   return {replies,consumed};
 }

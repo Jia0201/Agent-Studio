@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronLeft, ChevronRight, Copy, Trash2, X } from 'lucide-react';
 import { ApiError, formatDate, type Actor } from '@/shared/api/client';
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from '@/shared/ui';
-import { deleteDebugSession, listDebugSessions, type DebugSession } from '../lib/debugSessions';
+import { deleteDebugSession, listDebugSessions, readDebugSession, type DebugSession, type SessionPage } from '../lib/debugSessions';
 import '../styles/debug-session-history.css';
 
 type HistoryProps = {
@@ -26,33 +26,114 @@ function deleteError(error: unknown) {
   return '删除结果未确认，请重新读取会话列表核实。';
 }
 
-function TraceCopy({ session }: { session: DebugSession }) {
-  const [feedback, setFeedback] = useState<'copied' | 'manual'>();
-  const trace = session.lastRunId && typeof session.traceId === 'string' && /^[a-f0-9]{32}$/.test(session.traceId)
+function sessionTitle(session: DebugSession) {
+  const title = session.title.trim();
+  if (title && title !== '未命名会话') return title;
+  const time = new Date(session.createdAt).toLocaleTimeString('zh-CN', { hour12: false });
+  return '会话 ' + time + ' · ' + session.sessionId.slice(-4);
+}
+
+function traceOf(session: DebugSession) {
+  return session.lastRunId && typeof session.traceId === 'string' && /^[a-f0-9]{32}$/.test(session.traceId)
     ? session.traceId : null;
+}
+
+function deleteReason(session: DebugSession) {
+  if (session.deleteBlockedReason === 'SESSION_ACTIVE') return '会话运行中，结束后才能删除。';
+  if (session.canDelete !== true || session.deleteBlockedReason) return '会话状态待核实，请先打开会话查看运行状态。';
+  return '';
+}
+
+type SessionActionsProps = {
+  session: DebugSession;
+  busy: boolean;
+  disabled?: boolean;
+  resolve: (item: DebugSession, signal: AbortSignal) => Promise<DebugSession | undefined>;
+  confirm: (item: DebugSession) => void;
+};
+
+function SessionActions({ session, busy, disabled, resolve, confirm }: SessionActionsProps) {
+  const request = useRef<AbortController | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [feedback, setFeedback] = useState<{ mode: 'copied' | 'manual'; trace: string }>();
+  const trace = traceOf(session);
+  const pending = session.summaryPending === true;
+  const reason = deleteReason(session);
+  const checking = loading || unavailable;
+  useEffect(() => () => request.current?.abort(), []);
   useEffect(() => {
-    if (feedback !== 'copied') return;
+    if (feedback?.mode !== 'copied') return;
     const timer = setTimeout(() => setFeedback(undefined), 1800);
     return () => clearTimeout(timer);
   }, [feedback]);
-  async function copy() {
-    if (!trace) return;
+
+  async function actOnSession(action: 'copy' | 'delete') {
+    if (request.current || checking) return;
+    setNotice('');
+    setFeedback(undefined);
+    let current = session;
+    if (pending) {
+      const controller = new AbortController();
+      request.current = controller;
+      setLoading(true);
+      try {
+        const summary = await resolve(session, controller.signal);
+        if (!summary || controller.signal.aborted) return;
+        if (summary.summaryPending) {
+          setUnavailable(true);
+          setNotice('尚未取得完整记录，请先打开会话核实。');
+          return;
+        }
+        current = summary;
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
+          setUnavailable(true);
+          setNotice(error.status === 401 ? '登录已过期，请重新登录。' : '会话已不存在或你无权访问。');
+        } else setNotice('未能读取会话信息，请稍后重试。');
+        return;
+      } finally {
+        request.current = null;
+        setLoading(false);
+      }
+    }
+    if (action === 'delete') {
+      const warning = deleteReason(current);
+      if (warning) setNotice(warning);
+      else confirm(current);
+      return;
+    }
+    const value = traceOf(current);
+    if (!value) {
+      setNotice('最近一轮尚未采集到 Trace ID。');
+      return;
+    }
     try {
-      await navigator.clipboard.writeText(trace);
-      setFeedback('copied');
+      await navigator.clipboard.writeText(value);
+      setFeedback({ mode: 'copied', trace: value });
     } catch {
-      setFeedback('manual');
+      setFeedback({ mode: 'manual', trace: value });
     }
   }
+
   return <>
-    <button type="button" className="as-icon-button" aria-label="复制 Trace ID" disabled={!trace}
-      title={trace ? '复制最近一轮的 Trace ID' : '最近一轮尚未采集到 Trace ID'} onClick={() => void copy()}>
-      {feedback === 'copied' ? <Check aria-hidden="true"/> : <Copy aria-hidden="true"/>}
+    <button type="button" className="as-icon-button" aria-label="复制 Trace ID" disabled={checking || (!pending && !trace)}
+      title={pending || trace ? '复制最近一轮的 Trace ID' : '最近一轮尚未采集到 Trace ID'}
+      onClick={() => void actOnSession('copy')}>
+      {feedback?.mode === 'copied' && feedback.trace === trace ? <Check aria-hidden="true"/> : <Copy aria-hidden="true"/>}
     </button>
-    {feedback === 'copied' && <span role="status" className="sr-only">Trace ID 已复制</span>}
-    {feedback === 'manual' && trace && <label className="as-history-manual">
+    <button className="as-icon-button as-history-delete" type="button" aria-label="删除会话"
+      title={pending ? '检查会话后删除' : reason || '删除会话'}
+      disabled={checking || disabled || busy || (!pending && !!reason)}
+      onClick={() => void actOnSession('delete')}><Trash2 aria-hidden="true"/></button>
+    {loading && <span role="status" className="as-history-manual">正在核实会话…</span>}
+    {notice && <span role="alert" className="as-history-manual">{notice}</span>}
+    {feedback?.mode === 'copied' && feedback.trace === trace && <span role="status" className="sr-only">Trace ID 已复制</span>}
+    {feedback?.mode === 'manual' && feedback.trace === trace && <label className="as-history-manual">
       请手动复制 Trace ID
-      <input readOnly value={trace} onFocus={e => e.currentTarget.select()}/>
+      <input readOnly value={feedback.trace} onFocus={e => e.currentTarget.select()}/>
     </label>}
   </>;
 }
@@ -69,11 +150,23 @@ function HistoryPanel({ applicationId, deploymentId, sessionId, disabled, onSele
   const [page, setPage] = useState(1);
   const [target, setTarget] = useState<DebugSession>();
   const scopeKey = ['agent-debug-sessions', applicationId, scope];
+  const pageKey = [...scopeKey, page];
   const history = useQuery({
-    queryKey: [...scopeKey, page],
+    queryKey: pageKey,
     queryFn: ({signal}) => listDebugSessions(applicationId, page, signal, deploymentId),
     retry: false,
   });
+  async function resolveSummary(item: DebugSession, signal: AbortSignal) {
+    const summary = await readDebugSession(applicationId, item.sessionId, signal, deploymentId);
+    if (signal.aborted) return;
+    const current = client.getQueryData<SessionPage>(pageKey);
+    // A newer list response, account change or page switch must win over a late summary.
+    if (!current?.items.includes(item)) return;
+    client.setQueryData<SessionPage>(pageKey, {
+      ...current, items: current.items.map(row => row === item ? summary : row),
+    });
+    return summary;
+  }
   const data = history.data;
   const pages = data && Math.max(1, Math.ceil(data.total / data.pageSize));
   useEffect(() => {
@@ -116,10 +209,7 @@ function HistoryPanel({ applicationId, deploymentId, sessionId, disabled, onSele
       : <>
         <ul key={page}>
           {data.items.map(item => {
-            const title = item.title.trim() || '未命名会话';
-            const canDelete = item.canDelete === true && !item.deleteBlockedReason;
-            const reason = item.deleteBlockedReason === 'SESSION_ACTIVE' ? '会话运行中，暂时无法删除'
-              : '会话状态待核实，暂时无法删除';
+            const title = sessionTitle(item);
             return <li key={item.sessionId}>
               <button type="button" className="as-history-select" aria-label={'打开会话 ' + title} title={title}
                 aria-current={item.sessionId === sessionId ? 'true' : undefined}
@@ -127,10 +217,8 @@ function HistoryPanel({ applicationId, deploymentId, sessionId, disabled, onSele
                 <span>{title}</span>
                 <time dateTime={item.updatedAt}>{formatDate(item.updatedAt)}</time>
               </button>
-              <TraceCopy key={item.traceId} session={item}/>
-              <button className="as-icon-button as-history-delete" type="button" aria-label="删除会话"
-                title={canDelete ? '删除会话' : reason} disabled={!canDelete || blocked || history.isFetching}
-                onClick={() => setTarget(item)}><Trash2 aria-hidden="true"/></button>
+              <SessionActions session={item} resolve={resolveSummary} confirm={summary => setTarget(current => current ?? summary)}
+                disabled={blocked} busy={history.isFetching || !!target}/>
             </li>;
           })}
         </ul>
@@ -147,7 +235,7 @@ function HistoryPanel({ applicationId, deploymentId, sessionId, disabled, onSele
       <DialogContent>
         <DialogTitle>删除会话？</DialogTitle>
         <DialogDescription className="as-history-delete-description">
-          删除后，「{target?.title.trim() || '未命名会话'}」将从历史列表移除，无法继续对话。审计记录仍会保留。
+          删除后，「{target && sessionTitle(target)}」将从历史列表移除，无法继续对话。审计记录仍会保留。
         </DialogDescription>
         <div className="dialog-actions">
           <Button disabled={deletion.isPending} onClick={() => setTarget(undefined)}>取消</Button>
