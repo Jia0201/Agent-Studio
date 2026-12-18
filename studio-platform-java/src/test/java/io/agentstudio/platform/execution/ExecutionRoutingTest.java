@@ -139,11 +139,18 @@ class ExecutionRoutingTest {
     }
 
     private DefinitionCompiler compiler() throws Exception {
-        return CompilerFixture.create(JSON.readTree("""
+        return compiler(OWNER);
+    }
+
+    private DefinitionCompiler compiler(WorkspacePrincipal principal) throws Exception {
+        var resources = JSON.readTree("""
                 {"environmentId":"env-test","vaultIds":[],"models":[{"id":"controlled","revision":"1",
                  "tenantId":"tenant-a","workspaceId":"space-a","configuration":{"baseUrl":"http://127.0.0.1:18107/v1",
                  "modelName":"controlled-model","credentialRef":"CONTROLLED_MODEL_KEY"}}],"mcpBindings":[]}
-                """), directory).fixedTeams(true);
+                """);
+        ((ObjectNode) resources.at("/models/0")).put("tenantId", principal.tenantId())
+                .put("workspaceId", principal.workspaceId());
+        return CompilerFixture.create(resources, directory).fixedTeams(true);
     }
 
     private JdbcDataSource database() throws Exception {
@@ -193,6 +200,50 @@ class ExecutionRoutingTest {
     }
 
     @Test
+    void oneVerifiedRevisionAndOneRegistrationReadPerNewManagedChat() throws Exception {
+        var db = database();
+        var reads = new java.util.concurrent.atomic.AtomicInteger();
+        var store = new ConfigurationStore(db) {
+            @Override public JsonNode get(WorkspacePrincipal p, String id, Long version) throws Exception {
+                reads.incrementAndGet();
+                return super.get(p, id, version);
+            }
+        };
+        String team = store.save(OWNER, null, null, "team", definition(true)).get("id").asText();
+        try (var gateway = new Transport(true); var service = new Transport(false)) {
+            var links = new ExecutionLinks(db, store, compiler(), client(gateway.endpoint(), SessionMode.EXECUTION))
+                    .nativeAgentScope(client(service.endpoint(), SessionMode.OFF));
+            links.createDebugSession(OWNER, team, 1, "first", null);
+            service.calls.clear();
+            reads.set(0);
+            var revision = store.byRevision(OWNER, team, 1);
+            ((ObjectNode) revision.saved()).put("id", "untrusted");
+            var first = links.submitWorkbench(revision, null, null, "new", "one", "test", null, null, true);
+            assertEquals(1, reads.get());
+            assertEquals(3, service.calls.size(), service.calls.toString());
+            assertTrue(service.calls.get(0).endsWith("/definition"));
+            assertEquals("POST /api/v1/chats", service.calls.get(1));
+            assertTrue(service.calls.get(2).endsWith("/turns"));
+            service.calls.clear();
+            try (var timing = io.agentstudio.platform.commons.logging.JdbcTiming.begin()) {
+                var next = store.byRevision(OWNER, team, 1);
+                var sent = links.submitWorkbench(next, first.sessionId(), null, "ignored", "two", "next", null, null, true);
+                assertEquals(first.sessionId(), sent.sessionId());
+                // Revision + relational values, session + routing, lock + claim, receipt + ACK.
+                assertEquals(7, timing.statements());
+            }
+            assertEquals(1, service.calls.size());
+            assertEquals(2, reads.get());
+            var wrongRelease = UUID.randomUUID().toString();
+            assertEquals(404, assertThrows(ConfigurationStore.Failure.class,
+                    () -> links.submitWorkbench(revision, first.sessionId(), wrongRelease, "ignored", "three",
+                            "third", null, null, true)).status);
+            assertEquals(1, service.calls.size());
+            assertTrue(gateway.calls.isEmpty());
+        }
+    }
+
+    @Test
     void singleSupervisorStaysOnGatewayAndRealTeamResumesOnlyOnBoundService() throws Exception {
         var db = database();
         var store = new ConfigurationStore(db);
@@ -228,6 +279,13 @@ class ExecutionRoutingTest {
             assertEquals(receipt, resumed.send(OWNER, id, "turn", prompt));
             assertEquals(1, service.turns.size());
             assertEquals(JSON.createObjectNode().put("message", prompt), service.turns.get(0));
+            int start = service.calls.size();
+            var accepted = resumed.sendWorkbench(OWNER, id, "workbench", prompt, null, null);
+            assertEquals("42", accepted.path("inputEventSeq").asText());
+            assertEquals("41", accepted.at("/studio/beforeSequence").asText());
+            assertEquals(accepted, resumed.sendWorkbench(OWNER, id, "workbench", prompt, null, null));
+            assertEquals(1, service.calls.size() - start);
+            assertTrue(service.calls.get(start).endsWith("/turns"));
             resumed.events(OWNER, id, "0");
             resumed.cancel(OWNER, id, "run");
             assertTrue(service.calls.contains("GET /api/v1/sessions/control/events"));
@@ -254,11 +312,164 @@ class ExecutionRoutingTest {
         }
     }
 
+    @Test
+    void publishedManagedChatUsesPinnedRegistrationOnlyOnOpen() throws Exception {
+        var fixture = new io.agentstudio.platform.channels.PublishedExecutionTest();
+        fixture.pins = directory.resolve("fixture");
+        try (var gateway = new Transport(true); var service = new Transport(false)) {
+            fixture.setup();
+            var owner = fixture.actor.principal();
+            var links = new ExecutionLinks(fixture.db.source, fixture.store, compiler(owner),
+                    client(gateway.endpoint(), SessionMode.EXECUTION))
+                    .nativeAgentScope(client(service.endpoint(), SessionMode.OFF));
+            fixture.publications = new io.agentstudio.platform.applications.AgentPublications(
+                    fixture.store, fixture.resources, links::prepareConfiguration);
+            fixture.app = fixture.store.save(owner, null, null, "pinned", definition(true)).path("id").asText();
+            fixture.publish(1, 0);
+            var deployment = fixture.db.read(c -> fixture.publications.pointer(c, fixture.actor, fixture.app, false))
+                    .get("id").toString();
+            var release = fixture.store.byPlazaDeployment(owner, deployment, true);
+            assertEquals(1, release.revision().registration().path("officialDefinitionVersion").asInt());
+            service.calls.clear();
+            var first = links.submitWorkbench(release.revision(), null, release.releaseId(),
+                    "new", "one", "hello", null, null, true);
+            assertEquals(List.of("POST /api/v1/chats/registered", "POST /api/v1/chats/chat/turns"), service.calls);
+            var next = fixture.store.byPlazaDeployment(owner, deployment, false);
+            assertNull(next.revision().registration());
+            service.calls.clear();
+            links.submitWorkbench(next.revision(), first.sessionId(), next.releaseId(),
+                    "unused", "two", "next", null, null, true);
+            assertEquals(List.of("POST /api/v1/chats/chat/turns"), service.calls);
+            service.calls.clear();
+            try (var dispatcher = new WorkbenchDispatch(fixture.db,
+                    io.agentstudio.platform.commons.concurrent.StudioExecutors.defaults())) {
+                links.workbenchDispatch(dispatcher);
+                String publishedKey = ConfigurationStore.hash("web:" + deployment + ":widget");
+                String turnKey = ConfigurationStore.hash("published-turn:" + publishedKey);
+                String sid = links.startWorkbench(release.revision(), null, release.releaseId(),
+                        "new-fast", turnKey, "widget", "hello", null, null).path("sessionId").asText();
+                JsonNode accepted = dispatcher.status(owner, sid, "widget", deployment);
+                assertTrue(accepted.path("accepted").asBoolean(), accepted.toString());
+                assertEquals("widget", accepted.at("/receipt/studio/requestKey").asText());
+                assertThrows(ConfigurationStore.Failure.class, () -> dispatcher.status(owner, sid, turnKey, null));
+                assertEquals(List.of("POST /api/v1/chats/registered", "POST /api/v1/chats/chat/turns"), service.calls);
+            }
+            service.calls.clear();
+            service.pinResponse = 2;
+            assertEquals("PUBLICATION_CONFIGURATION_MISMATCH",
+                    assertThrows(ConfigurationStore.Failure.class, () -> links.submitWorkbench(
+                        release.revision(), null, release.releaseId(), "fresh", "three", "no", null, null, true))
+                        .getMessage());
+            assertEquals(List.of("POST /api/v1/chats/registered"), service.calls);
+            assertTrue(gateway.calls.isEmpty());
+        } finally {
+            fixture.stop();
+        }
+    }
+
+    @Test
+    void workbenchClaimPrecedesReceiptAndNeverResubmits() throws Exception {
+        var fixture = new io.agentstudio.platform.channels.PublishedExecutionTest();
+        fixture.pins = directory.resolve("deferred");
+        try (var gateway = new Transport(true); var service = new Transport(false)) {
+            fixture.setup();
+            var owner = fixture.actor.principal();
+            var links = new ExecutionLinks(fixture.db.source, fixture.store, compiler(owner),
+                    client(gateway.endpoint(), SessionMode.EXECUTION))
+                    .nativeAgentScope(client(service.endpoint(), SessionMode.OFF));
+            try (var dispatcher = new WorkbenchDispatch(fixture.db,
+                    io.agentstudio.platform.commons.concurrent.StudioExecutors.defaults())) {
+                links.workbenchDispatch(dispatcher);
+                var app = fixture.store.save(owner, null, null, "test", definition(true)).path("id").asText();
+                var revision = fixture.store.byRevision(owner, app, 1);
+                service.block = new java.util.concurrent.CountDownLatch(1);
+                var first = links.startWorkbench(revision, null, null, "one", "one", "one", "hello", null, null);
+                String id = first.get("sessionId").asText();
+                assertFalse(first.has("accepted"));
+                assertEquals("submitting", first.get("state").asText());
+                assertEquals(first, links.startWorkbench(revision, null, null, "one", "one", "one", "hello", null, null));
+                assertEquals("IDEMPOTENCY_CONFLICT", assertThrows(ConfigurationStore.Failure.class, () ->
+                        links.startWorkbench(revision, null, null, "one", "one", "one", "different", null, null)).getMessage());
+                assertEquals("submitting", dispatcher.status(owner, id, "one", null).path("state").asText());
+                service.block.countDown();
+                JsonNode admitted = dispatcher.status(owner, id, "one", null);
+                assertTrue(admitted.path("accepted").asBoolean(), admitted.toString());
+                assertEquals("42", admitted.at("/receipt/inputEventSeq").asText());
+                assertEquals("one", admitted.at("/receipt/studio/requestKey").asText());
+                assertEquals(1, service.turns.size());
+                assertThrows(ConfigurationStore.Failure.class, () -> dispatcher.status(OWNER, id, "one", null));
+                assertThrows(ConfigurationStore.Failure.class, () -> dispatcher.status(owner, id, "one", UUID.randomUUID().toString()));
+                service.calls.clear();
+                links.startWorkbench(revision, id, null, "two", "two", "two", "next", null, null);
+                assertTrue(dispatcher.status(owner, id, "two", null).path("accepted").asBoolean());
+                assertEquals(List.of("POST /api/v1/chats/chat/turns"), service.calls);
+                service.calls.clear();
+                String newId = links.startWorkbench(revision, null, null, "three", "three", "three",
+                        "new", null, null).path("sessionId").asText();
+                assertTrue(dispatcher.status(owner, newId, "three", null).path("accepted").asBoolean());
+                assertEquals(List.of("POST /api/v1/chats/registered", "POST /api/v1/chats/chat/turns"), service.calls);
+                service.pinResponse = 2;
+                String denied = links.startWorkbench(revision, null, null, "four", "four", "four",
+                        "new", null, null).path("sessionId").asText();
+                assertEquals("rejected",dispatcher.status(owner, denied, "four", null).path("state").asText());
+                assertEquals(3, service.turns.size());
+            }
+        } finally { fixture.stop(); }
+    }
+
+    @Test
+    void waitingForNativeTextReadsOnlyTheVerifiedTailAndNeverCachesPreview() throws Exception {
+        var f = new io.agentstudio.platform.channels.PublishedExecutionTest();
+        f.pins = directory.resolve("live");
+        try (var gateway = new Transport(true); var service = new Transport(false)) {
+            f.setup();
+            var owner = f.actor.principal();
+            var links = new ExecutionLinks(f.db.source, f.store, compiler(owner),
+                    client(gateway.endpoint(), SessionMode.EXECUTION))
+                    .nativeAgentScope(client(service.endpoint(), SessionMode.OFF));
+            var app = f.store.save(owner, null, null, "test", definition(true)).path("id").asText();
+            var id = links.createDebugSession(owner, app, 1, "first", null).path("id").asText();
+            String run = UUID.randomUUID().toString();
+            var projection = new LegacyExecutionProjection(f.db, f.store, links);
+            var events = JSON.createArrayNode();
+            events.addObject().put("type","user.message").put("seq",1).put("id","input")
+                    .putObject("payload").put("text","hello");
+            events.addObject().put("type","session.run_started").put("seq",2).put("id","start")
+                    .putObject("payload").put("run_id",run);
+            events.addObject().put("type","span.model_request_start").put("sessionId","worker")
+                    .put("seq",3).put("id","open").putObject("payload").put("reply_id","r").put("run_id",run);
+            service.preview = JSON.createObjectNode().put("runId",run).put("sessionId","worker")
+                    .put("eventId","evt_" + "1".repeat(32)).put("replyId","r").put("text","first");
+            service.timeline = events;
+            var first = Jdbc.node(projection.workbenchEvents(f.actor, id, run, null, "0", true));
+            assertEquals("first", first.at("/replyPreview/text").asText());
+            service.preview = service.preview.deepCopy().put("text","first + fresh");
+            var second = Jdbc.node(projection.workbenchEvents(f.actor, id, run, null, "3", true));
+            assertTrue(second.path("unchanged").asBoolean());
+            assertFalse(second.has("run"));
+            assertEquals("first + fresh", second.at("/replyPreview/text").asText());
+            assertEquals(List.of(0,2), service.readAfter);
+            service.timeline = events.deepCopy().add(JSON.createObjectNode().put("type","session.status_idle")
+                    .put("seq",4).put("id","done"));
+            var changed = Jdbc.node(projection.workbenchEvents(f.actor, id, run, null, "3", true));
+            assertEquals("4", changed.path("nextCursor").asText());
+            assertTrue(changed.has("run"));
+            assertFalse(changed.has("replyPreview"));
+            assertEquals(List.of(0,2,2,0), service.readAfter);
+        } finally { f.stop(); }
+    }
+
     /** Distinct HTTP endpoints make accidental crossover observable even with matching agent IDs. */
     private static final class Transport implements AutoCloseable {
         private final HttpServer server;
         private final boolean scoped;
         private final String control;
+        private volatile JsonNode registered;
+        private volatile int pinResponse = 1;
+        private volatile JsonNode timeline;
+        private volatile ObjectNode preview;
+        private final List<Integer> readAfter = new CopyOnWriteArrayList<>();
+        private volatile java.util.concurrent.CountDownLatch block;
         private final List<String> calls = new CopyOnWriteArrayList<>();
         private final List<String> files = new CopyOnWriteArrayList<>();
         private final List<JsonNode> turns = new CopyOnWriteArrayList<>();
@@ -296,7 +507,10 @@ class ExecutionRoutingTest {
                             .put("runner", "harness").put("available", true).put("enabled", true)
                             .putArray("capabilities").add("execution-isolation");
                 } else if (path.startsWith("/api/v1/agents/")) {
-                    status = 404;
+                    if (registered != null && path.equals("/api/v1/agents/" + registered.at("/agent/id").asText() + "/definition")
+                            && request.getRequestURI().getQuery().contains("includeAgent=true"))
+                        result = registered;
+                    else status = 404;
                 } else if (path.equals("/api/workspaces")) {
                     response.put("id", "workspace");
                 } else if (path.endsWith("/file")) {
@@ -307,15 +521,33 @@ class ExecutionRoutingTest {
                     var agent = response.putObject("agent").put("status", "active");
                     for (String key : List.of("id", "tenant", "namespace", "agentKey")) agent.set(key, body.get(key));
                     response.set("definition", ((ObjectNode) body.get("definition")).put("version", 1));
+                    registered = response.deepCopy();
+                } else if (path.equals("/api/v1/chats/registered")) {
+                    if (!body.path("agentKey").equals(registered.at("/agent/agentKey"))
+                            || !body.path("agentId").equals(registered.at("/agent/id"))
+                            || !body.path("definitionVersion").equals(registered.at("/definition/version"))) status = 409;
+                    response.put("definitionVersion", pinResponse)
+                            .set("chat", receipt().put("id", "chat").set("agentId", body.get("agentId")));
                 } else if (path.equals("/api/v1/chats")) {
                     response.set("chat", receipt().put("id", "chat").set("agentId", body.get("agentId")));
                 } else if (scoped && path.endsWith("/cursor")) {
                     response.put("sessionId", control).put("lastSequence", "27");
                 } else if (path.endsWith("/turns")) {
+                    if (block != null) {
+                        try { block.await(5, java.util.concurrent.TimeUnit.SECONDS); }
+                        catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+                    }
                     turns.add(body);
-                    result = receipt().put("accepted", true).put("runId", "run").put("chatId", "chat");
+                    result = receipt().put("accepted", true).put("runId", "run").put("chatId", "chat")
+                            .put("inputEventSeq", "42");
                 } else if (path.startsWith("/api/sessions/") && request.getRequestMethod().equals("GET")) {
-                    if ("after=0&reply_preview=true".equals(request.getRequestURI().getQuery())) {
+                    if (timeline != null) {
+                        int after = Integer.parseInt(request.getRequestURI().getQuery().split("&")[0].substring(6));
+                        readAfter.add(after);
+                        var page = response.putArray("events");
+                        for (var event : timeline) if (event.path("seq").asLong() > after) page.add(event);
+                        response.set("replyPreview", preview);
+                    } else if ("after=0&reply_preview=true".equals(request.getRequestURI().getQuery())) {
                         response.putArray("events");
                         response.putObject("replyPreview").put("text", "正在生成");
                     } else result = JSON.createArrayNode();

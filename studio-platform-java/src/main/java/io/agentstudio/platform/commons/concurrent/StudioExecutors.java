@@ -16,6 +16,7 @@ public final class StudioExecutors {
     public enum Lane {
         TRANSPORT(2, 64),
         HTTP(16, 64),
+        CHAT_DISPATCH(12, 24),
         STREAM(12, 8),
         MODEL(4, 32),
         TEST_SUBMIT(2, 8),

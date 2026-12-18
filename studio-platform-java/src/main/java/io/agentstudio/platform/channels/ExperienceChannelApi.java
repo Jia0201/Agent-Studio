@@ -218,7 +218,7 @@ public final class ExperienceChannelApi {
                                     consumer.runtimePrincipal(),
                                     ConfigurationStore.hash(
                                             "experience-session:"
-                                                    + bound.path("bindingId").asText()))
+                                                    + bound.path("bindingId").asText()), files)
                             .path("id")
                             .asText();
             RequestFields.uuid(session);
@@ -308,6 +308,7 @@ public final class ExperienceChannelApi {
         var files = ChannelFiles.handle(
                 x, "/api/mobile/experience-channel",
                 execution == null ? null : execution.sessionFiles(),
+                () -> execution.currentFiles(grant(c.snapshot()), c.runtimePrincipal()),
                 c.runtimePrincipal(),
                 session -> {
                     var snapshot = fixed(c, binding(c, session));

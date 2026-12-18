@@ -263,6 +263,8 @@ class ExternalAgentStreamTest {
                 "sessionIsolation", "execution", "runtimes", List.of(Map.of("id", "agentscope",
                 "runner", "harness", "engineId", engine, "available", true, "enabled", true,
                 "capabilities", List.of("execution-isolation")))))));
+        f.server.createContext(prefix + "v1/sessions/" + runtime + "/cursor", x -> reply(x, 200,
+                node(Map.of("sessionId", runtime, "lastSequence", Integer.toString(events.size())))));
         f.server.createContext(prefix + "sessions/" + runtime + "/events", x -> reply(x, 200, events));
         f.server.createContext(prefix + "v1/chats/csv-chat/turns", x -> {
             f.turns.incrementAndGet();

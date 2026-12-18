@@ -17,10 +17,41 @@ import java.util.List;
 import java.util.UUID;
 
 class JdbcTimingTest {
+    @Test
+    void replyCountsBelongOnlyToTheCurrentRequest() {
+        try (var surrounding = JdbcTiming.begin()) {
+            try (var request = JdbcTiming.begin()) {
+                assertFalse(request.fields().contains("replyPreviewChars"));
+                JdbcTiming.recordReplyCounts(3, 0);
+                assertTrue(request.fields().endsWith(" replyPreviewChars=3 deltaCount=0"));
+            }
+            assertFalse(surrounding.fields().contains("replyPreviewChars"));
+            assertFalse(surrounding.fields().contains("deltaCount"));
+        }
+    }
+
     private static JdbcDataSource source() {
         var source = new JdbcDataSource();
         source.setURL("jdbc:h2:mem:private-db-" + UUID.randomUUID() + ";MODE=MySQL");
         return source;
+    }
+
+    @Test
+    void debugCheckpointsReportOnlyLocalCountsAndTimes() throws Exception {
+        try (var timing = JdbcTiming.begin()) {
+            JdbcTiming.mark(JdbcTiming.TurnPhase.CLAIM);
+            assertFalse(timing.fields().contains("turnPhases"));
+            JdbcTiming.mark(JdbcTiming.TurnPhase.AUTH);
+            try (var connection = JdbcTiming.borrow(source()); var statement = connection.createStatement()) {
+                statement.execute("SELECT 'sensitive'");
+                statement.execute("SELECT 2");
+                JdbcTiming.mark(JdbcTiming.TurnPhase.VALIDATE);
+                statement.execute("SELECT 3");
+                JdbcTiming.mark(JdbcTiming.TurnPhase.RESUME);
+            }
+            assertTrue(timing.fields().matches(".*turnPhasesMsSql=AUTH:[0-9]+/0,VALIDATE:[0-9]+/2,RESUME:[0-9]+/1"));
+            assertFalse(timing.fields().contains("sensitive"));
+        }
     }
 
     @Test

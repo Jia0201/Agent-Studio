@@ -7,10 +7,13 @@ import com.fasterxml.jackson.databind.node.*;
 import com.sun.net.httpserver.HttpExchange;
 
 import io.agentstudio.platform.execution.ExecutionLinks;
+import io.agentstudio.platform.execution.WorkbenchDispatch;
 import io.agentstudio.platform.execution.DebugSessionHistory;
 import io.agentstudio.platform.execution.LegacyExecutionProjection;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.identity.WorkspaceScope;
+import io.agentstudio.platform.commons.logging.JdbcTiming;
+import io.agentstudio.platform.commons.logging.JdbcTiming.TurnPhase;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 import io.agentstudio.platform.resources.Resources;
 import io.agentstudio.platform.transport.HttpApi;
@@ -35,7 +38,7 @@ public final class AgentApplicationsApi {
     public AgentApplicationsApi(ConfigurationStore store, Resources resources,
             ExecutionLinks execution, java.util.concurrent.Executor readers) {
         this.store = store;
-        this.history = execution == null ? null : new DebugSessionHistory(resources.db, execution, readers);
+        this.history = execution == null ? null : new DebugSessionHistory(resources, execution, readers);
         this.resources = resources;
         this.definitions = new LegacyDefinitions(resources);
         this.execution = execution;
@@ -112,15 +115,17 @@ public final class AgentApplicationsApi {
             if (p.length >= 4 && p[3].equals("sessions")) {
                 runtime();
                 x.getResponseHeaders().set("Cache-Control", "private, no-store");
-                store.get(actor.principal(), id, null);
+                store.requireApplication(actor.principal(), id);
                 if (p.length == 4 && method.equals("GET"))
                     return HttpApi.ok(history.page(actor, id, query));
+                if (p.length == 5 && method.equals("GET"))
+                    return HttpApi.ok(history.summary(actor, id, query.get("deploymentId"), RequestFields.uuid(p[4])));
                 if (p.length == 5 && method.equals("DELETE"))
                     return HttpApi.ok(history.delete(actor, id, query.get("deploymentId"), RequestFields.uuid(p[4])));
             }
             if (p.length == 4 && p[3].equals("runs") && method.equals("GET")) {
                 runtime();
-                store.get(actor.principal(), id, null);
+                store.requireApplication(actor.principal(), id);
                 if (query.containsKey("sessionId") || query.containsKey("deploymentId"))
                     history.requireSession(actor, id, query.get("deploymentId"), query.getOrDefault("sessionId", ""));
                 return HttpApi.ok(
@@ -134,6 +139,7 @@ public final class AgentApplicationsApi {
             }
         }
         if (path.equals("/agent-runs") && method.equals("POST")) {
+            JdbcTiming.mark(TurnPhase.AUTH);
             runtime();
             var body = HttpApi.body(x, 4 << 20);
             fields(body, "applicationVersionId", "sessionId", "input", "attachments", "fileAccess", "scriptMode");
@@ -141,32 +147,26 @@ public final class AgentApplicationsApi {
             String key = x.getRequestHeaders().getFirst("Idempotency-Key");
             if (key == null || !key.matches("[A-Za-z0-9_-]{1,64}"))
                 throw fail(400, "IDEMPOTENCY_KEY_REQUIRED");
-            var saved = version(actor, required(body, "applicationVersionId", 64));
+            var revision = store.byVersion(actor.principal(), RequestFields.uuid(required(body, "applicationVersionId", 64)));
+            var saved = revision.saved();
             execution.checkAttachments(saved, files);
             var python = execution.pythonTurn(actor.principal(), saved, body.get("scriptMode"));
-            String agentId = saved.path("id").asText(), sessionId;
-            if (body.hasNonNull("sessionId")) {
-                sessionId = RequestFields.uuid(body.path("sessionId").asText());
-                var session = execution.session(actor.principal(), sessionId);
-                if (!session.path("agentId").asText().equals(agentId))
-                    throw fail(409, "SESSION_AGENT_MISMATCH");
-                if (!execution.debugSession(actor.principal(), sessionId)) throw fail(404, "SESSION_NOT_FOUND");
-                if (session.path("configurationRevision").asLong()
-                        != saved.path("revision").asLong())
-                    throw fail(409, "SESSION_CONFIGURATION_CHANGED");
-            } else
-                sessionId =
-                        execution
-                                .createDebugSession(
-                                        actor.principal(),
-                                        agentId,
-                                        saved.path("revision").asLong(),
-                                        key, python)
-                                .path("id")
-                                .asText();
-            var receipt =
-                    execution.send(
-                            actor.principal(), sessionId, key, required(body, "input", 32768), files, python);
+            JdbcTiming.mark(TurnPhase.VALIDATE);
+            String preference = x.getRequestHeaders().getFirst("Prefer");
+            if (execution.deferred(preference)) {
+                var ticket = execution.startWorkbench(revision, body.path("sessionId").asText(null), null,
+                        key, key, key, required(body, "input", 32768), files, python);
+                x.getResponseHeaders().set("Preference-Applied", WorkbenchDispatch.PREFERENCE);
+                JdbcTiming.reportTurnTiming(x);
+                return new HttpApi.Result(202, ticket);
+            }
+            boolean async = "respond-async".equalsIgnoreCase(preference)
+                    || WorkbenchDispatch.PREFERENCE.equalsIgnoreCase(preference);
+            var submission = execution.submitWorkbench(revision, body.path("sessionId").asText(null), null,
+                    key, key, required(body, "input", 32768), files, python, async);
+            String sessionId = submission.sessionId();
+            var receipt = submission.receipt();
+            JdbcTiming.mark(TurnPhase.ACK);
             var response =
                     ConfigurationStore.JSON
                             .createObjectNode()
@@ -176,7 +176,9 @@ public final class AgentApplicationsApi {
             response.putNull("run");
             // A session watermark may also precede a different client's Run. Only the
             // acknowledged inbound event identifies this request. Admission can happen later.
-            if (receipt.hasNonNull("inputEventSeq")) {
+            if (async) {
+                x.getResponseHeaders().set("Preference-Applied", "respond-async");
+            } else if (receipt.hasNonNull("inputEventSeq")) {
                 var matched =
                         acknowledgedRun(
                                 projection.sessionRuns(actor, sessionId),
@@ -185,20 +187,24 @@ public final class AgentApplicationsApi {
                                 sessionId,
                                 versionId(saved));
                 if (matched != null) response.set("run", matched);
+                JdbcTiming.mark(TurnPhase.MATCH);
             }
+            JdbcTiming.reportTurnTiming(x);
             return new HttpApi.Result(202, response);
         }
         if (p.length >= 3 && p[1].equals("agent-runs")) {
             runtime();
             String runId = RequestFields.uuid(p[2]);
+            if (p.length == 4 && p[3].equals("events") && method.equals("GET")) {
+                x.getResponseHeaders().set("Cache-Control", "private, no-store");
+                return HttpApi.ok(projection.workbenchEvents(actor, query.get("sessionId"),
+                        runId, query.get("attemptId"), query.getOrDefault("after", "0"),
+                        "return=minimal".equalsIgnoreCase(x.getRequestHeaders().getFirst("Prefer"))));
+            }
             var located =
                     projection.locate(actor, query.get("sessionId"), runId, query.get("attemptId"));
             String sessionId = located.path("sessionId").asText();
             if (p.length == 3 && method.equals("GET")) return HttpApi.ok(Map.of("run", located));
-            if (p.length == 4 && p[3].equals("events") && method.equals("GET"))
-                return HttpApi.ok(
-                        projection.workbenchEvents(
-                                actor, sessionId, runId, query.getOrDefault("after", "0")));
             if (p.length == 5 && p[3].equals("tool-confirmations") && method.equals("POST")) {
                 if (!sessionId.equals(query.get("sessionId"))) throw fail(400, "SESSION_ID_REQUIRED");
                 return new HttpApi.Result(202, execution.decide(actor.principal(), sessionId, runId,
@@ -213,6 +219,12 @@ public final class AgentApplicationsApi {
             runtime();
             return HttpApi.ok(Map.of("run", projection.locateTrace(actor, query.get("sessionId"), p[2])));
         }
+        if (p.length == 4 && p[1].equals("agent-sessions") && p[3].equals("submission") && method.equals("GET")) {
+            runtime();
+            x.getResponseHeaders().set("Cache-Control", "private, no-store");
+            return HttpApi.ok(execution.submissionStatus(actor.principal(), p[2],
+                    query.get("requestKey"), query.get("deploymentId")));
+        }
         if (p.length == 4 && p[1].equals("agent-sessions") && p[3].equals("runs") && method.equals("GET")) {
             runtime();
             return HttpApi.ok(Map.of("items", projection.sessionRuns(actor, RequestFields.uuid(p[2]))));
@@ -224,15 +236,11 @@ public final class AgentApplicationsApi {
         if (p.length >= 3 && p[1].equals("agent-attempts") && method.equals("GET")) {
             runtime();
             String attemptId = RequestFields.uuid(p[2]);
+            if (p.length == 4 && p[3].equals("events"))
+                return HttpApi.ok(projection.attemptEvents(actor, query.get("sessionId"),
+                        attemptId, query.getOrDefault("after", "0")));
             var located = projection.locate(actor, query.get("sessionId"), null, attemptId);
             if (p.length == 3) return HttpApi.ok(Map.of("run", located));
-            if (p.length == 4 && p[3].equals("events"))
-                return HttpApi.ok(
-                        projection.events(
-                                actor,
-                                located.path("sessionId").asText(),
-                                located.path("id").asText(),
-                                query.getOrDefault("after", "0")));
         }
         return null;
     }
@@ -532,36 +540,7 @@ public final class AgentApplicationsApi {
 
     JsonNode version(Accounts.Actor a, String version) throws Exception {
         RequestFields.uuid(version);
-        // Match the exact presentation.versionId, even on snapshots predating field_path.
-        String matchesVersion =
-                "EXISTS (SELECT 1 FROM studio_value_node p JOIN studio_value_node v"
-                        + " ON v.root_id=p.root_id AND v.parent_id=p.id"
-                        + " WHERE p.root_id=r.definition_json AND p.parent_id=p.root_id"
-                        + " AND p.field_name='presentation' AND p.value_type='object'"
-                        + " AND v.field_name='versionId' AND v.value_type='string'"
-                        + " AND v.value_text=?)";
-        var candidates =
-                resources.db.read(
-                        c ->
-                                rows(
-                                        c,
-                                        "SELECT"
-                                            + " r.tenant_id,r.workspace_id,r.agent_id,r.revision,r.definition_json,r.content_sha256,r.created_at,r.created_by"
-                                            + " FROM studio_agent_config_view r JOIN"
-                                            + " studio_agent_app_view a ON a.agent_id=r.agent_id AND"
-                                            + " a.tenant_id=r.tenant_id AND"
-                                            + " a.workspace_id=r.workspace_id WHERE a.tenant_id=?"
-                                            + " AND a.workspace_id=? AND a.created_by=? AND "
-                                                + matchesVersion,
-                                        a.tenantId(),
-                                        a.spaceId(),
-                                        a.userId(),
-                                        version));
-        for (var row : candidates) {
-            var saved = saved(row);
-            if (versionId(saved).equals(version)) return saved;
-        }
-        throw fail(404, "AGENT_VERSION_NOT_FOUND");
+        return store.byVersion(a.principal(), version).saved();
     }
 
     static String versionId(JsonNode saved) {

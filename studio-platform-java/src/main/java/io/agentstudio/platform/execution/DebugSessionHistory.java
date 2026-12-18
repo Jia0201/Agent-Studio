@@ -8,12 +8,13 @@ import io.agentstudio.platform.context.WorkspacePrincipal;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 import io.agentstudio.platform.persistence.Jdbc;
+import io.agentstudio.platform.resources.Resources;
 import io.agentstudio.platform.validation.RequestFields;
 
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.*;
-import java.util.concurrent.*;
+import java.util.concurrent.Executor;
 
 /** Owner-only history. Server-reserved origins separate personal debugging and plaza releases. */
 public final class DebugSessionHistory {
@@ -27,28 +28,39 @@ public final class DebugSessionHistory {
             + SAME_SESSION + " AND " + ORIGIN_MARKER + " AND d.delivery_status='deleted')";
     static final String DEBUG = "EXISTS (SELECT 1 FROM studio_agent_delivery_view d WHERE "
             + SAME_SESSION + " AND d.request_key IN " + ORIGINS + " AND d.delivery_status='acknowledged')";
-    private static final String SCOPED = """
-             FROM studio_agent_session_view s
-            WHERE s.tenant_id=? AND s.workspace_id=? AND s.user_id=?
-              AND s.official_session_id IS NOT NULL
-              AND EXISTS (SELECT 1 FROM studio_agent_delivery_view d WHERE
-            """ + SAME_SESSION + " AND d.request_key IN (?,?) AND d.delivery_status='acknowledged')"
+    private static final String SESSIONS = """
+              FROM studio_agent_session_view s
+              JOIN studio_agent_delivery_view o ON o.tenant_id=s.tenant_id AND o.workspace_id=s.workspace_id
+               AND o.user_id=s.user_id AND o.session_id=s.session_id AND o.delivery_status='acknowledged'
+            """;
+    private static final String OWNER = """
+             WHERE s.tenant_id=? AND s.workspace_id=? AND s.user_id=?
+               AND s.official_session_id IS NOT NULL
+               AND NOT EXISTS (SELECT 1 FROM studio_agent_delivery_view d WHERE
+            """ + SAME_SESSION + " AND " + ORIGIN_MARKER + " AND d.request_key<>o.request_key)";
+    private static final String FILTER = OWNER + " AND o.request_key IN (?,?)"
             + " AND (?=0 OR s.configuration_revision=?)";
-    private static final String SELECT = "SELECT s.session_id,s.agent_id,s.created_at,"
+    private static final String COLUMNS = "SELECT s.session_id,s.agent_id,s.created_at,s.configuration_revision,"
+            + " s.official_session_id,s.official_runtime_session_id,s.engine,o.request_key AS origin,"
             + " (SELECT COUNT(*) FROM studio_agent_delivery_view d WHERE " + SAME_SESSION
             + " AND d.request_key NOT LIKE '%:%' AND d.delivery_status='acknowledged') AS admitted,"
             + " (SELECT COUNT(*) FROM studio_agent_delivery_view d WHERE " + SAME_SESSION
-            + " AND d.delivery_status NOT IN ('acknowledged','not_dispatched')) AS unresolved " + SCOPED;
+            + " AND d.delivery_status NOT IN ('acknowledged','not_dispatched')) AS unresolved ";
+    private static final String SELECT = COLUMNS + SESSIONS + FILTER;
+    // The index is a projection, never an authorization source or a deletion precondition.
+    private static final String PAGE = COLUMNS + ",v.value_text AS sealed_summary,h.digest AS summary_digest "
+            + SESSIONS + SessionSummaryIndex.JOIN + FILTER;
     private static final String UNKNOWN = "SESSION_STATE_UNKNOWN";
     private static final String ACTIVE = "SESSION_ACTIVE";
     private final Jdbc db;
     private final ExecutionLinks execution;
-    private final Executor readers;
+    private final SessionSummaryIndex index;
 
-    public DebugSessionHistory(Jdbc db, ExecutionLinks execution, Executor readers) {
-        this.db = db;
+    public DebugSessionHistory(Resources resources, ExecutionLinks execution, Executor readers) {
+        this.db = resources.db;
         this.execution = execution;
-        this.readers = readers;
+        this.index = new SessionSummaryIndex(resources, readers);
+        execution.sessionHistory = this;
     }
 
     static boolean activePlaza(Connection c, WorkspacePrincipal p, String id) throws SQLException {
@@ -140,40 +152,59 @@ public final class DebugSessionHistory {
         String filter = app == null ? "" : " AND s.agent_id=?";
         var sessions = db.tx(c -> {
             var scope = scope(c, actor, app, query.get("deploymentId"), false);
-            var count = one(c, "SELECT COUNT(*) AS n " + SCOPED + filter, scope.args());
+            var count = one(c, "SELECT COUNT(*) AS n " + SESSIONS + FILTER + filter, scope.args());
             result.put("total", number(count, "n"));
-            return rows(c, SELECT + filter + " ORDER BY s.created_at DESC,s.session_id DESC LIMIT ? OFFSET ?",
-                    scope.args(size, (page - 1) * size));
+            var args = new ArrayList<Object>();
+            args.add(SessionSummaryIndex.scope(actor.principal()));
+            Collections.addAll(args, scope.args(size, (page - 1) * size));
+            return rows(c, PAGE + filter + " ORDER BY s.created_at DESC,s.session_id DESC LIMIT ? OFFSET ?",
+                    args.toArray());
         });
-        // One deadline for the entire page. A slow runtime never hides the other sessions.
-        var pending = new ArrayList<CompletableFuture<ObjectNode>>();
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+        // Never fetch or schedule a transcript simply because its row was listed.
         for (var row : sessions) {
-            try {
-                pending.add(CompletableFuture.supplyAsync(() -> summary(actor, text(row, "agent_id"), row), readers));
-            } catch (RejectedExecutionException busy) {
-                pending.add(CompletableFuture.completedFuture(unavailable(row)));
-            }
-        }
-        try {
-            for (int i = 0; i < sessions.size(); i++) {
-                var row = sessions.get(i);
-                ObjectNode item;
-                try {
-                    item = pending.get(i).get(Math.max(1, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
-                } catch (TimeoutException | ExecutionException unavailable) {
-                    item = unavailable(row);
-                }
-                if (app == null) item.put("agentId", text(row, "agent_id"));
-                items.add(item);
-            }
-        } finally {
-            pending.forEach(f -> f.cancel(false));
+            var item = index.read(actor.principal(), row);
+            if (app == null) item.put("agentId", text(row, "agent_id"));
+            items.add(item);
         }
         return result;
     }
 
-    private static ObjectNode unavailable(Map<String, Object> row) {
+    /** An explicit request for a single visible session may populate its missing summary. */
+    public ObjectNode summary(Accounts.Actor actor, String app, String deployment, String id) throws Exception {
+        var row = db.read(c -> {
+            var scope = scope(c, actor, app, deployment, false);
+            var args = new ArrayList<Object>();
+            args.add(SessionSummaryIndex.scope(actor.principal()));
+            Collections.addAll(args, scope.args(id));
+            return one(c, PAGE + " AND s.agent_id=? AND s.session_id=?", args.toArray());
+        });
+        if (row == null) throw fail(404, "SESSION_NOT_FOUND");
+        var stored = index.read(actor.principal(), row);
+        if (!stored.path("summaryPending").asBoolean()) return stored;
+        return liveSummary(actor.principal(), row, true);
+    }
+
+    /** Called only with a complete authorized runtime snapshot, after private markers were stripped. */
+    public void observe(WorkspacePrincipal owner, JsonNode link, JsonNode raw) {
+        index.observe(owner, link, raw);
+    }
+
+    void firstAccepted(WorkspacePrincipal owner, JsonNode link, String input) {
+        index.firstAccepted(owner, link, title(input));
+    }
+
+    static Map<String, Object> observed(Connection c, WorkspacePrincipal owner, JsonNode link) throws SQLException {
+        return one(c, COLUMNS + SESSIONS + OWNER
+                + " AND (o.request_key IN " + ORIGINS + " OR o.request_key LIKE 'origin:plaza:%')"
+                + " AND s.session_id=? AND s.agent_id=? AND s.configuration_revision=?"
+                + " AND s.official_session_id=? AND s.official_runtime_session_id=? AND s.engine=?",
+                owner.tenantId(), owner.workspaceId(), owner.userId(), link.path("id").textValue(),
+                link.path("agentId").textValue(), link.path("configurationRevision").asLong(),
+                link.path("officialSessionId").textValue(), link.path("officialRuntimeSessionId").textValue(),
+                link.path("engine").textValue());
+    }
+
+    static ObjectNode unavailable(Map<String, Object> row) {
         return ConfigurationStore.JSON.createObjectNode()
                 .put("sessionId", text(row, "session_id")).put("title", "未命名会话")
                 .put("createdAt", text(row, "created_at")).put("updatedAt", text(row, "created_at"))
@@ -181,55 +212,73 @@ public final class DebugSessionHistory {
                 .put("canDelete", false).put("deleteBlockedReason", UNKNOWN);
     }
 
-    private ObjectNode summary(Accounts.Actor actor, String app, Map<String, Object> row) {
-        var item = unavailable(row);
-        String id = text(row, "session_id");
+    private ObjectNode liveSummary(WorkspacePrincipal owner, Map<String, Object> row, boolean remember) {
         try {
-            var raw = execution.historyEvents(actor.principal(), id);
-            var runs = LegacyExecutionProjection.runs(node(Map.of("id", id)), node(Map.of("id", app)), raw);
-            var roots = new HashSet<String>();
-            for (var event : raw)
-                if (LegacyExecutionProjection.root(event)
-                        && LegacyExecutionProjection.type(event).equals("session.run_started"))
-                    roots.add(event.at("/payload/run_id").asText());
-            String reason = number(row, "unresolved") != 0 || roots.size() != number(row, "admitted")
-                    || roots.isEmpty() ? UNKNOWN : null;
-            JsonNode last = null;
-            boolean titled = false;
-            for (var run : runs) {
-                if (!roots.contains(run.path("id").asText())) continue;
-                last = run;
-                if (!titled && !run.path("input").asText().isBlank()) {
-                    String title = run.path("input").asText().replaceAll("[\\s\\p{Cntrl}]+", " ").strip();
-                    if (!title.isEmpty()) {
-                        item.put("title", title.substring(0, title.offsetByCodePoints(0,
-                                Math.min(60, title.codePointCount(0, title.length())))));
-                        titled = true;
-                    }
-                }
-                String state = run.path("status").asText();
-                if (state.equals("running") || state.equals("interrupt_requested")) reason = ACTIVE;
-                else if (!ACTIVE.equals(reason) && (!Set.of("succeeded", "failed", "cancelled", "timed_out").contains(state)
-                        || run.path("errorCode").asText("").endsWith("_UNKNOWN"))) reason = UNKNOWN;
+            var raw = execution.historyEvents(owner, text(row, "session_id"));
+            var item = project(owner, row, raw);
+            if (remember) {
+                if (!item.hasNonNull("lastRunId")) return item.put("summaryPending", true);
+                index.remember(owner, row, raw, item);
             }
-            if (last == null) return item;
-            String runId = last.path("id").asText();
-            item.put("lastRunId", runId);
-            if (LegacyExecutionProjection.uuid(runId))
-                item.put("traceId", OfficialRunExport.traceId(actor.principal(), id, runId));
-            for (String field : List.of("endedAt", "startedAt", "createdAt"))
-                if (!last.path(field).asText().isBlank()) {
-                    item.put("updatedAt", last.get(field).asText());
-                    break;
-                }
-            if (reason == null) {
-                item.put("canDelete", true).remove("deleteBlockedReason");
-            } else item.put("deleteBlockedReason", reason);
             return item;
         } catch (Exception unavailable) {
             if (unavailable instanceof InterruptedException) Thread.currentThread().interrupt();
-            return unavailable(row);
+            return unavailable(row).put("summaryPending", true);
         }
+    }
+
+    static String title(String input) {
+        String text = input.replaceAll("[\\s\\p{Cntrl}]+", " ").strip();
+        return text.substring(0, text.offsetByCodePoints(0, Math.min(60, text.codePointCount(0, text.length()))));
+    }
+
+    static ObjectNode project(WorkspacePrincipal owner, Map<String, Object> row, JsonNode raw) {
+        var item = unavailable(row);
+        String id = text(row, "session_id");
+        var runs = LegacyExecutionProjection.runs(node(Map.of("id", id)),
+                node(Map.of("id", text(row, "agent_id"))), raw);
+        var roots = new HashSet<String>();
+        for (var event : raw) {
+            if (!LegacyExecutionProjection.root(event)
+                    || !LegacyExecutionProjection.type(event).equals("session.run_started")) continue;
+            String runId = event.at("/payload/run_id").asText("");
+            if (runId.isBlank() || runId.length() > 128 || !roots.add(runId)) return item;
+        }
+        // Do not present an earlier turn's trace as current when admissions outpace the transcript.
+        if (number(row, "unresolved") != 0 || roots.size() != number(row, "admitted") || roots.isEmpty())
+            return item;
+        String reason = null;
+        JsonNode last = null;
+        boolean titled = false;
+        for (var run : runs) {
+            if (!roots.contains(run.path("id").asText())) continue;
+            last = run;
+            if (!titled && !run.path("input").asText().isBlank()) {
+                String title = title(run.path("input").asText());
+                if (!title.isEmpty()) {
+                    item.put("title", title);
+                    titled = true;
+                }
+            }
+            String state = run.path("status").asText();
+            if (state.equals("running") || state.equals("interrupt_requested")) reason = ACTIVE;
+            else if (!ACTIVE.equals(reason) && (!Set.of("succeeded", "failed", "cancelled", "timed_out").contains(state)
+                    || run.path("errorCode").asText("").endsWith("_UNKNOWN"))) reason = UNKNOWN;
+        }
+        if (last == null) return item;
+        String runId = last.path("id").asText();
+        item.put("lastRunId", runId);
+        if (LegacyExecutionProjection.uuid(runId))
+            item.put("traceId", OfficialRunExport.traceId(owner, id, runId));
+        for (String field : List.of("endedAt", "startedAt", "createdAt"))
+            if (!last.path(field).asText().isBlank()) {
+                item.put("updatedAt", last.get(field).asText());
+                break;
+            }
+        if (reason == null) {
+            item.put("canDelete", true).remove("deleteBlockedReason");
+        } else item.put("deleteBlockedReason", reason);
+        return item;
     }
 
     private static Map<String, Object> scoped(Connection c, Scope scope, String id) throws SQLException {
@@ -245,7 +294,7 @@ public final class DebugSessionHistory {
     public Map<String, Object> delete(Accounts.Actor actor, String app, String deployment, String id) throws Exception {
         var scope = db.read(c -> scope(c, actor, app, deployment, false));
         var before = db.read(c -> scoped(c, scope, id));
-        var state = summary(actor, app, before);
+        var state = liveSummary(actor.principal(), before, false);
         if (!state.path("canDelete").asBoolean()) throw fail(409, state.path("deleteBlockedReason").asText());
         return db.tx(c -> {
             if (!scope.equals(scope(c, actor, app, deployment, true))) throw fail(409, UNKNOWN);

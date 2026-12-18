@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.agentstudio.platform.commons.logging.JdbcTiming;
 import io.agentstudio.platform.context.WorkspacePrincipal;
 import io.agentstudio.platform.persistence.ConfigurationApiTest;
 import io.agentstudio.platform.persistence.ConfigurationStore;
@@ -161,6 +162,34 @@ class PythonAnalysisTest {
                     """, document(c, json(receipt)), session, key);
             return request.put("memberKey", "main");
         });
+    }
+
+    @Test void emptyNativeFileGrantChecksUniqueSessionAndMembershipInOneRead() throws Exception {
+        nativeSession();
+        var grant = id();
+        try (var timing = JdbcTiming.begin()) {
+            assertTrue(files.begin(owner, official, grant, JSON.createArrayNode()).isEmpty());
+            assertEquals(1, timing.borrows());
+            // Session and IAM, idempotency check, value batch and receipt.
+            assertEquals(4, timing.statements());
+        }
+        assertTrue(files.begin(owner, official, grant, JSON.createArrayNode()).isEmpty());
+        var duplicate = id();
+        fixture.db.tx(c -> update(c, """
+                INSERT INTO studio_agent_session_view
+                 (tenant_id,workspace_id,user_id,session_id,official_session_id,official_runtime_session_id,
+                  agent_id,configuration_revision,engine,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)
+                """, owner.tenantId(), owner.workspaceId(), owner.userId(), duplicate, "other_control", official,
+                saved.path("id").asText(), 1L, "agentscope-service-java-2.0.5", Instant.now().toString()));
+        assertEquals("SESSION_FILE_NOT_FOUND", assertThrows(ConfigurationStore.Failure.class,
+                () -> files.begin(owner, official, grant, JSON.createArrayNode())).getMessage());
+        fixture.db.tx(c -> {
+            update(c, "DELETE FROM studio_agent_session_view WHERE session_id=?", duplicate);
+            return update(c, "UPDATE studio_org_space_member_view SET enabled=FALSE WHERE space_id=? AND user_id=?",
+                    owner.workspaceId(), owner.userId());
+        });
+        assertEquals("MANAGED_SESSION_FORBIDDEN", assertThrows(ConfigurationStore.Failure.class,
+                () -> files.begin(owner, official, grant, JSON.createArrayNode())).getMessage());
     }
 
     @Test void nativeTeamChecksReceiptOwnerEntryFilesAndActualRunApproval() throws Exception {

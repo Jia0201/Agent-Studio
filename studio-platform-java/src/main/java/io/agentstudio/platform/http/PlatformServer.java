@@ -531,6 +531,8 @@ public final class PlatformServer implements AutoCloseable {
                     "团队脚本目前仅在个人调试会话中可用。请在编排中移除脚本型 Skill 后再发布。";
             case "AGENTSCOPE_NATIVE_FILES_UNSUPPORTED" ->
                     "此会话未启用附件。请在工作台新建调试会话，或移除附件后重试。";
+            case "PUBLICATION_CONFIGURATION_MISMATCH" ->
+                    "当前发布版本与执行服务中的智能体配置不一致。请刷新广场，若仍无法发送，请联系发布者核对版本并重新发布。";
             case "PUBLICATION_LOAD_FAILED" -> publicationLoadMessage("");
             case "PUBLICATION_LOAD_RECEIPT_INVALID" ->
                     "无法确认执行服务加载的版本，正式版未切换。请联系管理员核对执行服务的配置回执。";

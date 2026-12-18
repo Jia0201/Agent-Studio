@@ -23,6 +23,7 @@ import io.agentstudio.platform.channels.MobileExperienceApi;
 import io.agentstudio.platform.channels.PublishedChannelsApi;
 import io.agentstudio.platform.channels.PublishedExecution;
 import io.agentstudio.platform.commons.concurrent.StudioExecutors;
+import io.agentstudio.platform.execution.WorkbenchDispatch;
 import io.agentstudio.platform.compilation.DefinitionCompiler;
 import io.agentstudio.platform.config.PlatformConfiguration;
 import io.agentstudio.platform.evaluation.EvaluationApi;
@@ -70,7 +71,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 /** Owns the lifecycle of background tasks created by the workbench. */
 record WorkbenchModules(
         WorkbenchApi api, AgentTestingApi testing, ModelApi models, StudioDirectoryApi directory,
-        InternalSkillAccess skillAccess, SessionFiles sessionFiles, ThreadPoolExecutor maintenance)
+        InternalSkillAccess skillAccess, SessionFiles sessionFiles, ThreadPoolExecutor maintenance, WorkbenchDispatch dispatch)
         implements AutoCloseable {
 
     static WorkbenchModules create(
@@ -173,6 +174,8 @@ record WorkbenchModules(
                 new StudioDirectoryApi(
                         resources, store, execution, pools, config.value("STUDIO_PLATFORM_REDIS_FILE"));
         var applications = new AgentApplicationsApi(store, resources, execution, directory.historyReaders());
+        var dispatch = new WorkbenchDispatch(resources.db, pools);
+        if (execution != null) execution.workbenchDispatch(dispatch);
         var maintenance = pools.workers(StudioExecutors.Lane.CHALLENGE_CLEANUP);
         try {
             var identity = new AccountApi(accounts, origins, secureCookie, avatars, true, maintenance);
@@ -224,7 +227,7 @@ record WorkbenchModules(
                             new RuntimeResourcesApi(resources)::handle,
                             archive::handle,
                             skills::handle,
-                            new PublishedChannelsApi(resources, published)::handle,
+                            new PublishedChannelsApi(published)::handle,
                             channels.routes.mobile()::bootstrap);
             var api =
                     new WorkbenchApi(
@@ -236,8 +239,9 @@ record WorkbenchModules(
                             models,
                             new ExternalAgentApi(resources, published, accounts));
             if (recoverModels) models.models.recover();
-            return new WorkbenchModules(api, testing, models, directory, access, files, maintenance);
+            return new WorkbenchModules(api, testing, models, directory, access, files, maintenance, dispatch);
         } catch (Exception error) {
+            dispatch.close();
             StudioExecutors.stop(maintenance);
             testing.close();
             models.close();
@@ -368,6 +372,7 @@ record WorkbenchModules(
 
     @Override
     public void close() {
+        dispatch.close();
         StudioExecutors.stop(maintenance);
         testing.close();
         models.close();

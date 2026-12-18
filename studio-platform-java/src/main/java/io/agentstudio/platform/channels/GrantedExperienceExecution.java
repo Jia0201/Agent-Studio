@@ -70,8 +70,14 @@ public final class GrantedExperienceExecution {
     }
 
     JsonNode createSession(Grant grant, WorkspacePrincipal consumer, String key) throws Exception {
+        return createSession(grant, consumer, key, null);
+    }
+
+    JsonNode createSession(Grant grant, WorkspacePrincipal consumer, String key, ArrayNode files)
+            throws Exception {
         RequestFields.requestKey(key);
-        configuration(grant, consumer);
+        var fixed = configuration(grant, consumer);
+        execution.checkPublishedAttachments(fixed, files);
         String sessionKey =
                 ConfigurationStore.hash(
                         "granted-session:"
@@ -113,14 +119,18 @@ public final class GrantedExperienceExecution {
         return execution == null ? null : execution.sessionFiles();
     }
 
+    SessionFiles currentFiles(Grant grant, WorkspacePrincipal consumer) throws Exception {
+        var fixed = configuration(grant, consumer);
+        return execution.publishedSessionFiles(fixed);
+    }
+
     JsonNode send(Grant grant, WorkspacePrincipal consumer, String sessionId,
             String input, String key, ArrayNode files) throws Exception {
         RequestFields.requestKey(key);
         if (input == null || input.isBlank() || input.length() > 32768)
             throw failure(400, "INVALID_MESSAGE");
-        configuration(grant, consumer);
         if (sessionId == null) {
-            sessionId = createSession(grant, consumer, key).path("id").asText();
+            sessionId = createSession(grant, consumer, key, files).path("id").asText();
         } else link(grant, consumer, sessionId);
         var receipt =
                 execution.sendGranted(grant.owner(),

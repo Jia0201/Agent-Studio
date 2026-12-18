@@ -24,6 +24,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -79,6 +81,69 @@ class BuilderPreviewGatewayTest {
             }
         } finally {
             server.stop(0);
+        }
+    }
+
+    @Test
+    void controlStreamRelaysSmallNativeFramesBeforeUpstreamCloses() throws Exception {
+        var origin = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var received = List.of(new CountDownLatch(1), new CountDownLatch(1));
+        var live = new AtomicInteger();
+        origin.createContext("/", exchange -> {
+            try (exchange) {
+                var path = exchange.getRequestURI().getPath();
+                if (path.equals("/api/v1/sessions/session/events/stream")) {
+                    exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
+                    exchange.sendResponseHeaders(200, 0);
+                    var output = exchange.getResponseBody();
+                    for (int i = 0; i < received.size(); i++) {
+                        output.write(("data: {\"seq\":" + i + "}\n\n").getBytes(StandardCharsets.UTF_8));
+                        output.flush();
+                        if (!received.get(i).await(3, TimeUnit.SECONDS)) return;
+                        live.incrementAndGet();
+                    }
+                } else {
+                    String body = path.equals("/api/v1/chats")
+                            ? "{\"chat\":{\"id\":\"chat\",\"sessionId\":\"session\",\"runtimeSessionId\":\"dp\"}}" : "{}";
+                    byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+                    exchange.sendResponseHeaders(200, bytes.length);
+                    exchange.getResponseBody().write(bytes);
+                }
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        origin.start();
+        URI base = URI.create("http://127.0.0.1:" + origin.getAddress().getPort());
+        var proxy = new AgentScopeProxyEngine(base, base, "synthetic-control", "synthetic-upstream");
+        var registry = new RuntimeRegistry(
+                RuntimeKind.AGENTSCOPE, Set.of(RuntimeKind.AGENTSCOPE), List.of(proxy));
+        var access = RuntimeAccess.load("127.0.0.1", Map.of(
+                "STUDIO_AGENT_RUNTIME_TOKEN", CONTROL, "STUDIO_AGENT_RUNTIME_INTERNAL_TOKEN", INTERNAL));
+        try (var gateway = new MultiRuntimeHttpServer("127.0.0.1", 0, registry, access)) {
+            gateway.start();
+            register(registry, "ordinary", "ordinary");
+            var uri = URI.create("http://127.0.0.1:" + gateway.port()
+                    + "/api/v1/sessions/session/events/stream?tenant=default&namespace=scope&after=0");
+            var connection = (java.net.HttpURLConnection) uri.toURL().openConnection(java.net.Proxy.NO_PROXY);
+            connection.setRequestProperty("Authorization", "Bearer " + CONTROL);
+            connection.setConnectTimeout(3000);
+            connection.setReadTimeout(3000);
+            try (var reader = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
+                for (int i = 0; i < received.size(); i++) {
+                    assertEquals("data: {\"seq\":" + i + "}", reader.readLine());
+                    assertEquals("", reader.readLine());
+                    received.get(i).countDown();
+                }
+                assertNull(reader.readLine());
+            } finally {
+                connection.disconnect();
+            }
+            assertEquals(2, live.get());
+        } finally {
+            received.forEach(CountDownLatch::countDown);
+            origin.stop(0);
         }
     }
 

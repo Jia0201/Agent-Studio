@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.agentstudio.contracts.ContractValidator;
 import io.agentstudio.platform.context.KnowledgeAccess;
 import io.agentstudio.platform.context.WorkspacePrincipal;
+import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.validation.RuntimePolicy;
 
 import java.nio.charset.StandardCharsets;
@@ -289,41 +290,145 @@ public class ConfigurationStore {
     }
 
     public JsonNode get(WorkspacePrincipal principal, String id, Long revision) throws Exception {
+        return load(principal, id, revision, null);
+    }
+
+    /** Request-local proof of a scoped, strategy-checked read. Never populated from request JSON. */
+    public static final class Revision {
+        private final WorkspacePrincipal owner;
+        private final JsonNode value;
+
+        private final JsonNode registration;
+
+        private Revision(WorkspacePrincipal owner, JsonNode value) {
+            this(owner, value, null);
+        }
+
+        private Revision(WorkspacePrincipal owner, JsonNode value, JsonNode registration) {
+            this.owner = owner;
+            this.value = value;
+            this.registration = registration;
+        }
+
+        public JsonNode registration() { return registration == null ? null : registration.deepCopy(); }
+
+        public WorkspacePrincipal owner() { return owner; }
+        public JsonNode saved() { return value.deepCopy(); }
+    }
+
+    public Revision byVersion(WorkspacePrincipal principal, String version) throws Exception {
+        return new Revision(principal, load(principal, null, null, Objects.requireNonNull(version)));
+    }
+
+    public Revision byRevision(WorkspacePrincipal principal, String id, long revision) throws Exception {
+        return new Revision(principal, get(principal, id, revision));
+    }
+
+    public record PlazaDeployment(String releaseId, Revision revision) {}
+
+    private static final String REVISION_COLUMNS =
+            "r.agent_id,r.revision,r.definition_json,r.content_sha256,r.created_at" + AgentStrategy.COLUMNS;
+
+    private static final String PLAZA_DEPLOYMENT = """
+            SELECT d.release_id,p.configuration_hash,p.load_receipt_json,%s
+              FROM studio_agent_deployment_view d
+              JOIN studio_agent_release_view p ON p.id=d.release_id AND p.tenant_id=d.tenant_id
+               AND p.space_id=d.space_id AND p.user_id=d.user_id AND p.agent_id=d.agent_id
+              JOIN studio_agent_app_view a ON a.tenant_id=d.tenant_id AND a.workspace_id=d.space_id
+               AND a.agent_id=d.agent_id AND a.created_by=d.user_id
+              LEFT JOIN studio_agent_config_view r ON r.tenant_id=d.tenant_id AND r.workspace_id=d.space_id
+               AND r.agent_id=d.agent_id AND r.revision=p.configuration_revision
+              %s
+             WHERE d.id=? AND d.tenant_id=? AND d.space_id=? AND d.user_id=?
+               AND EXISTS (%s AND u.id=? AND s.id=? AND t.id=?)
+            """.formatted(REVISION_COLUMNS, AgentStrategy.JOIN, Accounts.CONTEXT);
+
+    /** Only new chats need the release pin. Read both documents in the same value-node query. */
+    public PlazaDeployment byPlazaDeployment(WorkspacePrincipal principal, String deployment, boolean opening)
+            throws Exception {
+        try (var connection = database.connection();
+                var statement = Jdbc.statement(connection, PLAZA_DEPLOYMENT, deployment,
+                        principal.tenantId(), principal.workspaceId(), principal.userId(),
+                        principal.userId(), principal.workspaceId(), principal.tenantId());
+                var rows = statement.executeQuery()) {
+            if (!rows.next()) throw new Failure(404, "AGENT_DEPLOYMENT_NOT_FOUND");
+            // The left join distinguishes a missing revision from a missing or inaccessible deployment.
+            if (rows.getString("agent_id") == null) throw new Failure(404, "AGENT_NOT_FOUND");
+            Object definition = rows.getObject("definition_json");
+            Object receipt = opening ? rows.getObject("load_receipt_json") : null;
+            String body, pin;
+            if (definition instanceof Number d && receipt instanceof Number r) {
+                var values = RelationalValues.load(connection, List.of(d.longValue(), r.longValue()));
+                body = values.get(d.longValue());
+                pin = values.get(r.longValue());
+            } else {
+                body = RelationalValues.read(connection, definition);
+                pin = RelationalValues.read(connection, receipt);
+            }
+            var saved = readRevision(rows, body, null);
+            String hash = rows.getString("configuration_hash");
+            if (hash == null || !hash.equals(saved.path("contentSha256").textValue()))
+                throw new Failure(409, "PUBLICATION_CONFIGURATION_MISMATCH");
+            return new PlazaDeployment(rows.getString("release_id"),
+                    new Revision(principal, saved, pin == null ? null : JSON.readTree(pin)));
+        }
+    }
+
+    private JsonNode load(WorkspacePrincipal principal, String id, Long revision, String version) throws Exception {
+        // Match the exact presentation.versionId, even on snapshots predating field_path.
+        String matchesVersion =
+                "EXISTS (SELECT 1 FROM studio_value_node p JOIN studio_value_node v"
+                        + " ON v.root_id=p.root_id AND v.parent_id=p.id"
+                        + " WHERE p.root_id=r.definition_json AND p.parent_id=p.root_id"
+                        + " AND p.field_name='presentation' AND p.value_type='object'"
+                        + " AND v.field_name='versionId' AND v.value_type='string'"
+                        + " AND v.value_text=?)";
         String sql =
-                "SELECT"
-                    + " r.tenant_id,r.workspace_id,r.agent_id,r.revision,r.definition_json,r.content_sha256,r.created_at,r.created_by"
-                    + AgentStrategy.COLUMNS
+                "SELECT " + REVISION_COLUMNS
                     + " FROM studio_agent_config_view r"
                     + AgentStrategy.JOIN
                     + " JOIN studio_agent_app_view a ON"
                     + " r.tenant_id=a.tenant_id AND r.workspace_id=a.workspace_id AND"
                     + " r.agent_id=a.agent_id WHERE r.tenant_id=? AND r.workspace_id=? AND"
-                    + " r.agent_id=? AND a.created_by=? AND r.revision="
-                        + (revision == null ? "a.current_revision" : "?");
+                    + " a.created_by=? AND "
+                    + (version != null ? matchesVersion
+                            : "r.agent_id=? AND r.revision=" + (revision == null ? "a.current_revision" : "?"));
         try (var connection = database.connection();
                 var statement = connection.prepareStatement(sql)) {
             bindScope(statement, principal);
-            statement.setString(3, id);
-            statement.setString(4, principal.userId());
+            statement.setString(3, principal.userId());
+            statement.setString(4, version != null ? version : id);
             if (revision != null) statement.setLong(5, revision);
             try (var rows = statement.executeQuery()) {
-                if (!rows.next()) throw new Failure(404, "AGENT_NOT_FOUND");
-                ObjectNode result =
-                        JSON.createObjectNode()
-                                .put("id", id)
-                                .put("revision", Long.toString(rows.getLong("revision")))
-                                .put("status", "pending_publication")
-                                .put("contentSha256", rows.getString("content_sha256"))
-                                .put("createdAt", rows.getString("created_at"));
-                result.set(
-                        "definition",
-                        JSON.readTree(
-                                RelationalValues.read(
-                                        connection, rows.getObject("definition_json"))));
-                AgentStrategy.verify(rows, result.path("definition"));
-                return result;
+                if (!rows.next()) throw new Failure(404, version == null ? "AGENT_NOT_FOUND" : "AGENT_VERSION_NOT_FOUND");
+                return readRevision(rows, RelationalValues.read(connection, rows.getObject("definition_json")), version);
             }
         }
+    }
+
+    private static JsonNode readRevision(ResultSet rows, String body, String version) throws Exception {
+        ObjectNode result = JSON.createObjectNode()
+                .put("id", rows.getString("agent_id"))
+                .put("revision", Long.toString(rows.getLong("revision")))
+                .put("status", "pending_publication")
+                .put("contentSha256", rows.getString("content_sha256"))
+                .put("createdAt", rows.getString("created_at"));
+        result.set("definition", JSON.readTree(body));
+        if (version != null && !version.equals(result.at("/definition/presentation/versionId").textValue()))
+            throw new Failure(404, "AGENT_VERSION_NOT_FOUND");
+        AgentStrategy.verify(rows, result.path("definition"));
+        return result;
+    }
+
+    /** A session directory needs ownership, not the current agent definition or its resources. */
+    public void requireApplication(WorkspacePrincipal principal, String id) throws Exception {
+        if (database.read(c -> Jdbc.one(c, """
+                SELECT a.agent_id FROM studio_agent_app_view a
+                JOIN studio_agent_config_view r ON r.tenant_id=a.tenant_id AND r.workspace_id=a.workspace_id
+                  AND r.agent_id=a.agent_id AND r.revision=a.current_revision
+                WHERE a.tenant_id=? AND a.workspace_id=? AND a.created_by=? AND a.agent_id=?
+                """, principal.tenantId(), principal.workspaceId(), principal.userId(), id)) == null)
+            throw new Failure(404, "AGENT_NOT_FOUND");
     }
 
     public JsonNode list(WorkspacePrincipal principal) throws Exception {

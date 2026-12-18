@@ -96,20 +96,15 @@ final class ExecutionRouting {
                 binding(owner, id, agentId, revision));
     }
 
-    void restore(Connection c, WorkspacePrincipal owner, ObjectNode link) throws Exception {
+    void restore(WorkspacePrincipal owner, ObjectNode link, String status, String digest) throws Exception {
         if (!SessionMode.OFF.matches(link.path("officialSessionId").textValue(),
                 link.path("officialRuntimeSessionId").textValue())) return;
         String id = link.get("id").asText();
-        var row = Jdbc.one(c, """
-                SELECT request_sha256,delivery_status FROM studio_agent_delivery_view
-                 WHERE tenant_id=? AND workspace_id=? AND user_id=? AND session_id=?
-                   AND request_key='origin:managed'
-                """, owner.tenantId(), owner.workspaceId(), owner.userId(), id);
-        if (row == null) return;
+        if (status == null && digest == null) return;
         if (primary.mode() != SessionMode.EXECUTION || !ExecutionLinks.isAgentScopeEngine(link.get("engine").asText())
-                || !"acknowledged".equals(Jdbc.text(row, "delivery_status"))
+                || !"acknowledged".equals(status)
                 || !binding(owner, id, link.get("agentId").asText(), link.get("configurationRevision").asLong())
-                        .equals(Jdbc.text(row, "request_sha256")))
+                        .equals(digest))
             throw fail(409, "SANDBOX_SESSION_MODE_MISMATCH");
         link.put("runner", "managed");
     }

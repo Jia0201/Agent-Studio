@@ -322,6 +322,7 @@ public final class MobileChannelApi {
         var files = ChannelFiles.handle(
                 x, "/api/mobile/channel",
                 experience.execution == null ? null : experience.execution.sessionFiles(),
+                () -> experience.execution.currentFiles(a, app, false),
                 a.principal(),
                 session -> {
                     bound(consumer, session);

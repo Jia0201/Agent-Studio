@@ -5,6 +5,7 @@ import static io.agentstudio.platform.persistence.Jdbc.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.*;
 
+import io.agentstudio.platform.commons.logging.JdbcTiming;
 import io.agentstudio.platform.config.SessionMode;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.persistence.ConfigurationStore;
@@ -23,13 +24,21 @@ public final class LegacyExecutionProjection {
     final ConfigurationStore configurations;
     final ExecutionLinks execution;
     final DebugRunAssociations associations;
+    // Only verification digests, never messages, previews, tool parameters or credentials.
+    private final Map<String, LiveMarker> live = Collections.synchronizedMap(new LinkedHashMap<>(128, .75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, LiveMarker> entry) {
+            return size() > 512;
+        }
+    });
+    private record LiveMarker(long cursor, String digest, long observedAt) {}
 
     public LegacyExecutionProjection(
             Jdbc db, ConfigurationStore configurations, ExecutionLinks execution) {
         this.db = db;
         this.configurations = configurations;
         this.execution = execution;
-        this.associations = new DebugRunAssociations(db);
+        this.associations = execution != null && execution.debugRuns != null
+                ? execution.debugRuns : new DebugRunAssociations(db);
     }
 
     public ArrayNode list(Accounts.Actor a, String agentId, String selectedSession)
@@ -39,34 +48,39 @@ public final class LegacyExecutionProjection {
             var link = execution.session(a.principal(), RequestFields.uuid(selectedSession));
             if (!link.path("agentId").asText().equals(agentId))
                 throw fail(404, "SESSION_NOT_FOUND");
-            return sessionRuns(a, selectedSession);
+            return sessionRuns(a, link);
         }
-        var sessions =
+        // Legacy evidence pages open the latest session when there is no explicit selection.
+        // Browsing other sessions belongs to /sessions, which never reads a transcript.
+        var latest =
                 db.read(
                         c ->
-                                rows(
+                                one(
                                         c,
                                         "SELECT session_id FROM studio_agent_session_view s WHERE"
                                             + " tenant_id=? AND workspace_id=? AND user_id=? AND"
                                             + " agent_id=? AND official_session_id IS NOT NULL"
                                             + " AND " + DebugSessionHistory.DEBUG
-                                            + " ORDER BY created_at DESC LIMIT 10",
+                                            + " AND " + DebugSessionHistory.VISIBLE
+                                            + " ORDER BY created_at DESC, session_id DESC LIMIT 1",
                                         a.tenantId(),
                                         a.spaceId(),
                                         a.userId(),
                                         agentId));
-        for (var session : sessions) result.addAll(sessionRuns(a, text(session, "session_id")));
-        return result;
+        return latest == null ? result : sessionRuns(a, text(latest, "session_id"));
     }
 
     public ArrayNode sessionRuns(Accounts.Actor a, String sessionId) throws Exception {
-        var link = execution.session(a.principal(), sessionId);
+        return sessionRuns(a, execution.session(a.principal(), sessionId));
+    }
+
+    private ArrayNode sessionRuns(Accounts.Actor a, JsonNode link) throws Exception {
         var configuration =
                 configurations.get(
                         a.principal(),
                         link.path("agentId").asText(),
                         link.path("configurationRevision").asLong());
-        var raw = execution.runtimeEvents(a.principal(), sessionId, "0");
+        var raw = execution.projectionEvents(a.principal(), link);
         associations.observe(a, link, raw);
         return execution.decorateNative(a.principal(), link, runs(link, configuration, raw));
     }
@@ -81,7 +95,15 @@ public final class LegacyExecutionProjection {
         return locate(actor, sessionId, null, null, traceId);
     }
 
-    private JsonNode locate(Accounts.Actor actor, String sessionId, String runId, String attemptId, String traceId)
+    // An index entry only locates a session. Always corroborate against this request's
+    // authorised runtime snapshot, including when a deep link is opened after a restart.
+    private record Target(String sessionId, JsonNode indexed) {
+        void verify(JsonNode raw) {
+            if (indexed != null) DebugRunAssociations.corroborate(indexed, raw);
+        }
+    }
+
+    private Target target(Accounts.Actor actor, String sessionId, String runId, String attemptId, String traceId)
             throws Exception {
         if (runId != null) RequestFields.uuid(runId);
         if (attemptId != null) RequestFields.uuid(attemptId);
@@ -94,15 +116,20 @@ public final class LegacyExecutionProjection {
                             traceId != null ? traceId : runId != null ? runId : attemptId);
             sessionId = indexed.path("sessionId").asText();
         }
-        RequestFields.uuid(sessionId);
-        var link = execution.session(actor.principal(), sessionId);
+        return new Target(RequestFields.uuid(sessionId), indexed);
+    }
+
+    private JsonNode locate(Accounts.Actor actor, String sessionId, String runId, String attemptId, String traceId)
+            throws Exception {
+        var target = target(actor, sessionId, runId, attemptId, traceId);
+        var link = execution.session(actor.principal(), target.sessionId());
         var configuration =
                 configurations.get(
                         actor.principal(),
                         link.path("agentId").asText(),
                         link.path("configurationRevision").asLong());
-        var raw = execution.runtimeEvents(actor.principal(), sessionId, "0");
-        if (indexed != null) DebugRunAssociations.corroborate(indexed, raw);
+        var raw = execution.projectionEvents(actor.principal(), link);
+        target.verify(raw);
         JsonNode found = null;
         for (var run : execution.decorateNative(actor.principal(), link, runs(link, configuration, raw)))
             if ((runId == null || run.path("id").asText().equals(runId))
@@ -124,51 +151,123 @@ public final class LegacyExecutionProjection {
 
     public Object events(Accounts.Actor a, String sessionId, String runId, String after)
             throws Exception {
-        return events(a, sessionId, runId, after, false);
+        return events(a, new Target(sessionId, null), runId, null, after, false, false);
     }
 
     /** Only the authenticated workbench route may request a plaza reply preview. */
     public Object workbenchEvents(Accounts.Actor a, String sessionId, String runId, String after)
             throws Exception {
-        return events(a, sessionId, runId, after, true);
+        return workbenchEvents(a, sessionId, runId, null, after);
     }
 
-    private Object events(Accounts.Actor a, String sessionId, String runId, String after, boolean workbench)
+    public Object workbenchEvents(Accounts.Actor a, String sessionId, String runId, String attemptId, String after)
+            throws Exception {
+        return workbenchEvents(a, sessionId, runId, attemptId, after, false);
+    }
+
+    public Object workbenchEvents(Accounts.Actor a, String sessionId, String runId, String attemptId, String after,
+            boolean minimal) throws Exception {
+        return events(a, target(a, sessionId, runId, attemptId, null), runId, attemptId, after, true, minimal);
+    }
+
+    public Object attemptEvents(Accounts.Actor a, String sessionId, String attemptId, String after)
+            throws Exception {
+        return events(a, target(a, sessionId, null, attemptId, null), null, attemptId, after, false, false);
+    }
+
+    private Object events(Accounts.Actor a, Target target, String runId, String attemptId,
+            String after, boolean workbench, boolean minimal)
             throws Exception {
         if (!after.matches("[0-9]{1,18}")) throw fail(400, "INVALID_CURSOR");
-        var link = execution.session(a.principal(), sessionId);
-        var page = execution.projectionPage(a.principal(), link, workbench);
+        var session = execution.sessionSnapshot(a.principal(), target.sessionId());
+        var link = session.link();
+        long since = Long.parseLong(after);
+        String identity = workbench && runId != null && target.indexed() == null && attemptId == null
+                && "managed".equals(link.path("runner").textValue())
+                ? ConfigurationStore.hash(ConfigurationStore.JSON.writeValueAsString(
+                        List.of(a.principal(), link, Objects.toString(session.origin(), ""), runId))) : null;
+        if (minimal && identity != null && since > 1) {
+            var marker = live.get(identity);
+            if (marker != null && marker.cursor() == since
+                    && System.nanoTime() - marker.observedAt() < java.util.concurrent.TimeUnit.MINUTES.toNanos(2)) {
+                var tail = execution.liveTail(a.principal(), session, since);
+                if (tail != null && tail.events().size() == 1) {
+                    JsonNode anchor = tail.events().get(0);
+                    if (sequence(anchor) == since && marker.digest().equals(ConfigurationStore.hash(anchor.toString()))) {
+                        configurations.requireApplication(a.principal(), link.path("agentId").asText());
+                        var result = ConfigurationStore.JSON.createObjectNode().put("unchanged", true)
+                                .put("sessionId", target.sessionId()).put("runId", runId).put("nextCursor", after);
+                        result.putArray("items");
+                        var preview = replyPreview(link, runId, tail.events(), tail.preview());
+                        if (preview != null) result.set("replyPreview", preview);
+                        String text = result.at("/replyPreview/text").asText("");
+                        JdbcTiming.recordReplyCounts(text.codePointCount(0, text.length()), 0);
+                        return result;
+                    }
+                }
+                // The log moved, was truncated, or the channel changed. Project fresh evidence.
+                live.remove(identity, marker);
+            }
+        }
+        var page = execution.projectionPage(a.principal(), session, workbench);
         var raw = page.events();
-        var selected = forRun(raw, runId);
-        if (selected.isEmpty()) throw fail(404, "RUN_NOT_FOUND");
+        target.verify(raw);
+        var timeline = ordered(raw);
+        if (runId == null) {
+            for (var start : timeline) {
+                if (!type(start).equals("session.run_started")
+                        || !attemptId.equals(start.at("/payload/attempt_id").textValue())) continue;
+                if (runId != null) throw fail(409, "RUN_LOCATOR_AMBIGUOUS");
+                runId = start.at("/payload/run_id").asText();
+            }
+            if (runId == null || runId.isBlank()) throw fail(404, "RUN_NOT_FOUND");
+        }
+        var selected = forRun(timeline, runId);
+        if (selected.isEmpty() || attemptId != null
+                && !attemptId.equals(selected.get(0).at("/payload/attempt_id").textValue()))
+            throw fail(404, "RUN_NOT_FOUND");
+        long cursor = sequence(timeline.get(timeline.size() - 1));
+        if (since > cursor) throw fail(400, "INVALID_CURSOR");
         var configuration =
                 configurations.get(
                         a.principal(),
                         link.path("agentId").asText(),
                         link.path("configurationRevision").asLong());
+        var views = runs(link, configuration, timeline, selected);
+        if (views.size() != 1) throw fail(409, "RUN_LOCATOR_AMBIGUOUS");
+        var view = execution.decorateNative(a.principal(), link, views).get(0);
         var output = ConfigurationStore.JSON.createArrayNode();
+        int deltas = 0;
         for (var event : selected)
-            if (event.path("seq").asLong() > Long.parseLong(after)) {
+            if (sequence(event) > since) {
                 var projected = event(link, runId, event, configuration.at("/definition/execution"),
                         page.replyAllowed());
-                if (projected != null) output.add(projected);
+                if (projected != null) {
+                    output.add(projected);
+                    if ("agent.output.delta".equals(projected.path("eventType").textValue())) deltas++;
+                }
             }
         var response = ConfigurationStore.JSON.createObjectNode();
         response.set("items", output);
-        long cursor = 0;
-        for (var item : raw) cursor = Math.max(cursor, sequence(item));
-        if (Long.parseLong(after) > cursor) throw fail(400, "INVALID_CURSOR");
         response.put("nextCursor", Long.toString(cursor));
-        associations.observe(a, link, raw);
-        for (var view : execution.decorateNative(a.principal(), link, runs(link, configuration, raw)))
-            if (view.path("id").asText().equals(runId)) {
-                response.set("run", view);
-                if (page.replyAllowed() && "running".equals(view.path("status").textValue())) {
-                    var preview = replyPreview(link, runId, selected, page.preview());
-                    if (preview != null) response.set("replyPreview", preview);
-                }
-                break;
+        response.set("run", view);
+        if (minimal && !page.replyAllowed()) response.put("replyAllowed", false);
+        if (identity != null && page.replyAllowed() && "running".equals(view.path("status").textValue())) {
+            var anchor = timeline.get(timeline.size() - 1);
+            if (selected.get(selected.size() - 1).equals(anchor) && "span.model_request_start".equals(type(anchor))
+                    && rootModel(link, runId, anchor)) {
+                live.put(identity, new LiveMarker(cursor, ConfigurationStore.hash(anchor.toString()), System.nanoTime()));
             }
+        }
+        if (page.replyAllowed() && "running".equals(view.path("status").textValue())) {
+            var preview = replyPreview(link, runId, selected, page.preview());
+            if (preview != null) response.set("replyPreview", preview);
+        }
+        associations.observe(a, link, raw);
+        if (workbench && page.replyAllowed()) {
+            String text = response.at("/replyPreview/text").asText("");
+            JdbcTiming.recordReplyCounts(text.codePointCount(0, text.length()), deltas);
+        }
         return response;
     }
 
@@ -183,25 +282,41 @@ public final class LegacyExecutionProjection {
     }
 
     public static ArrayNode runs(JsonNode link, JsonNode configuration, JsonNode raw) {
+        return runs(link, configuration, ordered(raw), null);
+    }
+
+    // Keep the full timeline for receipt validation, but don't rebuild the other turns on
+    // every poll. Duplicate starts for the selected id must still fail as ambiguous.
+    private static ArrayNode runs(JsonNode link, JsonNode configuration, List<JsonNode> timeline,
+            ArrayNode selected) {
         var out = ConfigurationStore.JSON.createArrayNode();
-        var timeline = ordered(raw);
+        String filter = selected == null ? null : selected.get(0).at("/payload/run_id").asText();
         for (var event : timeline) {
             if (!type(event).equals("session.run_started")) continue;
             String id = event.path("payload").path("run_id").asText();
-            if (id.isBlank()) continue;
-            var events = forRun(raw, id);
+            if (id.isBlank() || filter != null && !filter.equals(id)) continue;
+            var events = selected == null ? forRun(timeline, id) : selected;
             String status = "running",
                     answer = null,
                     errorCode = null,
                     safeMessage = null,
                     endedAt = null;
             JsonNode generatedFiles = null;
+            boolean hasActions = false;
             var confirmations = new ToolConfirmations(link, event);
             long last = event.path("seq").asLong();
             for (var item : events) {
                 last = Math.max(last, item.path("seq").asLong());
                 var payload = item.path("payload");
                 confirmations.observe(item);
+                hasActions |= switch (type(item)) {
+                    case "agent.tool_use", "agent.tool_result", "span.tool_execution_start",
+                            "span.tool_execution_end", "tool.call", "tool.result", "tool.operation.started",
+                            "tool.operation.arguments_ready", "tool.operation.completed", "tool.operation.succeeded",
+                            "tool.operation.failed", "tool.operation.unknown", "skill.loaded", "user.tool_confirmation",
+                            "session.requires_action", "session.status_requires_action" -> true;
+                    default -> false;
+                };
                 if (!root(item)) continue;
                 switch (type(item)) {
                     case "agent.message" -> {
@@ -269,6 +384,7 @@ public final class LegacyExecutionProjection {
                             .put("startSequence", event.path("seq").asText())
                             .put("createdAt", Objects.toString(time(event), ""))
                             .put("engine", link.path("engine").asText());
+            run.put("hasActions", hasActions);
             confirmations.project(run, configuration);
             if (message != null && message.identified()) {
                 run.put("inputEventSeq", Long.toString(sequence(message.event())));
@@ -327,9 +443,13 @@ public final class LegacyExecutionProjection {
     }
 
     public static ArrayNode forRun(JsonNode all, String id) {
+        return forRun(ordered(all), id);
+    }
+
+    private static ArrayNode forRun(List<JsonNode> timeline, String id) {
         var result = ConfigurationStore.JSON.createArrayNode();
         boolean active = false;
-        for (var e : ordered(all)) {
+        for (var e : timeline) {
             if (type(e).equals("session.run_started")) {
                 if (active) break;
                 active = e.path("payload").path("run_id").asText().equals(id);

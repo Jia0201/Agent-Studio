@@ -77,6 +77,11 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
     private final boolean requirePiSdk;
     private final SessionPermissions permissions;
     private final Map<String,Session> sessions = new ConcurrentHashMap<>();
+    private final ScheduledThreadPoolExecutor previewTimer = new ScheduledThreadPoolExecutor(2, task -> {
+        Thread t = new Thread(task, "studio-reply-preview");
+        t.setDaemon(true);
+        return t;
+    });
     private final ExecutorService pool = new ThreadPoolExecutor(0, 8, 30, TimeUnit.SECONDS,
             new SynchronousQueue<>(), task -> {
                 Thread t = new Thread(task, "studio-sandbox-turn");
@@ -90,6 +95,7 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
 
     IsolatedRuntimeEngine(RuntimeKind kind, SessionNode node, SessionPermissions permissions,
             PiNativeWorker nativePi, boolean useSdk) {
+        previewTimer.setRemoveOnCancelPolicy(true);
         this.pi = kind == RuntimeKind.PI && node.executionOnly() ? nativePi : null;
         this.requirePiSdk = kind == RuntimeKind.PI && node.executionOnly() && useSdk;
         this.kind = kind;
@@ -430,28 +436,12 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
                         throw new SecurityException();
                     var modelEvent = metadata().put("run_id",run.id).put("request_id",uuid());
                     sink.emit(id, "span.model_request_start", run.id, reply, source, modelEvent);
-                    // Batch token previews, never individual database transactions per token.
-                    class Previews implements StreamListener {
-                        final StringBuilder buffer = new StringBuilder();
-                        long sent;
-                        public synchronized void onTextDelta(String text) {
-                            if (run.cancelled.get() || text == null || text.isEmpty()) return;
-                            buffer.append(text);
-                            if (!(sink instanceof GatewayPersistence) || buffer.length() >= 4096
-                                    || System.nanoTime() - sent >= TimeUnit.MILLISECONDS.toNanos(250)) flush();
-                        }
-                        synchronized void flush() {
-                            if (buffer.length() == 0 || run.cancelled.get()) return;
-                            sink.emit(id, "agent.output.delta", run.id, reply, source,
-                                    metadata().put("run_id",run.id).put("delta",buffer.toString()).put("reply_id",reply));
-                            buffer.setLength(0);
-                            sent = System.nanoTime();
-                        }
+                    CompletionResult value;
+                    try (var previews = new Previews()) {
+                        value = permissions.model(state.spec, kind, state.catalog, result.path("messages"),
+                                run.files, run.python, run.transport, previews);
+                        previews.flush();
                     }
-                    var previews = new Previews();
-                    var value = permissions.model(state.spec, kind, state.catalog, result.path("messages"),
-                            run.files, run.python, run.transport, previews);
-                    previews.flush();
                     sink.emit(id, "span.model_request_end", run.id, reply, source, modelEvent);
                     for (ToolCall call : value.toolCalls()) {
                         if (call.id().isBlank() || !calls.add(call.id())) throw new SecurityException();
@@ -493,6 +483,50 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
                 default -> throw new SecurityException();
             }
             return request;
+        }
+
+        // Publish the first fragment immediately. Bound the wait for the rest even if the
+        // provider pauses, without creating one transaction per token or writing after the turn.
+        private final class Previews implements StreamListener, AutoCloseable {
+            private static final long INTERVAL_NANOS = TimeUnit.MILLISECONDS.toNanos(250);
+            private final StringBuilder buffer = new StringBuilder();
+            private long sent;
+            private ScheduledFuture<?> timer;
+            private RuntimeException failure;
+            private boolean closed;
+
+            @Override public synchronized void onTextDelta(String text) {
+                if (closed || run.cancelled.get() || text == null || text.isEmpty()) return;
+                if (failure != null) throw failure;
+                buffer.append(text);
+                long wait = INTERVAL_NANOS - (System.nanoTime() - sent);
+                if (!(sink instanceof GatewayPersistence) || sent == 0 || buffer.length() >= 4096 || wait <= 0) {
+                    flush();
+                } else if (timer == null) {
+                    timer = previewTimer.schedule(this::publish, wait, TimeUnit.NANOSECONDS);
+                }
+            }
+
+            private synchronized void publish() {
+                timer = null;
+                if (closed) return;
+                try { flush(); }
+                catch (RuntimeException rejected) { failure = rejected; }
+            }
+
+            synchronized void flush() {
+                if (failure != null) throw failure;
+                if (buffer.isEmpty() || run.cancelled.get()) return;
+                sink.emit(id, "agent.output.delta", run.id, reply, source,
+                        metadata().put("run_id",run.id).put("delta",buffer.toString()).put("reply_id",reply));
+                buffer.setLength(0);
+                sent = System.nanoTime();
+            }
+
+            @Override public synchronized void close() {
+                closed = true;
+                if (timer != null) timer.cancel(false);
+            }
         }
     }
 
@@ -592,6 +626,7 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
             }
         }
         pool.shutdownNow();
+        previewTimer.shutdownNow();
         try { pool.awaitTermination(22, TimeUnit.SECONDS); }
         catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
         for (Session session : sessions.values()) {

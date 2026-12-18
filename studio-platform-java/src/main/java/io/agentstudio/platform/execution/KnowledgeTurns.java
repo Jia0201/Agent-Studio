@@ -39,10 +39,8 @@ final class KnowledgeTurns {
     }
 
     String prepare(WorkspacePrincipal owner, WorkspacePrincipal principal, JsonNode link,
-            String requestKey, String question, ObjectNode metadata) throws Exception {
+            String requestKey, String question, ObjectNode metadata, JsonNode saved) throws Exception {
         if (store.knowledge() == null) return question;
-        var saved = store.get(owner, link.path("agentId").asText(),
-                link.path("configurationRevision").asLong());
         var pins = ConfigurationStore.knowledgeBindings(saved.path("definition"));
         if (pins.isEmpty()) return question;
         if (!owner.equals(principal)) throw fail(403, "KNOWLEDGE_VERIFIED_MEMBER_REQUIRED");

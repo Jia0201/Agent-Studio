@@ -159,6 +159,10 @@ public final class SessionFiles {
             if (nativeKey != null && !ManagedTurn.runtime(session)
                     || !mode.scopedId(session) && !(managed && (nativeKey != null || staging)
                             && ManagedTurn.runtime(session))) throw fail(403, "FILE_SESSION_FORBIDDEN");
+            if (staging && !mode.scopedId(session)) {
+                var origin = ManagedTurn.fileSession(c, mode, owner, session, lock);
+                return fileTurn(owner, origin.id(), session, run);
+            }
         }
         var links = rows(c, """
                 SELECT session_id,official_session_id,official_runtime_session_id
@@ -183,8 +187,12 @@ public final class SessionFiles {
                     || !ManagedTurn.active(c, owner, origin, nativeKey, run, lock).fileAccess()))
                 throw fail(403, "FILE_SESSION_FORBIDDEN");
         } else uuid(run);
+        return fileTurn(owner, text(row, "session_id"), runtime, run);
+    }
+
+    private static Turn fileTurn(WorkspacePrincipal owner, String sessionId, String runtime, String run) {
         String scope = Passwords.digest(String.join("/", "agent-session-files", owner.tenantId(),
-                owner.workspaceId(), owner.userId(), uuid(text(row, "session_id")), runtime, run));
+                owner.workspaceId(), owner.userId(), uuid(sessionId), runtime, run));
         return new Turn(owner.userId(), scope);
     }
 

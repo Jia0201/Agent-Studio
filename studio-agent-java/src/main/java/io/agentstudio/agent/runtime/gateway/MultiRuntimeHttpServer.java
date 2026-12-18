@@ -529,6 +529,7 @@ public final class MultiRuntimeHttpServer implements AutoCloseable {
 
     private void streamEvents(HttpExchange exchange, RuntimeChatSession session, long after)
             throws Exception {
+        exchange.getResponseHeaders().set("X-Accel-Buffering", "no");
         if (session.runtimeKind() == RuntimeKind.AGENTSCOPE) {
             AgentRuntimeEngine engine = registry.engine(RuntimeKind.AGENTSCOPE);
             if (engine instanceof AgentScopeProxyEngine proxy) {
@@ -548,8 +549,14 @@ public final class MultiRuntimeHttpServer implements AutoCloseable {
                     exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
                     exchange.getResponseHeaders().set("Cache-Control", "no-store");
                     exchange.sendResponseHeaders(200, 0);
-                    in.transferTo(exchange.getResponseBody());
-                    exchange.getResponseBody().flush();
+                    // The upstream may stay open between turns. Relay even very short frames.
+                    try (var out = exchange.getResponseBody()) {
+                        byte[] buffer = new byte[8192];
+                        for (int count; (count = in.read(buffer)) != -1; ) {
+                            out.write(buffer, 0, count);
+                            out.flush();
+                        }
+                    }
                     return;
                 }
             }

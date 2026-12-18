@@ -5,6 +5,7 @@ import { parameterSettingsSchema } from '../index';
 
 // 草稿编辑合同；不代表草稿已编译、模型已验证或资源可执行。
 export const AGENT_APPLICATION_SCHEMA_VERSION = 'agent-contract/0.1.0' as const;
+export const AGENT_SYSTEM_PROMPT_LIMIT = 32768;
 export const agentApplicationNameSchema = z.string().trim().min(1, '请填写应用名称').max(80, '应用名称不能超过 80 个字符');
 export const agentIconSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('builtin'), name: z.enum(['bot', 'headset', 'sparkles', 'briefcase', 'book', 'code', 'heart', 'globe']) }).strict(),
@@ -45,7 +46,7 @@ export const createAgentApplicationSchema = z.object({
   name: agentApplicationNameSchema,
   goal: z.string().trim().max(500).default(''),
   deploymentId: z.uuid().nullable().optional(),
-  systemPrompt: z.string().max(32768).optional(),
+  systemPrompt: z.string().max(AGENT_SYSTEM_PROMPT_LIMIT).optional(),
   kind: z.enum(['single', 'multi']),
   templateKey: agentTemplateKeySchema,
 }).strict().refine(compatibleTemplate, { path: ['templateKey'], message: '单 Agent 与多 Agent 的模板类型不匹配' });
@@ -80,7 +81,13 @@ export const patchAgentDraftSchema = z.object({
   definition: agentDraftDefinitionSchema,
   // 多智能体单独命名；旧客户端不传时保留已有名称。单智能体以成员名称为准。
   applicationName: agentApplicationNameSchema.optional(),
-}).strict();
+}).strict().superRefine(({definition},context) => {
+  // Allow historical definitions to be displayed, but enforce the current limit before saving.
+  definition.members.forEach((member,index) => {
+    if (member.systemPrompt.length > AGENT_SYSTEM_PROMPT_LIMIT)
+      context.addIssue({code:'custom',path:['definition','members',index,'systemPrompt'],message:`系统提示词最多 ${AGENT_SYSTEM_PROMPT_LIMIT} 个字符。`});
+  });
+});
 export const agentApplicationListQuerySchema = z.object({
   search: z.string().trim().max(120).optional(),
   source: agentApplicationSourceSchema.optional(),

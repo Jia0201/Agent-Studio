@@ -4,6 +4,8 @@ import static io.agentstudio.platform.persistence.Jdbc.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
+import io.agentstudio.platform.commons.concurrent.StudioExecutors;
+import io.agentstudio.platform.context.WorkspacePrincipal;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.identity.Passwords;
 import io.agentstudio.platform.persistence.ConfigurationStore;
@@ -12,9 +14,20 @@ import io.agentstudio.platform.validation.RequestFields;
 
 import java.sql.SQLException;
 import java.util.*;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /** An owner-scoped index of observed official facts, never a writer of Run state. */
-final class DebugRunAssociations {
+public final class DebugRunAssociations implements AutoCloseable {
+    private static final org.slf4j.Logger LOG =
+            org.slf4j.LoggerFactory.getLogger(DebugRunAssociations.class);
+    private static final String AMBIGUOUS = "{\"ambiguous\":true}";
+    private record Locator(WorkspacePrincipal owner, String scope, String key) {}
+    private final ThreadPoolExecutor workers;
+    // Guarded by observed. Entries include failed writes and are bounded independently of the pool.
+    private final Map<Locator, Pending> pending = new HashMap<>();
+    private boolean closed;
     private final Jdbc db;
     private final Map<String, Boolean> observed =
             new LinkedHashMap<>(128, 0.75f, true) {
@@ -25,16 +38,21 @@ final class DebugRunAssociations {
     private final Object[] stripes = new Object[128];
 
     DebugRunAssociations(Jdbc db) {
+        this(db, null);
+    }
+
+    public DebugRunAssociations(Jdbc db, StudioExecutors pools) {
         this.db = db;
+        workers = pools == null ? null : pools.workers(StudioExecutors.Lane.OBSERVABILITY);
         Arrays.setAll(stripes, ignored -> new Object());
     }
 
-    private static String scope(Accounts.Actor actor) {
+    private static String scope(WorkspacePrincipal actor) {
         return Passwords.digest(
                 "debug-locator/1:"
                         + actor.tenantId()
                         + "/"
-                        + actor.spaceId()
+                        + actor.workspaceId()
                         + "/"
                         + actor.userId());
     }
@@ -57,35 +75,104 @@ final class DebugRunAssociations {
     }
 
     void observe(Accounts.Actor actor, JsonNode link, JsonNode raw) throws Exception {
+        var owner = actor.principal();
+        String scope = scope(owner);
         for (var event : raw) {
             if (!LegacyExecutionProjection.type(event).equals("session.run_started")
                     || !LegacyExecutionProjection.root(event)) continue;
-            var association = association(link.path("id").asText(), event);
-            if (association == null) continue;
-            save(actor, "run:" + association.path("runId").asText(), association);
-            save(actor, "trace:" + trace(actor, association), association);
-            if (association.has("attemptId"))
-                save(actor, "attempt:" + association.path("attemptId").asText(), association);
+            var fact = association(link.path("id").asText(), event);
+            if (fact == null) continue;
+            // Capture identifiers only. Never retain an actor, mutable transcript or credentials.
+            String body = json(fact);
+            enqueue(new Locator(owner, scope, "run:" + fact.path("runId").asText()), body);
+            enqueue(new Locator(owner, scope, "trace:" + trace(actor, fact)), body);
+            if (fact.has("attemptId"))
+                enqueue(new Locator(owner, scope, "attempt:" + fact.path("attemptId").asText()), body);
         }
     }
 
-    private void save(Accounts.Actor actor, String key, JsonNode value) throws Exception {
-        String scopedKey = scope(actor) + ":" + key;
-        String cacheKey = scopedKey + ":" + Passwords.digest(json(value));
+    private void enqueue(Locator locator, String body) throws Exception {
+        String cacheKey = locator.scope + ":" + locator.key + ":" + Passwords.digest(body);
+        Pending write;
         synchronized (observed) {
+            if (closed) throw fail(503, "RUN_LOCATOR_UNAVAILABLE");
             if (observed.get(cacheKey) != null) return;
+            write = pending.get(locator);
+            if (write != null) {
+                // Conflicting evidence is sticky even when observation races the first commit.
+                if (!write.body.equals(body)) write.body = AMBIGUOUS;
+                if (write.scheduled) return;
+                write.scheduled = true;
+            } else if (workers != null && pending.size() < 4096) {
+                write = new Pending(locator, body);
+                pending.put(locator, write);
+            }
         }
-        // Serialize only colliding keys; no process-wide monitor is held while accessing the
-        // database.
+        if (write == null) {
+            save(locator, body);
+            return;
+        }
+        try {
+            workers.execute(write);
+        } catch (RejectedExecutionException saturated) {
+            // Apply backpressure instead of dropping an admitted locator.
+            write.persist();
+        }
+    }
+
+    private final class Pending implements Runnable {
+        final Locator locator;
+        String body;
+        boolean scheduled = true;
+
+        Pending(Locator locator, String body) {
+            this.locator = locator;
+            this.body = body;
+        }
+
+        @Override public void run() {
+            try {
+                persist();
+            } catch (Exception unavailable) {
+                // Another observation, a deep link, or shutdown will retry this exact fact.
+                LOG.warn("Debug locator deferred error={}", unavailable.getClass().getSimpleName());
+            }
+        }
+
+        synchronized void persist() throws Exception {
+            while (true) {
+                String current;
+                synchronized (observed) {
+                    if (pending.get(locator) != this) return;
+                    current = body;
+                }
+                try {
+                    save(locator, current);
+                } catch (Exception unavailable) {
+                    synchronized (observed) { scheduled = false; }
+                    throw unavailable;
+                }
+                synchronized (observed) {
+                    if (!body.equals(current)) continue;
+                    pending.remove(locator);
+                    return;
+                }
+            }
+        }
+    }
+
+    private void save(Locator locator, String body) throws Exception {
+        String scopedKey = locator.scope + ":" + locator.key;
+        String cacheKey = scopedKey + ":" + Passwords.digest(body);
         synchronized (stripes[Math.floorMod(scopedKey.hashCode(), stripes.length)]) {
             synchronized (observed) {
                 if (observed.get(cacheKey) != null) return;
             }
             try {
-                saveOnce(actor, key, value);
+                saveOnce(locator, body);
             } catch (SQLException race) {
-                if (!Set.of("23505", "23000").contains(race.getSQLState())) throw race;
-                saveOnce(actor, key, value);
+                if (!"23505".equals(race.getSQLState()) && !"23000".equals(race.getSQLState())) throw race;
+                saveOnce(locator, body);
             }
             synchronized (observed) {
                 observed.put(cacheKey, Boolean.TRUE);
@@ -93,7 +180,9 @@ final class DebugRunAssociations {
         }
     }
 
-    private void saveOnce(Accounts.Actor actor, String key, JsonNode value) throws Exception {
+    private void saveOnce(Locator locator, String body) throws Exception {
+        var actor = locator.owner;
+        String key = locator.key;
         db.tx(
                 c -> {
                     var prior =
@@ -103,9 +192,9 @@ final class DebugRunAssociations {
                                         + " WHERE actor_id=? AND scope_id=? AND request_key=? FOR"
                                         + " UPDATE",
                                     actor.userId(),
-                                    scope(actor),
+                                    locator.scope,
                                     key);
-                    String body = json(value), digest = Passwords.digest(body);
+                    String digest = Passwords.digest(body);
                     if (prior == null)
                         update(
                                 c,
@@ -113,20 +202,19 @@ final class DebugRunAssociations {
                                     + " (actor_id,scope_id,request_key,digest,response_json) VALUES"
                                     + " (?,?,?,?,?)",
                                 actor.userId(),
-                                scope(actor),
+                                locator.scope,
                                 key,
                                 digest,
                                 io.agentstudio.platform.persistence.Jdbc.document(c,body));
                     else if (!digest.equals(text(prior, "digest"))) {
-                        String ambiguous = "{\"ambiguous\":true}";
                         update(
                                 c,
                                 "UPDATE studio_biz_request_view SET digest=?,response_json=?"
                                         + " WHERE actor_id=? AND scope_id=? AND request_key=?",
-                                Passwords.digest(ambiguous),
-                                io.agentstudio.platform.persistence.Jdbc.document(c,ambiguous),
+                                Passwords.digest(AMBIGUOUS),
+                                io.agentstudio.platform.persistence.Jdbc.document(c, AMBIGUOUS),
                                 actor.userId(),
-                                scope(actor),
+                                locator.scope,
                                 key);
                     }
                     return null;
@@ -140,6 +228,13 @@ final class DebugRunAssociations {
             if (!Set.of("run", "attempt").contains(kind)) throw fail(400, "INVALID_DEBUG_LOCATOR");
             RequestFields.uuid(id);
         }
+        var owner = actor.principal();
+        var locator = new Locator(owner, scope(owner), kind + ":" + id);
+        Pending write;
+        synchronized (observed) { write = pending.get(locator); }
+        // Help a queued write or join an in-flight commit for this owner and key only.
+        // A pending fact is never returned directly or treated as authorization.
+        if (write != null) write.persist();
         return db.read(
                 c -> {
                     var row =
@@ -148,8 +243,8 @@ final class DebugRunAssociations {
                                     "SELECT digest,response_json FROM studio_biz_request_view"
                                             + " WHERE actor_id=? AND scope_id=? AND request_key=?",
                                     actor.userId(),
-                                    scope(actor),
-                                    kind + ":" + id);
+                                    locator.scope,
+                                    locator.key);
                     if (row == null) throw fail(404, "RUN_LOCATOR_NOT_CAPTURED");
                     String body = text(row, "response_json");
                     if (!Passwords.digest(body).equals(text(row, "digest")))
@@ -167,6 +262,23 @@ final class DebugRunAssociations {
                     RequestFields.uuid(value.path("sessionId").asText());
                     return value;
                 });
+    }
+
+    @Override public void close() throws Exception {
+        List<Pending> drain;
+        synchronized (observed) {
+            closed = true;
+            drain = List.copyOf(pending.values());
+        }
+        if (workers == null) return;
+        workers.shutdown();
+        for (var write : drain) write.run();
+        if (!workers.awaitTermination(10, TimeUnit.SECONDS))
+            LOG.warn("Debug locator shutdown timed out");
+        synchronized (observed) {
+            // The authoritative session.run_started events rebuild these rows on the next read.
+            if (!pending.isEmpty()) LOG.warn("Debug locators awaiting reconstruction count={}", pending.size());
+        }
     }
 
     private static String trace(Accounts.Actor actor, JsonNode association) {

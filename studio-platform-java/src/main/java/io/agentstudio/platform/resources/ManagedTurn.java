@@ -34,29 +34,46 @@ record ManagedTurn(String runId, String grantId, boolean fileAccess, long expire
 
     static Session session(Connection c, SessionMode mode, WorkspacePrincipal owner, String runtime,
             boolean lock) throws Exception {
+        return session(c, mode, owner, runtime, lock, false);
+    }
+
+    static Session fileSession(Connection c, SessionMode mode, WorkspacePrincipal owner, String runtime,
+            boolean lock) throws Exception {
+        return session(c, mode, owner, runtime, lock, true);
+    }
+
+    private static Session session(Connection c, SessionMode mode, WorkspacePrincipal owner, String runtime,
+            boolean lock, boolean staging) throws Exception {
         if (mode != SessionMode.EXECUTION || !runtime(runtime)) throw fail(403, "MANAGED_SESSION_FORBIDDEN");
+        // Staging must detect duplicate runtime mappings even if only one has valid origins.
+        // Account membership remains a live read in the same statement, outside the locking joins.
         var matches = rows(c, """
                 SELECT s.session_id,s.official_session_id,s.official_runtime_session_id,s.engine,
-                       a.entry_member_key,a.content_digest,
-                       p.request_sha256,
+                       m.member_key AS entry_member_key,a.content_digest,
+                       p.request_sha256,d.session_id AS managed_session,
+                       EXISTS (
+                """ + Accounts.CONTEXT + " AND u.id=? AND s.id=? AND t.id=?) AS authorized, " + """
                        NOT EXISTS (SELECT 1 FROM studio_agent_binding b WHERE b.tenant_id=a.tenant_id
                            AND b.space_id=a.space_id AND b.agent_id=a.agent_id AND b.revision=a.revision
                            AND b.binding_type IN ('mcpBindings','memoryBindings')) AS python_compatible
                   FROM studio_agent_session_view s
-                  JOIN studio_agent_config a ON a.tenant_id=s.tenant_id AND a.space_id=s.workspace_id
+                  LEFT JOIN studio_agent_config a ON a.tenant_id=s.tenant_id AND a.space_id=s.workspace_id
                    AND a.agent_id=s.agent_id AND a.revision=s.configuration_revision AND a.created_by=s.user_id
-                  JOIN studio_agent_member m ON m.tenant_id=a.tenant_id AND m.space_id=a.space_id
+                  LEFT JOIN studio_agent_member m ON m.tenant_id=a.tenant_id AND m.space_id=a.space_id
                    AND m.agent_id=a.agent_id AND m.revision=a.revision AND m.member_key=a.entry_member_key
                    AND m.is_entry=TRUE
-                  JOIN studio_agent_delivery_view p ON p.tenant_id=s.tenant_id AND p.workspace_id=s.workspace_id
+                  LEFT JOIN studio_agent_delivery_view p ON p.tenant_id=s.tenant_id AND p.workspace_id=s.workspace_id
                    AND p.user_id=s.user_id AND p.session_id=s.session_id AND p.request_key='origin:python_debug'
                    AND p.delivery_status='acknowledged'
-                  JOIN studio_agent_delivery_view d ON d.tenant_id=s.tenant_id AND d.workspace_id=s.workspace_id
+                  LEFT JOIN studio_agent_delivery_view d ON d.tenant_id=s.tenant_id AND d.workspace_id=s.workspace_id
                    AND d.user_id=s.user_id AND d.session_id=s.session_id AND d.request_key='origin:managed'
                    AND d.delivery_status='acknowledged'
                  WHERE s.tenant_id=? AND s.workspace_id=? AND s.user_id=? AND s.official_runtime_session_id=?
-                 LIMIT 2
-                """ + (lock ? " FOR UPDATE" : ""), owner.tenantId(), owner.workspaceId(), owner.userId(), runtime);
+                """ + (staging ? "" : " AND m.member_key IS NOT NULL AND p.session_id IS NOT NULL AND d.session_id IS NOT NULL")
+                + " LIMIT 2" + (lock ? " FOR UPDATE" : ""), owner.userId(), owner.workspaceId(), owner.tenantId(),
+                owner.tenantId(), owner.workspaceId(), owner.userId(), runtime);
+        if (staging && matches.isEmpty()) throw fail(403, "FILE_SESSION_FORBIDDEN");
+        if (staging && matches.size() > 1) throw fail(404, "SESSION_FILE_NOT_FOUND");
         if (matches.size() != 1) throw fail(403, "MANAGED_SESSION_FORBIDDEN");
         var row = matches.get(0);
         String id = text(row, "session_id");
@@ -64,8 +81,8 @@ record ManagedTurn(String runId, String grantId, boolean fileAccess, long expire
                 || !SessionMode.OFF.matches(text(row, "official_session_id"), runtime)
                 || !ExecutionLinks.isAgentScopeEngine(text(row, "engine"))
                 || !hash("python-debug/v1/" + id).equals(text(row, "request_sha256"))
-                || one(c, Accounts.CONTEXT + " AND u.id=? AND s.id=? AND t.id=?",
-                        owner.userId(), owner.workspaceId(), owner.tenantId()) == null)
+                || !id.equals(text(row, "managed_session")) || text(row, "entry_member_key").isBlank()
+                || !yes(row, "authorized"))
             throw fail(403, "MANAGED_SESSION_FORBIDDEN");
         return new Session(id, text(row, "entry_member_key"), text(row, "content_digest"),
                 yes(row, "python_compatible"));

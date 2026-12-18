@@ -71,7 +71,7 @@ export type AgentRunView = import('./sandbox').SessionFileResult & {
   members?: {key:string;name:string;icon?:z.infer<typeof agentIconSchema>}[];
   id: string; sessionId: string; applicationVersionId: string; status: AgentRunStatus; input: string;
   result: { text: string } | null; errorCode: string | null; safeMessage: string | null;
-  lastSequence: string; createdAt: string;
+  lastSequence: string; createdAt: string; hasActions?: boolean;
 };
 export type AgentCompileResult = { versionId: string; version: number; sourceDraftRevision: number };
 /** Both /api/agent-runs/:id and /api/agent-attempts/:id return this wrapper. */

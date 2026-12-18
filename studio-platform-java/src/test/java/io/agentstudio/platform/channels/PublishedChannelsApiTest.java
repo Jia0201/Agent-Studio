@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 
 import io.agentstudio.platform.applications.AgentApiKeys;
 import io.agentstudio.platform.applications.AgentApplicationsApi;
+import io.agentstudio.platform.context.WorkspacePrincipal;
 import io.agentstudio.platform.execution.ExecutionLinks;
 import io.agentstudio.platform.execution.OfficialServiceClient;
 import io.agentstudio.platform.http.PlatformServer;
@@ -86,7 +87,7 @@ class PublishedChannelsApiTest {
                 new WorkbenchFixture(accounts, f.resources, Set.of("http://127.0.0.1:5180"), false);
         external = new ExternalAgentApi(f.resources, f.published, accounts, 60, 5);
         api.externalAgents = external;
-        api.publishedChannels = new PublishedChannelsApi(f.resources, f.published);
+        api.publishedChannels = new PublishedChannelsApi(f.published);
         api.agentApplications = new AgentApplicationsApi(f.store, f.resources, f.execution);
         platform = new PlatformServer(0, f.store, Map.of(), f.execution, api.build());
         platform.start();
@@ -137,6 +138,16 @@ class PublishedChannelsApiTest {
                 202,
                 client.send(request.build(), HttpResponse.BodyHandlers.ofString()).statusCode());
         assertEquals(1, f.turns.get());
+        assertTrue(first.headers().firstValue("Preference-Applied").isEmpty());
+        request.header("Prefer", "respond-async");
+        var async = client.send(request.build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(202, async.statusCode(), async.body());
+        assertEquals("respond-async", async.headers().firstValue("Preference-Applied").orElseThrow());
+        var replay = ConfigurationStore.JSON.readTree(async.body());
+        assertEquals(response.get("sessionId"), replay.get("sessionId"));
+        assertEquals(response.get("receipt"), replay.get("receipt"));
+        assertTrue(replay.path("run").isNull());
+        assertEquals(1, f.turns.get());
         request.uri(URI.create(base + "/api/agent-deployments/" + UUID.randomUUID() + "/runs"));
         assertEquals(
                 404,
@@ -162,6 +173,7 @@ class PublishedChannelsApiTest {
         var request = HttpRequest.newBuilder(URI.create(base + "/api/agent-deployments/" + deployment + "/runs"))
                 .header("Cookie", "studio_session=" + cookie)
                 .header("Origin", "http://127.0.0.1:5180").header("X-Studio-Request", "1")
+                .header("Prefer", "respond-async")
                 .header("Content-Type", "application/json").header("Idempotency-Key", "from-web")
                 .POST(HttpRequest.BodyPublishers.ofString(json(Map.of("input", "hello")))).build();
         var response = client.send(request, HttpResponse.BodyHandlers.ofString());
@@ -177,12 +189,17 @@ class PublishedChannelsApiTest {
         var items = workbench("GET", "/sessions" + filter + "&page=1&pageSize=10", 200);
         assertEquals(1, items.path("total").asInt());
         assertEquals(id, items.at("/items/0/sessionId").asText());
-        assertEquals("SESSION_ACTIVE", items.at("/items/0/deleteBlockedReason").asText());
+        assertTrue(items.at("/items/0/summaryPending").asBoolean());
+        var summary = workbench("GET", "/sessions/" + id + filter, 200);
+        assertEquals("SESSION_ACTIVE", summary.path("deleteBlockedReason").asText());
+        items = workbench("GET", "/sessions" + filter + "&page=1&pageSize=10", 200);
         var run = workbench("GET", "/runs" + filter + "&sessionId=" + id, 200).at("/items/0");
         assertEquals(run.path("id"), items.at("/items/0/lastRunId"));
         assertEquals(run.path("traceId"), items.at("/items/0/traceId"));
         assertEquals(debug.get("id"), workbench("GET", "/sessions", 200).at("/items/0/sessionId"));
         workbench("GET", "/sessions?deploymentId=" + UUID.randomUUID(), 404);
+        workbench("GET", "/sessions/" + id, 404);
+        workbench("GET", "/sessions/" + debug.get("id").asText() + filter, 404);
         workbench("GET", "/runs?sessionId=" + id, 404);
         workbench("GET", "/runs" + filter + "&sessionId=" + debug.get("id").asText(), 404);
         workbench("DELETE", "/sessions/" + id, 404);
@@ -203,16 +220,17 @@ class PublishedChannelsApiTest {
 
     @Test
     void plazaCannotContinueOrReadAFormerReleaseThroughSameDeployment() throws Exception {
-        var sent = f.published.sendPlaza(f.actor, f.app, null, "hello", "first", deployment, null);
+        var sent = f.published.sendPlaza(f.actor, null, "hello", "first", deployment, null, false);
         String id = sent.get("sessionId").asText();
         f.store.save(f.actor.principal(), f.app, 1L, "edit", f.definition("Second"));
         f.publish(2, 1);
         assertFalse(f.execution.plazaSession(f.actor.principal(), id));
         assertEquals(0, workbench("GET", "/sessions?deploymentId=" + deployment, 200).path("total").asInt());
+        workbench("GET", "/sessions/" + id + "?deploymentId=" + deployment, 404);
         workbench("DELETE", "/sessions/" + id + "?deploymentId=" + deployment, 404);
         workbench("GET", "/runs?sessionId=" + id + "&deploymentId=" + deployment, 404);
         assertThrows(ConfigurationStore.Failure.class,
-                () -> f.published.sendPlaza(f.actor, f.app, id, "no", "new", deployment, null));
+                () -> f.published.sendPlaza(f.actor, id, "no", "new", deployment, null, false));
         assertEquals(1, f.turns.get());
     }
 
@@ -244,10 +262,35 @@ class PublishedChannelsApiTest {
         var before = client.send(capability.build(), HttpResponse.BodyHandlers.ofString());
         assertEquals(200, before.statusCode(), before.body());
         assertEquals(node(Map.of("enabled", true, "scriptFiles", true)), ConfigurationStore.JSON.readTree(before.body()));
+        var externalFiles = HttpRequest.newBuilder(URI.create(url() + "/agent-session-files"))
+                .header("Authorization", "Bearer " + key).GET().build();
+        var beforeExternal = client.send(externalFiles, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, beforeExternal.statusCode(), beforeExternal.body());
+        assertEquals(ConfigurationStore.JSON.readTree(before.body()), ConfigurationStore.JSON.readTree(beforeExternal.body()));
+        assertNotNull(f.published.currentFiles(f.actor, f.app, false));
         f.publish(2, 1);
         var after = client.send(capability.build(), HttpResponse.BodyHandlers.ofString());
         assertEquals(200, after.statusCode(), after.body());
         assertEquals(node(Map.of("enabled", false, "scriptFiles", false)), ConfigurationStore.JSON.readTree(after.body()));
+        var afterExternal = client.send(externalFiles, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, afterExternal.statusCode(), afterExternal.body());
+        assertEquals(ConfigurationStore.JSON.readTree(after.body()), ConfigurationStore.JSON.readTree(afterExternal.body()));
+        assertNull(f.published.currentFiles(f.actor, f.app, false));
+
+        var bridge = new GrantedExperienceExecution(f.store, f.execution);
+        var owner = f.actor.principal();
+        var consumer = new WorkspacePrincipal(owner.tenantId(), owner.workspaceId(), UUID.randomUUID().toString());
+        var grant = new GrantedExperienceExecution.Grant(owner, f.app, 2, fixed.get("contentSha256").asText(),
+                UUID.randomUUID().toString());
+        assertNull(bridge.currentFiles(grant, consumer));
+        assertThrows(ConfigurationStore.Failure.class, () -> bridge.currentFiles(grant, owner));
+        var invalid = new GrantedExperienceExecution.Grant(owner, f.app, 2, "0".repeat(64), grant.publicationId());
+        assertEquals("PUBLICATION_CONFIGURATION_MISMATCH", assertThrows(ConfigurationStore.Failure.class,
+                () -> bridge.currentFiles(invalid, consumer)).getMessage());
+        var upload = bridge.files(node(Map.of("attachments", List.of(Map.of(
+                "name", "sample.txt", "contentBase64", "YWJj")))));
+        assertEquals("AGENTSCOPE_NATIVE_FILES_UNSUPPORTED", assertThrows(ConfigurationStore.Failure.class,
+                () -> bridge.send(grant, consumer, null, "read", "guest-first", upload)).getMessage());
         var text = f.execution.files(node(Map.of("fileAccess", true)));
         assertTrue(text.isEmpty());
         f.execution.checkPublishedAttachments(fixed, text);

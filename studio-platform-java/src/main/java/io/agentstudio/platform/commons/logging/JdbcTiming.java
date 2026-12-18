@@ -26,6 +26,48 @@ public final class JdbcTiming implements AutoCloseable {
 
     private JdbcTiming() {}
 
+    // Ordered, non-overlapping checkpoints on the request thread. Fixed labels only.
+    public enum TurnPhase { AUTH, VALIDATE, CREATE, RESUME, CLAIM, CURSOR, CONTEXT, SAVE, DISPATCH, ACK, MATCH }
+    private long previousMark = System.nanoTime();
+    private int previousStatements;
+    private StringBuilder phases, serverTiming;
+    private int previewChars = -1, deltaCount;
+
+    /** Numeric counts only, scoped to an authorised workbench response. */
+    public static void recordReplyCounts(int previewChars, int deltaCount) {
+        var scope = CURRENT.get();
+        if (scope == null) return;
+        scope.previewChars = previewChars;
+        scope.deltaCount = deltaCount;
+    }
+
+    public static void mark(TurnPhase phase) {
+        var scope = CURRENT.get();
+        if (scope == null) return;
+        if (scope.phases == null) {
+            if (phase != TurnPhase.AUTH) return; // Only instrument workbench submission routes.
+            scope.serverTiming = new StringBuilder();
+            scope.phases = new StringBuilder(" turnPhasesMsSql=");
+        } else {
+            scope.phases.append(',');
+            scope.serverTiming.append(", ");
+        }
+        long now = System.nanoTime();
+        long duration = TimeUnit.NANOSECONDS.toMillis(now - scope.previousMark);
+        scope.serverTiming.append(phase).append(";dur=").append(duration);
+        scope.phases.append(phase).append(':')
+                .append(duration)
+                .append('/').append(scope.statements - scope.previousStatements);
+        scope.previousMark = now;
+        scope.previousStatements = scope.statements;
+    }
+
+    public static void reportTurnTiming(com.sun.net.httpserver.HttpExchange exchange) {
+        var timing = CURRENT.get();
+        if (timing != null && timing.serverTiming != null)
+            exchange.getResponseHeaders().set("Server-Timing", timing.serverTiming.toString());
+    }
+
     public static JdbcTiming begin() {
         var scope = new JdbcTiming();
         CURRENT.set(scope);
@@ -171,7 +213,7 @@ public final class JdbcTiming implements AutoCloseable {
         }
     }
 
-    String fields() {
+    public String fields() {
         return " dbScope=handler dbBorrows="
                 + borrows
                 + " dbBorrowFailures="
@@ -192,7 +234,9 @@ public final class JdbcTiming implements AutoCloseable {
                 + rollbacks
                 + " dbTransactionMs="
                 + TimeUnit.NANOSECONDS.toMillis(transactionNs)
-                + poolFields();
+                + poolFields()
+                + (phases == null ? "" : phases.toString())
+                + (previewChars < 0 ? "" : " replyPreviewChars=" + previewChars + " deltaCount=" + deltaCount);
     }
 
     private String poolFields() {

@@ -85,7 +85,8 @@ class OfficialRunExportTest {
             int seq = raw.size() + 1;
             var payload = raw.addObject()
                     .put("seq", seq).put("type", type).put("runId", run).put("run_id", run)
-                    .put("occurredAt", Instant.ofEpochMilli(end - (5 - seq) * 10L).toString())
+                    // The idle event (4) is the terminal evidence. It must not predate exporter startup.
+                    .put("occurredAt", Instant.ofEpochMilli(end - Math.max(0, 4 - seq) * 10L).toString())
                     .put("createdAt", end - 1000)
                     .putObject("payload")
                     .put("run_id", run).put("engine", runner.engine)

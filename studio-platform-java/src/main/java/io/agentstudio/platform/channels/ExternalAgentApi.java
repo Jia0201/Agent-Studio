@@ -188,6 +188,7 @@ public final class ExternalAgentApi {
             accounts.rate("external:" + access.keyId(), 30);
             var response = ChannelFiles.handle(
                     x, "/agent/chat_stream/" + space + "/" + app, execution.sessionFiles(),
+                    () -> execution.currentFiles(access.actor(), app, true),
                     access.actor().principal(),
                     session -> {
                         requireSession(access, app, session);

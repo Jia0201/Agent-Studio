@@ -9,6 +9,8 @@ import io.agentstudio.platform.resources.PythonAnalysis;
 import io.agentstudio.platform.compilation.DefinitionCompiler;
 import io.agentstudio.platform.config.SessionMode;
 import io.agentstudio.platform.context.WorkspacePrincipal;
+import io.agentstudio.platform.commons.logging.JdbcTiming;
+import io.agentstudio.platform.commons.logging.JdbcTiming.TurnPhase;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 import io.agentstudio.platform.persistence.Jdbc;
 import io.agentstudio.platform.persistence.RelationalValues;
@@ -37,6 +39,12 @@ public final class ExecutionLinks {
                 : expected.engine.equals(engine);
     }
 
+    private final Map<String, Integer> debugVersions = Collections.synchronizedMap(
+            new LinkedHashMap<>(128, 0.75f, true) {
+                @Override protected boolean removeEldestEntry(Map.Entry<String, Integer> entry) {
+                    return size() > 512;
+                }
+            });
     private final Jdbc db;
     private final ConfigurationStore configurations;
     private final DefinitionCompiler compiler;
@@ -45,6 +53,27 @@ public final class ExecutionLinks {
     final KnowledgeTurns knowledge;
     private OfficialMemoryProjection memoryProjection;
     private OfficialRunExport observations;
+    DebugRunAssociations debugRuns;
+    volatile DebugSessionHistory sessionHistory;
+    private WorkbenchDispatch workbench;
+
+    public void workbenchDispatch(WorkbenchDispatch dispatcher) {
+        this.workbench = Objects.requireNonNull(dispatcher);
+    }
+
+    public boolean deferred(String preference) {
+        return workbench != null && scopedSessions() && WorkbenchDispatch.PREFERENCE.equalsIgnoreCase(preference);
+    }
+
+    public JsonNode submissionStatus(WorkspacePrincipal owner, String id, String key, String deployment) throws Exception {
+        if (workbench == null) throw Jdbc.fail(404, "SESSION_NOT_FOUND");
+        return workbench.status(owner, id, key, deployment);
+    }
+
+
+    public void debugRuns(DebugRunAssociations index) {
+        this.debugRuns = Objects.requireNonNull(index);
+    }
     private static final RuntimePreparationState.Locks PREPARATION_LOCKS =
             new RuntimePreparationState.Locks(128);
 
@@ -198,6 +227,11 @@ public final class ExecutionLinks {
         return runtimePage(principal, session(principal, id), after, false, true).events();
     }
 
+    // The caller has already loaded this visible link for this principal in the same request.
+    JsonNode projectionEvents(WorkspacePrincipal principal, JsonNode link) throws Exception {
+        return runtimePage(principal, link, "0", false, true).events();
+    }
+
     // Paging through retained sessions must not queue a second observability export.
     JsonNode historyEvents(WorkspacePrincipal principal, String id) throws Exception {
         return runtimePage(principal, session(principal, id), "0", false, false).events();
@@ -208,12 +242,31 @@ public final class ExecutionLinks {
     // Use the same owner-scoped history read. Older data planes ignore the query parameter
     // and return the original array. Ephemeral text never enters the evidence pipeline.
     RuntimePage projectionPage(WorkspacePrincipal principal, JsonNode link, boolean workbench) throws Exception {
+        return projectionPage(principal, link, workbench, debugSession(principal, link.get("id").asText()));
+    }
+
+    RuntimePage projectionPage(WorkspacePrincipal principal, SessionSnapshot snapshot, boolean workbench) throws Exception {
+        return projectionPage(principal, snapshot.link(), workbench, snapshot.debug());
+    }
+
+    private RuntimePage projectionPage(WorkspacePrincipal principal, JsonNode link,
+            boolean workbench, boolean debug) throws Exception {
         boolean nativeRoute = "managed".equals(link.path("runner").textValue())
                 && isAgentScopeEngine(link.path("engine").textValue());
         String sessionId = link.get("id").asText();
         boolean replyAllowed = (nativeRoute || routing.forSession(link).scoped())
-                && (debugSession(principal, sessionId) || workbench && plazaSession(principal, sessionId));
+                && (debug || workbench && plazaSession(principal, sessionId));
         return runtimePage(principal, link, "0", replyAllowed, true);
+    }
+
+    /** The caller already verified the actor and a live marker. Check the publication again,
+     * then ask for only the overlapping tail event and a fresh, non-persistent reply. */
+    RuntimePage liveTail(WorkspacePrincipal owner, SessionSnapshot snapshot, long cursor) throws Exception {
+        var link = snapshot.link();
+        if (cursor < 2 || !"managed".equals(link.path("runner").textValue())
+                || !isAgentScopeEngine(link.path("engine").textValue())
+                || !(snapshot.debug() || plazaSession(owner, link.get("id").asText()))) return null;
+        return runtimePage(owner, link, Long.toString(cursor - 1), true, false);
     }
 
     private RuntimePage runtimePage(WorkspacePrincipal principal, JsonNode link, String after,
@@ -229,6 +282,7 @@ public final class ExecutionLinks {
             if (event instanceof ObjectNode object && object.has("seq"))
                 object.put("seq", event.path("seq").asText());
         knowledge.project(principal, link.get("id").asText(), raw);
+        if (observe && sessionHistory != null && "0".equals(after)) sessionHistory.observe(principal, link, raw);
         if (observe && observations != null && "0".equals(after)) observeRuntime(principal, link, selected, raw);
         return new RuntimePage(raw, envelope ? page.get("replyPreview") : null, replyAllowed);
     }
@@ -270,21 +324,21 @@ public final class ExecutionLinks {
                         Long.valueOf(supplied.path("revision").asText()));
         if (!saved.path("contentSha256").equals(supplied.path("contentSha256")))
             throw new ConfigurationStore.Failure(409, "CONFIGURATION_VERSION_MISMATCH");
-        return register(resourcePrincipal, principal, saved, false, false);
+        return register(resourcePrincipal, principal, saved, false, false, null, false);
     }
 
     /** Internal, server-constructed definition. Never resolve it through user application links. */
     JsonNode registerBuilder(WorkspacePrincipal principal, JsonNode saved) throws Exception {
         if (!BuilderRuntime.knownDefinition(saved))
             throw new ConfigurationStore.Failure(409, "BUILDER_DEFINITION_MISMATCH");
-        return register(principal, principal, saved, true, false);
+        return register(principal, principal, saved, true, false, null, false);
     }
 
     private JsonNode register(
             WorkspacePrincipal resourcePrincipal,
             WorkspacePrincipal principal,
             JsonNode saved,
-            boolean builder, boolean nativeDebug)
+            boolean builder, boolean nativeDebug, JsonNode registration, boolean cacheDebugVersion)
             throws Exception {
         String agentId = saved.path("id").asText();
         long revision = saved.path("revision").asLong();
@@ -319,11 +373,38 @@ public final class ExecutionLinks {
                                         + revision
                                         + "/"
                                         + saved.path("contentSha256").asText());
+        String stableId = UUID.nameUUIDFromBytes(
+                agentKey.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+        // Only a release read from our own store can supply a pin. The managed control plane
+        // verifies it against the live binding and definition row as it creates the session.
+        if (registration != null && selected != official && !nativeDebug && !builder
+                && !definition.has("_studioMemorySnapshot") && registration.hasNonNull("officialNamespace")
+                && registration.hasNonNull("officialTenant") && registration.hasNonNull("engine")
+                && registration.hasNonNull("officialModelId")) {
+            String version = registration.path("officialDefinitionVersion").asText();
+            if (!"registered".equals(registration.path("loadStatus").asText())
+                    || !agentId.equals(registration.path("agentId").asText())
+                    || revision != registration.path("configurationRevision").asLong()
+                    || !saved.path("contentSha256").equals(registration.path("contentSha256"))
+                    || !stableId.equals(registration.path("officialAgentId").asText())
+                    || !scope.path("officialTenant").equals(registration.path("officialTenant"))
+                    || !scope.path("officialNamespace").equals(registration.path("officialNamespace"))
+                    || !runtime.engine.equals(registration.path("engine").asText())
+                    || !definition.path("model").asText().equals(registration.path("officialModelId").asText())
+                    || !version.matches("[1-9][0-9]{0,8}"))
+                throw Jdbc.fail(409, "PUBLICATION_CONFIGURATION_MISMATCH");
+            return ConfigurationStore.JSON.createObjectNode().put("officialAgentId", stableId)
+                    .put("engine", runtime.engine).put("agentKey", agentKey)
+                    .put("definitionVersion", Integer.parseInt(version));
+        }
+        String debugPin = selected != official && cacheDebugVersion
+                && !definition.has("_studioMemorySnapshot")
+                ? agentKey + "/" + ConfigurationStore.hash(definition.toString()) : null;
         synchronized (PREPARATION_LOCKS.forKey(agentKey)) {
-            String stableId =
-                    UUID.nameUUIDFromBytes(
-                                    agentKey.getBytes(java.nio.charset.StandardCharsets.UTF_8))
-                            .toString();
+            Integer versionHint = debugPin == null ? null : debugVersions.get(debugPin);
+            if (versionHint != null) return ConfigurationStore.JSON.createObjectNode()
+                    .put("officialAgentId", stableId).put("engine", runtime.engine)
+                    .put("agentKey", agentKey).put("definitionVersion", versionHint).put("debugPin", debugPin);
             // Existing sessions retain their original official IDs from before deterministic
             // registration.
             if (!builder && !nativeDebug && selected == official) {
@@ -357,8 +438,21 @@ public final class ExecutionLinks {
                 definition.remove("_studioMemorySnapshot");
             }
             JsonNode registered = null;
+            String agentPath = "/api/v1/agents/" + stableId;
+            // The managed definition endpoint already reads the catalog row. Its opt-in
+            // response is gated by both inspect and discover. A missing definition alone
+            // must never trigger a second registration of an existing agent.
+            if (selected != official) {
+                try {
+                    var combined = selected.request(principal, "GET", agentPath + "/definition?includeAgent=true", null);
+                    if (combined.path("agent").isObject() && combined.path("definition").isObject()
+                            && stableId.equals(combined.at("/agent/id").asText())) registered = combined;
+                } catch (ConfigurationStore.Failure absent) {
+                    if (!absent.getMessage().equals("OFFICIAL_SERVICE_HTTP_404")) throw absent;
+                }
+            }
             try {
-                registered = selected.request(principal, "GET", "/api/v1/agents/" + stableId, null);
+                if (registered == null) registered = selected.request(principal, "GET", agentPath, null);
             } catch (ConfigurationStore.Failure absent) {
                 if (!absent.getMessage().equals("OFFICIAL_SERVICE_HTTP_404")) throw absent;
             }
@@ -425,6 +519,13 @@ public final class ExecutionLinks {
                 throw new ConfigurationStore.Failure(502, "OFFICIAL_MEMORY_BINDING_MISMATCH");
             if (actual.path("version").asLong() < 1)
                 throw new ConfigurationStore.Failure(502, "OFFICIAL_DEFINITION_VERSION_MISSING");
+            if (debugPin != null && stableId.equals(officialAgent) && actual.path("version").canConvertToInt()) {
+                int version = actual.get("version").intValue();
+                debugVersions.put(debugPin, version);
+                return ConfigurationStore.JSON.createObjectNode()
+                        .put("officialAgentId", stableId).put("engine", runtime.engine)
+                        .put("agentKey", agentKey).put("definitionVersion", version).put("debugPin", debugPin);
+            }
             return ConfigurationStore.JSON
                     .createObjectNode()
                     .put("officialAgentId", officialAgent)
@@ -473,18 +574,17 @@ public final class ExecutionLinks {
     public boolean pythonSession(WorkspacePrincipal principal, String sessionId, String agentId,
             long revision) throws Exception {
         if (!scopedSessions()) return false;
-        var row = db.read(c -> Jdbc.one(c, """
-                SELECT s.official_session_id,s.official_runtime_session_id FROM studio_agent_session_view s JOIN studio_agent_delivery_view d
-                  ON s.tenant_id=d.tenant_id AND s.workspace_id=d.workspace_id AND s.user_id=d.user_id
-                 AND s.session_id=d.session_id AND d.request_key='origin:python_debug'
-                 AND d.delivery_status='acknowledged'
-                 WHERE s.tenant_id=? AND s.workspace_id=? AND s.user_id=? AND s.session_id=?
-                   AND s.agent_id=? AND s.configuration_revision=?
-                """, principal.tenantId(),principal.workspaceId(),principal.userId(),sessionId,agentId,revision));
-        if (row == null) return false;
-        if (official.mode().matches(Jdbc.text(row, "official_session_id"), Jdbc.text(row, "official_runtime_session_id")))
-            return true;
-        return "managed".equals(session(principal, sessionId).path("runner").asText());
+        try {
+            var snapshot = sessionSnapshot(principal, sessionId);
+            var link = snapshot.link();
+            return "origin:python_debug".equals(snapshot.origin())
+                    && link.hasNonNull("officialSessionId")
+                    && agentId.equals(link.get("agentId").asText())
+                    && revision == link.get("configurationRevision").asLong();
+        } catch (ConfigurationStore.Failure e) {
+            if (e.status == 404) return false;
+            throw e;
+        }
     }
 
     /** No HTTP route exposes this method. The consumer never acquires resource write access. */
@@ -509,11 +609,68 @@ public final class ExecutionLinks {
             throws Exception {
         requireKey(key);
         var saved = configurations.get(resourcePrincipal, agentId, revision);
+        return openSession(resourcePrincipal, principal, saved, key, python, debug, plazaRelease, null).link();
+    }
+
+    private SessionSnapshot openSession(WorkspacePrincipal resourcePrincipal, WorkspacePrincipal principal,
+            JsonNode saved, String key, PythonAnalysis.Turn python, boolean debug, String plazaRelease,
+            JsonNode registration) throws Exception {
+        requireKey(key);
+        String agentId = saved.get("id").asText();
+        long revision = saved.get("revision").asLong();
         var selected = routing.select(saved.path("definition"));
         boolean managed = selected != official;
         if (managed && python != null && (nativeTools == null || !debug)) throw Jdbc.fail(403, "PYTHON_NOT_AUTHORIZED");
-        var scope = selected.scope(principal);
-        String sessionId =
+        String sessionId = sessionId(principal, key);
+        try {
+            var snapshot = sessionSnapshot(principal, sessionId, true);
+            var existing = snapshot.link();
+            requireSameOrigin(snapshot, debug, plazaRelease);
+            if (!existing.path("agentId").asText().equals(agentId)
+                    || existing.path("configurationRevision").asLong() != revision)
+                throw new ConfigurationStore.Failure(409, "IDEMPOTENCY_CONFLICT");
+            officialId(existing);
+            if (selected != routing.forSession(existing)) throw Jdbc.fail(409, "SANDBOX_SESSION_MODE_MISMATCH");
+            return snapshot;
+        } catch (ConfigurationStore.Failure absent) {
+            if (absent.status != 404) throw absent;
+        }
+        if (python != null) python.requireCurrent(principal, db);
+        var runtime = ApplicationRuntime.from(saved.path("definition"), selected.mode());
+        // Register/read back a fixed definition before claiming a chat creation. A failed
+        // registration has not submitted a chat or turn and must not strand this key.
+        // This immutable revision was read above, not supplied by the client.
+        var prepared = register(resourcePrincipal, principal, saved, false,
+                managed && debug && nativeTools != null, registration, false);
+        String createdAt = Instant.now().toString();
+        boolean pythonDebug = debug && (python != null || managed && nativeTools != null);
+        String origin = plazaRelease != null ? "origin:plaza:" + plazaRelease
+                : !debug ? null : pythonDebug ? "origin:python_debug" : "origin:debug";
+        var reserve = reserveSession(principal, agentId, revision, sessionId, managed, origin, createdAt, runtime.engine);
+        try {
+            if (debug || managed || plazaRelease != null) db.tx(reserve);
+            else try (var connection = db.connection()) {
+                reserve.run(connection);
+            }
+        } catch (SQLException e) {
+            if (!Set.of("23000", "23505").contains(e.getSQLState())) throw e;
+            var snapshot = sessionSnapshot(principal, sessionId, true);
+            var existing = snapshot.link();
+            requireSameOrigin(snapshot, debug, plazaRelease);
+            if (!existing.path("agentId").asText().equals(agentId)
+                    || !existing.path("configurationRevision")
+                            .asText()
+                            .equals(Long.toString(revision)))
+                throw new ConfigurationStore.Failure(409, "IDEMPOTENCY_CONFLICT");
+            officialId(existing);
+            if (selected != routing.forSession(existing)) throw Jdbc.fail(409, "SANDBOX_SESSION_MODE_MISMATCH");
+            return snapshot;
+        }
+        return linkSession(principal, saved, sessionId, origin, createdAt, prepared, selected, runtime);
+    }
+
+    private static String sessionId(WorkspacePrincipal principal, String key) {
+        return
                 UUID.nameUUIDFromBytes(
                                 (principal.tenantId()
                                                 + "/"
@@ -524,26 +681,11 @@ public final class ExecutionLinks {
                                                 + key)
                                         .getBytes(java.nio.charset.StandardCharsets.UTF_8))
                         .toString();
-        try {
-            var existing = session(principal, sessionId, true);
-            requireSameOrigin(principal, sessionId, debug, plazaRelease);
-            if (!existing.path("agentId").asText().equals(agentId)
-                    || existing.path("configurationRevision").asLong() != revision)
-                throw new ConfigurationStore.Failure(409, "IDEMPOTENCY_CONFLICT");
-            officialId(existing);
-            if (selected != routing.forSession(existing)) throw Jdbc.fail(409, "SANDBOX_SESSION_MODE_MISMATCH");
-            return existing;
-        } catch (ConfigurationStore.Failure absent) {
-            if (absent.status != 404) throw absent;
-        }
-        if (python != null) python.requireCurrent(principal, db);
-        var runtime = ApplicationRuntime.from(saved.path("definition"), selected.mode());
-        // Register/read back a fixed definition before claiming a chat creation. A failed
-        // registration has not submitted a chat or turn and must not strand this key.
-        var prepared = managed && debug && nativeTools != null
-                ? register(resourcePrincipal, principal, saved, false, true)
-                : prepareConfigurationFor(resourcePrincipal, principal, saved);
-        Jdbc.Work<Void> reserve = con -> {
+    }
+
+    private Jdbc.Work<Void> reserveSession(WorkspacePrincipal principal, String agentId, long revision,
+            String sessionId, boolean managed, String origin, String createdAt, String engine) {
+        return con -> {
             Jdbc.update(
                     con,
                     "INSERT INTO studio_agent_session_view"
@@ -555,41 +697,29 @@ public final class ExecutionLinks {
                     sessionId,
                     agentId,
                     revision,
-                    prepared.path("engine").asText(),
-                    Instant.now().toString());
+                    engine,
+                    createdAt);
             if (managed) routing.reserve(con, principal, sessionId, agentId, revision);
-            if (debug || plazaRelease != null) {
-                boolean pythonDebug = debug && (python != null || managed && nativeTools != null);
-                String origin = plazaRelease != null ? "origin:plaza:" + plazaRelease
-                        : pythonDebug ? "origin:python_debug" : "origin:debug";
+            if (origin != null) {
                 // ':' is reserved for server operations and cannot be supplied as a turn key.
                 Jdbc.update(con, """
                         INSERT INTO studio_agent_delivery_view
                           (tenant_id,workspace_id,user_id,session_id,request_key,request_sha256,delivery_status,receipt_json)
                          VALUES (?,?,?,?,?,?,'acknowledged',NULL)
                         """, principal.tenantId(),principal.workspaceId(),principal.userId(),sessionId,
-                        origin, ConfigurationStore.hash((pythonDebug ? "python-debug" : origin) + "/v1/" + sessionId));
+                        origin, ConfigurationStore.hash(("origin:python_debug".equals(origin) ? "python-debug" : origin) + "/v1/" + sessionId));
             }
             return null;
         };
-        try {
-            if (debug || managed || plazaRelease != null) db.tx(reserve);
-            else try (var connection = db.connection()) {
-                reserve.run(connection);
-            }
-        } catch (SQLException e) {
-            if (!Set.of("23000", "23505").contains(e.getSQLState())) throw e;
-            var existing = session(principal, sessionId, true);
-            requireSameOrigin(principal, sessionId, debug, plazaRelease);
-            if (!existing.path("agentId").asText().equals(agentId)
-                    || !existing.path("configurationRevision")
-                            .asText()
-                            .equals(Long.toString(revision)))
-                throw new ConfigurationStore.Failure(409, "IDEMPOTENCY_CONFLICT");
-            officialId(existing);
-            if (selected != routing.forSession(existing)) throw Jdbc.fail(409, "SANDBOX_SESSION_MODE_MISMATCH");
-            return existing;
-        }
+    }
+
+    private SessionSnapshot linkSession(WorkspacePrincipal principal, JsonNode saved, String sessionId,
+            String origin, String createdAt, JsonNode prepared, OfficialServiceClient selected,
+            ApplicationRuntime runtime) throws Exception {
+        String agentId = saved.get("id").asText();
+        long revision = saved.get("revision").asLong();
+        var scope = selected.scope(principal);
+        boolean managed = selected != official;
         String officialAgent = prepared.path("officialAgentId").asText();
         ObjectNode createSession =
                 ConfigurationStore.JSON
@@ -598,8 +728,32 @@ public final class ExecutionLinks {
                         .put("namespace", scope.path("officialNamespace").asText())
                         .put("agentId", officialAgent)
                         .put("title", saved.at("/definition/name").asText());
-        var chat = selected.request(principal, "POST", "/api/v1/chats", createSession, runtime)
-                .path("chat");
+        boolean pinned = prepared.has("definitionVersion");
+        if (pinned) {
+            createSession.set("agentKey", prepared.get("agentKey"));
+            createSession.set("definitionVersion", prepared.get("definitionVersion"));
+        }
+        JsonNode created;
+        try {
+            created = selected.request(principal, "POST", pinned ? "/api/v1/chats/registered" : "/api/v1/chats",
+                    createSession, runtime);
+        } catch (ConfigurationStore.Failure error) {
+            if (prepared.has("debugPin")) {
+                debugVersions.remove(prepared.path("debugPin").asText());
+                if (error.status == 409) throw Jdbc.fail(409, "OFFICIAL_DEFINITION_MISMATCH");
+            }
+            if (pinned && error.status == 409) throw Jdbc.fail(409, "PUBLICATION_CONFIGURATION_MISMATCH");
+            throw error;
+        }
+        if (pinned && (!prepared.get("definitionVersion").equals(created.path("definitionVersion"))
+                || !createSession.get("agentId").equals(created.at("/chat/agentId")))) {
+            if (prepared.has("debugPin")) {
+                debugVersions.remove(prepared.path("debugPin").asText());
+                throw Jdbc.fail(409, "OFFICIAL_DEFINITION_MISMATCH");
+            }
+            throw Jdbc.fail(409, "PUBLICATION_CONFIGURATION_MISMATCH");
+        }
+        var chat = created.path("chat");
         runtime.verifyChat(chat);
         if (!runtime.matchesChat(chat, selected.mode()))
             throw new ConfigurationStore.Failure(502, "SANDBOX_RECEIPT_MISMATCH");
@@ -617,7 +771,7 @@ public final class ExecutionLinks {
                                 "UPDATE studio_agent_session_view SET"
                                     + " official_session_id=?,official_agent_id=?,official_chat_id=?,official_runtime_session_id=?"
                                     + " WHERE tenant_id=? AND workspace_id=? AND user_id=? AND"
-                                    + " session_id=? AND official_session_id IS NULL")) {
+                                    + " session_id=? AND official_session_id IS NULL AND agent_id=? AND configuration_revision=? AND created_at=?")) {
             statement.setString(1, officialSession);
             statement.setString(2, officialAgent);
             statement.setString(3, chat.path("id").asText());
@@ -626,37 +780,77 @@ public final class ExecutionLinks {
             statement.setString(6, principal.workspaceId());
             statement.setString(7, principal.userId());
             statement.setString(8, sessionId);
+            statement.setString(9, agentId);
+            statement.setLong(10, revision);
+            statement.setString(11, createdAt);
             if (statement.executeUpdate() != 1)
                 throw new ConfigurationStore.Failure(409, "SESSION_LINK_CONFLICT");
         }
-        return session(principal, sessionId);
+        // The conditional write above linked this exact chat. Replays always re-read the durable row.
+        var link = ConfigurationStore.JSON.createObjectNode().put("id", sessionId)
+                .put("agentId", agentId).put("configurationRevision", Long.toString(revision))
+                .put("officialSessionId", officialSession).put("officialAgentId", officialAgent)
+                .put("officialChatId", chat.get("id").asText())
+                .put("officialRuntimeSessionId", chat.get("runtimeSessionId").asText())
+                .put("engine", prepared.get("engine").asText()).put("createdAt", createdAt);
+        if (managed) link.put("runner", "managed");
+        officialId(link);
+        return new SessionSnapshot(link, origin);
     }
 
-    private void requireSameOrigin(WorkspacePrincipal principal, String id, boolean debug, String plazaRelease)
-            throws Exception {
-        if (debug != debugSession(principal, id) || !Objects.equals(plazaRelease, plazaRelease(principal, id)))
+    private static void requireSameOrigin(SessionSnapshot snapshot, boolean debug, String plazaRelease) {
+        boolean sameOrigin = debug || plazaRelease != null
+                ? snapshot.matchesOrigin(plazaRelease) : snapshot.origin() == null;
+        if (!sameOrigin)
             throw Jdbc.fail(409, "IDEMPOTENCY_CONFLICT");
     }
 
-    public JsonNode session(WorkspacePrincipal principal, String id) throws Exception {
-        return session(principal, id, false);
+    // Origin and managed binding are server-side evidence, never fields accepted from a client.
+    record SessionSnapshot(JsonNode link, String origin) {
+        boolean debug() {
+            return "origin:debug".equals(origin) || "origin:python_debug".equals(origin);
+        }
+
+        boolean matchesOrigin(String release) {
+            return release == null ? debug() : ("origin:plaza:" + release).equals(origin);
+        }
     }
 
-    private JsonNode session(WorkspacePrincipal principal, String id, boolean creating) throws Exception {
+    public JsonNode session(WorkspacePrincipal principal, String id) throws Exception {
+        return sessionSnapshot(principal, id).link();
+    }
+
+    SessionSnapshot sessionSnapshot(WorkspacePrincipal principal, String id) throws Exception {
+        return sessionSnapshot(principal, id, false);
+    }
+
+    private SessionSnapshot sessionSnapshot(WorkspacePrincipal principal, String id, boolean creating) throws Exception {
         try (var connection = db.connection();
                 var statement =
                         connection.prepareStatement(
-                                "SELECT"
-                                    + " tenant_id,workspace_id,user_id,session_id,official_session_id,official_agent_id,official_chat_id,official_runtime_session_id,agent_id,configuration_revision,engine,created_at"
-                                    + ", CASE WHEN " + DebugSessionHistory.VISIBLE + " THEN 1 ELSE 0 END AS session_visible"
-                                    + " FROM studio_agent_session_view s WHERE tenant_id=? AND"
-                                    + " workspace_id=? AND user_id=? AND session_id=?")) {
+                                """
+                                SELECT s.official_session_id,s.official_agent_id,s.official_chat_id,
+                                       s.official_runtime_session_id,s.agent_id,s.configuration_revision,
+                                       s.engine,s.created_at,m.request_sha256 AS route_digest,
+                                       m.delivery_status AS route_status,o.request_key AS origin,
+                                       o.delivery_status AS origin_status
+                                  FROM studio_agent_session_view s
+                                  LEFT JOIN studio_agent_delivery_view m
+                                    ON m.tenant_id=s.tenant_id AND m.workspace_id=s.workspace_id AND m.user_id=s.user_id
+                                   AND m.session_id=s.session_id AND m.request_key='origin:managed'
+                                  LEFT JOIN studio_agent_delivery_view o
+                                    ON o.tenant_id=s.tenant_id AND o.workspace_id=s.workspace_id AND o.user_id=s.user_id
+                                   AND o.session_id=s.session_id
+                                   AND (o.request_key IN ('origin:debug','origin:python_debug')
+                                        OR o.request_key LIKE 'origin:plaza:%')
+                                 WHERE s.tenant_id=? AND s.workspace_id=? AND s.user_id=? AND s.session_id=?
+                                """)) {
             bind(statement, principal);
             statement.setString(4, id);
             try (var rows = statement.executeQuery()) {
                 if (!rows.next()) throw new ConfigurationStore.Failure(404, "SESSION_NOT_FOUND");
                 // Never re-register a deleted session on an idempotency-key replay.
-                if (!rows.getBoolean("session_visible")) {
+                if ("deleted".equals(rows.getString("origin_status"))) {
                     if (creating) throw Jdbc.fail(409, "SESSION_DELETED");
                     throw Jdbc.fail(404, "SESSION_NOT_FOUND");
                 }
@@ -676,10 +870,13 @@ public final class ExecutionLinks {
                         .put("engine", rows.getString("engine"))
                         .put("createdAt", rows.getString("created_at"));
                 if (official != null && session.hasNonNull("officialSessionId")) {
-                    routing.restore(connection, principal, session);
+                    routing.restore(principal, session, rows.getString("route_status"), rows.getString("route_digest"));
                     officialId(session);
                 }
-                return session;
+                String origin = "acknowledged".equals(rows.getString("origin_status")) ? rows.getString("origin") : null;
+                // A session can have only one origin. Conflicting markers are never a grant.
+                if (rows.next()) throw Jdbc.fail(409, "SESSION_LINK_CONFLICT");
+                return new SessionSnapshot(session, origin);
             }
         }
     }
@@ -751,7 +948,13 @@ public final class ExecutionLinks {
 
     public JsonNode send(WorkspacePrincipal principal, String id, String key, String text,
             ArrayNode files, PythonAnalysis.Turn python) throws Exception {
-        return dispatch(principal, principal, id, key, text, files, python);
+        return dispatch(principal, principal, id, key, text, files, python, false);
+    }
+
+    /** Scoped UI matches the authenticated inbound event, never a guessed latest Run. */
+    public JsonNode sendWorkbench(WorkspacePrincipal principal, String id, String key, String text,
+            ArrayNode files, PythonAnalysis.Turn python) throws Exception {
+        return dispatch(principal, principal, id, key, text, files, python, true);
     }
 
     public JsonNode sendGranted(WorkspacePrincipal owner, WorkspacePrincipal consumer,
@@ -762,36 +965,159 @@ public final class ExecutionLinks {
     public JsonNode sendGranted(WorkspacePrincipal owner, WorkspacePrincipal consumer,
             String id, String key, String text, ArrayNode files) throws Exception {
         requireGrantedScope(owner, consumer);
-        return dispatch(owner, consumer, id, key, text, files, null);
+        return dispatch(owner, consumer, id, key, text, files, null, false);
     }
 
-    private JsonNode dispatch(WorkspacePrincipal owner, WorkspacePrincipal principal,
-            String id, String key, String text, ArrayNode files, PythonAnalysis.Turn python) throws Exception {
-        requireKey(key);
-        if (text == null || text.isBlank() || text.length() > 32768 || text.contains(KnowledgeTurns.PREFIX)
-                || text.contains(NativeToolTurns.PREFIX))
-            throw new ConfigurationStore.Failure(400, "INVALID_MESSAGE");
-        var link = session(principal, id);
-        var selected = routing.forSession(link);
-        String officialSession = officialId(link);
-        boolean managed = selected != official;
-        boolean nativeDebug = managed && nativeTools != null && owner.equals(principal)
-                && pythonSession(principal, id, link.get("agentId").asText(), link.get("configurationRevision").asLong());
+    public record Submission(String sessionId, JsonNode receipt) {}
+
+    /** Use the same verified revision and binding until this HTTP request ends. */
+    public Submission submitWorkbench(ConfigurationStore.Revision revision, String sessionId, String release,
+            String sessionKey, String turnKey, String text, ArrayNode files, PythonAnalysis.Turn python,
+            boolean async) throws Exception {
+        var principal = revision.owner();
+        var saved = revision.saved();
+        boolean debug = release == null;
+        if (!debug) RequestFields.uuid(release);
+        SessionSnapshot snapshot;
+        if (sessionId == null) {
+            snapshot = openSession(principal, principal, saved, sessionKey, python, debug, release,
+                    debug ? null : revision.registration());
+        } else {
+            snapshot = resume(principal, sessionId, saved, release);
+        }
+        JdbcTiming.mark(sessionId == null ? TurnPhase.CREATE : TurnPhase.RESUME);
+        String id = snapshot.link().get("id").asText();
+        var receipt = dispatch(principal, principal, id, turnKey, text, files, python, async, snapshot, saved, null);
+        return new Submission(id, receipt);
+    }
+
+    private SessionSnapshot resume(WorkspacePrincipal principal, String sessionId, JsonNode saved,
+            String release) throws Exception {
+            boolean debug = release == null;
+            var snapshot = sessionSnapshot(principal, RequestFields.uuid(sessionId));
+            var link = snapshot.link();
+            if (!link.path("agentId").equals(saved.get("id")))
+                throw Jdbc.fail(debug ? 409 : 404, debug ? "SESSION_AGENT_MISMATCH" : "SESSION_NOT_FOUND");
+            if (!snapshot.matchesOrigin(release)) throw Jdbc.fail(404, "SESSION_NOT_FOUND");
+            if (link.path("configurationRevision").asLong() != saved.get("revision").asLong())
+                throw Jdbc.fail(debug ? 409 : 404, debug ? "SESSION_CONFIGURATION_CHANGED" : "SESSION_NOT_FOUND");
+            if (!matchesEngine(saved.get("definition"), link.path("engine").asText()))
+                throw Jdbc.fail(409, "SESSION_ENGINE_MISMATCH");
+            return snapshot;
+    }
+
+    private ArrayNode validateTurnFiles(boolean managed, boolean nativeDebug, boolean pythonDebug,
+            ArrayNode files, PythonAnalysis.Turn python) {
         if (managed && !nativeDebug) {
             if (python != null) throw Jdbc.fail(403, "PYTHON_NOT_AUTHORIZED");
             if (files != null && !files.isEmpty()) throw Jdbc.fail(422, "AGENTSCOPE_NATIVE_FILES_UNSUPPORTED");
             // Older clients request output tools on every text turn. Issue no grant here.
             files = null;
         }
-        if (python != null && !nativeDebug && !pythonSession(principal, id, link.get("agentId").asText(),
-                link.get("configurationRevision").asLong()))
+        if (python != null && !nativeDebug && !pythonDebug)
             throw Jdbc.fail(403, "PYTHON_DEBUG_SESSION_REQUIRED");
         if (files != null && (!scopedSessions() || sessionFiles == null))
             throw Jdbc.fail(409, "SESSION_FILES_DISABLED");
-        String payloadHash = files == null ? ConfigurationStore.hash(text)
-                : ConfigurationStore.hash("session-files/v1/" + ConfigurationStore.JSON.writeValueAsString(List.of(text, files)));
-        String hash = python == null ? payloadHash : python.requestHash(payloadHash);
+        return files;
+    }
+
+    /** Commit the session origin and delivery claim before returning a pending ticket.
+     * No worker owns a JDBC connection while calling the external runtime. */
+    public ObjectNode startWorkbench(ConfigurationStore.Revision revision, String existing, String release,
+            String sessionKey, String turnKey, String clientKey, String text, ArrayNode files,
+            PythonAnalysis.Turn python) throws Exception {
+        var owner = revision.owner();
+        var saved = revision.saved();
+        boolean first = existing == null;
+        boolean debug = release == null;
+        if (!debug) RequestFields.uuid(release);
+        requireKey(sessionKey);
+        requireKey(turnKey);
+        requireMessage(text);
+        String id = first ? sessionId(owner, sessionKey) : RequestFields.uuid(existing);
+        var selected = routing.select(saved.path("definition"));
+        boolean managed = selected != official;
+        boolean pythonDebug = debug && (python != null || managed && nativeTools != null);
+        var runtime = ApplicationRuntime.from(saved.path("definition"), selected.mode());
+        String origin = !debug ? "origin:plaza:" + release : pythonDebug ? "origin:python_debug" : "origin:debug";
+        String created = Instant.now().toString();
+        var snapshot = first ? null : resume(owner, id, saved, release);
+        if (!first) {
+            officialId(snapshot.link());
+            if (routing.forSession(snapshot.link()) != selected) throw Jdbc.fail(409, "SANDBOX_SESSION_MODE_MISMATCH");
+        }
+        boolean allowsScripts = first ? pythonDebug : "origin:python_debug".equals(snapshot.origin());
+        var attachments = validateTurnFiles(managed, managed && nativeTools != null && allowsScripts,
+                allowsScripts, files, python);
+        String hash = turnHash(text, attachments, python);
+        var ticket = WorkbenchDispatch.pending(id, clientKey,
+                saved.at("/definition/presentation/versionId").asText(saved.path("id").asText()));
         try {
+            if (first) {
+                var reserve = reserveSession(owner, saved.get("id").asText(), saved.get("revision").asLong(),
+                        id, managed, origin, created, runtime.engine);
+                db.tx(c -> {
+                    reserve.run(c);
+                    return insertClaim(c, owner, id, turnKey, hash);
+                });
+            } else claimDelivery(owner, id, turnKey, hash);
+        } catch (SQLException duplicate) {
+            if (!Set.of("23000", "23505").contains(duplicate.getSQLState())) throw duplicate;
+            resume(owner, id, saved, release);
+            var match = db.read(c -> Jdbc.one(c, """
+                    SELECT request_sha256 FROM studio_agent_delivery_view WHERE tenant_id=? AND workspace_id=?
+                     AND user_id=? AND session_id=? AND request_key=?
+                    """, owner.tenantId(), owner.workspaceId(), owner.userId(), id, turnKey));
+            if (match == null || !hash.equals(Jdbc.text(match,"request_sha256"))) throw Jdbc.fail(409, "IDEMPOTENCY_CONFLICT");
+            return ticket;
+        }
+        JdbcTiming.mark(TurnPhase.CLAIM);
+        workbench.schedule(owner, id, turnKey, hash, () -> {
+            SessionSnapshot target = snapshot;
+            if (first) {
+                try {
+                    var pin = register(owner, owner, saved, false, managed && debug && nativeTools != null,
+                            debug ? null : revision.registration(), debug);
+                    target = linkSession(owner, saved, id, origin, created, pin, selected, runtime);
+                } catch (Exception error) {
+                    workbench.reject(owner, id, turnKey, hash, error);
+                    throw error;
+                }
+            }
+            JdbcTiming.mark(first ? TurnPhase.CREATE : TurnPhase.RESUME);
+            var receipt = dispatch(owner, owner, id, turnKey, text, attachments, python, true, target, saved, hash);
+            // dispatch has committed the actual admission. The tab may already have closed.
+            if (first && sessionHistory != null) sessionHistory.firstAccepted(owner, target.link(), text);
+            return receipt;
+        });
+        return ticket;
+    }
+
+    private JsonNode dispatch(WorkspacePrincipal owner, WorkspacePrincipal principal,
+            String id, String key, String text, ArrayNode files, PythonAnalysis.Turn python,
+            boolean workbench) throws Exception {
+        return dispatch(owner, principal, id, key, text, files, python, workbench, null, null, null);
+    }
+
+    private JsonNode dispatch(WorkspacePrincipal owner, WorkspacePrincipal principal,
+            String id, String key, String text, ArrayNode files, PythonAnalysis.Turn python,
+            boolean workbench, SessionSnapshot verified, JsonNode revision, String claimedHash) throws Exception {
+        if (claimedHash == null) {
+            requireKey(key);
+            requireMessage(text);
+        }
+        var snapshot = verified != null ? verified : sessionSnapshot(principal, id);
+        var link = snapshot.link();
+        var selected = routing.forSession(link);
+        String officialSession = officialId(link);
+        boolean managed = selected != official;
+        boolean fromReceipt = managed && workbench;
+        boolean pythonDebug = scopedSessions() && "origin:python_debug".equals(snapshot.origin());
+        boolean nativeDebug = managed && nativeTools != null && owner.equals(principal) && pythonDebug;
+        boolean claimed = claimedHash != null;
+        if (!claimed) files = validateTurnFiles(managed, nativeDebug, pythonDebug, files, python);
+        String hash = claimed ? claimedHash : turnHash(text, files, python);
+        if (!claimed) try {
             claimDelivery(principal, id, key, hash);
         } catch (SQLException e) {
             if (!Set.of("23000", "23505").contains(e.getSQLState())) throw e;
@@ -827,6 +1153,7 @@ public final class ExecutionLinks {
                 return null;
             });
         }
+        JdbcTiming.mark(TurnPhase.CLAIM);
         long before = 0;
         ObjectNode metadata = ConfigurationStore.JSON.createObjectNode();
         var turn = ConfigurationStore.JSON.createObjectNode();
@@ -835,14 +1162,20 @@ public final class ExecutionLinks {
         try {
             runtime = ApplicationRuntime.byEngine(link.path("engine").textValue());
             runtime.requireAvailable(selected);
+            if (claimed) this.workbench.requireActive(principal, link, snapshot.origin(), key, hash);
             if (python != null) python.requireCurrent(owner, db);
             if (selected.mode() == SessionMode.EXECUTION) {
                 before = selected.committedSequence(principal, officialSession);
-            } else {
-                for (var event : runtimeEvents(principal, id, "0"))
+            } else if (!fromReceipt) {
+                for (var event : runtimePage(principal, link, "0", false, false).events())
                     before = Math.max(before, event.path("seq").asLong());
             }
-            turn.put("message", knowledge.prepare(owner, principal, link, key, text, metadata));
+            JdbcTiming.mark(TurnPhase.CURSOR);
+            // Reuse the verified, frozen revision for both retrieval and native tools in this turn.
+            JsonNode saved = revision;
+            if (saved == null && (nativeDebug || configurations.knowledge() != null))
+                saved = configurations.get(owner, link.get("agentId").asText(), link.get("configurationRevision").asLong());
+            turn.put("message", knowledge.prepare(owner, principal, link, key, text, metadata, saved));
             if (files != null) {
                 String runId = UUID.nameUUIDFromBytes(("studio-files/" + id + "/" + key + "/" + hash)
                         .getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
@@ -851,7 +1184,6 @@ public final class ExecutionLinks {
             }
             if (python != null) python.bind(link, key, turn, metadata);
             if (nativeDebug) {
-                var saved = configurations.get(owner, link.get("agentId").asText(), link.get("configurationRevision").asLong());
                 var definition = saved.path("definition");
                 String entry = definition.path("entryMemberKey").asText();
                 JsonNode compiled = ConfigurationStore.JSON.createObjectNode();
@@ -860,8 +1192,35 @@ public final class ExecutionLinks {
                         compiled = compiler.compile(owner, saved);
                 grant = nativeTools.stage(owner, link, key, entry, turn, compiled);
             }
+            JdbcTiming.mark(TurnPhase.CONTEXT);
+            metadata.put("requestKey", key).put("submittedAt", Instant.now().toString());
+            if (!fromReceipt) metadata.put("beforeSequence", Long.toString(before));
+            // claimDelivery already made this request durable. Only knowledge callbacks need the
+            // private metadata before dispatch. Persist ordinary UI metadata once, with the ACK.
+            if (!workbench || metadata.has("knowledgeTurn")) {
+                String serialized =
+                        ConfigurationStore.JSON.writeValueAsString(Map.of("studio", metadata));
+                db.tx(
+                        tx -> {
+                            if (Jdbc.update(
+                                            tx,
+                                            "UPDATE studio_agent_delivery_view SET receipt_json=? WHERE"
+                                                + " tenant_id=? AND workspace_id=? AND user_id=? AND"
+                                                + " session_id=? AND request_key=? AND request_sha256=? AND delivery_status='dispatching'",
+                                            Jdbc.document(tx, serialized),
+                                            principal.tenantId(),
+                                            principal.workspaceId(),
+                                            principal.userId(),
+                                            id,
+                                            key, hash)
+                                    != 1)
+                                throw new ConfigurationStore.Failure(409, "DELIVERY_RESULT_UNKNOWN");
+                            return null;
+                        });
+            }
         } catch (Exception e) {
-            try (var connection = db.connection();
+            if (claimed) this.workbench.reject(principal, id, key, hash, e);
+            else try (var connection = db.connection();
                     var statement =
                             connection.prepareStatement(
                                     "UPDATE studio_agent_delivery_view SET delivery_status='not_dispatched'"
@@ -878,30 +1237,7 @@ public final class ExecutionLinks {
                             || failure.getMessage().startsWith("AGENT_RUNTIME_"))) throw failure;
             throw new ConfigurationStore.Failure(503, "OFFICIAL_EVIDENCE_UNAVAILABLE");
         }
-        metadata.put("requestKey", key)
-                        .put("beforeSequence", Long.toString(before))
-                        .put("submittedAt", Instant.now().toString());
-        {
-            String serialized =
-                    ConfigurationStore.JSON.writeValueAsString(Map.of("studio", metadata));
-            db.tx(
-                    tx -> {
-                        if (Jdbc.update(
-                                        tx,
-                                        "UPDATE studio_agent_delivery_view SET receipt_json=? WHERE"
-                                            + " tenant_id=? AND workspace_id=? AND user_id=? AND"
-                                            + " session_id=? AND request_key=?",
-                                        Jdbc.document(tx, serialized),
-                                        principal.tenantId(),
-                                        principal.workspaceId(),
-                                        principal.userId(),
-                                        id,
-                                        key)
-                                != 1)
-                            throw new ConfigurationStore.Failure(409, "DELIVERY_RESULT_UNKNOWN");
-                        return null;
-                    });
-        }
+        JdbcTiming.mark(TurnPhase.SAVE);
         JsonNode receipt;
         try {
             receipt =
@@ -913,11 +1249,24 @@ public final class ExecutionLinks {
         } catch (Exception e) {
             throw new ConfigurationStore.Failure(409, "DELIVERY_RESULT_UNKNOWN");
         }
+        JdbcTiming.mark(TurnPhase.DISPATCH);
         if (!runtime.matchesTurn(receipt, selected.mode(), link.path("officialChatId").asText(),
                         officialSession, link.path("officialRuntimeSessionId").asText())
                 || !managed && files != null && !turn.at("/fileContext/runId").equals(receipt.get("runId"))
                 || !managed && python != null && !turn.at("/scriptContext/grantId").equals(receipt.get("runId")))
             throw new ConfigurationStore.Failure(409, "DELIVERY_RESULT_UNKNOWN");
+        if (fromReceipt) {
+            // The official service provides the sequence of this exact durable user.message.
+            // Do not infer it from the previous session tail, even under concurrent sends.
+            String seq = receipt.path("inputEventSeq").asText("");
+            if (!seq.matches("[1-9][0-9]{0,18}"))
+                throw new ConfigurationStore.Failure(409, "DELIVERY_RESULT_UNKNOWN");
+            try {
+                metadata.put("beforeSequence", Long.toString(Long.parseLong(seq) - 1));
+            } catch (NumberFormatException invalid) {
+                throw new ConfigurationStore.Failure(409, "DELIVERY_RESULT_UNKNOWN");
+            }
+        }
         if (receipt instanceof ObjectNode object) object.set("studio", metadata);
         {
             db.tx(
@@ -925,6 +1274,8 @@ public final class ExecutionLinks {
                         if (metadata.has("knowledgeTurn") && receipt instanceof ObjectNode object) {
                             var current = KnowledgeTurns.delivery(tx, principal, id, key,
                                     metadata.path("knowledgeTurn").asText());
+                            if (fromReceipt && current.path("studio") instanceof ObjectNode stored)
+                                stored.set("beforeSequence", metadata.get("beforeSequence"));
                             object.set("studio", current.get("studio"));
                         }
                         String serialized = ConfigurationStore.JSON.writeValueAsString(receipt);
@@ -933,13 +1284,13 @@ public final class ExecutionLinks {
                                         "UPDATE studio_agent_delivery_view SET"
                                             + " delivery_status='acknowledged',receipt_json=? WHERE"
                                             + " tenant_id=? AND workspace_id=? AND user_id=? AND"
-                                            + " session_id=? AND request_key=?",
+                                            + " session_id=? AND request_key=? AND request_sha256=? AND delivery_status='dispatching'",
                                         Jdbc.document(tx, serialized),
                                         principal.tenantId(),
                                         principal.workspaceId(),
                                         principal.userId(),
                                         id,
-                                        key)
+                                        key, hash)
                                 != 1)
                             throw new ConfigurationStore.Failure(409, "DELIVERY_RESULT_UNKNOWN");
                         return null;
@@ -1072,15 +1423,32 @@ public final class ExecutionLinks {
         }
     }
 
+    private static void requireMessage(String text) {
+        if (text == null || text.isBlank() || text.length() > 32768 || text.contains(KnowledgeTurns.PREFIX)
+                || text.contains(NativeToolTurns.PREFIX))
+            throw new ConfigurationStore.Failure(400, "INVALID_MESSAGE");
+    }
+
+    private static String turnHash(String text, ArrayNode files, PythonAnalysis.Turn python) throws Exception {
+        String payloadHash = files == null ? ConfigurationStore.hash(text)
+                : ConfigurationStore.hash("session-files/v1/" + ConfigurationStore.JSON.writeValueAsString(List.of(text, files)));
+        return python == null ? payloadHash : python.requestHash(payloadHash);
+    }
+
     private void claimDelivery(WorkspacePrincipal principal, String id, String key, String hash) throws Exception {
         db.tx(con -> {
             DebugSessionHistory.lockVisible(con, principal, id);
+            return insertClaim(con, principal, id, key, hash);
+        });
+    }
+
+    private static int insertClaim(Connection con, WorkspacePrincipal principal, String id, String key,
+            String hash) throws Exception {
             return Jdbc.update(con, """
                         INSERT INTO studio_agent_delivery_view
                           (tenant_id,workspace_id,user_id,session_id,request_key,request_sha256,delivery_status,receipt_json)
                          VALUES (?,?,?,?,?,?,'dispatching',NULL)
                         """, principal.tenantId(), principal.workspaceId(), principal.userId(), id, key, hash);
-        });
     }
 
     /** Claim before I/O, release the connection during I/O, and never repeat an uncertain delivery. */

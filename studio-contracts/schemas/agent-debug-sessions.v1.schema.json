@@ -41,6 +41,7 @@
         "lastRunId": {"type": ["string", "null"], "minLength": 1, "maxLength": 128},
         "traceId": {"type": ["string", "null"], "pattern": "^[a-f0-9]{32}$"},
         "canDelete": {"type": "boolean"},
+        "summaryPending": {"type": "boolean"},
         "deleteBlockedReason": {"enum": ["SESSION_ACTIVE", "SESSION_STATE_UNKNOWN"]}
       },
       "allOf": [

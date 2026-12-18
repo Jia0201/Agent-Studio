@@ -248,6 +248,21 @@ class DebugProjectionApiTest {
     }
 
     @Test
+    void scopedPollChecksOwnershipAndRunInOneRuntimeRead() throws Exception {
+        started();
+        String path = "/api/agent-runs/" + run + "/events?sessionId=";
+        response(401, send(anonymous, "GET", path + session, null));
+        response(404, send(manager, "GET", path + UUID.randomUUID(), null));
+        assertEquals(0, runtimeReads.get());
+        var page = response(200, send(manager, "GET", path + session + "&after=0", null));
+        assertEquals(run, page.at("/run/id").asText());
+        assertEquals(1, runtimeReads.get());
+        response(404, send(manager, "GET", path + session + "&attemptId=" + UUID.randomUUID(), null));
+        response(404, send(manager, "GET", path.replace(run, UUID.randomUUID().toString()) + session, null));
+        response(400, send(manager, "GET", path + session + "&after=100000", null));
+    }
+
+    @Test
     void traceAndSessionRoutesUseTheSameOwnerScopedExecution() throws Exception {
         started();
         String traceId = OfficialRunExport.traceId(fixture.actor.principal(), session, run);

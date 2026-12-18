@@ -8,6 +8,7 @@ import io.agentstudio.platform.compilation.DefinitionCompiler;
 import io.agentstudio.platform.config.PlatformConfiguration;
 import io.agentstudio.platform.config.DeploymentSecurity;
 import io.agentstudio.platform.context.WorkspacePrincipal;
+import io.agentstudio.platform.execution.DebugRunAssociations;
 import io.agentstudio.platform.execution.ExecutionLinks;
 import io.agentstudio.platform.execution.InternalModelAccess;
 import io.agentstudio.platform.execution.OfficialMemoryProjection;
@@ -187,8 +188,14 @@ public class PlatformApplication {
                 : null;
     }
 
+    @Bean(destroyMethod = "close")
+    DebugRunAssociations debugRunAssociations(Jdbc db, StudioExecutors pools) {
+        return new DebugRunAssociations(db, pools);
+    }
+
     @Bean
     ExecutionLinks executionLinks(
+            DebugRunAssociations debugRuns,
             PlatformConfiguration config,
             Inputs inputs,
             HikariDataSource pool,
@@ -197,7 +204,10 @@ public class PlatformApplication {
             Optional<OfficialRunExport> observations)
             throws Exception {
         var links = execution(config, inputs, pool, store, compiler.orElse(null));
-        if (links != null) observations.ifPresent(links::observations);
+        if (links != null) {
+            links.debugRuns(debugRuns);
+            observations.ifPresent(links::observations);
+        }
         return links;
     }
 

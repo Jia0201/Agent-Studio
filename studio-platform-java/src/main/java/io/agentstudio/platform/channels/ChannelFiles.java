@@ -24,6 +24,11 @@ final class ChannelFiles {
         void check(String sessionId) throws Exception;
     }
 
+    @FunctionalInterface
+    interface CurrentFiles {
+        SessionFiles resolve() throws Exception;
+    }
+
     private ChannelFiles() {}
 
     static ArrayNode input(ExecutionLinks links, JsonNode body) throws Exception {
@@ -36,6 +41,7 @@ final class ChannelFiles {
             HttpExchange x,
             String prefix,
             SessionFiles store,
+            CurrentFiles current,
             WorkspacePrincipal subject,
             SessionAccess access) throws Exception {
         String path = x.getRequestURI().getPath();
@@ -45,7 +51,8 @@ final class ChannelFiles {
         if (!x.getRequestMethod().equals("GET")) throw fail(405, "METHOD_NOT_ALLOWED");
         if (x.getRequestURI().getRawQuery() != null || !path.equals(x.getRequestURI().getRawPath()))
             throw fail(400, "INVALID_SESSION_FILE_PATH");
-        if (path.equals(root)) return SessionFiles.capabilities(store);
+        // Only new turns depend on today's deployment. Downloads must authorize their own session.
+        if (path.equals(root)) return SessionFiles.capabilities(store == null ? null : current.resolve());
         String[] ids = path.substring(root.length() + 1).split("/", -1);
         if (ids.length != 3) throw fail(404, "SESSION_FILE_NOT_FOUND");
         for (String id : ids)

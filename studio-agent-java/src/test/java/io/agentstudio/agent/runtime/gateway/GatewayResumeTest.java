@@ -16,9 +16,14 @@ import io.agentstudio.agent.runtime.support.PinnedModelResolver;
 import io.agentstudio.agent.runtime.support.StudioMcpToolClient;
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.sql.Connection;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -26,6 +31,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -52,6 +58,93 @@ final class GatewayResumeTest {
     private final String redisFile = System.getenv("STUDIO_TEST_GATEWAY_REDIS_FILE");
     private final String modelKey = UUID.randomUUID().toString();
     private final List<JsonNode> requests = new CopyOnWriteArrayList<>();
+
+    @ParameterizedTest
+    @EnumSource(RuntimeKind.class)
+    void durablePreviewsReachTheGatewayWhileTheModelIsStillWaiting(RuntimeKind kind) throws Exception {
+        var finish = new CountDownLatch(1);
+        var stub = HttpServer.create(new InetSocketAddress(HOST, 0), 0);
+        stub.createContext("/v1/chat/completions", exchange -> {
+            try (exchange) {
+                var request = JSON.readTree(exchange.getRequestBody());
+                if (!request.path("stream").asBoolean()
+                        || !"text/event-stream".equals(exchange.getRequestHeaders().getFirst("Accept"))) {
+                    exchange.sendResponseHeaders(400, -1);
+                    return;
+                }
+                exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
+                exchange.sendResponseHeaders(200, 0);
+                var out = exchange.getResponseBody();
+                // Two short fragments followed by a pause longer than the journal batching period.
+                for (String word : List.of("第一段", "第二段")) {
+                    out.write(("data: {\"choices\":[{\"delta\":{\"content\":\"" + word + "\"}}]}\n\n")
+                            .getBytes(StandardCharsets.UTF_8));
+                    out.flush();
+                    Thread.sleep(20);
+                }
+                if (!finish.await(10, TimeUnit.SECONDS)) return;
+                out.write("data: [DONE]\n\n".getBytes(StandardCharsets.UTF_8));
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        stub.start();
+        String origin = "http://" + HOST + ":" + stub.getAddress().getPort();
+        String internal = UUID.randomUUID().toString();
+        var access = RuntimeAccess.load(HOST, Map.of("STUDIO_AGENT_RUNTIME_TOKEN", UUID.randomUUID().toString(),
+                "STUDIO_AGENT_RUNTIME_INTERNAL_TOKEN", internal));
+        try (var keepAlive = mysqlFile == null ? openLocalDatabase() : null;
+                var registry = registry(kind, origin);
+                var gateway = new MultiRuntimeHttpServer(HOST, 0, registry, access)) {
+            gateway.start();
+            var pin = JSON.createObjectNode().put("modelName", "controlled")
+                    .put("baseUrl", origin + "/v1").put("credentialRef", "FIXTURE");
+            var spec = new RuntimeAgentSpec("agent", "tenant", "space", "notes", "Notes",
+                    broker.register(JSON.writeValueAsBytes(pin)), "Answer.", 4, "", List.of(), List.of(),
+                    Map.of(), JSON.createObjectNode().put("version", 9));
+            registry.registerAgent("tenant", "space", spec, kind.id(), OWNER);
+            var chat = registry.createChat("tenant", "space", spec.id(), "A", kind.id(), OWNER);
+            var events = registry.eventStore();
+            var receipt = registry.engine(kind).submitTurn(chat, spec, "test", events);
+            var queue = new java.util.concurrent.LinkedBlockingQueue<RuntimeEvent>();
+            try (var subscription = events.subscribe(chat.sessionId(), 0, event -> {
+                if ("agent.output.delta".equals(event.type()) || TERMINALS.contains(event.type())) queue.add(event);
+            })) {
+                var client = HttpClient.newHttpClient();
+                long after = receipt.path("inputEventSeq").asLong();
+                for (String word : List.of("第一段", "第二段")) {
+                    var next = queue.poll(4, TimeUnit.SECONDS);
+                    assertNotNull(next, "No preview while upstream was paused: " + word);
+                    assertEquals("agent.output.delta", next.type());
+                    var uri = URI.create("http://" + HOST + ":" + gateway.port()
+                            + "/internal/isolated/api/sessions/" + chat.sessionId()
+                            + "/events?reply_preview=true&after=" + after);
+                    var request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(2))
+                            .header("X-Builder-Internal-Token", internal)
+                            .header("X-Builder-Internal-User", "namespace:tenant:space")
+                            .header("X-Studio-Owner", OWNER).build();
+                    var page = client.send(request, HttpResponse.BodyHandlers.ofString());
+                    assertEquals(200, page.statusCode());
+                    var preview = JSON.readTree(page.body()).findValue("delta");
+                    assertNotNull(preview);
+                    assertEquals(word, preview.asText());
+                    assertTrue(next.seq() > after);
+                    after = next.seq();
+                }
+                finish.countDown();
+                var terminal = queue.poll(5, TimeUnit.SECONDS);
+                assertNotNull(terminal);
+                assertEquals("session.run_finished", terminal.type());
+                assertEquals("第一段第二段", terminal.payload().path("output").asText());
+            } finally {
+                finish.countDown();
+            }
+        } finally {
+            finish.countDown();
+            stub.stop(0);
+            Arrays.fill(key, (byte) 0);
+        }
+    }
 
     @org.junit.jupiter.api.Test
     void adkUsesItsOwnSummaryAfterRestartAndDoesNotSeedANewConversation() throws Exception {
