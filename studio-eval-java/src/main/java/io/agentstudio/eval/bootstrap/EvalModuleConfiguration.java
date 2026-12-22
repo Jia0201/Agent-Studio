@@ -87,8 +87,8 @@ public class EvalModuleConfiguration {
     }
 
     @Bean
-    public RunnerEngine evalRunnerEngine(EvalProperties props, TelemetryEmitter telemetry) {
-        return new RunnerEngine(props, telemetry);
+    public RunnerEngine evalRunnerEngine(TelemetryEmitter telemetry) {
+        return new RunnerEngine(telemetry);
     }
 
     @Bean

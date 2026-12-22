@@ -87,7 +87,7 @@ export function SkillEvalPanel({
   const scope = workbenchScope(queryClient);
   const [railTab, setRailTab] = useState<'suites' | 'runs'>('suites');
   const [selectedRunId, setSelectedRunId] = useState('');
-  const [reportTab, setReportTab] = useState<'triggers' | 'benchmark' | 'audit'>('triggers');
+  const [preferredTab, setReportTab] = useState<'triggers' | 'benchmark' | 'audit'>('triggers');
   const [trials, setTrials] = useState(3);
   const [editor, setEditor] = useState<DraftSkillSuite | null>(null);
   const [quickAudit, setQuickAudit] = useState<SkillAuditReport | null>(null);
@@ -160,6 +160,8 @@ export function SkillEvalPanel({
     : activeSuite && runList.find((r) => r.suite_id === activeSuite.id);
 
   function selectSuite(id: string) {
+    setNotice('');
+    setError('');
     onSelectSuiteId(id);
     setSelectedRunId('');
     setQuickAudit(null);
@@ -282,10 +284,11 @@ export function SkillEvalPanel({
         run_benchmark: true,
         emit_to_observability: true,
       });
+      setReportTab(result.benchmark ? 'benchmark' : result.triggers ? 'triggers' : 'audit');
       setSelectedRunId(result.id);
       setQuickAudit(null);
       setSelectedBenchCaseId(result.benchmark?.cases[0]?.case_id ?? '');
-      setNotice('Skills 全量评测完成（规范体检 + 触发矩阵 + With/Without-Skill 增益）。');
+      setNotice('Skills 离线评测已完成。');
       await refresh();
     } catch (cause) {
       setError(errorText(cause));
@@ -294,7 +297,11 @@ export function SkillEvalPanel({
     }
   };
 
+  const directory = railTab === 'suites' ? suites : runs;
   const shownAudit = quickAudit ?? activeRun?.audit ?? null;
+  const available = { triggers: activeRun?.triggers, benchmark: activeRun?.benchmark, audit: shownAudit };
+  const reportTab = available[preferredTab] ? preferredTab :
+    available.triggers ? 'triggers' : available.benchmark ? 'benchmark' : 'audit';
   const benchCases = activeRun?.benchmark?.cases ?? [];
   const inspectedBench =
     benchCases.find((c) => c.case_id === selectedBenchCaseId) ?? benchCases[0];
@@ -316,7 +323,7 @@ export function SkillEvalPanel({
               className={railTab === 'suites' ? 'is-active' : ''}
               onClick={() => setRailTab('suites')}
             >
-              评测集 ({suiteList.length})
+              评测集 ({suites.data ? suiteList.length : '—'})
             </button>
             <button
               type="button"
@@ -325,7 +332,7 @@ export function SkillEvalPanel({
               className={railTab === 'runs' ? 'is-active' : ''}
               onClick={() => setRailTab('runs')}
             >
-              记录 ({runList.length})
+              记录 ({runs.data ? runList.length : '—'})
             </button>
           </div>
           <Button variant="ghost" disabled={busy} onClick={() => {setError(''); setEditor(defaultDraft());}}>
@@ -334,7 +341,9 @@ export function SkillEvalPanel({
         </div>
 
         <div className="evalc-panel__scroll">
-          {railTab === 'suites' ? (
+          {!directory.data ? (
+            <p className="obs-empty-state" role="status">{directory.isError ? '目录读取失败，请刷新重试。' : '正在读取目录…'}</p>
+          ) : railTab === 'suites' ? (
             suiteList.length > 0 ? (
               suiteList.map((suite) => (
                 <button
@@ -592,6 +601,7 @@ export function SkillEvalPanel({
                 <button
                   type="button"
                   role="tab"
+                  disabled={!available.triggers}
                   aria-selected={reportTab === 'triggers'}
                   className={reportTab === 'triggers' ? 'is-active' : ''}
                   onClick={() => setReportTab('triggers')}
@@ -601,6 +611,7 @@ export function SkillEvalPanel({
                 <button
                   type="button"
                   role="tab"
+                  disabled={!available.benchmark}
                   aria-selected={reportTab === 'benchmark'}
                   className={reportTab === 'benchmark' ? 'is-active' : ''}
                   onClick={() => setReportTab('benchmark')}
@@ -610,6 +621,7 @@ export function SkillEvalPanel({
                 <button
                   type="button"
                   role="tab"
+                  disabled={!available.audit}
                   aria-selected={reportTab === 'audit'}
                   className={reportTab === 'audit' ? 'is-active' : ''}
                   onClick={() => setReportTab('audit')}
@@ -635,7 +647,7 @@ export function SkillEvalPanel({
                     </div>
                   ))}
 
-                  <div style={{ border: '1px solid rgba(15,23,42,0.08)', borderRadius: 10, overflow: 'hidden' }}>
+                  <div className="evalc-scroll-table">
                     <table className="evalc-table">
                       <thead>
                         <tr>
@@ -678,7 +690,7 @@ export function SkillEvalPanel({
 
               {reportTab === 'benchmark' && activeRun?.benchmark && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  <div style={{ border: '1px solid rgba(15,23,42,0.08)', borderRadius: 10, overflow: 'hidden' }}>
+                  <div className="evalc-scroll-table">
                     <table className="evalc-table">
                       <thead>
                         <tr>
@@ -786,7 +798,7 @@ export function SkillEvalPanel({
                 </div>
               )}
             </>
-          ) : (
+          ) : suites.isSuccess && runs.isSuccess && (
             <div className="obs-empty-state">
               <FileCode2 aria-hidden="true" />
               <strong>{activeSuite ? `当前评测集有 ${activeSuite.benchmark_cases.length} 个功能用例` : '开始 Skills 评测'}</strong>

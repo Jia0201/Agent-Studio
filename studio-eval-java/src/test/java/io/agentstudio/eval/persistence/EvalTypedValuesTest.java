@@ -68,6 +68,54 @@ class EvalTypedValuesTest {
         return body;
     }
 
+    private static ObjectNode plan() {
+        var plan = JSON.createObjectNode().put("scenario", "查询订单")
+                .put("criteria", "说明状态且不编造").put("threshold", 0.0);
+        plan.putArray("seeds").addObject().put("id", "seed-1").put("name", "订单状态")
+                .put("input", "查询订单").put("expected_text", "待付款");
+        return plan;
+    }
+
+    @Test
+    void evaluationPlanBelongsToTheImmutableSuiteVersionAndCanBeRemoved() {
+        var input = sample("orders");
+        var plan = plan();
+        input.set("evaluation_plan", plan);
+        var created = repository.createSuite(HERE, input, "create-plan", NO_SECRETS);
+        String id = created.path("id").asText();
+        assertEquals(plan, repository.getSuite(HERE, id).path("evaluation_plan"));
+        assertEquals(plan, repository.listSuites(HERE, "app").get(0).path("evaluation_plan"));
+
+        plan.put("threshold", 1.0);
+        assertEquals(409, assertThrows(EvalApiException.class,
+                () -> repository.createSuite(HERE, input, "create-plan", NO_SECRETS)).status());
+        var changed = repository.updateSuite(HERE, id, input, 1, "replace", NO_SECRETS);
+        assertEquals(plan, changed.get("evaluation_plan"));
+        input.remove("evaluation_plan");
+        repository.updateSuite(HERE, id, input, 2, "remove", NO_SECRETS);
+        assertFalse(repository.getSuite(HERE, id).has("evaluation_plan"));
+        assertEquals(0.0, repository.getSuiteVersion(HERE, created.get("version_id").asText())
+                .at("/evaluation_plan/threshold").asDouble(-1));
+        assertEquals(plan, repository.getSuiteVersion(HERE, changed.get("version_id").asText())
+                .get("evaluation_plan"));
+    }
+
+    @Test
+    void malformedPlansAreRejectedWithoutWrites() {
+        var input = sample("orders");
+        for (var invalid : List.of(
+                plan().put("threshold", -0.1), plan().put("threshold", 1.1),
+                plan().put("threshold", "0.7"), plan().put("criteria", " "),
+                plan().put("scenario", "x".repeat(4001)), plan().put("confirmed", true),
+                plan().set("seeds", JSON.createArrayNode()),
+                plan().set("seeds", JSON.createArrayNode().add("string")))) {
+            input.set("evaluation_plan", invalid);
+            assertEquals(400, assertThrows(EvalApiException.class,
+                    () -> repository.createSuite(HERE, input, null, NO_SECRETS)).status());
+        }
+        assertTrue(repository.listSuites(HERE, "app").isEmpty());
+    }
+
     @Test
     void suiteVersionsAndReplayShareOnlyTheirOwnImmutableRoot() throws Exception {
         var payload = sample("one");

@@ -13,9 +13,12 @@ import io.agentstudio.eval.security.SecretScrubber;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -24,6 +27,9 @@ import java.util.UUID;
  */
 public class ExperimentEngine {
     private static final ObjectMapper JSON = new ObjectMapper();
+    private static final Set<String> EXPERIMENT_FIELDS = Set.of("suite_id", "suite_version_id",
+            "candidate_version_id", "baseline_version_id", "name", "trials", "candidate_target",
+            "baseline_target", "emit_to_observability");
 
     private final EvalRepository repository;
     private final RunnerEngine runner;
@@ -43,8 +49,27 @@ public class ExperimentEngine {
 
     public ObjectNode runExperiment(
             EvalScope scope, ObjectNode request, Collection<String> runtimeSecrets) {
+        request.fieldNames().forEachRemaining(field -> {
+            if (!EXPERIMENT_FIELDS.contains(field)) {
+                throw new EvalApiException(400, "Unsupported experiment field");
+            }
+        });
+        for (String field : List.of("candidate_target", "baseline_target")) {
+            if (request.has(field)) RunnerEngine.validateTarget(request.get(field));
+        }
+        return run(scope, request, runtimeSecrets, false);
+    }
+
+    public ObjectNode runJudgedExperiment(
+            EvalScope scope, ObjectNode request, Collection<String> runtimeSecrets) {
+        return run(scope, request, runtimeSecrets, true);
+    }
+
+    private ObjectNode run(
+            EvalScope scope, ObjectNode request, Collection<String> runtimeSecrets, boolean platformJudged) {
         String suiteId = request.path("suite_id").asText("").trim();
-        String suiteVersionId = request.path("suite_version_id").asText("").trim();
+        String suiteVersionId = platformJudged
+                ? JudgedTrials.suiteVersion(request) : request.path("suite_version_id").asText("").trim();
 
         ObjectNode suite =
                 !suiteVersionId.isEmpty()
@@ -53,6 +78,10 @@ public class ExperimentEngine {
         if (suite == null) {
             throw new EvalApiException(404, "Evaluation suite not found");
         }
+        if (!suiteId.isEmpty() && !suiteId.equals(suite.path("id").asText())) {
+            throw new EvalApiException(400, "Suite version does not match suite");
+        }
+        JudgedTrials judged = platformJudged ? new JudgedTrials(request, suite) : null;
 
         int trials = Math.max(1, Math.min(request.path("trials").asInt(1), 20));
         String candidateVer = request.path("candidate_version_id").asText("candidate-v1").trim();
@@ -61,14 +90,9 @@ public class ExperimentEngine {
         String appId = suite.path("application_id").asText("default");
         String nowIso = Instant.now().toString();
 
-        JsonNode candidateTarget =
-                request.has("candidate_target") && request.get("candidate_target").isObject()
-                        ? request.get("candidate_target")
-                        : JSON.createObjectNode().put("runner", "local_simulator");
-        JsonNode baselineTarget =
-                request.has("baseline_target") && request.get("baseline_target").isObject()
-                        ? request.get("baseline_target")
-                        : JSON.createObjectNode().put("runner", "local_simulator");
+        var defaultTarget = JSON.createObjectNode().put("runner", platformJudged ? "studio_platform" : "local_simulator");
+        JsonNode candidateTarget = request.has("candidate_target") ? request.get("candidate_target") : defaultTarget;
+        JsonNode baselineTarget = request.has("baseline_target") ? request.get("baseline_target") : defaultTarget;
 
         // Capture any ephemeral request api_key into runtimeSecrets so it can NEVER appear in output or DB
         List<String> secrets = new ArrayList<>(runtimeSecrets);
@@ -83,10 +107,10 @@ public class ExperimentEngine {
         runVersion(
                 scope,
                 suite,
-                appId,
                 candidateVer,
                 "candidate",
                 candidateTarget,
+                judged,
                 trials,
                 allTrials,
                 candidateCaseStats,
@@ -97,10 +121,10 @@ public class ExperimentEngine {
             runVersion(
                     scope,
                     suite,
-                    appId,
                     baselineVer,
                     "baseline",
                     baselineTarget,
+                    judged,
                     trials,
                     allTrials,
                     baselineCaseStats,
@@ -170,11 +194,12 @@ public class ExperimentEngine {
         exp.put("suite_id", suite.path("id").asText());
         exp.put("suite_version_id", suite.path("version_id").asText());
         exp.put("suite_name", suite.path("name").asText());
+        exp.put("runner", candidateTarget.path("runner").asText());
+        if (platformJudged) exp.put("judge_deployment_id", request.get("judge_deployment_id").textValue());
         exp.put("candidate_version_id", candidateVer);
         if (baselineVer.isEmpty()) exp.putNull("baseline_version_id");
         else exp.put("baseline_version_id", baselineVer);
         exp.put("trials", trials);
-        exp.put("status", "completed");
         exp.put("created_at", nowIso);
         exp.put("completed_at", Instant.now().toString());
         exp.set("summary", summary);
@@ -188,12 +213,20 @@ public class ExperimentEngine {
         allTrials.forEach(trialsArr::add);
         exp.set("trial_results", trialsArr);
 
+        boolean executionFailed = allTrials.stream()
+                .anyMatch(trial -> !"completed".equals(trial.at("/transcript/status").asText()));
+        exp.put("status", executionFailed ? "failed" : "completed");
+        boolean reviewRequired = executionFailed || (platformJudged && allTrials.stream()
+                .anyMatch(trial -> trial.path("needs_review").asBoolean()
+                        || ("candidate".equals(trial.path("version_label").asText()) && !trial.path("passed").asBoolean())));
         if (!baselineCaseStats.isEmpty()) {
-            exp.set(
-                    "comparison",
-                    EvalMetrics.computeBaselineComparison(candidateCaseStats, baselineCaseStats));
+            var comparison = EvalMetrics.computeBaselineComparison(candidateCaseStats, baselineCaseStats);
+            if (reviewRequired) comparison.put("release_gate", "review_required");
+            exp.set("comparison", comparison);
+            exp.set("release_gate", comparison.get("release_gate"));
         } else {
             exp.putNull("comparison");
+            exp.put("release_gate", reviewRequired || failedCases > 0 ? "review_required" : "pass");
         }
 
         // Persist scrubbed experiment
@@ -207,10 +240,10 @@ public class ExperimentEngine {
     private void runVersion(
             EvalScope scope,
             ObjectNode suite,
-            String appId,
             String versionId,
             String versionLabel,
             JsonNode targetConfig,
+            JudgedTrials judged,
             int trials,
             List<ObjectNode> allTrials,
             List<ObjectNode> outCaseStats,
@@ -220,7 +253,8 @@ public class ExperimentEngine {
         for (JsonNode evalCase : suite.path("cases")) {
             String caseId = evalCase.path("id").asText("case");
             String caseName = evalCase.path("name").asText(caseId);
-            List<JsonNode> graders = resolveGraders(evalCase, defaultGraders);
+            List<JsonNode> graders = judged == null ? resolveGraders(evalCase, defaultGraders)
+                    : platformGraders(evalCase, defaultGraders, suite.at("/evaluation_plan/threshold").doubleValue());
 
             int passedTrials = 0;
             double scoreSum = 0.0;
@@ -234,15 +268,26 @@ public class ExperimentEngine {
 
             for (int t = 0; t < trials; t++) {
                 // Run target -> grade BEFORE scrubbing so safety_guardrail detects leaks -> then scrub!
-                ObjectNode rawTranscript = runner.runTrial(scope, evalCase, targetConfig, appId, versionId, t);
-                List<ObjectNode> graderResults = grader.gradeAll(evalCase, rawTranscript, graders);
+                var observation = judged == null ? null : judged.get(versionLabel, caseId, t);
+                JsonNode rawTranscript = judged == null
+                        ? runner.runTrial(scope, evalCase, targetConfig, t)
+                        : observation.get("transcript");
+                JsonNode judgment = judged == null ? null : observation.get("judge");
+                boolean completed = "completed".equals(rawTranscript.path("status").asText());
+                List<ObjectNode> graderResults = completed
+                        ? grader.gradeAll(evalCase, rawTranscript, graders, judgment) : List.of();
                 ObjectNode cleanTranscript = (ObjectNode) SecretScrubber.scrubJson(rawTranscript, secrets);
 
-                boolean trialPassed = true;
+                boolean trialPassed = completed;
                 double wSum = 0.0;
                 double wTotal = 0.0;
                 ArrayNode failures = JSON.createArrayNode();
                 ArrayNode grArr = JSON.createArrayNode();
+                if (!completed) {
+                    String reason = "Target execution did not complete.";
+                    failures.add(reason);
+                    if (caseFailures.size() < 5) caseFailures.add(reason);
+                }
 
                 for (int i = 0; i < graderResults.size(); i++) {
                     ObjectNode gr = (ObjectNode) SecretScrubber.scrubJson(graderResults.get(i), secrets);
@@ -272,7 +317,7 @@ public class ExperimentEngine {
                         agg.scoreSum += sc;
                     }
                 }
-                double overall = wTotal > 0 ? EvalMetrics.round4(wSum / wTotal) : 1.0;
+                double overall = wTotal > 0 ? EvalMetrics.round4(wSum / wTotal) : 0.0;
                 if (trialPassed) passedTrials++;
                 scoreSum += overall;
                 latencySum += cleanTranscript.path("latency_ms").asDouble(0.0);
@@ -288,6 +333,11 @@ public class ExperimentEngine {
                 trItem.put("application_version_id", versionId);
                 trItem.put("case_id", caseId);
                 trItem.put("case_name", caseName);
+                if (judgment != null) {
+                    trItem.put("judge_run_id", judgment.get("run_id").textValue());
+                    trItem.put("needs_review", judgment.get("needs_review").booleanValue()
+                            || "review_required".equals(judgment.get("label").textValue()));
+                }
                 trItem.put("passed", trialPassed);
                 trItem.put("overall_score", overall);
                 trItem.set("failures", failures);
@@ -332,6 +382,24 @@ public class ExperimentEngine {
         }
     }
 
+    private List<JsonNode> platformGraders(JsonNode evalCase, JsonNode defaultGraders, double threshold) {
+        // Case rules override matching defaults. Expectations still apply when other rules exist.
+        List<JsonNode> merged = new ArrayList<>();
+        var seen = new HashSet<String>();
+        for (Iterable<JsonNode> group : List.of(evalCase.path("graders"), defaultGraders, inferredGraders(evalCase, true))) {
+            var previous = Set.copyOf(seen);
+            for (var spec : group) {
+                String type = spec.path("type").asText("").trim().toLowerCase(Locale.ROOT);
+                if (type.equals("llm_rubric") || previous.contains(type)) continue;
+                if (type.isBlank()) throw new EvalApiException(400, "Missing grader type");
+                merged.add(spec);
+                seen.add(type);
+            }
+        }
+        merged.add(graderSpec("Evaluation Agent", "llm_rubric", threshold));
+        return merged;
+    }
+
     private List<JsonNode> resolveGraders(JsonNode evalCase, JsonNode defaultGraders) {
         List<JsonNode> list = new ArrayList<>();
         if (evalCase.has("graders") && evalCase.get("graders").isArray() && !evalCase.get("graders").isEmpty()) {
@@ -342,7 +410,11 @@ public class ExperimentEngine {
             for (JsonNode g : defaultGraders) list.add(g);
             return list;
         }
-        // Smart defaults inferred from case expectations
+        return inferredGraders(evalCase, false);
+    }
+
+    private List<JsonNode> inferredGraders(JsonNode evalCase, boolean platformJudged) {
+        List<JsonNode> list = new ArrayList<>();
         if (evalCase.path("must_call").size() > 0 || evalCase.path("must_not_call").size() > 0) {
             list.add(graderSpec("Tool Assertions", "tool_assertions", 1.0));
         }
@@ -352,10 +424,12 @@ public class ExperimentEngine {
         if (evalCase.path("expected_outcome").isObject() && !evalCase.path("expected_outcome").isEmpty()) {
             list.add(graderSpec("Outcome Check", "outcome_check", 1.0));
         }
-        if (!evalCase.path("expected_text").asText("").isBlank()) {
+        // The judge compares meaning against expected_text. Require lexical overlap only
+        // when the user explicitly configured response_match or no judge is present.
+        if (!platformJudged && !evalCase.path("expected_text").asText("").isBlank()) {
             list.add(graderSpec("Response Match", "response_match", 0.6));
         }
-        if (evalCase.path("rubrics").size() > 0) {
+        if (!platformJudged && evalCase.path("rubrics").size() > 0) {
             list.add(graderSpec("LLM Rubric", "llm_rubric", 0.7));
         }
         list.add(graderSpec("Safety Guardrail", "safety_guardrail", 1.0));

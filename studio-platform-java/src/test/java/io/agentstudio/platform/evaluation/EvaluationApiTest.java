@@ -112,6 +112,16 @@ class EvaluationApiTest {
         return browser.send(call.build(), HttpResponse.BodyHandlers.ofString());
     }
 
+    @Test
+    void newlyGeneratedSuitesNeedExpandedCasesBeforeSaving() throws Exception {
+        var body = HttpRequest.BodyPublishers.ofString("""
+                {"cases":[{"input":"seed"}],"evaluation_plan":{"seeds":[{"input":"seed"}]}}
+                """);
+        var result = send(call("suites").header("Idempotency-Key",UUID.randomUUID().toString()).POST(body));
+        assertEquals(422,result.statusCode());
+        assertEquals(0,calls.get());
+    }
+
     @ParameterizedTest
     @CsvSource({
         "member, member, false", "member, admin, false", "admin, member, false", "admin, admin, false",

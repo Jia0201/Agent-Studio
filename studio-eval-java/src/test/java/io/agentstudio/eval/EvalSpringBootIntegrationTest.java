@@ -379,6 +379,67 @@ class EvalSpringBootIntegrationTest {
     }
 
     @Test
+    void onlyAuthenticatedPlatformCanStoreJudgmentsAndOnlyExistingTrialsCanBeReviewed() throws Exception {
+        String token = UUID.randomUUID().toString();
+        var config = new EvalProperties(Map.of("STUDIO_EVAL_AUTH_TOKEN_SHA256", EvalAccessGuard.sha256Hex(token)));
+        var api = new EvalHttpHandler(config, new EvalAccessGuard(config.authTokenSha256()),
+                ctx.getBean(EvalRepository.class), ctx.getBean(GraderEngine.class),
+                ctx.getBean(ExperimentEngine.class), ctx.getBean(SkillEvalEngine.class),
+                ctx.getBean(TemplateCatalog.class), new TelemetryEmitter(config));
+        var headers = Map.of("Authorization", "Bearer " + token, "X-Studio-Tenant-Id", "tenant-judged",
+                "X-Studio-Space-Id", "space-judged", "X-Studio-User-Id", "member");
+        var create = new InMemoryHttpExchange("POST", "/v1/suites", """
+                {"application_id":"orders","name":"orders",
+                 "evaluation_plan":{"scenario":"orders","criteria":"state the order status","threshold":0.75,
+                   "seeds":[{"id":"seed","name":"status","input":"order","expected_text":"paid"}]},
+                 "cases":[{"id":"lookup","input":"order","expected_text":"paid"}]}
+                """, headers);
+        api.handle(create);
+        assertEquals(201, create.statusCode);
+        JsonNode suite = JSON.readTree(create.responseBody.toByteArray());
+        String payload = """
+                {"suite_id":"%s","suite_version_id":"%s","candidate_version_id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                "judge_deployment_id":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","trials":1,
+                "observations":[{"version_label":"candidate","case_id":"lookup","trial_index":0,
+                  "transcript":{"status":"completed","run_id":"run-1","session_id":"s-1","output_text":"paid",
+                    "tool_calls":[],"outcome":{},"latency_ms":123},
+                  "judge":{"score":0.98,"threshold":0.75,"label":"good_case","meaningful":true,
+                    "needs_review":false,"run_id":"judge-1","explanation":"matches the reference"}}]}
+                """.formatted(suite.path("id").asText(), suite.path("version_id").asText());
+        String path = "/v1/experiments/judged";
+        assertEquals(401, send("POST", path, payload, headers).status());
+        var bypass = new InMemoryHttpExchange("POST", "/v1/experiments", payload, headers);
+        api.handle(bypass);
+        assertEquals(400, bypass.statusCode);
+        var other = new java.util.HashMap<>(headers);
+        other.put("X-Studio-Space-Id", "other");
+        var crossSpace = new InMemoryHttpExchange("POST", path, payload, other);
+        api.handle(crossSpace);
+        assertEquals(404, crossSpace.statusCode);
+
+        var run = new InMemoryHttpExchange("POST", path, payload, headers);
+        api.handle(run);
+        assertEquals(201, run.statusCode);
+        JsonNode experiment = JSON.readTree(run.responseBody.toByteArray());
+        var review = JSON.createObjectNode().put("experiment_id", experiment.get("id").asText())
+                .put("case_id", "lookup").put("reviewer", "spoofed").put("passed", false);
+        for (int index : new int[] {-1, 1, 0}) {
+            review.put("trial_index", index);
+            var response = new InMemoryHttpExchange("POST", "/v1/reviews", review.toString(), headers);
+            api.handle(response);
+            if (index != 0) {
+                assertEquals(400, response.statusCode);
+                continue;
+            }
+            assertEquals(201, response.statusCode);
+            JsonNode saved = JSON.readTree(response.responseBody.toByteArray());
+            assertEquals("member", saved.path("reviewer").asText());
+            assertTrue(saved.path("model_passed").asBoolean());
+            assertFalse(saved.path("agrees_with_model").asBoolean(true));
+        }
+    }
+
+    @Test
     void skillsEvalAuditTriggersAndAbUpliftWorkEndToEnd() throws Exception {
         // 1) Audit a malicious skill containing hardcoded secret + path traversal -> must FAIL
         ObjectNode badSkill = JSON.createObjectNode();

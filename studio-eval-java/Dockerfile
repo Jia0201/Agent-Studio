@@ -2,6 +2,7 @@
 FROM maven:3.9.11-eclipse-temurin-21 AS build
 WORKDIR /workspace
 COPY pom.xml ./
+COPY studio-contracts/schemas/evaluation-agent.v1.schema.json ./studio-contracts/schemas/
 COPY studio-eval-java/pom.xml ./studio-eval-java/pom.xml
 COPY studio-eval-java/src/main ./studio-eval-java/src/main
 RUN mvn -B -ntp -f studio-eval-java/pom.xml -Dmaven.test.skip=true package

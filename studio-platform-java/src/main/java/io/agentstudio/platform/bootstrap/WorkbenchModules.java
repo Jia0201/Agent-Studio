@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import io.agentstudio.platform.applications.A2uiCardsApi;
 import io.agentstudio.platform.applications.AgentApplicationsApi;
 import io.agentstudio.platform.applications.AgentBuilderApi;
+import io.agentstudio.platform.applications.EvaluationAgent;
 import io.agentstudio.platform.applications.AgentTestingApi;
 import io.agentstudio.platform.applications.DesignDocumentsApi;
 import io.agentstudio.platform.applications.ModelDefaultApi;
@@ -196,7 +197,7 @@ record WorkbenchModules(
                     List.<WorkbenchApi.AuthenticatedRoute>of(
                             new KnowledgeApi(knowledge)::handle,
                             new ObservabilityApi(config)::handle,
-                            new EvaluationApi(config)::handle,
+                            new EvaluationApi(config, resources, new EvaluationAgent(testing, builderSandbox))::handle,
                             channels.routes.consumers()::handleManagement,
                             channels.routes.experience()::management,
                             channels.applications::handle,

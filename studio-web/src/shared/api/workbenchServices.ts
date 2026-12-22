@@ -50,6 +50,31 @@ function failureMessage(name: string, error: unknown) {
     case 'OBSERVABILITY_SIGNATURE_UNAVAILABLE':
     case 'EVALUATION_SERVICE_UNAUTHORIZED':
       return `${name}服务认证失败，请检查服务配置。`;
+    case 'EVALUATION_PLAN_REQUIRED':
+    case 'EVALUATION_APPROVAL_REQUIRED':
+      return '请先检查种子集、测试集和评分标准，确认当前版本生效。';
+    case 'EVALUATION_INVALID_CASES':
+      return '请核对种子与用例是否一致，问题不能重复，每条都要有参考答案或评分要点。';
+    case 'EVALUATION_EXPANSION_REQUIRED':
+      return '请在种子之外至少补充一条独立测试用例。';
+    case 'EVALUATION_VERSION_CHANGED':
+    case 'EVALUATION_COUNT_CHANGED':
+      return '评测集版本或用例数已变化，请刷新后重新确认。';
+    case 'INVALID_EVALUATION_GENERATION':
+      return '请核对场景、评分标准、文档和问题数量。';
+    case 'EVALUATION_INPUT_LIMIT':
+      return '材料或用例过长，请精简内容后再提交。';
+    case 'EVALUATION_INVALID_ANSWER':
+      return '助手返回的内容不符合评测要求，请核对生成数量或调整标准后再试。';
+    case 'EVALUATION_SENSITIVE_CONTENT':
+      return '检测到疑似凭据，请在移除敏感内容后再提交。';
+    case 'EVALUATION_MODEL_UNAVAILABLE':
+      return '所选模型当前不可用，请选择已授权的 AgentScope 模型。';
+    case 'EVALUATION_RUNTIME_UNAVAILABLE':
+    case 'EVALUATION_AGENT_FAILED':
+      return '内置助手未能完成本次运行，请检查模型和执行服务。';
+    case 'TEST_APPLICATION_VERSION_NOT_FOUND':
+      return '未找到有权使用的发布版本，请刷新后选择。';
     case 'OBSERVABILITY_SCOPE_MISMATCH':
       return '观测服务返回的访问范围与当前空间不符，已拒绝展示。';
   }
@@ -83,7 +108,9 @@ async function request<T>(service: 'eval' | 'observability', path: string, write
   } catch (error) {
     if (write && (!(error instanceof ApiError) || error.code === 'EVALUATION_RESULT_UNKNOWN' || error.status === 408
         || (error.status >= 500 && error.status !== 503))) {
-      throw new Error('提交结果未知，请先刷新核对记录，避免重复提交。');
+      throw Object.assign(new Error('提交结果未知，请先刷新核对记录，避免重复提交。'), {
+        code: service === 'eval' ? 'EVALUATION_RESULT_UNKNOWN' : 'OBSERVABILITY_RESULT_UNKNOWN',
+      });
     }
     throw new Error(failureMessage(service === 'eval' ? '评测' : '观测', error));
   }

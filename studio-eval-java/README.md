@@ -6,6 +6,8 @@
 
 ## 核心能力
 
+工作台的「智能体机评」由平台校验人工确认、固定发布版本，并调用独立的 AgentScope 评测助手。评测服务通过需要服务鉴权的 `POST /v1/experiments/judged` 接收逐轮证据，校验完整性后生成报告。该路径不启用启发式评分回退。离线模拟、Trace 回放和原有独立调用仍使用各自的执行器。详见[评测接口约定](../studio-contracts/docs/evaluation-access.md)。
+
 1. **Agent 智能体评测（Agent Evals）**
    - **12 类代码级 + 模型级评分器**：`exact_match`、`contains`、`not_contains`、`regex`、`json_schema`（Draft 2020-12）、`response_match`（支持中英文 CJK+Latin ROUGE-1 F1）、`tool_trajectory`（Google ADK `EXACT` / `IN_ORDER` / `ANY_ORDER` + 参数子集）、`tool_assertions`（必调/禁调工具）、`outcome_check`（最终环境状态）、`efficiency_budget`（延迟/Token/工具死循环检测）、`safety_guardrail`（凭证泄露/危险 Shell/提示词注入）、`llm_rubric`（OpenAI 兼容 Judge + 透明 `heuristic_fallback`）。
    - **多次采样统计**：计算 $\text{pass}@k$（无偏能力估计）与 Anthropic $\text{pass}^k$（稳定性一致性指标），支持候选版本 vs 基线版本 A/B 回归门禁（`pass` / `review_required`）。

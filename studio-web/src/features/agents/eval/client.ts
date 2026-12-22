@@ -1,7 +1,7 @@
 import { evalFetch, serviceId } from '@/shared/api/workbenchServices';
 
 export type TrajectoryMatchMode = 'EXACT' | 'IN_ORDER' | 'ANY_ORDER';
-export type EvalRunnerType = 'local_simulator' | 'studio_platform' | 'openai_compatible' | 'trace_replay';
+export type EvalRunnerType = 'local_simulator' | 'studio_platform' | 'trace_replay';
 
 export interface ToolCallExpectation {
   name: string;
@@ -32,7 +32,15 @@ export interface EvalCaseItem {
   source_trace_id?: string | null;
 }
 
+export interface EvaluationPlan {
+  scenario: string;
+  criteria: string;
+  threshold: number;
+  seeds: EvalCaseItem[];
+}
+
 export interface EvalSuiteRecord {
+  evaluation_plan?: EvaluationPlan;
   id: string;
   version_id: string;
   revision: number;
@@ -55,9 +63,12 @@ export interface GraderResultItem {
   label: string;
   explanation: string;
   judge_mode: string;
+  meaningful?: boolean;
+  needs_review?: boolean;
 }
 
 export interface TrialResultItem {
+  judge_run_id?: string;
   trial_index: number;
   version_label: string;
   application_version_id: string;
@@ -75,8 +86,8 @@ export interface TrialResultItem {
     tool_calls: Array<{ name: string; arguments: Record<string, unknown>; status: string }>;
     outcome: Record<string, unknown>;
     latency_ms: number;
-    total_tokens: number;
-    cost_usd: number;
+    total_tokens?: number;
+    cost_usd?: number;
     status: string;
   };
 }
@@ -103,6 +114,8 @@ export interface CaseSummaryStat {
 }
 
 export interface ExperimentRecord {
+  runner?: EvalRunnerType;
+  judge_deployment_id?: string;
   id: string;
   name: string;
   application_id: string;
@@ -183,6 +196,7 @@ export function saveEvalSuite(params: {
     application_id: string;
     name: string;
     description: string;
+    evaluation_plan?: EvaluationPlan;
     default_graders: GraderSpec[];
     cases: EvalCaseItem[];
   };
@@ -255,7 +269,7 @@ export function submitHumanReview(payload: {
   experiment_id: string;
   case_id: string;
   trial_index: number;
-  reviewer: string;
+  reviewer?: string;
   passed: boolean;
   score: number;
   comment: string;
@@ -477,4 +491,33 @@ export function runSkillEval(payload: {
 export function listSkillEvalRuns(suiteId?: string) {
   const qs = suiteId ? `?suite_id=${encodeURIComponent(suiteId)}` : '';
   return evalFetch<{ items: SkillEvalRunRecord[] }>(`/v1/skills/runs${qs}`);
+}
+
+export interface EvaluationJobInput {
+  suite_id: string;
+  suite_version_id: string;
+  candidate_version_id: string;
+  baseline_version_id?: string;
+  trials: number;
+  judge_deployment_id: string;
+  confirmed_run_count: number;
+}
+
+export interface EvaluationJob {
+  request_id: string;
+  status: 'running' | 'completed' | 'failed' | 'unknown';
+  experiment?: ExperimentRecord;
+  code?: string;
+}
+
+export function getEvaluationApproval(version: string) {
+  return evalFetch<{ approved: boolean }>('/v1/approvals/' + serviceId(version));
+}
+
+export function startEvaluationJob(input: EvaluationJobInput, key: string) {
+  return evalFetch<EvaluationJob>('/v1/jobs', { method: 'POST', body: JSON.stringify(input), key });
+}
+
+export function getEvaluationJob(id: string) {
+  return evalFetch<EvaluationJob>('/v1/jobs/' + serviceId(id));
 }

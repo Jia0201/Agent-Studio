@@ -1,0 +1,8 @@
+{
+  "job":{"suite_id":"suite-1","suite_version_id":"sver-1","candidate_version_id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","trials":1,"judge_deployment_id":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","confirmed_run_count":1},
+  "generation":{"stage":"seed","scenario":"订单查询","criteria":"按接口定义说明状态","deployment_id":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","materials":[{"name":"订单.md","content":"不存在的订单返回 404"}],"count":1},
+  "generated":{"items":[{"input":"查不到订单如何处理？","expected_text":"返回 404","rubrics":["说明状态码"]}]},
+  "verdict":{"score":0.9,"meaningful":true,"needs_review":false,"explanation":"说明了状态码"},
+  "observation":{"case_id":"case-1","version_label":"candidate","trial_index":0,"transcript":{"status":"completed","run_id":"run-1","session_id":"ses-1","output_text":"返回 404","tool_calls":[],"outcome":{},"latency_ms":42},"judge":{"score":0.9,"threshold":0.7,"meaningful":true,"needs_review":false,"explanation":"说明了状态码","label":"good_case","run_id":"judge-1"}},
+  "invalid":{"job":{"observations":[]},"verdict":{"score":1.1},"generation":{"stage":"expand","confirmed_seeds":false}}
+}

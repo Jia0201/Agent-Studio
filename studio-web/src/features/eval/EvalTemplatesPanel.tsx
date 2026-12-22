@@ -23,22 +23,23 @@ export function EvalTemplatesPanel({
   const [error, setError] = useState('');
 
   const templates = useQuery({
-    queryKey: ['studio-eval-templates'],
+    queryKey: ['studio-eval-templates', ...scope],
     queryFn: listEvalTemplates,
     retry: false,
   });
 
   const graders = useQuery({
-    queryKey: ['studio-eval-graders'],
+    queryKey: ['studio-eval-graders', ...scope],
     queryFn: listEvalGraders,
     retry: false,
   });
 
   const handleInstantiate = async (tpl: BenchmarkTemplateSummary) => {
+    if (busyId || (tpl.kind === 'agent' && !applicationId)) return;
     setBusyId(tpl.id);
     setError('');
     try {
-      const res = await instantiateEvalTemplate(tpl.id, applicationId);
+      const res = await instantiateEvalTemplate(tpl.id, tpl.kind === 'agent' ? applicationId : undefined);
       onCreated(res.kind, res.suite.id, res.suite.name);
     } catch (cause) {
       setError(errorText(cause));
@@ -67,10 +68,13 @@ export function EvalTemplatesPanel({
             内置黄金评测模板库
           </h2>
           <span style={{ fontSize: 12, color: '#6b7280' }}>
-            一键生成可执行的智能体 / Skills 评测集，快速落地 Google ADK、OpenAI Evals、Anthropic 与 Promptfoo 最佳实践
+            {applicationId ? '模板会生成一套可编辑的评测数据。智能体机评需先人工确认。' :
+              '使用智能体模板前，请在右上角选择所属智能体。Skills 模板可直接使用。'}
           </span>
         </div>
 
+        {templates.isPending && <p role="status">正在读取模板…</p>}
+        {templates.isSuccess && !templates.data.items.length && <p>当前暂无模板。</p>}
         <div className="evalc-template-grid">
           {(templates.data?.items ?? []).map((tpl) => (
             <article key={tpl.id} className="evalc-template-card">
@@ -91,7 +95,7 @@ export function EvalTemplatesPanel({
               </div>
               <div style={{ marginTop: 'auto', paddingTop: 6 }}>
                 <Button
-                  disabled={busyId === tpl.id}
+                  disabled={!!busyId || (tpl.kind === 'agent' && !applicationId)}
                   onClick={() => void handleInstantiate(tpl)}
                 >
                   {busyId === tpl.id ? '生成中…' : '一键生成并打开'} <ArrowRight />
@@ -106,14 +110,16 @@ export function EvalTemplatesPanel({
         <div className="evalc-section-head">
           <h2>
             <BookOpenCheck style={{ width: 16, height: 16, display: 'inline', marginRight: 6 }} />
-            内置评分器目录 ({graders.data?.items.length ?? 0})
+            内置评分器目录 ({graders.data?.items.length ?? '—'})
           </h2>
           <span style={{ fontSize: 12, color: '#6b7280' }}>
             覆盖确定性代码断言（Code）、大模型裁判（Model）与 Skills 专属评分器（Skill）
           </span>
         </div>
 
-        <div style={{ border: '1px solid rgba(15,23,42,0.08)', borderRadius: 10, overflow: 'hidden', background: '#fff' }}>
+        {graders.isPending && <p role="status">正在读取评分器…</p>}
+        {graders.isSuccess && !graders.data.items.length && <p>当前暂无评分器。</p>}
+        <div className="evalc-scroll-table">
           <table className="evalc-table">
             <thead>
               <tr>

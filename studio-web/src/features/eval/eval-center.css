@@ -1,4 +1,4 @@
-.evalc-shell {
+.evalc-shell, .evalc-dialog {
   --ev-canvas: #ffffff;
   --ev-tray: #f7f8fa;
   --ev-inset: #f4f5f7;
@@ -7,14 +7,19 @@
   --ev-ink: #181a1f;
   --ev-ink-2: #4b5563;
   --ev-ink-3: #6b7280;
-  --ev-accent: #2563eb;
-  --ev-accent-soft: rgba(37, 99, 235, 0.09);
+  --ev-accent: #263b52;
+  --ev-accent-soft: #edf2f7;
   --ev-ok: #15803d;
   --ev-ok-soft: #ecfdf5;
   --ev-warn: #b45309;
   --ev-warn-soft: #fffbeb;
   --ev-err: #b91c1c;
   --ev-err-soft: #fef2f2;
+}
+.evalc-shell {
+  container-type: inline-size;
+  font-size: 13px;
+  line-height: 1.55;
 
   display: flex;
   flex-direction: column;
@@ -59,7 +64,7 @@
   min-height: 0;
   padding: 16px 20px 20px;
   display: grid;
-  grid-template-columns: 310px minmax(0, 1fr);
+  grid-template-columns: clamp(258px, 22%, 310px) minmax(0, 1fr);
   gap: 14px;
   overflow: hidden;
 }
@@ -76,6 +81,7 @@
 }
 
 .evalc-panel__head {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -113,6 +119,7 @@
 }
 
 .evalc-list-row__top {
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -137,6 +144,7 @@
 }
 
 .evalc-stage {
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -158,11 +166,13 @@
 
 .evalc-metrics-band {
   display: grid;
-  grid-template-columns: minmax(220px, 1.4fr) repeat(3, minmax(150px, 1fr));
+  grid-template-columns: minmax(194px, 1.35fr) repeat(3, minmax(0, 1fr));
   gap: 12px;
 }
 
 .evalc-metric-card {
+  font-size: 12px;
+  min-width: 0;
   background: var(--ev-canvas);
   border: 1px solid var(--ev-hairline);
   border-radius: 10px;
@@ -175,10 +185,10 @@
 }
 
 .evalc-metric-card__label {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.04em;
-  text-transform: uppercase;
+
   color: var(--ev-ink-3);
 }
 
@@ -314,7 +324,7 @@
 
 .evalc-template-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
   gap: 12px;
 }
 
@@ -340,25 +350,6 @@
   line-height: 1.55;
   color: var(--ev-ink-2);
   margin: 0;
-}
-
-@media (max-width: 1100px) {
-  .evalc-body {
-    grid-template-columns: 1fr;
-    overflow: auto;
-  }
-  .evalc-metrics-band {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .evalc-diff-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-@media (max-width: 640px) {
-  .evalc-metrics-band {
-    grid-template-columns: 1fr;
-  }
 }
 
 /* The dialog renders in a portal even when opened directly from Skills. */
@@ -509,4 +500,232 @@
   .evalc-trigger-case {
     grid-template-columns: 1fr;
   }
+}
+
+/* Keep the evaluation route independent of styles loaded by the observation and agent routes. */
+.evalc-shell .obs-segmented {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  max-width: 100%;
+  padding: 3px;
+  background: #f2f3f5;
+  border-radius: 9px;
+}
+
+.evalc-shell .obs-segmented button {
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ev-ink-2);
+  background: transparent;
+}
+
+.evalc-shell .obs-segmented button:hover { color: var(--ev-ink); }
+.evalc-shell .obs-segmented button[aria-selected=true] {
+  color: var(--ev-ink);
+  background: white;
+  font-weight: 600;
+  box-shadow: 0 1px 3px #171d281a;
+}
+.evalc-header > .select-trigger { width: min(192px, 100%); }
+.evalc-runbar > .select-trigger { width: min(148px, 100%); }
+.evalc-shell .obs-pill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 5px;
+  padding: 2px 7px;
+  color: var(--ev-ink-2);
+  background: var(--ev-inset);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.55;
+  max-width: 100%;
+  flex-shrink: 0;
+}
+.evalc-shell .obs-alert-card {
+  display: grid;
+  gap: 4px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--ev-warn-soft);
+  color: var(--ev-warn);
+}
+.evalc-shell .obs-pill--llm { color: #385793; background: #eef3ff; }
+.evalc-shell .obs-pill--tool { color: #12675e; background: #e8f7f6; }
+.evalc-shell .obs-pill--warn { color: var(--ev-warn); background: var(--ev-warn-soft); }
+.evalc-shell :is(.obs-pill--ok,.obs-alert-card--ok) { color: var(--ev-ok); background: var(--ev-ok-soft); }
+.evalc-shell :is(.obs-pill--err,.obs-alert-card--critical) { color: var(--ev-err); background: var(--ev-err-soft); }
+
+.evalc-shell .obs-empty-state {
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  max-width: 430px;
+  padding: 32px 16px;
+  gap: 10px;
+  color: var(--ev-ink-3);
+}
+.evalc-shell .obs-empty-state :is(h2,strong) { color: var(--ev-ink); }
+.evalc-shell .obs-empty-state > svg { width: 32px; height: 32px; color: var(--ev-accent); }
+.evalc-stage > * { flex-shrink: 0; min-width: 0; max-width: 100%; }
+.evalc-shell, .evalc-dialog { overflow-wrap: anywhere; }
+.evalc-shell .obs-code-block {
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 10px 12px;
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid var(--ev-hairline);
+  border-radius: 7px;
+  background: var(--ev-canvas);
+  font: inherit;
+}
+.evalc-note, .evalc-meta { font-size: 12px; color: var(--ev-ink-2); }
+.evalc-note { white-space: pre-wrap; }
+.evalc-shell summary, .evalc-dialog summary { cursor: pointer; }
+.evalc-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.evalc-row > .input { flex: 1 1 200px; }
+.evalc-author { padding-bottom: 14px; border-bottom: 1px solid var(--ev-hairline); }
+.evalc-config {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--ev-hairline);
+  background: var(--ev-tray);
+  border-radius: 10px;
+}
+.evalc-config__fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+.evalc-config__fields > .evalc-field { flex: 1 1 112px; }
+.evalc-config__fields > .evalc-field:first-child { flex-basis: 132px; }
+.evalc-config__fields > .evalc-field--model { flex-basis: 166px; }
+.evalc-config__fields > .btn { flex: 0 0 auto; height: 35px; }
+.evalc-field, .evalc-dialog label:not(.evalc-trace-pick-row) {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--ev-ink-2);
+}
+.evalc-preview > details { border-bottom: 1px solid var(--ev-hairline); padding: 10px 0; }
+.evalc-preview > details p { color: var(--ev-ink-2); white-space: pre-wrap; margin-top: 8px; }
+.evalc-scroll-table {
+  overflow: auto;
+  border: 1px solid var(--ev-hairline);
+  border-radius: 9px;
+  background: white;
+}
+.evalc-table { min-width: 620px; }
+.evalc-table th { white-space: nowrap; }
+.evalc-table td { max-width: 260px; }
+.evalc-table .is-selected td { background: var(--ev-accent-soft); }
+.evalc-table td > button:not(.btn) { font-weight: 600; text-align: left; }
+.evalc-table td:has(.btn) { white-space: nowrap; }
+.evalc-failures { color: var(--ev-ink-2); font-size: 12px; }
+.evalc-detail-card > ul, .evalc-detail-card details ul { margin: 0; padding: 0; list-style: none; }
+.evalc-grader { padding: 9px 0; border-top: 1px solid var(--ev-hairline); }
+.evalc-grader p { margin-top: 5px; color: var(--ev-ink-2); white-space: pre-wrap; }
+
+.dialog-content.evalc-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(650px, calc(100vw - 24px));
+  max-height: calc(100dvh - 40px);
+  padding: 22px;
+  gap: 14px;
+  font-size: 13px;
+}
+.dialog-content.evalc-editor { width: min(780px, calc(100vw - 24px)); }
+.dialog-content.evalc-confirm { width: min(480px, calc(100vw - 24px)); }
+.evalc-dialog > p { color: var(--ev-ink-2); }
+.evalc-dialog [role=alert], .evalc-config [role=alert] { color: var(--ev-err); }
+.evalc-dialog__scroll { overflow: auto; min-height: 0; padding: 2px 6px; }
+.evalc-dialog :is(input:not([type=checkbox]),textarea) {
+  min-height: 35px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid #d7dbe2;
+  border-radius: 7px;
+  font: inherit;
+  color: var(--ev-ink);
+  resize: vertical;
+}
+.evalc-dialog fieldset { min-width: 0; margin: 16px 0; padding: 14px; border: 1px solid #dfe3e9; border-radius: 9px; }
+.evalc-dialog legend { font-weight: 600; padding: 0 6px; }
+.evalc-fields { display: grid; gap: 12px; grid-template-columns: repeat(2,minmax(0,1fr)); margin-bottom: 10px; }
+.evalc-fields .evalc-full { grid-column: 1/-1; }
+.evalc-dialog summary { margin: 8px 0; }
+.evalc-dialog footer { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; }
+.evalc-dialog .evalc-trace-pick-row { min-width: 0; }
+.evalc-dialog .evalc-trace-pick-row input { flex: none; }
+
+@container (max-width: 1080px) {
+  .evalc-metrics-band { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .evalc-diff-grid { grid-template-columns: 1fr; }
+  .evalc-body { padding: 12px; gap: 10px; }
+}
+@container (max-width: 830px) {
+  .evalc-body { grid-template-columns: minmax(0,1fr); grid-template-rows: auto auto; align-content: start; overflow: auto; }
+  .evalc-body > aside { max-height: 228px; }
+  .evalc-body > aside .evalc-panel__scroll { flex: 1 1 auto; }
+  .evalc-body > main, .evalc-panel > .evalc-stage { overflow: visible; }
+  .evalc-panel > .evalc-stage { flex: none; padding: 12px; }
+  .evalc-header { padding: 10px 12px; gap: 8px; }
+}
+@container (max-width: 580px) {
+  .evalc-metrics-band { grid-template-columns: minmax(0,1fr); }
+  .evalc-header > .obs-segmented { order: 2; flex: 1 1 100%; }
+  .evalc-header > .select-trigger { width: min(138px,100%); }
+  .evalc-header > .evalc-observation { width: 32px; padding: 0; }
+  .evalc-observation > span { display: none; }
+  .evalc-suite-title > div { flex-basis: 100%; }
+  .evalc-author > .btn { flex: 1 1 43%; }
+  .evalc-metric-card { padding: 11px 14px; }
+  .evalc-shell .obs-segmented button { padding: 5px 7px; font-size: 12px; }
+  .evalc-stage .evalc-spacer { display: none; }
+  .evalc-config__fields > .evalc-field--model { flex-basis: 100%; }
+  .evalc-templates-stage { padding: 12px; }
+  .evalc-body { padding: 8px; }
+}
+@media (max-width: 580px) {
+  .dialog-content.evalc-dialog { padding: 14px; gap: 10px; max-height: calc(100dvh - 16px); }
+  .evalc-fields { grid-template-columns: minmax(0,1fr); }
+}
+
+/* A judge verdict belongs to one candidate trial, independently of the aggregate case status. */
+.evalc-verdicts { min-width: 140px; }
+.evalc-verdicts > div { display: flex; flex-wrap: wrap; gap: 5px; }
+.evalc-verdicts button { gap: 5px; border: 1px solid transparent; text-align: left; }
+.evalc-verdicts button:hover, .evalc-verdicts button[aria-pressed=true] { border-color: currentColor; }
+.evalc-verdicts .obs-pill--warn { font-weight: 600; }
+.evalc-verdicts small { color: var(--ev-ink-2); font-weight: 400; }
+.evalc-cases td { text-align: left; }
+@container (max-width: 680px) {
+  .evalc-cases { min-width: 0; position: relative; }
+  .evalc-cases, .evalc-cases tbody { display: block; }
+  .evalc-cases thead { position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .evalc-cases tr { display: grid; grid-template-columns: minmax(0,1fr); padding: 8px 0; border-bottom: 1px solid var(--ev-hairline); }
+  .evalc-cases tr.is-selected { background: var(--ev-accent-soft); }
+  .evalc-cases td { display: block; height: auto; max-width: none; padding: 4px 12px; border: none; }
+  .evalc-cases td[data-label] { display: grid; grid-template-columns: 95px minmax(0,1fr); align-items: center; gap: 8px; }
+  .evalc-cases td[data-label]::before { content: attr(data-label); font-size: 12px; color: var(--ev-ink-2); }
+  .evalc-cases td > .obs-pill { justify-self: start; }
+  .evalc-cases td[data-label]:empty { display: none; }
+  .evalc-detail-card .evalc-row > .input { flex-basis: 100%; }
 }

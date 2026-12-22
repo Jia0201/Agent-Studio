@@ -13,6 +13,7 @@ import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.persistence.BuilderStore;
 import io.agentstudio.platform.persistence.BuilderStore.Lease;
 import io.agentstudio.platform.persistence.UserModelDefaults;
+import io.agentstudio.platform.resources.SkillBuilderApi;
 import io.agentstudio.platform.transport.HttpApi;
 import io.agentstudio.platform.validation.RequestFields;
 
@@ -89,25 +90,35 @@ public final class AgentBuilderApi {
                 "defaultDeploymentId",
                 catalog.recommendedModel(defaults.get(actor.principal()), defaultModel));
         if (builtin) {
-            output.put("name", "Agent 创建助手")
-                    .put("engine", "AgentScope")
-                    .put("version", "1.0")
-                    .put("systemPrompt", BuilderProposal.PROMPT);
-            output.set(
-                    "tools",
-                    node(
-                            List.of(
-                                    "查询当前工作空间的可用模型和资源",
-                                    "提出草稿修改",
-                                    "按会话权限确认修改",
-                                    "撤销修改",
-                                    "由用户确认保存 Agent")));
+            var home = definition("Agent 创建助手", "1.0", BuilderProposal.PROMPT,
+                    "查询当前工作空间的可用模型和资源", "提出草稿修改", "按会话权限确认修改",
+                    "撤销修改", "由用户确认保存 Agent");
+            // Keep the original flat response for clients showing only the homepage assistant.
+            output.setAll(home);
+            output.putArray("agents")
+                    .add(home.put("id", "agent-builder"))
+                    .add(definition("Skill 创建助手", "1.0", SkillBuilderApi.systemPrompt(),
+                            "整理上传的物料", "生成 SKILL.md 和配套文件", "提出草稿修改")
+                            .put("id", "skill-builder"))
+                    .add(definition("卡片设计助手", "1.0", A2uiCardsApi.systemPrompt())
+                            .put("id", "a2ui-builder"))
+                    .add(definition(EvaluationAgent.SEED_NAME, EvaluationAgent.VERSION,
+                            EvaluationAgent.SEED_PROMPT).put("id", "evaluation-seed"))
+                    .add(definition(EvaluationAgent.NAME, EvaluationAgent.VERSION,
+                            EvaluationAgent.PROMPT).put("id", "evaluation"));
             output.set("activity", store.activity(actor.principal()));
         } else {
             output.set("items", node(store.list(actor.principal())));
             output.put("preference", store.preference(actor.principal()));
         }
         return output;
+    }
+
+    private static ObjectNode definition(String name, String version, String prompt, String... tools) {
+        var item = JSON.createObjectNode().put("name", name).put("engine", "AgentScope")
+                .put("version", version).put("systemPrompt", prompt);
+        item.set("tools", node(List.of(tools)));
+        return item;
     }
 
     JsonNode command(Accounts.Actor actor, String id, String key, JsonNode body) throws Exception {

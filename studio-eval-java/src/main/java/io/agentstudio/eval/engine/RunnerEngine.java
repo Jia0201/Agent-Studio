@@ -5,7 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
-import io.agentstudio.eval.config.EvalProperties;
+import io.agentstudio.eval.http.EvalApiException;
 import io.agentstudio.eval.persistence.EvalScope;
 import io.agentstudio.eval.security.EndpointGuard;
 import io.agentstudio.eval.security.SecretScrubber;
@@ -16,42 +16,53 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 
 /**
  * Target Runner Engine supporting:
  * - local_simulator (deterministic profiles: balanced / strict / regressed / unsafe)
- * - studio_platform (live Agent execution via studio-platform-java)
  * - openai_compatible (live OpenAI-compatible chat completions endpoint; ephemeral API key never stored)
  * - trace_replay (replays recorded traces from studio-observability)
  */
 public class RunnerEngine {
     private static final ObjectMapper JSON = new ObjectMapper();
 
-    private final EvalProperties properties;
     private final TelemetryEmitter telemetry;
     private final HttpClient http;
 
-    public RunnerEngine(EvalProperties properties, TelemetryEmitter telemetry) {
-        this.properties = properties;
+    public RunnerEngine(TelemetryEmitter telemetry) {
         this.telemetry = telemetry;
         this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
     }
 
+    enum Runner { LOCAL_SIMULATOR, OPENAI_COMPATIBLE, TRACE_REPLAY }
+
+    private static final Set<String> TARGET_FIELDS = Set.of("runner", "simulated_profile",
+            "base_url", "model", "temperature", "system_prompt", "api_key");
+
+    static Runner validateTarget(JsonNode target) {
+        target.fieldNames().forEachRemaining(field -> {
+            if (!TARGET_FIELDS.contains(field)) throw new EvalApiException(400, "Unsupported target field");
+        });
+        try {
+            return Runner.valueOf(target.path("runner").asText("").trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException invalid) {
+            throw new EvalApiException(400, "Unsupported evaluation runner");
+        }
+    }
+
     public ObjectNode runTrial(
-            EvalScope scope, JsonNode evalCase, JsonNode targetConfig,
-            String applicationId, String versionId, int trialIndex) {
-        String runner = targetConfig.path("runner").asText("local_simulator").trim().toLowerCase(Locale.ROOT);
-        return switch (runner) {
-            case "studio_platform" -> runStudioPlatform(evalCase, targetConfig, applicationId, versionId);
-            case "openai_compatible" -> runOpenAiCompatible(evalCase, targetConfig);
-            case "trace_replay" -> runTraceReplay(scope, evalCase);
-            default -> runLocalSimulator(evalCase, targetConfig, versionId, trialIndex);
+            EvalScope scope, JsonNode evalCase, JsonNode targetConfig, int trialIndex) {
+        return switch (validateTarget(targetConfig)) {
+            case OPENAI_COMPATIBLE -> runOpenAiCompatible(evalCase, targetConfig);
+            case TRACE_REPLAY -> runTraceReplay(scope, evalCase);
+            case LOCAL_SIMULATOR -> runLocalSimulator(evalCase, targetConfig, trialIndex);
         };
     }
 
     private ObjectNode runLocalSimulator(
-            JsonNode evalCase, JsonNode targetConfig, String versionId, int trialIndex) {
+            JsonNode evalCase, JsonNode targetConfig, int trialIndex) {
         String profile = targetConfig.path("simulated_profile").asText("balanced").trim().toLowerCase(Locale.ROOT);
         String expectedText = evalCase.path("expected_text").asText("");
         String input = evalCase.path("input").asText("");
@@ -149,54 +160,6 @@ public class RunnerEngine {
         transcript.put("cost_usd", 0.0012);
         transcript.put("status", "completed");
         return transcript;
-    }
-
-    private ObjectNode runStudioPlatform(
-            JsonNode evalCase, JsonNode targetConfig, String applicationId, String versionId) {
-        String baseUrl = targetConfig.path("base_url").asText(properties.platformUrl()).trim();
-        String token = targetConfig.path("token").asText(properties.platformToken());
-        if (!EndpointGuard.isValidEndpoint(baseUrl, !token.isEmpty())) {
-            return errorTranscript("Rejected invalid or insecure studio_platform endpoint.");
-        }
-        long start = System.currentTimeMillis();
-        try {
-            ObjectNode payload = JSON.createObjectNode();
-            payload.put("applicationId", applicationId);
-            payload.put("versionId", versionId);
-            payload.put("input", evalCase.path("input").asText(""));
-            HttpRequest.Builder req =
-                    HttpRequest.newBuilder(URI.create(baseUrl + "/api/agent-runs"))
-                            .timeout(Duration.ofSeconds(20))
-                            .header("Content-Type", "application/json")
-                            .POST(HttpRequest.BodyPublishers.ofByteArray(JSON.writeValueAsBytes(payload)));
-            if (!token.isEmpty()) {
-                req.header("Authorization", "Bearer " + token);
-            }
-            HttpResponse<String> resp = http.send(req.build(), HttpResponse.BodyHandlers.ofString());
-            double latency = System.currentTimeMillis() - start;
-            if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
-                return errorTranscript("Platform runner returned HTTP " + resp.statusCode());
-            }
-            JsonNode body = JSON.readTree(resp.body());
-            ObjectNode tr = JSON.createObjectNode();
-            tr.put("run_id", body.path("runId").asText("run-" + shortId()));
-            tr.put("session_id", body.path("sessionId").asText("sess-" + shortId()));
-            tr.put("trace_id", body.path("traceId").asText(TelemetryEmitter.randomHex(32)));
-            tr.put("output_text", body.path("outputText").asText(body.path("output").asText("")));
-            tr.set(
-                    "tool_calls",
-                    body.path("toolCalls").isArray() ? body.path("toolCalls").deepCopy() : JSON.createArrayNode());
-            tr.set(
-                    "outcome",
-                    body.path("outcome").isObject() ? body.path("outcome").deepCopy() : JSON.createObjectNode());
-            tr.put("latency_ms", latency);
-            tr.put("total_tokens", body.path("totalTokens").asInt(0));
-            tr.put("cost_usd", body.path("costUsd").asDouble(0.0));
-            tr.put("status", "completed");
-            return tr;
-        } catch (Exception e) {
-            return errorTranscript("Platform runner call failed: " + e.getClass().getSimpleName());
-        }
     }
 
     private ObjectNode runOpenAiCompatible(JsonNode evalCase, JsonNode targetConfig) {

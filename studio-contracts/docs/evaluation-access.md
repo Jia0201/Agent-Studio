@@ -12,6 +12,29 @@
 
 幂等键由 1 至 120 个字母、数字或 `_.:-` 组成。同一次操作保留同一个键。其他写接口不假设具有同样的去重能力。遇到 `EVALUATION_RESULT_UNKNOWN`，先核对已有记录，不自动重试。
 
+## 从资料生成评测集并执行机评
+
+下表中的路径相对 `/api/eval/v1`。这三种新写操作要求以小写 UUID 作为 `Idempotency-Key`。请求字段、数量限制和模型结果见[协议](../schemas/evaluation-agent.v1.schema.json)与[示例](../fixtures/evaluation-agent.json)。浏览器只能选择本空间可用的模型部署和本人有权使用的发布版本。
+
+| 操作 | 请求与回执 |
+|---|---|
+| 生成种子 | `POST /generations` 传 `stage=seed`、`deployment_id`、`scenario`、`criteria`、`materials`、`count`。返回 `items` 和 `run_id` |
+| 扩写 | `POST /generations` 传 `stage=expand`，附上校对后的 `seeds` 和 `confirmed_seeds=true`。这个标记只确定扩写输入 |
+| 人工确认 | 先用原评测集接口保存版本，再用 `POST /approvals` 提交 `suite_id` 和 `suite_version_id`，成功返回 `{"approved":true}`。确认操作不会运行目标 |
+| 查询确认 | `GET /approvals/{suite_version_id}` 返回当前用户在本租户、本空间对此版本的确认状态。版本改变后重新确认 |
+| 发起机评 | `POST /jobs` 传两个评测集标识、`candidate_version_id`、可选的不同版本 `baseline_version_id`、`judge_deployment_id`、`trials` 和 `confirmed_run_count`。首次受理返回 202 和 `request_id`、`status=running` |
+| 查询任务 | `GET /jobs/{request_id}` 返回 `running`、`completed`、`failed` 或 `unknown`。完成时附 `experiment`，失败或结果未知时附 `code`。原请求号即提交时的幂等键 |
+
+原文件在浏览器内提取文本。生成和扩写均将文档名与校对后的正文发给所选模型。最多 6 份，单份正文最多 16,000 字，合计最多 24,000 字，连同种子问题、预期和评分要点最多 48,000 字。每次生成 1 至 20 条。生成结果回执加密存储。用户应先移除凭据及其他敏感内容。
+
+评测集的 `evaluation_plan` 固定 `scenario`、`criteria`、`threshold` 和 `seeds`。实际执行的 `cases` 包含种子和扩写用例，问题不重复，每条至少有参考答案或一项评分要点。通过工作台新建带方案的评测集时，种子之外需要至少一条独立测试用例。已有评测集可以就地选取种子并确认。
+
+审批与启动都读取最新评测集并校验版本。未确认返回 `EVALUATION_APPROVAL_REQUIRED`，版本过期返回 `EVALUATION_VERSION_CHANGED`。运行量为用例数 × 轮次（1 至 5）× 版本数（1 或 2），最多 50 次。每次成功的目标执行另有一次独立机评。重复查询和重放相同请求不会重复派发。执行结果不明时先查原任务和历史记录。
+
+只有通过服务鉴权的平台可向评测服务提交 `POST /v1/experiments/judged`。评测端逐一匹配固定评测集版本、候选或基线、用例、轮次、目标与评测运行编号。浏览器提交的机评分数、执行证据或自定义服务地址不参与这条路径。工作台原有 `POST /experiments` 仅用于离线模拟和 Trace 回放。
+
+报告中 `runner=studio_platform`，评测助手结果位于对应轮次的 `grader_results`，标识为 `judge_mode=evaluation_agent`。无评测意义标记为 `not_meaningful` 并要求复核，证据不足为 `review_required`，其余按未舍入的分数是否达到阈值分为 `good_case` 和 `bad_case`。返回的 `explanation` 说明依据。综合通过还要求安全检查、配置的规则和工具断言等全部通过。文字重合度仅在显式配置 `response_match` 时约束机评。人工复核按照候选版本、用例和轮次另存，保留原判定。
+
 ## 链路导入示例
 
 以下请求使用合成标识。只有对应链路已存在于当前空间时，导入才可成功并返回 201 和评测集。

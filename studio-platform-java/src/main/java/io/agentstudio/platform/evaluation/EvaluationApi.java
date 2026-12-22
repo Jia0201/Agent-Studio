@@ -2,12 +2,14 @@ package io.agentstudio.platform.evaluation;
 
 import static io.agentstudio.platform.persistence.Jdbc.fail;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpExchange;
 
 import io.agentstudio.platform.config.PlatformConfiguration;
 import io.agentstudio.platform.identity.Accounts;
+import io.agentstudio.platform.resources.Resources;
 import io.agentstudio.platform.transport.HttpApi;
 
 import java.net.URI;
@@ -28,14 +30,27 @@ public final class EvaluationApi {
             "/v1/suites", "/v1/suites/import", "/v1/datasets/from-traces", "/v1/experiments",
             "/v1/reviews", "/v1/skills/suites", "/v1/skills/runs", "/v1/skills/audit");
     private static final int MAX_BODY = 2 * 1024 * 1024;
+    private static final Pattern JOB = Pattern.compile("/v1/jobs/[a-f0-9-]{36}");
+    private static final Pattern APPROVAL = Pattern.compile("/v1/approvals/[A-Za-z0-9_-]{1,64}");
+    private static final Set<String> WORKFLOW = Set.of("/v1/generations", "/v1/jobs", "/v1/approvals");
     private final EvaluationClient client;
+    private final EvaluationWorkflow workflow;
 
     public EvaluationApi(PlatformConfiguration config) {
         this(config.enabled("STUDIO_EVAL_PROXY_ENABLED") ? EvaluationClient.configured(config) : null);
     }
 
+    public EvaluationApi(PlatformConfiguration config, Resources resources, EvaluationRuntime runtime) {
+        this(config.enabled("STUDIO_EVAL_PROXY_ENABLED") ? EvaluationClient.configured(config) : null, resources, runtime);
+    }
+
     EvaluationApi(EvaluationClient client) {
+        this(client, null, null);
+    }
+
+    EvaluationApi(EvaluationClient client, Resources resources, EvaluationRuntime runtime) {
         this.client = client;
+        this.workflow = runtime == null ? null : new EvaluationWorkflow(client, resources, runtime);
     }
 
     public HttpApi.Result handle(HttpExchange exchange, Accounts.Actor actor) throws Exception {
@@ -71,6 +86,25 @@ public final class EvaluationApi {
         } else if (exchange.getRequestBody().read() != -1) {
             throw fail(400, "EVALUATION_BODY_NOT_ALLOWED");
         }
+        if (WORKFLOW.contains(path) || JOB.matcher(path).matches() || APPROVAL.matcher(path).matches()) {
+            if (workflow == null) throw fail(503, "EVALUATION_NOT_CONFIGURED");
+            return workflow.handle(actor, path, key, body);
+        }
+        // New generated suites include a distinct expansion. Legacy imports may be reviewed in place.
+        if (method.equals("POST") && path.equals("/v1/suites") && body.has("evaluation_plan")
+                && body.path("cases").size() <= body.at("/evaluation_plan/seeds").size())
+            throw fail(422, "EVALUATION_EXPANSION_REQUIRED");
+        if (method.equals("POST") && path.equals("/v1/experiments")) {
+            if (body.has("observations") || body.has("judge_deployment_id"))
+                throw fail(400, "INVALID_EVALUATION_FIELD");
+            for (String target : List.of("candidate_target", "baseline_target")) {
+                JsonNode value = body.path(target);
+                if (value.isMissingNode()) continue;
+                if (!value.isObject() || !Set.of("local_simulator", "trace_replay")
+                        .contains(value.path("runner").asText("")))
+                    throw fail(400, "INVALID_EVALUATION_TARGET");
+            }
+        }
         var result = client.forward(method, route, principal, body, key, revision);
         if (result.body() instanceof HttpApi.Binary)
             exchange.getResponseHeaders().set("Content-Disposition", "attachment; filename=promptfoo.yaml");
@@ -100,12 +134,13 @@ public final class EvaluationApi {
                 case "/v1/suites", "/v1/experiments" -> optional(fields, "application_id");
                 case "/v1/skills/runs" -> optional(fields, "suite_id");
                 case "/v1/reviews" -> !fields.isEmpty() && optional(fields, "experiment_id");
-                default -> EXPORT.matcher(path).matches()
+                default -> fields.isEmpty() && (JOB.matcher(path).matches() || APPROVAL.matcher(path).matches())
+                        || EXPORT.matcher(path).matches()
                         && Map.of("format", "promptfoo_yaml").equals(fields);
             };
             case "POST" -> TEMPLATE.matcher(path).matches()
                     ? optional(fields, "application_id")
-                    : CREATE.contains(path) && fields.isEmpty();
+                    : (CREATE.contains(path) || WORKFLOW.contains(path)) && fields.isEmpty();
             case "PATCH" -> UPDATE.matcher(path).matches() && fields.isEmpty();
             case "PUT" -> SKILL.matcher(path).matches() && fields.isEmpty();
             default -> throw fail(405, "METHOD_NOT_ALLOWED");

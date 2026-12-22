@@ -33,6 +33,11 @@ public final class SkillBuilderApi {
         this.model = model;
     }
 
+    /** The shared base instruction, without session-specific context or file permissions. */
+    public static String systemPrompt() {
+        return SkillBuilderProposal.PROMPT;
+    }
+
     public HttpApi.Result handle(HttpExchange exchange, Accounts.Actor actor) throws Exception {
         String path = exchange.getRequestURI().getPath();
         if (!path.startsWith(ROOT)) return null;

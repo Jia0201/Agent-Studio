@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/job",
+  "$defs": {
+    "uuid": {"type":"string","pattern":"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"},
+    "id": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,64}$"},
+    "run": {"type":"string","pattern":"^[A-Za-z0-9_.:@-]{1,128}$"},
+    "text": {"type":"string","maxLength":4000,"pattern":"\\S"},
+    "ratio": {"type":"number","minimum":0,"maximum":1},
+    "approval": {
+      "type":"object","required":["suite_id","suite_version_id"],"additionalProperties":false,
+      "properties":{"suite_id":{"$ref":"#/$defs/id"},"suite_version_id":{"$ref":"#/$defs/id"}}
+    },
+    "job": {
+      "type":"object","additionalProperties":false,
+      "required":["suite_id","suite_version_id","candidate_version_id","judge_deployment_id","trials","confirmed_run_count"],
+      "properties":{
+        "suite_id":{"$ref":"#/$defs/id"},"suite_version_id":{"$ref":"#/$defs/id"},
+        "candidate_version_id":{"$ref":"#/$defs/uuid"},"baseline_version_id":{"$ref":"#/$defs/uuid"},
+        "judge_deployment_id":{"$ref":"#/$defs/uuid"},"trials":{"type":"integer","minimum":1,"maximum":5},
+        "confirmed_run_count":{"type":"integer","minimum":1,"maximum":50}
+      }
+    },
+    "sample": {
+      "type":"object","required":["input","expected_text","rubrics"],"additionalProperties":false,
+      "properties":{
+        "input":{"$ref":"#/$defs/text"},"expected_text":{"type":"string","maxLength":4000},
+        "rubrics":{"type":"array","maxItems":8,"items":{"type":"string","pattern":"\\S","maxLength":500}}
+      },
+      "anyOf":[{"properties":{"expected_text":{"pattern":"\\S"}}},{"properties":{"rubrics":{"minItems":1}}}]
+    },
+    "samples":{"type":"array","minItems":1,"maxItems":20,"items":{"$ref":"#/$defs/sample"}},
+    "generation":{
+      "type":"object","additionalProperties":false,
+      "required":["stage","deployment_id","scenario","criteria","count","materials"],
+      "properties":{
+        "stage":{"enum":["seed","expand"]},"deployment_id":{"$ref":"#/$defs/uuid"},
+        "scenario":{"$ref":"#/$defs/text"},"criteria":{"$ref":"#/$defs/text"},
+        "count":{"type":"integer","minimum":1,"maximum":20},
+        "materials":{"type":"array","maxItems":6,"items":{
+          "type":"object","additionalProperties":false,"required":["name","content"],
+          "properties":{"name":{"type":"string","minLength":1,"maxLength":128,"pattern":"^[^/\\\\\\u0000-\\u001f\\u007f]+$"},
+                        "content":{"type":"string","pattern":"\\S","maxLength":16000}}
+        }},
+        "confirmed_seeds":{"const":true},"seeds":{"$ref":"#/$defs/samples"}
+      },
+      "if":{"properties":{"stage":{"const":"expand"}}},
+      "then":{"required":["seeds","confirmed_seeds"]},
+      "else":{"not":{"anyOf":[{"required":["seeds"]},{"required":["confirmed_seeds"]}]}}
+    },
+    "generated":{"type":"object","additionalProperties":false,"required":["items"],"properties":{"items":{"$ref":"#/$defs/samples"}}},
+    "verdict":{
+      "type":"object","additionalProperties":false,"required":["score","explanation","meaningful","needs_review"],
+      "properties":{"score":{"$ref":"#/$defs/ratio"},"explanation":{"type":"string","pattern":"\\S","maxLength":1200},
+                    "meaningful":{"type":"boolean"},"needs_review":{"type":"boolean"}}
+    },
+    "observation":{
+      "type":"object","additionalProperties":false,"required":["version_label","case_id","trial_index","transcript","judge"],
+      "properties":{
+        "version_label":{"enum":["candidate","baseline"]},"case_id":{"type":"string","pattern":"\\S","maxLength":80},
+        "trial_index":{"type":"integer","minimum":0,"maximum":4},
+        "transcript":{
+          "type":"object","additionalProperties":false,
+          "required":["status","run_id","session_id","output_text","latency_ms","tool_calls","outcome"],
+          "properties":{
+            "status":{"const":"completed"},"run_id":{"$ref":"#/$defs/run"},"session_id":{"$ref":"#/$defs/run"},
+            "trace_id":{"$ref":"#/$defs/run"},"output_text":{"type":"string","pattern":"\\S","maxLength":32768},
+            "latency_ms":{"type":"number","minimum":0},"total_tokens":{"type":"integer","minimum":0},
+            "cost_usd":{"type":"number","minimum":0},"outcome":{"type":"object"},
+            "tool_calls":{"type":"array","maxItems":128,"items":{
+              "type":"object","additionalProperties":false,"required":["name","status","arguments"],
+              "properties":{"name":{"type":"string","minLength":1,"maxLength":256},"status":{"type":"string"},"arguments":{"type":"object"}}
+            }}
+          }
+        },
+        "judge":{
+          "type":"object","additionalProperties":false,"required":["score","threshold","explanation","meaningful","needs_review","run_id","label"],
+          "properties":{
+            "score":{"$ref":"#/$defs/ratio"},"threshold":{"$ref":"#/$defs/ratio"},
+            "explanation":{"type":"string","pattern":"\\S","maxLength":1200},"meaningful":{"type":"boolean"},
+            "needs_review":{"type":"boolean"},"run_id":{"$ref":"#/$defs/run"},
+            "label":{"enum":["good_case","bad_case","review_required","not_meaningful"]}
+          }
+        }
+      }
+    },
+    "judged":{
+      "type":"object","additionalProperties":false,
+      "required":["suite_id","suite_version_id","candidate_version_id","trials","judge_deployment_id","observations"],
+      "properties":{
+        "suite_id":{"$ref":"#/$defs/id"},"suite_version_id":{"$ref":"#/$defs/id"},
+        "candidate_version_id":{"$ref":"#/$defs/uuid"},"baseline_version_id":{"$ref":"#/$defs/uuid"},
+        "judge_deployment_id":{"$ref":"#/$defs/uuid"},"trials":{"type":"integer","minimum":1,"maximum":5},
+        "observations":{"type":"array","minItems":1,"maxItems":50,"items":{"$ref":"#/$defs/observation"}}
+      }
+    }
+  }
+}

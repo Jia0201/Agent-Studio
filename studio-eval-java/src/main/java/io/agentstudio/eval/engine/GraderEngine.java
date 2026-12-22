@@ -59,11 +59,37 @@ public class GraderEngine {
     }
 
     public List<ObjectNode> gradeAll(JsonNode evalCase, JsonNode transcript, List<JsonNode> graders) {
+        return gradeAll(evalCase, transcript, graders, null);
+    }
+
+    List<ObjectNode> gradeAll(JsonNode evalCase, JsonNode transcript, List<JsonNode> graders, JsonNode judgment) {
         List<ObjectNode> results = new ArrayList<>();
         for (JsonNode spec : graders) {
-            results.add(gradeOne(evalCase, transcript, spec));
+            String type = spec.path("type").asText("").trim().toLowerCase(Locale.ROOT);
+            if (judgment != null && "llm_rubric".equals(type)) {
+                results.add(platformJudgment(spec.get("name").asText(), judgment));
+            } else {
+                results.add(gradeOne(evalCase, transcript, spec));
+            }
         }
         return results;
+    }
+
+    private static ObjectNode platformJudgment(String name, JsonNode judge) {
+        String label = judge.get("label").textValue();
+        double score = judge.get("score").doubleValue();
+        double threshold = judge.get("threshold").doubleValue();
+        boolean meaningful = judge.get("meaningful").booleanValue();
+        boolean needsReview = judge.get("needs_review").booleanValue();
+        boolean passed = "good_case".equals(label) && meaningful && !needsReview && score >= threshold;
+        var judgment = result(name, "llm_rubric", "model", score, threshold, passed, label,
+                judge.get("explanation").textValue(), "evaluation_agent");
+        // Keep the exact values used for the decision, including scores close to the threshold.
+        judgment.set("score", judge.get("score"));
+        judgment.set("threshold", judge.get("threshold"));
+        judgment.put("meaningful", meaningful);
+        judgment.put("needs_review", needsReview);
+        return judgment;
     }
 
     public ObjectNode gradeOne(JsonNode evalCase, JsonNode transcript, JsonNode spec) {

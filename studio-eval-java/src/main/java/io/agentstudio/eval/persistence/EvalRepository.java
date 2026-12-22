@@ -297,7 +297,7 @@ public class EvalRepository {
                         : (clean.path("summary").path("candidate_failed_cases").asInt(0) == 0
                                 ? "pass"
                                 : "review_required");
-        entity.setReleaseGate(releaseGate);
+        entity.setReleaseGate(clean.path("release_gate").asText(releaseGate));
         JsonNode summary = clean.path("summary");
         entity.setPassRate(summary.path("candidate_pass_rate").asDouble(0.0));
         entity.setPassAtK(summary.path("candidate_pass_at_k").asDouble(0.0));
@@ -790,6 +790,10 @@ public class EvalRepository {
         out.put("application_id", truncate(appId, 128));
         out.put("name", name);
         out.put("description", scrubbed.path("description").asText(""));
+        if (raw.has("evaluation_plan")) {
+            validatePlan(raw.get("evaluation_plan"));
+            out.set("evaluation_plan", scrubbed.get("evaluation_plan"));
+        }
 
         ArrayNode defaultGraders = JSON.createArrayNode();
         if (scrubbed.has("default_graders") && scrubbed.get("default_graders").isArray()) {
@@ -842,6 +846,29 @@ public class EvalRepository {
         return out;
     }
 
+    private static void validatePlan(JsonNode plan) {
+        JsonNode threshold = plan.path("threshold");
+        JsonNode seeds = plan.path("seeds");
+        if (!plan.isObject() || plan.size() != 4
+                || !validText(plan.path("scenario")) || !validText(plan.path("criteria"))
+                || !threshold.isNumber() || !Double.isFinite(threshold.doubleValue())
+                || threshold.doubleValue() < 0 || threshold.doubleValue() > 1
+                || !seeds.isArray() || seeds.isEmpty() || seeds.size() > 20) {
+            throw new EvalApiException(400, "Invalid evaluation plan");
+        }
+        for (JsonNode seed : seeds) {
+            if (!validText(seed.path("input"))) {
+                throw new EvalApiException(400, "Invalid evaluation seed input");
+            }
+        }
+    }
+
+    private static boolean validText(JsonNode value) {
+        if (!value.isTextual() || value.textValue().isBlank()) return false;
+        String text = value.textValue();
+        return text.codePointCount(0, text.length()) <= 4000;
+    }
+
     private ObjectNode buildSuiteRecord(
             String suiteId,
             String versionId,
@@ -858,6 +885,9 @@ public class EvalRepository {
         rec.put("description", input.path("description").asText(""));
         rec.set("default_graders", input.path("default_graders").deepCopy());
         rec.set("cases", input.path("cases").deepCopy());
+        if (input.has("evaluation_plan")) {
+            rec.set("evaluation_plan", input.get("evaluation_plan").deepCopy());
+        }
         rec.put("created_at", createdAt);
         rec.put("updated_at", updatedAt);
         return rec;

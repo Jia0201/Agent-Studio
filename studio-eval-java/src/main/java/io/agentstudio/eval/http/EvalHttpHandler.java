@@ -1,5 +1,6 @@
 package io.agentstudio.eval.http;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -52,7 +53,9 @@ import java.util.Map;
  */
 public class EvalHttpHandler implements HttpHandler {
     private static final Logger LOG = LoggerFactory.getLogger(EvalHttpHandler.class);
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = new ObjectMapper()
+            .enable(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY)
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
 
     private final EvalProperties properties;
     private final EvalAccessGuard accessGuard;
@@ -257,6 +260,15 @@ public class EvalHttpHandler implements HttpHandler {
             sendJson(exchange, 201, experimentEngine.runExperiment(scope, body, runtimeSecrets));
             return;
         }
+        if ("POST".equals(method) && "/v1/experiments/judged".equals(path)) {
+            // The development loopback exception is never sufficient for platform judgments.
+            if (!accessGuard.hasServiceAuthentication()) {
+                throw new EvalApiException(401, "Platform service authentication required");
+            }
+            sendJson(exchange, 201,
+                    experimentEngine.runJudgedExperiment(scope, readJsonObject(exchange), runtimeSecrets));
+            return;
+        }
         if ("GET".equals(method) && path.startsWith("/v1/experiments/")) {
             String expId = path.substring("/v1/experiments/".length());
             ObjectNode exp = repository.getExperiment(scope, expId);
@@ -280,22 +292,33 @@ public class EvalHttpHandler implements HttpHandler {
         }
         if ("POST".equals(method) && "/v1/reviews".equals(path)) {
             ObjectNode body = readJsonObject(exchange);
-            String expId = body.path("experiment_id").asText("").trim();
-            String caseId = body.path("case_id").asText("").trim();
-            if (expId.isEmpty() || caseId.isEmpty()) {
-                throw new EvalApiException(400, "experiment_id and case_id are required");
+            String expId = body.path("experiment_id").textValue();
+            String caseId = body.path("case_id").textValue();
+            JsonNode trial = body.path("trial_index");
+            JsonNode score = body.path("score");
+            if (expId == null || expId.isBlank() || expId.length() > 64
+                    || caseId == null || caseId.isBlank() || caseId.length() > 80
+                    || (!trial.isMissingNode() && (!trial.isIntegralNumber() || !trial.canConvertToInt()
+                            || trial.intValue() < 0))
+                    || !body.path("passed").isBoolean()
+                    || (!score.isMissingNode() && (!score.isNumber() || !Double.isFinite(score.doubleValue())
+                            || score.doubleValue() < 0 || score.doubleValue() > 1))
+                    || (body.has("comment") && (!body.path("comment").isTextual()
+                            || body.path("comment").textValue().length() > 2000))) {
+                throw new EvalApiException(400, "Invalid evaluation review");
             }
-            int trialIndex = body.path("trial_index").asInt(0);
+            int trialIndex = trial.asInt(0);
             ObjectNode exp = repository.getExperiment(scope, expId);
             if (exp == null) throw new EvalApiException(404, "Experiment not found");
             Boolean modelPassed = findTrialModelPassed(exp, caseId, trialIndex);
+            if (modelPassed == null) throw new EvalApiException(400, "Unknown candidate trial");
             ObjectNode review =
                     repository.addHumanReview(
                             scope,
                             expId,
                             caseId,
                             trialIndex,
-                            body.path("reviewer").asText("reviewer"),
+                            scope.userId(),
                             body.path("passed").asBoolean(false),
                             body.path("score").asDouble(body.path("passed").asBoolean(false) ? 1.0 : 0.0),
                             body.path("comment").asText(""),

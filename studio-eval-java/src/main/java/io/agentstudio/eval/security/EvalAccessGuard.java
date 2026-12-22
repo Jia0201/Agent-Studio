@@ -61,6 +61,10 @@ public final class EvalAccessGuard {
         }
     }
 
+    public boolean hasServiceAuthentication() {
+        return expectedDigest != null;
+    }
+
     public boolean isAuthorized(HttpExchange exchange) {
         String path = exchange.getRequestURI().getPath();
         if ("GET".equals(exchange.getRequestMethod()) && ("/healthz".equals(path) || "/readyz".equals(path))) {
