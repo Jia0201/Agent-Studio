@@ -125,10 +125,17 @@ final class GatewayPersistence implements RuntimeEventSink, AutoCloseable {
         return committed(journal.emit(session, type, run, reply, source, payload), session);
     }
 
-    void complete(String session, String run, String reply, JsonNode answer, String outcomeType,
+    RuntimeJournal.Admission admit(String session, String owner, String run, JsonNode input, JsonNode started,
+            long cachedSequence) {
+        var admission = journal.admit(session, owner, run, input, started, cachedSequence);
+        committed(admission.input(), session);
+        return admission;
+    }
+
+    long complete(String session, String run, String reply, JsonNode answer, String outcomeType,
             JsonNode outcome, String terminalType, JsonNode terminal, byte[] checkpoint) {
-        committed(journal.complete(session, run, reply, answer, outcomeType, outcome,
-                terminalType, terminal, checkpoint), session);
+        return committed(journal.complete(session, run, reply, answer, outcomeType, outcome,
+                terminalType, terminal, checkpoint), session).seq();
     }
 
     boolean notificationsReady() { return redis != null && redis.ready(); }

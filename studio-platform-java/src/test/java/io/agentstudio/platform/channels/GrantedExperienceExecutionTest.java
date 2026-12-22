@@ -240,7 +240,25 @@ class GrantedExperienceExecutionTest {
                 value.path("id").asText(),
                 value.path("revision").asLong(),
                 value.path("contentSha256").asText(),
-                UUID.randomUUID().toString());
+                UUID.randomUUID().toString(),
+                null);
+    }
+
+    @Test
+    void refusesPiEngineDriftBeforeReadingFilesOrCreatingConsumerSessions() throws Exception {
+        var changed = ((ObjectNode) saved.path("definition").deepCopy()).put("runtime", "pi");
+        var pi = store.save(owner, grant.applicationId(), 1L, "pi", changed);
+        var nativePi = new GrantedExperienceExecution.Grant(owner, grant.applicationId(), 2L,
+                pi.path("contentSha256").asText(), grant.publicationId(), "pi-coding-agent-1.10.0");
+        assertEquals("PUBLICATION_CONFIGURATION_MISMATCH", assertThrows(ConfigurationStore.Failure.class,
+                () -> granted.currentFiles(nativePi, first)).getMessage());
+        assertEquals("PUBLICATION_CONFIGURATION_MISMATCH", assertThrows(ConfigurationStore.Failure.class,
+                () -> granted.createSession(nativePi, first, "no-switch")).getMessage());
+        assertEquals("SESSION_ENGINE_MISMATCH", assertThrows(ConfigurationStore.Failure.class,
+                () -> PublishedExecution.requireSessionEngine(changed, nativePi.engine(), "pi-agent-java-0.1.0"))
+                .getMessage());
+        assertTrue(agents.isEmpty());
+        assertEquals(0, chats.get());
     }
 
     static void add(ArrayNode raw, String type, Map<String, Object> payload) {
@@ -335,7 +353,7 @@ class GrantedExperienceExecutionTest {
                         .status);
         var wrong =
                 new GrantedExperienceExecution.Grant(
-                        owner, grant.applicationId(), 1, "0".repeat(64), grant.publicationId());
+                        owner, grant.applicationId(), 1, "0".repeat(64), grant.publicationId(), grant.engine());
         assertEquals(
                 409,
                 assertThrows(

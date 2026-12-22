@@ -39,12 +39,23 @@ public final class ExecutionLinks {
                 : expected.engine.equals(engine);
     }
 
+    public boolean matchesCurrentEngine(JsonNode definition, String engine) {
+        return ApplicationRuntime.from(definition, official.mode()).engine.equals(engine);
+    }
+
     private final Map<String, Integer> debugVersions = Collections.synchronizedMap(
             new LinkedHashMap<>(128, 0.75f, true) {
                 @Override protected boolean removeEldestEntry(Map.Entry<String, Integer> entry) {
                     return size() > 512;
                 }
             });
+    // Only IDs/version numbers survive a request. A restarted gateway has a different
+    // epoch, so it must register again even while this process stays up.
+    private record GatewayPin(String id, String version) {}
+    // The gateway generation belongs to this handshake, never to a persisted release.
+    private record Prepared(JsonNode receipt, String epoch) {}
+    private enum Preparation { RELEASE, BUILDER, SESSION, DEBUG, DEFERRED_DEBUG }
+    private final RuntimePreparationState.Cache<GatewayPin> frozen = new RuntimePreparationState.Cache<>(512);
     private final Jdbc db;
     private final ConfigurationStore configurations;
     private final DefinitionCompiler compiler;
@@ -149,8 +160,12 @@ public final class ExecutionLinks {
     public PythonAnalysis.Turn pythonTurn(WorkspacePrincipal owner, JsonNode saved, JsonNode mode)
             throws Exception {
         if (mode == null) return null;
-        if (!pythonEnabled(owner, saved)) throw Jdbc.fail(403, "PYTHON_NOT_AUTHORIZED");
-        return analysis.permit(owner, saved, mode, ExecutionRouting.needsManaged(saved.path("definition"), official.mode()));
+        boolean managed = ExecutionRouting.needsManaged(saved.path("definition"), official.mode());
+        if (!scopedSessions() || analysis == null || managed && nativeTools == null)
+            throw Jdbc.fail(403, "PYTHON_NOT_AUTHORIZED");
+        // permit checks the actor and policy. Check the gateway capability together with
+        // engine availability in the delivery worker, not in another blocking HTTP call.
+        return analysis.permit(owner, saved, mode, managed);
     }
 
     public void sessionFiles(SessionFiles files) {
@@ -263,8 +278,9 @@ public final class ExecutionLinks {
      * then ask for only the overlapping tail event and a fresh, non-persistent reply. */
     RuntimePage liveTail(WorkspacePrincipal owner, SessionSnapshot snapshot, long cursor) throws Exception {
         var link = snapshot.link();
-        if (cursor < 2 || !"managed".equals(link.path("runner").textValue())
-                || !isAgentScopeEngine(link.path("engine").textValue())
+        boolean managed = "managed".equals(link.path("runner").textValue())
+                && isAgentScopeEngine(link.path("engine").textValue());
+        if (cursor < 2 || !(managed || routing.forSession(link).scoped())
                 || !(snapshot.debug() || plazaSession(owner, link.get("id").asText()))) return null;
         return runtimePage(owner, link, Long.toString(cursor - 1), true, false);
     }
@@ -324,29 +340,32 @@ public final class ExecutionLinks {
                         Long.valueOf(supplied.path("revision").asText()));
         if (!saved.path("contentSha256").equals(supplied.path("contentSha256")))
             throw new ConfigurationStore.Failure(409, "CONFIGURATION_VERSION_MISMATCH");
-        return register(resourcePrincipal, principal, saved, false, false, null, false);
+        return register(resourcePrincipal, principal, saved, Preparation.RELEASE, null, null).receipt();
     }
 
     /** Internal, server-constructed definition. Never resolve it through user application links. */
     JsonNode registerBuilder(WorkspacePrincipal principal, JsonNode saved) throws Exception {
         if (!BuilderRuntime.knownDefinition(saved))
             throw new ConfigurationStore.Failure(409, "BUILDER_DEFINITION_MISMATCH");
-        return register(principal, principal, saved, true, false, null, false);
+        return register(principal, principal, saved, Preparation.BUILDER, null, null).receipt();
     }
 
-    private JsonNode register(
+    private Prepared register(
             WorkspacePrincipal resourcePrincipal,
             WorkspacePrincipal principal,
             JsonNode saved,
-            boolean builder, boolean nativeDebug, JsonNode registration, boolean cacheDebugVersion)
+            Preparation purpose, JsonNode registration, PythonAnalysis.Turn python)
             throws Exception {
         String agentId = saved.path("id").asText();
         long revision = saved.path("revision").asLong();
         var selected = routing.select(saved.path("definition"));
+        boolean builder = purpose == Preparation.BUILDER;
+        boolean nativeDebug = selected != official && nativeTools != null
+                && (purpose == Preparation.DEBUG || purpose == Preparation.DEFERRED_DEBUG);
         var runtime = builder
                 ? ApplicationRuntime.AGENTSCOPE
                 : ApplicationRuntime.from(saved.path("definition"), selected.mode());
-        runtime.requireAvailable(selected);
+        String epoch = runtime.checkCatalog(selected, python != null);
         var scope = selected.scope(principal);
         ObjectNode definition = compiler.compile(resourcePrincipal, saved).deepCopy();
         routing.checkCompiled(selected, definition);
@@ -375,6 +394,9 @@ public final class ExecutionLinks {
                                         + saved.path("contentSha256").asText());
         String stableId = UUID.nameUUIDFromBytes(
                 agentKey.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+        if (registration != null && runtime != ApplicationRuntime.AGENTSCOPE
+                && !runtime.engine.equals(registration.path("engine").asText()))
+            throw Jdbc.fail(409, "PUBLICATION_CONFIGURATION_MISMATCH");
         // Only a release read from our own store can supply a pin. The managed control plane
         // verifies it against the live binding and definition row as it creates the session.
         if (registration != null && selected != official && !nativeDebug && !builder
@@ -393,18 +415,23 @@ public final class ExecutionLinks {
                     || !definition.path("model").asText().equals(registration.path("officialModelId").asText())
                     || !version.matches("[1-9][0-9]{0,8}"))
                 throw Jdbc.fail(409, "PUBLICATION_CONFIGURATION_MISMATCH");
-            return ConfigurationStore.JSON.createObjectNode().put("officialAgentId", stableId)
+            return new Prepared(ConfigurationStore.JSON.createObjectNode().put("officialAgentId", stableId)
                     .put("engine", runtime.engine).put("agentKey", agentKey)
-                    .put("definitionVersion", Integer.parseInt(version));
+                    .put("definitionVersion", Integer.parseInt(version)), null);
         }
-        String debugPin = selected != official && cacheDebugVersion
+        String debugPin = selected != official && purpose == Preparation.DEFERRED_DEBUG
                 && !definition.has("_studioMemorySnapshot")
                 ? agentKey + "/" + ConfigurationStore.hash(definition.toString()) : null;
+        String gatewayKey = epoch != null && !builder && !definition.has("_studioMemorySnapshot")
+                ? ConfigurationStore.hash(ConfigurationStore.JSON.writeValueAsString(List.of(epoch, runtime.engine, agentKey, scope, definition))) : null;
         synchronized (PREPARATION_LOCKS.forKey(agentKey)) {
+            GatewayPin cached = gatewayKey == null ? null : frozen.get(gatewayKey);
+            if (cached != null)
+                return new Prepared(registrationReceipt(cached, agentId, revision, saved, scope, definition, runtime), epoch);
             Integer versionHint = debugPin == null ? null : debugVersions.get(debugPin);
-            if (versionHint != null) return ConfigurationStore.JSON.createObjectNode()
+            if (versionHint != null) return new Prepared(ConfigurationStore.JSON.createObjectNode()
                     .put("officialAgentId", stableId).put("engine", runtime.engine)
-                    .put("agentKey", agentKey).put("definitionVersion", versionHint).put("debugPin", debugPin);
+                    .put("agentKey", agentKey).put("definitionVersion", versionHint).put("debugPin", debugPin), null);
             // Existing sessions retain their original official IDs from before deterministic
             // registration.
             if (!builder && !nativeDebug && selected == official) {
@@ -471,7 +498,7 @@ public final class ExecutionLinks {
                         ConfigurationStore.JSON.valueToTree(
                                 Map.of("kind", "managed", "priority", 100)));
                 create.set("definition", definition);
-                registered = selected.request(principal, "POST", "/api/v1/agents", create, runtime);
+                registered = selected.request(principal, "POST", "/api/v1/agents", create, runtime, epoch);
                 // Only a new registration reports the override. A subsequent GET can reflect
                 // the gateway's current default, which is not the pin of this revision.
                 runtime.verifyReceipt(registered.path("agent"));
@@ -522,14 +549,21 @@ public final class ExecutionLinks {
             if (debugPin != null && stableId.equals(officialAgent) && actual.path("version").canConvertToInt()) {
                 int version = actual.get("version").intValue();
                 debugVersions.put(debugPin, version);
-                return ConfigurationStore.JSON.createObjectNode()
+                return new Prepared(ConfigurationStore.JSON.createObjectNode()
                         .put("officialAgentId", stableId).put("engine", runtime.engine)
-                        .put("agentKey", agentKey).put("definitionVersion", version).put("debugPin", debugPin);
+                        .put("agentKey", agentKey).put("definitionVersion", version).put("debugPin", debugPin), null);
             }
-            return ConfigurationStore.JSON
-                    .createObjectNode()
-                    .put("officialAgentId", officialAgent)
-                    .put("officialDefinitionVersion", actual.path("version").asText())
+            var pin = new GatewayPin(officialAgent, actual.path("version").asText());
+            if (gatewayKey != null && stableId.equals(officialAgent)) frozen.put(gatewayKey, pin);
+            return new Prepared(registrationReceipt(pin, agentId, revision, saved, scope, definition, runtime), epoch);
+        }
+    }
+
+    private static ObjectNode registrationReceipt(GatewayPin pin, String agentId, long revision,
+            JsonNode saved, JsonNode scope, JsonNode definition, ApplicationRuntime runtime) {
+        return ConfigurationStore.JSON.createObjectNode()
+                    .put("officialAgentId", pin.id())
+                    .put("officialDefinitionVersion", pin.version())
                     .put("agentId", agentId)
                     .put("configurationRevision", Long.toString(revision))
                     .put("contentSha256", saved.path("contentSha256").asText())
@@ -538,7 +572,6 @@ public final class ExecutionLinks {
                     .put("officialModelId", definition.path("model").asText())
                     .put("engine", runtime.engine)
                     .put("loadStatus", "registered");
-        }
     }
 
     public JsonNode createSession(
@@ -640,8 +673,8 @@ public final class ExecutionLinks {
         // Register/read back a fixed definition before claiming a chat creation. A failed
         // registration has not submitted a chat or turn and must not strand this key.
         // This immutable revision was read above, not supplied by the client.
-        var prepared = register(resourcePrincipal, principal, saved, false,
-                managed && debug && nativeTools != null, registration, false);
+        var prepared = register(resourcePrincipal, principal, saved,
+                debug ? Preparation.DEBUG : Preparation.SESSION, registration, python);
         String createdAt = Instant.now().toString();
         boolean pythonDebug = debug && (python != null || managed && nativeTools != null);
         String origin = plazaRelease != null ? "origin:plaza:" + plazaRelease
@@ -714,8 +747,9 @@ public final class ExecutionLinks {
     }
 
     private SessionSnapshot linkSession(WorkspacePrincipal principal, JsonNode saved, String sessionId,
-            String origin, String createdAt, JsonNode prepared, OfficialServiceClient selected,
+            String origin, String createdAt, Prepared registration, OfficialServiceClient selected,
             ApplicationRuntime runtime) throws Exception {
+        var prepared = registration.receipt();
         String agentId = saved.get("id").asText();
         long revision = saved.get("revision").asLong();
         var scope = selected.scope(principal);
@@ -729,6 +763,8 @@ public final class ExecutionLinks {
                         .put("agentId", officialAgent)
                         .put("title", saved.at("/definition/name").asText());
         boolean pinned = prepared.has("definitionVersion");
+        if (selected.scoped() && registration.epoch() != null)
+            createSession.put("registrationEpoch", registration.epoch());
         if (pinned) {
             createSession.set("agentKey", prepared.get("agentKey"));
             createSession.set("definitionVersion", prepared.get("definitionVersion"));
@@ -795,7 +831,7 @@ public final class ExecutionLinks {
                 .put("engine", prepared.get("engine").asText()).put("createdAt", createdAt);
         if (managed) link.put("runner", "managed");
         officialId(link);
-        return new SessionSnapshot(link, origin);
+        return new SessionSnapshot(link, origin, true);
     }
 
     private static void requireSameOrigin(SessionSnapshot snapshot, boolean debug, String plazaRelease) {
@@ -806,7 +842,8 @@ public final class ExecutionLinks {
     }
 
     // Origin and managed binding are server-side evidence, never fields accepted from a client.
-    record SessionSnapshot(JsonNode link, String origin) {
+    record SessionSnapshot(JsonNode link, String origin, boolean checkedOnCreate) {
+        SessionSnapshot(JsonNode link, String origin) { this(link, origin, false); }
         boolean debug() {
             return "origin:debug".equals(origin) || "origin:python_debug".equals(origin);
         }
@@ -1076,8 +1113,9 @@ public final class ExecutionLinks {
             SessionSnapshot target = snapshot;
             if (first) {
                 try {
-                    var pin = register(owner, owner, saved, false, managed && debug && nativeTools != null,
-                            debug ? null : revision.registration(), debug);
+                    var pin = register(owner, owner, saved,
+                            debug ? Preparation.DEFERRED_DEBUG : Preparation.SESSION,
+                            debug ? null : revision.registration(), python);
                     target = linkSession(owner, saved, id, origin, created, pin, selected, runtime);
                 } catch (Exception error) {
                     workbench.reject(owner, id, turnKey, hash, error);
@@ -1111,7 +1149,7 @@ public final class ExecutionLinks {
         var selected = routing.forSession(link);
         String officialSession = officialId(link);
         boolean managed = selected != official;
-        boolean fromReceipt = managed && workbench;
+        boolean fromReceipt = selected.scoped() || managed && workbench;
         boolean pythonDebug = scopedSessions() && "origin:python_debug".equals(snapshot.origin());
         boolean nativeDebug = managed && nativeTools != null && owner.equals(principal) && pythonDebug;
         boolean claimed = claimedHash != null;
@@ -1161,12 +1199,10 @@ public final class ExecutionLinks {
         NativeToolTurns.Grant grant = null;
         try {
             runtime = ApplicationRuntime.byEngine(link.path("engine").textValue());
-            runtime.requireAvailable(selected);
+            if (!snapshot.checkedOnCreate()) runtime.checkCatalog(selected, python != null);
             if (claimed) this.workbench.requireActive(principal, link, snapshot.origin(), key, hash);
             if (python != null) python.requireCurrent(owner, db);
-            if (selected.mode() == SessionMode.EXECUTION) {
-                before = selected.committedSequence(principal, officialSession);
-            } else if (!fromReceipt) {
+            if (!fromReceipt) {
                 for (var event : runtimePage(principal, link, "0", false, false).events())
                     before = Math.max(before, event.path("seq").asLong());
             }

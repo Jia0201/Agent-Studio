@@ -46,7 +46,8 @@ public final class ExperienceChannelApi {
                 p.path("applicationId").asText(),
                 p.path("configurationRevision").asLong(),
                 p.path("configurationSha256").asText(),
-                p.path("releaseId").asText());
+                p.path("releaseId").asText(),
+                p.path("engine").textValue());
     }
 
     void runtime() {

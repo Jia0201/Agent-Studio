@@ -1,13 +1,45 @@
 import { strict as assert } from 'node:assert';
 import { randomUUID } from 'node:crypto';
-import {
-  createAgentSession, createExtensionRuntime, ModelRuntime, SessionManager, SettingsManager, VERSION,
-} from '@earendil-works/pi-coding-agent';
-import {
-  AssistantMessageEventStream, getCurrentSystemPrompt, InMemoryCredentialStore, InMemoryModelsStore,
-} from '@earendil-works/pi-ai';
+import { lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
-const engine = 'pi-coding-agent-1.10.0';
+const version = '1.10.0';
+const engine = 'pi-coding-agent-' + version;
+
+function installedEntry(name) {
+  const root = new URL('./node_modules/' + name + '/', import.meta.url);
+  const manifest = new URL('package.json', root);
+  assert.equal(realpathSync(manifest), fileURLToPath(manifest));
+  const pkg = JSON.parse(readFileSync(manifest, 'utf8'));
+  assert.equal(pkg.name, name);
+  assert.equal(pkg.version, version);
+  const entry = new URL('dist/index.js', root);
+  assert.equal(import.meta.resolve(name), entry.href);
+  return entry;
+}
+
+// Pi 1.10.0 ships a bundled build of the same SDK. Select the module before accepting
+// input. Only an absent bundle permits the regular entry, never a failed import or turn.
+function codingEntry() {
+  const entry = installedEntry('@earendil-works/pi-coding-agent');
+  const bundle = new URL('bundle/index.js', entry);
+  const file = lstatSync(bundle, { throwIfNoEntry: false });
+  if (!file) return entry;
+  assert(file.isFile());
+  assert.equal(realpathSync(bundle), fileURLToPath(bundle));
+  return bundle;
+}
+
+const [{
+  createAgentSession, createExtensionRuntime, ModelRuntime, SessionManager, SettingsManager, VERSION,
+}, {
+  AssistantMessageEventStream, getCurrentSystemPrompt, InMemoryCredentialStore, InMemoryModelsStore,
+}] = await Promise.all([import(codingEntry()), import(installedEntry('@earendil-works/pi-ai'))]);
+assert.equal(VERSION, version);
+assert([createAgentSession, createExtensionRuntime, ModelRuntime?.create, SessionManager?.inMemory,
+  SettingsManager?.inMemory, AssistantMessageEventStream, getCurrentSystemPrompt, InMemoryCredentialStore,
+  InMemoryModelsStore].every(api => typeof api === 'function'));
+
 const reserved = new Set(['bash', 'read', 'write', 'edit', 'grep', 'find', 'ls', 'powershell']);
 const entryTypes = new Set(['message', 'model_change', 'thinking_level_change', 'compaction']);
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -16,7 +48,6 @@ const nonempty = text => typeof text === 'string' && text.trim().length > 0;
 const virtualCwd = '/studio';
 
 function validate(request) {
-  assert(engine === 'pi-coding-agent-' + VERSION);
   assert(keys(request, ['id', 'runtime', 'op', 'text', 'init', 'checkpoint']));
   assert(request.op === 'turn' && request.runtime === 'pi');
   assert(typeof request.id === 'string' && /^[a-f0-9]{32}$/.test(request.id));

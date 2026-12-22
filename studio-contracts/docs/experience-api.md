@@ -27,6 +27,8 @@
 
 发布固定：homeVersionId、applicationVersionId、configurationRevision、configurationSha256、releaseId、presentation、accessMode、embedOrigins。新发布仅影响新会话；消费者模块保留旧会话快照并在每次访问时校验体验仍启用。
 
+服务端在发布快照中保留正式版的引擎标识。体验渠道支持 AgentScope、Google ADK 和 Pi，会在创建会话前核对引擎与配置摘要，续聊时核对会话归属和引擎。旧版 AgentScope 快照可以缺少引擎字段。管理端和消费端请求均不接受调用方指定的引擎。
+
 精确嵌入 origin 不允许路径、查询、通配符、userinfo。生产域名使用 HTTPS；开发可使用 `http://127.0.0.1:<port>`、localhost、::1。空数组表示没有获准嵌入宿主，仍可按消费模式使用独立入口；不是允许任意来源。
 
 ## 响应结构及共享示例

@@ -45,6 +45,10 @@ public final class RuntimeRegistry implements AutoCloseable {
     private final Map<String, RuntimeAgentSpec> registeredAgents = new ConcurrentHashMap<>();
     private record IsolationBinding(String owner, RuntimeKind runtime, RuntimeAgentSpec spec) {}
     private final Map<String, IsolationBinding> frozen = new ConcurrentHashMap<>();
+    // Changes whenever the in-memory registry is replaced. No user or agent information.
+    private final String registrationEpoch = UUID.randomUUID().toString();
+
+    String registrationEpoch() { return registrationEpoch; }
     private record WorkspaceKey(String tenant, String namespace, String id) {}
     private record PublishedFiles(String digest, Map<String, String> files) {}
     private static final class Workspace {
@@ -201,6 +205,7 @@ public final class RuntimeRegistry implements AutoCloseable {
         root.put("activeRuntime", active.id());
         root.put("startupDefaultRuntime", startupDefaultRuntime.id());
         root.put("sessionIsolation", sessionMode());
+        if (scopedSessions()) root.put("registrationEpoch", registrationEpoch);
         if (scopedSessions() && !enabledRuntimes.isEmpty() && enabledRuntimes.stream().allMatch(
                 kind -> engines.get(kind) instanceof IsolatedRuntimeEngine sandbox && sandbox.pythonEnabled()))
             root.put("pythonAnalysis", true);

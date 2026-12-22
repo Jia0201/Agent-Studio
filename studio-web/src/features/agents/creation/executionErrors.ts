@@ -49,7 +49,6 @@ const reasons: Record<string, string> = {
   MODEL_PROTOCOL_REQUIRES_AGENTSCOPE: '当前模型连接协议需要 AgentScope，请调整执行底座或选择标准 Chat Completions 连接。',
   AGENT_RUNTIME_UNAVAILABLE: '所选底座暂不可用，请检查运行网关或更换底座。',
   AGENT_RUNTIME_MISMATCH: '运行服务返回的底座与应用配置不一致，请核对运行环境。',
-  PUBLICATION_REQUIRES_AGENTSCOPE: '当前发布渠道仅支持 AgentScope。',
   INVALID_EXECUTION_SETTINGS: '请检查执行策略、团队成员和资源配置。',
   INVALID_TEAM_LEADER: '请从团队成员中重新选择负责人。',
   DUPLICATE_MEMBER_NAME: '团队成员名称重复，请修改后再保存。',
@@ -116,6 +115,12 @@ export function publicationErrorText(error: unknown, action: 'publish' | 'rollba
   // Older platforms wrapped the execution reason in both the code and the display text.
   const code = error.code || /^操作未完成（([A-Z0-9_]+)）$/.exec(error.message)?.[1] || error.message;
   const reason = code.replace(/^PUBLICATION_LOAD_FAILED_/, '');
+  if (reason === 'PUBLICATION_REQUIRES_AGENTSCOPE')
+    return '当前发布服务版本尚未支持所选底座。请联系管理员升级发布服务后重试。';
+  if (reason === 'AGENT_RUNTIME_UNAVAILABLE')
+    return '所选执行底座暂不可用，正式版未切换。请联系管理员检查网关中的底座启用状态和服务连接。';
+  if (reason === 'AGENT_RUNTIME_MISMATCH' || reason === 'PUBLICATION_CONFIGURATION_MISMATCH')
+    return '网关返回的执行配置与所选版本不一致，正式版未切换。请联系管理员核对执行底座和版本。';
   if (reason === 'SANDBOX_UNSUPPORTED_TEAM') {
     return action === 'rollback'
       ? '当前运行环境只支持单个智能体，无法回退到这个团队版本。请选择其他版本，或联系管理员启用支持团队的运行环境。'
@@ -129,7 +134,7 @@ export function publicationErrorText(error: unknown, action: 'publish' | 'rollba
   if (error.status === 401) return '登录已过期，请重新登录后核对当前正式版。';
   if (error.status === 403) return '当前账号无权执行此操作。请联系空间管理员核对应用权限。';
   if (error.status === 429) return '操作过于频繁，请稍后刷新版本记录。';
-  if (action === 'rollback' && (code.startsWith('PUBLICATION_LOAD_FAILED') || code === 'PUBLICATION_REQUIRES_AGENTSCOPE'))
+  if (action === 'rollback' && code.startsWith('PUBLICATION_LOAD_FAILED'))
     return '执行服务无法加载所选版本。请选择其他版本，或联系管理员检查该版本的运行环境。';
   if (parameterIssue(error)) return executionErrorText(error);
   // Keep specific platform guidance, never render a raw technical identifier in the dialog.

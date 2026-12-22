@@ -64,18 +64,26 @@ enum ApplicationRuntime {
     }
 
     void requireAvailable(OfficialServiceClient official) throws InterruptedException {
+        checkCatalog(official, false);
+    }
+
+    String checkCatalog(OfficialServiceClient official, boolean scripts) throws InterruptedException {
         // The original direct AgentScope endpoint has no multi-runtime catalogue.
-        if (this == AGENTSCOPE && !official.scoped()) return;
+        if (this == AGENTSCOPE && !official.scoped()) return null;
+        JsonNode catalog;
         try {
-            var catalog = official.request("GET", "/api/v1/runtimes", null);
-            if (available(catalog, official.mode())) return;
+            catalog = official.request("GET", "/api/v1/runtimes", null);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw interrupted;
         } catch (Exception unavailable) {
             throw fail(503, "AGENT_RUNTIME_UNAVAILABLE");
         }
-        throw fail(503, "AGENT_RUNTIME_UNAVAILABLE");
+        if (!available(catalog, official.mode())) throw fail(503, "AGENT_RUNTIME_UNAVAILABLE");
+        if (scripts && !BooleanNode.TRUE.equals(catalog.get("pythonAnalysis")))
+            throw fail(403, "PYTHON_NOT_AUTHORIZED");
+        String epoch = catalog.path("registrationEpoch").asText("");
+        return official.scoped() && epoch.matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}") ? epoch : null;
     }
 
     void verifyChat(JsonNode chat) {

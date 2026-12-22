@@ -9,12 +9,14 @@ import java.io.*;
 import java.nio.file.*;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Transport only. Pi owns its agent loop, session tree, and compaction entries. */
-final class PiNativeWorker {
+final class PiNativeWorker implements AutoCloseable {
     private static final int MAX_FRAME = 6 << 20;
     private static final int MAX_STATE = 4 << 20;
     private static final ScheduledThreadPoolExecutor TIMER = new ScheduledThreadPoolExecutor(1, task -> {
@@ -25,8 +27,30 @@ final class PiNativeWorker {
     static { TIMER.setRemoveOnCancelPolicy(true); }
 
     private final Path node, directory;
+    @FunctionalInterface
+    interface Launcher { Process start(ProcessBuilder command) throws IOException; }
+    private final Launcher launcher;
+    private final long startupMillis;
+    private final ExecutorService refill = Executors.newSingleThreadExecutor(task -> {
+        var thread = new Thread(task, "studio-pi-prewarm");
+        thread.setDaemon(true);
+        return thread;
+    });
+    // Guarded by this. Only a process that has never received input can occupy standby.
+    private final Set<Process> active = new HashSet<>();
+    private Worker standby;
+    private boolean replacedIdle;
+    private boolean closed;
 
     static PiNativeWorker configured(Map<String,String> env) {
+        return configured(env, ProcessBuilder::start);
+    }
+
+    static PiNativeWorker configured(Map<String,String> env, Launcher launcher) {
+        return configured(env, launcher, TimeUnit.SECONDS.toMillis(30));
+    }
+
+    static PiNativeWorker configured(Map<String,String> env, Launcher launcher, long startupMillis) {
         String node = env.get("STUDIO_PI_NODE"), root = env.get("STUDIO_PI_SDK_DIR");
         if (node == null && root == null) return null;
         try {
@@ -37,15 +61,164 @@ final class PiNativeWorker {
             var installed = directory.resolve("node_modules/@earendil-works/pi-coding-agent/package.json");
             String version = JSON.readTree(installed.toFile()).path("version").textValue();
             if (!RuntimeKind.NATIVE_PI.equals("pi-coding-agent-" + version)) throw new IOException();
-            return new PiNativeWorker(executable.toRealPath(), directory.toRealPath());
+            return new PiNativeWorker(executable.toRealPath(), directory.toRealPath(), launcher, startupMillis);
         } catch (Exception invalid) {
             throw new IllegalArgumentException("PI_SDK_CONFIGURATION_INVALID");
         }
     }
 
-    private PiNativeWorker(Path node, Path directory) {
+    private PiNativeWorker(Path node, Path directory, Launcher launcher, long startupMillis) {
         this.node = node;
         this.directory = directory;
+        this.launcher = launcher;
+        this.startupMillis = startupMillis;
+    }
+
+    // Process.start returns before the SDK import. At most one extra Node process is idle.
+    synchronized void prewarm() {
+        if (closed || standby != null) return;
+        try {
+            standby = launch();
+            standby.process.onExit().thenAccept(this::discardDeadStandby);
+        } catch (IOException unavailable) {
+            // A future turn can still cold-start. No request data was written.
+            System.err.println("PI_PREWARM_UNAVAILABLE");
+        }
+    }
+
+    private synchronized void discardDeadStandby(Process child) {
+        if (standby != null && standby.process == child) {
+            Worker unused = standby;
+            standby = null;
+            unused.discard();
+            // Recover a lost, unused worker once. A broken SDK must not cause a restart loop.
+            if (!closed && !replacedIdle) {
+                replacedIdle = true;
+                refill.execute(this::prewarm);
+            }
+        }
+    }
+
+    private synchronized Worker acquire() throws IOException {
+        if (closed) throw new IOException("PI_WORKER_CLOSED");
+        Worker worker = standby;
+        standby = null;
+        if (worker != null && !worker.process.isAlive()) {
+            worker.discard();
+            worker = null;
+        }
+        if (worker == null) worker = launch();
+        active.add(worker.process);
+        replacedIdle = false;
+        refill.execute(this::prewarm);
+        return worker;
+    }
+
+    @Override public void close() {
+        Worker unused;
+        Set<Process> running;
+        synchronized (this) {
+            if (closed) return;
+            closed = true;
+            refill.shutdownNow();
+            running = Set.copyOf(active);
+            unused = standby;
+            standby = null;
+        }
+        running.forEach(PiNativeWorker::terminate);
+        if (unused != null) unused.discard();
+    }
+
+    // Do not wait on a process stream lock when a large frame is blocked in write().
+    private static void terminate(Process process) {
+        if (process.isAlive()) process.toHandle().destroyForcibly();
+    }
+
+    private static final class Worker implements AutoCloseable {
+        final Process process;
+        final Path home;
+        final CompletableFuture<BufferedInputStream> ready = new CompletableFuture<>();
+
+        Worker(Process process, Path home) {
+            this.process = process;
+            this.home = home;
+        }
+
+        void watchStartup(long startupMillis) {
+            // Start the watchdog at launch, even if this standby is never claimed.
+            ready.orTimeout(startupMillis, TimeUnit.MILLISECONDS).whenComplete((in, failure) -> {
+                if (failure != null) terminate(process);
+            });
+            var reader = new Thread(() -> {
+                try {
+                    var in = new BufferedInputStream(process.getInputStream());
+                    var frame = receive(in, 64);
+                    if (frame.size() != 1 || !"ready".equals(frame.path("op").textValue()))
+                        throw new IOException("PI_WORKER_NOT_READY");
+                    ready.complete(in);
+                } catch (IOException | RuntimeException failed) {
+                    ready.completeExceptionally(failed);
+                }
+            }, "studio-pi-ready");
+            reader.setDaemon(true);
+            reader.start();
+        }
+
+        BufferedInputStream awaitReady() throws IOException, InterruptedException {
+            try { return ready.get(); }
+            catch (ExecutionException failed) { throw new IOException("PI_WORKER_NOT_READY", failed); }
+        }
+
+        @Override public void close() throws IOException {
+            terminate(process);
+            try {
+                if (process.waitFor(2, TimeUnit.SECONDS)) {
+                    cleanup(home);
+                    return;
+                }
+            } catch (InterruptedException cancelled) {
+                Thread.currentThread().interrupt();
+            }
+            // Never remove the private home of a child that has not exited.
+            process.onExit().thenRun(() -> {
+                try { cleanup(home); }
+                catch (IOException failed) { System.err.println("PI_DEFERRED_CLEANUP_FAILED"); }
+            });
+        }
+
+        void discard() {
+            try { close(); }
+            catch (IOException failed) { System.err.println("PI_STANDBY_CLEANUP_FAILED"); }
+        }
+    }
+
+    private static void cleanup(Path home) throws IOException {
+        try (var paths = Files.walk(home)) {
+            for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(path);
+        }
+    }
+
+    private Worker launch() throws IOException {
+        var home = Files.createTempDirectory("studio-pi-",
+                PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------"))).toRealPath();
+        Worker worker = null;
+        try {
+            var command = new ProcessBuilder(node.toString(), "--permission", "--max-old-space-size=256",
+                    "--allow-fs-read="+directory, "--allow-fs-read="+home, "--allow-fs-write="+home,
+                    directory.resolve("worker.mjs").toString(), "--prewarm");
+            command.environment().clear();
+            command.environment().put("HOME", home.toString());
+            command.environment().put("TMPDIR", home.toString());
+            command.environment().put("PI_OFFLINE", "1");
+            command.directory(home.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD);
+            worker = new Worker(launcher.start(command), home);
+            worker.watchStartup(startupMillis);
+            return worker;
+        } catch (IOException | RuntimeException | Error failure) {
+            if (worker == null) cleanup(home);
+            else worker.discard();
+            throw failure;
+        }
     }
 
     interface Callback { ObjectNode respond(JsonNode frame) throws Exception; }
@@ -57,27 +230,19 @@ final class PiNativeWorker {
             if (!value.isObject() || value.isEmpty()) throw new IOException("PI_STATE_INVALID");
             request.set("checkpoint", value);
         }
-        var home = Files.createTempDirectory("studio-pi-",
-                PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------"))).toRealPath();
-        try {
-            var command = new ProcessBuilder(node.toString(), "--permission", "--max-old-space-size=256",
-                    "--allow-fs-read="+directory, "--allow-fs-read="+home, "--allow-fs-write="+home,
-                    directory.resolve("worker.mjs").toString());
-            command.environment().clear();
-            command.environment().put("HOME", home.toString());
-            command.environment().put("TMPDIR", home.toString());
-            command.environment().put("PI_OFFLINE", "1");
-            command.directory(home.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD);
-            if (cancelled.get() || System.nanoTime() >= deadline) throw new InterruptedException();
-            var child = command.start();
+        if (cancelled.get() || System.nanoTime() >= deadline) throw new InterruptedException();
+        var worker = acquire();
+        var child = worker.process;
+        try (worker) {
             var guard = TIMER.scheduleWithFixedDelay(() -> {
-                if (cancelled.get() || System.nanoTime() >= deadline) child.destroyForcibly();
+                if (cancelled.get() || System.nanoTime() >= deadline) terminate(child);
             }, 100, 100, TimeUnit.MILLISECONDS);
-            try (var out = child.getOutputStream(); var in = new BufferedInputStream(child.getInputStream())) {
+            try (var in = worker.awaitReady(); var out = child.getOutputStream()) {
+                if (cancelled.get() || System.nanoTime() >= deadline) throw new InterruptedException();
                 send(out, request);
                 request.remove("checkpoint");
                 while (!cancelled.get()) {
-                    ObjectNode frame = receive(in);
+                    ObjectNode frame = receive(in, MAX_FRAME);
                     if (!request.get("id").equals(frame.get("id"))) throw new IOException("PI_TURN_MISMATCH");
                     if ("done".equals(frame.path("op").asText())) {
                         if (frame.size()!=4 || !frame.path("checkpoint").isObject()
@@ -91,12 +256,9 @@ final class PiNativeWorker {
                 throw new InterruptedException();
             } finally {
                 guard.cancel(false);
-                if (child.isAlive()) child.destroyForcibly();
             }
         } finally {
-            try (var paths = Files.walk(home)) {
-                for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(path);
-            }
+            synchronized (this) { active.remove(child); }
         }
     }
 
@@ -114,9 +276,9 @@ final class PiNativeWorker {
         out.flush();
     }
 
-    private static ObjectNode receive(InputStream input) throws IOException {
+    private static ObjectNode receive(InputStream input, int limit) throws IOException {
         var line = new ByteArrayOutputStream();
-        for (int c; (c=input.read())!=-1 && line.size()<=MAX_FRAME;) {
+        for (int c; (c=input.read())!=-1 && line.size()<=limit;) {
             if (c=='\n') {
                 if (JSON.readTree(line.toByteArray()) instanceof ObjectNode message) return message;
                 break;

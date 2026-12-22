@@ -281,10 +281,10 @@ class PublishedChannelsApiTest {
         var owner = f.actor.principal();
         var consumer = new WorkspacePrincipal(owner.tenantId(), owner.workspaceId(), UUID.randomUUID().toString());
         var grant = new GrantedExperienceExecution.Grant(owner, f.app, 2, fixed.get("contentSha256").asText(),
-                UUID.randomUUID().toString());
+                UUID.randomUUID().toString(), null);
         assertNull(bridge.currentFiles(grant, consumer));
         assertThrows(ConfigurationStore.Failure.class, () -> bridge.currentFiles(grant, owner));
-        var invalid = new GrantedExperienceExecution.Grant(owner, f.app, 2, "0".repeat(64), grant.publicationId());
+        var invalid = new GrantedExperienceExecution.Grant(owner, f.app, 2, "0".repeat(64), grant.publicationId(), grant.engine());
         assertEquals("PUBLICATION_CONFIGURATION_MISMATCH", assertThrows(ConfigurationStore.Failure.class,
                 () -> bridge.currentFiles(invalid, consumer)).getMessage());
         var upload = bridge.files(node(Map.of("attachments", List.of(Map.of(

@@ -208,27 +208,51 @@ public final class RuntimeJournal implements RuntimeEventSink, AutoCloseable {
         return cipher.open(bytes, "checkpoint", scope.context(), Long.toString(seq));
     }
 
+    public record Admission(RuntimeEvent input, byte[] checkpoint, boolean reusable) {
+        @Override public String toString() { return "Admission[protected]"; }
+    }
+
+    /** The input and start event must be visible together with the run fence, never before commit.
+     * A positive hint identifies this session's last locally committed native state. */
+    public Admission admit(String sessionId, String owner, String runId, JsonNode input, JsonNode started,
+            long cachedSequence) {
+        return reserve(sessionId, owner, runId, List.of(new Pending("user.message", null, null, input),
+                new Pending("session.run_started", null, null, started)), cachedSequence);
+    }
+
     /** A crash retains the active run reservation. Recovery must never infer that a tool did not run. */
     public byte[] begin(String sessionId, String owner, String runId) {
+        return reserve(sessionId, owner, runId, List.of(), 0).checkpoint();
+    }
+
+    private Admission reserve(String sessionId, String owner, String runId, List<Pending> events,
+            long cachedSequence) {
         return tx(c -> {
             validateId(runId);
             try (var q = prepare(c, "SELECT s.id,s.session_id,s.chat_id,s.owner_hash,s.active_run_id,s.is_closed,"
-                    + "s.checkpoint_seq,s.checkpoint_cipher,p.checkpoint_seq AS stored_seq,"
-                    + "p.checkpoint_cipher AS stored_cipher FROM runtime_session s"
+                    + "s.last_seq,s.checkpoint_seq,s.checkpoint_cipher,p.checkpoint_seq AS stored_seq,"
+                    + "CASE WHEN p.checkpoint_seq=? AND p.checkpoint_seq>0 THEN NULL ELSE p.checkpoint_cipher END"
+                    + " AS stored_cipher,EXISTS (SELECT 1 FROM runtime_run r"
+                    + " WHERE r.session_key=s.id AND r.run_id=?) AS duplicate_run FROM runtime_session s"
                     + " LEFT JOIN runtime_checkpoint p ON p.session_key=s.id"
-                    + " WHERE s.session_id=? AND s.owner_hash=? FOR UPDATE", sessionId, ownerHash(owner));
+                    + " WHERE s.session_id=? AND s.owner_hash=? FOR UPDATE", cachedSequence, runId,
+                    sessionId, ownerHash(owner));
                     var rs = q.executeQuery()) {
                 if (!rs.next()) throw new Rejected("RUNTIME_SESSION_NOT_FOUND");
                 if (rs.getBoolean("is_closed")) throw new Rejected("RUNTIME_SESSION_CLOSED");
                 if (rs.getString("active_run_id") != null) throw new Rejected("RUNTIME_SESSION_BUSY");
+                if (rs.getBoolean("duplicate_run")) throw new Rejected("RUNTIME_RUN_DUPLICATE");
                 var scope = Scope.from(rs);
-                try (var check = prepare(c, "SELECT id FROM runtime_run WHERE session_key=? AND run_id=?",
-                        scope.key, runId); var existing = check.executeQuery()) {
-                    if (existing.next()) throw new Rejected("RUNTIME_RUN_DUPLICATE");
-                }
+                long version = rs.getLong("checkpoint_seq");
+                boolean reusable = cachedSequence > 0 && version == cachedSequence
+                        && rs.getLong("stored_seq") == version;
+                long last = rs.getLong("last_seq");
                 update(c, "INSERT INTO runtime_run(id,session_key,run_id) VALUES (?,?,?)", ids.next(), scope.key, runId);
-                update(c, "UPDATE runtime_session SET active_run_id=? WHERE id=?", runId, scope.key);
-                return openCheckpoint(scope, rs.getLong("checkpoint_seq"), rs);
+                var written = events.isEmpty() ? List.<RuntimeEvent>of() : insertEvents(c, scope, runId, last, events);
+                update(c, "UPDATE runtime_session SET active_run_id=?,last_seq=? WHERE id=?",
+                        runId, Math.addExact(last, written.size()), scope.key);
+                return new Admission(written.isEmpty() ? null : written.get(0),
+                        reusable ? null : openCheckpoint(scope, version, rs), reusable);
             }
         });
     }
@@ -298,7 +322,8 @@ public final class RuntimeJournal implements RuntimeEventSink, AutoCloseable {
                     var rs = q.executeQuery()) {
                 if (!rs.next()) throw new Rejected("RUNTIME_RUN_INACTIVE");
                 var scope = Scope.from(rs);
-                var last = insertEvents(c, scope, runId, rs.getLong("last_seq"), batch);
+                var written = insertEvents(c, scope, runId, rs.getLong("last_seq"), batch);
+                var last = written.get(written.size() - 1);
                 long seq = last.seq();
                 if (TERMINALS.contains(last.type())) {
                     update(c, "UPDATE runtime_run SET terminal_type=?,terminal_seq=?"
@@ -329,14 +354,14 @@ public final class RuntimeJournal implements RuntimeEventSink, AutoCloseable {
         }
     }
 
-    private RuntimeEvent insertEvents(Connection c, Scope scope, String runId, long seq, List<Pending> batch)
+    private List<RuntimeEvent> insertEvents(Connection c, Scope scope, String runId, long seq, List<Pending> batch)
             throws Exception {
         // One INSERT for up to three rows, independent of driver-specific batch rewriting.
         String sql = "INSERT INTO runtime_event(id,session_key,event_seq,event_id,run_id,event_type,event_cipher)"
                 + " VALUES " + String.join(",", Collections.nCopies(batch.size(), "(?,?,?,?,?,?,?)"));
         try (var q = c.prepareStatement(sql)) {
             int index = 1;
-            RuntimeEvent last = null;
+            List<RuntimeEvent> written = new ArrayList<>(batch.size());
             for (var item : batch) {
                 seq = Math.addExact(seq, 1);
                 var id = UUID.randomUUID().toString();
@@ -356,10 +381,10 @@ public final class RuntimeJournal implements RuntimeEventSink, AutoCloseable {
                 q.setString(index++, runId);
                 q.setString(index++, item.type);
                 q.setBytes(index++, encrypted);
-                last = new RuntimeEvent(seq, id, item.type, runId, item.replyId, item.source, time, value);
+                written.add(new RuntimeEvent(seq, id, item.type, runId, item.replyId, item.source, time, value));
             }
-            if (q.executeUpdate() != batch.size() || last == null) throw new SQLException();
-            return last;
+            if (q.executeUpdate() != batch.size() || written.isEmpty()) throw new SQLException();
+            return written;
         }
     }
 

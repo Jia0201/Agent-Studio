@@ -175,8 +175,11 @@ public final class ExperienceApplications {
         var draft = (ObjectNode) resource.path("draft").deepCopy();
         draft.put("revision", resource.path("revision").asText());
         out.set("draft", draft);
-        if (resource.path("publication").isObject())
-            out.set("publication", resource.path("publication").deepCopy());
+        if (resource.path("publication") instanceof ObjectNode publication) {
+            var view = publication.deepCopy();
+            view.remove("engine");
+            out.set("publication", view);
+        }
         return out;
     }
 
@@ -346,6 +349,8 @@ public final class ExperienceApplications {
                         .put("configurationSha256", hash)
                         .put("releaseId", text(release, "id"))
                         .put("draftHash", Passwords.digest(draft.toString()));
+        String engine = PublishedExecution.releaseEngine(release);
+        if (engine != null) result.put("engine", engine);
         var presentation =
                 result.putObject("presentation")
                         .put("homeId", homeId)

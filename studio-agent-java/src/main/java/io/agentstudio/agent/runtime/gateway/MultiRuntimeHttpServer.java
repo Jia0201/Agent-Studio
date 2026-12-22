@@ -268,6 +268,11 @@ public final class MultiRuntimeHttpServer implements AutoCloseable {
 
             if ("/api/v1/chats".equals(path) && "POST".equals(method)) {
                 JsonNode body = readJson(exchange);
+                if (scopedSessions && body.has("registrationEpoch")
+                        && !registry.registrationEpoch().equals(body.path("registrationEpoch").textValue())) {
+                    safeError(exchange, 409, "REGISTRATION_EPOCH_CHANGED");
+                    return;
+                }
                 String tenant = query.getOrDefault("tenant", body.path("tenant").asText("default"));
                 String namespace =
                         query.getOrDefault("namespace", body.path("namespace").asText("default"));

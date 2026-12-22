@@ -494,6 +494,13 @@ public final class PlatformServer implements AutoCloseable {
         return switch (reason) {
             case "AGENTSCOPE_NATIVE_UNAVAILABLE", "AGENTSCOPE_NATIVE_SCRIPT_UNSUPPORTED",
                     "AGENTSCOPE_NATIVE_FILES_UNSUPPORTED", "MANAGED_SCRIPT_DEBUG_ONLY" -> errorMessage(reason);
+            case "AGENT_RUNTIME_UNAVAILABLE", "AGENT_RUNTIME_MISMATCH" -> "正式版未切换。" + errorMessage(reason);
+            case "FIXED_TEAM_REQUIRES_AGENTSCOPE" ->
+                    "此版本含多成员团队。请返回编排，选择 AgentScope 或改为单智能体后保存。";
+            case "MEMORY_REQUIRES_AGENTSCOPE" ->
+                    "此版本含长期记忆配置。请选用支持该配置的 AgentScope 版本。";
+            case "EXECUTION_STRATEGY_REQUIRES_AGENTSCOPE" ->
+                    "此版本的执行设置需要 AgentScope。请返回编排，选择兼容的执行底座后保存。";
             case "SANDBOX_UNSUPPORTED_TEAM" ->
                     "当前运行环境只支持单个智能体，无法发布多成员团队。请返回编排，只保留一个成员，保存后重新发布。"
                             + "如需保留团队，请联系管理员启用支持团队的运行环境。";
@@ -538,8 +545,10 @@ public final class PlatformServer implements AutoCloseable {
                     "无法确认执行服务加载的版本，正式版未切换。请联系管理员核对执行服务的配置回执。";
             case "PUBLICATION_POINTER_CONFLICT" ->
                     "当前正式版已变化。请刷新版本记录，核对最新正式版后再操作。";
-            case "PUBLICATION_REQUIRES_AGENTSCOPE" ->
-                    "当前发布渠道只支持 AgentScope。请返回编排，在「高级设置」中将执行底座改为 AgentScope，保存后重新发布。";
+            case "AGENT_RUNTIME_UNAVAILABLE" ->
+                    "所选执行底座暂不可用。请联系管理员检查网关中的底座启用状态和服务连接。";
+            case "AGENT_RUNTIME_MISMATCH" ->
+                    "网关返回的执行底座与所选版本不一致。请联系管理员核对底座配置。";
             case "AGENT_RELEASE_NOT_FOUND" -> "找不到所选正式版或无权访问。请刷新版本记录并重新选择。";
             case "AGENT_DEPLOYMENT_NOT_FOUND" -> "当前发布记录不可用。请刷新并确认智能体已发布。";
             case "CANCEL_RESULT_UNKNOWN" -> "取消请求结果未知，请查看运行状态；不会重复发送取消指令";

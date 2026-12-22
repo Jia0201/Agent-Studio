@@ -13,6 +13,7 @@ import io.agentstudio.platform.applications.AgentApplicationsApi;
 import io.agentstudio.platform.applications.AgentBuilderApi;
 import io.agentstudio.platform.compilation.DefinitionCompiler;
 import io.agentstudio.platform.config.ServiceOrigins;
+import io.agentstudio.platform.config.SessionMode;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 
 import org.junit.jupiter.api.BeforeAll;
@@ -63,7 +64,10 @@ class BuilderIsolatedRuntimeTest {
     }
 
     enum Fault {
-        CATALOG_UNAVAILABLE("BUILDER_SESSION_SANDBOX_UNAVAILABLE"),
+        CATALOG_UNAVAILABLE("BUILDER_RUNTIME_UNAVAILABLE"),
+        CHAT_GATEWAY("BUILDER_RUNTIME_UNAVAILABLE"),
+        HISTORY_GATEWAY("BUILDER_RUNTIME_UNAVAILABLE"),
+        HISTORY_MISSING("BUILDER_RUNTIME_UNAVAILABLE"),
         CHAT_ADMISSION("BUILDER_SESSION_SANDBOX_UNAVAILABLE"),
         RUNNER("BUILDER_SESSION_SANDBOX_UNAVAILABLE"),
         STALE("OFFICIAL_SCOPE_MISMATCH"),
@@ -93,7 +97,8 @@ class BuilderIsolatedRuntimeTest {
             var failure = assertThrows(ConfigurationStore.Failure.class, () -> runtime.generate(
                     fixture.actor(), fixture.deployment(), "system", "task", "key-" + fault, null, progress));
             assertEquals(fault.code, failure.getMessage());
-            boolean admission = "BUILDER_SESSION_SANDBOX_UNAVAILABLE".equals(fault.code);
+            boolean admission = "BUILDER_SESSION_SANDBOX_UNAVAILABLE".equals(fault.code)
+                    || "BUILDER_RUNTIME_UNAVAILABLE".equals(fault.code);
             assertEquals(admission || fault == Fault.STALE ? 0 : 1, stub.turns.get());
             if (fault == Fault.STALE) {
                 assertEquals(0, stub.deletes.get());
@@ -118,11 +123,43 @@ class BuilderIsolatedRuntimeTest {
         }
     }
 
+    @ParameterizedTest
+    @EnumSource(value = Fault.class, names = {"CATALOG_UNAVAILABLE", "CHAT_GATEWAY", "CHAT_ADMISSION",
+            "HISTORY_GATEWAY", "HISTORY_MISSING", "RUNNER", "READ_FAILED"})
+    void executionModeDoesNotDiagnoseMissingSessionNodes(Fault fault) throws Exception {
+        try (var stub = new Stub(fault, SessionMode.EXECUTION)) {
+            var runtime = stub.links.builderRuntime(fixture.resources());
+            var failure = assertThrows(ConfigurationStore.Failure.class, () -> runtime.generate(
+                    fixture.actor(), fixture.deployment(), "system", "task", "exec-" + fault, null,
+                    new BuilderRunRecords(null)));
+            boolean submitted = fault == Fault.READ_FAILED;
+            assertEquals(submitted ? "BUILDER_DELIVERY_RESULT_UNKNOWN" : "BUILDER_RUNTIME_UNAVAILABLE",
+                    failure.getMessage());
+            assertEquals(submitted ? 409 : 503, failure.status);
+            assertEquals(submitted ? 1 : 0, stub.turns.get());
+            if (!submitted) assertEquals(0, stub.deletes.get());
+        }
+    }
+
+    @Test
+    void executionModeDispatchesAndClosesExactlyOnce() throws Exception {
+        try (var stub = new Stub(null, SessionMode.EXECUTION)) {
+            var runtime = stub.links.builderRuntime(fixture.resources());
+            var result = runtime.generate(fixture.actor(), fixture.deployment(), "system", "task",
+                    "exec-success", null, new BuilderRunRecords(null));
+            assertEquals(ANSWER, result.text());
+            assertEquals(stub.session, result.sessionId());
+            assertEquals(1, stub.turns.get());
+            assertEquals(1, stub.deletes.get());
+        }
+    }
+
     private final class Stub implements AutoCloseable {
-        private final String session = "sbx_" + UUID.randomUUID().toString().replace("-", "");
+        private final SessionMode mode;
+        private final String session;
         private final String chat = "chat_" + UUID.randomUUID().toString().replace("-", "");
         private final String run = UUID.randomUUID().toString();
-        private final String eventsPath = "/api/sessions/" + session + "/events";
+        private final String eventsPath;
         private final Fault fault;
         private final String owner;
         private final String namespace;
@@ -141,12 +178,19 @@ class BuilderIsolatedRuntimeTest {
         private volatile String agentId;
 
         Stub(Fault fault) throws Exception {
+            this(fault, SessionMode.REQUIRED);
+        }
+
+        Stub(Fault fault, SessionMode mode) throws Exception {
             this.fault = fault;
+            this.mode = mode;
+            session = (mode == SessionMode.EXECUTION ? "exec_" : "sbx_") + UUID.randomUUID().toString().replace("-", "");
+            eventsPath = "/api/sessions/" + session + "/events";
             var principal = fixture.actor().principal();
             owner = String.join("/", principal.tenantId(), principal.workspaceId(), principal.userId());
             server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
             base = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
-            var origins = new ServiceOrigins(Map.of("STUDIO_SESSION_SANDBOX_MODE", "required"));
+            var origins = new ServiceOrigins(Map.of("STUDIO_SESSION_SANDBOX_MODE", mode.setting));
             var official = new OfficialServiceClient(base, "control", JSON.createArrayNode(), 8, origins)
                     .dynamicScopes("default").runtime(base, EVENTS_TOKEN);
             namespace = official.scope(principal).path("officialNamespace").asText();
@@ -167,11 +211,11 @@ class BuilderIsolatedRuntimeTest {
             var path = x.getRequestURI().getPath();
             var headers = x.getRequestHeaders();
             if (path.equals(PREFIX + "/api/v1/runtimes") || path.equals("/api/v1/runtimes")) {
-                var directory = JSON.createObjectNode().put("sessionIsolation", "required");
+                var directory = JSON.createObjectNode().put("sessionIsolation", mode.setting);
                 directory.putArray("runtimes").addObject().put("id", RUNTIME).put("engineId", ENGINE)
                         .put("runner", "harness").put("enabled", true)
                         .put("available", fault != Fault.CATALOG_UNAVAILABLE)
-                        .putArray("capabilities").add("session-isolation");
+                        .putArray("capabilities").add(mode.isolation + "-isolation");
                 send(x, 200, directory);
                 return;
             }
@@ -221,19 +265,23 @@ class BuilderIsolatedRuntimeTest {
             } else if (route.equals("POST /api/v1/chats")) {
                 var data = (ObjectNode) JSON.readTree(x.getRequestBody());
                 assertEquals(agentId, data.path("agentId").textValue());
+                if (fault == Fault.CHAT_GATEWAY) {
+                    send(x, 502, out.put("error", "RUNTIME_UNAVAILABLE"));
+                    return;
+                }
                 if (fault == Fault.CHAT_ADMISSION) {
                     send(x, 503, out.put("error", "SANDBOX_UNAVAILABLE"));
                     return;
                 }
                 out.set("chat", data.put("id", chat).put("runtime", RUNTIME).put("engine", ENGINE)
-                        .put("runner", fault == Fault.RUNNER ? "pi" : "harness").put("isolation", "session")
+                        .put("runner", fault == Fault.RUNNER ? "pi" : "harness").put("isolation", mode.isolation)
                         .put("sessionId", session).put("runtimeSessionId", session));
             } else if (route.equals("POST /api/v1/chats/" + chat + "/turns")) {
                 assertEquals(1, turns.incrementAndGet());
                 message = JSON.readTree(x.getRequestBody()).path("message").textValue();
                 dispatched.countDown();
                 out.put("accepted", true).put("chatId", chat).put("runtime", RUNTIME).put("engine", ENGINE)
-                        .put("isolation", "session").put("sessionId", session).put("runtimeSessionId", session)
+                        .put("isolation", mode.isolation).put("sessionId", session).put("runtimeSessionId", session)
                         .put("runId", fault == Fault.RUN ? UUID.randomUUID().toString() : run);
                 send(x, 202, out);
                 return;
@@ -286,6 +334,10 @@ class BuilderIsolatedRuntimeTest {
                 return;
             }
             assertEquals("after=0", x.getRequestURI().getRawQuery());
+            if (message == null && (fault == Fault.HISTORY_GATEWAY || fault == Fault.HISTORY_MISSING)) {
+                send(x, fault == Fault.HISTORY_GATEWAY ? 502 : 404, JSON.createObjectNode());
+                return;
+            }
             if (message != null && fault == Fault.READ_FAILED) {
                 send(x, 504, JSON.createObjectNode().put("error", "EVENT_READ_TIMEOUT"));
                 return;
@@ -319,7 +371,7 @@ class BuilderIsolatedRuntimeTest {
             int seq = events.size() + 1;
             return events.addObject().put("id", UUID.randomUUID().toString()).put("seq", seq)
                     .put("runId", run).put("run_id", run).put("type", type).putObject("payload")
-                    .put("run_id", run).put("runtime", RUNTIME).put("engine", ENGINE).put("isolation", "session");
+                    .put("run_id", run).put("runtime", RUNTIME).put("engine", ENGINE).put("isolation", mode.isolation);
         }
 
         private void send(HttpExchange x, int status, JsonNode body) throws IOException {

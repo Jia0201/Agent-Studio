@@ -309,11 +309,26 @@ describe('对话执行记录展开和回放',()=>{
     vi.mocked(api).mockResolvedValueOnce({...unchanged,replyPreview:preview});
     const page=await readRunEvents(run.id,run.sessionId,new AbortController().signal,'12',prior);
     expect(api).toHaveBeenCalledWith('/agent-runs/turn/events?after=12&sessionId=session',
-      expect.objectContaining({headers:{Prefer:'return=minimal'}}));
+      expect.objectContaining({headers:{Prefer:'return=minimal','X-Studio-Delta-Page':'1'}}));
     expect(page.snapshot).toBe(active);
     expect(page.events).toEqual([]);
     expect(page.replyPreview).toEqual(preview);
   });
+  const deltaOnly={deltaOnly:true,runId:active.id,sessionId:active.sessionId,nextCursor:'13',
+    items:[event('13','agent.output.delta',{delta:'新正文'})]};
+  it('只接收当前会话的连续正文增量，保留已验证运行信息并推进游标',async()=>{
+    vi.mocked(api).mockResolvedValueOnce(deltaOnly);
+    const page=await readRunEvents(run.id,run.sessionId,new AbortController().signal,'12',prior);
+    expect(page.events).toEqual(deltaOnly.items);
+    expect(page.snapshot).toEqual({...active,lastSequence:'13'});
+    expect(page.nextCursor).toBe('13');
+  });
+  it.each([{sessionId:'other'},{runId:'other'},{items:[]},{items:[event('14','agent.output.delta',{delta:'错序'})]},
+    {items:[event('13','run.succeeded')]},{nextCursor:'20'},{replyAllowed:false},{unchanged:true}])(
+    '拒绝无效的正文短响应 %o',async patch=>{
+      vi.mocked(api).mockResolvedValueOnce({...deltaOnly,...patch});
+      await expect(readRunEvents(run.id,run.sessionId,new AbortController().signal,'12',prior)).rejects.toThrow('增量正文');
+    });
   it('兼容未支持短响应的服务，旧服务返回的正式答案覆盖上一轮预览',async()=>{
     const completed={...run,lastSequence:'13'};
     vi.mocked(api).mockResolvedValueOnce({items:[event('13','run.succeeded')],nextCursor:'13',run:completed});

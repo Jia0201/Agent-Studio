@@ -100,7 +100,7 @@ class RuntimeSelectionTest {
         var latest = f.store.get(f.actor.principal(), id, null);
         assertEquals("google-adk", latest.at("/definition/runtime").asText());
         var publisher = new AgentPublications(f.store, f.resources, null);
-        assertEquals("PUBLICATION_REQUIRES_AGENTSCOPE",
+        assertEquals("AGENT_RUNTIME_UNAVAILABLE",
                 assertThrows(Failure.class, () -> publisher.registered(f.actor, latest)).getMessage());
         assertThrows(Failure.class, () -> f.api.create(f.actor, input.put("runtime", "unknown"), "bad"));
     }

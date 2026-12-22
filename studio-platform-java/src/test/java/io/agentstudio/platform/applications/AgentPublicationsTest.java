@@ -5,6 +5,7 @@ import static io.agentstudio.platform.persistence.Jdbc.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import io.agentstudio.platform.fixtures.ProjectionFixture;
 import io.agentstudio.platform.identity.Accounts;
@@ -112,6 +113,35 @@ public class AgentPublicationsTest {
 
     JsonNode releases() throws Exception {
         return node(publications.releases(actor, agent));
+    }
+
+    @Test
+    void piRequiresItsOwnRegistrationAndCannotMigrateEnginesOnRollback() throws Exception {
+        store.save(actor.principal(), agent, 1L, "save-pi",
+                ((ObjectNode) definition("Pi")).put("runtime", "pi"));
+        assertEquals("PUBLICATION_LOAD_RECEIPT_INVALID",
+                assertThrows(ConfigurationStore.Failure.class, () -> publish(2, 0, "missing")).getMessage());
+        var engine = new AtomicReference<>("agentscope-service-java-2.0.5");
+        publications = new AgentPublications(store, resources,
+                (p, s) -> ((ObjectNode) receipt(s)).put("engine", engine.get()));
+        assertEquals("PUBLICATION_LOAD_RECEIPT_INVALID",
+                assertThrows(ConfigurationStore.Failure.class, () -> publish(2, 0, "wrong")).getMessage());
+        assertTrue(releases().path("items").isEmpty());
+        engine.set("pi-coding-agent-1.10.0");
+        var first = publish(2, 0, "first");
+        engine.set("pi-agent-java-0.1.0");
+        assertEquals("PUBLICATION_CONFIGURATION_MISMATCH",
+                assertThrows(ConfigurationStore.Failure.class, () -> publish(2, 1, "changed")).getMessage());
+        store.save(actor.principal(), agent, 2L, "save-adk",
+                ((ObjectNode) definition("ADK")).put("runtime", "google-adk"));
+        engine.set("google-adk-java-1.16.0");
+        var second = publish(3, 1, "second");
+        engine.set("pi-agent-java-0.1.0");
+        assertEquals("PUBLICATION_CONFIGURATION_MISMATCH", assertThrows(ConfigurationStore.Failure.class,
+                () -> publications.rollback(actor, first.at("/deployment/id").asText(),
+                        node(Map.of("releaseId", first.at("/release/id").asText(), "expectedRevision", 2)),
+                        "rollback")).getMessage());
+        assertEquals(second.at("/deployment"), releases().path("deployment"));
     }
 
     @Test

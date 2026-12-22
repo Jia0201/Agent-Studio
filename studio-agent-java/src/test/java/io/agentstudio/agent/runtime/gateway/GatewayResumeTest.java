@@ -59,6 +59,36 @@ final class GatewayResumeTest {
     private final String modelKey = UUID.randomUUID().toString();
     private final List<JsonNode> requests = new CopyOnWriteArrayList<>();
 
+    @org.junit.jupiter.api.Test
+    void adkGatewayPrewarmsWithoutModelCallsOrSyntheticHistory() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeTrue(mysqlFile == null && redisFile == null);
+        var stub = HttpServer.create(new InetSocketAddress(HOST, 0), 0);
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        stub.createContext("/", exchange -> {
+            try (exchange) {
+                calls.incrementAndGet();
+                exchange.sendResponseHeaders(403, -1);
+            }
+        });
+        stub.start();
+        String origin = "http://" + HOST + ":" + stub.getAddress().getPort();
+        try (var connection = openLocalDatabase(); var registry = registry(RuntimeKind.GOOGLE_ADK, origin);
+                var statement = connection.createStatement()) {
+            assertTrue(IsolatedRuntimeEngine.ADK_WARMUP.get(10, TimeUnit.SECONDS));
+            assertEquals(0, calls.get());
+            for (String table : List.of("runtime_session", "runtime_run", "runtime_event", "runtime_message",
+                    "runtime_checkpoint")) {
+                try (var rows = statement.executeQuery("select count(*) from " + table)) {
+                    assertTrue(rows.next());
+                    assertEquals(0, rows.getInt(1), table);
+                }
+            }
+        } finally {
+            stub.stop(0);
+            Arrays.fill(key, (byte) 0);
+        }
+    }
+
     @ParameterizedTest
     @EnumSource(RuntimeKind.class)
     void durablePreviewsReachTheGatewayWhileTheModelIsStillWaiting(RuntimeKind kind) throws Exception {
@@ -141,6 +171,65 @@ final class GatewayResumeTest {
             }
         } finally {
             finish.countDown();
+            stub.stop(0);
+            Arrays.fill(key, (byte) 0);
+        }
+    }
+
+    @org.junit.jupiter.api.Test
+    void adkReusesLocalToolsAndRunnerOnlyUntilAnotherGatewayCommits() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeTrue(mysqlFile == null && redisFile == null);
+        var stub = HttpServer.create(new InetSocketAddress(HOST, 0), 0);
+        stub.createContext("/v1/chat/completions", this::model);
+        var lists = new java.util.concurrent.atomic.AtomicInteger();
+        String grant = "Bearer " + UUID.randomUUID();
+        stub.createContext("/mcp/orders/1", exchange -> {
+            try (exchange) {
+                var request = JSON.readTree(exchange.getRequestBody());
+                if (!grant.equals(exchange.getRequestHeaders().getFirst("Authorization"))
+                        || !"tools/list".equals(request.path("method").asText())) {
+                    exchange.sendResponseHeaders(403, -1);
+                    return;
+                }
+                lists.incrementAndGet();
+                var response = JSON.createObjectNode().put("jsonrpc", "2.0");
+                response.set("id", request.get("id"));
+                response.putObject("result").putArray("tools").addObject().put("name", "lookup")
+                        .putObject("inputSchema").put("type", "object");
+                var bytes = JSON.writeValueAsBytes(response);
+                exchange.sendResponseHeaders(200, bytes.length);
+                exchange.getResponseBody().write(bytes);
+            }
+        });
+        stub.start();
+        String origin = "http://" + HOST + ":" + stub.getAddress().getPort();
+        var kind = RuntimeKind.GOOGLE_ADK;
+        try (var connection = openLocalDatabase(); var local = registry(kind, origin);
+                var other = registry(kind, origin)) {
+            var pin = JSON.createObjectNode().put("modelName", "controlled")
+                    .put("baseUrl", origin + "/v1").put("credentialRef", "FIXTURE");
+            var mcp = new RuntimeAgentSpec.McpServerSpec("orders", origin + "/mcp/orders/1",
+                    List.of("lookup"), Map.of("Authorization", grant), "PT5S");
+            var spec = new RuntimeAgentSpec("agent", "tenant", "space", "guide", "Guide",
+                    broker.register(JSON.writeValueAsBytes(pin)), "Answer using the guide.", 4, "",
+                    List.of(new RuntimeAgentSpec.SkillSpec("g", "guide", "7")), List.of(mcp),
+                    Map.of("skills/guide/SKILL.md", GUIDE), JSON.createObjectNode().put("version", 7));
+            local.registerAgent("tenant", "space", spec, kind.id(), OWNER);
+            var chat = local.createChat("tenant", "space", spec.id(), "Guide", kind.id(), OWNER);
+            turn(local, chat, "first", "answer-1");
+            turn(local, chat, "second", "answer-2");
+            assertEquals(1, lists.get());
+            assertHistory(requests.get(2), List.of("first", "second"));
+            turn(other, resolve(other, chat, spec), "third", "answer-3");
+            assertEquals(2, lists.get());
+            turn(local, chat, "fourth", "answer-4");
+            assertEquals(3, lists.get());
+            assertHistory(requests.get(4), List.of("first", "second", "third", "fourth"));
+            var fresh = local.createChat("tenant", "space", spec.id(), "Fresh", kind.id(), OWNER);
+            turn(local, fresh, "fresh", "answer-5");
+            assertEquals(4, lists.get());
+            assertFalse(requests.get(5).toString().contains("answer-4"));
+        } finally {
             stub.stop(0);
             Arrays.fill(key, (byte) 0);
         }

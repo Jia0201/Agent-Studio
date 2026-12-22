@@ -8,6 +8,7 @@ import com.google.adk.agents.LlmAgent;
 import com.google.adk.agents.RunConfig;
 import com.google.adk.apps.App;
 import com.google.adk.events.Event;
+import com.google.adk.flows.llmflows.AutoFlow;
 import com.google.adk.runner.InMemoryRunner;
 import com.google.adk.runner.Runner;
 import com.google.adk.sessions.Session;
@@ -215,21 +216,43 @@ public final class GoogleAdkRuntimeEngine implements AgentRuntimeEngine {
 
         String appName = "studio_" + session.namespace().replaceAll("[^A-Za-z0-9_]", "_");
         String userId = session.tenant() + ":" + session.namespace();
-        Runner runner;
-        if (compaction == null) {
-            runner = new InMemoryRunner(agent, appName);
-        } else {
-            var summaryModel = new StudioPinnedBaseLlm(modelConfig, compaction.summarizer(), cancelFlag);
-            var config = new EventsCompactionConfig(compaction.compactionInterval(), compaction.overlapSize(),
-                    new LlmEventSummarizer(summaryModel));
-            var app = App.builder().name(appName).rootAgent(agent).eventsCompactionConfig(config).build();
-            runner = Runner.builder().app(app).build();
-        }
+        Runner runner = newRunner(appName, agent, modelConfig, cancelFlag, compaction);
         Session adkSession =
                 runner.sessionService()
                         .createSession(appName, userId, Map.of(), session.sessionId())
                         .blockingGet();
         return new AdkSessionState(runner, appName, userId, adkSession.id(), cancelFlag);
+    }
+
+    private static Runner newRunner(String appName, LlmAgent agent, RuntimeModelConfig modelConfig,
+            AtomicBoolean cancelFlag, Compaction compaction) {
+        if (compaction == null) return new InMemoryRunner(agent, appName);
+        var summaryModel = new StudioPinnedBaseLlm(modelConfig, compaction.summarizer(), cancelFlag);
+        var config = new EventsCompactionConfig(compaction.compactionInterval(), compaction.overlapSize(),
+                new LlmEventSummarizer(summaryModel));
+        var app = App.builder().name(appName).rootAgent(agent).eventsCompactionConfig(config).build();
+        return Runner.builder().app(app).build();
+    }
+
+    /** Initialize SDK factories, processors and codecs without opening a session or running a turn. */
+    public static void prewarm() {
+        String pin = "studio:" + "0".repeat(64);
+        var config = PinnedModelResolver.isolated(pin).resolve(pin);
+        StudioPinnedBaseLlm.ModelInvoker offline = (model, messages, tools, stream, cancelled, listener) -> {
+            throw new IllegalStateException("ADK warmup must not call a model");
+        };
+        var flag = new AtomicBoolean();
+        var agent = LlmAgent.builder().name("studio_bootstrap")
+                .model(new StudioPinnedBaseLlm(config, offline, flag)).maxSteps(1).build();
+        var runner = newRunner("studio_bootstrap", agent, config, flag, new Compaction(8, 0, offline));
+        try {
+            new AutoFlow();
+            RunConfig.builder().setStreamingMode(RunConfig.StreamingMode.SSE).setMaxLlmCalls(1).build();
+            var content = Content.fromParts(Part.fromText(""));
+            Event.fromJson(Event.builder().author("user").invocationId("bootstrap").content(content).build().toJson());
+        } finally {
+            runner.close().blockingAwait();
+        }
     }
 
     private static Session nativeSession(AdkSessionState state) {

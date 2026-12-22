@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import io.agentstudio.platform.context.WorkspacePrincipal;
+import io.agentstudio.platform.execution.ExecutionLinks;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 import io.agentstudio.platform.persistence.Jdbc;
@@ -134,12 +135,11 @@ public final class AgentPublications {
     }
 
     JsonNode registered(Accounts.Actor a, JsonNode saved) throws Exception {
-        // The published and granted experience channels currently only accept AgentScope sessions.
-        if (!RuntimePolicy.agentScope(saved.path("definition")))
-            throw fail(422, "PUBLICATION_REQUIRES_AGENTSCOPE");
         if (prepare == null) throw fail(503, "AGENT_RUNTIME_UNAVAILABLE");
+        var definition = saved.path("definition");
         JsonNode result;
         try {
+            RuntimePolicy.validate(definition);
             result = prepare.load(a.principal(), saved);
         } catch (ConfigurationStore.Failure e) {
             throw fail(e.status, "PUBLICATION_LOAD_FAILED_" + e.getMessage());
@@ -149,6 +149,9 @@ public final class AgentPublications {
         if (result == null
                 || !result.isObject()
                 || !result.path("loadStatus").asText().equals("registered")
+                // Only legacy AgentScope registrations may omit the engine.
+                || ((result.has("engine") || !RuntimePolicy.agentScope(definition))
+                        && !ExecutionLinks.matchesEngine(definition, result.path("engine").asText()))
                 || result.path("officialAgentId").asText().isBlank()
                 || result.path("officialDefinitionVersion").asText().isBlank()
                 || !result.path("agentId").asText().equals(saved.path("id").asText())
@@ -158,6 +161,19 @@ public final class AgentPublications {
                         .equals(saved.path("contentSha256").asText()))
             throw fail(502, "PUBLICATION_LOAD_RECEIPT_INVALID");
         return result;
+    }
+
+    /** Re-publishing or rolling back must not silently replace the engine of a frozen release. */
+    private static void verifyRelease(Map<String, Object> release, JsonNode saved, JsonNode receipt)
+            throws Exception {
+        if (!text(release, "configuration_hash").equals(saved.path("contentSha256").asText()))
+            throw fail(409, "PUBLICATION_CONFIGURATION_MISMATCH");
+        if (RuntimePolicy.agentScope(saved.path("definition"))) return;
+        var pin = ConfigurationStore.JSON.readTree(text(release, "load_receipt_json"));
+        if (pin == null || !pin.path("engine").equals(receipt.path("engine"))
+                || !pin.path("officialAgentId").equals(receipt.path("officialAgentId"))
+                || !pin.path("officialDefinitionVersion").equals(receipt.path("officialDefinitionVersion")))
+            throw fail(409, "PUBLICATION_CONFIGURATION_MISMATCH");
     }
 
     public JsonNode publish(Accounts.Actor a, String agent, JsonNode body, String requestKey)
@@ -243,6 +259,8 @@ public final class AgentPublications {
                                 io.agentstudio.platform.persistence.Jdbc.document(c,json(receipt)),
                                 System.currentTimeMillis());
                         publication = release(c, a, release);
+                    } else {
+                        verifyRelease(publication, saved, receipt);
                     }
                     var result = switchPointer(c, a, agent, pointer, publication, "publish");
                     record(c, a, requestKey, digest, result);
@@ -283,7 +301,7 @@ public final class AgentPublications {
                         });
         String agent = text(selected, "agent_id");
         var saved = store.get(a.principal(), agent, number(selected, "configuration_revision"));
-        registered(a, saved);
+        var receipt = registered(a, saved);
         return db.tx(
                 c -> {
                     lockAgent(c, a, agent);
@@ -293,8 +311,9 @@ public final class AgentPublications {
                     if (pointer == null || !text(pointer, "id").equals(deployment))
                         throw fail(404, "AGENT_DEPLOYMENT_NOT_FOUND");
                     matchPointer(pointer, expected);
-                    var result =
-                            switchPointer(c, a, agent, pointer, release(c, a, target), "rollback");
+                    var release = release(c, a, target);
+                    verifyRelease(release, saved, receipt);
+                    var result = switchPointer(c, a, agent, pointer, release, "rollback");
                     record(c, a, requestKey, digest, result);
                     audit(c, a, "agent.rolled_back", agent);
                     return result;

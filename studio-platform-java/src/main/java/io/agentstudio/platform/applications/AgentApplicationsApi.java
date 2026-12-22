@@ -199,7 +199,8 @@ public final class AgentApplicationsApi {
                 x.getResponseHeaders().set("Cache-Control", "private, no-store");
                 return HttpApi.ok(projection.workbenchEvents(actor, query.get("sessionId"),
                         runId, query.get("attemptId"), query.getOrDefault("after", "0"),
-                        "return=minimal".equalsIgnoreCase(x.getRequestHeaders().getFirst("Prefer"))));
+                        "return=minimal".equalsIgnoreCase(x.getRequestHeaders().getFirst("Prefer")),
+                        "1".equals(x.getRequestHeaders().getFirst("X-Studio-Delta-Page"))));
             }
             var located =
                     projection.locate(actor, query.get("sessionId"), runId, query.get("attemptId"));

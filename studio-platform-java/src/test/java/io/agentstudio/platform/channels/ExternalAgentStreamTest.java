@@ -12,6 +12,8 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpExchange;
 
+import io.agentstudio.platform.applications.AgentPublications;
+import io.agentstudio.platform.applications.AgentPublicationsTest;
 import io.agentstudio.platform.compilation.DefinitionCompiler;
 import io.agentstudio.platform.config.ServiceOrigins;
 import io.agentstudio.platform.execution.ExecutionLinks;
@@ -27,6 +29,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.IOException;
 import java.net.URI;
@@ -187,8 +191,14 @@ class ExternalAgentStreamTest {
         assertTrue(channel.external.connections.isEmpty());
     }
 
-    @Test
-    void publishedCsvExampleReachesExecutionAndReplaysWithoutAnotherUploadOrTurn() throws Exception {
+    @ParameterizedTest
+    @CsvSource({
+        "agentscope,harness,agentscope-service-java-2.0.5",
+        "pi,pi,pi-coding-agent-1.10.0",
+        "google-adk,google-adk,google-adk-java-1.16.0"
+    })
+    void publishedCsvExampleReachesExecutionAndReplaysWithoutAnotherUploadOrTurn(
+            String id, String runner, String engine) throws Exception {
         var examples = JSON.readTree(Files.readString(Path.of("../studio-contracts/fixtures/external-agent-v1.json")));
         var request = (ObjectNode) examples.at("/request/valid").findParents("attachments").stream()
                 .filter(item -> item.at("/attachments/0/name").asText().equals("orders.csv"))
@@ -205,7 +215,7 @@ class ExternalAgentStreamTest {
                 return blobs.get(key);
             }
         }, false);
-        installCsvChannel(files, "csv-example");
+        installCsvChannel(files, "csv-example", id, runner, engine);
         var response = post("csv-example", request.toString());
         assertEquals(200, response.statusCode(), response.body());
         var result = JSON.readTree(response.body());
@@ -239,29 +249,33 @@ class ExternalAgentStreamTest {
     }
 
     /** Seed only an empty scoped session. Upload, encrypted object storage and dispatch are real. */
-    private void installCsvChannel(SessionFiles files, String key) throws Exception {
+    private void installCsvChannel(SessionFiles files, String key, String id, String runner, String engine)
+            throws Exception {
         var f = channel.f;
         var owner = f.actor.principal();
+        f.store.save(owner, f.app, 1L, "save-" + id, ((ObjectNode) f.definition(id)).put("runtime", id));
+        f.publications = new AgentPublications(f.store, f.resources,
+                (p, s) -> ((ObjectNode) AgentPublicationsTest.receipt(s)).put("engine", engine));
+        f.publish(2, 1);
         var access = channel.external.authenticate("Bearer " + channel.key, f.actor.spaceId(), f.app);
         String request = hash("external:" + access.keyId() + ":" + f.app + ":" + key);
         String sessionKey = hash("published:" + f.app + ":" + request);
         String session = UUID.nameUUIDFromBytes(String.join("/", owner.tenantId(), owner.workspaceId(),
                 owner.userId(), sessionKey).getBytes(UTF_8)).toString();
         String runtime = "exec_" + UUID.randomUUID().toString().replace("-", "");
-        String engine = "agentscope-service-java-2.0.5";
         f.db.tx(c -> update(c, """
                 INSERT INTO studio_agent_session_view (tenant_id, workspace_id, user_id, session_id,
                     agent_id, configuration_revision, engine, created_at, official_session_id,
                     official_agent_id, official_chat_id, official_runtime_session_id)
-                VALUES (?,?,?,?,?,1,?,?,?,'controlled','csv-chat',?)
+                VALUES (?,?,?,?,?,2,?,?,?,'controlled','csv-chat',?)
                 """, owner.tenantId(), owner.workspaceId(), owner.userId(), session, f.app, engine,
                 Instant.now().toString(), runtime, runtime));
 
         String prefix = "/internal/isolated/api/";
         var events = JSON.createArrayNode();
         f.server.createContext(prefix + "v1/runtimes", x -> reply(x, 200, node(Map.of(
-                "sessionIsolation", "execution", "runtimes", List.of(Map.of("id", "agentscope",
-                "runner", "harness", "engineId", engine, "available", true, "enabled", true,
+                "sessionIsolation", "execution", "runtimes", List.of(Map.of("id", id,
+                "runner", runner, "engineId", engine, "available", true, "enabled", true,
                 "capabilities", List.of("execution-isolation")))))));
         f.server.createContext(prefix + "v1/sessions/" + runtime + "/cursor", x -> reply(x, 200,
                 node(Map.of("sessionId", runtime, "lastSequence", Integer.toString(events.size())))));
@@ -285,13 +299,14 @@ class ExternalAgentStreamTest {
                 reply(x, 400, JSON.createObjectNode());
                 return;
             }
+            int inputEventSeq = events.size() + 1;
             append(events, "user.message", Map.of("text", turn.path("message"), "run_id", run,
                     "isolation", "execution", "attachments", metadata));
             append(events, "session.run_started", Map.of("run_id", run));
             append(events, "agent.message", Map.of("text", "合计 " + amount));
             append(events, "session.status_idle", Map.of());
             reply(x, 202, node(Map.of("accepted", true, "chatId", "csv-chat", "runId", run,
-                    "engine", engine, "runtime", "agentscope", "isolation", "execution",
+                    "engine", engine, "runtime", id, "isolation", "execution", "inputEventSeq", inputEventSeq,
                     "sessionId", runtime, "runtimeSessionId", runtime)));
         });
 

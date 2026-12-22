@@ -88,6 +88,9 @@ it.each([
   ['PUBLICATION_LOAD_FAILED_SANDBOX_UNSUPPORTED_TEAM', /管理员.*返回编排.*一个成员.*保存.*发布/s],
   ['SANDBOX_UNSUPPORTED_TEAM', /管理员.*返回编排.*一个成员.*保存.*发布/s],
   ['PUBLICATION_POINTER_CONFLICT', /刷新.*版本/],
+  ['PUBLICATION_LOAD_FAILED_AGENT_RUNTIME_UNAVAILABLE', /所选执行底座.*未切换.*网关/],
+  ['PUBLICATION_LOAD_FAILED_AGENT_RUNTIME_MISMATCH', /不一致.*未切换.*核对/],
+  ['PUBLICATION_REQUIRES_AGENTSCOPE', /升级发布服务/],
   ['PUBLICATION_LOAD_FAILED_UNRECOGNISED', /管理员.*执行服务/],
   ['DELIVERY_RESULT_UNKNOWN', /版本记录.*重复/],
 ] as const)('旧版发布错误 %s 给出下一步，隐藏内部编号', async (code, hint) => {

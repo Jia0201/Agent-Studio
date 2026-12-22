@@ -8,6 +8,8 @@
 - [模型提案](../schemas/agent-builder-plan.v1.schema.json) 只含 reply 和 changes。模型每轮收到当前租户和工作空间内本人可用的资源别名、名称、当前草稿和最近至多 6 轮历史。可选 resourceHints 按同一别名提供 Skill 简介、MCP 工具名等白名单信息。超出上下文预算时优先省略简介和历史，不返回凭据、连接配置、完整指令、文件或记忆正文。后端校验别名的类型和所有权，确认和保存时再校验。回答可以不含变更。用户不能通过模型提案设置权限、审批或提交保存。
 - auto 直接应用草稿，step 在任何自动变更前等待，smart 对技能、MCP 和记忆变更等待。确认前锁定其他命令。拒绝只丢弃等待确认的部分。模式按会话保存，新会话读取该用户在该工作空间上次选择。仅 save 写入正式应用草稿，不发布。
 
+`GET /agent-builder/builtin` 的 `agents` 数组列出 `agent-builder`（首页 Agent 创建助手）、`skill-builder`（Skill 创建助手）、`a2ui-builder`（卡片设计助手）、`evaluation-seed`（种子问题生成助手）和 `evaluation`（评测助手）。每项仅含 `id`、`name`、`engine`、`version`、`systemPrompt` 和字符串数组 `tools`。例如评测助手的 `id` 为 `evaluation`，没有工具时 `tools` 为空数组。这些助手共用当前空间的模型目录与隔离策略。卡片设计和评测时可单独选择模型。保留首页助手的原顶层字段，`activity` 只记录本人在本空间的首页助手操作。无平台管理员身份的成员访问此接口返回 403，普通会话索引不返回内置提示词。
+
 ## 创建助手流式回复
 
 start 和 message 可在原 POST 请求中发送 `Accept: text/event-stream`。仍使用同一把幂等键和版本号。服务端可在开始流式传输前返回普通 JSON。流式响应使用 UTF-8，每帧为一个 `data:` JSON 对象并以空行结束。
@@ -26,7 +28,8 @@ start 和 message 可在原 POST 请求中发送 `Accept: text/event-stream`。�
 隔离网关对无工具的内置创建助手使用固定模型协议请求流式输出。Responses 的可见文本增量可先于 response.completed 到达，只有收到成功终态才可继续校验提案。提前断开、单独 [DONE] 或失败事件均不算成功。上游按普通 JSON 返回时读取同一次响应，禁止为获得增量再次调用。
 
 - 成功时 runtime 记录的 runner 为 harness，environment 在 execution 下为 execution，在 required 下为 sandbox。submitted 的回执与持久运行归属匹配，reply 之后收到网关关闭确认才发送 sandbox_closed，随后 validated。两种模式均使用这个关闭事件，只有 required 涉及会话容器。off 沿用 agentscope。
-- 拒绝例包括隔离服务缺失、身份不符、错误执行器、会话或运行编号不一致、无权工具活动、未确认回收。失败时不应用提案。超时只对已核验的本轮运行请求一次取消，不自动重发用户消息。BUILDER_SESSION_SANDBOX_UNAVAILABLE 表示未能进入隔离，BUILDER_SANDBOX_EXECUTION_FAILED 表示隔离执行失败，BUILDER_SANDBOX_CLEANUP_UNCONFIRMED 和 BUILDER_DELIVERY_RESULT_UNKNOWN 需要按原请求核对。
+- 派发前，运行目录不可用、建会话时网关返回 5xx 或无法读取新会话历史，返回 503 `BUILDER_RUNTIME_UNAVAILABLE`。例如 `{"type":"error","status":503,"error":"BUILDER_RUNTIME_UNAVAILABLE"}`。保留输入，不自动重发。仅在明确要求整会话隔离且无法满足时使用 `BUILDER_SESSION_SANDBOX_UNAVAILABLE`。不能由通用 502 推断沙箱节点状态。
+- 身份、执行器、会话或运行编号不一致，无权工具活动或未确认回收时不应用提案。超时只对已核验的本轮运行请求一次取消，不自动重发用户消息。BUILDER_SANDBOX_EXECUTION_FAILED 表示隔离执行失败，派发后的 BUILDER_SANDBOX_CLEANUP_UNCONFIRMED 和 BUILDER_DELIVERY_RESULT_UNKNOWN 需要按原请求核对。
 
 ## 应用底座和成员挂载
 

@@ -11,15 +11,57 @@ import io.agentstudio.platform.compilation.DefinitionCompiler;
 import io.agentstudio.platform.config.ServiceOrigins;
 import io.agentstudio.platform.execution.ExecutionLinks;
 import io.agentstudio.platform.execution.OfficialServiceClient;
+import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.persistence.BuilderStore;
+import io.agentstudio.platform.resources.SkillBuilderApi;
 
 import org.junit.jupiter.api.Test;
 
 import java.net.URI;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 class BuilderSandboxTest {
+    @Test
+    void onlyPlatformAdminsSeeTheBuiltinDefinitions() throws Exception {
+        var fixture = new AgentApplicationsApiTest();
+        fixture.setup();
+        var actor = fixture.actor;
+        var builder = new AgentBuilderApi(fixture.api, null);
+        var catalog = builder.index(actor, true);
+        var agents = catalog.path("agents");
+        var prompts = Map.of(
+                "agent-builder", BuilderProposal.PROMPT,
+                "skill-builder", SkillBuilderApi.systemPrompt(),
+                "a2ui-builder", A2uiCardsApi.systemPrompt(),
+                "evaluation-seed", EvaluationAgent.SEED_PROMPT,
+                "evaluation", EvaluationAgent.PROMPT);
+        var seen = new java.util.HashSet<String>();
+        for (var agent : agents) {
+            String id = agent.path("id").asText();
+            assertTrue(seen.add(id));
+            assertEquals(Set.of("id", "name", "engine", "version", "systemPrompt", "tools"),
+                    agent.properties().stream().map(Map.Entry::getKey).collect(java.util.stream.Collectors.toSet()));
+            assertEquals(prompts.get(id), agent.path("systemPrompt").asText());
+            assertEquals("AgentScope", agent.path("engine").asText());
+            assertTrue(agent.path("tools").isArray());
+            if (id.equals("agent-builder")) {
+                for (String key : Set.of("name", "version", "engine", "tools", "systemPrompt"))
+                    assertEquals(catalog.get(key), agent.get(key));
+            }
+        }
+        assertEquals(prompts.keySet(), seen);
+        assertTrue(catalog.path("activity").isArray());
+        var workspaceAdmin = new Accounts.Actor(
+                actor.userId(), actor.spaceId(), actor.tenantId(), "admin", "admin", false,
+                actor.sessionHash(), actor.displayName(), actor.phone(), actor.workspaceName());
+        assertEquals(403, assertThrows(Failure.class, () -> builder.index(workspaceAdmin, true)).status);
+        var sessions = builder.index(workspaceAdmin, false);
+        assertFalse(sessions.has("agents"));
+        assertFalse(sessions.has("systemPrompt"));
+    }
+
     @Test
     void platformPolicyAloneRequiresIsolationForBothIndexes() throws Exception {
         var fixture = new AgentApplicationsApiTest();

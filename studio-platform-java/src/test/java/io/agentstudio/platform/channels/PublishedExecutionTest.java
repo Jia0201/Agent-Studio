@@ -32,6 +32,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public class PublishedExecutionTest {
+    private static final Map<String, String> ENGINES =
+            Map.of("pi", "pi-agent-java-0.1.0", "google-adk", "google-adk-java-1.16.0");
     public @TempDir Path pins;
     public Jdbc db;
     public ConfigurationStore store;
@@ -80,6 +82,7 @@ public class PublishedExecutionTest {
                 x -> {
                     try {
                         String path = x.getRequestURI().getPath();
+                        String runtime = x.getRequestHeaders().getFirst("X-Studio-Agent-Runtime");
                         JsonNode response = ConfigurationStore.JSON.createObjectNode();
                         int status = 200;
                         if (path.equals("/api/v1/agents") && failRegistration) {
@@ -88,13 +91,21 @@ public class PublishedExecutionTest {
                             x.close();
                             return;
                         }
-                        if (path.equals("/api/v1/agents")) {
+                        if (path.equals("/api/v1/runtimes")) {
+                            response = node(Map.of(
+                                    "sessionIsolation", "off",
+                                    "runtimes", ENGINES.entrySet().stream().map(entry -> Map.of(
+                                            "id", entry.getKey(), "engineId", entry.getValue(),
+                                            "enabled", true, "available", true)).toList()));
+                        } else if (path.equals("/api/v1/agents")) {
                             var body = ConfigurationStore.JSON.readTree(x.getRequestBody());
                             var definition = (ObjectNode) body.path("definition").deepCopy();
                             definition.put("version", 1);
                             var agent = (ObjectNode) body.deepCopy();
                             agent.remove("definition");
                             agent.put("status", "active");
+                            if (runtime != null && ENGINES.containsKey(runtime))
+                                agent.put("runtime", runtime).put("engine", ENGINES.get(runtime));
                             var registered = ConfigurationStore.JSON.createObjectNode();
                             registered.set("agent", agent);
                             registered.set("definition", definition);
@@ -124,6 +135,15 @@ public class PublishedExecutionTest {
                                                             id,
                                                             "runtimeSessionId",
                                                             id)));
+                            if (runtime != null && ENGINES.containsKey(runtime)) {
+                                var body = ConfigurationStore.JSON.readTree(x.getRequestBody());
+                                var agent = agents.get(body.path("agentId").asText()).path("agent");
+                                if (!runtime.equals(agent.path("runtime").asText())) status = 409;
+                                ((ObjectNode) response.path("chat"))
+                                        .put("agentId", agent.path("id").asText())
+                                        .put("runtime", runtime)
+                                        .put("engine", ENGINES.get(runtime));
+                            }
                         } else if (path.endsWith("/turns")) {
                             turns.incrementAndGet();
                             String id = path.split("/")[4];
@@ -256,6 +276,43 @@ public class PublishedExecutionTest {
                 app,
                 node(Map.of("expectedRevision", revision, "expectedDeploymentRevision", pointer)),
                 "publish-" + revision);
+    }
+
+    @Test
+    void plazaAndExternalDispatchOnlyThePublishedRuntimeAndRollbackRestoresIt() throws Exception {
+        publications = new AgentPublications(store, resources, execution::prepareConfiguration);
+        published = new PublishedExecution(store, resources, execution, publications);
+        store.save(actor.principal(), app, 1L, "pi", ((ObjectNode) definition("Pi")).put("runtime", "pi"));
+        publish(2, 0);
+        var pi = published.current(actor, app);
+        String deployment = pi.at("/deployment/id").asText();
+        assertEquals(ENGINES.get("pi"), pi.path("engine").asText());
+        var first = published.sendPlaza(actor, null, "hello", "first", deployment, null, true);
+        String session = first.path("sessionId").asText();
+        assertEquals(ENGINES.get("pi"), execution.session(actor.principal(), session).path("engine").asText());
+        published.sendPlaza(actor, session, "next", "next", deployment, null, true);
+
+        store.save(actor.principal(), app, 2L, "adk",
+                ((ObjectNode) definition("ADK")).put("runtime", "google-adk"));
+        var external = published.send(actor, app, null, "before", "before", true);
+        String original = external.path("sessionId").asText();
+        assertEquals(ENGINES.get("pi"), execution.session(actor.principal(), original).path("engine").asText());
+        publish(3, 1);
+        var second = published.sendPlaza(actor, null, "adk", "adk", deployment, null, true);
+        assertEquals(ENGINES.get("google-adk"),
+                execution.session(actor.principal(), second.path("sessionId").asText()).path("engine").asText());
+        assertThrows(ConfigurationStore.Failure.class,
+                () -> published.sendPlaza(actor, session, "old", "old", deployment, null, true));
+        published.send(actor, app, original, "continue", "continue", true);
+        var fresh = published.send(actor, app, null, "after", "after", true);
+        assertEquals(ENGINES.get("google-adk"),
+                execution.session(actor.principal(), fresh.path("sessionId").asText()).path("engine").asText());
+        publications.rollback(actor, deployment,
+                node(Map.of("releaseId", pi.at("/release/id").asText(), "expectedRevision", 2)), "rollback");
+        var restored = published.sendPlaza(actor, null, "again", "again", deployment, null, true);
+        assertEquals(ENGINES.get("pi"),
+                execution.session(actor.principal(), restored.path("sessionId").asText()).path("engine").asText());
+        assertEquals(7, turns.get());
     }
 
     @Test

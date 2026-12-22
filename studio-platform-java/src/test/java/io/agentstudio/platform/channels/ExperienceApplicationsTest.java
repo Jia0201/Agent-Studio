@@ -135,6 +135,26 @@ public class ExperienceApplicationsTest {
     }
 
     @Test
+    void privateGrantKeepsTheReleasedEngineWithoutChangingThePublicContract() throws Exception {
+        String engine = "pi-coding-agent-1.10.0";
+        configurations.save(actor.principal(), agent, 1L, "save-pi",
+                ((ObjectNode) AgentPublicationsTest.definition("Pi")).put("runtime", "pi"));
+        publications = new AgentPublications(configurations, resources,
+                (p, s) -> ((ObjectNode) AgentPublicationsTest.receipt(s)).put("engine", engine));
+        var release = publications.publish(actor, agent,
+                node(Map.of("expectedRevision", 2, "expectedDeploymentRevision", 1)), "publish-pi");
+        var created = experiences.create(actor, draft("Private pin"), "new");
+        String id = created.at("/experience/id").asText();
+        var response = publish(id, 1, "public", "publish-pin");
+        assertFalse(response.path("publication").has("engine"));
+        assertFalse(experiences.detail(actor, id).path("publication").has("engine"));
+        var grant = ExperienceChannelApi.grant(experiences.published(id));
+        assertEquals(engine, grant.engine());
+        assertEquals(release.at("/release/id").asText(), grant.publicationId());
+        assertEquals(2, grant.revision());
+    }
+
+    @Test
     void createSavePublishUnpublishAreVersionedIdempotentAndKeepStablePublicId() throws Exception {
         var created = experiences.create(actor, draft("First"), "create");
         String id = created.at("/experience/id").asText();

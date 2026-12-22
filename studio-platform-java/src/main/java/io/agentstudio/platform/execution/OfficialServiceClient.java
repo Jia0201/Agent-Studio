@@ -220,17 +220,6 @@ public final class OfficialServiceClient {
         });
     }
 
-    long committedSequence(WorkspacePrincipal principal, String sessionId) throws Exception {
-        if (mode() != SessionMode.EXECUTION || !mode().scopedId(sessionId))
-            throw new ConfigurationStore.Failure(409, "SANDBOX_SESSION_MODE_MISMATCH");
-        var page = request(principal, "GET", "/api/v1/sessions/" + sessionId + "/cursor", null);
-        String value = page.path("lastSequence").textValue();
-        if (!sessionId.equals(page.path("sessionId").textValue())
-                || value == null || !value.matches("0|[1-9][0-9]{0,17}"))
-            throw new ConfigurationStore.Failure(502, "INVALID_SESSION_CURSOR");
-        return Long.parseLong(value);
-    }
-
     JsonNode runtimeHistory(WorkspacePrincipal principal, String sessionId, String after)
             throws Exception {
         return runtimeHistory(principal, sessionId, after, false);
@@ -320,6 +309,11 @@ public final class OfficialServiceClient {
 
     JsonNode request(WorkspacePrincipal principal, String method, String path, JsonNode body,
             ApplicationRuntime runtime) throws Exception {
+        return request(principal, method, path, body, runtime, null);
+    }
+
+    JsonNode request(WorkspacePrincipal principal, String method, String path, JsonNode body,
+            ApplicationRuntime runtime, String registrationEpoch) throws Exception {
         var scope = scope(principal);
         String target = scopedPath(path, scope, body);
         if (externalCredentials == null) provision(scope);
@@ -337,7 +331,7 @@ public final class OfficialServiceClient {
             }
             if (!definition.path("definitionFiles").isEmpty())
                 copied.set("definition", stageDefinition(principal, definition, runtime,
-                        copied.path("agentKey").asText().matches("studio-builder-[a-f0-9]{64}")));
+                        copied.path("agentKey").asText().matches("studio-builder-[a-f0-9]{64}"), registrationEpoch));
             body = copied;
         }
         boolean selecting = path.startsWith("/api/workspaces") || method.equals("POST")
@@ -359,7 +353,7 @@ public final class OfficialServiceClient {
      * ignored.
      */
     private JsonNode stageDefinition(WorkspacePrincipal principal, JsonNode definition,
-            ApplicationRuntime runtime, boolean builder)
+            ApplicationRuntime runtime, boolean builder, String registrationEpoch)
             throws Exception {
         SkillRuntimeFiles.definitionBudget(definition);
         var validatedFiles = definition.path("definitionFiles").fields();
@@ -404,7 +398,10 @@ public final class OfficialServiceClient {
         var scope = scope(principal);
         String actor = scoped ? principal.tenantId() + "/" + principal.workspaceId() + "/"
                 + principal.userId() + "/" : "";
-        String key = ConfigurationStore.hash(actor + runtime.id + "/" + scope + "/" + definition);
+        // The isolated gateway keeps its file workspaces in the same registry as the agent.
+        // A new process needs fresh workspace IDs even if the definition itself is unchanged.
+        String generation = scoped && registrationEpoch != null ? registrationEpoch + "/" : "";
+        String key = ConfigurationStore.hash(generation + actor + runtime.id + "/" + scope + "/" + definition);
         synchronized (stageLocks.forKey(key)) {
             var cached = stagedDefinitions.get(key);
             if (cached != null) return cached;

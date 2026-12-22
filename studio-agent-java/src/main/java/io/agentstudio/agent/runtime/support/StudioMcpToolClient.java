@@ -18,6 +18,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.concurrent.SynchronousQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BiFunction;
 
 /**
@@ -33,6 +38,15 @@ public final class StudioMcpToolClient {
             JsonNode inputSchema) {}
 
     private static final int MAX_RESPONSE = 1_048_576;
+    // Extra workers are bounded across sessions. Saturation falls back to the requesting
+    // thread without queuing other users' connection settings. Never parallelize tools/call.
+    private static final int DISCOVERY_WIDTH = 4;
+    private static final ThreadPoolExecutor DISCOVERY = new ThreadPoolExecutor(
+            0, DISCOVERY_WIDTH, 15, TimeUnit.SECONDS, new SynchronousQueue<>(), task -> {
+                var worker = new Thread(null, task, "studio-mcp-discovery", 0, false);
+                worker.setDaemon(true);
+                return worker;
+            }, new ThreadPoolExecutor.CallerRunsPolicy());
     private final HttpClient http;
     private final URI origin;
     private final List<DiscoveredTool> isolatedTools;
@@ -101,23 +115,43 @@ public final class StudioMcpToolClient {
             }
             if (!server.enableTools().isEmpty()) endpoint(server);
         }
-        for (RuntimeAgentSpec.McpServerSpec server : servers) {
-            if (server.enableTools().isEmpty()) continue;
-            JsonNode response = rpc(server, "tools/list", JSON.createObjectNode());
-            JsonNode tools = response.path("result").path("tools");
-            if (!tools.isArray()) throw new IllegalStateException("MCP_INVALID_CATALOG");
-            Set<String> pending = new HashSet<>(server.enableTools());
-            for (JsonNode tool : tools) {
-                String name = tool.path("name").asText("");
-                if (!server.enableTools().contains(name)) continue;
-                if (!pending.remove(name) || !tool.path("inputSchema").isObject()) {
-                    throw new IllegalStateException("MCP_INVALID_CATALOG");
-                }
-                result.add(new DiscoveredTool(server, name, tool.path("description").asText(""),
-                        tool.path("inputSchema")));
+        // Validate every binding before starting any network request. Merge in configuration
+        // order, regardless of response order, and never return a partial catalogue.
+        var enabled = servers.stream().filter(server -> !server.enableTools().isEmpty()).toList();
+        if (enabled.size() == 1) return discover(enabled.get(0));
+        for (int i = 0; i < enabled.size(); i += DISCOVERY_WIDTH) {
+            var tasks = new ArrayList<Future<List<DiscoveredTool>>>();
+            try {
+                for (var server : enabled.subList(i, Math.min(i + DISCOVERY_WIDTH, enabled.size())))
+                    tasks.add(DISCOVERY.submit(() -> discover(server)));
+                for (var task : tasks) result.addAll(task.get());
+            } catch (InterruptedException cancelled) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("MCP_DISCOVERY_FAILED");
+            } catch (ExecutionException failure) {
+                if (failure.getCause() instanceof IllegalStateException rejected) throw rejected;
+                throw new IllegalStateException("MCP_DISCOVERY_FAILED");
+            } finally {
+                for (var task : tasks) task.cancel(true);
             }
-            if (!pending.isEmpty()) throw new IllegalStateException("MCP_CATALOG_DRIFT");
         }
+        return result;
+    }
+
+    private List<DiscoveredTool> discover(RuntimeAgentSpec.McpServerSpec server) {
+        var tools = rpc(server, "tools/list", JSON.createObjectNode()).path("result").path("tools");
+        if (!tools.isArray()) throw new IllegalStateException("MCP_INVALID_CATALOG");
+        var pending = new HashSet<>(server.enableTools());
+        var result = new ArrayList<DiscoveredTool>();
+        for (JsonNode tool : tools) {
+            String name = tool.path("name").asText("");
+            if (!server.enableTools().contains(name)) continue;
+            if (!pending.remove(name) || !tool.path("inputSchema").isObject())
+                throw new IllegalStateException("MCP_INVALID_CATALOG");
+            result.add(new DiscoveredTool(server, name, tool.path("description").asText(""),
+                    tool.path("inputSchema")));
+        }
+        if (!pending.isEmpty()) throw new IllegalStateException("MCP_CATALOG_DRIFT");
         return result;
     }
 

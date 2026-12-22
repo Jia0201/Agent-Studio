@@ -260,10 +260,11 @@ describe('首页正式创建会话', () => {
     expect(writes).toHaveLength(1);
   });
 
-  it.each(['disconnected','wrongKey','error','badRecord','invalidCount','sandbox','cleanup','failed'])('回复流异常 %s 保留原输入，不重放请求', async reason => {
+  it.each(['disconnected','wrongKey','error','badRecord','invalidCount','sandbox','runtime','cleanup','failed'])('回复流异常 %s 保留原输入，不重放请求', async reason => {
     serve(() => {
       const frame = reason==='wrongKey' ? {type:'done',session:{...session,lastRequestKey:'another'}} :
         reason==='sandbox' ? {type:'error',status:503,error:'BUILDER_SESSION_SANDBOX_UNAVAILABLE'} :
+        reason==='runtime' ? {type:'error',status:503,error:'BUILDER_RUNTIME_UNAVAILABLE'} :
         reason==='cleanup' ? {type:'error',status:502,error:'BUILDER_SANDBOX_CLEANUP_UNCONFIRMED'} :
         reason==='failed' ? {type:'error',status:502,error:'BUILDER_SANDBOX_EXECUTION_FAILED'} :
         reason==='badRecord' ? {type:'progress',record:{step:'PRIVATE',at:'2026-12-15T05:03:08Z'}} :
@@ -278,8 +279,14 @@ describe('首页正式创建会话', () => {
     expect(field('补充 Agent 创建要求').value).toBe('添加物流专员');
     if (reason==='error') expect(host.textContent).toContain('修改建议无法应用');
     else if (reason==='sandbox') {
-      expect(host.textContent).toContain('当前没有可用的沙箱节点');
+      expect(host.textContent).toContain('无法建立隔离会话');
       expect(host.textContent).not.toContain('核对结果');
+    }
+    else if (reason==='runtime') {
+      expect(host.textContent).toContain('运行服务暂不可用');
+      expect(host.textContent).not.toContain('沙箱');
+      expect(host.textContent).not.toContain('核对结果');
+      expect(button('发送补充要求').disabled).toBe(false);
     }
     else if (reason==='cleanup') {
       expect(host.textContent).toContain('尚未确认隔离会话已关闭');
@@ -845,11 +852,45 @@ describe('首页正式创建会话', () => {
     expect(reads.filter(url => url === writes[0].url)).toHaveLength(2);
   });
 
+  it('读取内置智能体的实际配置，只在首页助手下展示会话权限和操作记录', async () => {
+    const home = {id:'agent-builder',name:'Agent 创建助手',engine:'AgentScope',version:'1.0',systemPrompt:'整理首页需求',tools:['提出草稿修改']};
+    const skill = {id:'skill-builder',name:'Skill 创建助手',engine:'AgentScope',version:'1.1',systemPrompt:'编写 SKILL.md',tools:['整理物料']};
+    const designer = {id:'a2ui-builder',name:'卡片设计助手',engine:'AgentScope',version:'1.0',systemPrompt:'设计 A2UI 卡片',tools:[]};
+    const seed = {id:'evaluation-seed',name:'种子问题生成助手',engine:'AgentScope',version:'1.3',systemPrompt:'从文档中提取场景',tools:[]};
+    const judge = {id:'evaluation',name:'评测助手',engine:'AgentScope',version:'1.2',systemPrompt:'按评测标准评分',tools:[]};
+    vi.stubGlobal('fetch', async () => Response.json({...home, models, defaultDeploymentId:assistant,
+      sandboxMode:'execution', agents:[judge, designer, skill, seed, home],
+      activity:[{sessionId:'home-session',action:'save',status:'succeeded',createdAt:'2026-12-14T00:00:00Z'}],
+    }));
+    await flush(() => root.render(<QueryClientProvider client={client}><BuiltinAgents/></QueryClientProvider>));
+    await flush();
+    const cards = Array.from(host.querySelectorAll('article'));
+    expect(cards).toHaveLength(5);
+    expect(host.textContent).toContain('卡片配置');
+    for (const agent of [home, skill, designer, seed, judge]) {
+      const card = cards.find(el => el.querySelector('h3')?.textContent?.includes(agent.name));
+      expect(card?.textContent).toContain(agent.systemPrompt);
+      expect(card?.textContent).toContain(agent.version);
+      for (const toolName of agent.tools) expect(card?.textContent).toContain(toolName);
+      if (agent.id === 'agent-builder') {
+        expect(card?.textContent).toContain('会话 home-session');
+        expect(card?.textContent).toContain('智能确认');
+      } else {
+        expect(card?.textContent).not.toMatch(/home-session|智能确认|整理首页需求/);
+      }
+    }
+    expect(host.textContent).toContain('评测中心');
+    expect(host.textContent).toContain('创建模型');
+    expect(host.querySelector('input,textarea,select,button')).toBeNull();
+  });
+
   it.each(['required','execution','off',undefined])('内置助手只读页只展示隔离策略 %s，不推断当前可用性', async sandboxMode => {
     vi.stubGlobal('fetch', async () => Response.json({name:'创建助手',engine:'AgentScope',sandboxMode,
       models,version:'1.0',systemPrompt:'配置建议',tools:[],activity:[]}));
     await flush(() => root.render(<QueryClientProvider client={client}><BuiltinAgents/></QueryClientProvider>));
     await flush();
+    expect(host.querySelectorAll('article')).toHaveLength(1);
+    expect(host.textContent).not.toMatch(/评测助手|Skill 创建助手/);
     expect(host.textContent).toContain('创建助手隔离策略');
     expect(host.textContent).toContain(sandboxMode === 'required' ? '平台统一强制隔离'
       : sandboxMode === 'execution' ? '仅执行时隔离' : sandboxMode === 'off' ? '未启用' : '策略未确认');

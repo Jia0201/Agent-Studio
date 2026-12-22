@@ -44,8 +44,11 @@ try {
   Socket.prototype.connect = () => { throw new Error('OFFLINE'); };
   globalThis.fetch = async () => { throw new Error('OFFLINE'); };
 
-  const request = await read(6 * MiB);
+  // A standby process imports the SDK behind the same restrictions as a cold turn.
+  // It has no session, model or tool configuration until its one and only request.
   const { run } = await import('./session.mjs');
+  if (process.argv[2] === '--prewarm') await send({ op: 'ready' }, 64);
+  const request = await read(6 * MiB);
   const result = await run(request, async frame => {
     await send({ ...frame, id: request.id }, MiB);
     const reply = await read(MiB);

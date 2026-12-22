@@ -3,6 +3,7 @@ package io.agentstudio.agent.runtime.gateway;
 import static io.agentstudio.agent.runtime.gateway.SessionNode.JSON;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.agentstudio.agent.runtime.adk.GoogleAdkRuntimeEngine;
 import io.agentstudio.agent.runtime.spi.*;
 import io.agentstudio.agent.runtime.gateway.storage.RuntimeJournal;
 import io.agentstudio.agent.runtime.support.InMemoryEventStore;
@@ -19,6 +20,17 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** One authenticated actor and one fixed revision per session. Both modes share the same permission checks. */
 final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
+    // FutureTask runs at most once per JVM. The request path never waits on it, even on failure.
+    static final FutureTask<Boolean> ADK_WARMUP = new FutureTask<>(() -> {
+        try {
+            GoogleAdkRuntimeEngine.prewarm();
+            return true;
+        } catch (RuntimeException | LinkageError failure) {
+            System.err.println("ADK warmup skipped (" + failure.getClass().getSimpleName() + ")");
+            return false;
+        }
+    });
+
     static final class Unavailable extends IllegalStateException {
         Unavailable(String code) { super(code); }
     }
@@ -57,6 +69,8 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
         long idleSince = System.nanoTime();
         SessionConversation conversation;
         SessionPermissions.Catalog catalog;
+        long catalogAt;
+        long warmSequence;
         final Set<String> admittedIds = new HashSet<>();
         Run active;
 
@@ -76,6 +90,8 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
     private final PiNativeWorker pi;
     private final boolean requirePiSdk;
     private final SessionPermissions permissions;
+    // Bound the number of ADK runners kept between turns. Other sessions restore from MySQL.
+    private final Semaphore warmSlots = new Semaphore(32);
     private final Map<String,Session> sessions = new ConcurrentHashMap<>();
     private final ScheduledThreadPoolExecutor previewTimer = new ScheduledThreadPoolExecutor(2, task -> {
         Thread t = new Thread(task, "studio-reply-preview");
@@ -101,6 +117,10 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
         this.kind = kind;
         this.node = node;
         this.permissions = permissions;
+        if (kind == RuntimeKind.GOOGLE_ADK && node.executionOnly() && !ADK_WARMUP.isDone()) {
+            previewTimer.execute(ADK_WARMUP);
+        }
+        if (this.pi != null) this.pi.prewarm();
     }
 
     @Override public RuntimeKind kind() { return kind; }
@@ -240,9 +260,23 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
         GatewayPersistence durable = sink instanceof GatewayPersistence p ? p : null;
         byte[] restored = null, checkpoint = null;
         JsonNode answerEvent = null;
+        var correlation = metadata().put("run_id", run.id).put("turn_id", run.id);
+        var inputPayload = run.files.input(correlation.deepCopy().put("text", message));
+        boolean reuse = false;
         if (durable != null) {
             try {
-                restored = durable.journal.begin(id, state.owner, run.id);
+                permissions.validate(state.spec);
+                // Cache the schema only within this actor's immutable session. Every invocation
+                // still uses its current grants and the MCP server authorizes each tools/call.
+                if (state.catalog != null && !state.spec.mcpServers().isEmpty()
+                        && System.nanoTime() - state.catalogAt >= TimeUnit.SECONDS.toNanos(30)) {
+                    state.catalog = null;
+                }
+                var admission = durable.admit(id, state.owner, run.id, inputPayload, correlation,
+                        state.catalog == null ? 0 : state.warmSequence);
+                reuse = admission.reusable();
+                restored = admission.checkpoint();
+                run.admitted.complete(admission.input());
             } catch (RuntimeException rejected) {
                 synchronized (state) {
                     state.active = null;
@@ -253,23 +287,28 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
             }
         }
         try {
-            if (durable != null) {
-                permissions.validate(state.spec);
+            if (durable == null) {
+                var input = sink.emit(id, "user.message", run.id, null, source, inputPayload);
+                sink.emit(id, "session.run_started", run.id, null, source, correlation);
+                run.admitted.complete(input);
+            } else if (!reuse) {
+                if (state.warmSequence != 0) {
+                    state.catalog = null;
+                    release(state);
+                }
                 if (pi == null) {
                     if (requirePiSdk) throw new Unavailable("PI_SDK_UNAVAILABLE");
                     state.conversation = new SessionConversation(Path.of(System.getProperty("java.io.tmpdir")));
                     if (restored != null) state.conversation.restore(restored);
                 }
             }
-            var correlation = metadata().put("run_id", run.id).put("turn_id", run.id);
-            var input = sink.emit(id, "user.message", run.id, null, source,
-                    run.files.input(correlation.deepCopy().put("text", message)));
-            sink.emit(id, "session.run_started", run.id, null, source, correlation);
-            run.admitted.complete(input);
             var request = JSON.createObjectNode().put("op","turn").put("id",run.id.replace("-", ""))
                     .put("runtime",kind.id()).put("text",run.files.prompt(message));
-            if (durable != null || !state.initialized) {
-                state.catalog = permissions.catalog(state.spec);
+            if (!state.initialized) {
+                if (state.catalog == null) {
+                    state.catalog = permissions.catalog(state.spec);
+                    state.catalogAt = System.nanoTime();
+                }
                 var init = request.putObject("init").put("systemPrompt",state.spec.systemPrompt())
                         .put("maxIters",state.spec.maxIters());
                 init.set("tools", JSON.valueToTree(state.catalog.tools()));
@@ -316,12 +355,6 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
         } finally {
             if (restored != null) Arrays.fill(restored, (byte) 0);
             synchronized (state) {
-                if (durable != null) {
-                    state.catalog = null;
-                    state.initialized = false;
-                    try { release(state); }
-                    catch (Exception cleanup) { System.err.println("RUNTIME_TURN_CLEANUP_FAILED"); }
-                }
                 String event = status.equals("succeeded") ? "finished" : status;
                 state.idleSince = System.nanoTime();
                 state.active = null;
@@ -338,19 +371,31 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
                     outcome.put("status", "interrupted");
                 }
                 terminal.put("status",status);
+                boolean keepRunner = false;
                 try {
                     if (durable == null) {
                         sink.emit(id, outcomeType, run.id, null, source, outcome);
                         sink.emit(id, "session.run_" + event, run.id, null, source, terminal);
                     } else {
                         boolean success = "succeeded".equals(status);
-                        durable.complete(id, run.id, reply, success ? answerEvent : null, outcomeType, outcome,
+                        long version = durable.complete(id, run.id, reply, success ? answerEvent : null, outcomeType, outcome,
                                 "session.run_" + event, terminal, success ? checkpoint : null);
+                        if (success && kind == RuntimeKind.GOOGLE_ADK
+                                && (state.warmSequence != 0 || warmSlots.tryAcquire())) {
+                            state.warmSequence = version;
+                            keepRunner = true;
+                        }
                     }
                 } catch (RuntimeException unconfirmed) {
                     // A DB timeout may have committed. Never issue another terminal write or replay.
+                    state.catalog = null;
                     System.err.println("RUNTIME_TERMINAL_UNCONFIRMED");
                 } finally {
+                    if (durable != null && !keepRunner) {
+                        if (!"succeeded".equals(status)) state.catalog = null;
+                        try { release(state); }
+                        catch (Exception cleanup) { System.err.println("RUNTIME_TURN_CLEANUP_FAILED"); }
+                    }
                     if (checkpoint != null) Arrays.fill(checkpoint, (byte) 0);
                     run.worker = null;
                 }
@@ -582,6 +627,11 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
     }
 
     private void release(Session state) throws Exception {
+        state.initialized = false;
+        if (state.warmSequence != 0) {
+            state.warmSequence = 0;
+            warmSlots.release();
+        }
         if (!node.executionOnly()) node.destroy(state.slot);
         else if (state.conversation != null) {
             var previous = state.conversation;
@@ -626,6 +676,7 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
             }
         }
         pool.shutdownNow();
+        if (pi != null) pi.close();
         previewTimer.shutdownNow();
         try { pool.awaitTermination(22, TimeUnit.SECONDS); }
         catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }

@@ -22,7 +22,8 @@ public final class GrantedExperienceExecution {
             String applicationId,
             long revision,
             String contentSha256,
-            String publicationId) {}
+            String publicationId,
+            String engine) {}
 
     private final ConfigurationStore configurations;
     private final ExecutionLinks execution;
@@ -64,8 +65,7 @@ public final class GrantedExperienceExecution {
         if (!link.path("agentId").asText().equals(grant.applicationId())
                 || link.path("configurationRevision").asLong() != grant.revision())
             throw failure(404, "SESSION_NOT_FOUND");
-        if (!ExecutionLinks.matchesEngine(fixed.path("definition"), link.path("engine").asText()))
-            throw failure(409, "SESSION_ENGINE_MISMATCH");
+        PublishedExecution.requireSessionEngine(fixed.path("definition"), grant.engine(), link.path("engine").asText());
         return link;
     }
 
@@ -77,6 +77,7 @@ public final class GrantedExperienceExecution {
             throws Exception {
         RequestFields.requestKey(key);
         var fixed = configuration(grant, consumer);
+        PublishedExecution.requirePublishedEngine(execution, fixed, grant.engine());
         execution.checkPublishedAttachments(fixed, files);
         String sessionKey =
                 ConfigurationStore.hash(
@@ -121,6 +122,7 @@ public final class GrantedExperienceExecution {
 
     SessionFiles currentFiles(Grant grant, WorkspacePrincipal consumer) throws Exception {
         var fixed = configuration(grant, consumer);
+        PublishedExecution.requirePublishedEngine(execution, fixed, grant.engine());
         return execution.publishedSessionFiles(fixed);
     }
 

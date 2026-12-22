@@ -25,9 +25,13 @@ final class BuilderSandboxSession {
     BuilderSandboxSession(OfficialServiceClient gateway, WorkspacePrincipal owner, JsonNode chat) {
         id = chat.path("runtimeSessionId").asText();
         if (!gateway.scoped() || !ApplicationRuntime.AGENTSCOPE.matchesChat(chat, gateway.mode()))
-            throw fail(503, "BUILDER_SESSION_SANDBOX_UNAVAILABLE");
+            throw unavailable(gateway);
         this.gateway = gateway;
         this.owner = owner;
+    }
+
+    static ConfigurationStore.Failure unavailable(OfficialServiceClient gateway) {
+        return fail(503, gateway.isolated() ? "BUILDER_SESSION_SANDBOX_UNAVAILABLE" : "BUILDER_RUNTIME_UNAVAILABLE");
     }
 
     void submitted(JsonNode receipt, String chatId) {

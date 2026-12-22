@@ -45,7 +45,7 @@ export function mergeAgentEvents(existing:AgentEvent[],incoming:AgentEvent[],run
 type LivePage = {after:string; snapshot:AgentRunView};
 type EventPage = {
   items:AgentEvent[]; nextCursor:string|null; run?:AgentRunView; replyPreview?:unknown; replyAllowed?:boolean;
-  unchanged?:boolean; sessionId?:string; runId?:string;
+  unchanged?:boolean; deltaOnly?:boolean; sessionId?:string; runId?:string;
 };
 /** A history disclosure uses the same authorised, paginated read as the active conversation.
  * Only a verified live snapshot can opt into an unchanged first page. */
@@ -58,10 +58,24 @@ export async function readRunEvents(runId:string, sessionId:string, signal:Abort
       && sequenceReached(cursor,prior.snapshot.lastSequence);
     const response=await api<EventPage>(
       `/agent-runs/${encodeURIComponent(runId)}/events?after=${cursor}&sessionId=${encodeURIComponent(sessionId)}`,
-      minimal ? {signal,headers:{Prefer:'return=minimal'}} : {signal},
+      minimal ? {signal,headers:{Prefer:'return=minimal','X-Studio-Delta-Page':'1'}} : {signal},
     );
     signal.throwIfAborted();
     const replyAllowed=response.replyAllowed!==false;
+    if(response.deltaOnly===true){
+      if(!minimal || !replyAllowed || response.unchanged || response.run!==undefined || response.replyPreview!==undefined
+        || response.runId!==runId || response.sessionId!==sessionId || !Array.isArray(response.items) || !response.items.length)
+        throw new Error('增量正文与当前会话不匹配，请重新读取。');
+      let seq=BigInt(cursor);
+      for(const item of response.items){
+        if(item.runId!==runId || item.eventType!=='agent.output.delta' || item.eventSequence!==String(++seq)
+          || typeof item.payload?.delta!=='string') throw new Error('增量正文不连续，请重新读取。');
+      }
+      const nextCursor=String(seq);
+      if(response.nextCursor!==nextCursor || nextCursor.length>18) throw new Error('增量正文游标无效，请重新读取。');
+      return {events:response.items,snapshot:{...prior.snapshot,lastSequence:nextCursor},nextCursor,
+        replyAllowed,unchanged:false,replyPreview:undefined};
+    }
     if(response.unchanged===true){
       if(!minimal || response.runId!==runId || response.sessionId!==sessionId || response.nextCursor!==cursor
         || response.run!==undefined || !Array.isArray(response.items) || response.items.length)
@@ -351,7 +365,7 @@ export function useAgentDebug(applicationId:string|null,revision:number,deployme
       const {events:result,snapshot,nextCursor,replyPreview,replyAllowed,unchanged}=await readRunEvents(runId,sessionId!,signal,after,prior);
       signal.throwIfAborted();
       const cached=client.getQueryData<AgentEvent[]>(eventsKey);
-      if(unchanged && !cached) throw new Error('上次运行的事件已清除，请重新读取。');
+      if(after!=='0' && !cached) throw new Error('上次运行的事件已清除，请重新读取。');
       if(options.scopedSessions) setPreview(current=>{
         if(!replyAllowed) return undefined;
         if(replyPreview) return {sessionId:sessionId!,value:replyPreview};

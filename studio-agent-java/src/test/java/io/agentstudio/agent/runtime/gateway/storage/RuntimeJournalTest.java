@@ -52,6 +52,58 @@ final class RuntimeJournalTest {
         journal.create(binding);
     }
 
+    @Test void admissionReturnsTheCommittedInputAndSkipsOnlyTheCurrentLocalCheckpoint() {
+        var input = JsonNodeFactory.instance.objectNode().put("text", sample);
+        var first = journal.admit(SESSION, OWNER, "first", input, null, 0);
+        assertFalse(first.reusable());
+        assertNull(first.checkpoint());
+        var events = journal.list(SESSION, 0, 10);
+        assertEquals(2, events.size());
+        assertEquals("session.run_started", events.get(1).type());
+        assertEquals(events.get(0), first.input());
+        assertEquals(first.input(), journal.messages(SESSION, OWNER, 0, 10).get(0));
+        var end = journal.finish(SESSION, "first", DONE, null, checkpoint);
+        assertEquals("RUNTIME_RUN_DUPLICATE", assertThrows(IllegalStateException.class,
+                () -> journal.admit(SESSION, OWNER, "first", input, null, end.seq())).getMessage());
+        var next = journal.admit(SESSION, OWNER, "second", input, null, end.seq());
+        assertTrue(next.reusable());
+        assertNull(next.checkpoint());
+        assertEquals(end.seq() + 1, next.input().seq());
+        assertEquals(next.input(), journal.list(SESSION, end.seq(), 1).get(0));
+        journal.finish(SESSION, "second", DONE, null, new byte[]{42});
+        var stale = journal.admit(SESSION, OWNER, "third", input, null, end.seq());
+        assertFalse(stale.reusable());
+        assertArrayEquals(new byte[]{42}, stale.checkpoint());
+    }
+
+    @Test void failedAdmissionRollsBackRunMessageAndBothEvents() throws Exception {
+        try (var c = db.getConnection(); var s = c.createStatement()) {
+            s.execute("ALTER TABLE runtime_event ADD CONSTRAINT reject_start CHECK (event_type <> 'session.run_started')");
+            assertThrows(IllegalStateException.class, () -> journal.admit(SESSION, OWNER, "first", null, null, 0));
+            assertTrue(journal.list(SESSION, 0, 10).isEmpty());
+            assertFalse(journal.unresolved(SESSION, OWNER, "first"));
+            s.execute("ALTER TABLE runtime_event DROP CONSTRAINT reject_start");
+            assertEquals(1, journal.admit(SESSION, OWNER, "first", null, null, 0).input().seq());
+        }
+    }
+
+    @Test void oneAdmissionUsesFiveStatementsAndOneCommit() throws Exception {
+        try (var c = db.getConnection(); var s = c.createStatement()) {
+            s.execute("SET QUERY_STATISTICS TRUE");
+            journal.admit(SESSION, OWNER, "first", null, null, 0);
+            int statements = 0, commits = 0;
+            try (var rs = s.executeQuery("SELECT sql_statement, execution_count FROM information_schema.query_statistics")) {
+                while (rs.next()) {
+                    String sql = rs.getString(1);
+                    if (sql.contains("runtime_")) statements += rs.getInt(2);
+                    if (sql.equals("COMMIT")) commits += rs.getInt(2);
+                }
+            }
+            assertEquals(5, statements);
+            assertEquals(1, commits);
+        }
+    }
+
     @Test void reopensPinnedBindingAndOrdersEventsWithoutTokenPreviewsInTranscript() {
         assertNull(journal.begin(SESSION, OWNER, "run"));
         var body = JsonNodeFactory.instance.objectNode().put("text", sample);

@@ -261,7 +261,8 @@ class ExecutionRoutingTest {
             assertTrue(solo.path("officialSessionId").asText().startsWith("exec_"));
             String prompt = "介绍一下你的核心能力与适用场景";
             var sent = links.send(OWNER, solo.get("id").asText(), "turn", prompt);
-            assertEquals("27", sent.at("/studio/beforeSequence").asText());
+            assertEquals("41", sent.at("/studio/beforeSequence").asText());
+            assertTrue(gateway.calls.stream().noneMatch(path -> path.endsWith("/cursor")));
             assertTrue(gateway.calls.stream().noneMatch(path -> path.endsWith("/events")));
             assertEquals(1, gateway.turns.size());
             assertTrue(service.calls.isEmpty());
@@ -459,12 +460,84 @@ class ExecutionRoutingTest {
         } finally { f.stop(); }
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value=ApplicationRuntime.class, names={"PI_NATIVE","GOOGLE_ADK"})
+    void gatewayReusesOnlyCurrentRegistrationAndReadsOnlyNewText(ApplicationRuntime runtime) throws Exception {
+        var f = new io.agentstudio.platform.channels.PublishedExecutionTest();
+        f.pins = directory.resolve("gateway-" + runtime.id);
+        try (var gateway = new Transport(true)) {
+            gateway.runtime = runtime;
+            gateway.epoch = UUID.randomUUID().toString();
+            f.setup();
+            var owner = f.actor.principal();
+            var links = new ExecutionLinks(f.db.source, f.store, compiler(owner),
+                    client(gateway.endpoint(), SessionMode.EXECUTION));
+            var definition = definition(false).put("runtime",runtime.id);
+            var policy = ((ObjectNode)definition.get("execution")).put("collaboration","single");
+            if (runtime == ApplicationRuntime.GOOGLE_ADK)
+                policy.putObject("adkCompaction").put("compactionInterval", 4).put("overlapSize", 0);
+            else policy.putObject("piCompaction").put("reserveTokens", 8192).put("keepRecentTokens", 4096);
+            var app = f.store.save(owner, null, null, "test", definition).path("id").asText();
+            var revision = f.store.byRevision(owner, app, 1);
+            var first = links.submitWorkbench(revision,null,null,"first","one","hello",null,null,true);
+            assertEquals("41",first.receipt().at("/studio/beforeSequence").asText());
+            assertEquals(1,gateway.calls.stream().filter(c->c.endsWith("/runtimes")).count());
+            assertFalse(gateway.calls.stream().anyMatch(c->c.endsWith("/cursor")));
+            String id = first.sessionId();
+            gateway.calls.clear();
+            links.submitWorkbench(revision,id,null,"second","two","next",null,null,true);
+            assertEquals(1,gateway.calls.stream().filter(c->c.endsWith("/runtimes")).count());
+            assertFalse(gateway.calls.stream().anyMatch(c->c.endsWith("/cursor") || c.endsWith("/events")));
+            var projection = new LegacyExecutionProjection(f.db, f.store, links);
+            String run = UUID.randomUUID().toString();
+            var events = JSON.createArrayNode();
+            events.addObject().put("type","user.message").put("seq",1).put("id","input")
+                    .putObject("payload").put("text","hello").put("run_id",run);
+            events.addObject().put("type","session.run_started").put("seq",2).put("id","start")
+                    .putObject("payload").put("run_id",run);
+            gateway.timeline = events;
+            assertEquals("2",Jdbc.node(projection.workbenchEvents(f.actor,id,run,null,"0",false)).path("nextCursor").asText());
+            assertTrue(Jdbc.node(projection.workbenchEvents(f.actor,id,run,null,"2",true)).path("unchanged").asBoolean());
+            var fragment = events.addObject().put("type","agent.output.delta").put("seq",3).put("id","text")
+                    .put("runId",run).put("run_id",run).put("reply_id","r").put("occurredAt","2026-01-01T00:00:00Z");
+            fragment.putObject("payload").put("run_id",run).put("reply_id","r").put("delta","hello").put("hidden","secret");
+            var page = Jdbc.node(projection.workbenchEvents(f.actor,id,run,null,"2",true,true));
+            assertTrue(page.path("deltaOnly").asBoolean(),page::toString);
+            assertEquals("hello",page.at("/items/0/payload/delta").asText());
+            assertFalse(page.toString().contains("secret"));
+            assertEquals(List.of(0,1,1),gateway.readAfter);
+            fragment.put("id","replaced");
+            assertTrue(Jdbc.node(projection.workbenchEvents(f.actor,id,run,null,"3",true,true)).has("run"));
+            assertEquals(List.of(0,1,1,2,0),gateway.readAfter);
+            gateway.calls.clear();
+            links.createDebugSession(owner,app,1,"second",null);
+            assertFalse(gateway.calls.stream().anyMatch(c->c.contains("/agents")));
+            assertFalse(links.prepareConfiguration(owner, revision.saved()).has("registrationEpoch"));
+            assertEquals(1, gateway.files.stream().filter("AGENTS.md"::equals).count());
+            gateway.epoch = UUID.randomUUID().toString();
+            gateway.registered = null;
+            links.createDebugSession(owner,app,1,"third",null);
+            assertTrue(gateway.calls.stream().anyMatch(c->c.endsWith("/agents")));
+            assertEquals(2, gateway.files.stream().filter("AGENTS.md"::equals).count());
+            gateway.omitSequence = true;
+            int submitted = gateway.turns.size();
+            for (int i = 0; i < 2; i++) {
+                assertEquals("DELIVERY_RESULT_UNKNOWN", assertThrows(ConfigurationStore.Failure.class,
+                        () -> links.send(owner, id, "missing-sequence", "once")).getMessage());
+            }
+            assertEquals(submitted + 1, gateway.turns.size());
+        } finally { f.stop(); }
+    }
+
     /** Distinct HTTP endpoints make accidental crossover observable even with matching agent IDs. */
     private static final class Transport implements AutoCloseable {
         private final HttpServer server;
         private final boolean scoped;
         private final String control;
         private volatile JsonNode registered;
+        private ApplicationRuntime runtime = ApplicationRuntime.AGENTSCOPE;
+        private volatile String epoch;
+        private volatile boolean omitSequence;
         private volatile int pinResponse = 1;
         private volatile JsonNode timeline;
         private volatile ObjectNode preview;
@@ -487,8 +560,8 @@ class ExecutionRoutingTest {
         private ObjectNode receipt() {
             var result = JSON.createObjectNode().put("sessionId", control)
                     .put("runtimeSessionId", scoped ? control : "worker");
-            if (scoped) result.put("runtime", "agentscope").put("engine", ApplicationRuntime.AGENTSCOPE.engine)
-                    .put("runner", "harness").put("isolation", "execution");
+            if (scoped) result.put("runtime", runtime.id).put("engine", runtime.engine)
+                    .put("runner", runtime == ApplicationRuntime.AGENTSCOPE ? "harness" : runtime.id).put("isolation", "execution");
             return result;
         }
 
@@ -502,9 +575,11 @@ class ExecutionRoutingTest {
                 JsonNode result = response;
                 int status = 200;
                 if (path.equals("/api/v1/runtimes")) {
+                    if (epoch != null) response.put("registrationEpoch",epoch);
                     response.put("sessionIsolation", "execution").putArray("runtimes").addObject()
-                            .put("id", "agentscope").put("engineId", ApplicationRuntime.AGENTSCOPE.engine)
-                            .put("runner", "harness").put("available", true).put("enabled", true)
+                            .put("id", runtime.id).put("engineId", runtime.engine)
+                            .put("runner", runtime == ApplicationRuntime.AGENTSCOPE ? "harness" : runtime.id)
+                            .put("available", true).put("enabled", true)
                             .putArray("capabilities").add("execution-isolation");
                 } else if (path.startsWith("/api/v1/agents/")) {
                     if (registered != null && path.equals("/api/v1/agents/" + registered.at("/agent/id").asText() + "/definition")
@@ -519,6 +594,7 @@ class ExecutionRoutingTest {
                     response.put("version", 1).put("digest", "pinned");
                 } else if (path.equals("/api/v1/agents")) {
                     var agent = response.putObject("agent").put("status", "active");
+                    if (scoped) agent.put("runtime",runtime.id).put("engine",runtime.engine);
                     for (String key : List.of("id", "tenant", "namespace", "agentKey")) agent.set(key, body.get(key));
                     response.set("definition", ((ObjectNode) body.get("definition")).put("version", 1));
                     registered = response.deepCopy();
@@ -529,6 +605,7 @@ class ExecutionRoutingTest {
                     response.put("definitionVersion", pinResponse)
                             .set("chat", receipt().put("id", "chat").set("agentId", body.get("agentId")));
                 } else if (path.equals("/api/v1/chats")) {
+                    if (epoch != null && !epoch.equals(body.path("registrationEpoch").textValue())) status = 409;
                     response.set("chat", receipt().put("id", "chat").set("agentId", body.get("agentId")));
                 } else if (scoped && path.endsWith("/cursor")) {
                     response.put("sessionId", control).put("lastSequence", "27");
@@ -538,14 +615,16 @@ class ExecutionRoutingTest {
                         catch (InterruptedException e) { Thread.currentThread().interrupt(); }
                     }
                     turns.add(body);
-                    result = receipt().put("accepted", true).put("runId", "run").put("chatId", "chat")
-                            .put("inputEventSeq", "42");
+                    var accepted = receipt().put("accepted", true).put("runId", "run").put("chatId", "chat");
+                    if (!omitSequence) accepted.put("inputEventSeq", "42");
+                    result = accepted;
                 } else if (path.startsWith("/api/sessions/") && request.getRequestMethod().equals("GET")) {
                     if (timeline != null) {
                         int after = Integer.parseInt(request.getRequestURI().getQuery().split("&")[0].substring(6));
                         readAfter.add(after);
                         var page = response.putArray("events");
                         for (var event : timeline) if (event.path("seq").asLong() > after) page.add(event);
+                        if (scoped) result = page;
                         response.set("replyPreview", preview);
                     } else if ("after=0&reply_preview=true".equals(request.getRequestURI().getQuery())) {
                         response.putArray("events");

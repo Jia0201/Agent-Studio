@@ -36,7 +36,8 @@ class PublicationErrorMessageTest {
                         "PUBLICATION_LOAD_FAILED",
                         "PUBLICATION_LOAD_RECEIPT_INVALID",
                         "PUBLICATION_POINTER_CONFLICT",
-                        "PUBLICATION_REQUIRES_AGENTSCOPE",
+                        "PUBLICATION_LOAD_FAILED_AGENT_RUNTIME_UNAVAILABLE",
+                        "PUBLICATION_LOAD_FAILED_AGENT_RUNTIME_MISMATCH",
                         "AGENT_RELEASE_NOT_FOUND",
                         "AGENT_DEPLOYMENT_NOT_FOUND")) {
             var message = PlatformServer.errorMessage(code);
@@ -49,8 +50,8 @@ class PublicationErrorMessageTest {
     void reloadAndConflictMessagesReferToTheCorrectConfiguration() {
         assertTrue(PlatformServer.errorMessage("PUBLICATION_POINTER_CONFLICT").contains("刷新"));
         assertTrue(
-                PlatformServer.errorMessage("PUBLICATION_REQUIRES_AGENTSCOPE")
-                        .contains("AgentScope"));
+                PlatformServer.errorMessage("PUBLICATION_LOAD_FAILED_AGENT_RUNTIME_UNAVAILABLE")
+                        .contains("执行底座"));
         assertTrue(
                 PlatformServer.errorMessage(
                                 "PUBLICATION_LOAD_FAILED_SANDBOX_UNSUPPORTED_EXECUTION_STRATEGY")

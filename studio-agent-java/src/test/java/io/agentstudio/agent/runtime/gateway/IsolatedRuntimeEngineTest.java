@@ -363,6 +363,10 @@ class IsolatedRuntimeEngineTest {
             URI base = URI.create("http://" + HOST + ":" + gateway.port());
             String path = "/api/v1/sessions/" + chat.sessionId() + "/events";
             String other = "tenant/space/bob";
+            assertNotEquals(registry.registrationEpoch(),
+                    new RuntimeRegistry(KIND, Set.of(KIND), List.of(engine)).registrationEpoch());
+            assertEquals(409, status(http, base, PREFIX + "/api/v1/chats" + SCOPE, OWNER, false,
+                    "{\"agentId\":\"" + spec.id() + "\",\"registrationEpoch\":\"previous-gateway\"}"));
             assertEquals(403, status(http, base, path + SCOPE, OWNER, false, null));
             assertEquals(403, status(http, base, PREFIX + path + SCOPE, null, false, null));
             assertEquals(403, status(http, base, PREFIX + path + SCOPE, "bad", false, null));

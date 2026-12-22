@@ -26,8 +26,11 @@ public final class BuilderRuntime {
 
     // Only server code selects a built-in. Each definition has its own version and registration key.
     private enum Identity {
+        SEED("studio-internal-eval-seed-v1", "种子问题生成助手"),
+        JUDGE("studio-internal-eval-judge-v1", "评测助手"),
         AGENT("studio-internal-builder-v2", "Agent 创建助手"),
-        SKILL("studio-internal-skill-builder-v1", "Skill 创建助手");
+        SKILL("studio-internal-skill-builder-v1", "Skill 创建助手"),
+        CARD("studio-internal-a2ui-builder-v1", "卡片设计助手");
 
         final String id;
         final String name;
@@ -106,6 +109,27 @@ public final class BuilderRuntime {
         return generate(Identity.SKILL, actor, deploymentId, systemPrompt, context, key, delta, records);
     }
 
+    /** A card proposal has no tools, files, delegated members or shared conversation state. */
+    public Result generateCard(
+            Accounts.Actor actor, String deploymentId, String systemPrompt, String context, String key)
+            throws Exception {
+        return generate(Identity.CARD, actor, deploymentId, systemPrompt, context, key, null,
+                new BuilderRunRecords(null));
+    }
+
+    /** Pin the entire definition, including its model revision, for the lifetime of the job. */
+    public interface EvaluationTurn {
+        Result run(String context, String key) throws Exception;
+    }
+
+    public EvaluationTurn evaluation(Accounts.Actor actor, String deployment, String prompt, boolean seed)
+            throws Exception {
+        Identity identity = seed ? Identity.SEED : Identity.JUDGE;
+        var fixed = definition(identity, actor.memberPrincipal(), RequestFields.uuid(deployment), prompt, false);
+        return (context, key) -> generate(identity, actor, deployment, prompt, context, key, null,
+                new BuilderRunRecords(null), fixed);
+    }
+
     private Result generate(
             Identity identity,
             Accounts.Actor actor,
@@ -116,6 +140,12 @@ public final class BuilderRuntime {
             Consumer<String> delta,
             BuilderRunRecords records)
             throws Exception {
+        return generate(identity, actor, deploymentId, systemPrompt, context, key, delta, records, null);
+    }
+
+    private Result generate(Identity identity, Accounts.Actor actor, String deploymentId,
+            String systemPrompt, String context, String key, Consumer<String> delta, BuilderRunRecords records,
+            JsonNode fixed) throws Exception {
         RequestFields.requestKey(key);
         long deadline = System.nanoTime() + TIMEOUT;
         var owner = actor.principal();
@@ -123,7 +153,8 @@ public final class BuilderRuntime {
         if (!scope.path("dynamic").asBoolean()
                 && !owner.userId().equals(scope.path("userId").asText()))
             throw fail(503, "BUILDER_RUNTIME_REQUIRES_ISOLATED_SCOPE");
-        var saved = definition(identity, owner, RequestFields.uuid(deploymentId), systemPrompt, records.fileAccess());
+        var saved = fixed != null ? fixed
+                : definition(identity, owner, RequestFields.uuid(deploymentId), systemPrompt, records.fileAccess());
         JsonNode prepared;
         try {
             prepared = links.registerBuilder(owner, saved);
@@ -157,7 +188,7 @@ public final class BuilderRuntime {
         var skillPreview = identity == Identity.SKILL ? records.skillPreview() : null;
         boolean requested = delta != null || skillPreview != null;
         boolean fresh = (requested || sandbox != null) && freshChat(owner, sessionId);
-        if (sandbox != null && !fresh) throw fail(503, "BUILDER_SESSION_SANDBOX_UNAVAILABLE");
+        if (sandbox != null && !fresh) throw fail(503, "BUILDER_RUNTIME_UNAVAILABLE");
         boolean replied = false;
         boolean dispatching = false;
         try (var feed = new BuilderReplyFeed(sessionId, records.fileAccess(),
@@ -226,12 +257,16 @@ public final class BuilderRuntime {
     }
 
     private Exception admissionFailure(Exception failure) {
-        if (official.scoped() && (failure instanceof java.io.IOException
-                || failure instanceof ConfigurationStore.Failure f
-                        && ("AGENT_RUNTIME_UNAVAILABLE".equals(f.getMessage())
-                            || f.getMessage().startsWith("SANDBOX_")
-                            || f.getMessage().startsWith("OFFICIAL_SERVICE_HTTP_5"))))
-            return fail(503, "BUILDER_SESSION_SANDBOX_UNAVAILABLE");
+        if (!official.scoped()) return failure;
+        // A gateway failure before dispatch can also mean the session store is offline.
+        if (failure instanceof java.io.IOException) return fail(503, "BUILDER_RUNTIME_UNAVAILABLE");
+        if (failure instanceof ConfigurationStore.Failure f) {
+            String code = f.getMessage();
+            if (code.startsWith("SANDBOX_")) return BuilderSandboxSession.unavailable(official);
+            if ("AGENT_RUNTIME_UNAVAILABLE".equals(code) || code.startsWith("OFFICIAL_SERVICE_HTTP_5")
+                    || code.startsWith("OFFICIAL_RUNTIME_HTTP_5"))
+                return fail(503, "BUILDER_RUNTIME_UNAVAILABLE");
+        }
         return failure;
     }
 
@@ -242,7 +277,7 @@ public final class BuilderRuntime {
         } catch (ConfigurationStore.Failure failure) {
             // A freshly created control-plane chat may not yet be readable on the data plane.
             if ("OFFICIAL_RUNTIME_HTTP_404".equals(failure.getMessage())) return false;
-            throw failure;
+            throw admissionFailure(failure);
         } catch (java.io.IOException unavailable) {
             return false;
         }

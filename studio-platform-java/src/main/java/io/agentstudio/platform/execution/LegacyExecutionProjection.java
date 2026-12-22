@@ -151,7 +151,7 @@ public final class LegacyExecutionProjection {
 
     public Object events(Accounts.Actor a, String sessionId, String runId, String after)
             throws Exception {
-        return events(a, new Target(sessionId, null), runId, null, after, false, false);
+        return events(a, new Target(sessionId, null), runId, null, after, false, false, false);
     }
 
     /** Only the authenticated workbench route may request a plaza reply preview. */
@@ -167,23 +167,29 @@ public final class LegacyExecutionProjection {
 
     public Object workbenchEvents(Accounts.Actor a, String sessionId, String runId, String attemptId, String after,
             boolean minimal) throws Exception {
-        return events(a, target(a, sessionId, runId, attemptId, null), runId, attemptId, after, true, minimal);
+        return workbenchEvents(a, sessionId, runId, attemptId, after, minimal, false);
+    }
+
+    public Object workbenchEvents(Accounts.Actor a, String sessionId, String runId, String attemptId, String after,
+            boolean minimal, boolean deltas) throws Exception {
+        return events(a, target(a, sessionId, runId, attemptId, null), runId, attemptId, after, true, minimal, deltas);
     }
 
     public Object attemptEvents(Accounts.Actor a, String sessionId, String attemptId, String after)
             throws Exception {
-        return events(a, target(a, sessionId, null, attemptId, null), null, attemptId, after, false, false);
+        return events(a, target(a, sessionId, null, attemptId, null), null, attemptId, after, false, false, false);
     }
 
     private Object events(Accounts.Actor a, Target target, String runId, String attemptId,
-            String after, boolean workbench, boolean minimal)
+            String after, boolean workbench, boolean minimal, boolean allowDeltas)
             throws Exception {
         if (!after.matches("[0-9]{1,18}")) throw fail(400, "INVALID_CURSOR");
         var session = execution.sessionSnapshot(a.principal(), target.sessionId());
         var link = session.link();
         long since = Long.parseLong(after);
+        boolean scoped = SessionMode.anyScopedId(link.path("officialRuntimeSessionId").textValue());
         String identity = workbench && runId != null && target.indexed() == null && attemptId == null
-                && "managed".equals(link.path("runner").textValue())
+                && (scoped || "managed".equals(link.path("runner").textValue()))
                 ? ConfigurationStore.hash(ConfigurationStore.JSON.writeValueAsString(
                         List.of(a.principal(), link, Objects.toString(session.origin(), ""), runId))) : null;
         if (minimal && identity != null && since > 1) {
@@ -191,19 +197,17 @@ public final class LegacyExecutionProjection {
             if (marker != null && marker.cursor() == since
                     && System.nanoTime() - marker.observedAt() < java.util.concurrent.TimeUnit.MINUTES.toNanos(2)) {
                 var tail = execution.liveTail(a.principal(), session, since);
-                if (tail != null && tail.events().size() == 1) {
-                    JsonNode anchor = tail.events().get(0);
-                    if (sequence(anchor) == since && marker.digest().equals(ConfigurationStore.hash(anchor.toString()))) {
-                        configurations.requireApplication(a.principal(), link.path("agentId").asText());
-                        var result = ConfigurationStore.JSON.createObjectNode().put("unchanged", true)
-                                .put("sessionId", target.sessionId()).put("runId", runId).put("nextCursor", after);
-                        result.putArray("items");
-                        var preview = replyPreview(link, runId, tail.events(), tail.preview());
-                        if (preview != null) result.set("replyPreview", preview);
-                        String text = result.at("/replyPreview/text").asText("");
-                        JdbcTiming.recordReplyCounts(text.codePointCount(0, text.length()), 0);
-                        return result;
+                var result = incremental(link, runId, marker, tail, scoped && allowDeltas);
+                if (result != null) {
+                    configurations.requireApplication(a.principal(), link.path("agentId").asText());
+                    int count = result.path("items").size();
+                    if (count > 0) {
+                        JsonNode last = tail.events().get(count);
+                        live.replace(identity, marker, marker(last));
                     }
+                    String text = result.at("/replyPreview/text").asText("");
+                    JdbcTiming.recordReplyCounts(text.codePointCount(0, text.length()), count);
+                    return result;
                 }
                 // The log moved, was truncated, or the channel changed. Project fresh evidence.
                 live.remove(identity, marker);
@@ -254,9 +258,9 @@ public final class LegacyExecutionProjection {
         if (minimal && !page.replyAllowed()) response.put("replyAllowed", false);
         if (identity != null && page.replyAllowed() && "running".equals(view.path("status").textValue())) {
             var anchor = timeline.get(timeline.size() - 1);
-            if (selected.get(selected.size() - 1).equals(anchor) && "span.model_request_start".equals(type(anchor))
-                    && rootModel(link, runId, anchor)) {
-                live.put(identity, new LiveMarker(cursor, ConfigurationStore.hash(anchor.toString()), System.nanoTime()));
+            if (selected.get(selected.size() - 1).equals(anchor) && (scoped ||
+                    "span.model_request_start".equals(type(anchor)) && rootModel(link, runId, anchor))) {
+                live.put(identity, marker(anchor));
             }
         }
         if (page.replyAllowed() && "running".equals(view.path("status").textValue())) {
@@ -269,6 +273,39 @@ public final class LegacyExecutionProjection {
             JdbcTiming.recordReplyCounts(text.codePointCount(0, text.length()), deltas);
         }
         return response;
+    }
+
+    private static LiveMarker marker(JsonNode anchor) throws Exception {
+        return new LiveMarker(sequence(anchor), ConfigurationStore.hash(anchor.toString()), System.nanoTime());
+    }
+
+    // A verified overlap proves the caller's cursor. Only an uninterrupted series of public
+    // text events can advance it without projecting a fresh tool, confirmation or terminal state.
+    private static ObjectNode incremental(JsonNode link, String runId, LiveMarker marker,
+            ExecutionLinks.RuntimePage tail, boolean allowDeltas) throws Exception {
+        if (tail == null || !tail.replyAllowed() || tail.events().isEmpty()) return null;
+        var events = tail.events();
+        long cursor = marker.cursor();
+        var anchor = events.get(0);
+        if (sequence(anchor) != cursor || !marker.digest().equals(ConfigurationStore.hash(anchor.toString())))
+            return null;
+        var result = ConfigurationStore.JSON.createObjectNode()
+                .put("sessionId", link.path("id").asText()).put("runId", runId);
+        var items = result.putArray("items");
+        if (events.size() == 1) {
+            var preview = replyPreview(link, runId, events, tail.preview());
+            if (preview != null) result.set("replyPreview", preview);
+            return result.put("unchanged", true).put("nextCursor", Long.toString(cursor));
+        }
+        if (!allowDeltas) return null;
+        for (int i = 1; i < events.size(); i++) {
+            var item = events.get(i);
+            if (sequence(item) != ++cursor || !"agent.output.delta".equals(type(item))) return null;
+            var projected = event(link, runId, item, null, true);
+            if (projected == null) return null;
+            items.add(projected);
+        }
+        return result.put("deltaOnly", true).put("nextCursor", Long.toString(cursor));
     }
 
     private static boolean fileEvent(JsonNode link, JsonNode payload) {

@@ -16,6 +16,7 @@ import io.agentstudio.platform.persistence.ConfigurationStore;
 import io.agentstudio.platform.resources.Resources;
 import io.agentstudio.platform.resources.SessionFiles;
 import io.agentstudio.platform.validation.RequestFields;
+import io.agentstudio.platform.validation.RuntimePolicy;
 
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -47,23 +48,34 @@ public final class PublishedExecution {
         RequestFields.uuid(applicationId);
         resources.db.read(
                 c -> {
+                    // A published channel only needs ownership here, not the latest draft contents.
                     var context =
                             one(
                                     c,
-                                    Accounts.CONTEXT + " AND u.id=? AND s.id=?",
+                                    "SELECT member_scope.tenant_id,app.agent_id FROM ("
+                                            + Accounts.CONTEXT + " AND u.id=? AND s.id=?) member_scope"
+                                            + " LEFT JOIN studio_agent_app_view app"
+                                            + " ON app.tenant_id=member_scope.tenant_id"
+                                            + " AND app.workspace_id=member_scope.space_id"
+                                            + " AND app.created_by=member_scope.user_id AND app.agent_id=?",
                                     actor.userId(),
-                                    actor.spaceId());
+                                    actor.spaceId(),
+                                    applicationId);
                     if (context == null || !text(context, "tenant_id").equals(actor.tenantId()))
                         throw fail(403, "WORKSPACE_FORBIDDEN");
+                    if (!applicationId.equals(text(context, "agent_id"))) throw fail(404, "AGENT_NOT_FOUND");
                     return null;
                 });
-        configurations.get(actor.principal(), applicationId, null);
         if (execution == null || publications == null) throw fail(503, "AGENT_RUNTIME_UNAVAILABLE");
     }
 
     /** Current release pointer, without executing the Agent or resolving secrets. */
     JsonNode current(Accounts.Actor actor, String applicationId) throws Exception {
         access(actor, applicationId);
+        return currentAfterAccess(actor, applicationId);
+    }
+
+    private JsonNode currentAfterAccess(Accounts.Actor actor, String applicationId) throws Exception {
         return resources.db.read(
                 c -> {
                     var pointer = publications.pointer(c, actor, applicationId, false);
@@ -74,8 +86,30 @@ public final class PublishedExecution {
                     var result = ConfigurationStore.JSON.createObjectNode();
                     result.set("release", AgentPublications.releaseView(release));
                     result.set("deployment", AgentPublications.pointerView(pointer, release));
+                    result.put("engine", releaseEngine(release));
                     return result;
                 });
+    }
+
+    static String releaseEngine(Map<String, Object> release) throws Exception {
+        var receipt = ConfigurationStore.JSON.readTree(text(release, "load_receipt_json"));
+        return receipt == null ? null : receipt.path("engine").textValue();
+    }
+
+    // The same Pi runtime name can select different engines across deployment modes.
+    // Preserve pre-existing AgentScope releases whose receipts have no engine field.
+    static void requirePublishedEngine(ExecutionLinks execution, JsonNode fixed, String engine) {
+        var definition = fixed.path("definition");
+        if (RuntimePolicy.agentScope(definition)
+                ? engine != null && !ExecutionLinks.isAgentScopeEngine(engine)
+                : !execution.matchesCurrentEngine(definition, engine))
+            throw fail(409, "PUBLICATION_CONFIGURATION_MISMATCH");
+    }
+
+    static void requireSessionEngine(JsonNode definition, String publishedEngine, String sessionEngine) {
+        if (!ExecutionLinks.matchesEngine(definition, sessionEngine)
+                || (!RuntimePolicy.agentScope(definition) && !sessionEngine.equals(publishedEngine)))
+            throw fail(409, "SESSION_ENGINE_MISMATCH");
     }
 
     private JsonNode ownedPublishedSession(
@@ -95,17 +129,21 @@ public final class PublishedExecution {
                 || execution.plazaRelease(actor.principal(), sessionId) != null)
             throw fail(404, "SESSION_NOT_FOUND");
         long revision = link.path("configurationRevision").asLong();
-        var published = resources.db.read(c -> one(c,
-                "SELECT configuration_hash FROM studio_agent_release_view"
-                + " WHERE tenant_id=? AND space_id=? AND user_id=? AND agent_id=? AND configuration_revision=?",
+        // Read only the engine pin alongside the hash. Avoid expanding the entire registration per poll.
+        var published = resources.db.read(c -> one(c, """
+                SELECT p.configuration_hash, (SELECT v.value_text FROM studio_value_node v
+                    WHERE v.root_id=p.load_receipt_json AND v.parent_id=v.root_id
+                      AND v.field_name='engine' AND v.value_type='string') AS release_engine
+                FROM studio_agent_release_view p
+                WHERE p.tenant_id=? AND p.space_id=? AND p.user_id=? AND p.agent_id=? AND p.configuration_revision=?
+                """,
                 actor.tenantId(), actor.spaceId(), actor.userId(), applicationId, revision));
         if (published == null) throw fail(409, "SESSION_CONFIGURATION_NOT_PUBLISHED");
         String hash = text(published, "configuration_hash");
         var fixed = configurations.get(actor.principal(), applicationId, revision);
         if (!fixed.path("contentSha256").asText().equals(hash))
             throw fail(409, "PUBLICATION_CONFIGURATION_MISMATCH");
-        if (!ExecutionLinks.matchesEngine(fixed.path("definition"), link.path("engine").asText()))
-            throw fail(409, "SESSION_ENGINE_MISMATCH");
+        requireSessionEngine(fixed.path("definition"), text(published, "release_engine"), link.path("engine").asText());
         return fixed;
     }
 
@@ -132,20 +170,22 @@ public final class PublishedExecution {
         return execution == null ? null : execution.sessionFiles();
     }
 
-    private JsonNode currentConfiguration(Accounts.Actor actor, String applicationId, boolean external)
+    private JsonNode currentConfigurationAfterAccess(Accounts.Actor actor, String applicationId, boolean external)
             throws Exception {
-        var published = current(actor, applicationId);
+        var published = currentAfterAccess(actor, applicationId);
         long revision = published.at("/release/configurationRevision").asLong();
         var fixed = configurations.get(actor.principal(), applicationId, revision);
         if (external && !ConfigurationStore.knowledgeBindings(fixed.path("definition")).isEmpty())
             throw fail(403, "KNOWLEDGE_VERIFIED_MEMBER_REQUIRED");
         if (!fixed.path("contentSha256").equals(published.at("/release/contentSha256")))
             throw fail(409, "PUBLICATION_CONFIGURATION_MISMATCH");
+        requirePublishedEngine(execution, fixed, published.path("engine").textValue());
         return fixed;
     }
 
     SessionFiles currentFiles(Accounts.Actor actor, String applicationId, boolean external) throws Exception {
-        var fixed = currentConfiguration(actor, applicationId, external);
+        access(actor, applicationId);
+        var fixed = currentConfigurationAfterAccess(actor, applicationId, external);
         return execution.publishedSessionFiles(fixed);
     }
 
@@ -158,11 +198,17 @@ public final class PublishedExecution {
             throws Exception {
         var published = configurations.byPlazaDeployment(actor.principal(), RequestFields.uuid(deployment), opening);
         if (execution == null || publications == null) throw fail(503, "AGENT_RUNTIME_UNAVAILABLE");
+        if (opening) {
+            var revision = published.revision();
+            var registration = revision.registration();
+            requirePublishedEngine(execution, revision.saved(),
+                    registration == null ? null : registration.path("engine").textValue());
+        }
         return published;
     }
 
     SessionFiles plazaFiles(Accounts.Actor actor, String deployment) throws Exception {
-        var published = currentPlaza(actor, deployment, false);
+        var published = currentPlaza(actor, deployment, true);
         return execution.publishedSessionFiles(published.revision().saved());
     }
 
@@ -225,7 +271,7 @@ public final class PublishedExecution {
                 sessionId = deterministic;
                 saved = verifyPublishedSession(actor, applicationId, existing);
             } else {
-                var fixed = currentConfiguration(actor, applicationId, external);
+                var fixed = currentConfigurationAfterAccess(actor, applicationId, external);
                 long revision = fixed.get("revision").asLong();
                 execution.checkPublishedAttachments(fixed, files);
                 var session = execution.createSession(actor.principal(), applicationId, revision, sessionKey);
