@@ -4,16 +4,20 @@
 
 | 内容 | 入口 |
 |---|---|
+| 客服 Agent 实测 | [2026-12-22 创建与多轮对话、修复 Debug 模型调用配对](changes/2026-12-22-customer-agent-debug.md) |
+| 创建助手故障处理 | [2026-12-22 区分运行服务不可用与整会话隔离失败](changes/2026-12-22-builder-admission.md) |
+| 智能体图标 | [2026-12-20 应用与成员的角色头像](changes/2026-12-20-agent-icons.md) |
 | Agent 对话与权限策略 | [2026-12-17 调试与广场对话、历史分页和回复顺序](changes/2026-12-17-agent-chat-workbench.md) · [历史会话接口](../studio-contracts/docs/agent-debug-sessions.md) |
 | Debug 与观测关联 | [2026-12-17 Trace ID、Session ID 与调试运行上报](changes/2026-12-17-debug-observation-correlation.md) |
-| 三底座会话与记忆 | [执行网关存储、原生压缩与 Redis](changes/2026-12-16-runtime-storage.md) |
+| 三底座会话与记忆 | [2026-12-19 Pi 与 ADK 预热、增量回复和发布](changes/2026-12-19-runtime-parity.md) · [执行网关存储、原生压缩与 Redis](changes/2026-12-16-runtime-storage.md) |
+| 智能体评测 | [2026-12-19 文档生成、整批确认与机评复核](changes/2026-12-19-evaluation-agents.md) · [接口约定](../studio-contracts/docs/evaluation-access.md) |
 | 评测与观测联调 | [2026-12-16 工作台鉴权、MySQL 专库与重启回读](changes/2026-12-16-eval-observation-preview.md) |
 | 工作树差异补齐 | [2026-12-16 外部 Agent 草稿、Anthropic 与数据库访问](changes/2026-12-16-worktree-integration.md) |
 | 本地产物与配置 | [2026-12-16 停止跟踪 output，隔离本机私密配置](changes/2026-12-16-local-artifacts.md) |
 | Agent 编排与发布 | [2026-12-16 配置校验、资源选择、版本与发布](changes/2026-12-16-agent-editor-release.md) · [开放接口调用说明](../studio-contracts/docs/external-agent-v1.md) |
 | 工程和服务边界 | [0001 后端依赖、配置与归档](decisions/0001-backend-boundaries.md) |
 | 评测服务 | [2026-12-16 统一使用 studio-eval-java](changes/2026-12-16-eval-service.md) |
-| A2UI 动态卡片 | [2026-12-15 接入官方 @a2ui/react 与动态拼装开关](changes/2026-12-15-a2ui-dynamic-cards.md) |
+| A2UI 动态卡片 | [2026-12-20 卡片库、草稿与空间发布](changes/2026-12-20-a2ui-card-library.md) · [2026-12-19 卡片设计助手与跨端视觉](changes/2026-12-19-a2ui-card-designer.md) · [2026-12-15 接入官方 @a2ui/react 与动态拼装开关](changes/2026-12-15-a2ui-dynamic-cards.md) |
 | 轻量知识库 | [2026-12-15 租户共享、文本检索、脚本分析和引用](changes/2026-12-15-knowledge.md) |
 | 部署后验收 | [项目与三底座沙箱检查清单](changes/2026-12-14-post-deployment.md) · [可填写的验收记录表](changes/2026-12-14-post-deployment.csv) |
 | AgentScope Java | [2026-12-13 升级到 2.0.5、构建与会话兼容](changes/2026-12-13-agentscope-2.0.5.md) |
@@ -26,7 +30,7 @@
 | Java 平台启动与运行 | [Spring Boot、线程池、日志和验收](changes/2026-12-13-platform-boot.md) |
 | 工作台登录 | [2026-12-13 验证码过期后随鼠标操作刷新](changes/2026-12-13-login-captcha.md) |
 | Skill 智能创建 | [2026-12-16 独立助手、流式执行、草稿调试与发布版评测](changes/2026-12-16-skill-builder-live.md) · [2026-12-15 对话生成、预览、沙箱验证和版本升级](changes/2026-12-15-skill-builder.md) |
-| 首页创建助手 | [2026-12-16 精简首页提示和入口](changes/2026-12-16-home-simplify.md) · [流式回复、执行底座和成员挂载](changes/2026-12-15-builder-stream-runtime-bindings.md) · [主从协作与配置预览](changes/2026-12-15-builder-supervisor-preview.md) · [2026-12-15 Responses 协议与真实草稿验证](changes/2026-12-15-builder-responses.md) · [手动编辑同步与个人默认模型](changes/2026-12-14-builder-sync.md) · [默认模型数据库增量](changes/2026-12-14-user-model-defaults-db.md) · [2026-12-14 数据库、内置助手与操场联调](changes/2026-12-14-builder-runtime.md) · [2026-12-13 对话创建、会话权限与内置智能体只读页](changes/2026-12-13-builder.md) |
+| 首页创建助手 | [2026-12-20 首页小熊、背景和管理入口](changes/2026-12-20-home-art.md) · [2026-12-16 精简首页提示和入口](changes/2026-12-16-home-simplify.md) · [流式回复、执行底座和成员挂载](changes/2026-12-15-builder-stream-runtime-bindings.md) · [主从协作与配置预览](changes/2026-12-15-builder-supervisor-preview.md) · [2026-12-15 Responses 协议与真实草稿验证](changes/2026-12-15-builder-responses.md) · [手动编辑同步与个人默认模型](changes/2026-12-14-builder-sync.md) · [默认模型数据库增量](changes/2026-12-14-user-model-defaults-db.md) · [2026-12-14 数据库、内置助手与操场联调](changes/2026-12-14-builder-runtime.md) · [2026-12-13 对话创建、会话权限与内置智能体只读页](changes/2026-12-13-builder.md) |
 | 智能体创建 | [团队委派确认与独立预览](changes/2026-12-14-agent-tool-confirmation.md) · [执行策略入库与验证](changes/2026-12-14-agent-strategy-storage.md) · [早期交互预览](changes/2026-12-14-agent-creation.md) |
 | 附件与图片识别 | [2026-12-15 私有附件管理、按需 OCR 与视觉问答](changes/2026-12-15-asset-analysis.md) |
 | 智能体验 | [2026-12-13 独立 H5 预览与已发布首页绑定](changes/2026-12-13-h5.md) |

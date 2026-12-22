@@ -11,6 +11,32 @@ test('model spans pair by actual reply ID across interleaved calls; missing IDs 
  assert.equal(nodes[0].id,'a');assert.equal(nodes[0].end,50);assert.equal(nodes[1].end,30);assert.equal(nodes[0].events.length,2);assert.equal(nodes[0].parentId,undefined);
 });
 
+test('isolated model requests within one reply pair by request ID across streamed events',()=>{
+ const payload={run_id:'run',officialSessionId:'session',reply_id:'same-reply',capture:{call:'not_captured'}};
+ const nodes=traceNodes([
+  {id:'a',seq:'1',eventType:'model.call.started',occurred_at:10,payload:{...payload,request_id:'first'}},
+  {id:'b',seq:'2',eventType:'model.call.started',occurred_at:20,payload:{...payload,request_id:'second'}},
+  {id:'delta',seq:'3',eventType:'agent.output.delta'},
+  {id:'c',seq:'4',eventType:'model.call.completed',occurred_at:30,payload:{...payload,request_id:'first'}},
+  {id:'d',seq:'5',eventType:'model.call.completed',occurred_at:50,payload:{...payload,request_id:'second'}},
+ ]);
+ assert.deepEqual(nodes.map(n=>n.events.map(e=>e.id)),[['a','c'],['b','d']]);
+ assert.deepEqual(nodes.map(n=>n.end),[30,50]);
+ assert.ok(nodes.every(n=>!n.callId&&!n.parentId));
+});
+
+test('request pairing respects run, session and explicit spans, leaving ambiguous evidence separate',()=>{
+ const payload={officialSessionId:'session',frameworkEvent:{request_id:'req'}};
+ const start={id:'s',seq:'1',type:'span.model_request_start',runId:'run',payload};
+ const end={...start,id:'e',seq:'3',type:'span.model_request_end'};
+ assert.equal(traceNodes([start,end]).length,1);
+ assert.equal(traceNodes([start,{...end,runId:'other'}]).length,2);
+ assert.equal(traceNodes([start,{...end,payload:{...payload,officialSessionId:'other'}}]).length,2);
+ assert.equal(traceNodes([start,{...end,payload:{}}]).length,2);
+ assert.equal(traceNodes([{...start,spanId:'x'},{...end,spanId:'y'}]).length,2);
+ assert.equal(traceNodes([start,{...start,id:'s2',seq:'2'},end]).length,3);
+});
+
 test('recorded timestamps and arguments-ready are never execution starts',()=>{
  assert.equal(executionTimestamp({id:'record',seq:'1',createdAt:1000}),undefined);
  assert.equal(executionTimestamp({id:'record',seq:'1',occurredAt:'2026-11-01T00:00:00Z',payload:{capture:{timing:'recorded_only'}}}),undefined);
