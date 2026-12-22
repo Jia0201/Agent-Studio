@@ -68,6 +68,7 @@ export const A2UI_DYNAMIC_CARD_PROMPT = `
 - 每张卡片通过 3 类消息组成：
   1. {"version":"1.0","createSurface":{"surfaceId":"<唯一ID>","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}}
   2. {"version":"1.0","updateComponents":{"surfaceId":"<唯一ID>","components":[...]}}
+     - 组件 id 仅使用英文字母、数字和下划线，不能以数字开头。保留范例的 createSurface.metadata.extensions.studioCard 配色和分栏子组件 weight。
      - 必须包含 id 为 "root" 的根组件（推荐 Card 包裹 Column）。
      - 组件扁平平铺，容器通过 id 引用子组件（Card 用 child，Column/Row/List 用 children 数组或 {"componentId":"...","path":"/items"} 模板）。
      - 可用官方基础组件：Card、Column、Row、List、Tabs、Modal、Divider、Text(text, variant: "body"|"caption")、Image(url, description, variant)、Icon(name)、Button(child, variant: "primary"|"default"|"borderless", action)、TextField(label, value, placeholder, variant)、CheckBox(label, value)、ChoicePicker(label, variant, options, value, displayStyle)、Slider(label, min, max, value)、DateTimeInput(value, enableDate, enableTime)。
@@ -130,7 +131,7 @@ export const DEFAULT_A2UI_WORKSPACE_SETTINGS: A2uiWorkspaceSettings = {
 
 export const a2uiCardGuideSchema = z
   .object({
-    name: z.string().trim().min(1, '请填写卡片范例名称').max(64, '名称不能超过 64 个字符'),
+    name: z.string().trim().min(1, '请填写卡片名称').max(64, '名称不能超过 64 个字符'),
     category: z.enum(A2UI_CARD_CATEGORIES).default('general'),
     description: z
       .string()
@@ -139,15 +140,37 @@ export const a2uiCardGuideSchema = z
       .max(500, '说明不能超过 500 个字符'),
     sampleData: z
       .record(z.string(), z.unknown())
-      .refine((value) => JSON.stringify(value).length <= 32768, '业务样例 JSON 最多 32KB')
+      .refine((value) => new TextEncoder().encode(JSON.stringify(value)).length <= 32768, '业务样例 JSON 最多 32KB')
       .default({}),
-    a2uiJsonl: z.string().trim().min(1, 'A2UI 范例内容不能为空').max(65536, 'A2UI 范例最多 64KB'),
+    a2uiJsonl: z.string().trim().min(1, '请先选择模板或填写卡片内容').max(65536, 'A2UI 范例最多 64KB'),
   })
   .strict();
 
 export type A2uiCardGuide = z.infer<typeof a2uiCardGuideSchema>;
 
+export type A2uiCardStatus = 'draft' | 'published' | 'modified';
+
+export interface A2uiCardListParams {
+  search: string;
+  category: A2uiCardCategory | 'all';
+  status: A2uiCardStatus | 'all';
+  page: number;
+  pageSize: number;
+}
+
+export interface A2uiCardPage {
+  items: A2uiCardGuideRecord[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
 export interface A2uiCardGuideRecord {
+  status: A2uiCardStatus;
+  canEdit: boolean;
+  publishedRevision?: number | null;
+  publishedVersionId?: string | null;
+  publishedAt?: string | null;
   id: string;
   revision: number;
   versionId: string;
@@ -162,6 +185,18 @@ export interface A2uiWorkspaceSettingsRecord {
   updatedAt: string | null;
 }
 
+const cardColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, '请输入六位十六进制色值');
+export const a2uiCardDesignSchema = z.object({
+  primaryColor: cardColor.optional(),
+  accentColor: cardColor.optional(),
+  visual: z.enum(['delivery', 'receipt', 'trend', 'spotlight', 'plain', 'calendar', 'ticket', 'profile', 'progress', 'bars', 'notice']).optional(),
+  layout: z.enum(['stack', 'split', 'metrics']).optional(),
+  leftPercent: z.literal([30, 40, 50, 60, 70]).optional(),
+}).strict().refine(value => value.leftPercent === undefined || value.layout === 'split',
+  '只有双栏布局可以指定数据比例');
+
+export type A2uiCardDesign = z.infer<typeof a2uiCardDesignSchema>;
+
 export const a2uiGenerateCardRequestSchema = z
   .object({
     deploymentId: z.uuid(),
@@ -170,9 +205,14 @@ export const a2uiGenerateCardRequestSchema = z
     scenario: z.string().trim().min(1, '请描述业务场景和期望的交互按钮').max(1500),
     sampleData: z
       .record(z.string(), z.unknown())
-      .refine((value) => JSON.stringify(value).length <= 32768, '业务样例 JSON 最多 32KB'),
+      .refine((value) => new TextEncoder().encode(JSON.stringify(value)).length <= 32768, '业务样例 JSON 最多 32KB')
+      .optional(),
+    currentJsonl: z.string().trim().min(1).max(65536).optional(),
+    instruction: z.string().trim().min(1).max(1500).optional(),
+    design: a2uiCardDesignSchema.optional(),
   })
-  .strict();
+  .strict()
+  .refine(value => !value.instruction || value.currentJsonl, '修改前请先生成或载入卡片');
 
 export type A2uiGenerateCardRequest = z.infer<typeof a2uiGenerateCardRequestSchema>;
 
@@ -182,17 +222,42 @@ const RADIUS_MAP: Record<A2uiWorkspaceSettings['borderRadius'], string> = {
   lg: '16px',
 };
 
+function onColor(hex: string) {
+  const [r, g, b] = [1, 3, 5].map(start => {
+    const c = parseInt(hex.slice(start, start + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? '#000000' : '#ffffff';
+}
+
+// studioCard is a vendor extension. Only validated color tokens reach CSS.
 export function a2uiThemeCssVars(
-  settings: Partial<A2uiWorkspaceSettings> | null | undefined
+  settings: Partial<A2uiWorkspaceSettings> | null | undefined,
+  design?: unknown
 ): Record<string, string> {
-  const color =
-    settings?.primaryColor && /^#[0-9a-fA-F]{6}$/.test(settings.primaryColor)
-      ? settings.primaryColor
-      : DEFAULT_A2UI_WORKSPACE_SETTINGS.primaryColor;
+  const card = a2uiCardDesignSchema.safeParse(design).data;
+  const color = card?.primaryColor ?? cardColor.safeParse(settings?.primaryColor).data
+    ?? DEFAULT_A2UI_WORKSPACE_SETTINGS.primaryColor;
+  const accent = card?.accentColor ?? color;
+  const foreground = onColor(color);
   const radius = RADIUS_MAP[settings?.borderRadius ?? 'md'] ?? '12px';
   const compact = settings?.density === 'compact';
   return {
     '--a2ui-color-primary': color,
+    '--a2ui-color-accent': accent,
+    '--a2ui-color-on-primary': foreground,
+    '--a2ui-color-primary-hover': `color-mix(in srgb, ${color} 90%, ${foreground === '#ffffff' ? 'black' : 'white'})`,
+    '--a2ui-color-surface': '#ffffff',
+    '--a2ui-color-on-surface': '#182233',
+    '--a2ui-color-on-secondary': '#25334a',
+    '--a2ui-color-secondary-hover': '#f1f4f8',
+    '--a2ui-color-border': '#dce1ea',
+    '--a2ui-icon-color': accent,
+    '--a2ui-text-color-text': '#182233',
+    '--a2ui-text-caption-color': '#596579',
+    '--a2ui-tabs-header-color-active': foreground === '#ffffff' ? color : '#182233',
+    '--a2ui-card-background': `linear-gradient(90deg, ${color}, ${accent}) top / 100% 3px no-repeat, linear-gradient(165deg, ${accent}0c, #ffffff 45%) #ffffff`,
+    '--a2ui-card-padding': compact ? '14px' : '20px',
     '--a2ui-border-radius': radius,
     '--a2ui-spacing-m': compact ? '6px' : '10px',
     '--a2ui-spacing-l': compact ? '10px' : '16px',
@@ -250,6 +315,29 @@ function sanitizeNode(value: unknown, depth = 0): { ok: boolean; value: unknown 
   return { ok: false, value: null };
 }
 
+// Early Studio presets used kebab-case component IDs, rejected by the v1 renderer.
+// Map references only. Never rewrite surface IDs, user data, paths or action names.
+function repairLegacyIds(components: unknown[]) {
+  const identifier = (value: unknown) =>
+    typeof value === 'string' && value.includes('-') && /^[A-Za-z_][A-Za-z0-9_-]*$/.test(value)
+      ? 'studioLegacy_' + value.replaceAll('_', '_u').replaceAll('-', '_h') : value;
+  for (const item of components) {
+    if (!item || typeof item !== 'object') continue;
+    const node = item as A2uiEnvelope;
+    for (const key of ['id', 'child', 'trigger', 'content']) {
+      if (key in node) node[key] = identifier(node[key]);
+    }
+    if (Array.isArray(node.children)) node.children = node.children.map(identifier);
+    else if (node.children && typeof node.children === 'object' && 'componentId' in node.children)
+      node.children.componentId = identifier(node.children.componentId);
+    if (Array.isArray(node.tabs)) {
+      for (const tab of node.tabs) {
+        if (tab && typeof tab === 'object' && 'child' in tab) tab.child = identifier(tab.child);
+      }
+    }
+  }
+}
+
 function normalizeMessage(raw: unknown): A2uiEnvelope | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const sanitized = sanitizeNode(raw);
@@ -285,6 +373,12 @@ function normalizeMessage(raw: unknown): A2uiEnvelope | null {
     }
   }
 
+  if (record.version === '1.0') {
+    for (const body of [record.createSurface, record.updateComponents]) {
+      if (body && typeof body === 'object' && 'components' in body && Array.isArray(body.components))
+        repairLegacyIds(body.components);
+    }
+  }
   return record;
 }
 
@@ -309,8 +403,8 @@ function enforceSurfaceLimits(messages: A2uiEnvelope[]): A2uiEnvelope[] {
       surfaces.add(surfaceId);
     }
 
-    if (msg.updateComponents && typeof msg.updateComponents === 'object') {
-      const comps = (msg.updateComponents as Record<string, unknown>).components;
+    if (msg.updateComponents || msg.createSurface) {
+      const comps = envelope?.components;
       if (Array.isArray(comps)) {
         const nextCount = (componentCounts.get(surfaceId) ?? 0) + comps.length;
         if (nextCount > A2UI_MAX_COMPONENTS_PER_SURFACE) continue;
@@ -325,7 +419,11 @@ function enforceSurfaceLimits(messages: A2uiEnvelope[]): A2uiEnvelope[] {
 /**
  * Parses an A2UI payload in JSON array, single JSON object, `{ messages: [...] }`, or JSONL format.
  */
-export function parseA2uiMessages(source: string): A2uiEnvelope[] {
+export function parseA2uiMessages(source: string, { strict = false } = {}): A2uiEnvelope[] {
+  const checked = (list: A2uiEnvelope[]) => {
+    const accepted = enforceSurfaceLimits(list);
+    return strict && accepted.length !== list.length ? [] : accepted;
+  };
   const trimmed = source.trim();
   if (!trimmed || trimmed.length > A2UI_MAX_PAYLOAD_BYTES) return [];
 
@@ -339,7 +437,7 @@ export function parseA2uiMessages(source: string): A2uiEnvelope[] {
         : [parsed];
     const normalized = list.map(normalizeMessage).filter((item): item is A2uiEnvelope => item !== null);
     if (normalized.length > 0 && normalized.length === list.length) {
-      return enforceSurfaceLimits(normalized);
+      return checked(normalized);
     }
   } catch {
     // Fall through to JSONL parsing.
@@ -358,11 +456,13 @@ export function parseA2uiMessages(source: string): A2uiEnvelope[] {
       const parsed: unknown = JSON.parse(line);
       const normalized = normalizeMessage(parsed);
       if (normalized) collected.push(normalized);
+      else if (strict) return [];
     } catch {
-      // Ignore incomplete trailing line during streaming.
+      // Only streaming callers tolerate an incomplete line.
+      if (strict) return [];
     }
   }
-  return enforceSurfaceLimits(collected);
+  return checked(collected);
 }
 
 const CLOSED_FENCE_RE = /```(a2ui|json)\s*\r?\n([\s\S]*?)```/gi;
@@ -476,17 +576,88 @@ export interface A2uiDemoPreset {
   jsonl: string;
 }
 
+// Keep sample fields and @path bindings in sync. Each block starts with the node
+// referenced by its parent, followed by its flat Basic Catalog descendants.
+type PresetBinding = { '@path': string };
+type PresetNode = { id: string; component: 'Text' | 'Row' | 'Column' | 'Button' | 'Divider' |
+  'CheckBox' | 'ChoicePicker' | 'TextField' } & A2uiEnvelope;
+type PresetBlock = [PresetNode, ...PresetNode[]];
+
+function presetText(id: string, text: string | PresetBinding, variant: 'body' | 'caption' = 'body'): PresetBlock {
+  return [{ id, component: 'Text', text, variant }];
+}
+
+function presetRow(id: string, ...blocks: PresetBlock[]): PresetBlock {
+  return [
+    { id, component: 'Row', justify: 'spaceBetween', align: 'center', children: blocks.map(([node]) => node.id) },
+    ...blocks.flat(),
+  ];
+}
+
+function presetMetric(id: string, label: string, value: PresetBinding, weight = 1): PresetBlock {
+  return [
+    { id, component: 'Column', weight, children: [id + '_label', id + '_value'] },
+    ...presetText(id + '_label', label, 'caption'),
+    ...presetText(id + '_value', value),
+  ];
+}
+
+function presetButton(
+  name: string, label: string, userMessage: string, context: Record<string, PresetBinding>,
+  variant: 'primary' | 'default' = 'primary'
+): PresetBlock {
+  return [
+    { id: name, component: 'Button', child: name + '_label', variant, weight: 1,
+      action: { event: { name, userMessage, context } } },
+    ...presetText(name + '_label', label),
+  ];
+}
+
+function presetChoice(id: string, label: string, options: string[], value: PresetBinding): PresetBlock {
+  return [{ id, component: 'ChoicePicker', variant: 'mutuallyExclusive', displayStyle: 'chips',
+    label, options: options.map(item => ({ value: item, label: item })), value }];
+}
+
+function businessPreset<T extends Record<string, unknown>>({
+  design, header, body, ...preset
+}: Omit<A2uiDemoPreset, 'jsonl' | 'sampleData'> & {
+  sampleData: T;
+  design: A2uiCardDesign;
+  header?: (data: T) => {
+    label: string; value: string; detail: string;
+    steps?: string[]; activeStep?: number; series?: number[]; captions?: string[];
+  };
+  body: (bind: (field: keyof T & string) => PresetBinding, data: T) => PresetBlock[];
+}): A2uiDemoPreset {
+  const surfaceId = preset.id;
+  const blocks = body(field => ({ '@path': '/' + field }), preset.sampleData);
+  const components = [
+    { id: 'root', component: 'Card', child: 'body' },
+    { id: 'body', component: 'Column', children: blocks.map(([node]) => node.id) },
+    ...blocks.flat(),
+  ];
+  const value = { ...preset.sampleData, studioVisual: header?.(preset.sampleData) };
+  const jsonl = [
+    { createSurface: { surfaceId, catalogId: A2UI_V1_BASIC_CATALOG_ID, metadata: { extensions: { studioCard: design } } } },
+    { updateComponents: { surfaceId, components } },
+    { updateDataModel: { surfaceId, path: '/', value } },
+  ].map(message => JSON.stringify({ version: A2UI_PROTOCOL_VERSION, ...message })).join('\n');
+  return { ...preset, jsonl };
+}
+
 export const A2UI_DEMO_PRESETS: readonly A2uiDemoPreset[] = [
   {
     id: 'order-detail',
     title: '订单详情动态卡片',
     category: 'order',
     subtitle: 'MCP / HTTP 查单后动态拼装',
-    description: '当用户查询订单状态、实付金额、预计送达时间或需要申请售后/查看物流时参考此卡片布局。',
+    description: '查询订单时展示实付金额、配送进度和预计送达时间，支持查看物流与申请售后。',
     sampleData: {
       order: {
         id: 'ORD-20261215-8842',
         status: '运输中 · 顺丰速运',
+        latestEvent: '已离开杭州转运中心，发往上海',
+        stages: ['已下单', '已发货', '运输中', '已签收'],
         item: 'AI Studio 智能硬件开发套件 × 1',
         amount: 1299,
         currency: 'CNY',
@@ -498,35 +669,34 @@ export const A2UI_DEMO_PRESETS: readonly A2uiDemoPreset[] = [
     jsonl: [
       JSON.stringify({
         version: '1.0',
-        createSurface: { surfaceId: 'order-card', catalogId: A2UI_V1_BASIC_CATALOG_ID },
+        createSurface: { surfaceId: 'order-card', catalogId: A2UI_V1_BASIC_CATALOG_ID, metadata: { extensions: { studioCard: { visual: 'delivery', layout: 'split', leftPercent: 60 } } } },
       }),
       JSON.stringify({
         version: '1.0',
         updateComponents: {
           surfaceId: 'order-card',
           components: [
-            { id: 'root', component: 'Card', child: 'card-body' },
-            { id: 'card-body', component: 'Column', children: ['header-row', 'order-sub', 'div-1', 'meta-row', 'addr-text', 'div-2', 'actions-row'] },
-            { id: 'header-row', component: 'Row', justify: 'spaceBetween', align: 'center', children: ['title', 'status'] },
+            { id: 'root', component: 'Card', child: 'card_body' },
+            { id: 'card_body', component: 'Column', children: ['meta_row', 'div_1', 'header_row', 'order_sub', 'addr_text', 'actions_row'] },
+            { id: 'header_row', component: 'Row', justify: 'spaceBetween', align: 'center', children: ['title', 'status'] },
             { id: 'title', component: 'Text', text: { '@path': '/order/title' } },
             { id: 'status', component: 'Text', text: { '@path': '/order/statusLabel' }, variant: 'caption' },
-            { id: 'order-sub', component: 'Text', text: { '@path': '/order/subtitle' }, variant: 'caption' },
-            { id: 'div-1', component: 'Divider' },
-            { id: 'meta-row', component: 'Row', justify: 'spaceBetween', children: ['amount-col', 'eta-col'] },
-            { id: 'amount-col', component: 'Column', children: ['amount-label', 'amount-val'] },
-            { id: 'amount-label', component: 'Text', text: '实付金额', variant: 'caption' },
-            { id: 'amount-val', component: 'Text', text: { '@path': '/order/amountText' } },
-            { id: 'eta-col', component: 'Column', children: ['eta-label', 'eta-val'] },
-            { id: 'eta-label', component: 'Text', text: '预计送达', variant: 'caption' },
-            { id: 'eta-val', component: 'Text', text: { '@path': '/order/eta' } },
-            { id: 'addr-text', component: 'Text', text: { '@path': '/order/address' }, variant: 'caption' },
-            { id: 'div-2', component: 'Divider' },
-            { id: 'actions-row', component: 'Row', justify: 'end', children: ['btn-refund', 'btn-track'] },
-            { id: 'btn-refund-label', component: 'Text', text: '申请售后' },
+            { id: 'order_sub', component: 'Text', text: { '@path': '/order/subtitle' }, variant: 'caption' },
+            { id: 'div_1', component: 'Divider' },
+            { id: 'meta_row', component: 'Row', justify: 'spaceBetween', children: ['amount_col', 'eta_col'] },
+            { id: 'amount_col', component: 'Column', weight: 60, children: ['amount_label', 'amount_val'] },
+            { id: 'amount_label', component: 'Text', text: '实付金额', variant: 'caption' },
+            { id: 'amount_val', component: 'Text', text: { '@path': '/order/amountText' } },
+            { id: 'eta_col', component: 'Column', weight: 40, children: ['eta_label', 'eta_val'] },
+            { id: 'eta_label', component: 'Text', text: '预计送达', variant: 'caption' },
+            { id: 'eta_val', component: 'Text', text: { '@path': '/order/eta' } },
+            { id: 'addr_text', component: 'Text', text: { '@path': '/order/address' }, variant: 'caption' },
+            { id: 'actions_row', component: 'Row', justify: 'end', children: ['btn_refund', 'btn_track'] },
+            { id: 'btn_refund_label', component: 'Text', text: '申请售后' },
             {
-              id: 'btn-refund',
+              id: 'btn_refund',
               component: 'Button',
-              child: 'btn-refund-label',
+              child: 'btn_refund_label',
               variant: 'default',
               action: {
                 event: {
@@ -536,11 +706,11 @@ export const A2UI_DEMO_PRESETS: readonly A2uiDemoPreset[] = [
                 },
               },
             },
-            { id: 'btn-track-label', component: 'Text', text: '查看实时物流' },
+            { id: 'btn_track_label', component: 'Text', text: '查看实时物流' },
             {
-              id: 'btn-track',
+              id: 'btn_track',
               component: 'Button',
-              child: 'btn-track-label',
+              child: 'btn_track_label',
               variant: 'primary',
               action: {
                 event: {
@@ -559,12 +729,16 @@ export const A2UI_DEMO_PRESETS: readonly A2uiDemoPreset[] = [
           surfaceId: 'order-card',
           path: '/',
           value: {
+            studioVisual: {
+              label: '顺丰速运  ·  在途包裹', value: '包裹正在赶来', detail: '已离开杭州转运中心，发往上海',
+              steps: ['已下单', '已发货', '运输中', '已签收'], activeStep: 2,
+            },
             order: {
               id: 'ORD-20261215-8842',
-              title: '**订单 #ORD-20261215-8842**',
-              statusLabel: '运输中 · 顺丰速运',
+              title: '**订单 ORD-20261215-8842**',
+              statusLabel: '运输中',
               subtitle: 'AI Studio 智能硬件开发套件 × 1',
-              amountText: '**¥ 1,299.00**',
+              amountText: '**¥ 1,299**',
               eta: '明天 14:00 前',
               carrier: 'SF-Express',
               address: '收货地址：上海市浦东新区张江高科技园区科苑路 88 号',
@@ -579,7 +753,7 @@ export const A2UI_DEMO_PRESETS: readonly A2uiDemoPreset[] = [
     title: '交互式审批表单卡片',
     category: 'approval',
     subtitle: '双向数据绑定 + 提交回传',
-    description: '当涉及工单退款审批、权限复核等需要用户选择处理结论并填写备注提交的场景时参考此卡片布局。',
+    description: '审批退款申请时，选择处理结论，填写备注并确认是否通知用户。',
     sampleData: {
       ticketId: 'TK-9041',
       refundAmount: 180,
@@ -590,19 +764,17 @@ export const A2UI_DEMO_PRESETS: readonly A2uiDemoPreset[] = [
     jsonl: [
       JSON.stringify({
         version: '1.0',
-        createSurface: { surfaceId: 'approval-card', catalogId: A2UI_V1_BASIC_CATALOG_ID },
+        createSurface: { surfaceId: 'approval-card', catalogId: A2UI_V1_BASIC_CATALOG_ID, metadata: { extensions: { studioCard: { visual: 'receipt', primaryColor: '#087963', accentColor: '#38b790', layout: 'stack' } } } },
       }),
       JSON.stringify({
         version: '1.0',
         updateComponents: {
           surfaceId: 'approval-card',
           components: [
-            { id: 'root', component: 'Card', child: 'form-col' },
-            { id: 'form-col', component: 'Column', children: ['form-title', 'form-desc', 'priority-picker', 'comment-input', 'notify-check', 'submit-row'] },
-            { id: 'form-title', component: 'Text', text: '**工单退款审批确认**' },
-            { id: 'form-desc', component: 'Text', text: '客户申请部分退款 ¥ 180.00，请选择处理结论并填写备注。', variant: 'caption' },
+            { id: 'root', component: 'Card', child: 'form_col' },
+            { id: 'form_col', component: 'Column', children: ['priority_picker', 'comment_input', 'notify_check', 'submit_row'] },
             {
-              id: 'priority-picker',
+              id: 'priority_picker',
               component: 'ChoicePicker',
               label: '审批结论',
               variant: 'mutuallyExclusive',
@@ -615,7 +787,7 @@ export const A2UI_DEMO_PRESETS: readonly A2uiDemoPreset[] = [
               value: { '@path': '/form/decision' },
             },
             {
-              id: 'comment-input',
+              id: 'comment_input',
               component: 'TextField',
               label: '审批备注',
               placeholder: '输入说明，提交后会回传给智能体…',
@@ -623,17 +795,17 @@ export const A2UI_DEMO_PRESETS: readonly A2uiDemoPreset[] = [
               value: { '@path': '/form/comment' },
             },
             {
-              id: 'notify-check',
+              id: 'notify_check',
               component: 'CheckBox',
               label: '处理完成后自动发送短信通知用户',
               value: { '@path': '/form/notifyUser' },
             },
-            { id: 'submit-row', component: 'Row', justify: 'end', children: ['submit-btn'] },
-            { id: 'submit-label', component: 'Text', text: '提交审批结果' },
+            { id: 'submit_row', component: 'Row', children: ['submit_btn'] },
+            { id: 'submit_label', component: 'Text', text: '提交审批结果' },
             {
-              id: 'submit-btn',
+              id: 'submit_btn', weight: 1,
               component: 'Button',
-              child: 'submit-label',
+              child: 'submit_label',
               variant: 'primary',
               action: {
                 event: {
@@ -657,6 +829,7 @@ export const A2UI_DEMO_PRESETS: readonly A2uiDemoPreset[] = [
           surfaceId: 'approval-card',
           path: '/',
           value: {
+            studioVisual: { label: '退款申请  ·  待审批', value: '¥ 180.00', detail: '物流签收异常  ·  工单 TK-9041' },
             form: {
               decision: ['approve'],
               comment: '核验物流签收异常，同意原路退回',
@@ -672,10 +845,11 @@ export const A2UI_DEMO_PRESETS: readonly A2uiDemoPreset[] = [
     title: '多视图数据分析卡片',
     category: 'analytics',
     subtitle: 'Tabs + List 数据模板',
-    description: '当汇总多维经营指标、异常预警或对比报表时参考此卡片布局，使用 Tabs 分组展示并附带导出动作。',
+    description: '汇总订单量、成交额和履约率。可切换到异常预警，导出待处理的订单。',
     sampleData: {
       date: '2026-12-15',
-      kpi: { orders: 1284, gmv: 428900, fulfillmentRate: '98.4%' },
+      dailyGmv: [206100, 244500, 200000, 299800, 310200, 269000, 349700, 311500, 390200, 349500, 383900, 428900],
+      kpi: { orders: 1284, gmv: 428900, average: 334.03, fulfillmentRate: '98.4%' },
       alerts: [
         { region: 'east-china', message: '华东仓 3 笔订单超时未揽收（> 12h）', count: 3 },
         { region: 'all', message: '售后待审工单 2 笔，建议今日内处理', count: 2 },
@@ -684,42 +858,41 @@ export const A2UI_DEMO_PRESETS: readonly A2uiDemoPreset[] = [
     jsonl: [
       JSON.stringify({
         version: '1.0',
-        createSurface: { surfaceId: 'metrics-card', catalogId: A2UI_V1_BASIC_CATALOG_ID },
+        createSurface: { surfaceId: 'metrics-card', catalogId: A2UI_V1_BASIC_CATALOG_ID, metadata: { extensions: { studioCard: { visual: 'trend', primaryColor: '#6745ac', accentColor: '#ea795d', layout: 'metrics' } } } },
       }),
       JSON.stringify({
         version: '1.0',
         updateComponents: {
           surfaceId: 'metrics-card',
           components: [
-            { id: 'root', component: 'Card', child: 'report-col' },
-            { id: 'report-col', component: 'Column', children: ['report-title', 'report-tabs'] },
-            { id: 'report-title', component: 'Text', text: '**今日订单经营看板**' },
+            { id: 'root', component: 'Card', child: 'report_col' },
+            { id: 'report_col', component: 'Column', children: ['report_tabs'] },
             {
-              id: 'report-tabs',
+              id: 'report_tabs',
               component: 'Tabs',
               tabs: [
-                { title: '核心指标', child: 'kpi-row' },
-                { title: '异常预警', child: 'alerts-col' },
+                { title: '核心指标', child: 'kpi_row' },
+                { title: '异常预警', child: 'alerts_col' },
               ],
             },
-            { id: 'kpi-row', component: 'Row', justify: 'spaceBetween', children: ['kpi-1', 'kpi-2', 'kpi-3'] },
-            { id: 'kpi-1', component: 'Column', children: ['kpi-1-l', 'kpi-1-v'] },
-            { id: 'kpi-1-l', component: 'Text', text: '成交单量', variant: 'caption' },
-            { id: 'kpi-1-v', component: 'Text', text: { '@path': '/kpi/orders' } },
-            { id: 'kpi-2', component: 'Column', children: ['kpi-2-l', 'kpi-2-v'] },
-            { id: 'kpi-2-l', component: 'Text', text: 'GMV', variant: 'caption' },
-            { id: 'kpi-2-v', component: 'Text', text: { '@path': '/kpi/gmv' } },
-            { id: 'kpi-3', component: 'Column', children: ['kpi-3-l', 'kpi-3-v'] },
-            { id: 'kpi-3-l', component: 'Text', text: '履约及时率', variant: 'caption' },
-            { id: 'kpi-3-v', component: 'Text', text: { '@path': '/kpi/fulfillment' } },
-            { id: 'alerts-col', component: 'Column', children: ['alert-1', 'alert-2', 'export-btn'] },
-            { id: 'alert-1', component: 'Text', text: '• 华东仓 3 笔订单超时未揽收（> 12h）' },
-            { id: 'alert-2', component: 'Text', text: '• 售后待审工单 2 笔，建议今日内处理' },
-            { id: 'export-label', component: 'Text', text: '导出异常订单明细' },
+            { id: 'kpi_row', component: 'Row', justify: 'spaceBetween', children: ['kpi_1', 'kpi_2', 'kpi_3'] },
+            { id: 'kpi_1', component: 'Column', children: ['kpi_1_l', 'kpi_1_v'] },
+            { id: 'kpi_1_l', component: 'Text', text: '成交单量', variant: 'caption' },
+            { id: 'kpi_1_v', component: 'Text', text: { '@path': '/kpi/orders' } },
+            { id: 'kpi_2', component: 'Column', children: ['kpi_2_l', 'kpi_2_v'] },
+            { id: 'kpi_2_l', component: 'Text', text: '客单价', variant: 'caption' },
+            { id: 'kpi_2_v', component: 'Text', text: { '@path': '/kpi/average' } },
+            { id: 'kpi_3', component: 'Column', children: ['kpi_3_l', 'kpi_3_v'] },
+            { id: 'kpi_3_l', component: 'Text', text: '履约及时率', variant: 'caption' },
+            { id: 'kpi_3_v', component: 'Text', text: { '@path': '/kpi/fulfillment' } },
+            { id: 'alerts_col', component: 'Column', children: ['alert_1', 'alert_2', 'export_btn'] },
+            { id: 'alert_1', component: 'Text', text: '• 华东仓 3 笔订单超时未揽收（> 12h）' },
+            { id: 'alert_2', component: 'Text', text: '• 售后待审工单 2 笔，建议今日内处理' },
+            { id: 'export_label', component: 'Text', text: '导出异常订单明细' },
             {
-              id: 'export-btn',
+              id: 'export_btn',
               component: 'Button',
-              child: 'export-label',
+              child: 'export_label',
               variant: 'default',
               action: {
                 event: {
@@ -738,9 +911,14 @@ export const A2UI_DEMO_PRESETS: readonly A2uiDemoPreset[] = [
           surfaceId: 'metrics-card',
           path: '/',
           value: {
+            studioVisual: {
+              label: '今日成交额  ·  元', value: '428,900', detail: '较昨日 +11.72%',
+              series: [206100, 244500, 200000, 299800, 310200, 269000, 349700, 311500, 390200, 349500, 383900, 428900],
+              captions: ['12/04', '12/05', '12/06', '12/07', '12/08', '12/09', '12/10', '12/11', '12/12', '12/13', '12/14', '12/15'],
+            },
             kpi: {
               orders: '**1,284 单**',
-              gmv: '**¥ 428,900**',
+              average: '**¥ 334.03**',
               fulfillment: '**98.4%**',
             },
           },
@@ -748,4 +926,163 @@ export const A2UI_DEMO_PRESETS: readonly A2uiDemoPreset[] = [
       }),
     ].join('\n'),
   },
+  businessPreset({
+    id: 'meeting-invite', title: '日程邀约', category: 'general',
+    subtitle: '会议邀请与提醒', description: '列出会议时间、地点与议题，参会人可以接受邀请、设置提醒或建议改期。',
+    design: { visual: 'calendar', layout: 'stack', primaryColor: '#b94149', accentColor: '#fa9446' },
+    sampleData: {
+      meetingId: 'MTG-1222', topic: '产品评审会', date: '12 月 22 日 · 周二', time: '14:00 – 14:45 · 北京时间',
+      room: '晴川会议室 · 3 楼', host: '陈欣发起', agenda: '评审移动端首页，确认首批上线范围。', remind: true,
+    },
+    header: d => ({ label: d.date, value: d.topic, detail: d.time }),
+    body: bind => [
+      presetRow('meeting', presetText('room', bind('room')), presetText('host', bind('host'), 'caption')),
+      presetText('agenda', bind('agenda'), 'caption'),
+      [{ id: 'reminder', component: 'CheckBox', label: '提前 15 分钟提醒我', value: bind('remind') }],
+      presetRow('actions',
+        presetButton('suggest_time', '建议改期', '请查找双方其他可用时段', { meetingId: bind('meetingId') }, 'default'),
+        presetButton('accept_invite', '接受邀请', '确认参会并按选择设置提醒', { meetingId: bind('meetingId'), remind: bind('remind') })),
+    ],
+  }),
+  businessPreset({
+    id: 'event-ticket', title: '活动入场券', category: 'order',
+    subtitle: '演出场次与座位', description: '购票后核对演出时间、场馆、座位与入场口，可查询交通路线和检票要求。',
+    design: { visual: 'ticket', layout: 'split', leftPercent: 60, primaryColor: '#4336a1', accentColor: '#e35395' },
+    sampleData: {
+      ticketId: 'EVT-2612', event: '冬日爵士夜', session: '12 月 26 日 · 19:30', venue: '上海 · 星河剧场',
+      seat: 'B 区 12 排 08 座', gate: '东门 2 号口', admission: '19:00 开始检票，请携带购票时使用的证件。',
+    },
+    header: d => ({ label: d.venue, value: d.event, detail: d.session }),
+    body: bind => [
+      presetRow('seating', presetMetric('seat', '座位', bind('seat'), 60), presetMetric('gate', '入场口', bind('gate'), 40)),
+      [{ id: 'rule', component: 'Divider' }],
+      presetText('admission', bind('admission'), 'caption'),
+      presetRow('actions',
+        presetButton('admission_policy', '检票须知', '查询本场演出的检票要求', { ticketId: bind('ticketId') }, 'default'),
+        presetButton('venue_route', '怎么去', '查询到场馆入口的公共交通路线', { venue: bind('venue'), gate: bind('gate') })),
+    ],
+  }),
+  businessPreset({
+    id: 'customer-profile', title: '客户名片', category: 'general',
+    subtitle: '客户档案与跟进', description: '查看客户所属公司、上次沟通记录和下次回访时间，也可以直接补充跟进备注。',
+    design: { visual: 'profile', layout: 'stack', primaryColor: '#006675', accentColor: '#37b3bc' },
+    sampleData: {
+      customerId: 'CRM-0651', name: '林若舟', position: '桥岸科技 · 采购总监', segment: '重点客户 · 华东',
+      lastVisit: '12 月 16 日沟通', summary: '已确认试用 30 个席位，等待分店名单。', nextVisit: '12 月 23 日', note: '',
+    },
+    header: d => ({ label: d.segment, value: d.name, detail: d.position }),
+    body: bind => [
+      presetText('last_visit', bind('lastVisit'), 'caption'),
+      presetText('summary', bind('summary')),
+      presetRow('schedule', presetText('next_label', '下次回访', 'caption'), presetText('next_date', bind('nextVisit'))),
+      [{ id: 'note', component: 'TextField', label: '跟进备注', placeholder: '记录本次沟通要点', value: bind('note') }],
+      presetRow('actions',
+        presetButton('visit_history', '沟通历史', '查看该客户的历史沟通记录', { customerId: bind('customerId') }, 'default'),
+        presetButton('add_note', '记录跟进', '添加这条客户跟进备注', { customerId: bind('customerId'), note: bind('note') })),
+    ],
+  }),
+  businessPreset({
+    id: 'project-progress', title: '项目进度', category: 'general',
+    subtitle: '里程碑与待办', description: '标明当前阶段、计划上线时间和阻塞事项，一键调出项目待办或整理进展周报。',
+    design: { visual: 'progress', layout: 'split', leftPercent: 50, primaryColor: '#166344', accentColor: '#8bbf4f' },
+    sampleData: {
+      projectId: 'PRJ-207', title: '门店小程序', stages: ['立项', '设计', '开发', '联调', '上线'], current: 3,
+      completed: 21, total: 28, owner: '周予安', launch: '12 月 30 日', blocker: '会员积分接口待联调，影响 2 项测试。',
+    },
+    header: d => ({
+      label: '项目里程碑', value: d.title, detail: '已完成 ' + d.completed + ' / ' + d.total + ' 项任务',
+      steps: d.stages, activeStep: d.current,
+    }),
+    body: bind => [
+      presetRow('plan', presetMetric('owner', '负责人', bind('owner'), 50), presetMetric('launch', '计划上线', bind('launch'), 50)),
+      presetText('blocker', bind('blocker'), 'caption'),
+      presetRow('actions',
+        presetButton('project_digest', '整理周报', '根据项目记录整理本周进展和风险', { projectId: bind('projectId') }, 'default'),
+        presetButton('project_tasks', '查看待办', '列出当前阶段待处理的任务', { projectId: bind('projectId'), stage: bind('current') })),
+    ],
+  }),
+  businessPreset({
+    id: 'regional-sales', title: '区域销量', category: 'analytics',
+    subtitle: '区域对比与明细', description: '按区域对比销量，选择其中一个区域，继续查看各门店的销售明细。',
+    design: { visual: 'bars', layout: 'metrics', primaryColor: '#3456bb', accentColor: '#10afb2' },
+    sampleData: {
+      period: '12 月 1 日至 15 日', total: '4,820 件', regions: ['华东', '华南', '华北', '西南', '华中'],
+      units: [1480, 1130, 960, 740, 510], selected: ['华东'],
+    },
+    header: d => ({ label: '各区域销量合计', value: d.total, detail: d.period, series: d.units, captions: d.regions }),
+    body: (bind, d) => [
+      presetChoice('region', '查看哪个区域？', d.regions, bind('selected')),
+      presetRow('actions', presetButton('store_sales', '查看门店销量', '按门店展示所选区域的销量',
+        { period: bind('period'), region: bind('selected') })),
+    ],
+  }),
+  businessPreset({
+    id: 'incident-alert', title: '运维告警', category: 'approval',
+    subtitle: '告警阈值与排查', description: '异常发生时对比实测值与告警阈值，按事件查询监控曲线或转交值班人员。',
+    design: { visual: 'notice', layout: 'split', leftPercent: 50, primaryColor: '#b53223', accentColor: '#ef8617' },
+    sampleData: {
+      incidentId: 'INC-4026', level: 'P1 · 待处理', issue: '支付回调延迟', duration: '已持续 5 分钟',
+      actual: '1,280 ms', threshold: '500 ms', scope: '影响华东区订单服务，部分订单状态更新延迟。',
+    },
+    header: d => ({ label: d.level, value: d.issue, detail: d.duration }),
+    body: bind => [
+      presetRow('values', presetMetric('actual', 'P95 延迟', bind('actual'), 50), presetMetric('limit', '告警阈值', bind('threshold'), 50)),
+      presetText('scope', bind('scope'), 'caption'),
+      presetRow('actions',
+        presetButton('incident_chart', '监控曲线', '查看该告警最近一小时的监控曲线', { incidentId: bind('incidentId') }, 'default'),
+        presetButton('assign_on_call', '转交值班', '将此告警转给当班工程师处理', { incidentId: bind('incidentId') })),
+    ],
+  }),
+  businessPreset({
+    id: 'member-benefits', title: '会员权益', category: 'general',
+    subtitle: '积分余额与奖励', description: '展示会员等级、可用奖励和积分到期提醒，支持查看积分流水和领取权益。',
+    design: { visual: 'spotlight', layout: 'metrics', primaryColor: '#644121', accentColor: '#efb64b' },
+    sampleData: {
+      membershipId: 'MBR-607', club: '山屿咖啡', tier: '金卡会员', expires: '有效至 2027 年 6 月',
+      points: '1,860', vouchers: '3 张', drinks: '2 杯', reminder: '本月底有 200 积分到期，可兑换一份甜品。',
+    },
+    header: d => ({ label: d.club, value: d.tier, detail: d.expires }),
+    body: bind => [
+      presetRow('balance', presetMetric('points', '可用积分', bind('points')),
+        presetMetric('coupons', '优惠券', bind('vouchers')), presetMetric('drinks', '赠饮', bind('drinks'))),
+      [{ id: 'rule', component: 'Divider' }],
+      presetText('reminder', bind('reminder'), 'caption'),
+      presetRow('actions',
+        presetButton('points_history', '积分明细', '查看本月积分收支明细', { membershipId: bind('membershipId') }, 'default'),
+        presetButton('list_rewards', '可领权益', '列出当前可领取的会员权益及兑换条件', { membershipId: bind('membershipId') })),
+    ],
+  }),
+  businessPreset({
+    id: 'service-feedback', title: '服务评价', category: 'form',
+    subtitle: '满意度与回访意愿', description: '服务结束后收集满意度和具体建议，由用户决定是否愿意接受回访。',
+    design: { visual: 'plain', layout: 'stack', primaryColor: '#b02f6a', accentColor: '#f08fac' },
+    sampleData: { caseId: 'CS-6728', topic: '配送咨询 · 工单 CS-6728', rating: [], comment: '', allowFollowUp: false },
+    body: bind => [
+      presetText('heading', '**本次服务体验如何？**'),
+      presetText('topic', bind('topic'), 'caption'),
+      presetChoice('rating', '满意度', ['满意', '一般', '不满意'], bind('rating')),
+      [{ id: 'comment', component: 'TextField', variant: 'longText', label: '补充建议（选填）',
+        placeholder: '哪些地方还可以改进？', value: bind('comment') }],
+      [{ id: 'follow_up', component: 'CheckBox', label: '我愿意接受回访', value: bind('allowFollowUp') }],
+      presetRow('actions', presetButton('submit_feedback', '提交评价', '提交本次服务评价', {
+        caseId: bind('caseId'), rating: bind('rating'), comment: bind('comment'), allowFollowUp: bind('allowFollowUp'),
+      })),
+    ],
+  }),
+  businessPreset({
+    id: 'weekly-expenses', title: '支出走势', category: 'analytics',
+    subtitle: '每周预算与支出', description: '查看一周内每天的支出和剩余预算，按支出类别进一步查询账单。',
+    design: { visual: 'trend', layout: 'metrics', primaryColor: '#005a62', accentColor: '#71d7ba' },
+    sampleData: {
+      week: '12 月 7 日至 13 日', total: '¥ 2,380', daily: [260, 320, 140, 490, 210, 580, 380],
+      days: ['周一', '周二', '周三', '周四', '周五', '周六', '周日'],
+      budget: '¥ 3,000', remaining: '¥ 620', average: '¥ 340',
+    },
+    header: d => ({ label: '本周支出 · 元', value: d.total, detail: d.week, series: d.daily, captions: d.days }),
+    body: bind => [
+      presetRow('budget', presetMetric('budget_total', '周预算', bind('budget')),
+        presetMetric('budget_left', '剩余额度', bind('remaining')), presetMetric('average', '日均支出', bind('average'))),
+      presetRow('actions', presetButton('expense_breakdown', '查看分类账单', '按支出类别汇总本周账单', { week: bind('week') })),
+    ],
+  }),
 ];

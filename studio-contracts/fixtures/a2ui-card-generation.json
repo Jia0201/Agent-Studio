@@ -1,0 +1,17 @@
+{
+  "valid": [
+    {"deploymentId":"11111111-1111-4111-8111-111111111111","scenario":"生成订单卡，显示预计送达时间"},
+    {"deploymentId":"11111111-1111-4111-8111-111111111111","scenario":"展示本周营业情况","design":{"visual":"spotlight","primaryColor":"#154d69","accentColor":"#007756","layout":"split","leftPercent":60},"sampleData":{"sales":809,"count":32},"currentJsonl":"{\"version\":\"1.0\",\"createSurface\":{\"surfaceId\":\"s\",\"catalogId\":\"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json\",\"components\":[{\"id\":\"root\",\"component\":\"Text\",\"text\":\"周报\"}]}}","instruction":"左侧突出营业额，右侧显示订单量"},
+    {"deploymentId":"11111111-1111-4111-8111-111111111111","scenario":"比较各地区销售额","design":{"visual":"bars"}},
+    {"deploymentId":"11111111-1111-4111-8111-111111111111","scenario":"展示项目当前阶段","design":{"visual":"progress"}}
+  ],
+  "invalid": [
+    {"deploymentId":"11111111-1111-4111-8111-111111111111","scenario":"测试","design":{"visual":"custom-html"}},
+    {"deploymentId":"11111111-1111-4111-8111-111111111111","scenario":"测试","design":{"primaryColor":"red"}},
+    {"deploymentId":"11111111-1111-4111-8111-111111111111","scenario":"测试","design":{"layout":"stack","leftPercent":60}},
+    {"deploymentId":"11111111-1111-4111-8111-111111111111","scenario":"测试","design":{"layout":"split","leftPercent":90}},
+    {"deploymentId":"11111111-1111-4111-8111-111111111111","scenario":"测试","instruction":"修改"},
+    {"deploymentId":"11111111-1111-4111-8111-111111111111","scenario":"测试","agentId":"outside"},
+    {"deploymentId":"11111111-1111-4111-8111-111111111111","scenario":"测试","sampleData":[]}
+  ]
+}

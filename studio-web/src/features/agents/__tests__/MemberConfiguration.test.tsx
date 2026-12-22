@@ -35,6 +35,22 @@ describe('成员配置渐进披露',()=>{
   const multi={...draft,members:[...draft.members,{...draft.members[0],key:'worker'}]};
   expect(singleMemberDraft(multi)).toBe(multi);
  });
+ it('仅列出空间已发布卡片，保留旧引用的移除入口，不展示工作稿内容',()=>{
+  const client=new QueryClient();
+  client.setQueryData(['studio-a2ui','cards','published'],{items:[
+   {id:'published-id',document:{name:'已发布的订单',category:'order'}},
+  ]});
+  const member={key:'main',name:'客服',role:'assistant',systemPrompt:'',deploymentId:null,skillVersionIds:[],
+   mcpConnectionIds:[],memoryResourceIds:[],a2uiEnabled:true,a2uiCardIds:['published-id','private-old-id-819620']};
+  const html=renderToStaticMarkup(createElement(QueryClientProvider,{client,children:createElement(MemberConfiguration,{
+   definition:{kind:'single',templateKey:'single',members:[member]},selectedKey:'main',deployments:[],
+   onSelect:()=>{},onChange:()=>{},onSave:()=>{},saving:false,dirty:false,
+  })}));
+  expect(html).toContain('已发布的订单');
+  expect(html).toContain('尾号 819620');
+  expect(html).not.toContain('private-old-id');
+  expect(html.match(/移除此引用/g)).toHaveLength(1);
+ });
  it('折叠区域不预先挂载其参数或资源内容',()=>{
   const html=renderToStaticMarkup(createElement(MemberConfigSection,{label:'MCP 工具',children:createElement('p',null,'资源详情只在展开后显示')}));
   expect(html).toContain('<summary>MCP 工具</summary>');

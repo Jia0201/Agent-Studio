@@ -37,7 +37,7 @@ export const experienceBuildNavPages: StudioPage[] = [
 export const experienceDetailPages: StudioPage[] = [
   {
     id: 'P27',
-    label: '结果卡片编辑',
+    label: '卡片设计',
     group: '建设',
     href: '/cards/edit',
     parent: 'P25',

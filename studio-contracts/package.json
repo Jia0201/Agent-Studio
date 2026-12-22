@@ -10,6 +10,8 @@
     "README.md"
   ],
   "exports": {
+    "./a2ui-visual": "./typescript/a2ui-visual.ts",
+    "./a2ui-visual.css": "./typescript/a2ui-visual.css",
     "./a2ui": "./typescript/a2ui.ts",
     "./mcp/workspace": "./typescript/mcp/workspace.ts",
     "./h5-control": "./typescript/h5-control.ts",

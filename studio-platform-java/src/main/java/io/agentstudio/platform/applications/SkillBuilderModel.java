@@ -9,13 +9,19 @@ import io.agentstudio.platform.resources.Resources;
 
 import java.util.function.Consumer;
 
-/** Skills use a distinct AgentScope definition. Existing single-shot callers retain their own path. */
+/** Skills and cards have independent server-owned AgentScope definitions. */
 @FunctionalInterface
 public interface SkillBuilderModel {
     String generate(Accounts.Actor actor, String deployment, String prompt, String context, String key)
             throws Exception;
 
     record Generation(String text, boolean observed) {}
+
+    default String createCard(
+            Accounts.Actor actor, String deployment, String prompt, String context, String key)
+            throws Exception {
+        return generate(actor, deployment, prompt, context, key);
+    }
 
     default Generation createSkill(Accounts.Actor actor, String deployment, String prompt, String context,
             String key, String requestKey, Consumer<String> delta, BuilderRunRecords records) throws Exception {
@@ -39,6 +45,15 @@ public interface SkillBuilderModel {
                     String key) throws Exception {
                 catalog(actor, deployment);
                 return execution.builderRuntime(resources).generate(actor, deployment, prompt, context, key).text();
+            }
+
+            @Override
+            public String createCard(
+                    Accounts.Actor actor, String deployment, String prompt, String context, String key)
+                    throws Exception {
+                catalog(actor, deployment);
+                return execution.builderRuntime(resources)
+                        .generateCard(actor, deployment, prompt, context, key).text();
             }
 
             @Override

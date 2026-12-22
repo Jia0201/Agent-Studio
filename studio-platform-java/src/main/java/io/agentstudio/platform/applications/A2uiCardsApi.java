@@ -9,23 +9,26 @@ import com.sun.net.httpserver.HttpExchange;
 
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.identity.Passwords;
+import io.agentstudio.platform.persistence.ConfigurationSecrets;
 import io.agentstudio.platform.persistence.ConfigurationStore;
+import io.agentstudio.platform.persistence.Jdbc;
+import io.agentstudio.platform.resources.A2uiCardDirectory;
 import io.agentstudio.platform.resources.Resources;
 import io.agentstudio.platform.transport.HttpApi;
 import io.agentstudio.platform.validation.RequestFields;
 
 import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
 import java.util.*;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
  * Workspace-scoped A2UI theme/catalog settings, reusable Few-Shot business card guides,
- * and real-model A2UI card generation.
+ * and the private card design agent.
  */
 public final class A2uiCardsApi {
     public static final String SETTINGS_KIND = "a2ui-settings";
-    public static final String GUIDE_KIND = "a2ui-card-guide";
+    public static final String GUIDE_KIND = A2uiCardDirectory.KIND;
 
     public static final List<String> ALL_BASIC_COMPONENTS =
             List.of(
@@ -49,16 +52,9 @@ public final class A2uiCardsApi {
                     "DateTimeInput");
 
     public static final Set<String> REQUIRED_COMPONENTS = Set.of("Card", "Column", "Row", "Text");
-    public static final Set<String> CATEGORIES =
-            Set.of("order", "approval", "analytics", "form", "general");
+    public static final Set<String> CATEGORIES = A2uiCardDirectory.CATEGORIES;
 
     private static final Pattern HEX_COLOR = Pattern.compile("^#[0-9a-fA-F]{6}$");
-    private static final Pattern FENCE_A2UI =
-            Pattern.compile("(?is)```(?:a2ui|json)\\s*\\r?\\n([\\s\\S]*?)```");
-    private static final Pattern UNSAFE_URL =
-            Pattern.compile("(?i)(?:javascript|vbscript|data\\s*:\\s*text/html)\\s*:");
-    private static final Set<String> FORBIDDEN_TOKENS =
-            Set.of("__proto__", "prototype", "constructor");
 
     final Resources resources;
     final SkillBuilderModel model;
@@ -84,14 +80,33 @@ public final class A2uiCardsApi {
             }
         }
         if (path.equals("/studio/a2ui/cards")) {
-            if (method.equals("GET")) return HttpApi.ok(listCards(a));
+            if (method.equals("GET")) return HttpApi.ok(listCards(a, HttpApi.query(x.getRequestURI().getRawQuery())));
             if (method.equals("POST")) return new HttpApi.Result(201, saveCard(a, null, null, key, HttpApi.body(x)));
         }
-        if (path.equals("/studio/a2ui/cards/generate") && method.equals("POST")) {
+        if (path.equals("/studio/a2ui/cards/generate")) {
+            x.getResponseHeaders().set("Cache-Control", "private, no-store");
+            if (!method.equals("GET") && !method.equals("POST")) throw fail(405, "METHOD_NOT_ALLOWED");
+            if (x.getRequestURI().getRawQuery() != null) throw fail(400, "INVALID_QUERY");
+            var keys = x.getRequestHeaders().get("Idempotency-Key");
+            if (keys == null || keys.size() != 1) throw fail(400, "IDEMPOTENCY_KEY_REQUIRED");
+            if (method.equals("GET"))
+                return HttpApi.ok(new A2uiGenerationReceipt(resources, a, key).read());
             return HttpApi.ok(generateCard(a, key, HttpApi.body(x)));
         }
         if (path.startsWith("/studio/a2ui/cards/")) {
             String[] p = path.split("/");
+            if (p.length == 6 && p[5].equals("publish")) {
+                if (!method.equals("POST")) throw fail(405, "METHOD_NOT_ALLOWED");
+                if (x.getRequestURI().getRawQuery() != null) throw fail(400, "INVALID_QUERY");
+                var headers = x.getRequestHeaders();
+                if (headers.getOrDefault("Idempotency-Key", List.of()).size() != 1)
+                    throw fail(400, "IDEMPOTENCY_KEY_REQUIRED");
+                if (headers.getOrDefault("If-Match", List.of()).size() != 1)
+                    throw fail(400, "EXPECTED_REVISION_REQUIRED");
+                if (x.getRequestBody().read() != -1) throw fail(400, "UNEXPECTED_BODY");
+                return HttpApi.ok(publishCard(a, RequestFields.uuid(p[4]),
+                        RequestFields.revision(headers.getFirst("If-Match")), key));
+            }
             if (p.length == 5) {
                 String id = RequestFields.uuid(p[4]);
                 if (method.equals("GET")) return HttpApi.ok(getCard(a, id));
@@ -224,6 +239,10 @@ public final class A2uiCardsApi {
     }
 
     public ObjectNode validateCardGuide(JsonNode input) {
+        return validateCardGuide(input, null);
+    }
+
+    private ObjectNode validateCardGuide(JsonNode input, List<String> allowed) {
         if (input == null || !input.isObject()) throw fail(400, "INVALID_A2UI_CARD_GUIDE");
         fields(input, "name", "category", "description", "sampleData", "a2uiJsonl");
         String name = required(input, "name", 64);
@@ -232,8 +251,7 @@ public final class A2uiCardsApi {
         String description = required(input, "description", 500);
         String a2uiJsonl = required(input, "a2uiJsonl", 65536);
 
-        if (UNSAFE_URL.matcher(a2uiJsonl).find()) throw fail(400, "UNSAFE_A2UI_URL");
-        validateA2uiJsonlSafety(a2uiJsonl);
+        A2uiCardDesigner.validateGuide(a2uiJsonl, allowed);
 
         JsonNode sampleData = input.path("sampleData");
         if (sampleData.isMissingNode() || sampleData.isNull()) {
@@ -241,6 +259,7 @@ public final class A2uiCardsApi {
         } else if (!sampleData.isObject()) {
             throw fail(400, "INVALID_SAMPLE_DATA");
         }
+        ConfigurationSecrets.check(sampleData);
         try {
             if (ConfigurationStore.JSON
                             .writeValueAsString(sampleData)
@@ -264,161 +283,109 @@ public final class A2uiCardsApi {
         return doc;
     }
 
-    private static void validateA2uiJsonlSafety(String raw) {
-        int validLines = 0;
-        String trimmed = raw.trim();
-        // Accept JSON array or JSONL
-        try {
-            JsonNode parsed = ConfigurationStore.JSON.readTree(trimmed);
-            if (parsed != null && parsed.isArray()) {
-                for (JsonNode node : parsed) {
-                    checkNodeSafe(node);
-                    validLines++;
-                }
-                if (validLines == 0) throw fail(400, "INVALID_A2UI_JSONL");
-                return;
-            }
-            if (parsed != null && parsed.isObject()) {
-                checkNodeSafe(parsed);
-                return;
-            }
-        } catch (ConfigurationStore.Failure e) {
-            throw e;
-        } catch (Exception ignored) {
-            // Fall through to JSONL line-by-line check
-        }
-        for (String line : trimmed.split("\\r?\\n")) {
-            String s = line.trim();
-            if (s.isEmpty()) continue;
-            try {
-                JsonNode node = ConfigurationStore.JSON.readTree(s);
-                if (node == null || !node.isObject()) throw fail(400, "INVALID_A2UI_JSONL");
-                checkNodeSafe(node);
-                validLines++;
-            } catch (ConfigurationStore.Failure e) {
-                throw e;
-            } catch (Exception e) {
-                throw fail(400, "INVALID_A2UI_JSONL");
-            }
-        }
-        if (validLines == 0) throw fail(400, "INVALID_A2UI_JSONL");
-    }
-
-    private static void checkNodeSafe(JsonNode node) {
-        if (node == null) return;
-        if (node.isObject()) {
-            var it = node.fields();
-            while (it.hasNext()) {
-                var entry = it.next();
-                String key = entry.getKey();
-                if (FORBIDDEN_TOKENS.contains(key)) throw fail(400, "UNSAFE_A2UI_PATH");
-                JsonNode val = entry.getValue();
-                if ((key.equals("path") || key.equals("@path")) && val.isTextual()) {
-                    for (String seg : val.asText().split("/")) {
-                        if (FORBIDDEN_TOKENS.contains(seg)) throw fail(400, "UNSAFE_A2UI_PATH");
-                    }
-                }
-                if ((key.equals("url") || key.equals("href"))
-                        && val.isTextual()
-                        && UNSAFE_URL.matcher(val.asText()).find()) {
-                    throw fail(400, "UNSAFE_A2UI_URL");
-                }
-                checkNodeSafe(val);
-            }
-        } else if (node.isArray()) {
-            for (JsonNode child : node) checkNodeSafe(child);
-        }
-    }
-
-    private static ObjectNode cardRecord(JsonNode resource) {
-        var out = ConfigurationStore.JSON.createObjectNode();
-        out.put("id", resource.path("id").asText());
-        out.put("revision", resource.path("revision").asLong());
-        out.put("versionId", resource.path("versionId").asText());
-        out.set("document", resource.path("document").deepCopy());
-        out.put("createdAt", resource.path("createdAt").asText());
-        out.put("updatedAt", resource.path("updatedAt").asText(resource.path("createdAt").asText()));
-        return out;
-    }
-
     public Map<String, Object> listCards(Accounts.Actor a) throws Exception {
-        var items = new ArrayList<JsonNode>();
-        for (var value : resources.list(a, GUIDE_KIND)) items.add(cardRecord(value));
-        return Map.of("items", items);
+        return listCards(a, Map.of());
+    }
+
+    public Map<String, Object> listCards(Accounts.Actor a, Map<String, String> query) throws Exception {
+        return A2uiCardDirectory.list(resources, a, query);
     }
 
     public ObjectNode getCard(Accounts.Actor a, String id) throws Exception {
-        return cardRecord(resources.get(a, GUIDE_KIND, id));
+        return A2uiCardDirectory.get(resources, a, id);
+    }
+
+    private static ObjectNode cardBody(ObjectNode document) {
+        var body = ConfigurationStore.JSON.createObjectNode();
+        for (String field : List.of("name", "description", "category"))
+            body.put(field, document.get(field).asText());
+        body.set("document", document);
+        return body;
+    }
+
+    private static ObjectNode draftPublication(JsonNode previous) {
+        var publication = ConfigurationStore.JSON.createObjectNode().put("version", 0);
+        if (previous == null) return publication;
+        long revision = previous.path("revision").asLong();
+        // An old private example may already be attached. Preserve just that historical
+        // revision for its owner, never as a workspace publication.
+        if (!previous.has("publication")) return publication.put("legacyRevision", revision);
+        if (previous.at("/publication/version").asLong() == revision) {
+            return publication.put("version", revision)
+                    .put("versionId", previous.path("versionId").asText())
+                    .put("updatedAt", previous.path("updatedAt").asText());
+        }
+        return (ObjectNode) previous.get("publication").deepCopy();
     }
 
     public ObjectNode saveCard(
             Accounts.Actor a, String id, Long revision, String key, JsonNode input)
             throws Exception {
-        var doc = validateCardGuide(input);
+        var doc = validateCardGuide(input, allowedComponents(getSettings(a).path("settings")));
         if (id != null && (revision == null || revision < 1))
             throw fail(400, "EXPECTED_REVISION_REQUIRED");
-        var body = ConfigurationStore.JSON.createObjectNode();
-        body.put("name", doc.path("name").asText());
-        body.put("description", doc.path("description").asText());
-        body.put("category", doc.path("category").asText());
-        body.set("document", doc);
-        if (key != null && !key.isBlank()) {
-            RequestFields.requestKey(key);
-            String scopeKey =
-                    Passwords.digest(
-                            a.tenantId()
-                                    + ":"
-                                    + a.spaceId()
-                                    + ":a2ui-card-save:"
-                                    + Objects.toString(id, "new"));
-            String digest =
-                    Passwords.digest(
-                            json(
-                                    node(
-                                            Map.of(
-                                                    "expectedRevision",
-                                                    revision == null ? 0L : revision,
-                                                    "document",
-                                                    doc))));
-            return (ObjectNode)
-                    resources.db.tx(
-                            c -> {
-                                resources.writeContext(c, a);
-                                var prev =
-                                        one(
-                                                c,
-                                                "SELECT digest,response_json FROM"
-                                                        + " studio_biz_request_view WHERE"
-                                                        + " actor_id=? AND scope_id=? AND"
-                                                        + " request_key=?",
-                                                a.userId(),
-                                                scopeKey,
-                                                key);
-                                if (prev != null) {
-                                    if (!text(prev, "digest").equals(digest))
-                                        throw fail(409, "IDEMPOTENCY_CONFLICT");
-                                    return ConfigurationStore.JSON.readTree(
-                                            text(prev, "response_json"));
-                                }
-                                var saved =
-                                        cardRecord(
-                                                resources.save(
-                                                        c, a, GUIDE_KIND, id, body, revision));
-                                update(
-                                        c,
-                                        "INSERT INTO studio_biz_request_view"
-                                                + " (actor_id,scope_id,request_key,digest,response_json)"
-                                                + " VALUES (?,?,?,?,?)",
-                                        a.userId(),
-                                        scopeKey,
-                                        key,
-                                        digest,
-                                        document(c, json(saved)));
-                                return saved;
-                            });
-        }
-        return resources.db.tx(
-                c -> cardRecord(resources.save(c, a, GUIDE_KIND, id, body, revision)));
+        var request = node(Map.of("expectedRevision", revision == null ? 0L : revision, "document", doc));
+        return once(a, "save:" + Objects.toString(id, "new"), key, request, c -> {
+            var previous = id == null ? null : resources.get(c, a, GUIDE_KIND, id, null, true);
+            var body = cardBody(doc);
+            body.set("publication", draftPublication(previous));
+            return A2uiCardDirectory.record(resources.save(c, a, GUIDE_KIND, id, body, revision), true);
+        });
+    }
+
+    public ObjectNode publishCard(Accounts.Actor a, String id, long revision, String key)
+            throws Exception {
+        RequestFields.requestKey(key);
+        if (revision < 1) throw fail(400, "EXPECTED_REVISION_REQUIRED");
+        return once(a, "publish:" + id, key, node(Map.of("expectedRevision", revision)), c -> {
+            var current = resources.get(c, a, GUIDE_KIND, id, null, true);
+            if (current.path("revision").asLong() != revision)
+                throw fail(409, "RESOURCE_VERSION_CONFLICT");
+            if (current.at("/publication/version").asLong() == revision)
+                return A2uiCardDirectory.record(current, true);
+            var doc = validateCardGuide(current.path("document"), currentComponents(c, a));
+            var body = cardBody(doc);
+            body.putObject("publication").put("version", revision + 1);
+            var published = resources.save(c, a, GUIDE_KIND, id, body, revision);
+            audit(c, a, "a2ui.card.published", id);
+            return A2uiCardDirectory.record(published, true);
+        });
+    }
+
+    private List<String> currentComponents(Connection c, Accounts.Actor a) throws Exception {
+        var row = one(c, """
+                SELECT id FROM studio_res_item_view WHERE kind=? AND tenant_id=? AND space_id=?
+                AND owner_id=? AND deleted=FALSE ORDER BY created_at,id LIMIT 1 FOR UPDATE
+                """, SETTINGS_KIND, a.tenantId(), a.spaceId(), a.userId());
+        if (row == null) return ALL_BASIC_COMPONENTS;
+        return allowedComponents(resources.get(c, a, SETTINGS_KIND, text(row, "id"), null, true)
+                .path("settings"));
+    }
+
+    private ObjectNode once(Accounts.Actor a, String operation, String key, JsonNode request,
+            Jdbc.Work<ObjectNode> work) throws Exception {
+        if (key == null || key.isBlank()) return resources.db.tx(work);
+        RequestFields.requestKey(key);
+        String scope = Passwords.digest(a.tenantId() + ":" + a.spaceId() + ":a2ui-card-" + operation);
+        String digest = Passwords.digest(json(request));
+        return resources.db.tx(c -> {
+            resources.writeContext(c, a);
+            var prior = one(c, """
+                    SELECT digest,response_json FROM studio_biz_request_view
+                    WHERE actor_id=? AND scope_id=? AND request_key=? FOR UPDATE
+                    """, a.userId(), scope, key);
+            if (prior != null) {
+                if (!text(prior, "digest").equals(digest)) throw fail(409, "IDEMPOTENCY_CONFLICT");
+                var saved = (ObjectNode) ConfigurationStore.JSON.readTree(text(prior, "response_json"));
+                return saved.has("status") ? saved : A2uiCardDirectory.record(saved, true);
+            }
+            var saved = work.run(c);
+            update(c, """
+                    INSERT INTO studio_biz_request_view (actor_id,scope_id,request_key,digest,response_json)
+                    VALUES (?,?,?,?,?)
+                    """, a.userId(), scope, key, digest, document(c, json(saved)));
+            return saved;
+        });
     }
 
     public Map<String, Object> deleteCard(Accounts.Actor a, String id) throws Exception {
@@ -432,77 +399,32 @@ public final class A2uiCardsApi {
         return Map.of("deleted", true, "id", id);
     }
 
-    public ObjectNode generateCard(Accounts.Actor a, String key, JsonNode input) throws Exception {
-        if (model == null) throw fail(503, "BUILDER_RUNTIME_UNAVAILABLE");
-        if (input == null || !input.isObject()) throw fail(400, "INVALID_GENERATE_REQUEST");
-        fields(input, "deploymentId", "name", "category", "scenario", "sampleData");
-        String deploymentId = RequestFields.uuid(required(input, "deploymentId", 64));
-        String scenario = required(input, "scenario", 1500);
-        JsonNode sampleData = input.path("sampleData");
-        if (!sampleData.isObject()) throw fail(400, "SAMPLE_DATA_OBJECT_REQUIRED");
-        String sampleJson = ConfigurationStore.JSON.writeValueAsString(sampleData);
-        if (sampleJson.getBytes(StandardCharsets.UTF_8).length > 32768)
-            throw fail(400, "SAMPLE_DATA_TOO_LARGE");
-
-        String requestKey =
-                (key != null && key.matches("[A-Za-z0-9._:-]{1,120}"))
-                        ? key
-                        : "a2ui-gen-" + UUID.randomUUID();
-
-        var settings = getSettings(a).path("settings");
-        List<String> allowed = new ArrayList<>();
-        for (var c : settings.path("allowedComponents")) allowed.add(c.asText());
-        if (allowed.isEmpty()) allowed.addAll(ALL_BASIC_COMPONENTS);
-
-        String prompt =
-                """
-                你是 Agent Studio 的 A2UI v1.0 动态卡片架构师。
-                请根据用户提供的「业务场景描述」和「真实业务 JSON 样例」，输出一份可直接被官方 @a2ui/react 渲染的 A2UI v1.0 JSONL。
-
-                严格要求：
-                1. 只输出一个 ```a2ui 代码块，代码块内为 JSONL（每行一条严格合法的 JSON），不要输出多余解释。
-                2. 必须包含且仅包含以下 3 条消息：
-                   - 第 1 行：{"version":"1.0","createSurface":{"surfaceId":"card-preview","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}}
-                   - 第 2 行：{"version":"1.0","updateComponents":{"surfaceId":"card-preview","components":[...]}}
-                   - 第 3 行：{"version":"1.0","updateDataModel":{"surfaceId":"card-preview","path":"/","value":{...}}}
-                3. 组件必须包含 id="root" 的根组件（推荐 Card 包裹 Column），组件扁平平铺，通过 id 引用子节点。
-                4. 仅允许使用当前空间白名单内的官方组件：%s
-                5. Text 的 variant 仅支持 "body" 或 "caption"；Button 的 variant 仅支持 "primary"、"default"、"borderless"，且 Button 必须包含 child（指向一个 Text 组件 id）和 action: {"event":{"name":"...","userMessage":"...","context":{...}}}。
-                6. 业务数据通过 {"@path":"/字段"} 绑定到第 3 行的 updateDataModel，严禁编造样例中不存在的敏感信息。
-                """
-                        .formatted(String.join(", ", allowed));
-
-        String userContext =
-                "卡片名称："
-                        + input.path("name").asText("业务动态卡片")
-                        + "\n业务场景与交互需求：\n"
-                        + scenario
-                        + "\n\n业务接口返回的 JSON 样例：\n"
-                        + sampleJson;
-
-        String rawText = model.generate(a, deploymentId, prompt, userContext, requestKey);
-        String extracted = extractA2uiJsonl(rawText);
-        if (extracted.isBlank()) throw fail(422, "MODEL_DID_NOT_RETURN_VALID_A2UI");
-        validateA2uiJsonlSafety(extracted);
-
-        var out = ConfigurationStore.JSON.createObjectNode();
-        out.put("a2uiJsonl", extracted);
-        out.put("rawText", rawText == null ? "" : rawText);
-        ArrayNode allowedOut = out.putArray("allowedComponents");
-        for (String name : allowed) allowedOut.add(name);
-        return out;
+    public static String systemPrompt() {
+        return A2uiCardDesigner.PROMPT;
     }
 
-    static String extractA2uiJsonl(String text) {
-        if (text == null || text.isBlank()) return "";
-        Matcher matcher = FENCE_A2UI.matcher(text);
-        if (matcher.find()) {
-            return matcher.group(1).trim();
+    private static List<String> allowedComponents(JsonNode settings) {
+        var allowed = new ArrayList<String>();
+        for (var item : settings.path("allowedComponents")) {
+            if (!ALL_BASIC_COMPONENTS.contains(item.asText())) throw fail(400, "UNKNOWN_A2UI_COMPONENT");
+            allowed.add(item.asText());
         }
-        String trimmed = text.trim();
-        if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
-            return trimmed;
-        }
-        return "";
+        if (!allowed.containsAll(REQUIRED_COMPONENTS)) throw fail(400, "CORE_A2UI_COMPONENTS_REQUIRED");
+        return allowed;
+    }
+
+    public ObjectNode generateCard(Accounts.Actor a, String key, JsonNode input) throws Exception {
+        if (model == null) throw fail(503, "BUILDER_RUNTIME_UNAVAILABLE");
+        var receipt = new A2uiGenerationReceipt(resources, a, key);
+        var original = A2uiCardDesigner.validateRequest(input);
+        return receipt.once(input, () -> {
+            var settings = getSettings(a).path("settings");
+            var allowed = allowedComponents(settings);
+            String prompt = systemPrompt() + "\n当前空间仅允许以下组件：" + String.join(", ", allowed);
+            var answer = model.createCard(a, input.path("deploymentId").asText(), prompt,
+                    A2uiCardDesigner.context(input, settings),
+                    RequestFields.versionId(a, "a2ui-design/" + key, input));
+            return A2uiCardDesigner.answer(answer, original, input.path("design"), allowed);
+        });
     }
 }

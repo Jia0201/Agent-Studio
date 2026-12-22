@@ -69,6 +69,10 @@ public final class ExecutionResources {
         return resources.list(a, kind);
     }
 
+    public JsonNode attachedCard(WorkspacePrincipal principal, String id) throws Exception {
+        return A2uiCardDirectory.forAgent(resources, actor(principal), id);
+    }
+
     public JsonNode optionalResource(WorkspacePrincipal p, String kind, String id) throws Exception {
         try {
             return currentResource(p, kind, id);

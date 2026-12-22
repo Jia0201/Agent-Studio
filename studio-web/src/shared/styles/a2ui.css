@@ -13,18 +13,34 @@
 }
 
 .a2ui-surface-host {
+  color-scheme: light;
   min-width: 0;
   max-width: 100%;
-  --a2ui-color-primary: #2563eb;
-  --a2ui-color-on-primary: #ffffff;
-  --a2ui-color-surface: #ffffff;
-  --a2ui-color-surface-container: #f8fafc;
-  --a2ui-color-on-surface: #0f172a;
-  --a2ui-color-on-surface-variant: #475569;
-  --a2ui-color-outline: #cbd5e1;
-  --a2ui-color-outline-variant: #e2e8f0;
-  --a2ui-border-radius: 12px;
-  --a2ui-font-family: inherit;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.5;
+  --a2ui-font-size-m: 14px;
+  --a2ui-font-size-s: 13px;
+  --a2ui-font-size-xs: 12px;
+  --a2ui-card-margin: 0;
+  --a2ui-card-border: 1px solid var(--a2ui-color-border, #e2e8f0);
+  --a2ui-card-box-shadow: 0 2px 5px #0f172a08;
+  --a2ui-divider-spacing: 0;
+  --a2ui-button-margin: 0;
+  --a2ui-button-padding: 8px 12px;
+  --a2ui-button-border-radius: min(9px, var(--a2ui-border-radius));
+  --a2ui-button-font-weight: 550;
+  --a2ui-textfield-border-radius: min(9px, var(--a2ui-border-radius));
+  --a2ui-choicepicker-gap: 6px;
+  --a2ui-choicepicker-chip-padding: 6px 10px;
+}
+
+@media (max-width: 440px) {
+  .a2ui-surface-host {
+    --a2ui-row-gap: 6px;
+    --a2ui-button-padding: 8px 9px;
+    --a2ui-choicepicker-chip-padding: 6px 8px;
+  }
 }
 
 .a2ui-surface-host a2ui-card {
@@ -51,17 +67,4 @@
   background: #fef2f2;
   color: #991b1b;
   font-size: 12px;
-}
-
-.a2ui-inline-markdown .markdown-message {
-  font-size: inherit;
-  line-height: inherit;
-}
-
-.a2ui-inline-markdown .markdown-message > p:first-child {
-  margin-top: 0;
-}
-
-.a2ui-inline-markdown .markdown-message > p:last-child {
-  margin-bottom: 0;
 }

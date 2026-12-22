@@ -1,4 +1,5 @@
 import {
+  Component,
   createContext,
   memo,
   useContext,
@@ -11,6 +12,9 @@ import {
   type ReactNode,
 } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import ReactMarkdown from 'react-markdown';
+import { artworkStyle, bindCardVisual } from '@agent-studio/contracts/a2ui-visual';
+import '@agent-studio/contracts/a2ui-visual.css';
 import {
   A2uiSurface,
   MarkdownComponentContext,
@@ -18,7 +22,9 @@ import {
 import {
   MessageProcessor,
   type ActionPayload,
-  type ProcessableMessage,
+  NodeResolver,
+  peekValue,
+  RELAXED_VALIDATION,
   type SurfaceModel,
 } from '@a2ui/web_core';
 import {
@@ -58,23 +64,11 @@ export function A2uiThemeProvider({ children }: { children: ReactNode }) {
   );
 }
 
-let stylesInjected = false;
-
-function ensureA2uiStyles() {
-  if (stylesInjected || typeof document === 'undefined') return;
-  try {
-    injectBasicCatalogStyles();
-    stylesInjected = true;
-  } catch {
-    // Ignore in restricted DOM environments (e.g. non-browser SSR).
-  }
-}
-
 function A2uiInlineMarkdown({ markdown }: { markdown: string }) {
   return (
-    <span className="a2ui-inline-markdown">
-      <MarkdownMessage text={markdown} />
-    </span>
+    <ReactMarkdown allowedElements={['p', 'em', 'strong', 'code', 'br']} skipHtml unwrapDisallowed>
+      {markdown}
+    </ReactMarkdown>
   );
 }
 
@@ -96,10 +90,79 @@ export interface A2uiSurfaceBlockProps {
   onError?: (message: string) => void;
 }
 
-/**
- * Renders one or more A2UI surfaces using the official @a2ui/web_core MessageProcessor
- * and @a2ui/react A2uiSurface renderer with the standard Basic Catalog (v1.0 & v0.9).
- */
+const renderingFailure = '卡片渲染失败，请检查组件配置。';
+const missingRoot = '卡片缺少 root 根组件。';
+
+function createProcessor(onAction?: (event: ActionPayload) => void) {
+  return new MessageProcessor([basicCatalogV1, basicCatalogV09], onAction, {
+    version: '1.0',
+    // A child may arrive in a later update. Check the final graph after all messages.
+    validationConfig: { ...RELAXED_VALIDATION, allowUnknownElements: false },
+  });
+}
+
+function loadSurfaces(processor: MessageProcessor, messages: A2uiEnvelope[], pending: boolean) {
+  const { error } = processor.processMessagesWithErrors(messages)[0] ?? {};
+  if (error) {
+    const index = /^\/components\/(\d+)/.exec(error.path ?? '')?.[1];
+    const where = index ? `第 ${Number(index) + 1} 个组件` : '卡片';
+    if (error.code === 'RECURSION_LIMIT_EXCEEDED') return '卡片存在循环引用或嵌套过深。';
+    if (error.code === 'INTEGRITY_ERROR') return '请检查卡片的消息顺序和组件引用。';
+    if (error.path?.endsWith('/id')) return `${where}的 ID 无效，请使用字母、数字和下划线，且不要以数字开头。`;
+    return `${where}的类型或属性不符合 A2UI 规范。`;
+  }
+  if (!pending) {
+    for (const surface of processor.getSurfaces().values()) {
+      if (!surface.componentsModel.has(surface.rootId)) return missingRoot;
+      if (surface.componentsModel.validateReferences({ rootId: surface.rootId }).length) {
+        return '请检查子组件引用，确保所有组件都能从根组件访问。';
+      }
+    }
+  }
+  return '';
+}
+
+/** Validate a complete draft against the same catalog and binding resolver used by React. */
+export function validateA2uiPreview(messages: A2uiEnvelope[]): string {
+  const processor = createProcessor();
+  try {
+    const error = loadSurfaces(processor, messages, false);
+    if (error) return error;
+    if (!processor.getSurfaces().size) return '请先创建可预览的卡片。';
+    for (const surface of processor.getSurfaces().values()) {
+      let failed = false;
+      const subscription = surface.onError.subscribe(() => { failed = true; });
+      const resolver = new NodeResolver(surface);
+      try {
+        const root = peekValue(resolver.rootNode);
+        if (!root || root.isPlaceholder) return missingRoot;
+        if (failed) return renderingFailure;
+      } finally {
+        resolver.dispose();
+        subscription.unsubscribe();
+      }
+    }
+    return '';
+  } catch {
+    return renderingFailure;
+  } finally {
+    processor.dispose();
+  }
+}
+
+class SurfaceBoundary extends Component<{ children: ReactNode; onError: () => void }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() { return { failed: true }; }
+
+  componentDidCatch() { this.props.onError(); }
+
+  render() { return this.state.failed ? null : this.props.children; }
+}
+
+type SurfaceHost = { id: string; design?: unknown; model?: SurfaceModel; bind?: ReturnType<typeof bindCardVisual> };
+type SurfaceState = { signature: string; surfaces: SurfaceHost[]; error: string };
+
 export function A2uiSurfaceBlock({
   messages,
   pending = false,
@@ -108,122 +171,77 @@ export function A2uiSurfaceBlock({
   onError,
 }: A2uiSurfaceBlockProps) {
   const workspaceTheme = useContext(A2uiThemeContext);
-  const themeStyle = useMemo(
-    () =>
-      a2uiThemeCssVars(
-        themeSettings ? { ...workspaceTheme, ...themeSettings } : workspaceTheme
-      ) as CSSProperties,
-    [workspaceTheme, themeSettings]
-  );
-  const actionRef = useRef(onAction);
-  actionRef.current = onAction;
-  const errorRef = useRef(onError);
-  errorRef.current = onError;
-
+  const settings = themeSettings ? { ...workspaceTheme, ...themeSettings } : workspaceTheme;
+  const callbacks = useRef({ onAction, onError });
+  callbacks.current = { onAction, onError };
   const signature = useMemo(() => JSON.stringify(messages), [messages]);
-
-  const { processor, parseError } = useMemo(() => {
-    ensureA2uiStyles();
-    const errors: string[] = [];
-    const instance = new MessageProcessor(
-      [basicCatalogV1, basicCatalogV09],
-      (payload) => {
-        actionRef.current?.(toUserAction(payload), payload);
-      },
-      {
-        version: '1.0',
-        reportErrorsOnly: true,
-        errorHandler: (err) => {
-          const detail =
-            typeof err === 'object' && err && 'message' in err
-              ? String((err as { message?: unknown }).message ?? 'A2UI 消息校验失败')
-              : 'A2UI 消息校验失败';
-          errors.push(detail);
-        },
-      }
-    );
-
-    if (messages.length > 0) {
-      try {
-        instance.processMessages(messages as unknown as ProcessableMessage[]);
-      } catch (cause) {
-        errors.push(cause instanceof Error ? cause.message : 'A2UI 渲染失败');
-      }
-    }
-
-    return { processor: instance, parseError: errors.join('；') };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [signature]);
+  const [state, setState] = useState<SurfaceState>();
+  const current = state?.signature === signature ? state : undefined;
+  const fail = () => setState((prev) => prev?.signature === signature
+    ? { ...prev, error: renderingFailure, surfaces: [] } : prev);
 
   useEffect(() => {
-    if (parseError) errorRef.current?.(parseError);
-  }, [parseError]);
-
-  const renderError = parseError;
-
-  const [mounted, setMounted] = useState(false);
-  const [surfaces, setSurfaces] = useState<SurfaceModel[]>(() =>
-    Array.from(processor.model.surfacesMap.values())
-  );
+    // The effect owns its processor. StrictMode can dispose and replay it independently.
+    const processor = createProcessor((event) => callbacks.current.onAction?.(toUserAction(event), event));
+    try {
+      injectBasicCatalogStyles();
+      const error = loadSurfaces(processor, messages, pending);
+      const surfaces = error ? [] : Array.from(processor.getSurfaces().values());
+      for (const surface of surfaces) surface.onError.subscribe(fail);
+      setState({
+        signature, error,
+        surfaces: surfaces.map((model) => ({ id: model.id, design: model.extensions?.studioCard, model,
+          bind: bindCardVisual(model.extensions?.studioCard, model.dataModel), })),
+      });
+    } catch {
+      setState({ signature, surfaces: [], error: renderingFailure });
+    }
+    return () => processor.dispose();
+    // Equal message payloads must preserve live form values across parent renders.
+  }, [signature, pending]);
 
   useEffect(() => {
-    setMounted(true);
-    const sync = () => setSurfaces(Array.from(processor.model.surfacesMap.values()));
-    sync();
-    const createdSub = processor.onSurfaceCreated(sync);
-    const deletedSub = processor.onSurfaceDeleted(sync);
-    return () => {
-      createdSub.unsubscribe();
-      deletedSub.unsubscribe();
-      processor.dispose();
-    };
-  }, [processor]);
+    if (current?.error) callbacks.current.onError?.(current.error);
+  }, [current?.error]);
 
-  if (surfaces.length === 0) {
-    if (pending) {
-      return (
-        <div className="a2ui-surface-pending" role="status">
-          正在动态构建 A2UI 卡片…
-        </div>
-      );
-    }
-    if (renderError) {
-      return (
-        <div className="a2ui-surface-error" role="alert">
-          A2UI 卡片渲染异常：{renderError}
-        </div>
-      );
-    }
-    return null;
+  if (current?.error) {
+    return <div className="a2ui-surface-error" role="alert">{current.error}</div>;
+  }
+
+  // Keep the same server and initial client markup until the SDK is mounted.
+  const surfaces: SurfaceHost[] = current?.surfaces ?? messages.flatMap(({ createSurface }) => {
+    const surface = createSurface as {
+      surfaceId?: unknown;
+      metadata?: { extensions?: { studioCard?: unknown } };
+    } | undefined;
+    return typeof surface?.surfaceId === 'string'
+      ? [{ id: surface.surfaceId, design: surface.metadata?.extensions?.studioCard }] : [];
+  });
+  if (!surfaces.length) {
+    return pending ? (
+      <div className="a2ui-surface-pending" role="status">正在动态构建 A2UI 卡片…</div>
+    ) : null;
   }
 
   return (
     <MarkdownComponentContext.Provider value={A2uiInlineMarkdown}>
       <div className="a2ui-surface-block" data-a2ui-surfaces={surfaces.length}>
-        {surfaces.map((surface) => (
+        {surfaces.map((surface, index) => (
           <div
-            key={surface.id}
-            className="a2ui-surface-host"
+            key={index}
+            className="a2ui-surface-host a2ui-light studio-card"
             data-surface-id={surface.id}
-            style={themeStyle}
+            style={artworkStyle(surface.design, a2uiThemeCssVars(settings, surface.design)) as CSSProperties}
           >
-            {mounted ? (
-              <A2uiSurface surface={surface as unknown as ComponentProps<typeof A2uiSurface>['surface']} />
-            ) : (
-              <span className="a2ui-surface-pending">A2UI Surface: {surface.id}</span>
+            {surface.bind && <div className="sv-hero" ref={surface.bind} />}
+            {surface.model && (
+              <SurfaceBoundary onError={fail}>
+                <A2uiSurface surface={surface.model as unknown as ComponentProps<typeof A2uiSurface>['surface']} />
+              </SurfaceBoundary>
             )}
           </div>
         ))}
-        {pending && (
-          <div className="a2ui-surface-pending" role="status">
-            正在持续更新卡片内容…
-          </div>
-        )}
-        {renderError && (
-          <div className="a2ui-surface-error" role="alert">
-            部分 A2UI 指令未生效：{renderError}
-          </div>
-        )}
+        {pending && <div className="a2ui-surface-pending" role="status">正在持续更新卡片内容…</div>}
       </div>
     </MarkdownComponentContext.Provider>
   );

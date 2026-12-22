@@ -91,18 +91,15 @@ export interface WorkbenchRoutesProps {
   onHref: (href: string) => void;
 }
 
-function CardEditRoute({
-  deployments,
-  onHref,
-}: {
-  deployments: Deployment[];
-  onHref: (href: string) => void;
-}) {
+function CardEditRoute({ actor, onHref }: Pick<WorkbenchRoutesProps, 'actor' | 'onHref'>) {
   const [searchParams] = useSearchParams();
   return (
     <CardsPage
-      editId={searchParams.get('id') ?? undefined}
-      deployments={deployments}
+      editor
+      manual={searchParams.get('mode') === 'manual'}
+      actor={actor}
+      editId={searchParams.get('id') || undefined}
+      presetId={searchParams.get('preset') || undefined}
       onHref={onHref}
     />
   );
@@ -205,7 +202,7 @@ export function WorkbenchRoutes({
       path: '/cards',
       element: (
         <StudioPageHost>
-          <CardsPage deployments={deployments} onHref={onHref} />
+          <CardsPage onHref={onHref} />
         </StudioPageHost>
       ),
     },
@@ -213,7 +210,7 @@ export function WorkbenchRoutes({
       path: '/cards/edit',
       element: (
         <StudioPageHost>
-          <CardEditRoute deployments={deployments} onHref={onHref} />
+          <CardEditRoute actor={actor} onHref={onHref} />
         </StudioPageHost>
       ),
     },

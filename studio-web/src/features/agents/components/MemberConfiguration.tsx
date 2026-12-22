@@ -24,7 +24,7 @@ import {
 } from '@/shared/ui';
 import type { Deployment } from '@/shared/api/client';
 import { useQuery } from '@tanstack/react-query';
-import { a2uiCardsQueryKey, fetchA2uiCards } from '@/shared/api/a2uiApi';
+import { a2uiCardsQueryKey, fetchPublishedA2uiCards } from '@/shared/api/a2uiApi';
 import { A2UI_CARD_CATEGORY_LABELS } from '@agent-studio/contracts/a2ui';
 import { chatModelLabel } from '@/shared/api/modelDefault';
 import { clientUuid } from '@/shared/lib/uuid';
@@ -132,11 +132,15 @@ export function MemberConfiguration({
     definition.members[0];
   const a2uiCardsQuery = useQuery({
     enabled: tab === 'config' && Boolean(member?.a2uiEnabled),
-    queryKey: a2uiCardsQueryKey,
-    queryFn: fetchA2uiCards,
+    queryKey: [...a2uiCardsQueryKey, 'published'],
+    queryFn: fetchPublishedA2uiCards,
     staleTime: 30_000,
     retry: false,
   });
+
+  const unavailableCardIds = a2uiCardsQuery.isSuccess
+    ? member?.a2uiCardIds?.filter(id => !a2uiCardsQuery.data.items.some(card => card.id === id))
+    : undefined;
 
   if (!member) {
     return (
@@ -539,9 +543,18 @@ export function MemberConfiguration({
                 {member.a2uiEnabled && (
                   <div className="as-builder-a2ui-guides">
                     <div className="as-builder-a2ui-guides__head">
-                      <span>挂载业务卡片参考范例（可选，已选 {member.a2uiCardIds?.length ?? 0} / 12）</span>
-                      <small>不选也可自由拼装；勾选后命中对应业务场景优先参考该布局风格，数据仍来自真实工具/MCP。</small>
+                      <span>挂载已发布卡片（可选，已选 {member.a2uiCardIds?.length ?? 0} / 12）</span>
+                      <small>选择后，智能体会参考已发布卡片的布局，使用实际业务数据生成回复。</small>
                     </div>
+                    {unavailableCardIds?.map(id => (
+                      <div key={id} className="as-builder-card__desc">
+                        原有卡片（尾号 {id.slice(-6)}）不在当前发布列表中。
+                        <Button variant="ghost" size="sm" disabled={saving}
+                          onClick={() => change({ a2uiCardIds: member.a2uiCardIds?.filter(value => value !== id) })}>
+                          移除此引用
+                        </Button>
+                      </div>
+                    ))}
                     {a2uiCardsQuery.isPending ? <p role="status">正在读取卡片…</p>
                       : a2uiCardsQuery.isError ? <p role="alert">卡片读取失败 <Button size="sm" onClick={() => void a2uiCardsQuery.refetch()}>重新加载</Button></p>
                       : a2uiCardsQuery.data?.items?.length ? (
@@ -575,7 +588,7 @@ export function MemberConfiguration({
                       </div>
                     ) : (
                       <p className="as-builder-card__desc">
-                        当前空间暂无已保存的卡片范例，可前往左侧「卡片配置」用 AI 生成或导入预设。
+                        当前空间暂无已发布的卡片。可前往「卡片配置」创建并发布。
                       </p>
                     )}
                   </div>

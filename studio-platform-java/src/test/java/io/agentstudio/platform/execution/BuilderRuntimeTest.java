@@ -9,8 +9,10 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpServer;
 
+import io.agentstudio.platform.applications.A2uiCardsApi;
 import io.agentstudio.platform.applications.AgentApplicationsApi;
 import io.agentstudio.platform.applications.AgentBuilderApi;
+import io.agentstudio.platform.applications.SkillBuilderModel;
 import io.agentstudio.platform.compilation.CompiledSnapshots;
 import io.agentstudio.platform.compilation.DefinitionCompiler;
 import io.agentstudio.platform.fixtures.ProjectionFixture;
@@ -95,18 +97,32 @@ class BuilderRuntimeTest {
         assertFalse(BuilderRuntime.knownDefinition(saved));
         member.put("name", "Agent 创建助手");
         assertTrue(BuilderRuntime.knownDefinition(saved));
+        saved.put("id", "studio-internal-a2ui-builder-v1");
+        assertFalse(BuilderRuntime.knownDefinition(saved));
+        member.put("name", "卡片设计助手");
+        definition.put("name", "卡片设计助手");
+        assertTrue(BuilderRuntime.knownDefinition(saved));
         saved.put("id", "studio-internal-unknown-v1");
         assertFalse(BuilderRuntime.knownDefinition(saved));
     }
 
     @Test
     void ownerDeploymentIsPinnedAndOnlyAnOfficialPrivateChatIsCreated() throws Exception {
-        exerciseBuilder(false);
+        exerciseBuilder(false, null);
     }
 
     @Test
     void progressIsDurableAndDoesNotReplayOnRepeatedAdmission() throws Exception {
-        exerciseBuilder(true);
+        exerciseBuilder(true, null);
+    }
+
+    @Test
+    void cardDesignUsesDedicatedToolFreeAssistantAndOnlyDispatchesOnce() throws Exception {
+        exerciseBuilder(false, """
+                {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}}
+                {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Text","text":{"@path":"/title"}}]}}
+                {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/","value":{"title":"示例"}}}
+                """);
     }
 
     record Fixture(JdbcDataSource source, Jdbc db, Accounts.Actor actor, Resources resources, String deployment) {}
@@ -143,7 +159,7 @@ class BuilderRuntimeTest {
         return new Fixture(source, db, actor, resources, deployment);
     }
 
-    private void exerciseBuilder(boolean viaApi) throws Exception {
+    private void exerciseBuilder(boolean viaApi, String cardAnswer) throws Exception {
         var fixture = fixture();
         var source = fixture.source();
         var db = fixture.db();
@@ -157,6 +173,7 @@ class BuilderRuntimeTest {
         var registration = new AtomicReference<JsonNode>();
         var selectedAgentRuntime = new AtomicReference<String>();
         var selectedChatRuntime = new AtomicReference<String>();
+        var chatTitle = new AtomicReference<String>();
         var files = JSON.createObjectNode();
         var delivered = new AtomicInteger();
         var submitted = new AtomicReference<String>();
@@ -199,6 +216,7 @@ class BuilderRuntimeTest {
                         chats.incrementAndGet();
                         selectedChatRuntime.set(exchange.getRequestHeaders().getFirst("X-Studio-Agent-Runtime"));
                         var chat = (ObjectNode) JSON.readTree(exchange.getRequestBody());
+                        chatTitle.set(chat.path("title").asText());
                         chat.put("id", "c").put("sessionId", "s").put("runtimeSessionId", "dp");
                         body = JSON.createObjectNode().set("chat", chat);
                     } else if (path.equals("/api/v1/chats/c/turns")) {
@@ -250,7 +268,10 @@ class BuilderRuntimeTest {
                         if (chats.get() == 4 && delivered.get() == 3) status = 404;
                         else if (chats.get() > delivered.get() && chats.get() < 4)
                             body = JSON.createArrayNode();
-                        else if (viaApi) {
+                        else if (cardAnswer != null) {
+                            ((ObjectNode) body.at("/0/payload")).put("text", submitted.get());
+                            ((ObjectNode) body.at("/2/payload")).put("text", cardAnswer);
+                        } else if (viaApi) {
                             ((ObjectNode) body.at("/0/payload")).put("text", submitted.get());
                             ((ObjectNode) body.at("/2/payload")).put("text", proposal);
                             for (int i = 2; i < body.size(); i++) ((ObjectNode) body.get(i)).put("seq", i + 2);
@@ -281,6 +302,29 @@ class BuilderRuntimeTest {
             var compiler = new DefinitionCompiler(JSON.createObjectNode(), resources);
             var links =
                     new ExecutionLinks(source, new ConfigurationStore(source), compiler, official);
+            if (cardAnswer != null) {
+                var model = SkillBuilderModel.agent(resources, links, false);
+                var api = new A2uiCardsApi(resources, model);
+                var request = JSON.createObjectNode()
+                        .put("deploymentId", deployment).put("scenario", "设计发货进度卡");
+                assertEquals("BUILDER_MODEL_UNAVAILABLE", assertThrows(ConfigurationStore.Failure.class,
+                        () -> model.createCard(other, deployment, "test", "test", "other")).getMessage());
+                assertNull(registration.get());
+                var result = api.generateCard(actor, "card-turn", request);
+                assertEquals(result, api.generateCard(actor, "card-turn", request));
+                assertEquals(1, delivered.get());
+                assertTrue(chatTitle.get().startsWith("卡片设计助手 "));
+                assertEquals("agentscope", selectedChatRuntime.get());
+                var definition = registration.get().path("definition");
+                assertTrue(definition.path("system").asText().contains(A2uiCardsApi.systemPrompt()));
+                assertTrue(definition.path("skills").isEmpty());
+                assertTrue(definition.path("mcpServers").isEmpty());
+                assertEquals("1", files.path(BuilderRuntime.NO_MEMORY_FILE).textValue());
+                assertTrue(submitted.get().contains("设计发货进度卡"));
+                assertFalse(submitted.get().contains(deployment));
+                assertTrue(result.path("a2uiJsonl").asText().contains("示例"));
+                return;
+            }
             if (viaApi) {
                 var apps = new AgentApplicationsApi(new ConfigurationStore(source), resources, links);
                 verifyProgress(server, base, new AgentBuilderApi(apps, deployment), fixture, false);

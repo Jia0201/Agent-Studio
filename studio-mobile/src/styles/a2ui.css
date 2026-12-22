@@ -1,0 +1,47 @@
+.a2ui-mobile-surfaces {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin-block: 10px;
+}
+
+.a2ui-mobile-surface {
+  color-scheme: light;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.5;
+  --a2ui-font-size-m: 14px;
+  --a2ui-font-size-s: 13px;
+  --a2ui-font-size-xs: 12px;
+  --a2ui-card-margin: 0;
+  --a2ui-card-border: 1px solid var(--a2ui-color-border, #e2e8f0);
+  --a2ui-card-box-shadow: 0 2px 5px #0f172a08;
+  --a2ui-divider-spacing: 0;
+  --a2ui-button-margin: 0;
+  --a2ui-button-padding: 8px 12px;
+  --a2ui-button-border-radius: min(9px, var(--a2ui-border-radius));
+  --a2ui-button-font-weight: 550;
+  --a2ui-textfield-border-radius: min(9px, var(--a2ui-border-radius));
+  --a2ui-choicepicker-gap: 6px;
+  --a2ui-choicepicker-chip-padding: 6px 10px;
+}
+
+@media (max-width: 440px) {
+  .a2ui-mobile-surface {
+    --a2ui-row-gap: 6px;
+    --a2ui-button-padding: 8px 9px;
+    --a2ui-choicepicker-chip-padding: 6px 8px;
+  }
+}
+
+.a2ui-mobile-surface a2ui-card {
+  display: block;
+  max-width: 100%;
+}
+
+.a2ui-mobile-error {
+  font-size: 13px;
+  color: #991b1b;
+}

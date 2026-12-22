@@ -2,7 +2,7 @@ import { api } from './client';
 import { clientUuid } from '@/shared/lib/uuid';
 import type {
   A2uiCardGuide,
-  A2uiCardGuideRecord,
+  A2uiCardGuideRecord, A2uiCardListParams, A2uiCardPage,
   A2uiGenerateCardRequest,
   A2uiWorkspaceSettings,
   A2uiWorkspaceSettingsRecord,
@@ -29,8 +29,27 @@ export function saveA2uiSettings(
   });
 }
 
-export function fetchA2uiCards() {
-  return api<{ items: A2uiCardGuideRecord[] }>('/studio/a2ui/cards');
+export function fetchA2uiCards(params: A2uiCardListParams, signal?: AbortSignal) {
+  const query = new URLSearchParams({ page: String(params.page), pageSize: String(params.pageSize) });
+  if (params.search) query.set('search', params.search);
+  if (params.category !== 'all') query.set('category', params.category);
+  if (params.status !== 'all') query.set('status', params.status);
+  return api<A2uiCardPage>(`/studio/a2ui/cards?${query}`, { signal });
+}
+
+export function fetchPublishedA2uiCards() {
+  return api<{ items: A2uiCardGuideRecord[] }>('/studio/a2ui/cards?publishedOnly=true');
+}
+
+export function fetchA2uiCard(id: string) {
+  return api<A2uiCardGuideRecord>(`/studio/a2ui/cards/${encodeURIComponent(id)}`);
+}
+
+export function publishA2uiCard(id: string, revision: number, requestKey: string) {
+  return api<A2uiCardGuideRecord>(`/studio/a2ui/cards/${encodeURIComponent(id)}/publish`, {
+    method: 'POST',
+    headers: { 'Idempotency-Key': requestKey, 'If-Match': String(revision) },
+  });
 }
 
 export function createA2uiCard(document: A2uiCardGuide) {
@@ -63,14 +82,26 @@ export function deleteA2uiCard(id: string) {
   );
 }
 
-export function generateA2uiCard(request: A2uiGenerateCardRequest) {
-  return api<{
-    a2uiJsonl: string;
-    rawText: string;
-    allowedComponents: string[];
-  }>('/studio/a2ui/cards/generate', {
+type A2uiCardCandidate = { a2uiJsonl: string; allowedComponents: string[] };
+
+export function readA2uiCardGeneration(requestKey: string, signal: AbortSignal) {
+  return api<A2uiCardCandidate>('/studio/a2ui/cards/generate', {
+    method: 'GET',
+    headers: { 'Idempotency-Key': requestKey },
+    cache: 'no-store',
+    signal,
+  });
+}
+
+export function generateA2uiCard(
+  request: A2uiGenerateCardRequest,
+  requestKey: string,
+  signal: AbortSignal
+) {
+  return api<A2uiCardCandidate>('/studio/a2ui/cards/generate', {
     method: 'POST',
-    headers: { 'Idempotency-Key': clientUuid() },
+    headers: { 'Idempotency-Key': requestKey },
+    signal,
     body: JSON.stringify(request),
   });
 }

@@ -1,0 +1,358 @@
+/* Studio visuals are siblings of the SDK surface so the Basic shadow trees
+   and their events stay intact in both hosts. */
+.studio-card:has(> .sv-hero:not(:empty)) {
+  container: studio-card / inline-size;
+  --sv-brand: var(--a2ui-color-primary);
+  --sv-accent: var(--a2ui-color-accent);
+  --sv-ink: color-mix(in srgb, var(--sv-brand) 42%, #08152b);
+  --sv-secondary: color-mix(in srgb, var(--sv-brand) 28%, #35445b);
+  --sv-pad: var(--a2ui-card-padding);
+  border-radius: calc(var(--a2ui-border-radius) + 6px);
+  border: 1px solid color-mix(in srgb, var(--sv-brand) 13%, #edf0f6);
+  box-shadow: 0 10px 38px -14px color-mix(in srgb, var(--sv-brand) 22%, transparent), 0 1px 3px #17264208;
+  background: white;
+  overflow: clip;
+}
+.studio-card:has(> .sv-hero:not(:empty)) > :not(.sv-hero) {
+  --a2ui-card-background: #fff;
+  --a2ui-card-border: none;
+  --a2ui-card-box-shadow: none;
+  --a2ui-button-padding: 9px 16px;
+  --a2ui-button-border-radius: 10px;
+  --a2ui-textfield-border-radius: 10px;
+}
+.sv-hero:empty { display: none; }
+.sv-hero {
+  position: relative;
+  padding: var(--sv-pad);
+  color: var(--sv-ink);
+  background: linear-gradient(111deg, color-mix(in srgb, var(--sv-brand) 7%, white),
+    color-mix(in srgb, var(--sv-accent) 21%, white));
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+.sv-copy { display: flex; flex-direction: column; gap: 5px; }
+.sv-hero:is([data-visual=delivery],[data-visual=receipt],[data-visual=spotlight],
+  [data-visual=calendar],[data-visual=ticket],[data-visual=notice]) .sv-copy {
+  justify-content: center;
+  min-height: clamp(76px, 19cqi, 111px);
+  padding-right: 41%;
+  background: var(--sv-art) right center / 42% auto no-repeat;
+  margin: -9px -10px -8px 0;
+  padding-block: 9px;
+  box-sizing: content-box;
+}
+.sv-label, .sv-detail {
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--sv-secondary);
+}
+.sv-value {
+  font-size: clamp(23px, 6.2cqi, 33px);
+  line-height: 1.24;
+  font-weight: 720;
+  letter-spacing: -.035em;
+  text-wrap: balance;
+}
+.sv-hero[data-visual=delivery] .sv-value { font-size: clamp(21px, 5.2cqi, 28px); }
+.sv-detail { font-size: 12px; font-weight: 400; }
+.sv-hero[data-visual=receipt] {
+  border-bottom: 1px dashed color-mix(in srgb, var(--sv-brand) 25%, white);
+  background: radial-gradient(circle at 90% 0, color-mix(in srgb, var(--sv-accent) 22%, white), transparent 58%),
+              color-mix(in srgb, var(--sv-brand) 7%, white);
+}
+.sv-hero[data-visual=receipt] .sv-label { width: fit-content; font-size: 12px; font-weight: 600; }
+.sv-hero[data-visual=receipt] .sv-value { font-size: clamp(28px, 7.6cqi, 39px); }
+.sv-hero[data-visual=spotlight], .sv-hero[data-visual=trend] {
+  --sv-ink: white;
+  --sv-secondary: #ffffffe0;
+  background: radial-gradient(ellipse at 98% 0%, color-mix(in srgb, var(--sv-accent) 38%, transparent), transparent 62%),
+    linear-gradient(120deg, color-mix(in srgb, var(--sv-brand) 52%, #101433), color-mix(in srgb, var(--sv-brand) 65%, #141534));
+}
+.sv-hero[data-visual=plain] { background: white; padding-bottom: 0; }
+.sv-hero[data-visual=plain] .sv-value { font-size: 20px; }
+.sv-steps {
+  display: flex;
+  padding: 14px 0 0;
+  list-style: none;
+  margin: 14px 0 0;
+  border-top: 1px solid #ffffffb5;
+}
+.sv-steps li {
+  position: relative;
+  flex: 1 1 0;
+  text-align: center;
+  font-size: 12px;
+  color: #596478;
+}
+.sv-steps li:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  width: 100%;
+  height: 2px;
+  background: #c6d2e0;
+}
+.sv-marker {
+  position: relative;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  height: 18px;
+  width: 18px;
+  margin: 0 auto 6px;
+  border-radius: 50%;
+  font: bold 12px/1 sans-serif;
+  background: white;
+  border: 2px solid #c6d2e0;
+}
+.sv-steps .sv-done .sv-marker, .sv-steps .sv-done::before {
+  border-color: var(--sv-brand);
+  background: var(--sv-brand);
+  color: var(--a2ui-color-on-primary);
+}
+.sv-steps li[aria-current] { font-weight: 650; color: var(--sv-ink); }
+.sv-steps [aria-current] .sv-marker {
+  border: 5px solid var(--sv-brand);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--sv-brand) 14%, transparent);
+}
+.sv-hero[data-visual=trend] .sv-copy { display: flex; flex-flow: row wrap; align-items: center; gap: 5px 14px; }
+.sv-hero[data-visual=trend] .sv-label { width: 100%; }
+.sv-hero[data-visual=trend] .sv-value { font-size: clamp(29px, 7.8cqi, 38px); }
+.sv-hero[data-visual=trend] .sv-detail {
+  background: #ffffff20;
+  border-radius: 14px;
+  padding: 3px 9px;
+  font-weight: 500;
+  color: white;
+}
+.sv-chart {
+  position: relative;
+  height: clamp(76px, 21cqi, 112px);
+  margin: 15px 5px 2px;
+  background: repeating-linear-gradient(to bottom, #ffffff26 0 1px, transparent 1px 33%);
+  color: color-mix(in srgb, var(--sv-accent) 52%, white);
+}
+.sv-chart:has(.sv-axis) { margin-bottom: 22px; }
+.sv-chart svg, .sv-track { display: block; width: 100%; height: 100%; position: absolute; inset: 0; }
+.sv-curve { fill: none; stroke: currentColor; stroke-width: 3; vector-effect: non-scaling-stroke; }
+.sv-fill { fill: currentColor; opacity: .22; }
+.sv-track { opacity: 0; cursor: crosshair; padding: 0; margin: 0; }
+.sv-track:focus-visible ~ .sv-point { outline: 2px solid #fff; outline-offset: 4px; }
+.sv-point {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  box-sizing: border-box;
+  border: 2px solid white;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  top: var(--sv-y);
+  left: var(--sv-x);
+  background: var(--sv-accent);
+  box-shadow: 0 0 0 5px #ffffff22;
+  pointer-events: none;
+}
+.sv-tooltip {
+  position: absolute;
+  top: calc(var(--sv-y) - 38px);
+  left: clamp(70px, var(--sv-x), 100% - 70px);
+  transform: translateX(-50%);
+  padding: 5px 9px;
+  width: max-content;
+  max-width: 135px;
+  border-radius: 7px;
+  display: none;
+  pointer-events: none;
+  font-size: 12px;
+  color: #23213e;
+  background: white;
+  box-shadow: 0 4px 15px #15103221;
+}
+.sv-track:is(:hover,:focus,:active) ~ .sv-tooltip { display: block; }
+.sv-axis {
+  position: absolute; top: calc(100% + 6px); width: 100%;
+  display: flex; justify-content: space-between; gap: 6px;
+  color: #ffffffe0; font-size: 11px;
+}
+.sv-axis span { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+
+.sv-hero[data-visual=calendar] {
+  --ruling: color-mix(in srgb, var(--sv-brand) 7%, transparent);
+  background:
+    linear-gradient(90deg, #ffffffed, transparent 85%),
+    repeating-linear-gradient(90deg, var(--ruling) 0 1px, transparent 1px 18px),
+    repeating-linear-gradient(0deg, var(--ruling) 0 1px, transparent 1px 18px),
+    color-mix(in srgb, var(--sv-brand) 10%, white);
+}
+.sv-hero[data-visual=calendar] .sv-label {
+  width: fit-content;
+  border-radius: 6px;
+  padding: 2px 8px;
+  color: var(--a2ui-color-on-primary);
+  background: var(--sv-brand);
+  font-size: 12px;
+  font-weight: 650;
+}
+.sv-hero[data-visual=ticket] {
+  --sv-ink: white;
+  --sv-secondary: #ffffffe8;
+  background:
+    radial-gradient(circle at right bottom, color-mix(in srgb, var(--sv-accent) 58%, transparent), transparent 60%),
+    linear-gradient(125deg, color-mix(in srgb, var(--sv-brand) 28%, #30162e), color-mix(in srgb, var(--sv-brand) 49%, #441a34));
+  padding-bottom: calc(var(--sv-pad) + 11px);
+}
+.sv-hero[data-visual=ticket]::after {
+  position: absolute;
+  content: '';
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 8px;
+  background: radial-gradient(circle at 50% 100%, white 0 4px, transparent 4.7px) center bottom / 16px 100% repeat-x;
+}
+.sv-hero[data-visual=ticket] .sv-value { color: #fff1ae; font-size: clamp(26px, 7.5cqi, 42px); }
+.sv-hero[data-visual=ticket] .sv-label { letter-spacing: .1em; font-weight: 650; }
+.sv-hero[data-visual=profile] {
+  background: radial-gradient(circle at 12% 42%, color-mix(in srgb, var(--sv-accent) 29%, white), transparent 49%),
+    linear-gradient(130deg, color-mix(in srgb, var(--sv-brand) 15%, white), white);
+}
+.sv-hero[data-visual=profile] .sv-copy {
+  justify-content: center;
+  min-height: clamp(80px, 21cqi, 106px);
+  padding: 9px 0 9px 36%;
+  margin: -9px 0 -9px -10px;
+  background: var(--sv-art) left center / 36% auto no-repeat;
+  box-sizing: content-box;
+}
+.sv-hero[data-visual=profile] .sv-value { font-size: clamp(21px, 5.2cqi, 28px); }
+.sv-hero[data-visual=notice] {
+  background:
+    radial-gradient(ellipse at right top, color-mix(in srgb, var(--sv-accent) 22%, transparent), transparent 58%), #fff8e6;
+  box-shadow: inset 4px 0 var(--sv-brand);
+}
+.sv-hero[data-visual=notice] .sv-label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 650;
+}
+.sv-hero[data-visual=notice] .sv-label::before {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  background: var(--sv-brand);
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sv-brand) 14%, transparent);
+}
+.sv-hero[data-visual=notice] .sv-value { font-size: clamp(19px, 5.1cqi, 27px); }
+.sv-hero[data-visual=progress] {
+  background: linear-gradient(160deg, color-mix(in srgb, var(--sv-brand) 10%, white), white 75%);
+}
+.sv-hero[data-visual=progress] .sv-steps {
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+.sv-hero[data-visual=progress] .sv-copy + .sv-steps { margin-top: 22px; }
+.sv-hero[data-visual=progress] .sv-steps li { min-width: 0; }
+.sv-hero[data-visual=progress] .sv-marker {
+  width: 28px;
+  height: 28px;
+  margin-bottom: 9px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+.sv-hero[data-visual=progress] .sv-steps li::before { top: 13px; }
+.sv-hero[data-visual=progress] .sv-steps [aria-current] .sv-marker {
+  border: 2px solid var(--sv-brand);
+  color: var(--sv-ink);
+  outline: 1px solid white;
+}
+.sv-hero[data-visual=bars] {
+  background: linear-gradient(172deg, white, color-mix(in srgb, var(--sv-brand) 8%, white));
+}
+.sv-hero[data-visual=bars] .sv-copy { flex-flow: row wrap; align-items: baseline; gap: 5px 14px; }
+.sv-hero[data-visual=bars] .sv-label { width: 100%; }
+.sv-bars { margin: 0; }
+.sv-copy + .sv-bars { margin-top: 8px; }
+.sv-bar-readout {
+  display: flex;
+  justify-content: end;
+  align-items: baseline;
+  gap: 9px;
+  color: var(--sv-secondary);
+  font-size: 12px;
+  margin-bottom: 7px;
+}
+.sv-bar-readout strong { font-size: 14px; color: var(--sv-ink); }
+.sv-bar-plot {
+  position: relative;
+  height: clamp(80px, 23cqi, 125px);
+  display: flex;
+  background: repeating-linear-gradient(to bottom, #566c8419 0 1px, transparent 1px 25%);
+}
+.sv-bar-plot.sv-with-axis { margin-bottom: 24px; }
+.sv-bar-plot::before {
+  content: '';
+  position: absolute;
+  top: var(--sv-zero);
+  left: 0;
+  width: 100%;
+  border-top: 1px solid #7b90a6;
+}
+.sv-bar-slot { flex: 1 1 0; min-width: 0; position: relative; }
+.sv-bar {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(68%, 38px);
+  border-radius: 5px 5px 0 0;
+  background: linear-gradient(color-mix(in srgb, var(--sv-brand) 80%, #234987), color-mix(in srgb, var(--sv-brand) 58%, #d8eeff));
+}
+.sv-bar.sv-negative {
+  border-radius: 0 0 5px 5px;
+  background: linear-gradient(color-mix(in srgb, var(--sv-accent) 53%, #ffe1bb), color-mix(in srgb, var(--sv-accent) 69%, #ae4720));
+}
+.sv-bar-slot.sv-selected { background: color-mix(in srgb, var(--sv-brand) 10%, transparent); }
+.sv-bar-plot .sv-track {
+  appearance: none;
+  touch-action: pan-y;
+  box-sizing: border-box;
+  border: none;
+  z-index: 1;
+}
+.sv-bar-plot:has(.sv-track:focus-visible) { outline: 2px solid var(--sv-ink); outline-offset: 3px; }
+.sv-bar-caption {
+  position: absolute;
+  top: calc(100% + 7px);
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 11px;
+  color: var(--sv-secondary);
+  max-width: max(94%, 17cqi);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sv-bar-slot:first-child .sv-bar-caption { left: 0; transform: none; }
+.sv-bar-slot:nth-last-child(2) .sv-bar-caption { right: 0; left: auto; transform: none; }
+.sv-bar-slot.sv-selected .sv-bar-caption { color: var(--sv-ink); font-weight: 700; }
+
+@container studio-card (max-width: 370px) {
+  .sv-hero { padding: 16px; }
+  .sv-hero:is([data-visual=delivery],[data-visual=receipt],[data-visual=spotlight],
+  [data-visual=calendar],[data-visual=ticket],[data-visual=notice]) .sv-copy { padding-right: 39%; background-size: 40% auto; }
+  .sv-steps li { font-size: 11px; }
+  .sv-hero ~ * {
+    --a2ui-card-padding: 14px;
+    --a2ui-row-gap: 6px;
+    --a2ui-button-padding: 8px 9px;
+    --a2ui-choicepicker-chip-padding: 6px 8px;
+  }
+}
