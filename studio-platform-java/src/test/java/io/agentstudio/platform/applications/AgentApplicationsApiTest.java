@@ -116,6 +116,25 @@ public class AgentApplicationsApiTest {
     }
 
     @Test
+    void newApplicationAndMemberIconsSurviveSaveAndReopenIndependently() throws Exception {
+        var request = node(Map.of("name", "数据分析", "kind", "multi", "templateKey", "supervisor"));
+        var created = api.create(actor, request, "create-icons");
+        String id = created.at("/application/id").asText();
+        var draft = (ObjectNode) created.at("/draft/definition").deepCopy();
+        draft.putObject("icon").put("kind", "builtin").put("name", "chart");
+        ((ObjectNode) draft.at("/members/0"))
+                .putObject("icon")
+                .put("kind", "builtin")
+                .put("name", "shield");
+        api.save(actor, id, 1, node(Map.of("definition", draft)));
+
+        var reopened = api.detail(actor, store.get(actor.principal(), id, null));
+        assertEquals("chart", reopened.at("/application/icon/name").asText());
+        assertEquals("chart", reopened.at("/draft/definition/icon/name").asText());
+        assertEquals("shield", reopened.at("/draft/definition/members/0/icon/name").asText());
+    }
+
+    @Test
     void modelAndSkillMcpPinsAreRealVersionsAndTemperatureZeroSurvives() throws Exception {
         var connection =
                 node(

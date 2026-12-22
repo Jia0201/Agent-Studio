@@ -4,7 +4,7 @@ import { DebugSessionHistory } from './components/DebugSessionHistory';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, GitBranch, Layers, Link2, PanelRightClose, PanelRightOpen, Play, Plus, RefreshCw, Save, SlidersHorizontal, X } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, Dialog, DialogContent, DialogTitle, DialogDescription } from '@/shared/ui';
+import { Button, Dialog, DialogContent, DialogTitle, DialogDescription, Input } from '@/shared/ui';
 import { api, errorText, type Actor, type Deployment } from '@/shared/api/client';
 import { modelDefaultQuery, selectedModel } from '@/shared/api/modelDefault';
 import { fetchAgentRuntimes, isolationPolicy } from '@/shared/api/runtimeApi';
@@ -292,8 +292,19 @@ export function AgentStudioRoute({active=true,sidebarOpen,openSidebar,view:contr
   else if(view==='create')actions.push({label:'返回应用',onClick:()=>navigate('applications'),icon:<ArrowLeft/>});
   const inside=applicationViews.includes(view);
   const displayName=editing&&draft?.kind==='single'?draft.members[0]?.name??applicationName:applicationName||detail.data?.application.name||'智能体';
-  const nameField=draft?.kind==='multi'?<div className="as-application-name"><div className="as-field"><label htmlFor="agent-application-name">应用名称</label><input id="agent-application-name" value={applicationName} required maxLength={80} placeholder="为多智能体应用取一个名称" aria-describedby="application-name-hint" onChange={event=>{setApplicationName(event.target.value);setActionError('');}}/><small id="application-name-hint" className="as-muted">多智能体应用独立命名，不随成员名称改变。</small></div><details className="as-application-icon-disclosure"><summary>应用图标</summary><AgentIconPicker label="应用图标" value={draft.icon} onChange={icon=>changeDraft({...draft,icon})}/></details></div>:null;
   const appIcon=draft?.kind==='single'?draft.members[0]?.icon:draft?.icon??detail.data?.application.icon;
+  const nameField = draft?.kind === 'multi' ? (
+    <div className="as-builder-fields as-application-name">
+      <div className="as-builder-field">
+        <label htmlFor="agent-application-name">应用名称</label>
+        <Input id="agent-application-name" value={applicationName} required maxLength={80}
+          placeholder="为多智能体应用取一个名称" aria-describedby="application-name-hint"
+          onChange={event => { setApplicationName(event.target.value); setActionError(''); }} />
+        <small id="application-name-hint" className="as-muted">应用名称不随成员名称改变。</small>
+      </div>
+      <AgentIconPicker label="应用图标" value={appIcon} onChange={icon => changeDraft({...draft, icon})} />
+    </div>
+  ) : null;
   const deleteApplication=async(id:string)=>{
     await api(`/agent-applications/${encodeURIComponent(id)}`,{method:'DELETE'});
     client.removeQueries({queryKey:['agent-application',id]});

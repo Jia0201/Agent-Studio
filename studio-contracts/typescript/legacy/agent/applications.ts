@@ -7,8 +7,14 @@ import { parameterSettingsSchema } from '../index';
 export const AGENT_APPLICATION_SCHEMA_VERSION = 'agent-contract/0.1.0' as const;
 export const AGENT_SYSTEM_PROMPT_LIMIT = 32768;
 export const agentApplicationNameSchema = z.string().trim().min(1, '请填写应用名称').max(80, '应用名称不能超过 80 个字符');
+export const AGENT_BUILTIN_ICONS = [
+  'bot', 'headset', 'sparkles', 'briefcase', 'book', 'code', 'heart', 'globe',
+  'chart', 'database', 'spreadsheet', 'calculator', 'search', 'microscope', 'graduation', 'languages',
+  'pen', 'palette', 'camera', 'music', 'video', 'newspaper', 'megaphone', 'shopping',
+  'calendar', 'checklist', 'mail', 'messages', 'users', 'workflow', 'terminal', 'shield',
+] as const;
 export const agentIconSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('builtin'), name: z.enum(['bot', 'headset', 'sparkles', 'briefcase', 'book', 'code', 'heart', 'globe']) }).strict(),
+  z.object({ kind: z.literal('builtin'), name: z.enum(AGENT_BUILTIN_ICONS) }).strict(),
   z.object({ kind: z.literal('upload'), assetId: z.uuid() }).strict(),
 ]);
 export type AgentIcon = z.infer<typeof agentIconSchema>;

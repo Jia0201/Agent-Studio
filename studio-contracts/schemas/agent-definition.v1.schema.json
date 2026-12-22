@@ -341,7 +341,31 @@
                 "book",
                 "code",
                 "heart",
-                "globe"
+                "globe",
+                "chart",
+                "database",
+                "spreadsheet",
+                "calculator",
+                "search",
+                "microscope",
+                "graduation",
+                "languages",
+                "pen",
+                "palette",
+                "camera",
+                "music",
+                "video",
+                "newspaper",
+                "megaphone",
+                "shopping",
+                "calendar",
+                "checklist",
+                "mail",
+                "messages",
+                "users",
+                "workflow",
+                "terminal",
+                "shield"
               ]
             }
           }

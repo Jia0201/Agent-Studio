@@ -2,11 +2,11 @@ package io.agentstudio.platform.resources;
 
 import static io.agentstudio.platform.persistence.Jdbc.*;
 
-import io.agentstudio.platform.commons.util.ContentDigests;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.sun.net.httpserver.HttpExchange;
 
+import io.agentstudio.contracts.ContractValidator;
+import io.agentstudio.platform.commons.util.ContentDigests;
 import io.agentstudio.platform.identity.AccountAssets;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.persistence.ConfigurationStore;
@@ -14,10 +14,12 @@ import io.agentstudio.platform.transport.HttpApi;
 import io.agentstudio.platform.validation.RequestFields;
 
 import java.security.MessageDigest;
-import java.util.*;
 
 /** Immutable private PNG assets. An upload never replaces another version's icon. */
 public final class AgentIconsApi {
+    private static final ContractValidator ICON =
+            new ContractValidator("agent-definition.v1.schema.json", "icon");
+
     final Accounts accounts;
     final Resources resources;
     final AccountAssets.Blobs blobs;
@@ -125,8 +127,7 @@ public final class AgentIconsApi {
         if (icon == null || icon.isMissingNode()) return;
         if (icon.path("kind").asText().equals("builtin")) {
             fields(icon, "kind", "name");
-            if (!Set.of("bot", "headset", "sparkles", "briefcase", "book", "code", "heart", "globe")
-                    .contains(icon.path("name").asText())) throw fail(400, "INVALID_AGENT_ICON");
+            if (!ICON.valid(icon)) throw fail(400, "INVALID_AGENT_ICON");
             return;
         }
         if (!icon.path("kind").asText().equals("upload")) throw fail(400, "INVALID_AGENT_ICON");
