@@ -31,5 +31,14 @@
 
 @container (max-width: 560px) {
   .creation-scene { margin-top: 48px; }
+  .studio-home-hero .creation-scene { margin-top: 58px; }
   .creation-orbit { height: 120px; top: -53px; width: 53%; }
+}
+
+.creation-orbit[data-home] {
+  background:
+    radial-gradient(ellipse 28% 48% at 80% 50%, #cceeff80, transparent),
+    radial-gradient(#5289f04a .85px, transparent 1px) center / 13px 13px;
+  mask-image: radial-gradient(ellipse 51% 57% at 76% 50%, black 58%, transparent),
+    linear-gradient(transparent 29%, #000 44%, transparent 55%);
 }

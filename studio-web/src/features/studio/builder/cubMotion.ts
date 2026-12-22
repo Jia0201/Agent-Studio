@@ -18,6 +18,8 @@ export function cubPose(seconds: number, distance: number) {
   const t = seconds % 10;
   const edge = Math.min(t, 10 - t);
   const turn = smooth((edge - 1.55) / .95);
+  // Greet the user while both paws are still on the ledge.
+  const wave = smooth((t - .16) / .34) * smooth((1.55 - t) / .34);
   const rise = smooth((edge - 1.95) / .85);
   const walk = progress(Math.max(0, Math.min(1, (t - 2.8) / 4.4)));
   const pace = smooth((edge - 2.8) / .55);
@@ -37,7 +39,8 @@ export function cubPose(seconds: number, distance: number) {
   };
   const swing = Math.cos(angle) * pace;
   return {
-    returning, turn, rise, swing,
+    returning, turn, rise, swing, wave,
+    wag: wave * Math.sin((t - .35) * tau * 2),
     x: (returning ? 1 - walk : walk) * distance,
     lift: -48 * rise + 4 * Math.sin(Math.PI * smooth((edge - 1.3) / .8)),
     bob: -2.8 * Math.sin(angle) ** 2 * pace - (1 - rise) * (1 - Math.cos(t * Math.PI)),

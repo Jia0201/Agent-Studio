@@ -35,7 +35,7 @@
   transform: translate(calc(-6px * var(--rise) + 10px * var(--swing)), calc(-24px * var(--rise)));
 }
 /* The body leads the walk. Keep the head at a three-quarter angle. */
-.cub-ear:nth-child(2) {
+.cub-ear:nth-of-type(2) {
   transform-origin: 71px 21px;
   transform: translate(calc(-5px * var(--turn)), calc(-1px * var(--turn))) scale(calc(1 - .1 * var(--turn)));
 }
@@ -86,8 +86,49 @@
   70% { opacity: 1; transform: translateY(-17px); }
   100% { opacity: 0; transform: translateY(-25px) scale(.85); }
 }
+/* Keep the pointer target over the head when the cub stands up. */
+.creation-bear[data-home] {
+  --wave: 0;
+  --wag: 0;
+  width: 76px;
+}
+.creation-bear[data-home]::before {
+  content: "";
+  position: absolute;
+  inset: 0 5%;
+  border-radius: 50%;
+  transform: translateY(calc(-72% * var(--rise)));
+}
+.creation-bear[data-home] .cub-head {
+  transform: translateX(calc(3px * var(--rise))) translateY(calc(2px * var(--look-y)))
+    rotate(calc(5deg * var(--wave) + 3deg * var(--swing) + 2deg * var(--rise)));
+}
+.creation-bear[data-home] .cub-paw-near { transform: translate(
+  calc(18px * var(--rise) - 10px * var(--swing) - 13px * var(--wave)),
+  calc(-23px * var(--rise) - 15px * var(--wave))); }
+.cub-wave {
+  transform-origin: 21px 72px;
+  transform: rotate(calc(-15deg * var(--wave) + 24deg * var(--wag))) scaleY(calc(1 + .24 * var(--wave)));
+}
+.cub-pads { opacity: var(--wave); }
+.creation-bear[data-home] .cub-heart {
+  translate: calc(-36px * var(--rise)) calc(26px * var(--rise));
+}
+.cub-smile-eye { opacity: 0; }
+.creation-bear[data-happy] .cub-open-eye { opacity: 0; }
+.creation-bear[data-happy] .cub-smile-eye { opacity: 1; }
+.creation-bear[data-happy] .cub-eyes { animation: none; }
+.creation-bear[data-happy] .cub-cheeks { opacity: 1; }
+.creation-bear[data-happy] .cub-head { animation: cub-nuzzle .62s ease-in-out; }
+.creation-bear[data-home]:active .cub-head { scale: 1.03 .91; }
+@keyframes cub-nuzzle {
+  25% { scale: 1.04 .92; rotate: -6deg; }
+  56% { scale: .98 1.04; rotate: 7deg; }
+  80% { rotate: -2deg; }
+}
 @container (max-width: 560px) {
   .creation-bear { width: 50px; }
+  .creation-bear[data-home] { width: 53px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .creation-bear, .creation-bear * { animation: none !important; transition: none; }

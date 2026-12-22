@@ -48,7 +48,7 @@ export function StudioHome({ onNavigate, onHref, deployments, active, initialSes
         <h1>创建 Agent 应用</h1>
         <p>描述你的业务需求，在对话中完善 Agent 配置。</p>
         <div className="creation-stage">
-          {active && <div className="creation-scene"><CreationOrbit /><CreationBear /></div>}
+          {active && <div className="creation-scene"><CreationOrbit home /><CreationBear home /></div>}
           <Composer initial value={builder.input} onValue={setInput} focusToken={focus} onSend={builder.start} files={builder.files}
             mode={builder.preference} onMode={builder.onMode} disabled={locked} blocked={loadingDefault || !modelId || index.isError}>
             {models.length > 0 && <div className="ab-model">

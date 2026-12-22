@@ -53,6 +53,43 @@ function drawRibbon(ctx: CanvasRenderingContext2D, phase: number, length: number
   }
 }
 
+// A second, tilted orbit behind the mesh. All markers share its 24 s clock.
+function drawMarkers(ctx: CanvasRenderingContext2D, phase: number) {
+  ctx.save();
+  ctx.strokeStyle = '#528ff7';
+  ctx.lineWidth = .85;
+  ctx.globalAlpha = .23;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 108, 88, 0, 0, turn);
+  ctx.stroke();
+  ctx.beginPath();
+  for (let i = 0; i < 72; i++) {
+    const a = turn * i / 72 + phase;
+    const n = i % 6 === 0 ? 6 : 2;
+    ctx.moveTo(108 * Math.cos(a), 88 * Math.sin(a));
+    ctx.lineTo((108 - n) * Math.cos(a), (88 - n) * Math.sin(a));
+  }
+  ctx.globalAlpha = .42;
+  ctx.stroke();
+  for (const angle of [phase - .5, phase + 2.8]) {
+    const x = 108 * Math.cos(angle);
+    const y = 88 * Math.sin(angle);
+    ctx.globalAlpha = .68;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 108, 88, 0, angle - .44, angle);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x, y, 3, 0, turn);
+    ctx.fillStyle = '#438dff';
+    ctx.fill();
+    ctx.globalAlpha = .18;
+    ctx.beginPath();
+    ctx.arc(x, y, 7, 0, turn);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
 // Both animations share the same clock and the same 24-second period.
 function drawOrbit(ctx: CanvasRenderingContext2D, phase: number) {
   const tilt = 0.75 + 0.28 * Math.sin(phase);
@@ -105,7 +142,7 @@ function drawOrbit(ctx: CanvasRenderingContext2D, phase: number) {
   }
 }
 
-export const CreationOrbit = memo(function CreationOrbit() {
+export const CreationOrbit = memo(function CreationOrbit({ home = false }: { home?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     if (typeof IntersectionObserver === 'undefined' || typeof ResizeObserver === 'undefined' ||
@@ -131,6 +168,7 @@ export const CreationOrbit = memo(function CreationOrbit() {
       ctx.translate(cx, 32 * scale - 12);
       ctx.scale(scale, scale);
       ctx.rotate(-0.46);
+      if (home) drawMarkers(ctx, phase);
       drawOrbit(ctx, phase);
       ctx.restore();
     };
@@ -153,7 +191,7 @@ export const CreationOrbit = memo(function CreationOrbit() {
       canvas.height = Math.round(height * density);
       ctx.scale(density, density);
       draw();
-      if (!reduced.matches) frame = requestAnimationFrame(tick);
+      if (!reduced.matches && !canvas.closest('.studio-reduced-motion')) frame = requestAnimationFrame(tick);
     };
     const intersection = new IntersectionObserver(([entry]) => {
       visible = entry.isIntersecting;
@@ -171,6 +209,6 @@ export const CreationOrbit = memo(function CreationOrbit() {
       reduced.removeEventListener('change', sync);
       document.removeEventListener('visibilitychange', sync);
     };
-  }, []);
-  return <canvas className="creation-orbit" ref={ref} aria-hidden="true" />;
+  }, [home]);
+  return <canvas className="creation-orbit" data-home={home || undefined} ref={ref} aria-hidden="true" />;
 });

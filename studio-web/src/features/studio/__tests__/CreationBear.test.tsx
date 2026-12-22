@@ -2,6 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { cubPose } from '../builder/cubMotion';
 
 describe('首页小熊沿输入框往返', () => {
+  it('在两端趴稳后挥爪，起身走动前收回爪子', () => {
+    for (const start of [0, 10]) {
+      expect(cubPose(start, 124).wave).toBe(0);
+      expect(cubPose(start + .6, 124)).toMatchObject({ wave: 1, turn: 0, rise: 0 });
+      expect(cubPose(start + .5, 124).wag).toBeGreaterThan(0);
+      expect(cubPose(start + .7, 124).wag).toBeLessThan(0);
+      for (const t of [1.6, 2.5, 5, 9.5]) {
+        expect(cubPose(start + t, 124)).toMatchObject({ wave: 0, wag: expect.closeTo(0) });
+      }
+    }
+  });
+
   it.each([65, 124, 153])('路程 %i 时先转向再走，停稳后再趴下', distance => {
     let previous = cubPose(0, distance);
     for (let i = 1; i <= 400; i++) {

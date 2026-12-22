@@ -109,10 +109,6 @@
 .as-member-config--page .as-member-editor__content {width:100%;min-width:0;padding:18px 24px 24px;}
 .as-member-config--page .as-member-basics .as-prompt-editor {min-height:220px;}
 .as-member-config--page .as-prompt-label {display:flex;align-items:center;justify-content:space-between;}
-.as-member-config--page .as-application-name {display:flex;align-items:flex-start;padding:0 0 20px;gap:24px;}
-.as-member-config--page .as-application-name>.as-field {max-width:none;}
-.as-member-config--page .as-application-icon-disclosure {border:0;padding:0;flex:none;}
-.as-member-config--page .as-application-icon-disclosure summary {font-size:14px;font-weight:500;padding:4px 0;}
 .as-member-config--page .as-config-section {padding:0;border-top:1px solid var(--as-border);}
 .as-member-config--page .as-config-section>summary {padding:16px 0;margin:0;font-size:14px;}
 .as-config-section__body {padding:0 0 20px;}
@@ -123,7 +119,7 @@
 .as-preview-views [aria-pressed=true] {background:var(--as-hover);color:var(--as-text);}
 .as-preview-views [aria-pressed=false] {color:var(--as-muted);}
 @media(max-width:1100px) {.as-member-config--page {grid-template-columns:200px minmax(0,1fr);}.as-member-config--page .as-member-editor__content {padding:20px 24px;}}
-@media(max-width:620px) {.as-member-config--page {grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);}.as-member-config--page .as-member-editor__content {padding:16px;}.as-policy-grid {grid-template-columns:minmax(0,1fr);}.as-member-config--page .as-application-name {flex-wrap:wrap;gap:8px;}.as-member-config--page .as-application-name>.as-field {flex-basis:100%;}}
+@media(max-width:620px) {.as-member-config--page {grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);}.as-member-config--page .as-member-editor__content {padding:16px;}.as-policy-grid {grid-template-columns:minmax(0,1fr);}}
 
 /* 列表不再保留重复的标题行；筛选和创建操作共用一行。 */
 .studio-page-viewport .agent-applications-page {grid-template-rows:minmax(0,1fr);}
