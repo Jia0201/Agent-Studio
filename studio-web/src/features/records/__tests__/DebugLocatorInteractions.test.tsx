@@ -1,6 +1,10 @@
 // @vitest-environment jsdom
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { BrowserRouter, useLocation, useNavigate } from 'react-router';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { readStudioLocation } from '@/router/navigation';
+import { ObservationWorkspace } from '../ObservationWorkspace';
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { OfficialDebug } from '@/features/records/OfficialDebug';
 import type { AgentRunView } from '@agent-studio/contracts/legacy/agent/executions';
@@ -49,7 +53,7 @@ function response(input:RequestInfo|URL){
   if(path.includes(otherTrace))return Response.json({code:'RUN_LOCATOR_NOT_CAPTURED'},{status:404});
   if(path.includes('/agent-debug/sessions'))return Response.json({
     items:[{sessionId,agentId,title:'测试调试对话',createdAt:startedAt,updatedAt:startedAt,lastRunId:secondRun,traceId:secondTrace,canDelete:true}],
-    page:1,pageSize:10,total:1,
+    page:1,pageSize:12,total:1,
   });
   if(path.includes('/agent-sessions/'))return Response.json({items:[run,second]});
   if(path.startsWith('/v2/'))return Response.json({
@@ -60,11 +64,138 @@ function response(input:RequestInfo|URL){
 }
 function mount() {
   const navigate=(href:string)=>{history.replaceState(null,'',href);render();};
-  const render=()=>root.render(createElement(OfficialDebug,{embedded:true,onHref:navigate}));
+  const render=()=>root.render(createElement(OfficialDebug,{embedded:true,onHref:navigate,searchParams:new URLSearchParams(location.search)}));
   return flush(render);
 }
 
+function RoutedObservation() {
+  const route = useLocation();
+  const navigate = useNavigate();
+  return <ObservationWorkspace active location={readStudioLocation(route.pathname, route.search)}
+    onHref={href=>void navigate(href)} records={()=>null}/>;
+}
+
+async function openWorkbench() {
+  history.replaceState(null,'','/observability/debug');
+  const client = new QueryClient({defaultOptions:{queries:{retry:false}}});
+  await flush(()=>root.render(<QueryClientProvider client={client}>
+    <BrowserRouter><RoutedObservation/></BrowserRouter>
+  </QueryClientProvider>));
+  await flush();
+}
+
 describe('Debug conversations, graph and evidence',()=>{
+  it('loads each committed browser route after a search edit and repeated round changes',async()=>{
+    const fetch=vi.fn(async(input:RequestInfo|URL)=>response(input));
+    vi.stubGlobal('fetch',fetch);
+    await openWorkbench();
+    await fill(sessionId);
+    await flush(()=>button('定位').click());
+    expect(location.search).toBe('?session='+sessionId);
+    expect(fetch.mock.calls.map(([url])=>String(url))).toContain('/api/agent-sessions/'+sessionId+'/runs');
+    expect(host.textContent).toContain('第二轮回复');
+    for(const [round, trace, answer] of [[1,traceId,'第一轮回复'],[2,secondTrace,'第二轮回复'],[1,traceId,'第一轮回复']] as const) {
+      await flush(()=>button('第 '+round+' 轮').click());
+      expect(location.search).toContain('trace='+trace);
+      expect(button('第 '+round+' 轮')?.getAttribute('aria-pressed')).toBe('true');
+      expect(host.textContent).toContain(answer);
+      expect(host.textContent).not.toContain('正在读取执行证据');
+    }
+  });
+  it('keeps rounds and the chosen answer available while optional evidence is delayed',async()=>{
+    let release!: ()=>void;
+    const pending = new Promise<void>(resolve=>{release=resolve;});
+    vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL)=>{
+      if(String(input).startsWith('/v2/'))await pending;
+      return response(input);
+    }));
+    await openWorkbench();
+    await flush(()=>(host.querySelector('.od-conversation__open') as HTMLButtonElement).click());
+    expect(host.textContent).toContain('第二轮回复');
+    expect(host.querySelector('[data-kind="model"]')).not.toBeNull();
+    await flush(()=>button('第 1 轮').click());
+    expect(host.textContent).toContain('第一轮回复');
+    await flush(release);
+    expect(host.textContent).not.toContain('第二轮回复');
+    expect(host.textContent).toContain('fixed configuration');
+  });
+  it('can switch away from a pending round and ignores its late response',async()=>{
+    let release!: ()=>void;
+    const pending = new Promise<void>(resolve=>{release=resolve;});
+    vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL)=>{
+      if(String(input).includes('/agent-traces/'+traceId))await pending;
+      return response(input);
+    }));
+    await openWorkbench();
+    await flush(()=>(host.querySelector('.od-conversation__open') as HTMLButtonElement).click());
+    await flush(()=>button('第 1 轮').click());
+    expect(host.textContent).toContain('正在读取执行证据');
+    expect(host.textContent).not.toContain('第二轮回复');
+    await flush(()=>button('第 2 轮').click());
+    await flush(release);
+    expect(host.textContent).toContain('第二轮回复');
+    expect(host.textContent).not.toContain('第一轮回复');
+    expect(button('第 2 轮').getAttribute('aria-pressed')).toBe('true');
+  });
+  it('retries a failed session without changing route or refreshing the page',async()=>{
+    let failed=false;
+    vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL)=>{
+      if(!failed && String(input).includes('/agent-sessions/')){
+        failed=true;
+        return Response.json({code:'OFFICIAL_RUNTIME_HTTP_502'},{status:502});
+      }
+      return response(input);
+    }));
+    await openWorkbench();
+    await flush(()=>(host.querySelector('.od-conversation__open') as HTMLButtonElement).click());
+    expect(host.querySelector('[role=alert]')?.textContent).toContain('执行记录暂时无法读取');
+    await flush(()=>button('重试').click());
+    expect(location.search).toBe('?session='+sessionId);
+    expect(host.textContent).toContain('第二轮回复');
+    expect(host.querySelector('[role=alert]')).toBeNull();
+  });
+  it('isolates turns and steps across repeated session changes with a slow event response',async()=>{
+    const otherSession='66666666-6666-4666-8666-666666666666';
+    const other={...second,id:'77777777-7777-4777-8777-777777777777',sessionId:otherSession,
+      traceId:'3'.repeat(32),input:'独立会话提问',result:{text:'独立会话回复'}};
+    let release!: ()=>void;
+    const pending=new Promise<void>(resolve=>{release=resolve;});
+    vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL)=>{
+      const path=String(input);
+      if(path.includes('/agent-debug/sessions')) {
+        const page=await response(input).json();
+        const item={...page.items[0],sessionId:otherSession,title:'另一个对话',lastRunId:other.id,traceId:other.traceId};
+        return Response.json({...page,items:[...page.items,item],total:2});
+      }
+      if(path.includes('/agent-sessions/'+otherSession))return Response.json({items:[other]});
+      if(path.includes('/agent-runs/'+other.id+'/events')){
+        await pending;
+        return Response.json({items:events(other.id),run:other});
+      }
+      if(path.startsWith('/v2/')&&path.includes(otherSession)){
+        const evidence=await response(input).json();
+        return Response.json({...evidence,session:{id:otherSession,agentId}});
+      }
+      return response(input);
+    }));
+    await openWorkbench();
+    const [firstChat,otherChat]=host.querySelectorAll<HTMLButtonElement>('.od-conversation__open');
+    await flush(()=>firstChat.click());
+    await flush(()=>button('第 1 轮').click());
+    await flush(()=>otherChat.click());
+    expect(host.textContent).toContain('独立会话回复');
+    expect(host.textContent).toContain('正在读取处理步骤');
+    expect(host.textContent).not.toContain('第一轮回复');
+    expect(button('第 2 轮')).toBeUndefined();
+    await flush(()=>firstChat.click());
+    await flush(release);
+    expect(host.textContent).toContain('第二轮回复');
+    expect(host.textContent).not.toContain('独立会话回复');
+    await flush(()=>otherChat.click());
+    expect(host.textContent).toContain('独立会话回复');
+    expect(host.textContent).not.toContain('正在读取处理步骤');
+    expect(host.querySelector('[data-kind="model"]')).not.toBeNull();
+  });
   it('opens a conversation on its latest round and switches the whole graph to an older round',async()=>{
     history.replaceState(null,'','/observability/debug');
     vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL)=>response(input)));

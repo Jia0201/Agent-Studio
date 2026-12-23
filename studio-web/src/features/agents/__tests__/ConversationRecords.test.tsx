@@ -9,6 +9,7 @@ import { api } from '@/shared/api/client';
 import { AgentConversationWorkspace } from '../components/ConversationWorkspace';
 import { agentRunMessages, readRunEvents } from '../hooks/useAgentDebug';
 import { conversationRecords, conversationRows } from '../lib/conversationRecords';
+import { serviceUnavailable } from '@/shared/api/errorMessage';
 
 vi.mock('@/shared/api/client', async importOriginal => ({
   ...await importOriginal<typeof import('@/shared/api/client')>(), api:vi.fn(),
@@ -125,6 +126,25 @@ describe('对话执行记录展开和回放',()=>{
     expect(host.textContent).not.toContain('生成中');
     expect(host.textContent).not.toContain('收到模型响应');
     expect(api).not.toHaveBeenCalled();
+  });
+
+  it('失败且没有回复时只显示一次统一提示，历史没有空头像，已记录的操作仍可展开',async()=>{
+    const failed = {...run,status:'failed' as const,result:null,errorCode:'SANDBOX_EXECUTION_FAILED'};
+    await show(failed,[event('1','model.call.started')],[{...failed,id:'older'}]);
+    expect(host.querySelectorAll('.form-error--service[role="alert"]')).toHaveLength(1);
+    expect(host.textContent).toContain(serviceUnavailable);
+    expect(host.querySelector('.as-message-avatar')).toBeNull();
+    expect(host.textContent).not.toMatch(/沙箱内执行失败|SANDBOX|JEV/i);
+    await show(failed,[event('1','skill.loaded')]);
+    expect(disclosure().textContent).toContain('已加载 Skill');
+    expect(host.querySelector('.as-message-avatar')).toBeNull();
+  });
+
+  it('历史失败提示紧跟对应轮次，不附在后来成功的回复后',async()=>{
+    await show({...history,status:'failed',result:null,errorCode:'SANDBOX_EXECUTION_FAILED'},[],[run]);
+    const chat=host.querySelector('.as-messages')!.textContent!;
+    expect(chat).toContain(serviceUnavailable);
+    expect(chat.indexOf(serviceUnavailable)).toBeLessThan(chat.indexOf('最终答案'));
   });
 
   it('历史直接回答没有任何执行记录',async()=>{

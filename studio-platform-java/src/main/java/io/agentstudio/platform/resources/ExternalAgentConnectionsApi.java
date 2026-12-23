@@ -11,15 +11,19 @@ import com.sun.net.httpserver.HttpExchange;
 import io.agentstudio.contracts.ContractValidator;
 import io.agentstudio.platform.identity.Accounts.Actor;
 import io.agentstudio.platform.persistence.ConfigurationStore;
+import io.agentstudio.platform.persistence.PlatformOrm;
 import io.agentstudio.platform.transport.HttpApi;
 import io.agentstudio.platform.transport.HttpApi.Result;
+import io.agentstudio.platform.validation.DirectoryPageSize;
 import io.agentstudio.platform.validation.RequestFields;
 
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /** Private registration drafts. No DNS, upstream credentials, publishing or execution here. */
 public final class ExternalAgentConnectionsApi {
@@ -39,9 +43,13 @@ public final class ExternalAgentConnectionsApi {
         String path = exchange.getRequestURI().getPath();
         if (!path.equals(PATH) && !path.startsWith(PATH + "/")) return null;
         exchange.getResponseHeaders().set("Cache-Control", "private, no-store");
-        if (exchange.getRequestURI().getRawQuery() != null) throw fail(400, "QUERY_NOT_ALLOWED");
         String suffix = path.substring(PATH.length());
         String method = exchange.getRequestMethod();
+        String query = exchange.getRequestURI().getRawQuery();
+        if (query != null) {
+            if (suffix.isEmpty() && method.equals("GET")) return ok(page(actor, query));
+            throw fail(400, "QUERY_NOT_ALLOWED");
+        }
         var headers = exchange.getRequestHeaders();
         if (suffix.equals("/validate")) {
             if (!method.equals("POST")) throw fail(405, "METHOD_NOT_ALLOWED");
@@ -126,28 +134,93 @@ public final class ExternalAgentConnectionsApi {
         return resources.db.read(c -> draft(resources.get(c, actor, KIND, id, revision, false)));
     }
 
+    private static final String SELECT = """
+            SELECT r.id, r.owner_id, r.created_at, v.revision, v.id AS version_id,
+                   v.body_json, v.content_hash, v.created_at AS version_time
+            """;
+    private static final String FROM = """
+            FROM studio_res_item_view r JOIN studio_res_version_view v ON v.resource_id=r.id
+            """;
+    private static final String SCOPE = """
+            WHERE r.kind=? AND r.tenant_id=? AND r.space_id=? AND r.owner_id=? AND r.deleted=FALSE
+            """;
+
+    private static List<String> scope(Actor actor) {
+        return new ArrayList<>(List.of(KIND, actor.tenantId(), actor.spaceId(), actor.userId()));
+    }
+
+    private static List<JsonNode> drafts(List<Map<String, Object>> rows) throws Exception {
+        var items = new ArrayList<JsonNode>();
+        for (var row : rows) {
+            var resource = (ObjectNode) Resources.listItem(KIND, row);
+            items.add(draft(resource.put("contentHash", text(row, "content_hash"))));
+        }
+        return items;
+    }
+
+    record Page(List<JsonNode> items, long total, int page, int pageSize) {}
+
+    private static int positive(String value, int max) {
+        if (!value.matches("[1-9][0-9]{0,5}") || Integer.parseInt(value) > max)
+            throw fail(400, "INVALID_CONNECTION_PAGE");
+        return Integer.parseInt(value);
+    }
+
+    Page page(Actor actor, String rawQuery) throws Exception {
+        Map<String, String> q;
+        try {
+            q = HttpApi.query(rawQuery);
+        } catch (ConfigurationStore.Failure | IllegalArgumentException invalid) {
+            throw fail(400, "INVALID_CONNECTION_QUERY");
+        }
+        String sort = q.getOrDefault("sort", "updated");
+        String search = q.getOrDefault("search", "");
+        if ((!q.containsKey("page") && !q.containsKey("pageSize"))
+                || !Set.of("page", "pageSize", "search", "sort").containsAll(q.keySet())
+                || !Set.of("updated", "name").contains(sort)
+                || search.codePointCount(0, search.length()) > 120)
+            throw fail(400, "INVALID_CONNECTION_QUERY");
+        int page = positive(q.getOrDefault("page", "1"), 100000);
+        int size = positive(q.getOrDefault("pageSize", DirectoryPageSize.DEFAULT_TEXT), DirectoryPageSize.MAX);
+        String term = search.strip().toLowerCase(Locale.ROOT);
+        return resources.db.read(c -> {
+            var args = scope(actor);
+            String from = FROM;
+            if (sort.equals("name") || !term.isEmpty())
+                from += """
+                        JOIN studio_value_node cfg ON cfg.parent_id=v.body_json AND cfg.field_name='configuration'
+                        JOIN studio_value_node nm ON nm.parent_id=cfg.id AND nm.field_name='name'
+                        """;
+            if (!term.isEmpty())
+                from += "JOIN studio_value_node g ON g.parent_id=cfg.id AND g.field_name='goal' ";
+            from += SCOPE + " AND v.revision=r.revision";
+            if (!term.isEmpty()) {
+                from += " AND (LOCATE(?,LOWER(nm.value_text))>0 OR LOCATE(?,LOWER(g.value_text))>0)";
+                args.add(term);
+                args.add(term);
+            }
+            String order = sort.equals("name") ? "LOWER(nm.value_text),r.id" : "v.created_at DESC,r.id";
+            var records = PlatformOrm.page(c, SELECT + ",COUNT(*) OVER () AS total " + from
+                    + " ORDER BY " + order, args, (long) (page - 1) * size, size);
+            long total = records.isEmpty() ? 0 : number(records.get(0), "total");
+            if (records.isEmpty() && page > 1)
+                total = number(rows(c, "SELECT COUNT(*) AS total " + from, args.toArray()).get(0), "total");
+            return new Page(drafts(records), total, page, size);
+        });
+    }
+
     /** A single scoped join for heads or revisions. Jdbc batch-loads their relational values. */
     Map<String, List<JsonNode>> list(Actor actor, String id) throws Exception {
         return resources.db.read(c -> {
-            String sql = """
-                    SELECT r.id, r.owner_id, r.created_at, v.revision, v.id AS version_id,
-                           v.body_json, v.content_hash, v.created_at AS version_time
-                    FROM studio_res_item_view r JOIN studio_res_version_view v ON v.resource_id=r.id
-                    WHERE r.kind=? AND r.tenant_id=? AND r.space_id=? AND r.owner_id=?
-                      AND r.deleted=FALSE
-                    """;
-            var args = new ArrayList<>(List.of(KIND, actor.tenantId(), actor.spaceId(), actor.userId()));
+            String sql = SELECT + FROM + SCOPE;
+            var args = scope(actor);
             if (id == null) {
                 sql += " AND v.revision=r.revision ORDER BY r.created_at DESC,r.id";
             } else {
                 sql += " AND r.id=? ORDER BY v.revision DESC";
                 args.add(id);
             }
-            var items = new ArrayList<JsonNode>();
-            for (var row : rows(c, sql, args.toArray())) {
-                var resource = (ObjectNode) Resources.listItem(KIND, row);
-                items.add(draft(resource.put("contentHash", text(row, "content_hash"))));
-            }
+            var items = drafts(rows(c, sql, args.toArray()));
             if (id != null && items.isEmpty()) throw fail(404, "RESOURCE_NOT_FOUND");
             return Map.of("items", items);
         });

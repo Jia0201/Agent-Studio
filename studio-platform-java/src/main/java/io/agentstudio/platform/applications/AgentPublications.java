@@ -150,7 +150,7 @@ public final class AgentPublications {
                 || !result.isObject()
                 || !result.path("loadStatus").asText().equals("registered")
                 // Only legacy AgentScope registrations may omit the engine.
-                || ((result.has("engine") || !RuntimePolicy.agentScope(definition))
+                || ((result.has("engine") || !RuntimePolicy.agentScope(definition) || RuntimePolicy.gatewayRoles(definition))
                         && !ExecutionLinks.matchesEngine(definition, result.path("engine").asText()))
                 || result.path("officialAgentId").asText().isBlank()
                 || result.path("officialDefinitionVersion").asText().isBlank()
@@ -168,7 +168,7 @@ public final class AgentPublications {
             throws Exception {
         if (!text(release, "configuration_hash").equals(saved.path("contentSha256").asText()))
             throw fail(409, "PUBLICATION_CONFIGURATION_MISMATCH");
-        if (RuntimePolicy.agentScope(saved.path("definition"))) return;
+        if (RuntimePolicy.agentScope(saved.path("definition")) && !RuntimePolicy.gatewayRoles(saved.path("definition"))) return;
         var pin = ConfigurationStore.JSON.readTree(text(release, "load_receipt_json"));
         if (pin == null || !pin.path("engine").equals(receipt.path("engine"))
                 || !pin.path("officialAgentId").equals(receipt.path("officialAgentId"))

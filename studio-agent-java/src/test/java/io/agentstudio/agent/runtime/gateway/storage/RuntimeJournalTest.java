@@ -52,6 +52,157 @@ final class RuntimeJournalTest {
         journal.create(binding);
     }
 
+    @Test void stagedContextMustMatchTheCommittedCiphertextAndOwner() throws Exception {
+        class Cache implements RuntimeJournal.ContextCache {
+            byte[] value;
+            boolean offline;
+            int reads;
+            @Override public byte[] read(String session) {
+                reads++;
+                if (offline) throw new IllegalStateException();
+                return value;
+            }
+            @Override public void stage(String session, byte[] data) {
+                if (offline) throw new IllegalStateException();
+                value = data;
+            }
+        }
+        var cache = new Cache();
+        try (var gateway = new RuntimeJournal(db, key, 2, cache)) {
+            assertNull(gateway.begin(SESSION, OWNER, "one"));
+            gateway.finish(SESSION, "one", DONE, null, checkpoint);
+            assertEquals(checkpoint.length + 28, cache.value.length);
+            byte[] first = cache.value.clone();
+            assertThrows(IllegalStateException.class, () -> gateway.begin(SESSION, "other/space/user", "forbidden"));
+            assertArrayEquals(checkpoint, gateway.begin(SESSION, OWNER, "two"));
+            gateway.finish(SESSION, "two", DONE, null, new byte[]{42});
+            byte[] second = cache.value.clone();
+            cache.value = first;
+            assertArrayEquals(new byte[]{42}, gateway.begin(SESSION, OWNER, "stale"));
+            gateway.finish(SESSION, "stale", "session.run_failed", null, null);
+            cache.value = second;
+            cache.value[12] ^= 1;
+            assertArrayEquals(new byte[]{42}, gateway.begin(SESSION, OWNER, "badTag"));
+            gateway.finish(SESSION, "badTag", "session.run_cancelled", null, null);
+            cache.offline = true;
+            assertArrayEquals(new byte[]{42}, gateway.begin(SESSION, OWNER, "offline"));
+            gateway.finish(SESSION, "offline", DONE, null, checkpoint);
+            assertArrayEquals(checkpoint, gateway.begin(SESSION, OWNER, "restart"));
+            assertTrue(cache.reads >= 6);
+        }
+    }
+
+    @Test void versionChangeFencesStaleWorkersAndKeepsOnlyCompletedTextWhenChangingRuntime() throws Exception {
+        var spec = new RuntimeAgentSpec("b", "t", "n", "key2", "agent", "model2", "new", 3, "different-file-snapshot",
+                List.of(), List.of(), Map.of(), JsonNodeFactory.instance.objectNode());
+        var input = JsonNodeFactory.instance.objectNode().put("text", "first");
+        var answer = JsonNodeFactory.instance.objectNode().put("text", "second");
+        journal.admit(SESSION, OWNER, "run", input, input, 0, "a");
+        assertThrows(IllegalStateException.class, () -> journal.rebind(SESSION, OWNER, "a", spec,
+                RuntimeKind.PI, RuntimeKind.PI.engineId()));
+        var end = journal.complete(SESSION, "run", "reply", answer, "session.status_idle", answer, DONE, answer, checkpoint);
+        assertThrows(IllegalStateException.class, () -> journal.rebind(SESSION, "other/space/user", "a", spec,
+                RuntimeKind.PI, RuntimeKind.PI.engineId()));
+        var latest = journal.rebind(SESSION, OWNER, "a", spec, RuntimeKind.PI, RuntimeKind.PI.engineId());
+        assertEquals(binding.chat().chatId(), latest.chat().chatId());
+        assertEquals(latest, journal.rebind(SESSION, OWNER, "a", spec, RuntimeKind.PI, RuntimeKind.PI.engineId()));
+        assertArrayEquals(checkpoint, journal.checkpoint(SESSION, OWNER, end.seq()));
+        assertThrows(IllegalStateException.class, () -> journal.admit(SESSION, OWNER, "stale", input, input, 0, "a"));
+        journal.admit(SESSION, OWNER, "failed", input.deepCopy().put("text", "exclude"), input, 0, "b");
+        journal.finish(SESSION, "failed", "session.run_failed", answer, null);
+        var moved = journal.rebind(SESSION, OWNER, "b", binding.spec(), RuntimeKind.GOOGLE_ADK,
+                RuntimeKind.GOOGLE_ADK.engineId());
+        assertEquals(moved, journal.find(SESSION, OWNER));
+        // ADK assigns fresh event and invocation IDs on import. Verify the transferred turn itself.
+        var transfer = new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree(journal.checkpoint(SESSION, OWNER, end.seq()));
+        assertEquals(RuntimeKind.GOOGLE_ADK.engineId(), transfer.path("engine").asText());
+        var history = transfer.path("history");
+        assertEquals(2, history.size());
+        assertEquals("user", history.at("/0/content/role").asText());
+        assertEquals("first", history.at("/0/content/parts/0/text").asText());
+        assertEquals("model", history.at("/1/content/role").asText());
+        assertEquals("second", history.at("/1/content/parts/0/text").asText());
+        assertEquals(3, journal.messages(SESSION, OWNER, 0, 20).size());
+    }
+
+    @Test void hookIsSharedWithinTheWorkspaceAndNeverOverridesAConcurrentChange() {
+        String otherUser = "tenant/space/other";
+        assertEquals(new RuntimeJournal.CompactionSwitch(true, true), journal.compactionSwitch(OWNER));
+        assertEquals(0, journal.compactionHook(OWNER).get("revision").asLong());
+        assertEquals(1, journal.setCompactionHook(OWNER, false, 0).get("revision").asLong());
+        assertFalse(journal.compactionSwitch(otherUser).enabled());
+        assertEquals("HOOK_REVISION_CONFLICT", assertThrows(IllegalStateException.class,
+                () -> journal.setCompactionHook(otherUser, true, 0)).getMessage());
+        assertTrue(journal.compactionSwitch("tenant/other/user").enabled());
+        assertTrue(journal.compactionSwitch("other/space/user").enabled());
+        assertEquals(2, journal.setCompactionHook(otherUser, true, 1).get("revision").asLong());
+        assertEquals("HOOK_REVISION_CONFLICT", assertThrows(IllegalStateException.class,
+                () -> journal.setCompactionHook(OWNER, false, 1)).getMessage());
+        assertTrue(journal.compactionSwitch(OWNER).enabled());
+    }
+
+    @Test void compactionStatusFollowsTheCommittedOutcomeAndCannotLeakInputs() throws Exception {
+        var privatePayload = JsonNodeFactory.instance.objectNode().put("prompt", sample);
+        var actor = "tenant/space/colleague";
+        journal.begin(SESSION, OWNER, "a");
+        assertThrows(IllegalStateException.class,
+                () -> journal.startCompaction(SESSION, actor, "a", RuntimeKind.PI, "reply", privatePayload));
+        assertTrue(journal.compactionHook(actor).get("records").isEmpty());
+        journal.startCompaction(SESSION, OWNER, "a", RuntimeKind.PI, "reply", privatePayload);
+        var running = journal.compactionHook(actor).at("/records/0");
+        assertEquals("running", running.get("status").asText());
+        assertTrue(running.get("finishedAt").isNull());
+        assertEquals(SESSION, running.get("sessionId").asText());
+        assertEquals("a", running.get("runId").asText());
+        assertEquals("pi", running.get("runtime").asText());
+        assertEquals(7, running.size());
+        assertFalse(running.toString().contains(sample));
+        assertTrue(journal.compactionHook("tenant/another/user").get("records").isEmpty());
+        assertTrue(journal.compactionHook("another/space/user").get("records").isEmpty());
+        try (var c = db.getConnection(); var s = c.createStatement()) {
+            s.execute("ALTER TABLE runtime_checkpoint ADD CONSTRAINT reject_checkpoint CHECK(checkpoint_seq < 0)");
+            assertThrows(IllegalStateException.class, () -> journal.finish(SESSION, "a", DONE, null, checkpoint));
+            assertEquals("running", journal.compactionHook(actor).at("/records/0/status").asText());
+            s.execute("ALTER TABLE runtime_checkpoint DROP CONSTRAINT reject_checkpoint");
+        }
+        journal.finish(SESSION, "a", DONE, null, checkpoint);
+        var done = journal.compactionHook(actor).at("/records/0");
+        assertEquals(running.get("id"), done.get("id"));
+        assertEquals("succeeded", done.get("status").asText());
+        assertFalse(Instant.parse(done.get("finishedAt").asText()).isBefore(Instant.parse(done.get("triggeredAt").asText())));
+        for (var status : List.of("failed", "cancelled")) {
+            assertArrayEquals(checkpoint, journal.begin(SESSION, OWNER, status));
+            journal.startCompaction(SESSION, OWNER, status, RuntimeKind.PI, "reply", privatePayload);
+            journal.finish(SESSION, status, "session.run_" + status, null, null);
+            var last = journal.compactionHook(actor).at("/records/0");
+            assertEquals(status, last.get("status").asText());
+            assertTrue(last.get("finishedAt").isTextual());
+        }
+        journal.begin(SESSION, OWNER, "more");
+        for (int i = 0; i < 51; i++)
+            journal.startCompaction(SESSION, OWNER, "more", RuntimeKind.PI, "r" + i, privatePayload);
+        var page = journal.compactionHook(actor).get("records");
+        assertEquals(50, page.size());
+        page.forEach(r -> assertEquals("more", r.path("runId").asText()));
+    }
+
+    @Test void preHookDatabaseKeepsNativeBehaviorUntilExplicitUpgrade() throws Exception {
+        try (var c = db.getConnection(); var s = c.createStatement()) {
+            s.execute("DROP TABLE runtime_compaction_record");
+            s.execute("DROP TABLE runtime_compaction_policy");
+            assertEquals(new RuntimeJournal.CompactionSwitch(true, false), journal.compactionSwitch(OWNER));
+            assertThrows(IllegalStateException.class, () -> journal.compactionHook(OWNER));
+            assertThrows(IllegalStateException.class, () -> journal.setCompactionHook(OWNER, false, 0));
+            journal.begin(SESSION, OWNER, "legacy");
+            journal.finish(SESSION, "legacy", DONE, null, checkpoint);
+            for (var sql : script("upgrade-context-compaction-hook")) if (!sql.isBlank()) s.execute(sql);
+            assertTrue(journal.compactionSwitch(OWNER).tracked());
+            assertTrue(journal.compactionHook(OWNER).get("records").isEmpty());
+            assertArrayEquals(checkpoint, journal.begin(SESSION, OWNER, "new"));
+        }
+    }
+
     @Test void admissionReturnsTheCommittedInputAndSkipsOnlyTheCurrentLocalCheckpoint() {
         var input = JsonNodeFactory.instance.objectNode().put("text", sample);
         var first = journal.admit(SESSION, OWNER, "first", input, null, 0);

@@ -1,6 +1,7 @@
+import { HistoryButton, NewSessionButton, SessionBadge, type HistoryControl } from './SessionControls';
 import { ConversationRecords, type ConversationExecution } from './ConversationRecords';
 import { conversationRows } from '../lib/conversationRecords';
-import { conversationFailure } from '../lib/conversationFailure';
+import { conversationFailure, failureMessage } from '../lib/conversationFailure';
 import { ScriptModePicker } from './ScriptModePicker';
 import type { ScriptModeControl } from '../hooks/useAgentPython';
 import type { ToolReview } from '../hooks/useToolConfirmations';
@@ -8,20 +9,15 @@ import { ToolConfirmationPanel } from './ToolConfirmationPanel';
 import { SubmissionFeedback } from '@/shared/ui/SubmissionFeedback';
 import { AgentAvatar } from './AgentIconPicker';
 import {
-  AlertCircle,
   ArrowUp,
-  Check,
-  Copy,
-  MessageSquarePlus,
-  PanelLeft,
   Monitor,
   RefreshCw,
   Smartphone,
   Sparkles,
   Square,
 } from 'lucide-react';
-import { Tooltip } from '@/shared/ui';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { ErrorMessage, StudioQueryError, Tooltip } from '@/shared/ui';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { ReplyText } from './ReplyText';
 import { A2uiMessage } from '@/shared/ui/A2uiMessage';
 import { formatA2uiUserAction, type A2uiUserAction } from '@agent-studio/contracts/a2ui';
@@ -50,6 +46,7 @@ function Thinking() {
 
 export function AgentConversationWorkspace({
   hideModeSwitch = false,
+  toolbarInHeader = false,
   agentId,
   agentName,
   agentGoal,
@@ -87,6 +84,7 @@ export function AgentConversationWorkspace({
   toolReview?: ToolReview;
   progress?: PlanProgress;
   hideModeSwitch?: boolean;
+  toolbarInHeader?: boolean;
   agentId?: string | null;
   agentName?: string;
   agentGoal?: string;
@@ -115,7 +113,7 @@ export function AgentConversationWorkspace({
   onSendText?: (text: string) => void;
   onCancel?: () => void;
   onRefresh?: () => void;
-  history?: {open: boolean; toggle: () => void};
+  history?: HistoryControl;
   onNewSession?: () => void;
   onReconcile?: () => void;
 }) {
@@ -131,11 +129,6 @@ export function AgentConversationWorkspace({
   const viewport = useRef<HTMLElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const follow = useRef(true);
-  const [copiedSession, setCopiedSession] = useState(false);
-
-  const hasRealSession =
-    Boolean(sessionId) && sessionId !== '发送后创建' && sessionId !== '未创建';
-
   useEffect(() => {
     const node = textarea.current;
     if (node) {
@@ -169,17 +162,6 @@ export function AgentConversationWorkspace({
     }
   };
 
-  const copySession = async () => {
-    if (!hasRealSession) return;
-    try {
-      await navigator.clipboard.writeText(sessionId);
-      setCopiedSession(true);
-      setTimeout(() => setCopiedSession(false), 1600);
-    } catch {
-      // Clipboard may be unavailable.
-    }
-  };
-
   const pickStarter = (text: string) => {
     onDraftChange(text);
     textarea.current?.focus();
@@ -193,7 +175,7 @@ export function AgentConversationWorkspace({
     ? <ConversationRecords run={turn} current={turn.id===run?.id && turn.sessionId===run.sessionId ? activity : undefined}
         onRefresh={onRefresh}>{content}</ConversationRecords>
     : content;
-  const failure = run?.sessionId === sessionId ? conversationFailure(run) : undefined;
+  const failure = state === 'ready' && run?.sessionId === sessionId ? conversationFailure(run) : undefined;
   const latest = messages.at(-1);
   const pending = latest?.role === 'user' &&
     (latest.deliveryState === 'preparing' || latest.deliveryState === 'sending' || latest.deliveryState === 'accepted');
@@ -208,6 +190,9 @@ export function AgentConversationWorkspace({
     !['cancel_requested','waiting_input'].includes(run.status) && !activity?.eventsError;
   const failedMessageShowsError = latest?.role === 'user' && latest.deliveryState === 'failed'
     && latest.deliveryMessage === error;
+  const failureNotice = failure && !onReconcile && !pending && !error && latest?.deliveryState !== 'failed'
+    ? <ErrorMessage message={failureMessage(failure)} /> : null;
+  const failureIndex = failureNotice ? rows.findLastIndex(row => row.message.runId === run?.id) : -1;
 
   return (
     <div
@@ -215,7 +200,7 @@ export function AgentConversationWorkspace({
       data-run-id={run?.id}
       data-session-id={sessionId}
     >
-      <div className="as-chat-v2__bar" data-debug={history ? true : undefined}>
+      {!toolbarInHeader && <div className="as-chat-v2__bar" data-debug={history ? true : undefined}>
         <div className="as-chat-v2__bar-left">
           {!hideModeSwitch && (
             <div className="as-segment" role="group" aria-label="对话视图">
@@ -238,31 +223,8 @@ export function AgentConversationWorkspace({
             </div>
           )}
 
-          {history && <Tooltip content={history.open ? '收起历史会话' : '查看历史会话'}>
-            <button className="as-chat-tool-btn" type="button" aria-label="历史会话"
-              aria-expanded={history.open} onClick={history.toggle}>
-              <PanelLeft aria-hidden="true"/>
-            </button>
-          </Tooltip>}
-          <div className="as-chat-session-pill">
-            <span className="as-chat-session-pill__label">会话</span>
-            <code title={hasRealSession ? sessionId : undefined}>
-              {hasRealSession ? `${sessionId.slice(0, 12)}…` : '新会话'}
-            </code>
-            {hasRealSession && (
-              <Tooltip content={copiedSession ? '已复制会话 ID' : '复制会话 ID'}>
-                <button
-                  type="button"
-                  className="as-chat-copy-btn"
-                  aria-label="复制会话 ID"
-                  onClick={() => void copySession()}
-                >
-                  {copiedSession ? <Check /> : <Copy />}
-                </button>
-              </Tooltip>
-            )}
-          </div>
-
+          {history && <HistoryButton {...history}/>}
+          <SessionBadge sessionId={sessionId}/>
           {run && <AgentStatusBadge status={run.status} />}
         </div>
 
@@ -288,20 +250,9 @@ export function AgentConversationWorkspace({
               </button>
             </Tooltip>
           )}
-          {onNewSession && (
-            <button
-              className="as-chat-new-btn"
-              type="button"
-              aria-label="新会话"
-              disabled={submitting}
-              onClick={onNewSession}
-            >
-              <MessageSquarePlus />
-              <span>新会话</span>
-            </button>
-          )}
+          {onNewSession && <NewSessionButton disabled={submitting} onClick={onNewSession}/>}
         </div>
-      </div>
+      </div>}
 
       <div
         className={`as-conversation__stage as-conversation__stage--${mode} as-chat-v2__stage`}
@@ -319,15 +270,9 @@ export function AgentConversationWorkspace({
           }}
         >
           {state === 'loading' && <AgentSkeleton rows={3} />}
-          {state === 'error' && (
-            <AgentDataState
-              state="error"
-              title="会话读取失败"
-              description={error || '未能读取持久运行状态。'}
-              action={
-                onRefresh ? { label: '重新读取', onClick: onRefresh } : undefined
-              }
-            />
+          {state === 'error' && (onRefresh
+            ? <StudioQueryError error={error || '未能读取持久运行状态。'} label="重新读取" retry={onRefresh} />
+            : <AgentDataState state="error" title="会话读取失败" description={error || '未能读取持久运行状态。'} />
           )}
 
           {showWelcome && (
@@ -360,67 +305,77 @@ export function AgentConversationWorkspace({
             </div>
           )}
 
-          {rows.map(({ message, execution: turn }) => (
-            <article
-              key={turn ? turn.id + ':reply' : message.id}
-              className={`as-message as-message--${message.role}`}
-              data-sequence={message.sequence}
-            >
-              {message.role !== 'user' && (
-                <span className="as-message-badge" title={message.memberLabel}>
-                  <span className="as-message-avatar">
-                    <AgentAvatar icon={message.icon} />
+          {rows.map(({ message, execution: turn }, index) => {
+            // A failed turn may have only a record of actions. Keep the record
+            // available without rendering an empty assistant bubble or avatar.
+            const recordOnly = message.role === 'assistant' && !message.content.trim() && !message.files?.length
+              && !(thinking && message.runId === run?.id);
+            const row = recordOnly ? wrapReply(turn, null) : (
+              <article
+                className={`as-message as-message--${message.role}`}
+                data-sequence={message.sequence}
+              >
+                {message.role !== 'user' && (
+                  <span className="as-message-badge" title={message.memberLabel}>
+                    <span className="as-message-avatar">
+                      <AgentAvatar icon={message.icon} />
+                    </span>
                   </span>
-                </span>
-              )}
-              <div className="as-message__body">
-                {message.role === 'assistant' ? (
-                  <>
-                    <small className="as-message-member-name">
-                      {message.memberLabel ?? agentName ?? 'Agent'}
-                    </small>
-                    {wrapReply(turn, <>
-                      {!message.content && !message.files?.length && message.runId === run?.id && thinking && <Thinking/>}
-                      <div className="as-message__prose">
-                      <A2uiMessage
-                        text={message.content}
-                        renderMarkdown={(chunk) => (
-                          <ReplyText
-                            text={chunk}
-                            citations={message.citations}
-                            live={!!live && message.runId === live}
-                            onReveal={followReply}
-                          />
-                        )}
-                        onAction={(action: A2uiUserAction) => {
-                          if (blocked) return;
-                          const followUp = formatA2uiUserAction(action);
-                          if (onSendText) {
-                            onSendText(followUp);
-                          } else {
-                            onDraftChange(followUp);
-                          }
-                        }}
-                      />
-                      </div>
-                    </>)}
-                  </>
-                ) : (
-                  <>
-                    <div className="as-message__user-text">{message.content}</div>
-                    {message.deliveryState === 'failed' && (
-                      <SubmissionFeedback
-                        phase={message.deliveryState}
-                        error={message.deliveryMessage}
-                      />
-                    )}
-                  </>
                 )}
-                <SessionDownloads sessionId={sessionId} runId={message.runId} files={message.files}
-                  generated={message.role === 'assistant'}/>
-              </div>
-            </article>
-          ))}
+                <div className="as-message__body">
+                  {message.role === 'assistant' ? (
+                    <>
+                      <small className="as-message-member-name">
+                        {message.memberLabel ?? agentName ?? 'Agent'}
+                      </small>
+                      {wrapReply(turn, <>
+                        {!message.content && !message.files?.length && message.runId === run?.id && thinking && <Thinking/>}
+                        <div className="as-message__prose">
+                        <A2uiMessage
+                          text={message.content}
+                          renderMarkdown={(chunk) => (
+                            <ReplyText
+                              text={chunk}
+                              citations={message.citations}
+                              live={!!live && message.runId === live}
+                              onReveal={followReply}
+                            />
+                          )}
+                          onAction={(action: A2uiUserAction) => {
+                            if (blocked) return;
+                            const followUp = formatA2uiUserAction(action);
+                            if (onSendText) {
+                              onSendText(followUp);
+                            } else {
+                              onDraftChange(followUp);
+                            }
+                          }}
+                        />
+                        </div>
+                      </>)}
+                    </>
+                  ) : (
+                    <>
+                      <div className="as-message__user-text">{message.content}</div>
+                      {message.deliveryState === 'failed' && (
+                        <SubmissionFeedback
+                          phase={message.deliveryState}
+                          error={message.deliveryMessage}
+                        />
+                      )}
+                    </>
+                  )}
+                  <SessionDownloads sessionId={sessionId} runId={message.runId} files={message.files}
+                    generated={message.role === 'assistant'}/>
+                </div>
+              </article>
+            );
+            return <Fragment key={turn ? turn.id + ':reply' : message.id}>
+              {row}
+              {index === failureIndex && failureNotice}
+            </Fragment>;
+          })}
+          {failureIndex < 0 && failureNotice}
 
           {(pending || (thinking && !activity && latest?.role === 'user')) && !onReconcile && (
             <article className="as-message as-message--assistant">
@@ -469,16 +424,6 @@ export function AgentConversationWorkspace({
             </div>
           )}
 
-          {failure && (
-            <div className="as-run-error" role="alert">
-              <div className="as-run-error__head">
-                <AlertCircle aria-hidden="true" />
-                <strong>{failure.title}</strong>
-              </div>
-              <p>{failure.action}</p>
-            </div>
-          )}
-
           {active && connectionNotice && (
             <p className="as-inline-note" role="status">
               {connectionNotice}
@@ -492,31 +437,28 @@ export function AgentConversationWorkspace({
               正在提交取消请求，等待执行服务确认…
             </p>
           )}
-          {disabledReason && (
+          {disabledReason && !onReconcile && (
             <p className="as-composer-notice">{disabledReason}</p>
           )}
-          {error && state !== 'error' && !failedMessageShowsError && (
-            <p className="as-composer-notice as-error" role="alert">
-              {error}
-            </p>
-          )}
+          {error && state !== 'error' && !onReconcile && !failedMessageShowsError &&
+            <ErrorMessage message={error} />}
           {onReconcile && (
             <div className="as-composer-notice">
-              {latest?.deliveryState === 'unknown' && <SubmissionFeedback phase="unknown" error={latest.deliveryMessage}/>}
+              <SubmissionFeedback phase="unknown" unknownLabel={latest?.deliveryState === 'unknown'
+                ? latest.deliveryMessage : run?.status === 'unknown' ? failure?.title : undefined}/>
               <button
                 type="button"
                 className="as-button"
                 disabled={submitting}
                 onClick={onReconcile}
               >
-                核对本次提交
+                {submitting ? '正在核对…' : '核对本次提交'}
               </button>
             </div>
           )}
 
           <form className="as-chat-composer" onSubmit={submit}>
-            <SessionFileNotice draft={files} disabled={blocked}
-              showGuidance={runner !== 'managed' || !!files?.files.length}/>
+            <SessionFileNotice draft={files} disabled={blocked} showGuidance={false}/>
             <textarea
               ref={textarea}
               value={draft}

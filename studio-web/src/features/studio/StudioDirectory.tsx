@@ -1,15 +1,12 @@
 import { NameText } from '@/shared/ui/NameText';
+import { defaultPageSize, DirectoryPagination } from '@/shared/ui/DirectoryPagination';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowRight,
   Check,
-  ChevronLeft,
-  ChevronRight,
   Copy,
-  Network,
   Pencil,
-  RefreshCw,
   Search,
   Trash2,
 } from 'lucide-react';
@@ -20,6 +17,8 @@ import {
   DialogDescription,
   DialogTitle,
   ErrorMessage,
+  RefreshButton,
+  StudioQueryError,
   Input,
   Select,
   Tooltip,
@@ -30,15 +29,7 @@ import { StudioRunsTable } from './StudioHome';
 import { AgentAvatar } from '@/features/agents/components/AgentIconPicker';
 import type { GalleryApplication, StudioActivity } from './contracts';
 
-const GALLERY_PAGE_SIZE = 12;
-
-export function StudioGallery({
-  onNavigate,
-  onHref,
-}: {
-  onNavigate: (page: StudioPageId) => void;
-  onHref: (href: string) => void;
-}) {
+export function StudioGallery({ onHref }: { onHref: (href: string) => void }) {
   const client = useQueryClient();
   const gallery = useQuery({
     queryKey: ['studio-gallery'],
@@ -49,7 +40,8 @@ export function StudioGallery({
   });
   const [search, setSearch] = useState('');
   const [kind, setKind] = useState('all');
-  const [page, setPage] = useState(0);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(defaultPageSize);
   const [copiedId, setCopiedId] = useState('');
   const [deletingTarget, setDeletingTarget] =
     useState<GalleryApplication | null>(null);
@@ -64,8 +56,7 @@ export function StudioGallery({
       (kind === 'all' ||
         (kind === 'single' ? item.memberCount === 1 : item.memberCount > 1))
   );
-  const pageCount = Math.max(1, Math.ceil(items.length / GALLERY_PAGE_SIZE));
-  const current = Math.min(page, pageCount - 1);
+  const current = Math.min(page, Math.max(1, Math.ceil(items.length / pageSize)));
 
   const openExperience = (item: GalleryApplication) =>
     onHref(
@@ -130,7 +121,7 @@ export function StudioGallery({
             value={search}
             onChange={(event) => {
               setSearch(event.target.value);
-              setPage(0);
+              setPage(1);
             }}
           />
         </label>
@@ -139,24 +130,15 @@ export function StudioGallery({
           value={kind}
           onValueChange={(value) => {
             setKind(value);
-            setPage(0);
+            setPage(1);
           }}
         >
           <option value="all">全部类型</option>
           <option value="single">单 Agent</option>
           <option value="multi">多 Agent</option>
         </Select>
-        <span className="studio-status studio-status--succeeded">已发布</span>
-        <span className="studio-toolbar-spacer" />
-        <span className="studio-muted studio-desktop-only">
-          当前账户可用的发布应用
-        </span>
-        <Button onClick={() => onNavigate('P04')}>
-          <Network />
-          进入操场
-        </Button>
       </div>
-      <div className="studio-directory-scroll">
+      <div className="studio-directory-scroll" key={`${current}-${pageSize}-${kind}-${search}`}>
         {gallery.isPending ? (
           <div
             className="studio-skeleton-grid"
@@ -170,16 +152,12 @@ export function StudioGallery({
         ) : gallery.isError ? (
           <StudioQueryError
             error={gallery.error}
-            retry={() => void gallery.refetch()}
+            retry={() => gallery.refetch()}
           />
         ) : items.length ? (
-          <>
             <div className="studio-app-grid">
               {items
-                .slice(
-                  current * GALLERY_PAGE_SIZE,
-                  (current + 1) * GALLERY_PAGE_SIZE
-                )
+                .slice((current - 1) * pageSize, current * pageSize)
                 .map((item) => (
                   <article className="studio-app-card" key={item.id}>
                     <div className="studio-card-heading">
@@ -263,29 +241,6 @@ export function StudioGallery({
                   </article>
                 ))}
             </div>
-            <footer className="studio-pagination">
-              <span>共 {items.length} 项</span>
-              <div>
-                <Button
-                  aria-label="上一页"
-                  disabled={current === 0}
-                  onClick={() => setPage(current - 1)}
-                >
-                  <ChevronLeft />
-                </Button>
-                <span aria-live="polite">
-                  {current + 1} / {pageCount}
-                </span>
-                <Button
-                  aria-label="下一页"
-                  disabled={(current + 1) * GALLERY_PAGE_SIZE >= items.length}
-                  onClick={() => setPage(current + 1)}
-                >
-                  <ChevronRight />
-                </Button>
-              </div>
-            </footer>
-          </>
         ) : (
           <div className="studio-empty-inline">
             <h2>
@@ -296,19 +251,24 @@ export function StudioGallery({
                 ? '调整筛选条件后重试。'
                 : '在 Agent 操场完成配置并发布后，应用会出现在这里。'}
             </p>
-            <Button
-              onClick={() => {
-                if (search || kind !== 'all') {
-                  setSearch('');
-                  setKind('all');
-                } else onNavigate('P04');
-              }}
-            >
-              {search || kind !== 'all' ? '清除筛选' : '进入 Agent 操场'}
-            </Button>
+            {(search || kind !== 'all') && (
+              <Button onClick={() => { setSearch(''); setKind('all'); setPage(1); }}>清除筛选</Button>
+            )}
           </div>
         )}
       </div>
+
+      {gallery.isSuccess && (
+        <DirectoryPagination
+          label="Agent 广场"
+          total={items.length}
+          page={current}
+          pageSize={pageSize}
+          onPage={setPage}
+          onPageSize={size => { setPageSize(size); setPage(1); }}
+          loading={gallery.isFetching}
+        />
+      )}
 
       <Dialog
         open={Boolean(deletingTarget)}
@@ -350,24 +310,6 @@ export function StudioGallery({
         </DialogContent>
       </Dialog>
     </section>
-  );
-}
-
-export function StudioQueryError({
-  error,
-  retry,
-}: {
-  error: unknown;
-  retry: () => void;
-}) {
-  return (
-    <div className="studio-error">
-      <ErrorMessage message={errorText(error)} />
-      <Button onClick={retry}>
-        <RefreshCw />
-        重新加载
-      </Button>
-    </div>
   );
 }
 
@@ -424,13 +366,7 @@ export function StudioObservation({ onHref }: { onHref: (href: string) => void }
           />
         </label>
         <span className="studio-toolbar-spacer" />
-        <Button
-          disabled={overview.isFetching}
-          onClick={() => void overview.refetch()}
-        >
-          <RefreshCw />
-          刷新
-        </Button>
+        <RefreshButton busy={overview.isFetching} onRefresh={() => overview.refetch()} />
       </div>
       <div className="studio-directory-scroll">
         <p className="studio-muted">
@@ -444,7 +380,7 @@ export function StudioObservation({ onHref }: { onHref: (href: string) => void }
         ) : overview.isError ? (
           <StudioQueryError
             error={overview.error}
-            retry={() => void overview.refetch()}
+            retry={() => overview.refetch()}
           />
         ) : items.length ? (
           <StudioRunsTable runs={items} onHref={onHref} />

@@ -101,12 +101,16 @@ public final class EvalMetrics {
             return out;
         }
         double po = (double) agree / n;
+        out.put("exact_agreement", round4(po));
+        // A single shared category gives chance agreement of 1, so kappa is undefined.
+        if ((hPass == 0 && mPass == 0) || (hPass == n && mPass == n)) {
+            out.putNull("cohens_kappa");
+            return out;
+        }
         double phYes = (double) hPass / n;
         double pmYes = (double) mPass / n;
         double pe = phYes * pmYes + (1.0 - phYes) * (1.0 - pmYes);
-        double kappa = Math.abs(1.0 - pe) < 1e-9 ? (po >= 0.9999 ? 1.0 : 0.0) : (po - pe) / (1.0 - pe);
-        out.put("exact_agreement", round4(po));
-        out.put("cohens_kappa", round4(kappa));
+        out.put("cohens_kappa", round4((po - pe) / (1.0 - pe)));
         return out;
     }
 

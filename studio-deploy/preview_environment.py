@@ -17,6 +17,8 @@ MOBILE_ORIGIN = f"http://127.0.0.1:{MOBILE_PORT}"
 
 # Do not pass the developer's shell, other services' secrets or proxy variables to children.
 SYSTEM = {"HOME", "PATH", "USER", "LOGNAME", "LANG", "TZ", "TMPDIR", "TERM", "LC_ALL", "LC_CTYPE"}
+MYSQL_INTERFACE = "STUDIO_MYSQL_NETWORK_INTERFACE"
+MYSQL_COMPRESSION = "STUDIO_MYSQL_WIRE_COMPRESSION"
 PLATFORM_OVERRIDES = {
     "STUDIO_SNOWFLAKE_NODE",
     "STUDIO_LOG_DIR",
@@ -26,12 +28,14 @@ PLATFORM_OVERRIDES = {
     "STUDIO_LOG_CAP",
     "STUDIO_SLOW_REQUEST_MS",
     "STUDIO_MODEL_RECOVERY_ENABLED",
-    "STUDIO_MYSQL_NETWORK_INTERFACE",
+    MYSQL_INTERFACE,
+    MYSQL_COMPRESSION,
     "STUDIO_MYSQL_POOL_MAX",
     "STUDIO_MYSQL_POOL_MIN_IDLE",
     "STUDIO_MYSQL_POOL_TIMEOUT_MS",
+    "STUDIO_MYSQL_POOL_VALIDATION_TIMEOUT_MS",
+    "STUDIO_MYSQL_POOL_INITIALIZATION_FAIL_TIMEOUT_MS",
     "STUDIO_FIXED_TEAM_ENABLED",
-    "STUDIO_AGENT_NATIVE_TOOLS",
     "STUDIO_EXECUTION_STRATEGIES_ENABLED",
     "STUDIO_BUILDER_SESSION_SANDBOX_REQUIRED",
     "STUDIO_CONFIRM_TEAM_DELEGATION",
@@ -95,10 +99,47 @@ def _private_settings(name, state):
     return {}
 
 
-def _platform_links(state):
-    """Only the local Java platform may receive the trust material for the two proxies."""
+def _turn_access(state, settings):
+    """Share the opt-in file only between the workbench platform and observation service."""
+    turn = _private_settings("obs-turn", state)
+    if not turn:
+        return {}
+    key = "STUDIO_OBS_TURN_SECRET"
+    if turn.keys() != {key} or not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", turn[key]):
+        raise ValueError("Invalid private observation turn configuration")
+    if not settings.get("STUDIO_OBS_PROXY_SECRET") or turn[key] in settings.values():
+        raise ValueError("Observation turn access requires independent signing keys")
+    return turn
+
+
+def preview_port(service, inherited):
+    # The preview supervisor needs the listen port before it starts the JVM.
+    # Accept one unambiguous scalar in the common document, never arbitrary YAML.
+    deploy = Path(__file__).resolve().parent
+    key, path = {
+        "eval": ("STUDIO_EVAL_PORT", deploy / "application.yaml"),
+        "runtime": ("STUDIO_AGENT_RUNTIME_PORT",
+                    deploy.parent / "studio-agent-java/src/main/resources/runtime/application.yaml"),
+    }[service]
+    value = inherited.get(key)
+    if value is None:
+        source = path.read_text(encoding="utf-8")
+        ports = re.findall(rf"^{key}:[ \t]*([^\n]*)$", source, re.MULTILINE)
+        value = ports[0].strip() if len(ports) == 1 else ""
+    if not re.fullmatch(r"[1-9][0-9]{0,4}", value) or int(value) > 65535:
+        raise ValueError(f"Invalid {key}")
+    return value
+
+
+def _platform_links(state, inherited):
+    """Only the local Java platform receives its MySQL settings and proxy credentials."""
     links = _private_settings("platform", state)
-    if links.keys() - {"STUDIO_OBS_PROXY_SECRET", "STUDIO_EVAL_SERVICE_TOKEN", "STUDIO_OBS_INGEST_FILE"}:
+    if "STUDIO_EVAL_SERVICE_TOKEN" in inherited:
+        links["STUDIO_EVAL_SERVICE_TOKEN"] = inherited["STUDIO_EVAL_SERVICE_TOKEN"]
+    if links.keys() - {
+        "STUDIO_OBS_PROXY_SECRET", "STUDIO_EVAL_SERVICE_TOKEN", "STUDIO_OBS_INGEST_FILE",
+        MYSQL_INTERFACE, MYSQL_COMPRESSION,
+    }:
         raise ValueError("Unknown private preview platform link")
     for key in ("STUDIO_OBS_PROXY_SECRET", "STUDIO_EVAL_SERVICE_TOKEN"):
         if key in links and not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", links[key]):
@@ -108,7 +149,7 @@ def _platform_links(state):
     if "STUDIO_EVAL_SERVICE_TOKEN" in links:
         if links.get("STUDIO_OBS_PROXY_SECRET") == links["STUDIO_EVAL_SERVICE_TOKEN"]:
             raise ValueError("Independent service keys required")
-        links.update(STUDIO_EVAL_PROXY_ENABLED="true", STUDIO_EVAL_URL="http://127.0.0.1:18117")
+        links.update(STUDIO_EVAL_PROXY_ENABLED="true", STUDIO_EVAL_PORT=preview_port("eval", inherited))
     if "STUDIO_OBS_INGEST_FILE" in links:
         path = Path(links["STUDIO_OBS_INGEST_FILE"])
         if path != state / "preview-obs-ingest.json" or "STUDIO_OBS_PROXY_SECRET" not in links:
@@ -118,6 +159,7 @@ def _platform_links(state):
                 or info.st_mode & 0o077 or info.st_nlink != 1):
             raise ValueError("Unsafe observation ingest file")
         links["STUDIO_OBS_RUN_EXPORT_ENABLED"] = "true"
+    links.update(_turn_access(state, links))
     return links
 
 
@@ -163,13 +205,15 @@ def persistent_preview_environment(name, inherited, *, state, java_home):
                    STUDIO_OBS_CAPTURE_CONTENT="false", STUDIO_OBS_REDACT_PII="true")
     else:
         service_keys = ("STUDIO_EVAL_AUTH_TOKEN_SHA256", "STUDIO_OBSERVABILITY_TOKEN", "STUDIO_OBS_PROXY_SECRET")
-        env.update(STUDIO_EVAL_DB_AUTO_INIT="false", STUDIO_OBSERVABILITY_URL="http://127.0.0.1:18116")
+        env["STUDIO_EVAL_PORT"] = preview_port("eval", inherited)
     for key in service_keys:
         if key in inherited or key in settings:
             value = inherited.get(key, settings.get(key))
             if not value.strip():
                 raise ValueError(f"Empty {key}")
             env[key] = value
+    if name == "observability":
+        env.update(_turn_access(state, env))
     return env
 
 
@@ -177,6 +221,9 @@ def check_persistent_identities(services):
     obs, evaluation = services.get("observability"), services.get("eval")
     platform = services.get("platform", {})
     if obs is not None:
+        if platform and not hmac.compare_digest(
+                platform.get("STUDIO_OBS_TURN_SECRET", ""), obs.get("STUDIO_OBS_TURN_SECRET", "")):
+            raise ValueError("Observation turn keys do not match")
         for caller in (platform, evaluation or {}):
             key = caller.get("STUDIO_OBS_PROXY_SECRET")
             if key and not hmac.compare_digest(key.encode(), obs.get("STUDIO_OBS_PROXY_SECRET", "").encode()):
@@ -233,18 +280,17 @@ def component_environment(
     validate_databases(db)
     if name in {"platform", "data"}:
         settings = sandbox_settings(inherited, state)
-        if session_mode(settings) == "execution":
-            from native_preview import active_identity, INTEGRATION
-            active = active_identity(state, identity)
-            if active is not identity:
-                identity = active
-                settings.setdefault(NATIVE_FILE, str(state / INTEGRATION))
-                if name == "platform":
-                    for key in ("STUDIO_FIXED_TEAM_ENABLED", "STUDIO_EXECUTION_STRATEGIES_ENABLED", "STUDIO_AGENT_NATIVE_TOOLS"):
-                        env[key] = inherited.get(key, "true")
+        settings.pop(NATIVE_FILE, None)
+        if name == "platform" and session_mode(settings) == "execution":
+            for key in ("STUDIO_FIXED_TEAM_ENABLED", "STUDIO_EXECUTION_STRATEGIES_ENABLED"):
+                env[key] = inherited.get(key, "true")
     if name == "platform":
+        env.update(_platform_links(state, inherited))
         env.update({k: inherited[k] for k in PLATFORM_OVERRIDES if k in inherited})
-        env.update(_platform_links(state))
+        if MYSQL_INTERFACE in env and not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]{0,14}", env[MYSQL_INTERFACE]):
+            raise ValueError(f"Invalid {MYSQL_INTERFACE}")
+        if env.get(MYSQL_COMPRESSION, "false") not in {"true", "false"}:
+            raise ValueError(f"Invalid {MYSQL_COMPRESSION}")
         redis_file = state / "redis-platform.json"
         if redis_file.exists() or redis_file.is_symlink():
             env["STUDIO_PLATFORM_REDIS_FILE"] = str(redis_file)
@@ -276,11 +322,9 @@ def component_environment(
         env.update(settings)
         mode = session_mode(env)
         if mode != "off":
-            from preview_runtime import isolated_integration, native_integration
+            from preview_runtime import isolated_integration
 
-            env.update(isolated_integration(state, identity))
-            if mode == "execution" and NATIVE_FILE in env:
-                env.update(native_integration(state, identity, env[NATIVE_FILE]))
+            env.update(isolated_integration(state, identity, inherited))
         elif (state / "official-integration.json").is_file():
             env["STUDIO_OFFICIAL_INTEGRATION_FILE"] = str(state / "official-integration.json")
         return service_environment("platform", env)
@@ -328,10 +372,6 @@ def component_environment(
     # An idle official data plane has no use for the gateway's model/file identity.
     if session_mode(settings) != "execution":
         env["STUDIO_PLATFORM_RESOURCE_TOKEN"] = identity["modelResourceToken"]
-    elif NATIVE_FILE in settings:
-        from preview_runtime import native_credentials
-
-        _, env["STUDIO_PLATFORM_RESOURCE_TOKEN"] = native_credentials(state, identity, settings[NATIVE_FILE])
     return env | {
         "BUILDER_WORKSPACE_ROOT": str(state / "workspaces"),
         "STUDIO_PLATFORM_RESOURCE_URL": "http://127.0.0.1:18100",

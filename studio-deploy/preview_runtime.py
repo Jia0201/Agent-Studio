@@ -10,12 +10,11 @@ import shutil
 import stat
 import tempfile
 
-from preview_environment import SYSTEM, preview_model_endpoints, sandbox_settings
+from preview_environment import SYSTEM, preview_model_endpoints, preview_port, sandbox_settings
 from run_backend import NATIVE_ORIGINS, NATIVE_RESOURCE, environment, session_mode
 
 
 IDENTITY_FILE = "preview-runtime-identity.json"
-RUNTIME_ORIGIN = "http://127.0.0.1:18108"
 NATIVE_GATEWAY = "http://127.0.0.1:18104"
 NATIVE_DATAPLANE = "http://127.0.0.1:18102"
 _FIELDS = ("token", "internalToken")
@@ -114,12 +113,13 @@ def _write_integration(destination: Path, document):
             Path(tmp.name).unlink(missing_ok=True)
 
 
-def isolated_integration(state: Path, identity):
+def isolated_integration(state: Path, identity, inherited):
     """Platform and runtime may start separately. Only the gateway pair is shared."""
     destination = state / "preview-isolated-integration.json"
+    origin = "http://127.0.0.1:" + preview_port("runtime", inherited)
     _write_integration(destination, _gateway_pair(state, identity) | {
-        "baseUrl": RUNTIME_ORIGIN,
-        "runtimeBaseUrl": RUNTIME_ORIGIN,
+        "baseUrl": origin,
+        "runtimeBaseUrl": origin,
         "scopes": [],
         "resources": {"models": [{
             "id": "controlled-model", "revision": "1", "tenantId": "controlled-test",
@@ -129,8 +129,8 @@ def isolated_integration(state: Path, identity):
         }], "mcpBindings": [], "vaultIds": []},
     })
     return {
-        "STUDIO_TRUSTED_GATEWAY_ORIGIN": RUNTIME_ORIGIN,
-        "STUDIO_TRUSTED_DATAPLANE_ORIGIN": RUNTIME_ORIGIN,
+        "STUDIO_TRUSTED_GATEWAY_ORIGIN": origin,
+        "STUDIO_TRUSTED_DATAPLANE_ORIGIN": origin,
         "STUDIO_OFFICIAL_INTEGRATION_FILE": str(destination),
     }
 
@@ -182,12 +182,23 @@ def runtime_environment(inherited, *, root: Path, state: Path, identity, java_ho
         upstream["BUILDER_INTERNAL_TOKEN"] = identity.get("internal")
     _check_identity(identity, upstream)
     endpoints = preview_model_endpoints(state)
+    # Opt-in for the loopback runtime when the local proxy uses synthetic DNS.
+    # Do not propagate this exception to the data plane or accept a custom URL.
+    approval = state / "deepseek-chat.endpoint"
+    if approval.exists() or approval.is_symlink():
+        chat = "https://api.deepseek.com/chat/completions"
+        info = approval.lstat()
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                or info.st_mode & 0o077 or info.st_nlink != 1 or info.st_size > 128
+                or approval.read_text(encoding="utf-8").strip() != chat):
+            raise ValueError("Invalid DeepSeek chat preview endpoint")
+        endpoints += "," + chat
     pair = _gateway_pair(state, identity)
     return environment("runtime", "test", None, env | upstream | {
         "JAVA_HOME": str(java_home),
         "STUDIO_ENV": "test",
         "STUDIO_AGENT_RUNTIME_HOST": "127.0.0.1",
-        "STUDIO_AGENT_RUNTIME_PORT": "18108",
+        "STUDIO_AGENT_RUNTIME_PORT": preview_port("runtime", inherited),
         "STUDIO_AGENT_RUNTIME_TOKEN": pair["token"],
         "STUDIO_AGENT_RUNTIME_INTERNAL_TOKEN": pair["internalToken"],
         "STUDIO_AGENT_AGENTSCOPE_GATEWAY_URL": NATIVE_GATEWAY,

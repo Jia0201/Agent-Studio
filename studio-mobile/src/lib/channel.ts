@@ -1,6 +1,7 @@
 import type {AgentRunStatus} from '@agent-studio/contracts/legacy/agent/executions';
 import {sessionFilePath, verifiedSessionFile, type SessionFile, type SessionFileInput, type SessionFileResult, type SessionFileAccess} from '@agent-studio/contracts/legacy/agent/sandbox';
 import type {MobilePresentation} from '@agent-studio/contracts/legacy/agent/mobile-home';
+import {channelMessage, localErrorMessage} from './feedback';
 export type {MobilePresentation};
 // Public mobile projections intentionally do not include model/tool inputs or Debug evidence.
 export type AgentRunView=SessionFileResult & {id:string;sessionId:string;input:string;status:AgentRunStatus;result:{text:string}|null;createdAt:string;lastSequence:string;safeMessage?:string|null};
@@ -10,6 +11,14 @@ export type MobileRunResponse={accepted?:boolean;sessionId?:string;run:AgentRunV
 export type SessionView={presentation:MobilePresentation;runs:AgentRunView[]};
 export type EventPage={items:AgentEvent[];nextCursor:string|null;run?:AgentRunView};
 export class ChannelError extends Error{constructor(public status:number,public code:string,message:string){super(message);}}
+export function message(error: unknown) {
+  return error instanceof ChannelError ? channelMessage(error.status, error.code) : localErrorMessage(error);
+}
+export async function channelFailure(response: Response) {
+  const body = await response.json().catch(() => null);
+  const code = typeof body?.code === 'string' ? body.code : 'CHANNEL_REQUEST_FAILED';
+  return new ChannelError(response.status, code, channelMessage(response.status, code));
+}
 export function authorizationLost(status:number,code:string){return status===401||['MOBILE_PRESENTATION_CHANGED','EXPERIENCE_ACCESS_MODE_CHANGED','EXPERIENCE_UNPUBLISHED','EXPERIENCE_OWNER_UNAVAILABLE','EXPERIENCE_AUDIENCE_DENIED'].includes(code);}
 export function submissionUnknown(error:unknown):boolean{return !(error instanceof ChannelError)||error.status>=500||['DELIVERY_RESULT_UNKNOWN','SESSION_PROVISIONING_RESULT_UNKNOWN'].includes(error.code);}
 export type ChannelMode='preview-legacy'|'experience';
@@ -24,7 +33,7 @@ export class ChannelClient{
     return this.accept(result);
   }
   private accept(result:{accessToken:string;expiresAt:string;presentation:MobilePresentation}){const expires=Date.parse(result.expiresAt);if(!result.accessToken||!Number.isFinite(expires)||expires<=Date.now())throw new ChannelError(401,'CHANNEL_EXPIRED','会话凭证已过期，请重新连接。');this.#token=result.accessToken;this.#expires=expires;return {expiresAt:result.expiresAt,presentation:result.presentation};}
-  async guest(publicId:string){if(this.mode!=='experience'||!/^[0-9a-f-]{36}$/i.test(publicId))throw new ChannelError(400,'EXPERIENCE_ID_INVALID','体验标识无效。');this.clear();const response=await this.transport(`/api/mobile/experiences/${publicId}/guest`,{method:'POST',headers:{'Content-Type':'application/json','X-Studio-Request':'1'},body:'{}',credentials:'omit',signal:AbortSignal.timeout(20000)});const body=await response.json();if(!response.ok)throw new ChannelError(response.status,body.code??'EXPERIENCE_UNAVAILABLE',body.message??'体验暂时不可用。');return this.accept(body);}
+  async guest(publicId:string){if(this.mode!=='experience'||!/^[0-9a-f-]{36}$/i.test(publicId))throw new ChannelError(400,'EXPERIENCE_ID_INVALID','体验标识无效。');this.clear();const response=await this.transport(`/api/mobile/experiences/${publicId}/guest`,{method:'POST',headers:{'Content-Type':'application/json','X-Studio-Request':'1'},body:'{}',credentials:'omit',signal:AbortSignal.timeout(20000)});if(!response.ok)throw await channelFailure(response);return this.accept(await response.json());}
   async #response(path:string,init:RequestInit={},authenticated=true):Promise<Response>{
     // A consumer token is never attached to arbitrary URLs or management endpoints.
     if(!/^\/(?:exchange|presentation|sessions(?:\/[A-Za-z0-9_-]+(?:\/(?:events|cancel))?)?|runs)(?:\?[^#]*)?$/.test(path)
@@ -35,7 +44,7 @@ export class ChannelClient{
     const timeout=AbortSignal.timeout(init.method==='POST'?120000:20000);
     const prefix=this.mode==='experience'?'/api/mobile/experience-channel':'/api/mobile/channel';
     const response=await this.transport(prefix+path,{...init,headers,credentials:'omit',redirect:'error',signal:init.signal?AbortSignal.any([init.signal,timeout]):timeout});
-    if(!response.ok){const body=await response.json().catch(()=>({}));if(authorizationLost(response.status,body.code))this.clear();throw new ChannelError(response.status,body.code??'CHANNEL_REQUEST_FAILED',body.message??'请求未完成，请稍后重试。');}
+    if(!response.ok){const error=await channelFailure(response);if(authorizationLost(error.status,error.code))this.clear();throw error;}
     return response;
   }
   async #request<T>(path:string,init:RequestInit={},authenticated=true):Promise<T>{

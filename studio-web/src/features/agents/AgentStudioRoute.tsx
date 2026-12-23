@@ -1,27 +1,30 @@
+import { HistoryButton, NewSessionButton, SessionBadge } from './components/SessionControls';
 import { executionErrorText, parameterIssue } from '@/features/agents/creation/executionErrors';
 import { conversationLoadError } from './lib/conversationFailure';
 import { DebugSessionHistory } from './components/DebugSessionHistory';
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, GitBranch, Layers, Link2, PanelRightClose, PanelRightOpen, Play, Plus, RefreshCw, Save, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowLeft, GitBranch, Layers, Link2, PanelRightClose, PanelRightOpen, Play, Plus, Save, SlidersHorizontal, X } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, Dialog, DialogContent, DialogTitle, DialogDescription, Input } from '@/shared/ui';
+import { Button, Dialog, DialogContent, DialogTitle, DialogDescription, StudioQueryError } from '@/shared/ui';
 import { api, errorText, type Actor, type Deployment } from '@/shared/api/client';
 import { modelDefaultQuery, selectedModel } from '@/shared/api/modelDefault';
-import { fetchAgentRuntimes, isolationPolicy } from '@/shared/api/runtimeApi';
+import { FALLBACK_RUNTIMES, fetchAgentRuntimes, isolationPolicy } from '@/shared/api/runtimeApi';
 import { clientUuid } from '@/shared/lib/uuid';
 import { agentHref, commitStudioLocation, currentPathname, currentSearchParams, readStudioLocation, subscribeLocationChange, type StudioPageId } from '@/router';
-import type { AgentApplicationDetail, AgentApplicationList as ApplicationListResponse } from '@agent-studio/contracts/legacy/agent/applications';
+import type { AgentApplicationDetail } from '@agent-studio/contracts/legacy/agent/applications';
 import { AgentStudioFeature } from './AgentStudioFeature';
-import { AgentApplicationCreate, createRequestBody, type AgentCreateValue } from './components/ApplicationCreate';
+import { AgentApplicationCreate, ApplicationNameFields, blankApplication, createRequestBody, type AgentCreateValue } from './components/ApplicationCreate';
 import {executionError, executionFromDefinition} from './creation/execution';
 import {existingContextScope, runtimeSettingError} from './creation/nativeContext';
+import { applicationDirectoryParams } from './hooks/useApplicationDirectory';
 import { AgentApplicationList } from './components/ApplicationList';
+import { chatDeployments, modelRoleError, roleChoices } from './creation/modelRoles';
 import { AgentOrchestrationWorkspace } from './components/OrchestrationWorkspace';
 import { useAgentPython } from './hooks/useAgentPython';
 import { useSessionFiles } from '@/shared/ui/SessionFiles';
 import { AgentConversationWorkspace } from './components/ConversationWorkspace';
 import { DebugInspectorPanel } from './components/DebugInspectorPanel';
-import { AgentAvatar, AgentIconPicker } from './components/AgentIconPicker';
+import { AgentAvatar } from './components/AgentIconPicker';
 import type { ExternalAgentConnectionRecord as Connection } from '@agent-studio/contracts/external-agent-connections';
 import { connectionKey } from './lib/externalConnections';
 import { ExternalAgentDialog } from './components/ExternalAgentDialog';
@@ -32,7 +35,7 @@ import { AgentSupportingWorkspace } from './components/SupportingWorkspace';
 import { AgentDataState, AgentSkeleton } from './components/AgentState';
 import { runStatusPresentation } from './lib/stateMatrix';
 import { useAgentDebug } from './hooks/useAgentDebug';
-import { canRequestSessionTools, needsManagedService, readExecutionRunner, type SessionRunner } from './lib/sessionRunner';
+import { canRequestSessionTools, readExecutionRunner, type SessionRunner } from './lib/sessionRunner';
 import { ExecutionEvidence } from './components/ExecutionEvidence';
 import { ReleaseWorkspace, type ReleaseTab } from './components/ReleaseWorkspace';
 import { TestWorkspace } from './components/TestWorkspace';
@@ -41,7 +44,7 @@ import { AGENT_SYSTEM_PROMPT_LIMIT, patchAgentDraftSchema } from '@agent-studio/
 import { RuntimeResources } from './components/RuntimeResources';
 import type { AgentView, AgentDraftDefinition, FeatureAction } from './types';
 
-const emptyCreateValue:AgentCreateValue={name:'',goal:'',deploymentId:null,systemPrompt:'',kind:'single',templateKey:'single'};
+const emptyCreateValue = blankApplication();
 type Props={active?:boolean;sidebarOpen:boolean;openSidebar:()=>void;view?:AgentView;navigationPage?:StudioPageId;onBackToModule?:()=>void;onViewChange?:(view:AgentView,params?:URLSearchParams,owner?:StudioPageId)=>void;workspaceName?:string;environment?:string;onApplicationChange?:(name:string,id:string)=>void;registerNavigation?:(navigate:((view:AgentView)=>void)|null)=>void};
 const releaseTabs = [['publish','发布'],['api','开放接口'],['history','版本记录'],['compare','版本对比']] as const;
 const applicationViews=['preview','orchestration','member','conversation','mobile-preview','trace','context','tests','releases'];
@@ -54,18 +57,25 @@ export function AgentStudioRoute({active=true,sidebarOpen,openSidebar,view:contr
   const performNavigation=(next:AgentView,options?:{applicationId?:string;params?:URLSearchParams;owner?:StudioPageId})=>{
     const current=readStudioLocation(currentPathname(),window.location.search);
     const id=options?.applicationId??applicationId;
-    const params=options?.params??new URLSearchParams(applicationViews.includes(next)&&current.route==='agent'?window.location.search:'');
+    const params=options?.params??(
+      current.navigationPage === 'P04' && (next === 'applications' || next === 'create')
+        ? applicationDirectoryParams()
+        : new URLSearchParams(applicationViews.includes(next)&&current.route==='agent'?window.location.search:'')
+    );
     if(applicationViews.includes(next)&&id)params.set('application',id);
-    if(['orchestration','member','tests','releases'].includes(next))for(const key of ['deployment','session','run'])params.delete(key);
+    if(['orchestration','member','tests','releases'].includes(next)){
+      // Keep only the same application's personal debug session while editing its draft.
+      if(params.has('deployment') || id!==applicationId || next==='tests' || next==='releases') params.delete('session');
+      for(const key of ['deployment','release','run'])params.delete(key);
+    }
     const owner=options?.owner??current.navigationPage;
     setLocalView(next);setActionError('');
     if(onViewChange)onViewChange(next,params,owner);else commitStudioLocation(agentHref(next,params,owner));
   };
   useEffect(()=>{registerNavigation?.(navigate);return()=>registerNavigation?.(null);});
   const client=useQueryClient();
-  const [query,setQuery]=useState(''),[applicationId,setApplicationId]=useState<string|null>(()=>currentSearchParams().get('application')),[selectedKey,setSelectedKey]=useState<string>();
+  const [applicationId,setApplicationId]=useState<string|null>(()=>currentSearchParams().get('application')),[selectedKey,setSelectedKey]=useState<string>();
   const [createForm, setCreateForm] = useState<{ value: AgentCreateValue; initial: AgentCreateValue }>();
-  const [errors,setErrors]=useState<Partial<Record<keyof AgentCreateValue,string>>>({});
   const [actionError,setActionError]=useState(''),[saving,setSaving]=useState(false),[draft,setDraft]=useState<AgentDraftDefinition|null>(null),[savedDraft,setSavedDraft]=useState<AgentDraftDefinition|null>(null),[revision,setRevision]=useState(0),[conversationDraft,setConversationDraft]=useState('');
   const [validationTarget, setValidationTarget] = useState<{tab:ConfigTab; fieldId?:string}>();
   const [releaseTab, setReleaseTab] = useState<ReleaseTab>('publish');
@@ -83,17 +93,17 @@ export function AgentStudioRoute({active=true,sidebarOpen,openSidebar,view:contr
     narrow.addEventListener('change',adapt);
     return ()=>narrow.removeEventListener('change',adapt);
   },[navigationPage]);
-  const [externalLeave,setExternalLeave]=useState<(()=>void)|null>(null);const debugRevision=useRef<number|null>(null);
+  const [externalLeave,setExternalLeave]=useState<(()=>void)|null>(null);
   const createKey=useRef(clientUuid());const createRequest=useRef('');
-  const applications=useQuery({queryKey:['agent-applications'],queryFn:async()=>{const items:ApplicationListResponse['items']=[];let cursor:string|null=null;do {const result:ApplicationListResponse=await api(`/agent-applications?limit=100${cursor?`&cursor=${encodeURIComponent(cursor)}`:''}`);items.push(...result.items);cursor=result.nextCursor;} while(cursor);return items;},retry:false,enabled:active&&(view==='applications'||view==='external')});
   const resourceQuery=useQuery({queryKey:['agent-resources'],queryFn:async()=>(await api<{items:{id:string;versionId:string;name:string}[]}>('/agent-resources')).items,enabled:active&&!!applicationId&&(view==='preview'||view==='releases')});
-  const detail=useQuery({queryKey:['agent-application',applicationId],queryFn:()=>api<AgentApplicationDetail>(`/agent-applications/${applicationId}`),enabled:active&&!!applicationId,retry:false,refetchOnWindowFocus:false});
+  const detail=useQuery({queryKey:['agent-application',applicationId],queryFn:()=>api<AgentApplicationDetail>(`/agent-applications/${applicationId}`),enabled:active&&!!applicationId,retry:false,refetchOnWindowFocus:view==='conversation'&&navigationPage!=='P01'});
   const editing=view==='orchestration'||view==='member';
   const preview=view==='preview'||view==='releases';
   const deployments=useQuery({queryKey:['deployments'],queryFn:({signal})=>api<Deployment[]>('/deployments',{signal}),
     enabled:active&&(view==='create'||(!!applicationId&&(editing||preview)))});
-  const runtimeCatalog=useQuery({queryKey:['agent-runtimes'],queryFn:({signal})=>fetchAgentRuntimes(signal),enabled:active&&!!applicationId&&(editing||view==='conversation'),staleTime:15000});
-  const isolation=runtimeCatalog.data?.connected ? isolationPolicy(runtimeCatalog.data.payload) : undefined;
+  const runtimeCatalog=useQuery({queryKey:['agent-runtimes'],queryFn:({signal})=>fetchAgentRuntimes(signal),enabled:active&&(view==='create'||(!!applicationId&&(editing||view==='conversation'))),staleTime:15000});
+  const catalog = runtimeCatalog.data ?? {payload:FALLBACK_RUNTIMES, connected:false};
+  const isolation = catalog.connected ? isolationPolicy(catalog.payload) : undefined;
   const creating = active && view === 'create';
   const actor = client.getQueryData<Actor>(['actor']);
   const [connection, setConnection] = useState<Connection>();
@@ -103,18 +113,10 @@ export function AgentStudioRoute({active=true,sidebarOpen,openSidebar,view:contr
     setExternalOpen(false);
     if (view === 'external') performNavigation('applications');
   };
-  const savedExternal = (saved: Connection) => {
-    if (client.getQueryState(draftKey)?.status === 'success') {
-      void client.cancelQueries({queryKey:draftKey});
-      client.setQueryData<Connection[]>(draftKey, previous => {
-        if (!previous || previous.some(row => row.id === saved.id && row.revision > saved.revision)) return previous;
-        return [saved, ...previous.filter(row => row.id !== saved.id)];
-      });
-    } else {
-      // A create can finish before the first list read. Do not trust that in-flight snapshot.
-      void client.cancelQueries({queryKey:draftKey});
-      void client.invalidateQueries({queryKey:draftKey});
-    }
+  const savedExternal = () => {
+    // An edit can change both page membership and sort order. Refresh only the active page.
+    void client.cancelQueries({queryKey:draftKey});
+    void client.invalidateQueries({queryKey:draftKey});
     setNotice('连接草稿已保存，可在「外部接入」中查看。');
     closeExternal();
   };
@@ -127,14 +129,16 @@ export function AgentStudioRoute({active=true,sidebarOpen,openSidebar,view:contr
   const preference = useQuery({ ...modelDefaultQuery(actor), enabled: creating && !!actor });
   const preferred = preference.isSuccess && !preference.isFetching
     ? selectedModel(preference.data)?.id : undefined;
-  const initial: AgentCreateValue = {
-    ...emptyCreateValue,
-    deploymentId: preferred && deployments.data?.some(
-      item => item.id === preferred && item.config.capabilities.operations.includes('chat')
-    ) ? preferred : null,
-  };
+  const initial = blankApplication(preferred && deployments.data?.some(
+    item => item.id === preferred && item.config.capabilities.operations.includes('chat')
+  ) ? preferred : null, isolation);
   // Freeze both the first edit and its starting value, including an explicit model clear.
-  const createValue = createForm?.value ?? initial;
+  const entered = createForm?.value;
+  const createValue = entered && isolation === 'execution' && !entered.definition.execution?.modelRoles
+    ? {...entered,definition:{...entered.definition, execution:{
+        ...initial.definition.execution!,...entered.definition.execution,modelRoles:{decisionType:'llm' as const},
+      }}}
+    : entered ?? initial;
   const setCreateValue = (value: AgentCreateValue) => setCreateForm(
     value === emptyCreateValue ? undefined : { value, initial: createForm?.initial ?? initial }
   );
@@ -155,6 +159,8 @@ export function AgentStudioRoute({active=true,sidebarOpen,openSidebar,view:contr
     setHistoryOpen(false);
   },[applicationId,actor?.userId,actor?.workspaceId,deploymentId,releaseId]);
   const debug=useAgentDebug(applicationId,revision,deploymentId,{
+    draftVersionId: detail.data?.application.id === applicationId && detail.data.draft.revision === revision
+      ? detail.data.draft.versionId : undefined,
     scopedSessions:view==='conversation'||!!deploymentId,releaseId,
     inspectEvents:inspectorOpen || view==='trace' || view==='context',
     enabled:active&&!invalidGallery&&(view==='conversation'||view==='trace'||view==='context'),
@@ -168,16 +174,17 @@ export function AgentStudioRoute({active=true,sidebarOpen,openSidebar,view:contr
   });
   // Don't infer the runner of a saved session or a release from the current editable draft.
   const runner: SessionRunner | undefined = isolation !== 'execution' ? undefined
-    : sessionId ? sessionRunner.data ?? 'unconfirmed'
-    : !deploymentId && savedDraft && needsManagedService(savedDraft) ? 'managed' : undefined;
+    : sessionId ? sessionRunner.data ?? 'unconfirmed' : undefined;
+  // Legacy session IDs belong to the retired service. Never submit them to the gateway.
+  const startOnGateway = runner === 'managed';
   const personalDebug = active && view === 'conversation' && navigationPage !== 'P01' && !deploymentId
     && !!actor?.workspaceId && !!actor.userId && revision > 0;
-  const allowTools = canRequestSessionTools(isolation, runner, personalDebug);
+  const allowTools = canRequestSessionTools(isolation, runner);
   const files = useSessionFiles(active && !invalidGallery && applicationId && view === 'conversation' && allowTools
     ? JSON.stringify([actor?.workspaceId,actor?.userId,actor?.role,applicationId,revision,deploymentId,releaseId,debug.sessionId]) : null,
-    false, runner === 'managed', deploymentId);
+    false, false, deploymentId);
   const scriptControl = useAgentPython({
-    actor, applicationId, revision, sessionId: debug.sessionId, startsNewSession: !!debug.continuationNotice,
+    actor, applicationId, revision, sessionId: startOnGateway ? undefined : debug.sessionId, startsNewSession: startOnGateway || !!debug.continuationNotice,
     personalDebug: personalDebug && (allowTools || runner === 'unconfirmed'),
     checkingSession: runner === 'unconfirmed',
   });
@@ -188,12 +195,22 @@ export function AgentStudioRoute({active=true,sidebarOpen,openSidebar,view:contr
     if(historyAvailable && debug.run?.id) void client.invalidateQueries({queryKey:['agent-debug-sessions',applicationId]});
   },[applicationId,historyAvailable,debug.run?.id,debug.run?.status,client]);
   const resetComposer=()=>{files.clear();scriptControl?.reset();changeConversation('');};
+  const sessionHistory = historyAvailable ? {open:historyOpen, toggle:()=>{
+    if(window.innerWidth<=820) setInspectorOpen(false);
+    setHistoryOpen(value=>!value);
+  }} : undefined;
+  const galleryHeader = fromGallery && !!sessionHistory && !invalidGallery && detail.isSuccess;
+  const newSession = () => {
+    debug.newSession();
+    resetComposer();
+    if (window.innerWidth<=1280) setHistoryOpen(false);
+  };
   const sendConversation=async()=>{
     const sent=conversationDraft;
     const generation=++draftGeneration.current;
     setConversationDraft('');
     const accepted=await debug.send(sent,files.payload,scriptControl?.mode,scriptControl?.bindFirstSession,
-      files.files.length ? files.clearSubmitted : undefined);
+      files.files.length ? files.clearSubmitted : undefined, startOnGateway);
     // Never restore a potentially accepted submission or overwrite a later edit.
     if(accepted===false && generation===draftGeneration.current) setConversationDraft(sent);
   };
@@ -215,16 +232,40 @@ export function AgentStudioRoute({active=true,sidebarOpen,openSidebar,view:contr
   },[applicationId,client,dirty,onApplicationChange,view,navigationPage]);
   useEffect(()=>{if(detail.data){if(!dirtyRef.current){setApplicationName(detail.data.application.name);setDraft(detail.data.draft.definition);setSavedDraft(detail.data.draft.definition);setRevision(detail.data.draft.revision);}setSelectedKey(current=>current??detail.data.draft.definition.members[0]?.key);onApplicationChange?.(detail.data.application.name,detail.data.application.id);}},[detail.data,onApplicationChange]);
   useEffect(()=>{if(!dirty)return;const prevent=(event:BeforeUnloadEvent)=>{event.preventDefault();};window.addEventListener('beforeunload',prevent);return()=>window.removeEventListener('beforeunload',prevent);},[dirty]);
-  const openApplication=(id:string,discard=false)=>{if(dirty&&!discard){setPendingApplication(id);return;}if(discard){dirtyRef.current=false;setPendingApplication(null);setPendingNavigation(null);}const cached=client.getQueryData<AgentApplicationDetail>(['agent-application',id]);setApplicationId(id);setApplicationName(cached?.application.name??'');setDraft(cached?.draft.definition??null);setSavedDraft(cached?.draft.definition??null);setRevision(cached?.draft.revision??0);setSelectedKey(cached?.draft.definition.members[0]?.key);if(cached)onApplicationChange?.(cached.application.name,cached.application.id);performNavigation('preview',{applicationId:id,params:new URLSearchParams(),owner:'P04'});};
-  const submitCreate=async()=>{const nextErrors:Partial<Record<keyof AgentCreateValue,string>>={};if(!createValue.name.trim())nextErrors.name='请填写应用名称';setErrors(nextErrors);if(Object.keys(nextErrors).length||saving)return;const body=createRequestBody(createValue);if(createRequest.current&&createRequest.current!==body)createKey.current=clientUuid();createRequest.current=body;setSaving(true);setActionError('');try{const result=await api<AgentApplicationDetail>('/agent-applications',{method:'POST',headers:{'Idempotency-Key':createKey.current},body});client.setQueryData(['agent-application',result.application.id],result);await client.invalidateQueries({queryKey:['agent-applications']});setCreateValue(emptyCreateValue);createKey.current=clientUuid();createRequest.current='';openApplication(result.application.id,true);}catch(error){setActionError(executionErrorText(error));}finally{setSaving(false);}};
+  const openApplication=(id:string,discard=false)=>{if(dirty&&!discard){setPendingApplication(id);return;}if(discard){dirtyRef.current=false;setPendingApplication(null);setPendingNavigation(null);}const cached=client.getQueryData<AgentApplicationDetail>(['agent-application',id]);setApplicationId(id);setApplicationName(cached?.application.name??'');setDraft(cached?.draft.definition??null);setSavedDraft(cached?.draft.definition??null);setRevision(cached?.draft.revision??0);setSelectedKey(cached?.draft.definition.members[0]?.key);if(cached)onApplicationChange?.(cached.application.name,cached.application.id);performNavigation('preview',{applicationId:id,params:applicationDirectoryParams(),owner:'P04'});};
+  const submitCreate = async(value:AgentCreateValue) => {
+    if (saving) return;
+    const body = createRequestBody(value);
+    if (createRequest.current && createRequest.current !== body) createKey.current = clientUuid();
+    createRequest.current = body;
+    setSaving(true);
+    setActionError('');
+    try {
+      const result = await api<AgentApplicationDetail>('/agent-applications', {
+        method:'POST', headers:{'Idempotency-Key':createKey.current}, body,
+      });
+      client.setQueryData(['agent-application',result.application.id],result);
+      await client.invalidateQueries({queryKey:['agent-applications']});
+      setCreateValue(emptyCreateValue);
+      createKey.current = clientUuid();
+      createRequest.current = '';
+      openApplication(result.application.id,true);
+    } catch (error) {
+      setActionError(executionErrorText(error));
+    } finally { setSaving(false); }
+  };
   const saveDraft=async(_continueToRelease=false):Promise<number|null>=>{
     if(!draft||!applicationId||saving)return null;
     const value = executionFromDefinition(draft);
     const contextError = runtimeSettingError(value, existingContextScope(draft, isolation));
-    if (contextError) {setValidationTarget({tab:'advanced'});setActionError(contextError);return null;}
-    const policyError=draft.execution && executionError(value, {existing:true});
+    if (contextError) {setValidationTarget({tab:'config'});setActionError(contextError);return null;}
+    const policyError=executionError(value, {existing:true}) ||
+      modelRoleError(value.modelRoles,deployments.data && roleChoices(chatDeployments(deployments.data,draft.runtime,isolation)));
     if(policyError){setActionError(policyError);return null;}
-    const validation=patchAgentDraftSchema.safeParse({definition:draft,...(draft.kind==='multi'?{applicationName}:{})});
+    const definition=draft.execution?.modelRoles
+      ? {...draft,execution:{...draft.execution,modelRoles:value.modelRoles}}
+      : draft;
+    const validation=patchAgentDraftSchema.safeParse({definition,...(draft.kind==='multi'?{applicationName}:{})});
     if(!validation.success){
       const issue=validation.error.issues[0];
       const index = issue.path[1] === 'members' && typeof issue.path[2] === 'number' ? issue.path[2] : undefined;
@@ -280,7 +321,7 @@ export function AgentStudioRoute({active=true,sidebarOpen,openSidebar,view:contr
     setActionError('');
     setDraft(next);
   };
-  const enterDebug=()=>{if(debugRevision.current!==revision){debug.newSession();debugRevision.current=revision;}performNavigation('conversation');};
+  const enterDebug=()=>performNavigation('conversation');
   const requestDebug=()=>{if(dirtyRef.current)setDebugConfirm(true);else enterDebug();};
   useEffect(()=>{if(!notice)return;const timer=setTimeout(()=>setNotice(''),2500);return()=>clearTimeout(timer);},[notice]);
   useEffect(()=>{
@@ -289,22 +330,11 @@ export function AgentStudioRoute({active=true,sidebarOpen,openSidebar,view:contr
   },[applicationId]);
   const actions:FeatureAction[]=[];
   if(view==='applications'||view==='external')actions.push({label:'接入外部 Agent',onClick:()=>setExternalOpen(true),icon:<Link2/>},{label:'创建应用',onClick:()=>navigate('create'),kind:'primary',icon:<Plus/>});
-  else if(view==='create')actions.push({label:'返回应用',onClick:()=>navigate('applications'),icon:<ArrowLeft/>});
   const inside=applicationViews.includes(view);
   const displayName=editing&&draft?.kind==='single'?draft.members[0]?.name??applicationName:applicationName||detail.data?.application.name||'智能体';
   const appIcon=draft?.kind==='single'?draft.members[0]?.icon:draft?.icon??detail.data?.application.icon;
-  const nameField = draft?.kind === 'multi' ? (
-    <div className="as-builder-fields as-application-name">
-      <div className="as-builder-field">
-        <label htmlFor="agent-application-name">应用名称</label>
-        <Input id="agent-application-name" value={applicationName} required maxLength={80}
-          placeholder="为多智能体应用取一个名称" aria-describedby="application-name-hint"
-          onChange={event => { setApplicationName(event.target.value); setActionError(''); }} />
-        <small id="application-name-hint" className="as-muted">应用名称不随成员名称改变。</small>
-      </div>
-      <AgentIconPicker label="应用图标" value={appIcon} onChange={icon => changeDraft({...draft, icon})} />
-    </div>
-  ) : null;
+  const nameField = draft && <ApplicationNameFields name={applicationName} definition={draft} onChange={changeDraft}
+    onName={name=>{setApplicationName(name);setActionError('');}}/>;
   const deleteApplication=async(id:string)=>{
     await api(`/agent-applications/${encodeURIComponent(id)}`,{method:'DELETE'});
     client.removeQueries({queryKey:['agent-application',id]});
@@ -317,13 +347,18 @@ export function AgentStudioRoute({active=true,sidebarOpen,openSidebar,view:contr
     setNotice('已删除智能体');
   };
   let content:React.ReactNode;
-  if(view==='applications'||view==='external')content=<AgentApplicationList draftKey={active && actor ? draftKey : undefined} onEditConnection={item=>{setConnection(item);setExternalOpen(true);}} state={applications.isPending?'loading':applications.isError?'error':'ready'} applications={applications.data??[]} query={query} onQueryChange={setQuery} onCreate={()=>navigate('create')} actions={actions.map(action=><Button key={action.label} variant={action.kind==='primary'?'default':'outline'} onClick={action.onClick}>{action.icon}{action.label}</Button>)} onOpen={openApplication} onDelete={deleteApplication} onRetry={()=>void applications.refetch()} error={applications.error?errorText(applications.error):undefined}/>;
-  else if(view==='create')content=<AgentApplicationCreate deployments={deployments.data??[]} deploymentsLoading={deployments.isPending} deploymentsError={deployments.error?errorText(deployments.error):undefined} value={createValue} errors={errors} submitting={saving} workspaceName={workspaceName} onChange={setCreateValue} onSubmit={()=>void submitCreate()} onCancel={()=>navigate('applications')} onExternal={()=>setExternalOpen(true)}/>;
+  if(view==='applications'||view==='external')content=<AgentApplicationList key={JSON.stringify([actor?.userId, actor?.workspaceId])} active={active} actor={actor} onNavigate={params=>performNavigation(view,{params})} onEditConnection={item=>{setConnection(item);setExternalOpen(true);}} onCreate={()=>navigate('create')} actions={actions.map(action=><Button key={action.label} variant={action.kind==='primary'?'default':'outline'} onClick={action.onClick}>{action.icon}{action.label}</Button>)} onOpen={openApplication} onDelete={deleteApplication}/>;
+  else if(view==='create')content=<AgentApplicationCreate value={createValue} submitting={saving} error={actionError}
+    deployments={deployments.data??[]} deploymentsLoading={deployments.isPending} reloadDeployments={()=>void deployments.refetch()}
+    deploymentsError={deployments.error?errorText(deployments.error):undefined} isolation={isolation}
+    runtimeLoading={runtimeCatalog.isPending} runtimeCatalog={catalog}
+    onChange={value=>{setActionError('');setCreateValue(value);}} onSubmit={value=>void submitCreate(value)}
+    onCancel={()=>navigate('applications')}/>;
   else if(invalidGallery)content=<AgentDataState state="error" title="体验链接不完整"
     description="请返回 Agent 广场，重新选择已发布的智能体。" action={{label:'返回广场',onClick:()=>onBackToModule?.()}}/>;
   else if(inside&&!applicationId)content=<AgentDataState state="empty" title="先选择一个应用" description="请从列表选择需要编排或调试的应用。" action={{label:'选择应用',onClick:()=>navigate('applications')}}/>;
   else if(inside&&detail.isPending)content=<AgentSkeleton rows={4}/>;
-  else if(inside&&detail.isError)content=<AgentDataState state="error" title="应用加载失败" description={errorText(detail.error)} action={{label:'重新加载',onClick:()=>void detail.refetch(),icon:<RefreshCw/>}}/>;
+  else if(inside&&detail.isError)content=<StudioQueryError error={detail.error} retry={()=>detail.refetch()} />;
   else if((preview||editing)&&draft)content=null;
   else if(view==='conversation'||view==='mobile-preview')content=(
     <div className={`as-debug-layout${inspectorOpen?'':' as-debug-layout--collapsed'}`}>
@@ -342,10 +377,7 @@ export function AgentStudioRoute({active=true,sidebarOpen,openSidebar,view:contr
           </div>
         </>}
         <AgentConversationWorkspace execution={historyAvailable ? debug : undefined} runner={runner} hideModeSwitch
-          history={historyAvailable ? {open:historyOpen,toggle:()=>{
-            if(window.innerWidth<=820)setInspectorOpen(false);
-            setHistoryOpen(value=>!value);
-          }} : undefined}
+          history={sessionHistory} toolbarInHeader={galleryHeader}
           agentId={applicationId} agentName={displayName} agentGoal={detail.data?.application.goal} agentIcon={appIcon}
           runtime={draft?.runtime ?? 'agentscope'} experienceMode={fromGallery || !!deploymentId}
           state={debug.loading?'loading':debug.loadError?'error':debug.messages.length?'ready':'empty'}
@@ -357,16 +389,16 @@ export function AgentStudioRoute({active=true,sidebarOpen,openSidebar,view:contr
           connectionNotice={debug.reconnecting?'事件连接已断开，正在重新读取持久状态。运行不会因此停止。':undefined}
           error={debug.loadError?conversationLoadError(debug.loadError):debug.error} onModeChange={()=>undefined}
           onDraftChange={changeConversation} onSend={()=>void sendConversation()}
-          onSendText={text=>{void debug.send(text,undefined,scriptControl?.mode,scriptControl?.bindFirstSession);}}
+          onSendText={text=>{void debug.send(text,undefined,scriptControl?.mode,scriptControl?.bindFirstSession,undefined,startOnGateway);}}
           onCancel={()=>void debug.cancel()} onRefresh={debug.refresh}
-          onNewSession={()=>{debug.newSession();resetComposer();}}
+          onNewSession={newSession}
           onReconcile={debug.submissionUnknown?()=>void debug.reconcileSubmission():undefined}/>
       </div>
       {inspectorOpen&&<DebugInspectorPanel runner={runner} run={debug.run} events={debug.events}
         sessionId={debug.sessionId} revision={revision} dirty={dirty} deploymentId={deploymentId}
         runtime={draft?.runtime ?? 'agentscope'} isolation={isolation} closingSandbox={debug.closingSandbox}
         sessionBusy={debug.sessionBusy} submissionUnknown={debug.submissionUnknown} submitting={debug.submitting}
-        onReconcile={()=>void debug.reconcileSubmission()} onRefresh={debug.refresh}
+        onRefresh={debug.refresh}
         onCloseSandbox={()=>void debug.closeSandboxSession().then(ok=>{if(ok){changeConversation('');setNotice('会话已关闭');}})}
         onClose={()=>setInspectorOpen(false)}/>}
     </div>
@@ -378,7 +410,7 @@ export function AgentStudioRoute({active=true,sidebarOpen,openSidebar,view:contr
   else if(view==='skills'||view==='mcp'||view==='memory')content=<RuntimeResources key={view} type={view==='skills'?'skill':view} applicationId={applicationId} definition={draft}/>;
   else content=<AgentSupportingWorkspace view={view} workspaceName={workspaceName} environment={environment} onNavigate={navigate}/>;
   if(!active)return null;
-  const memberEditor=draft?<MemberConfiguration saveInHeader isolation={isolation} applicationId={applicationId} definition={draft} publicationStatus={detail.data?.application.status} applicationNameField={nameField} selectedKey={selectedKey} deployments={deployments.data??[]} deploymentsError={deployments.error?errorText(deployments.error):undefined} deploymentsLoading={deployments.isPending} reloadDeployments={()=>void deployments.refetch()} onSelect={key=>{setSelectedKey(key);setValidationTarget(undefined);}} onChange={changeDraft} onSave={()=>void saveDraft()} saving={saving} dirty={dirty} validationTarget={validationTarget}/>:null;
+  const memberEditor=draft?<MemberConfiguration saveInHeader isolation={isolation} runtimeCatalog={catalog} applicationId={applicationId} definition={draft} publicationStatus={detail.data?.application.status} applicationNameField={nameField} selectedKey={selectedKey} deployments={deployments.data??[]} deploymentsError={deployments.error?errorText(deployments.error):undefined} deploymentsLoading={deployments.isPending} reloadDeployments={()=>void deployments.refetch()} onSelect={key=>{setSelectedKey(key);setValidationTarget(undefined);}} onChange={changeDraft} onSave={()=>void saveDraft()} saving={saving} dirty={dirty} validationTarget={validationTarget}/>:null;
   const headerSwitcher=!fromGallery?<nav className="as-mode-switcher" aria-label="工作区模式">
     <button type="button" aria-pressed={preview} onClick={()=>navigate('preview')}><GitBranch/>概览</button>
     <button type="button" aria-pressed={editing} onClick={()=>performNavigation('member')}><SlidersHorizontal/>编排</button>
@@ -390,8 +422,16 @@ export function AgentStudioRoute({active=true,sidebarOpen,openSidebar,view:contr
     if (edit) performNavigation('member');
     else if (view==='releases') performNavigation('preview');
   };
+  const headerLeading=<>
+    <Button variant="ghost" className="as-header-back" aria-label={fromGallery?'返回 Agent 广场':'返回'}
+      onClick={()=>{if(fromGallery&&onBackToModule)onBackToModule();else navigate('applications');}}>
+      <ArrowLeft/><span>{fromGallery?'返回 Agent 广场':'返回'}</span>
+    </Button>
+    {galleryHeader && sessionHistory && <HistoryButton {...sessionHistory}/>}
+  </>;
   const headerActions=<>
-    {(view==='conversation'||view==='mobile-preview')&&<Button variant="ghost" className="as-header-ghost" aria-pressed={inspectorOpen} onClick={()=>{if(window.innerWidth<=820)setHistoryOpen(false);setInspectorOpen(open=>!open);}}>{inspectorOpen?<PanelRightClose/>:<PanelRightOpen/>}<span>执行详情</span></Button>}
+    {galleryHeader && <NewSessionButton disabled={debug.submitting} onClick={newSession}/>}
+    {(view==='conversation'||view==='mobile-preview')&&<Button variant="ghost" className="as-header-ghost" aria-label="执行详情" aria-pressed={inspectorOpen} onClick={()=>{if(window.innerWidth<=820)setHistoryOpen(false);setInspectorOpen(open=>!open);}}>{inspectorOpen?<PanelRightClose/>:<PanelRightOpen/>}<span>执行详情</span></Button>}
     {!fromGallery&&<Button variant="ghost" className="as-header-ghost" aria-label="版本与发布" title="版本与发布" onClick={()=>setVersionsOpen(true)}><Layers/><span>版本与发布</span></Button>}
     {(editing||dirty)&&<>
       <span className="as-header__divider" aria-hidden="true"/>
@@ -401,7 +441,8 @@ export function AgentStudioRoute({active=true,sidebarOpen,openSidebar,view:contr
   const headerStatus=editing&&dirty
     ?<span className="as-header-pill as-header-pill--dirty">未保存</span>
     :fromGallery
-      ?<span className="as-header-pill as-header-pill--published">已发布{debug.run?' · '+runStatusPresentation[debug.run.status].label:''}</span>
+      ?<><span className="as-header-pill as-header-pill--published">已发布</span>
+          {galleryHeader && <SessionBadge sessionId={debug.sessionId}/>}</>
       :view==='conversation'
         ?<span className="as-header-pill">配置 {revision}{debug.run?' · '+runStatusPresentation[debug.run.status].label:''}</span>
         :detail.data?.application.status==='published'
@@ -409,13 +450,13 @@ export function AgentStudioRoute({active=true,sidebarOpen,openSidebar,view:contr
           :undefined;
   const body=<><div className="as-route-body">{actionError&&<div className="as-route-warning" role="alert">{actionError}</div>}
     {inside&&draft&&(preview||editing)&&<div className="as-editing-layout" hidden={!preview}>
-      <div className="as-canvas-preserved"><AgentOrchestrationWorkspace resourceLabels={Object.fromEntries((resourceQuery.data??[]).flatMap(item=>[[item.id,item.name],[item.versionId,item.name]]))} compactToolbar mode={canvasMode} onModeChange={setCanvasMode} definition={savedDraft??undefined} templateKey={(savedDraft??draft).templateKey} state="ready" members={(savedDraft??draft).members.map(member=>({...member,modelLabel:deployments.data?.find(model=>model.id===member.deploymentId)?.name,skillCount:member.skillVersionIds.length,mcpCount:member.mcpConnectionIds.length}))} selectedMemberKey={selectedKey} onSelectMember={setSelectedKey}/></div>
+      <div className="as-canvas-preserved"><AgentOrchestrationWorkspace deployments={deployments.data} resourceLabels={Object.fromEntries((resourceQuery.data??[]).flatMap(item=>[[item.id,item.name],[item.versionId,item.name]]))} compactToolbar mode={canvasMode} onModeChange={setCanvasMode} definition={savedDraft??undefined} templateKey={(savedDraft??draft).templateKey} state="ready" members={(savedDraft??draft).members.map(member=>({...member,modelLabel:deployments.data?.find(model=>model.id===member.deploymentId)?.name,skillCount:member.skillVersionIds.length,mcpCount:member.mcpConnectionIds.length}))} selectedMemberKey={selectedKey} onSelectMember={setSelectedKey}/></div>
     </div>}
     {editing&&draft&&<div className="as-member-page" inert={saving||undefined}>{memberEditor}</div>}
     <div className="as-route-content" hidden={!!draft&&(preview||editing)} inert={saving||undefined}>{content}</div>
   </div>{notice&&<div className="as-save-notice" role="status">{notice}</div>}</>;
   const discard=()=>{dirtyRef.current=false;setDraft(savedDraft);setApplicationName(detail.data?.application.name??'');setCreateValue(emptyCreateValue);};
-  return <>{inside?<AgentWorkspaceShell title={displayName} avatar={<AgentAvatar icon={appIcon}/>} leading={<Button variant="ghost" className="as-header-back" aria-label={fromGallery?'返回 Agent 广场':'返回'} onClick={()=>{if(fromGallery&&onBackToModule)onBackToModule();else navigate('applications');}}><ArrowLeft/><span>{fromGallery?'返回 Agent 广场':'返回'}</span></Button>} status={headerStatus} center={headerSwitcher} toolbar={headerActions}>{body}</AgentWorkspaceShell>:(view==='applications'||view==='external')?<section className="agent-studio-feature agent-applications-page"><div className="as-workspace"><main className="as-workspace__main">{body}</main></div></section>:['skills','mcp'].includes(view)?<section className="agent-studio-feature as-resources-page"><div className="as-workspace"><main className="as-workspace__main">{body}</main></div></section>:<AgentStudioFeature view={view} actions={actions} onNavigate={navigate}>{body}</AgentStudioFeature>}
+  return <>{creating?content:inside?<AgentWorkspaceShell title={displayName} avatar={<AgentAvatar icon={appIcon}/>} leading={headerLeading} status={headerStatus} center={headerSwitcher} toolbar={headerActions}>{body}</AgentWorkspaceShell>:(view==='applications'||view==='external')?<section className="agent-studio-feature agent-applications-page"><div className="as-workspace"><main className="as-workspace__main">{body}</main></div></section>:['skills','mcp'].includes(view)?<section className="agent-studio-feature as-resources-page"><div className="as-workspace"><main className="as-workspace__main">{body}</main></div></section>:<AgentStudioFeature view={view} actions={actions} onNavigate={navigate}>{body}</AgentStudioFeature>}
     {active && (externalOpen || view === 'external') && (
       <ExternalAgentDialog draft={connection} onClose={closeExternal} onSaved={savedExternal}
         refreshList={() => void client.invalidateQueries({queryKey:draftKey})} />
@@ -438,7 +479,7 @@ export function AgentStudioRoute({active=true,sidebarOpen,openSidebar,view:contr
           savedAt={detail.data?.draft.updatedAt} onEdit={()=>closeRelease(true)}/>}
       </DialogContent>
     </Dialog>
-    <Dialog open={debugConfirm} onOpenChange={setDebugConfirm}><DialogContent><DialogTitle>保存修改后调试？</DialogTitle><DialogDescription>调试使用已保存的配置快照。保存成功后打开新调试会话，已有运行继续使用原配置。</DialogDescription>{actionError&&<p role="alert">{actionError}</p>}<div className="dialog-actions"><Button disabled={saving} onClick={()=>setDebugConfirm(false)}>取消</Button><Button variant="default" disabled={saving} onClick={()=>void saveDraft().then(value=>{if(value!==null){setDebugConfirm(false);debug.newSession();debugRevision.current=value;performNavigation('conversation');}})}>{saving?'保存中…':'保存并调试'}</Button></div></DialogContent></Dialog>
+    <Dialog open={debugConfirm} onOpenChange={setDebugConfirm}><DialogContent><DialogTitle>保存修改后调试？</DialogTitle><DialogDescription>调试使用已保存的配置快照。保存后下一轮会使用最新配置，保留当前会话及历史记录。</DialogDescription>{actionError&&<p role="alert">{actionError}</p>}<div className="dialog-actions"><Button disabled={saving} onClick={()=>setDebugConfirm(false)}>取消</Button><Button variant="default" disabled={saving} onClick={()=>void saveDraft().then(value=>{if(value!==null){setDebugConfirm(false);enterDebug();}})}>{saving?'保存中…':'保存并调试'}</Button></div></DialogContent></Dialog>
     <Dialog open={pendingNavigation!==null||pendingApplication!==null||externalLeave!==null} onOpenChange={open=>{if(!open){setPendingNavigation(null);setPendingApplication(null);setExternalLeave(null);}}}><DialogContent><DialogTitle>放弃未保存的修改？</DialogTitle><DialogDescription>已保存配置和历史运行不会受到影响。</DialogDescription><div className="dialog-actions"><Button onClick={()=>{setPendingNavigation(null);setPendingApplication(null);setExternalLeave(null);}}>继续编辑</Button><Button variant="default" onClick={()=>{const next=pendingNavigation,id=pendingApplication,leave=externalLeave;discard();setPendingNavigation(null);setPendingApplication(null);setExternalLeave(null);if(id)openApplication(id,true);else if(next)performNavigation(next);leave?.();}}>放弃修改并离开</Button></div></DialogContent></Dialog>
   </>;
 }

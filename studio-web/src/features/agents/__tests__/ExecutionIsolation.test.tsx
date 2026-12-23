@@ -5,48 +5,28 @@ import { closeAgentSandboxSession, FALLBACK_RUNTIMES, isolationPolicy } from '@/
 import { checkedReceipt } from '@/features/studio/builder/replyStream';
 import { emptyDraft, type Session } from '@/features/studio/builder/session';
 import { DebugInspectorPanel } from '../components/DebugInspectorPanel';
-import { canRequestSessionTools, needsManagedService, readExecutionRunner, sessionRunner, type SessionRunner } from '../lib/sessionRunner';
-import { initialExecution } from '../creation/execution';
+import { canRequestSessionTools, readExecutionRunner, sessionRunner, type SessionRunner } from '../lib/sessionRunner';
 import { executionErrorText } from '../creation/executionErrors';
 import { ApiError } from '@/shared/api/client';
-import type { AgentDraftDefinition } from '../types';
 
 const noop = () => {};
 const summary = (isolation?: SessionIsolationMode, runner?: SessionRunner) => renderToStaticMarkup(
   <DebugInspectorPanel events={[]} sessionId="platform-id" revision={1} dirty={false}
     runtime="agentscope" isolation={isolation} runner={runner} submissionUnknown={false} submitting={false}
-    onReconcile={noop} onCloseSandbox={noop}/>
+    onCloseSandbox={noop}/>
 );
 
 describe('平台隔离策略与实际回执', () => {
   afterEach(() => { vi.unstubAllGlobals(); });
-  it('原生会话仅在工作台个人调试中查授权，未确认与不匹配的会话不开放', () => {
-    expect(canRequestSessionTools('execution', 'managed', true)).toBe(true);
-    expect(canRequestSessionTools('execution', 'managed', false)).toBe(false);
-    expect(canRequestSessionTools('required', 'managed', true)).toBe(false);
-    expect(canRequestSessionTools('execution', 'unconfirmed', true)).toBe(false);
-    expect(canRequestSessionTools('execution', 'mismatch', true)).toBe(false);
-    expect(canRequestSessionTools('off', undefined, true)).toBe(false);
-    expect(canRequestSessionTools(undefined, undefined, true)).toBe(false);
-    expect(canRequestSessionTools('execution', 'gateway', false)).toBe(true);
-    expect(canRequestSessionTools('required', undefined, false)).toBe(true);
-  });
-  it('仅真实团队、记忆和高级设置需要原生执行，旧版单成员主从模板仍可使用网关', () => {
-    const member = {key:'main',name:'分析助手',systemPrompt:'分析表格',role:'main',deploymentId:null,
-      skillVersionIds:[],mcpConnectionIds:[],executionPolicy:{maxTurns:8,timeoutSeconds:120}};
-    const draft: AgentDraftDefinition = {kind:'multi',templateKey:'supervisor',members:[member]};
-    expect(needsManagedService(draft)).toBe(false);
-    const execution = {...initialExecution(), collaboration:'supervisor' as const, maxIterations:8};
-    expect(needsManagedService({...draft, execution})).toBe(false);
-    expect(needsManagedService({...draft,members:[{...member,allowTargets:['worker']}]})).toBe(true);
-    const team = {...draft, members:[member, {...member,key:'worker'}]};
-    expect(needsManagedService(team)).toBe(true);
-    expect(needsManagedService({...team,runtime:'pi'})).toBe(false);
-    expect(needsManagedService({...team,runtime:'google-adk'})).toBe(false);
-    expect(needsManagedService({...draft,members:[{...member,memoryResourceIds:['memory']}]})).toBe(true);
-    expect(needsManagedService({...draft,members:[{...member,memoryWrite:'append_reply'}]})).toBe(true);
-    for (const value of [{mode:'plan'}, {collaboration:'teams'}, {maxTokens:0}, {timeoutSeconds:120}] as const)
-      expect(needsManagedService({...draft,execution:{...execution,...value}})).toBe(true);
+  it('历史原生会话的下一轮使用网关，未确认与不匹配的会话不开放', () => {
+    expect(canRequestSessionTools('execution', 'managed')).toBe(true);
+    expect(canRequestSessionTools('required', 'managed')).toBe(false);
+    expect(canRequestSessionTools('execution', 'unconfirmed')).toBe(false);
+    expect(canRequestSessionTools('execution', 'mismatch')).toBe(false);
+    expect(canRequestSessionTools('off', undefined)).toBe(false);
+    expect(canRequestSessionTools(undefined, undefined)).toBe(false);
+    expect(canRequestSessionTools('execution', 'gateway')).toBe(true);
+    expect(canRequestSessionTools('required', undefined)).toBe(true);
   });
   it('已建会话核对平台 ID 和原生标记，不能用原生标记冒充整会话隔离', async () => {
     const identity = {id:'session-a',runner:'managed',officialSessionId:'official',officialRuntimeSessionId:'runtime'};
@@ -67,7 +47,7 @@ describe('平台隔离策略与实际回执', () => {
       expect(html).not.toContain('Harness');
     }
   });
-  it.each([['UNAVAILABLE','管理员'],['FILES_UNSUPPORTED','附件'],['SCRIPT_UNSUPPORTED','脚本 Skill']])(
+  it.each([['UNAVAILABLE','新建会话'],['FILES_UNSUPPORTED','附件'],['SCRIPT_UNSUPPORTED','Skill 中的脚本']])(
     '原生服务错误 %s 提供针对性说明', (suffix, expected) => {
       const error = new ApiError('请求失败',422,'AGENTSCOPE_NATIVE_'+suffix);
       expect(executionErrorText(error)).toContain(expected);
@@ -100,9 +80,23 @@ describe('平台隔离策略与实际回执', () => {
     expect(gatewaySessionMatches(mode,id.slice(0,-1))).toBe(false);
     expect(gatewaySessionMatches(mode,id.toUpperCase())).toBe(false);
     const html = summary(mode);
-    expect(html).toContain(execution ? '仅执行时隔离' : '整会话隔离');
+    if (execution) expect(html).not.toContain('仅执行时隔离');
+    else expect(html).toContain('整会话隔离');
     expect(html).toContain(execution ? '关闭网关会话' : '关闭并回收沙箱容器');
     if (execution) expect(html).not.toContain('容器');
+  });
+  it('历史轮次显示实际使用的底座和版本状态，不套用当前草稿', () => {
+    const html = renderToStaticMarkup(
+      <DebugInspectorPanel events={[]} sessionId="platform-id" revision={7} dirty={false}
+        runtime="google-adk" isolation="execution" runner="gateway" submissionUnknown={false}
+        run={{id:'r1',sessionId:'platform-id',engine:'pi-coding-agent-1.10.0',status:'succeeded',
+          applicationVersionId:'',input:'',result:null,errorCode:null,safeMessage:null,lastSequence:'3',createdAt:''}}
+        submitting={false}/>
+    );
+    expect(html).toContain('Pi Agent');
+    expect(html).toContain('未采集');
+    expect(html).not.toContain('草稿 r7');
+    expect(html).not.toContain('Google ADK');
   });
   it('关闭只接受明确的回执', async () => {
     vi.stubGlobal('fetch',vi.fn().mockResolvedValueOnce(Response.json({status:'pending'}))

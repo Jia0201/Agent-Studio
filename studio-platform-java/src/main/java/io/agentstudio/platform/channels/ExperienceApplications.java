@@ -187,37 +187,32 @@ public final class ExperienceApplications {
         return record(owned(actor, id));
     }
 
-    JsonNode list(Accounts.Actor actor, String search, int page, int pageSize) throws Exception {
-        if (search == null) search = "";
-        if (search.length() > 120 || page < 1 || page > 100000 || pageSize < 1 || pageSize > 100)
-            throw fail(400, "INVALID_EXPERIENCE_PAGE");
-        String query = search;
-        return resources.db.read(
+    JsonNode list(Accounts.Actor actor, ExperienceDirectoryQuery query) throws Exception {
+        String status = switch (query.status()) {
+            case "all" -> "";
+            case "published" -> " AND app.is_enabled=TRUE";
+            case "draft" -> " AND app.is_enabled=FALSE AND app.publication_no IS NULL";
+            case "offline" -> " AND app.is_enabled=FALSE AND app.publication_no IS NOT NULL";
+            default -> throw fail(400, "INVALID_EXPERIENCE_QUERY");
+        };
+        return resources.db.tx(
                 c -> {
                     WorkspaceScope.access(c, actor);
                     String filter =
                             " FROM studio_res_item_view r JOIN studio_res_version_view v ON"
-                                    + " v.resource_id=r.id AND v.revision=r.revision WHERE"
+                                    + " v.resource_id=r.id AND v.revision=r.revision"
+                                    + " JOIN studio_experience_app app ON app.version_id=v.id WHERE"
                                     + " r.tenant_id=? AND r.space_id=? AND r.owner_id=? AND"
                                     + " r.kind='experience' AND r.deleted=FALSE AND"
-                                    + " JSON_VALUE(v.body_json,'$.draft.name') LIKE ? ESCAPE '!'";
-                    String pattern =
-                            "%"
-                                    + query.replace("!", "!!").replace("%", "!%").replace("_", "!_")
-                                    + "%";
-                    var args =
-                            new ArrayList<Object>(
-                                    List.of(
-                                            actor.tenantId(),
-                                            actor.spaceId(),
-                                            actor.userId(),
-                                            pattern));
+                                    + " app.app_name LIKE ? ESCAPE '!'" + status;
+                    var args = List.of(actor.tenantId(), actor.spaceId(), actor.userId(),
+                            ExperienceDirectoryQuery.pattern(query.search()));
                     var count = one(c, "SELECT COUNT(*) AS total" + filter, args.toArray());
 
                     var response =
                             object().put("total", number(count, "total"))
-                                    .put("page", page)
-                                    .put("pageSize", pageSize);
+                                    .put("page", query.page())
+                                    .put("pageSize", query.pageSize());
                     var items = response.putArray("items");
                     for (var row :
                             io.agentstudio.platform.persistence.PlatformOrm.page(
@@ -226,8 +221,8 @@ public final class ExperienceApplications {
                                             + filter
                                             + " ORDER BY v.created_at DESC,r.id",
                                     args,
-                                    (long) (page - 1) * pageSize,
-                                    pageSize)) {
+                                    query.offset(),
+                                    query.pageSize())) {
                         var resource =
                                 (ObjectNode)
                                         ConfigurationStore.JSON.readTree(text(row, "body_json"));

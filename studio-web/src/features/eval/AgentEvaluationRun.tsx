@@ -26,7 +26,7 @@ const failureReasons: Record<string, string> = {
   EVALUATION_INVALID_ANSWER: '本次回复未满足评测要求，请核对用例与输出。',
   EVALUATION_SENSITIVE_CONTENT: '内容可能包含敏感信息，请脱敏后再评测。',
   EVALUATION_AGENT_FAILED: '评测助手执行失败，请检查模型与评分标准。',
-  EVALUATION_TARGET_FAILED: '目标智能体执行失败，请检查发布版本与工具。',
+  EVALUATION_TARGET_FAILED: '目标智能体执行失败，本次未生成新报告。请先检查执行服务连接，再核对发布版本、模型和工具。',
   EVALUATION_REPORT_REJECTED: '评测服务未接受本次报告，请核对版本及用例。',
   EVALUATION_INPUT_LIMIT: '评测输入过长，请缩短用例或评分标准。',
   EVALUATION_BUSY: '评测服务繁忙，请稍后再试。',
@@ -222,7 +222,7 @@ export function AgentEvaluationRun({ suite, applicationName, onComplete, onConfi
       </Button>
     </div>
     {live ? <>
-      <div className="evalc-row">
+      <div className="evalc-row evalc-approval">
         <span className={'obs-pill ' + (approved ? 'obs-pill--ok' : 'obs-pill--warn')}>
           {approved ? '已确认' : plan && approval.isPending ? '正在核对确认状态' : approval.isError ? '确认状态读取失败' : '待人工确认'}
         </span>
@@ -230,7 +230,10 @@ export function AgentEvaluationRun({ suite, applicationName, onComplete, onConfi
           '核对场景、标准、种子集和测试集，确认整套数据后才能运行机评。'}</span>
         <Button size="sm" disabled={blocked || !applicationName} onClick={onConfirm}>{approved ? '查看评测方案' : '检查并确认'}</Button>
       </div>
-      {plan && <p className="evalc-note">场景　{plan.scenario}<br/>评分标准　{plan.criteria}</p>}
+      {plan && <dl className="evalc-plan">
+        <dt>场景</dt><dd>{plan.scenario}</dd>
+        <dt>评分标准</dt><dd>{plan.criteria}</dd>
+      </dl>}
       {!applicationName ? <p className="evalc-note">当前智能体不可用，请核对所属空间和访问权限。</p> :
         versions.isError ? <p role="alert">发布版本读取失败，请刷新后重试。</p> :
         noVersion ? <p className="evalc-note">请先发布该智能体的可用版本。</p> :

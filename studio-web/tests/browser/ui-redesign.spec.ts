@@ -7,7 +7,7 @@ async function shot(page:Page,name:string){await expect.poll(()=>page.locator('.
 const toolbar=(page:Page)=>page.locator('.as-header');
 async function openPreview(page:Page){await page.goto('/agents');await page.locator('.as-app-card').click();await expect(page).toHaveURL(/agents\/overview/);await expect(toolbar(page).getByRole('button',{name:'编排',exact:true})).toBeVisible();await expect(page.getByText('只读预览',{exact:true})).toHaveCount(0);}
 test('模型工具栏同排、双模型独立与固定操作不重复',async({page})=>{
- await uiFixture(page);await page.goto('/#/playground/chat');
+ await uiFixture(page);await page.goto('/playground/chat');
  const bar=page.getByTestId('chat-topbar');await expect(bar).toBeVisible();
  expect(await page.locator('.chat-topbar').count()).toBe(1);
  const tags=page.getByRole('navigation',{name:'模型实验类型'}),mode=page.getByRole('button',{name:'双模型',exact:true}),action=bar.getByRole('button',{name:'调试',exact:true});

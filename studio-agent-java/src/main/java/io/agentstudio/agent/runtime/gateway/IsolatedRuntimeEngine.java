@@ -18,7 +18,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** One authenticated actor and one fixed revision per session. Both modes share the same permission checks. */
+/** One authenticated actor per session and one fixed revision per turn. Both modes share the same permission checks. */
 final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
     // FutureTask runs at most once per JVM. The request path never waits on it, even on failure.
     static final FutureTask<Boolean> ADK_WARMUP = new FutureTask<>(() -> {
@@ -40,6 +40,7 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
         final TurnFiles files;
         final TurnPython python;
         final CompletableFuture<RuntimeEvent> admitted = new CompletableFuture<>();
+        RuntimeJournal.CompactionSwitch compaction = new RuntimeJournal.CompactionSwitch(true, false);
 
         Run(TurnFiles files, TurnPython python) {
             this.files = files;
@@ -47,12 +48,18 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
             this.id = python == null ? files.runId() : python.runId();
         }
         final SessionCall transport = new SessionCall();
+        // A route can run between a Responses tool proposal and its continuation.
+        // It must neither inherit nor clear the executor's opaque continuation.
+        final SessionCall roleTransport = new SessionCall();
         final AtomicBoolean cancelled = transport.cancelled();
         boolean finished;
         volatile Thread worker;
+        volatile boolean timedOut;
+        TeamExecution team;
 
         void cancel() {
             transport.cancel();
+            roleTransport.cancel();
             if (python != null) python.cancel();
             Thread thread = worker;
             if (thread != null) thread.interrupt();
@@ -63,6 +70,7 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
         final String slot;
         final String owner;
         final RuntimeAgentSpec spec;
+        final TeamBinding team;
         final RuntimeChatSession chat;
         volatile boolean closed;
         boolean initialized;
@@ -70,13 +78,14 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
         SessionConversation conversation;
         SessionPermissions.Catalog catalog;
         long catalogAt;
-        long warmSequence;
+        long catalogSequence;
         final Set<String> admittedIds = new HashSet<>();
         Run active;
 
-        Session(String owner, RuntimeAgentSpec spec, RuntimeChatSession chat) throws Exception {
+        Session(String owner, RuntimeAgentSpec spec, RuntimeChatSession chat, TeamBinding team) throws Exception {
             this.owner = owner;
             this.spec = spec;
+            this.team = team;
             this.chat = chat;
             String key = String.join("/", owner, chat.tenant(), chat.namespace(), spec.id(),
                     chat.sessionId(), chat.runtimeKind().id());
@@ -90,8 +99,7 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
     private final PiNativeWorker pi;
     private final boolean requirePiSdk;
     private final SessionPermissions permissions;
-    // Bound the number of ADK runners kept between turns. Other sessions restore from MySQL.
-    private final Semaphore warmSlots = new Semaphore(32);
+    // Only routing and in-flight operations live here. A completed turn releases its Runner.
     private final Map<String,Session> sessions = new ConcurrentHashMap<>();
     private final ScheduledThreadPoolExecutor previewTimer = new ScheduledThreadPoolExecutor(2, task -> {
         Thread t = new Thread(task, "studio-reply-preview");
@@ -148,6 +156,8 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
         for (var server : definition.path("mcpServers")) {
             if (server instanceof ObjectNode object) object.remove("headers");
         }
+        if (definition.path("definitionFiles") instanceof ObjectNode files)
+            files.remove(List.of("studio/fixed-team.json", "studio/model-roles.json"));
         return definition.put("version", 1);
     }
 
@@ -164,12 +174,12 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
             String title, String runtime, String owner) throws Exception {
         if (owner == null || !kind.id().equals(runtime) || !tenant.equals(spec.tenant())
                 || !namespace.equals(spec.namespace())) throw new Unavailable("SESSION_SCOPE_INVALID");
-        permissions.validate(spec);
+        var team = permissions.validate(spec);
         if (!isAvailable()) throw new Unavailable("SANDBOX_UNAVAILABLE");
         String id = (node.executionOnly() ? "exec_" : "sbx_") + uuid();
         var chat = new RuntimeChatSession("chat_" + uuid(), id, id, spec.id(),
                 tenant, namespace, title, kind, Instant.now(), engineId());
-        sessions.put(id, new Session(owner, spec, chat));
+        sessions.put(id, new Session(owner, spec, chat, team));
         return chat;
     }
 
@@ -178,7 +188,7 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
         if (!node.executionOnly() || chat.runtimeKind() != kind) throw new IllegalArgumentException();
         if (!chat.engineId().equals(engineId()) || (requirePiSdk && pi == null))
             throw new Unavailable("RUNTIME_ENGINE_VERSION_MISMATCH");
-        var candidate = new Session(binding.owner(), binding.spec(), chat);
+        var candidate = new Session(binding.owner(), binding.spec(), chat, permissions.validate(binding.spec()));
         var existing = sessions.putIfAbsent(chat.sessionId(), candidate);
         if (existing != null && (!existing.chat.equals(chat) || !existing.owner.equals(binding.owner())
                 || !existing.spec.equals(binding.spec()))) throw new Unavailable("SESSION_BINDING_CHANGED");
@@ -207,6 +217,11 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
 
     JsonNode submitTurn(RuntimeChatSession chat, RuntimeAgentSpec spec, String message,
             RuntimeEventSink sink, JsonNode fileContext, JsonNode scriptContext) {
+        return submitTurn(chat, spec, message, sink, fileContext, scriptContext, null);
+    }
+
+    JsonNode submitTurn(RuntimeChatSession chat, RuntimeAgentSpec spec, String message,
+            RuntimeEventSink sink, JsonNode fileContext, JsonNode scriptContext, String applicationVersionId) {
         Session state = sessions.get(chat.sessionId());
         if (state == null || !state.chat.equals(chat) || !state.spec.equals(spec)
                 || message.isBlank() || message.length() > 131072) throw new IllegalArgumentException();
@@ -221,7 +236,7 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
                 throw new IllegalArgumentException();
             state.active = run;
             try {
-                pool.execute(() -> execute(state, run, message, sink));
+                pool.execute(() -> execute(state, run, message, sink, applicationVersionId));
             } catch (RejectedExecutionException full) {
                 state.active = null;
                 state.admittedIds.remove(run.id);
@@ -233,7 +248,8 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
             input = run.admitted.get(5, TimeUnit.SECONDS);
         } catch (Exception unknown) {
             if (unknown instanceof ExecutionException && unknown.getCause() instanceof IllegalStateException failed
-                    && List.of("RUNTIME_SESSION_BUSY", "RUNTIME_SESSION_CLOSED", "RUNTIME_RUN_DUPLICATE")
+                    && List.of("RUNTIME_SESSION_BUSY", "RUNTIME_SESSION_CLOSED", "RUNTIME_RUN_DUPLICATE",
+                            "RUNTIME_BINDING_MISMATCH")
                             .contains(String.valueOf(failed.getMessage()))) throw new Unavailable(failed.getMessage());
             if (unknown instanceof InterruptedException) Thread.currentThread().interrupt();
             throw new Unavailable("SANDBOX_ADMISSION_UNKNOWN");
@@ -249,7 +265,7 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
                 .put("isolation", isolation());
     }
 
-    private void execute(Session state, Run run, String message, RuntimeEventSink sink) {
+    private void execute(Session state, Run run, String message, RuntimeEventSink sink, String applicationVersionId) {
         run.worker = Thread.currentThread();
         // A source identifies a child agent in the platform's event projection.
         String source = null;
@@ -262,40 +278,62 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
         JsonNode answerEvent = null;
         var correlation = metadata().put("run_id", run.id).put("turn_id", run.id);
         var inputPayload = run.files.input(correlation.deepCopy().put("text", message));
-        boolean reuse = false;
+        // The admission event alone records the version. Never add it to a message or model input.
+        if (applicationVersionId != null) correlation.put("application_version_id", applicationVersionId);
+        ScheduledFuture<?> timeout = null;
         if (durable != null) {
             try {
-                permissions.validate(state.spec);
+                permissions.validate(state.spec, state.team);
                 // Cache the schema only within this actor's immutable session. Every invocation
                 // still uses its current grants and the MCP server authorizes each tools/call.
                 if (state.catalog != null && !state.spec.mcpServers().isEmpty()
                         && System.nanoTime() - state.catalogAt >= TimeUnit.SECONDS.toNanos(30)) {
                     state.catalog = null;
                 }
-                var admission = durable.admit(id, state.owner, run.id, inputPayload, correlation,
-                        state.catalog == null ? 0 : state.warmSequence);
-                reuse = admission.reusable();
+                // Each new turn opens its committed SDK state under the current workspace policy.
+                run.compaction = durable.journal.compactionSwitch(state.owner);
+                var admission = durable.admit(id, state.owner, run.id, inputPayload, correlation, 0, state.spec.id());
+                // Another gateway may have committed with different grants. Reuse only
+                // metadata from the immediately preceding successful local turn.
+                if (state.catalogSequence + 1 != admission.input().seq()) state.catalog = null;
                 restored = admission.checkpoint();
                 run.admitted.complete(admission.input());
             } catch (RuntimeException rejected) {
                 synchronized (state) {
                     state.active = null;
                     run.worker = null;
+                    // Another gateway rebound the chat. Never replay the rejected request.
+                    // A later resolve must re-read the actor's current binding and grants.
+                    if ("RUNTIME_BINDING_MISMATCH".equals(rejected.getMessage())) {
+                        state.closed = true;
+                        sessions.remove(id, state);
+                        try { release(state); }
+                        catch (Exception cleanup) { System.err.println("RUNTIME_TURN_CLEANUP_FAILED"); }
+                    }
                     run.admitted.completeExceptionally(rejected);
                 }
                 return;
             }
         }
         try {
+            if (state.team != null) {
+                var roles = new RoleModels(permissions, kind, state.team, run.roleTransport);
+                run.team = new TeamExecution(state.team, roles, run.transport, sink,
+                        id, run.id, reply, metadata());
+                timeout = previewTimer.schedule(() -> {
+                    synchronized (state) {
+                        if (state.active == run && !run.finished && !run.cancelled.get()) {
+                            run.timedOut = true;
+                            run.cancel();
+                        }
+                    }
+                }, state.team.timeoutMs(), TimeUnit.MILLISECONDS);
+            }
             if (durable == null) {
                 var input = sink.emit(id, "user.message", run.id, null, source, inputPayload);
                 sink.emit(id, "session.run_started", run.id, null, source, correlation);
                 run.admitted.complete(input);
-            } else if (!reuse) {
-                if (state.warmSequence != 0) {
-                    state.catalog = null;
-                    release(state);
-                }
+            } else {
                 if (pi == null) {
                     if (requirePiSdk) throw new Unavailable("PI_SDK_UNAVAILABLE");
                     state.conversation = new SessionConversation(Path.of(System.getProperty("java.io.tmpdir")));
@@ -312,7 +350,12 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
                 var init = request.putObject("init").put("systemPrompt",state.spec.systemPrompt())
                         .put("maxIters",state.spec.maxIters());
                 init.set("tools", JSON.valueToTree(state.catalog.tools()));
-                if (durable != null && kind != RuntimeKind.PI) init.put("nativeCompaction", true);
+                if (durable != null && kind != RuntimeKind.PI) {
+                    init.put("nativeCompaction", true);
+                    if (!run.compaction.enabled()) init.put("compactionPaused", true);
+                } else if (pi != null && !run.compaction.enabled()) {
+                    init.put("nativeCompaction", false);
+                }
                 String selected = switch (kind) {
                     case AGENTSCOPE -> "harnessCompaction";
                     case GOOGLE_ADK -> "adkCompaction";
@@ -323,10 +366,12 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
                     if (setting == null) continue;
                     if (!selected.equals(key) || durable == null || (kind == RuntimeKind.PI && pi == null))
                         throw new Unavailable("NATIVE_COMPACTION_UNSUPPORTED");
-                    init.set(key, JSON.readTree(setting));
+                    // Pi forbids overrides when disabled. Leave the immutable definition intact.
+                    if (kind != RuntimeKind.PI || run.compaction.enabled()) init.set(key, JSON.readTree(setting));
                 }
             }
-            var dialogue = new TurnExchange(state, run, request.get("id").textValue(), source, reply, sink);
+            var dialogue = new TurnExchange(state, run, request.get("id").textValue(),
+                    source, reply, sink, null, message, true);
             String answer = dialogue.execute(request, restored);
             if (durable != null) checkpoint = pi == null ? state.conversation.checkpoint() : dialogue.piState;
             synchronized (state) {
@@ -346,13 +391,19 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
             Thread.interrupted();
             try {
                 release(state);
-                if (run.cancelled.get()) status = "cancelled";
+                if (run.timedOut) terminal.put("code", "TEAM_EXECUTION_TIMEOUT");
+                else if (run.cancelled.get()) status = "cancelled";
+                else if (run.team != null && run.team.failure() != null)
+                    terminal.put("code", run.team.failure());
                 else terminal.put("code", rejected instanceof SessionConversation.ContextLimitException
                         ? "RUNTIME_CONTEXT_LIMIT" : "SANDBOX_EXECUTION_FAILED");
             } catch (Exception cleanup) {
                 terminal.put("code", "SANDBOX_CLEANUP_UNCONFIRMED");
             }
         } finally {
+            if (timeout != null) timeout.cancel(false);
+            run.roleTransport.responses().clear();
+            run.transport.responses().clear();
             if (restored != null) Arrays.fill(restored, (byte) 0);
             synchronized (state) {
                 String event = status.equals("succeeded") ? "finished" : status;
@@ -363,35 +414,33 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
                 if ("failed".equals(status)) {
                     String code = terminal.path("code").asText("SANDBOX_EXECUTION_FAILED");
                     outcomeType = "session.error";
-                    outcome.putObject("error").put("code", code).put("message", "RUNTIME_CONTEXT_LIMIT".equals(code)
-                            ? "会话已超出上下文限制，已保留历史记录。请新建会话。"
-                            : "会话执行失败，未自动重试。");
+                    outcome.putObject("error").put("code", code).put("message", switch (code) {
+                        case "RUNTIME_CONTEXT_LIMIT" -> "会话已超出上下文限制，已保留历史记录。请新建会话。";
+                        case "ROUTE_DECISION_FAILED" -> "决策模型未返回有效选择，已停止本轮执行。";
+                        case "ORCHESTRATION_FAILED" -> "编排模型调用失败或超出计划限制，已停止本轮执行。";
+                        case "TEAM_EXECUTION_TIMEOUT" -> "本轮已超时，未自动重试。";
+                        default -> "会话执行失败，未自动重试。";
+                    });
                 } else if ("cancelled".equals(status)) {
                     outcomeType = "session.interrupted";
                     outcome.put("status", "interrupted");
                 }
                 terminal.put("status",status);
-                boolean keepRunner = false;
                 try {
                     if (durable == null) {
                         sink.emit(id, outcomeType, run.id, null, source, outcome);
                         sink.emit(id, "session.run_" + event, run.id, null, source, terminal);
                     } else {
                         boolean success = "succeeded".equals(status);
-                        long version = durable.complete(id, run.id, reply, success ? answerEvent : null, outcomeType, outcome,
+                        state.catalogSequence = durable.complete(id, run.id, reply, success ? answerEvent : null, outcomeType, outcome,
                                 "session.run_" + event, terminal, success ? checkpoint : null);
-                        if (success && kind == RuntimeKind.GOOGLE_ADK
-                                && (state.warmSequence != 0 || warmSlots.tryAcquire())) {
-                            state.warmSequence = version;
-                            keepRunner = true;
-                        }
                     }
                 } catch (RuntimeException unconfirmed) {
                     // A DB timeout may have committed. Never issue another terminal write or replay.
                     state.catalog = null;
                     System.err.println("RUNTIME_TERMINAL_UNCONFIRMED");
                 } finally {
-                    if (durable != null && !keepRunner) {
+                    if (durable != null) {
                         if (!"succeeded".equals(status)) state.catalog = null;
                         try { release(state); }
                         catch (Exception cleanup) { System.err.println("RUNTIME_TURN_CLEANUP_FAILED"); }
@@ -411,12 +460,16 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
         private final RuntimeEventSink sink;
         private final List<ToolCall> pending = new ArrayList<>();
         private final Set<String> calls = new HashSet<>();
-        private final long deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(10);
+        private final long deadline;
+        private final String instance, task;
+        private final TurnFiles files;
+        private final TurnPython pythonGrant;
         private int budget;
         private int summaries;
         private String answer;
 
-        TurnExchange(Session state, Run run, String turn, String source, String reply, RuntimeEventSink sink) {
+        TurnExchange(Session state, Run run, String turn, String source, String reply, RuntimeEventSink sink,
+                String instance, String task, boolean entry) {
             this.state = state;
             this.run = run;
             this.id = state.chat.sessionId();
@@ -425,6 +478,90 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
             this.reply = reply;
             this.sink = sink;
             this.budget = state.spec.maxIters();
+            this.instance = instance;
+            this.task = task;
+            this.deadline = run.team == null ? System.nanoTime() + TimeUnit.MINUTES.toNanos(10)
+                    : run.team.deadline();
+            this.files = entry ? run.files : new TurnFiles(state.owner, id, null);
+            this.pythonGrant = entry ? run.python : null;
+        }
+
+        // Spawn a fresh native loop per task. Its grants, continuation and transcript
+        // never become those of another member or the durable main conversation.
+        private String executeMember(String key, String instruction, String childInstance) throws Exception {
+            checkActive();
+            boolean entry = state.team.entryMemberKey().equals(key);
+            var spec = entry ? state.spec : state.team.members().get(key);
+            if (!node.executionOnly() || spec == null || instance != null) throw new SecurityException();
+            var child = new Session(state.owner, spec, state.chat, null);
+            child.catalog = entry ? state.catalog : permissions.catalog(spec, false);
+            String childTurn = uuid();
+            var request = JSON.createObjectNode().put("op", "turn").put("id", childTurn)
+                    .put("runtime", kind.id()).put("text", entry ? files.prompt(instruction) : instruction);
+            var init = request.putObject("init").put("systemPrompt", spec.systemPrompt())
+                    .put("maxIters", spec.maxIters()).put("nativeCompaction", false);
+            init.set("tools", JSON.valueToTree(child.catalog.tools()));
+            var exchange = new TurnExchange(child, run, childTurn, key, uuid(), sink,
+                    childInstance, instruction, entry);
+            try {
+                return exchange.execute(request, null);
+            } finally {
+                if (exchange.piState != null) Arrays.fill(exchange.piState, (byte) 0);
+                release(child);
+            }
+        }
+
+        private ObjectNode evidence() {
+            var event = metadata().put("run_id", run.id);
+            if (instance != null) event.put("member_key", source).put("member_instance_id", instance)
+                    .put("parent_span_id", instance);
+            return event;
+        }
+
+        private CompletionResult model(JsonNode input) throws Exception {
+            if (instance == null && run.team != null && run.team.orchestrated()) {
+                try (var previews = new Previews()) {
+                    var value = run.team.coordinate(input, this::executeMember, previews);
+                    previews.flush();
+                    return value;
+                }
+            }
+            // Only roles on this turn may review proposals. A rethink consumes the same
+            // finite model budget, and never invokes or replays a tool.
+            while (true) {
+                checkActive();
+                if (--budget < 0) throw new SecurityException();
+                var event = evidence().put("request_id", uuid());
+                if (run.team != null) event.put("model_role", "execution");
+                sink.emit(id, "span.model_request_start", run.id, reply, source, event);
+                CompletionResult value;
+                try (var previews = new Previews()) {
+                    // Stream the root assistant's text independently of tool selection. Child
+                    // work, decision messages, reasoning and tool arguments stay off this channel.
+                    value = permissions.model(state.spec, kind, state.catalog, input, files, pythonGrant,
+                            run.transport, instance == null ? previews : null);
+                    checkActive();
+                    previews.flush();
+                } catch (Exception failed) {
+                    if (run.team != null) sink.emit(id, "span.model_request_end", run.id, reply, source,
+                            event.deepCopy().put("status", "failed"));
+                    throw failed;
+                }
+                sink.emit(id, "span.model_request_end", run.id, reply, source,
+                        run.team == null ? event : event.deepCopy().put("status", "succeeded"));
+                if (run.team == null || value.toolCalls().isEmpty()) return value;
+                var selected = run.team.choose(task, value, source, instance);
+                if (selected != null) {
+                    if (budget == 0 && !selected.toolCalls().isEmpty()) throw new SecurityException();
+                    return selected;
+                }
+                if (budget == 0 || input.size() >= 4096) throw new SecurityException();
+                var retry = (com.fasterxml.jackson.databind.node.ArrayNode) input.deepCopy();
+                retry.add(JSON.<JsonNode>valueToTree(ChatMessage.user(
+                        "The decision model rejected this proposed next action. No tool ran for this proposal. "
+                        + "Reconsider the next step using the existing results. Do not repeat completed operations.")));
+                input = retry;
+            }
         }
 
         byte[] piState;
@@ -466,28 +603,23 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
             var request = JSON.createObjectNode().put("op","result").put("id",turn);
             switch (result.path("op").asText()) {
                 case "summarize" -> {
-                    if (!(sink instanceof GatewayPersistence) || result.size() != 3 || !pending.isEmpty()
+                    if (instance != null || !(sink instanceof GatewayPersistence durable) || !run.compaction.enabled()
+                            || result.size() != 3 || !pending.isEmpty()
                             || ++summaries > state.spec.maxIters()) throw new SecurityException();
                     var evidence = metadata().put("run_id", run.id).put("request_id", uuid())
                             .put("purpose", "context_compaction");
-                    sink.emit(id, "span.model_request_start", run.id, reply, source, evidence);
+                    if (run.compaction.tracked())
+                        durable.startCompaction(id, state.owner, run.id, kind, reply, evidence);
+                    else sink.emit(id, "span.model_request_start", run.id, reply, source, evidence);
                     var summary = permissions.summarize(state.spec, kind, result.path("messages"), run.transport);
                     checkActive();
                     sink.emit(id, "span.model_request_end", run.id, reply, source, evidence);
                     request.set("value", JSON.valueToTree(summary));
                 }
                 case "model" -> {
-                    if (result.size() != 3 || !pending.isEmpty() || answer != null || --budget < 0)
+                    if (result.size() != 3 || !pending.isEmpty() || answer != null)
                         throw new SecurityException();
-                    var modelEvent = metadata().put("run_id",run.id).put("request_id",uuid());
-                    sink.emit(id, "span.model_request_start", run.id, reply, source, modelEvent);
-                    CompletionResult value;
-                    try (var previews = new Previews()) {
-                        value = permissions.model(state.spec, kind, state.catalog, result.path("messages"),
-                                run.files, run.python, run.transport, previews);
-                        previews.flush();
-                    }
-                    sink.emit(id, "span.model_request_end", run.id, reply, source, modelEvent);
+                    CompletionResult value = model(result.path("messages"));
                     for (ToolCall call : value.toolCalls()) {
                         if (call.id().isBlank() || !calls.add(call.id())) throw new SecurityException();
                         pending.add(call);
@@ -507,22 +639,22 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
                         }
                     }
                     if (call == null || !pending.remove(call)) throw new SecurityException();
-                    var event = metadata().put("run_id",run.id).put("toolName",name).put("toolCallId",call.id());
+                    var event = evidence().put("toolName",name).put("toolCallId",call.id());
                     sink.emit(id, "tool.call", run.id, reply, source, event);
-                    if (run.cancelled.get()) throw new InterruptedException();
+                    checkActive();
                     boolean python = TurnPython.NAME.equals(name);
                     String text;
                     if (python) {
-                        if (run.python == null) throw new SecurityException();
-                        text = run.python.invoke(state.owner, id, call, args, node, sink, run.transport,
-                                run.files, TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime()));
+                        if (pythonGrant == null) throw new SecurityException();
+                        text = pythonGrant.invoke(state.owner, id, call, args, node, sink, run.transport,
+                                files, TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime()));
                     } else {
                         text = permissions.invoke(state.catalog, state.spec, state.owner, id, run.id,
-                                call, args, run.transport, run.files);
+                                call, args, run.transport, files);
                     }
                     if (run.cancelled.get()) throw new InterruptedException();
                     sink.emit(id, "tool.result", run.id, reply, source,
-                            event.deepCopy().put("isError", python && run.python.rejected()));
+                            event.deepCopy().put("isError", python && pythonGrant.rejected()));
                     request.put("value", text);
                 }
                 default -> throw new SecurityException();
@@ -628,10 +760,6 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
 
     private void release(Session state) throws Exception {
         state.initialized = false;
-        if (state.warmSequence != 0) {
-            state.warmSequence = 0;
-            warmSlots.release();
-        }
         if (!node.executionOnly()) node.destroy(state.slot);
         else if (state.conversation != null) {
             var previous = state.conversation;

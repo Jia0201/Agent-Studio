@@ -12,13 +12,6 @@ export const experienceTopNavPages: StudioPage[] = [
 
 export const experienceBuildNavPages: StudioPage[] = [
   {
-    id: 'P26',
-    label: '模板中心',
-    group: '建设',
-    href: '/templates',
-    navigation: true,
-  },
-  {
     id: 'P18',
     label: 'AI 对话首页',
     group: '建设',
@@ -35,6 +28,12 @@ export const experienceBuildNavPages: StudioPage[] = [
 ];
 
 export const experienceDetailPages: StudioPage[] = [
+  {
+    id: 'P26',
+    label: '模板中心',
+    group: '建设',
+    href: '/templates',
+  },
   {
     id: 'P27',
     label: '卡片设计',

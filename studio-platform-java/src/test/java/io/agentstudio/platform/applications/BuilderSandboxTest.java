@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import io.agentstudio.platform.compilation.DefinitionCompiler;
+import io.agentstudio.platform.config.EvaluationConfiguration;
 import io.agentstudio.platform.config.ServiceOrigins;
 import io.agentstudio.platform.execution.ExecutionLinks;
 import io.agentstudio.platform.execution.OfficialServiceClient;
@@ -28,15 +29,17 @@ class BuilderSandboxTest {
         var fixture = new AgentApplicationsApiTest();
         fixture.setup();
         var actor = fixture.actor;
-        var builder = new AgentBuilderApi(fixture.api, null);
+        var evaluation = EvaluationConfiguration.from(Map.of(
+                "STUDIO_EVAL_SEED_PROMPT", "seed override", "STUDIO_EVAL_JUDGE_PROMPT", "judge override"));
+        var builder = new AgentBuilderApi(fixture.api, null, false, evaluation);
         var catalog = builder.index(actor, true);
         var agents = catalog.path("agents");
         var prompts = Map.of(
                 "agent-builder", BuilderProposal.PROMPT,
                 "skill-builder", SkillBuilderApi.systemPrompt(),
                 "a2ui-builder", A2uiCardsApi.systemPrompt(),
-                "evaluation-seed", EvaluationAgent.SEED_PROMPT,
-                "evaluation", EvaluationAgent.PROMPT);
+                "evaluation-seed", evaluation.seedPrompt(),
+                "evaluation", evaluation.judgePrompt());
         var seen = new java.util.HashSet<String>();
         for (var agent : agents) {
             String id = agent.path("id").asText();

@@ -33,9 +33,9 @@ start 和 message 可在原 POST 请求中发送 `Accept: text/event-stream`。�
 
 ## 应用底座和成员挂载
 
-- 会话索引、内置助手信息和个人默认模型的 models 项可带 runtimes 数组，对应当前连接可用的执行底座。应用底座选择不依赖已选模型。选择后按兼容目录列出应用模型，不兼容的原主模型清空待选。后端筛选当轮模型别名并复验提案。创建助手的模型目录保持独立。
+- 会话索引、内置助手信息和个人默认模型的 models 项可带 runtimes 数组，对应当前连接可用的执行底座。应用底座选择不依赖已选模型。选择后按兼容目录列出应用模型，不兼容的执行模型需重新选择。后端筛选当轮模型别名并复验提案。创建助手的模型目录保持独立。
 
-- 创建会话 draft、应用草稿 definition 及固定版本 definition 顶层可选 runtime，值为 agentscope、pi 或 google-adk。应用共用同一底座。省略时保持旧版默认行为，创建助手本身保持原有 AgentScope。用户在页面手动选择，新版本仅影响后续新建运行会话。模型不能代替用户修改底座、切换全局默认值或改派旧会话。不支持的底座、模型和团队组合应明确提示并阻止运行，不自动降级。
+- 创建会话 draft、应用草稿 definition 及固定版本 definition 顶层可选 runtime，值为 agentscope、pi 或 google-adk。应用共用同一底座。省略时保持旧版默认行为，创建助手本身保持原有 AgentScope。底座由用户在页面上选择。启用三类模型后，已有调试会话从下一轮开始跟随保存版本，发布入口从下一轮开始跟随已发布版本。创建助手不能代替用户修改底座或全局默认值。不支持的底座、模型和团队组合应明确提示并阻止运行，不自动降级。
 - 主智能体仍用草稿顶层 skillVersionIds 和 mcpConnectionIds。execution.members 中的各成员可分别带同名数组。每种上限 32，引用各自可用的资源版本。手动使用版本 UUID，模型只可返回同类的当轮别名。对话修改同一成员时省略该数组保留已有挂载，显式空数组清除。新成员默认不挂载。智能确认或逐步确认下先确认再应用，确认后再次校验当事人可访问的资源。保存后以 definition.members 中对应成员的绑定为准。
 
 ## 操场调试的回执
@@ -49,7 +49,7 @@ POST /agent-runs 返回 accepted、sessionId、receipt、run。receipt.studio.re
 操场 POST /agent-applications 接受可选的 execution，首页会话的 edit 和 save 命令使用 draft.execution。两者遵循 [创建字段](../schemas/agent-builder.v1.schema.json) 的取值范围。首页提案只能用 [模型提案合同](../schemas/agent-builder-plan.v1.schema.json) 允许的字段，模型连接通过当前目录别名引用。命令的 mode 控制草稿变更确认，execution.mode 控制保存后的运行方式。
 
 - mode 可选 react 或 plan。collaboration 可选 single、supervisor、teams。single 只含主智能体，members 和 leader 均为空。
-- supervisor 在同一应用中由 main 负责分派与汇总，leader 固定为空字符串。members 是最多 15 个子智能体的完整列表，兼容原有空列表。每项包含稳定的 id、名称 name、职责 role 和 deploymentId（空字符串跟随主模型）。手动编辑用实际部署 ID，对话提案只用当前目录内的模型别名。成员不继承主智能体的技能、MCP 或记忆，不能相互委派。
+- supervisor 在同一应用中由 main 负责分派与汇总，leader 固定为空字符串。members 是最多 15 个子智能体的完整列表，兼容原有空列表。每项包含稳定的 id、名称 name、职责 role 和 deploymentId（三类模型开启时，留空使用个人默认模型）。手动编辑用实际部署 ID，对话提案只用当前目录内的模型别名。成员不继承主智能体的技能、MCP 或记忆，不能相互委派。
 - 首页保存时，负责人可直接委派给新成员。再次保存已有成员时，只有负责人、协作方式均未改变，且原授权包含该成员，才保留委派授权。创建助手不可通过修改草稿恢复已撤销的授权。
 - AI Teams 在旧模板中使用 multi 与 supervisor 组合，必须至少有一位额外成员。leader 为空时由 main 负责，否则指向 members 中的成员 id。负责人在保存后的成员列表排第一位。更换负责人不自动转移旧的委派授权。提案合入当前草稿后校验成员、模型、负责人和协作方式的一致性。
 - 操场的 execution.resources 支持 skill、mcp 和 memory。首页草稿沿用 skillVersionIds、mcpConnectionIds、memoryResourceIds。两个入口都将资源和模型固定到版本成员。合并时冲突的引用不得覆盖。成员未指定模型时，在创建修订时绑定主模型。
@@ -72,3 +72,15 @@ POST /agent-runs 返回 accepted、sessionId、receipt、run。receipt.studio.re
 - `protocol=openai-chat-full` 的 `baseUrl` 也是最终请求地址，使用 Chat Completions 请求体。
 - `protocol=anthropic` 使用 [Messages](https://platform.claude.com/docs/en/api/messages/create)。继承或覆盖基础地址时追加 `/messages`，完整地址保持原样。只有 AgentScope 可用。使用固定版本凭据发送单个 `x-api-key` 和 `anthropic-version`。流必须以 `message_stop` 完成，结束前不交付工具调用。缺失用量保持未知。
 - 三种协议均要求 `credentialRef=platform-version`，平台在签发凭据时再核对协议、模型和地址。数据面禁止拼接第二段路径、自动重试和跨协议回退。聊天输入、模型回复和工具结果不能覆盖请求地址。
+
+## 应用模型分工
+
+配置 `execution.modelRoles` 启用模型分工。决策模型 `decisionDeploymentId` 和编排模型 `orchestrationDeploymentId` 分别选择聊天部署。各成员在 `deploymentId` 独立选择执行模型。没有第四项主模型。保存时未选的字段使用当前用户在当前工作空间的默认模型，若缺少默认模型则要求补选。只允许 `decisionType=llm`。
+
+运行网关通过 [模型分工清单](../schemas/model-roles.v1.schema.json) 读取平台编译的固定模型引用，运行时通过授权代理解析。仅执行时隔离支持三套底座，固定成员和计划执行需开启对应的平台功能。Pi 和 Google ADK 的会话代理支持 Responses 和已授权的完整 Chat Completions 地址。直接模式的地址限制保持不变。
+
+## 操场编排创建与调试
+
+操场使用 `POST /api/agent-applications`，请求头带 `Idempotency-Key`。新建时可提交 `{name, goal?, definition}`，其中 definition 与草稿 PATCH 的可编辑定义一致。成员、委派、模型和资源在同一修订保存。旧版扁平请求仍可用，两种格式不能混传。服务端校验成员和资源归属，不接受浏览器提交的模型快照。
+
+`POST /api/agent-runs` 在三类模型生效的应用中按当前草稿调试。响应的 `applicationVersionId` 表示本次实际接受的版本。已发布入口按当前发布指针，授权体验按授权所固定的版本。运行中不会替换配置。仅执行时隔离网关接受平台在原会话上提交的 `POST /api/v1/chats/{chatId}/configuration`，参数仅含 `previousAgentId` 和 `agentId`，必须是同一主体的已注册配置。工具权限和底座状态在切换后重新校验。

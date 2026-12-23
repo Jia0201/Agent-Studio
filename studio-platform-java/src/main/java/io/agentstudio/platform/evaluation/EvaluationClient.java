@@ -7,6 +7,8 @@ import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 
+import io.agentstudio.platform.config.EvaluationConfiguration;
+import io.agentstudio.platform.config.EvaluationOrigin;
 import io.agentstudio.platform.config.PlatformConfiguration;
 import io.agentstudio.platform.context.WorkspacePrincipal;
 import io.agentstudio.platform.transport.HttpApi;
@@ -27,35 +29,44 @@ import okio.BufferedSink;
 
 /** Fixed origin, server-side credentials and an explicit one-shot body for each mutation. */
 final class EvaluationClient {
-    private static final String LOCAL = "http://127.0.0.1:18117";
-    private static final int MAX_RESPONSE = 8 * 1024 * 1024;
-    private final String base;
+    private final EvaluationConfiguration settings;
     private final String token;
     private final OkHttpClient http;
 
     static EvaluationClient configured(PlatformConfiguration config) {
-        if (!LOCAL.equals(config.required("STUDIO_EVAL_URL")))
-            throw new IllegalArgumentException("Invalid STUDIO_EVAL_URL");
-        return new EvaluationClient(18117, config.required("STUDIO_EVAL_SERVICE_TOKEN"), 115_000);
+        return new EvaluationClient(config.evaluation(), config.required("STUDIO_EVAL_SERVICE_TOKEN"));
     }
 
     EvaluationClient(int port, String token, int timeoutMillis) {
+        this(EvaluationConfiguration.from(Map.of("STUDIO_EVAL_PORT", Integer.toString(port),
+                "STUDIO_EVAL_PROXY_TIMEOUT_MS", Integer.toString(timeoutMillis))), token);
+    }
+
+    private EvaluationClient(EvaluationConfiguration settings, String token) {
         if (!token.matches("[a-zA-Z0-9._~+/-]{32,256}={0,2}"))
             throw new IllegalArgumentException("Invalid STUDIO_EVAL_SERVICE_TOKEN");
         this.token = token;
-        this.base = "http://127.0.0.1:" + port;
+        this.settings = settings;
         http = new OkHttpClient.Builder().proxy(Proxy.NO_PROXY)
-                .connectTimeout(3, TimeUnit.SECONDS)
-                .readTimeout(timeoutMillis, TimeUnit.MILLISECONDS)
-                .callTimeout(timeoutMillis, TimeUnit.MILLISECONDS)
+                .dns(EvaluationOrigin::lookup)
+                .connectTimeout(settings.connectTimeoutMs(), TimeUnit.MILLISECONDS)
+                .readTimeout(settings.proxyTimeoutMs(), TimeUnit.MILLISECONDS)
+                .callTimeout(settings.proxyTimeoutMs(), TimeUnit.MILLISECONDS)
                 .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
                 .build();
     }
 
+    int maxRequestBytes() {
+        return settings.maxRequestBytes();
+    }
+
     HttpApi.Result forward(String method, URI route, WorkspacePrincipal scope, JsonNode payload,
             String key, String revision) throws IOException {
+        if (route.isAbsolute() || route.getRawAuthority() != null || route.getRawFragment() != null
+                || !route.getRawPath().startsWith("/v1/"))
+            throw fail(400, "INVALID_EVALUATION_ROUTE");
         boolean read = method.equals("GET");
-        var request = new Request.Builder().url(base + route.toASCIIString())
+        var request = new Request.Builder().url(settings.url() + route.toASCIIString())
                 .header("Authorization", "Bearer " + token)
                 .header("X-Studio-Tenant-Id", scope.tenantId())
                 .header("X-Studio-Space-Id", scope.workspaceId())
@@ -70,8 +81,8 @@ final class EvaluationClient {
             if (status >= 400 && status <= 599) return rejected(status, read);
             if ((status != 200 && status != 201) || response.body() == null)
                 throw invalid(read);
-            byte[] data = response.body().byteStream().readNBytes(MAX_RESPONSE + 1);
-            if (data.length > MAX_RESPONSE) throw invalid(read);
+            byte[] data = response.body().byteStream().readNBytes(settings.maxResponseBytes() + 1);
+            if (data.length > settings.maxResponseBytes()) throw invalid(read);
             String type = response.header("Content-Type", "").split(";", 2)[0].strip();
             if (read && route.getPath().endsWith("/export") && type.equalsIgnoreCase("text/yaml")) {
                 if (new String(data, StandardCharsets.UTF_8).contains(token)) throw invalid(true);

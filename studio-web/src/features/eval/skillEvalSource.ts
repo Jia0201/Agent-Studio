@@ -27,8 +27,7 @@ export async function readSkillEvalSource(source: SkillEvalSource, signal: Abort
   if (detail.id !== id || detail.version !== version || detail.readOnly !== true ||
       typeof detail.contentDigest !== 'string' || !hash.test(detail.contentDigest) ||
       (digest && detail.contentDigest !== digest) || typeof detail.name !== 'string' || !detail.name.trim() ||
-      typeof detail.description !== 'string' || !['instruction', 'script'].includes(detail.skillType) ||
-      !Array.isArray(detail.files)) throw new Error('SKILL_SNAPSHOT_MISMATCH');
+      typeof detail.description !== 'string' || !Array.isArray(detail.files)) throw new Error('SKILL_SNAPSHOT_MISMATCH');
   const main = detail.files.filter(file => file.path === 'SKILL.md');
   const markdown = main.length === 1 ? readText(main[0]) : null;
   if (!markdown?.trim() || markdown.includes('\0') || markdown.length > 50_000) {
@@ -42,7 +41,6 @@ export async function readSkillEvalSource(source: SkillEvalSource, signal: Abort
     skill_id: id,
     skill_name: detail.name,
     skill_description: detail.description,
-    skill_type: detail.skillType,
     skill_markdown: markdown,
   };
 }

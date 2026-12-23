@@ -7,19 +7,32 @@ import com.zaxxer.hikari.HikariConfig;
 import java.io.IOException;
 import java.net.SocketException;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
-/** Startup snapshot. Only service-owned JSON documents and environment values are used. */
+/** Startup snapshot of service configuration bound from Spring application.yaml and overrides. */
 public final class PlatformConfiguration {
     private static final ObjectMapper JSON = new ObjectMapper();
     private final Map<String, String> env;
+    private volatile PlatformSettings settings;
     private final ServiceOrigins origins;
+    private final EvaluationConfiguration evaluation;
 
     public PlatformConfiguration(Map<String, String> env) {
         this.env = Map.copyOf(env);
         this.origins = new ServiceOrigins(this.env);
+        this.evaluation = EvaluationConfiguration.from(this.env);
+    }
+
+    public PlatformSettings settings() {
+        PlatformSettings resolved = settings;
+        if (resolved == null) {
+            resolved = PlatformSettings.from(env);
+            settings = resolved;
+        }
+        return resolved;
     }
 
     public boolean production() {
@@ -34,9 +47,19 @@ public final class PlatformConfiguration {
         return origins;
     }
 
+    public EvaluationConfiguration evaluation() {
+        return evaluation;
+    }
+
     public String value(String name) {
         String value = env.get(name);
         return value == null || value.isBlank() ? null : value;
+    }
+
+    /** Resolve a non-secret configuration key from overrides or packaged application.yaml. */
+    public String configured(String name) {
+        String value = value(name);
+        return value != null ? value : PackagedDefaults.value(name);
     }
 
     public String required(String name) {
@@ -47,6 +70,7 @@ public final class PlatformConfiguration {
 
     public boolean enabled(String name) {
         String value = value(name);
+        if (value == null) value = PackagedDefaults.optional(name);
         if (value == null || value.equalsIgnoreCase("false")) return false;
         if (value.equalsIgnoreCase("true")) return true;
         throw new IllegalArgumentException("Expected true or false for " + name);
@@ -54,35 +78,43 @@ public final class PlatformConfiguration {
 
     /** Isolated previews can opt out of scanning and recovering previous model runs. */
     public boolean modelRecoveryEnabled() {
-        return switch (env.getOrDefault("STUDIO_MODEL_RECOVERY_ENABLED", "true")) {
-            case "true" -> true;
-            case "false" -> false;
-            default -> throw new IllegalArgumentException(
-                    "STUDIO_MODEL_RECOVERY_ENABLED must be true or false");
-        };
+        return settings().modelRecoveryEnabled();
     }
 
     public long slowRequestMillis() {
-        String raw = value("STUDIO_SLOW_REQUEST_MS");
-        if (raw == null) return 500;
-        try {
-            long ms = Long.parseLong(raw);
-            if (ms > 0 && ms <= 3600000) return ms;
-        } catch (NumberFormatException ignored) {
-            // Never log raw environment values.
-        }
-        throw new IllegalArgumentException("STUDIO_SLOW_REQUEST_MS must be 1..3600000");
+        return settings().slowRequestMs();
     }
 
     public String bindAddress() {
-        return env.getOrDefault("STUDIO_PLATFORM_BIND_ADDRESS", "127.0.0.1");
+        return settings().bindAddress();
     }
 
     public int port() {
-        int port = Integer.parseInt(env.getOrDefault("STUDIO_PLATFORM_PORT", "18100"));
-        if (port < 1 || port > 65535)
-            throw new IllegalArgumentException("Invalid STUDIO_PLATFORM_PORT");
-        return port;
+        return settings().port();
+    }
+
+    public int assetMaxBytes() {
+        return settings().assetMaxBytes();
+    }
+
+    public long assetAccountMaxBytes() {
+        return settings().assetAccountMaxBytes();
+    }
+
+    public long ocrTimeoutMillis() {
+        return settings().assetOcrTimeoutMs();
+    }
+
+    public Duration mcpManagementTimeout() {
+        return Duration.ofSeconds(settings().mcpManagementTimeoutSeconds());
+    }
+
+    public int officialClientMaxScopes() {
+        return settings().officialClientMaxScopes();
+    }
+
+    public String officialDynamicTenant() {
+        return settings().officialDynamicTenant();
     }
 
     public JsonNode document(String name) throws IOException {
@@ -96,7 +128,7 @@ public final class PlatformConfiguration {
 
     public Set<String> mobileOrigins() {
         var origins = new HashSet<String>();
-        for (String origin : env.getOrDefault("STUDIO_MOBILE_AUDIENCE_ORIGINS", "").split(","))
+        for (String origin : settings().mobileAudienceOrigins().split(","))
             if (!origin.isBlank()) origins.add(origin.trim());
         return Set.copyOf(origins);
     }

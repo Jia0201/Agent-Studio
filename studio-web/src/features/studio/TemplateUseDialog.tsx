@@ -8,7 +8,7 @@ import { clientUuid } from '@/shared/lib/uuid';
 export type ApplicationTemplateRecord = { id: string; versionId: string; revision: number; document: Extract<DesignDocument, { kind: 'application_template' }> };
 export const templateCategories = { general: '通用', customer_service: '客服', knowledge: '知识', business: '业务' };
 
-/** 首页与模板中心共用同一固定版本复制流程，不生成假草稿、不自动运行。 */
+/** 模板中心基于固定版本创建应用草稿，创建后不自动运行。 */
 export function TemplateUseDialog({ template, onClose, onHref }: { template: ApplicationTemplateRecord; onClose: () => void; onHref: (href: string) => void }) {
   const client = useQueryClient();
   const [returnFocus] = useState(() => document.activeElement instanceof HTMLElement ? document.activeElement : null);

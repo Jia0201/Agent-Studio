@@ -30,6 +30,13 @@ public final class RuntimeJournal implements RuntimeEventSink, AutoCloseable {
     private static final int CHECKPOINT_LIMIT = 4 * 1024 * 1024;
     private static final String SUCCESS = "session.run_finished";
     private static final Set<String> TERMINALS = Set.of(SUCCESS, "session.run_failed", "session.run_cancelled");
+    /** Opaque, untrusted, best-effort ciphertext cache. No authority over the run fence. */
+    public interface ContextCache {
+        byte[] read(String session);
+        void stage(String session, byte[] ciphertext);
+    }
+
+    private final ContextCache cache;
     private final DataSource ds;
     private final JournalCipher cipher;
     private final JournalIds ids;
@@ -63,10 +70,105 @@ public final class RuntimeJournal implements RuntimeEventSink, AutoCloseable {
     }
 
     public RuntimeJournal(DataSource ds, byte[] key, int workerId) {
+        this(ds, key, workerId, null);
+    }
+
+    public RuntimeJournal(DataSource ds, byte[] key, int workerId, ContextCache cache) {
+        this.cache = cache;
         if (ds == null) throw new IllegalStateException("RUNTIME_DATASOURCE_REQUIRED");
         this.ds = ds;
         ids = new JournalIds(workerId);
         cipher = new JournalCipher(key);
+    }
+
+    public record CompactionSwitch(boolean enabled, boolean tracked) {}
+    private record CompactionCall(String owner, RuntimeKind runtime) {}
+
+    private static byte[] workspaceHash(String owner) throws Exception {
+        if (owner == null || !owner.matches("[A-Za-z0-9_-]{1,64}/[A-Za-z0-9_-]{1,64}/[A-Za-z0-9_-]{1,64}"))
+            throw new Rejected("RUNTIME_OWNER_INVALID");
+        return ownerHash(owner.substring(0, owner.lastIndexOf('/')));
+    }
+
+    /** Only an uninstalled hook is optional. A failed policy read must not re-enable compression. */
+    public CompactionSwitch compactionSwitch(String owner) {
+        return query(c -> {
+            try (var q = prepare(c, "SELECT enabled FROM runtime_compaction_policy WHERE workspace_hash=?",
+                    workspaceHash(owner)); var rs = q.executeQuery()) {
+                return new CompactionSwitch(!rs.next() || rs.getBoolean(1), true);
+            } catch (SQLException e) {
+                // MySQL/H2 table not found (older five-table databases).
+                if ("42S02".equals(e.getSQLState()) || "42S04".equals(e.getSQLState()))
+                    return new CompactionSwitch(true, false);
+                throw e;
+            }
+        });
+    }
+
+    public JsonNode compactionHook(String owner) {
+        return tx(c -> compactionSnapshot(c, workspaceHash(owner)));
+    }
+
+    public JsonNode setCompactionHook(String owner, boolean enabled, long revision) {
+        if (revision < 0 || revision > 9007199254740991L) throw new Rejected("HOOK_CONFIG_INVALID");
+        if (revision == 9007199254740991L) throw new Rejected("HOOK_REVISION_CONFLICT");
+        return tx(c -> {
+            byte[] workspace = workspaceHash(owner);
+            if (revision == 0) {
+                try {
+                    update(c, "INSERT INTO runtime_compaction_policy(id,workspace_hash,enabled,revision)"
+                            + " VALUES (?,?,?,1)", ids.next(), workspace, enabled ? 1 : 0);
+                } catch (SQLException e) {
+                    if (e.getErrorCode() == 1062 || "23505".equals(e.getSQLState()))
+                        throw new Rejected("HOOK_REVISION_CONFLICT");
+                    throw e;
+                }
+            } else {
+                try (var q = prepare(c, "UPDATE runtime_compaction_policy SET enabled=?,revision=revision+1"
+                        + " WHERE workspace_hash=? AND revision=?", enabled ? 1 : 0, workspace, revision)) {
+                    if (q.executeUpdate() != 1) throw new Rejected("HOOK_REVISION_CONFLICT");
+                }
+            }
+            return compactionSnapshot(c, workspace);
+        });
+    }
+
+    private static JsonNode compactionSnapshot(Connection c, byte[] workspace) throws SQLException {
+        var result = JsonNodeFactory.instance.objectNode().put("enabled", true).put("revision", 0);
+        try (var q = prepare(c, "SELECT enabled,revision FROM runtime_compaction_policy WHERE workspace_hash=?",
+                workspace); var rs = q.executeQuery()) {
+            if (rs.next()) result.put("enabled", rs.getBoolean(1)).put("revision", rs.getLong(2));
+        }
+        var records = result.putArray("records");
+        // A summary alone never commits new context. Its outcome is that of the fenced run,
+        // whose terminal marker and checkpoint are written in the same transaction.
+        try (var q = prepare(c, "SELECT h.id,h.engine_kind,s.session_id,h.run_id,r.terminal_type,"
+                + "UNIX_TIMESTAMP(h.create_time) AS started,UNIX_TIMESTAMP(r.update_time) AS finished"
+                + " FROM runtime_compaction_record h JOIN runtime_session s ON s.id=h.session_key"
+                + " JOIN runtime_run r ON r.session_key=h.session_key AND r.run_id=h.run_id"
+                + " WHERE h.workspace_hash=? ORDER BY h.create_time DESC,h.id DESC LIMIT 50", workspace);
+                var rs = q.executeQuery()) {
+            while (rs.next()) {
+                String terminal = rs.getString("terminal_type");
+                String status = terminal == null ? "running" : switch (terminal) {
+                    case SUCCESS -> "succeeded";
+                    case "session.run_failed" -> "failed";
+                    case "session.run_cancelled" -> "cancelled";
+                    default -> throw new SQLException();
+                };
+                var row = records.addObject().put("id", rs.getString("id"))
+                        .put("runtime", rs.getString("engine_kind")).put("sessionId", rs.getString("session_id"))
+                        .put("runId", rs.getString("run_id")).put("status", status)
+                        .put("triggeredAt", utcTime(rs, "started"));
+                if (terminal == null) row.putNull("finishedAt");
+                else row.put("finishedAt", utcTime(rs, "finished"));
+            }
+        }
+        return result;
+    }
+
+    private static String utcTime(ResultSet rs, String column) throws SQLException {
+        return Instant.ofEpochMilli(rs.getBigDecimal(column).movePointRight(3).longValueExact()).toString();
     }
 
     public void create(Binding binding) {
@@ -92,6 +194,105 @@ public final class RuntimeJournal implements RuntimeEventSink, AutoCloseable {
     public Binding find(String id, String owner) {
         var found = binding(id, owner, false);
         return found == null ? null : found.binding();
+    }
+
+    private record Verified(String digest, String agentId) {}
+    private final java.util.Map<Long, Verified> verified = Collections.synchronizedMap(
+            new java.util.LinkedHashMap<>(256, 0.75f, true) {
+                @Override protected boolean removeEldestEntry(java.util.Map.Entry<Long, Verified> entry) {
+                    return size() > 512;
+                }
+            });
+
+    private String currentAgent(Scope scope, byte[] binding) throws Exception {
+        var digest = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(binding));
+        var cached = verified.get(scope.key);
+        if (cached != null && cached.digest.equals(digest)) return cached.agentId;
+        var agentId = cipher.decode(binding, Frozen.class, "binding", scope.context()).spec.id();
+        verified.put(scope.key, new Verified(digest, agentId));
+        return agentId;
+    }
+
+    /** Change only the registered revision. Active turns and completed transcript rows are immutable. */
+    public Binding rebind(String sessionId, String owner, String expectedAgentId, RuntimeAgentSpec target,
+            RuntimeKind runtime, String engine) {
+        return tx(c -> {
+            try (var q = prepare(c, "SELECT id,session_id,chat_id,owner_hash,binding_cipher,active_run_id,"
+                    + "is_closed,checkpoint_seq FROM runtime_session WHERE session_id=? AND owner_hash=? FOR UPDATE",
+                    sessionId, ownerHash(owner)); var rs = q.executeQuery()) {
+                if (!rs.next()) throw new Rejected("RUNTIME_SESSION_NOT_FOUND");
+                if (rs.getBoolean("is_closed")) throw new Rejected("RUNTIME_SESSION_CLOSED");
+                if (rs.getString("active_run_id") != null) throw new Rejected("RUNTIME_SESSION_BUSY");
+                var scope = Scope.from(rs);
+                var old = cipher.decode(rs.getBytes("binding_cipher"), Frozen.class, "binding", scope.context());
+                var next = new Frozen(runtime.id(), engine, old.runtimeSessionId, old.title, old.createdAt,
+                        withDefinition(target, null), JournalTree.of(target.rawDefinition()));
+                boolean same = old.spec.id().equals(target.id());
+                if (!old.spec.tenant().equals(target.tenant()) || !old.spec.namespace().equals(target.namespace())
+                        // workspaceId identifies staged files and changes on every revision. Owner hash
+                        // scopes the user workspace. Registry registration verifies the staged file owner.
+                        || (!same && !old.spec.id().equals(expectedAgentId))
+                        || (same && (!old.engine.equals(engine) || !old.runtime.equals(runtime.id())
+                            || !old.spec.agentKey().equals(target.agentKey()))))
+                    throw new Rejected("RUNTIME_BINDING_MISMATCH");
+                if (same) {
+                    var restored = withDefinition(old.spec, old.definition == null ? null : old.definition.restore());
+                    return new Binding(new RuntimeChatSession(scope.chat, scope.session, old.runtimeSessionId, restored.id(),
+                            restored.tenant(), restored.namespace(), old.title, runtime, Instant.parse(old.createdAt), engine),
+                            owner, restored);
+                }
+                long seq = rs.getLong("checkpoint_seq");
+                if (seq > 0 && (!old.runtime.equals(runtime.id()) || !old.engine.equals(engine))) {
+                    byte[] checkpoint = io.agentstudio.sandbox.worker.SessionConversation.textCheckpoint(
+                            runtime, engine, successfulHistory(c, scope.key, seq));
+                    try {
+                        byte[] sealed = cipher.seal(checkpoint, "checkpoint", scope.context(), Long.toString(seq));
+                        try (var statement = prepare(c, "UPDATE runtime_checkpoint SET checkpoint_cipher=?"
+                                + " WHERE session_key=? AND checkpoint_seq=?", sealed, scope.key, seq)) {
+                            if (statement.executeUpdate() == 0)
+                                update(c, "INSERT INTO runtime_checkpoint(id,session_key,checkpoint_seq,checkpoint_cipher)"
+                                        + " VALUES(?,?,?,?)", ids.next(), scope.key, seq, sealed);
+                        }
+                    } finally {
+                        java.util.Arrays.fill(checkpoint, (byte) 0);
+                    }
+                }
+                update(c, "UPDATE runtime_session SET binding_cipher=?,checkpoint_cipher="
+                        + (old.engine.equals(engine) ? "checkpoint_cipher" : "NULL") + " WHERE id=?",
+                        cipher.encode(next, "binding", scope.context()), scope.key);
+                return new Binding(new RuntimeChatSession(scope.chat, scope.session, old.runtimeSessionId, target.id(),
+                        target.tenant(), target.namespace(), old.title, runtime, Instant.parse(old.createdAt), engine),
+                        owner, target);
+            }
+        });
+    }
+
+    private List<String> successfulHistory(Connection c, long key, long seq) throws Exception {
+        var select = "SELECT e.id,e.event_seq,OCTET_LENGTH(e.event_cipher) AS bytes_used"
+                + " FROM runtime_message m JOIN runtime_event e ON e.id=m.id AND e.session_key=m.session_key"
+                + " AND e.event_seq=m.event_seq AND e.event_type=m.message_type WHERE m.session_key=?"
+                + " AND m.event_seq<? ORDER BY m.event_seq DESC LIMIT ?";
+        var history = new ArrayList<String>();
+        long before = seq;
+        long chars = 0;
+        RuntimeEvent answer = null;
+        while (true) {
+            var rows = read(c, select, key, before, 200, true);
+            for (var event : rows.events()) {
+                before = event.seq();
+                if ("agent.message".equals(event.type())) answer = event;
+                else if (answer != null && "user.message".equals(event.type()) && answer.runId().equals(event.runId())) {
+                    history.add(answer.payload().path("text").asText());
+                    history.add(event.payload().path("text").asText());
+                    answer = null;
+                    chars += history.get(history.size() - 1).length() + history.get(history.size() - 2).length();
+                    if (history.size() > 4096 || chars > CHECKPOINT_LIMIT) throw new Rejected("RUNTIME_CONTEXT_LIMIT");
+                }
+            }
+            if (rows.events().isEmpty() || !rows.more()) break;
+        }
+        Collections.reverse(history);
+        return history;
     }
 
     /** Read-only ownership recovery. Never attach this handle to a live engine. */
@@ -216,26 +417,64 @@ public final class RuntimeJournal implements RuntimeEventSink, AutoCloseable {
      * A positive hint identifies this session's last locally committed native state. */
     public Admission admit(String sessionId, String owner, String runId, JsonNode input, JsonNode started,
             long cachedSequence) {
+        return admit(sessionId, owner, runId, input, started, cachedSequence, null);
+    }
+
+    public Admission admit(String sessionId, String owner, String runId, JsonNode input, JsonNode started,
+            long cachedSequence, String expectedAgentId) {
         return reserve(sessionId, owner, runId, List.of(new Pending("user.message", null, null, input),
-                new Pending("session.run_started", null, null, started)), cachedSequence);
+                new Pending("session.run_started", null, null, started)), cachedSequence, expectedAgentId);
     }
 
     /** A crash retains the active run reservation. Recovery must never infer that a tool did not run. */
     public byte[] begin(String sessionId, String owner, String runId) {
-        return reserve(sessionId, owner, runId, List.of(), 0).checkpoint();
+        return reserve(sessionId, owner, runId, List.of(), 0, null).checkpoint();
+    }
+
+    private byte[] cached(String session) {
+        if (cache == null) return null;
+        try {
+            byte[] candidate = cache.read(session);
+            return candidate != null && candidate.length > 28 && candidate.length <= CHECKPOINT_LIMIT + 28
+                    ? candidate : null;
+        } catch (RuntimeException unavailable) {
+            return null;
+        }
+    }
+
+    // A cache writer can race a rollback, another node or an engine rebind at the same
+    // sequence. Match the exact committed envelope's nonce and authenticate all of it.
+    private byte[] admittedState(Connection c, Scope scope, long seq, ResultSet rs, byte[] candidate)
+            throws Exception {
+        if (candidate == null || seq <= 0 || rs.getLong("stored_seq") != seq
+                || !rs.getBoolean("cache_match")) return openCheckpoint(scope, seq, rs);
+        try {
+            return cipher.open(candidate, "checkpoint", scope.context(), Long.toString(seq));
+        } catch (java.security.GeneralSecurityException corrupted) {
+            try (var q = prepare(c, "SELECT checkpoint_cipher AS stored_cipher, checkpoint_seq AS stored_seq"
+                    + " FROM runtime_checkpoint WHERE session_key=? AND checkpoint_seq=?", scope.key, seq);
+                    var current = q.executeQuery()) {
+                if (!current.next()) throw new Rejected("RUNTIME_CHECKPOINT_INVALID");
+                return openCheckpoint(scope, seq, current);
+            }
+        }
     }
 
     private Admission reserve(String sessionId, String owner, String runId, List<Pending> events,
-            long cachedSequence) {
+            long cachedSequence, String expectedAgentId) {
+        byte[] candidate = cachedSequence == 0 ? cached(sessionId) : null;
+        byte[] nonce = candidate == null ? null : java.util.Arrays.copyOf(candidate, 12);
         return tx(c -> {
             validateId(runId);
             try (var q = prepare(c, "SELECT s.id,s.session_id,s.chat_id,s.owner_hash,s.active_run_id,s.is_closed,"
-                    + "s.last_seq,s.checkpoint_seq,s.checkpoint_cipher,p.checkpoint_seq AS stored_seq,"
-                    + "CASE WHEN p.checkpoint_seq=? AND p.checkpoint_seq>0 THEN NULL ELSE p.checkpoint_cipher END"
-                    + " AS stored_cipher,EXISTS (SELECT 1 FROM runtime_run r"
+                    + "s.binding_cipher,s.last_seq,s.checkpoint_seq,s.checkpoint_cipher,p.checkpoint_seq AS stored_seq,"
+                    + "CASE WHEN (p.checkpoint_seq=? AND p.checkpoint_seq>0)"
+                    + " OR SUBSTRING(p.checkpoint_cipher,1,12)=? THEN NULL ELSE p.checkpoint_cipher END"
+                    + " AS stored_cipher, SUBSTRING(p.checkpoint_cipher,1,12)=? AS cache_match,"
+                    + "EXISTS (SELECT 1 FROM runtime_run r"
                     + " WHERE r.session_key=s.id AND r.run_id=?) AS duplicate_run FROM runtime_session s"
                     + " LEFT JOIN runtime_checkpoint p ON p.session_key=s.id"
-                    + " WHERE s.session_id=? AND s.owner_hash=? FOR UPDATE", cachedSequence, runId,
+                    + " WHERE s.session_id=? AND s.owner_hash=? FOR UPDATE", cachedSequence, nonce, nonce, runId,
                     sessionId, ownerHash(owner));
                     var rs = q.executeQuery()) {
                 if (!rs.next()) throw new Rejected("RUNTIME_SESSION_NOT_FOUND");
@@ -243,6 +482,9 @@ public final class RuntimeJournal implements RuntimeEventSink, AutoCloseable {
                 if (rs.getString("active_run_id") != null) throw new Rejected("RUNTIME_SESSION_BUSY");
                 if (rs.getBoolean("duplicate_run")) throw new Rejected("RUNTIME_RUN_DUPLICATE");
                 var scope = Scope.from(rs);
+                // Other gateway processes can still hold a previous chat in memory.
+                if (expectedAgentId != null && !currentAgent(scope, rs.getBytes("binding_cipher")).equals(expectedAgentId))
+                    throw new Rejected("RUNTIME_BINDING_MISMATCH");
                 long version = rs.getLong("checkpoint_seq");
                 boolean reusable = cachedSequence > 0 && version == cachedSequence
                         && rs.getLong("stored_seq") == version;
@@ -252,7 +494,7 @@ public final class RuntimeJournal implements RuntimeEventSink, AutoCloseable {
                 update(c, "UPDATE runtime_session SET active_run_id=?,last_seq=? WHERE id=?",
                         runId, Math.addExact(last, written.size()), scope.key);
                 return new Admission(written.isEmpty() ? null : written.get(0),
-                        reusable ? null : openCheckpoint(scope, version, rs), reusable);
+                        reusable ? null : admittedState(c, scope, version, rs, candidate), reusable);
             }
         });
     }
@@ -315,6 +557,18 @@ public final class RuntimeJournal implements RuntimeEventSink, AutoCloseable {
     }
 
     private RuntimeEvent append(String sessionId, String runId, byte[] checkpoint, List<Pending> batch) {
+        return append(sessionId, runId, checkpoint, batch, null);
+    }
+
+    public RuntimeEvent startCompaction(String sessionId, String owner, String runId,
+            RuntimeKind runtime, String replyId, JsonNode evidence) {
+        return append(sessionId, runId, null,
+                List.of(new Pending("span.model_request_start", replyId, null, evidence)),
+                new CompactionCall(owner, runtime));
+    }
+
+    private RuntimeEvent append(String sessionId, String runId, byte[] checkpoint, List<Pending> batch,
+            CompactionCall compaction) {
         return tx(c -> {
             validateId(runId);
             try (var q = prepare(c, "SELECT id,session_id,chat_id,owner_hash,last_seq FROM runtime_session"
@@ -322,6 +576,13 @@ public final class RuntimeJournal implements RuntimeEventSink, AutoCloseable {
                     var rs = q.executeQuery()) {
                 if (!rs.next()) throw new Rejected("RUNTIME_RUN_INACTIVE");
                 var scope = Scope.from(rs);
+                if (compaction != null) {
+                    if (!MessageDigest.isEqual(ownerHash(compaction.owner()), rs.getBytes("owner_hash")))
+                        throw new Rejected("RUNTIME_OWNER_INVALID");
+                    update(c, "INSERT INTO runtime_compaction_record(id,workspace_hash,session_key,run_id,engine_kind)"
+                            + " VALUES (?,?,?,?,?)", ids.next(), workspaceHash(compaction.owner()),
+                            scope.key, runId, compaction.runtime().id());
+                }
                 var written = insertEvents(c, scope, runId, rs.getLong("last_seq"), batch);
                 var last = written.get(written.size() - 1);
                 long seq = last.seq();
@@ -330,6 +591,11 @@ public final class RuntimeJournal implements RuntimeEventSink, AutoCloseable {
                             + " WHERE session_key=? AND run_id=? AND terminal_seq IS NULL", last.type(), seq, scope.key, runId);
                     if (checkpoint != null) {
                         byte[] sealed = cipher.seal(checkpoint, "checkpoint", scope.context(), Long.toString(seq));
+                        if (cache != null) {
+                            // Non-blocking. Redis availability never delays a row lock or decides success.
+                            try { cache.stage(sessionId, sealed.clone()); }
+                            catch (RuntimeException ignored) { /* The database remains authoritative. */ }
+                        }
                         saveCheckpoint(c, scope.key, seq, sealed);
                         update(c, "UPDATE runtime_session SET last_seq=?,active_run_id=NULL,checkpoint_seq=?,"
                                 + "checkpoint_cipher=NULL WHERE id=?", seq, seq, scope.key);

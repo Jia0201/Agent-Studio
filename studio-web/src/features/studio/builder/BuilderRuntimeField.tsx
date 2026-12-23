@@ -1,19 +1,9 @@
-import type { Deployment } from '@/shared/api/client';
 import type { AgentRuntimeId } from '@/shared/api/runtimeApi';
 import { Select } from '@/shared/ui';
-import type { Draft, ModelOptions } from './session';
+import type { Draft } from './session';
+export { fitsRuntime } from '@/features/agents/creation/modelRoles';
 
 export const runtimeNames = { agentscope:'AgentScope', pi:'Pi', 'google-adk':'Google ADK' } as const;
-
-export function fitsRuntime(runtime: Draft['runtime'], model?: Deployment, directory?: ModelOptions['models']) {
-  if (!runtime || runtime === 'agentscope' || !model) return true;
-  const supported = directory?.find(m => m.id === model.id)?.runtimes;
-  if (supported) return supported.includes(runtime);
-  // Older directories only supplied model names. Check the explicit route when available.
-  const endpoint = model.config.endpointConfig?.chat;
-  const protocol = endpoint?.adapter ?? model.protocol;
-  return protocol !== 'openai-responses' && protocol !== 'anthropic' && endpoint?.addressMode !== 'full-url';
-}
 
 export function BuilderRuntimeField({draft, disabled, onChange}: {
   draft: Draft; disabled: boolean; onChange: (runtime:AgentRuntimeId) => void;

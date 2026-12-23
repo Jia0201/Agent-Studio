@@ -19,6 +19,11 @@ public record RequestScope(
         return permissions != null && permissions.contains(perm);
     }
 
+    /** Only the workbench's additional signature grants this internal permission. */
+    public boolean canReadTurns() {
+        return readOnlySigned && hasPermission("read") && hasPermission("read-turns");
+    }
+
     public static RequestScope current() {
         RequestScope scope = CURRENT.get();
         if (scope == null) {

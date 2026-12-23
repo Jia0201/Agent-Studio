@@ -100,9 +100,9 @@
 .exe-context { margin:14px 0; padding:14px 0 0; border:0; border-top:1px solid #e6e9ed; min-width:0; }
 .exe-context-title { display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; font-size:13px; }
 .exe-context-title strong { font-weight:600; }
-.exe-context-title span, .exe-context small { font-size:12px; color:#636e7b; line-height:1.6; }
-.exe-context-title button { margin-left:auto; font-size:12px; color:#43566f; cursor:pointer; }
-.exe-context-title button:hover { text-decoration:underline; }
+.exe-context small { font-size:12px; color:#636e7b; line-height:1.6; }
+.exe-context-title button:not(.help-trigger) { margin-left:auto; font-size:12px; color:#43566f; cursor:pointer; }
+.exe-context-title button:not(.help-trigger):hover { text-decoration:underline; }
 .exe-context .exe-limits { margin:10px 0 0; }
 .exe-context .exe-limits label:only-child { max-width:220px; }
 .exe-context small { display:block; margin-top:6px; }

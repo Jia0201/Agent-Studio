@@ -1,3 +1,4 @@
+import { displayError } from '@/shared/api/errorMessage';
 import { useEffect, useRef, useState } from 'react';
 import {
   Navigate,
@@ -118,7 +119,7 @@ function AgentListPage() {
       <div className="content">
         {error && (
           <p role="alert" className="error">
-            {error}
+            {displayError(error)}
           </p>
         )}
         <div className="toolbar">
@@ -433,7 +434,7 @@ function AgentWorkspacePage() {
     >
       {error && (
         <div className="error" role="alert">
-          {error}
+          {displayError(error)}
         </div>
       )}
       {tab === 'configure' ? (
@@ -775,7 +776,7 @@ function JavaDebugPage() {
       <div className="debug-scroll">
         {error && (
           <p className="error" role="alert">
-            {error}
+            {displayError(error)}
           </p>
         )}
         <div className="run-summary">

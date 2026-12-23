@@ -7,6 +7,7 @@ import com.baomidou.mybatisplus.core.toolkit.GlobalConfigUtils;
 import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
 import com.baomidou.mybatisplus.extension.plugins.inner.PaginationInnerInterceptor;
 
+import io.agentstudio.eval.config.EvalSettings;
 import io.agentstudio.eval.persistence.mapper.EvalExperimentMapper;
 import io.agentstudio.eval.persistence.mapper.EvalHumanReviewMapper;
 import io.agentstudio.eval.persistence.mapper.EvalIdempotencyMapper;
@@ -21,24 +22,43 @@ import org.apache.ibatis.mapping.Environment;
 import org.apache.ibatis.session.LocalCacheScope;
 import org.apache.ibatis.session.SqlSession;
 import org.apache.ibatis.session.SqlSessionFactory;
-import org.apache.ibatis.transaction.jdbc.JdbcTransactionFactory;
+import org.mybatis.spring.SqlSessionTemplate;
+import org.mybatis.spring.transaction.SpringManagedTransactionFactory;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
-import java.util.Objects;
 import java.util.function.Function;
 
 import javax.sql.DataSource;
 
 /**
- * MyBatis-Plus 3.5.12 ORM factory matching studio-platform-java conventions. Defensive rule:
- * disables SQL parameter logging via NoLoggingImpl so sensitive inputs or payloads can never leak
- * into application logs.
+ * MyBatis-Plus shares the evaluation DataSource with Spring transactions. A failed write
+ * rolls back before the idempotency lookup starts its next transaction.
  */
 public final class EvalOrm {
-    private final SqlSessionFactory sqlSessionFactory;
+    private final SqlSessionTemplate sessions;
+    private final TransactionTemplate reads;
+    private final TransactionTemplate writes;
+    private final EvalValues values;
 
-    public EvalOrm(DataSource dataSource) {
-        Objects.requireNonNull(dataSource, "dataSource");
-        Environment env = new Environment("studio-eval", new JdbcTransactionFactory(), dataSource);
+    public EvalOrm(SqlSessionTemplate sessions, PlatformTransactionManager transactions,
+            EvalSettings.Database database) {
+        this.sessions = sessions;
+        reads = new TransactionTemplate(transactions);
+        reads.setReadOnly(true);
+        writes = new TransactionTemplate(transactions);
+        values = new EvalValues(database);
+    }
+
+    /** The offline migration needs the same mapper configuration without an HTTP application. */
+    public static EvalOrm standalone(DataSource dataSource, EvalSettings.Database database) {
+        return new EvalOrm(new SqlSessionTemplate(sessionFactory(dataSource, database)),
+                new DataSourceTransactionManager(dataSource), database);
+    }
+
+    public static SqlSessionFactory sessionFactory(DataSource dataSource, EvalSettings.Database database) {
+        Environment env = new Environment("studio-eval", new SpringManagedTransactionFactory(), dataSource);
         MybatisConfiguration config = new MybatisConfiguration(env);
         config.setLogImpl(NoLoggingImpl.class);
         GlobalConfigUtils.getGlobalConfig(config).setBanner(false);
@@ -46,11 +66,11 @@ public final class EvalOrm {
         config.setCallSettersOnNulls(true);
         config.setLocalCacheScope(LocalCacheScope.STATEMENT);
         config.setCacheEnabled(false);
-        config.setDefaultStatementTimeout(15);
+        config.setDefaultStatementTimeout(database.statementTimeoutSeconds());
 
         MybatisPlusInterceptor interceptor = new MybatisPlusInterceptor();
         PaginationInnerInterceptor pagination = new PaginationInnerInterceptor(DbType.MYSQL);
-        pagination.setMaxLimit(500L);
+        pagination.setMaxLimit(database.maxPageSize().longValue());
         interceptor.addInnerInterceptor(pagination);
         config.addInterceptor(interceptor);
 
@@ -63,29 +83,18 @@ public final class EvalOrm {
         config.addMapper(EvalSkillRunMapper.class);
         config.addMapper(EvalValueMapper.class);
 
-        this.sqlSessionFactory = new MybatisSqlSessionFactoryBuilder().build(config);
+        return new MybatisSqlSessionFactoryBuilder().build(config);
+    }
+
+    EvalValues values() {
+        return values;
     }
 
     public <T> T read(Function<SqlSession, T> action) {
-        try (SqlSession session = sqlSessionFactory.openSession(true)) {
-            return action.apply(session);
-        }
+        return reads.execute(status -> action.apply(sessions));
     }
 
     public <T> T inTransaction(Function<SqlSession, T> action) {
-        try (SqlSession session = sqlSessionFactory.openSession(false)) {
-            try {
-                T result = action.apply(session);
-                session.commit(true);
-                return result;
-            } catch (RuntimeException | Error ex) {
-                try {
-                    session.rollback(true);
-                } catch (Exception ignored) {
-                    // Best-effort rollback
-                }
-                throw ex;
-            }
-        }
+        return writes.execute(status -> action.apply(sessions));
     }
 }

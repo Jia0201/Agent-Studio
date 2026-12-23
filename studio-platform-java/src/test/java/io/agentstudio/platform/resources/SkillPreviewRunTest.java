@@ -45,7 +45,7 @@ class SkillPreviewRunTest {
         owner = fixture.actor;
         doc = fixture.input();
         doc.remove(List.of("instructions", "packageHash", "idempotencyKey"));
-        doc.put("skillType", "script").put("pythonTarget", "py311");
+        doc.put("pythonTarget", "py311");
         request = JSON.createObjectNode();
         request.set("document", doc);
         request.putObject("input").put("sample", id());
@@ -174,10 +174,10 @@ class SkillPreviewRunTest {
         oversized.putObject("input").put("data", "a".repeat(65536));
         assertEquals(413, assertThrows(Failure.class, () -> preview.run(owner, key, oversized)).status);
         assertEquals(400, assertThrows(Failure.class, () -> preview.run(owner, "bad", request)).status);
-        doc.put("skillType", "instruction");
+        var originalEntry = doc.remove("entrypoint");
         assertEquals("SKILL_SCRIPT_REQUIRED", assertThrows(Failure.class,
                 () -> preview.run(owner, key, request)).getMessage());
-        doc.put("skillType", "script");
+        doc.set("entrypoint", originalEntry);
         ((ObjectNode) doc.at("/files/1")).put("sha256", "a".repeat(64));
         assertEquals("SKILL_FILE_HASH_MISMATCH", assertThrows(Failure.class,
                 () -> preview.run(owner, key, request)).getMessage());

@@ -12,7 +12,7 @@ const member = {id:'check', name:'复核', role:'核对明细', deploymentId:''}
 const supervisor: ExecutionDraft = {...initialExecution(), collaboration:'supervisor', members:[member]};
 
 describe('主从协作草稿', () => {
-  it('仅首页允许提交主从成员，不能携带团队负责人或给单智能体附加成员', () => {
+  it('仅支持编辑主从成员的页面提交成员，不能携带团队负责人或给单智能体附加成员', () => {
     const stale = {...supervisor, leader:member.id};
     expect(creationExecution(stale, builder)).toEqual(supervisor);
     expect(creationExecution(stale)).toEqual({...supervisor, members:[]});
@@ -95,7 +95,7 @@ describe('主从成员编辑', () => {
     click('添加子智能体');
     fill('子智能体 2 名称', '复核');
     fill('子智能体 2 职责', '核对明细');
-    expect(field('子智能体 2 模型')?.textContent).toBe('跟随主模型');
+    expect(field('子智能体 2 模型')?.textContent).toBe('沿用入口执行模型');
     click('子智能体 2 模型');
     click('复核连接 · 模型 B');
     expect(host.querySelector('[role="alert"]')).toBeNull();
@@ -128,7 +128,21 @@ describe('主从成员编辑', () => {
     expect(field('子智能体 1 名称')).toBeNull();
   });
 
-  it('操场模板与已有应用不显示首页成员编辑器', () => {
+  it.each(['pi','google-adk','agentscope'] as const)('%s 的模型分工支持团队和计划，不显示尚不可用的团队参数', runtime => {
+    mount({...initialExecution(),modelRoles:{decisionType:'llm'}},{...builder,isolation:'execution',runtime});
+    click('计划执行');
+    click('AI Teams');
+    click('添加成员');
+    fill('成员 1 名称','复核');
+    expect(current).toMatchObject({mode:'plan',steps:16,collaboration:'teams',leader:'',modelRoles:{decisionType:'llm'}});
+    expect(field('成员 1 模型')?.textContent).toBe('使用默认模型');
+    expect(field('允许成员讨论')).toBeNull();
+    expect(field('团队负责人')).toBeNull();
+    expect(field('动态调整计划')).toBeNull();
+    expect(executionError(current)).toBe('');
+  });
+
+  it('旧操场模板与已有应用不显示首页成员编辑器', () => {
     mount({...supervisor, members:[]}, {supervisorOptions:<p>按需委派</p>});
     expect(host.textContent).toContain('按需委派');
     expect(host.textContent).not.toContain('添加子智能体');

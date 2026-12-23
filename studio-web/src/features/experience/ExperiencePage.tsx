@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useInRouterContext, useLocation } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { RefreshCw } from 'lucide-react';
 import {
   Button,
   Dialog,
@@ -9,6 +7,7 @@ import {
   DialogDescription,
   DialogTitle,
   ErrorMessage,
+  StudioQueryError,
 } from '@/shared/ui';
 import type { H5Notice } from '@agent-studio/contracts/h5-control';
 import { api, errorText } from '@/shared/api/client';
@@ -16,9 +15,10 @@ import { clientUuid } from '@/shared/lib/uuid';
 import {
   commitStudioLocation,
   currentSearchParams,
-  subscribeLocationChange,
 } from '@/router';
+import { directoryScope } from './api/directory';
 import { homeList } from './api/mobileHomeQueries';
+import { useDirectoryLocation, usePageBounds } from './hooks/useDirectoryLocation';
 import { LegacyH5Experience } from './LegacyH5Experience';
 import { useNavigationGuard } from '@/features/studio/useNavigationGuard';
 import { ExperienceList } from './ExperienceList';
@@ -48,76 +48,25 @@ const empty: CreateExperienceInput = { name: '', homeId: '', applicationId: '' }
 const params = () => currentSearchParams();
 type Attempt<T> = { body: T; key: string };
 
-function useExperienceSearchParams() {
-  const inRouter = useInRouterContext();
-  // Safe hook usage: inRouter is constant for the component's lifetime inside BrowserRouter vs unit tests.
-  const routerSearch = inRouter ? useLocation().search : null;
-  const [fallbackSearch, setFallbackSearch] = useState(() =>
-    typeof window === 'undefined' ? '' : window.location.search
-  );
-
-  useEffect(() => {
-    const sync = () =>
-      setFallbackSearch(
-        typeof window === 'undefined' ? '' : window.location.search
-      );
-    return subscribeLocationChange(sync);
-  }, []);
-
-  return new URLSearchParams(routerSearch ?? fallbackSearch);
-}
-
 export function ExperiencePage({
-  onHref = (href) => commitStudioLocation(href),
+  onHref = commitStudioLocation,
 }: {
   onHref?: (href: string) => void;
 }) {
   const client = useQueryClient();
-  const query = useExperienceSearchParams();
-  const [searchInput, setSearchInput] = useState(
-    () => query.get('search') ?? ''
-  );
-
+  const directory = useDirectoryLocation('P17', onHref);
+  const { query, navigate, search, status, page, pageSize } = directory;
   const id = query.get('experience') ?? '';
   const legacyHome = query.get('home') ?? '';
-  const search = query.get('search') ?? '';
-  const page = Math.max(
-    1,
-    Math.min(100000, Math.floor(Number(query.get('page')) || 1))
-  );
-
-  const navigate = (
-    changes: Record<string, string | null>,
-    replace = false
-  ) => {
-    const next = params();
-    for (const [key, value] of Object.entries(changes)) {
-      if (value === null || value === '') next.delete(key);
-      else next.set(key, value);
-    }
-    const href = '/experience' + (next.size ? '?' + next : '');
-    if (replace) commitStudioLocation(href, true);
-    else onHref(href);
-  };
-
-  useEffect(() => setSearchInput(search), [search]);
-
-  useEffect(() => {
-    if (searchInput === search) return;
-    const timer = setTimeout(
-      () => navigate({ search: searchInput, page: null }, true),
-      300
-    );
-    return () => clearTimeout(timer);
-  }, [searchInput, search]);
-
+  const filters = { search, status, page, pageSize };
   const list = useQuery({
-    queryKey: ['experiences', search, page],
-    queryFn: () => service.listExperiences(search, page),
+    queryKey: ['experiences', ...directoryScope(client), filters],
+    queryFn: ({ signal }) => service.listExperiences(filters, signal),
     enabled: !legacyHome,
     staleTime: 30000,
     retry: false,
   });
+  usePageBounds(directory, !id && !legacyHome ? list.data?.total : undefined);
   const caps = list.data?.capabilities ?? unavailableCapabilities;
 
   const homes = useQuery(homeList(client));
@@ -559,20 +508,26 @@ export function ExperiencePage({
           items={list.data?.items ?? []}
           total={list.data?.total ?? 0}
           page={page}
-          search={searchInput}
+          pageSize={pageSize}
+          status={status}
+          search={directory.input}
           homes={homeChoices}
           agents={agentChoices}
           loading={list.isPending}
+          refreshing={list.isFetching}
           error={list.error ? errorText(list.error) : undefined}
-          onSearch={setSearchInput}
-          onPage={(value) => navigate({ page: String(value) })}
+          onSearch={directory.setInput}
+          onStatus={directory.onStatus}
+          onClear={directory.clearFilters}
+          onPage={directory.onPage}
+          onPageSize={directory.onPageSize}
           onOpen={(value) =>
             navigate({ experience: value, session: null, run: null })
           }
           onCreate={() => setCreateOpen(true)}
           onManageHomes={() => onHref('/mobile-home')}
           createAllowed={caps.create}
-          onRefresh={() => void list.refetch()}
+          onRefresh={() => list.refetch()}
         />
       </div>
 
@@ -582,22 +537,11 @@ export function ExperiencePage({
             <span>正在读取体验配置…</span>
           </div>
         ) : detail.error ? (
-          <div className="ex-state ex-detail-state" role="alert">
-            <ErrorMessage message={errorText(detail.error)} />
-            <div className="ex-state-actions">
-              <Button onClick={() => void detail.refetch()}>
-                <RefreshCw />
-                重新读取
-              </Button>
-              <Button
-                onClick={() =>
-                  navigate({ experience: null, session: null, run: null })
-                }
-              >
-                返回体验列表
-              </Button>
-            </div>
-          </div>
+          <StudioQueryError error={detail.error} retry={() => detail.refetch()} busy={detail.isFetching}>
+            <Button onClick={() => navigate({ experience: null, session: null, run: null })}>
+              返回体验列表
+            </Button>
+          </StudioQueryError>
         ) : detail.data && draft && editId === id ? (
           <ExperienceWorkspace
             detail={detail.data}
@@ -763,7 +707,7 @@ export function ExperiencePage({
         <DialogContent className="studio-confirm-dialog">
           <DialogTitle>保存配置并新建预览对话？</DialogTitle>
           <DialogDescription>
-            新对话将使用保存后的首页与智能体，已有会话和运行记录保持原版本。
+            同一应用的下一轮对话将使用最新保存的配置。更换应用或首页后，请新建对话。历史记录保留原版本。
           </DialogDescription>
           <ErrorMessage message={error} />
           <div className="dialog-actions">

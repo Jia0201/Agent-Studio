@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpExchange;
 
 import io.agentstudio.platform.identity.Accounts;
+import io.agentstudio.platform.identity.WorkspaceScope;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 import io.agentstudio.platform.resources.Resources;
 import io.agentstudio.platform.transport.HttpApi;
@@ -23,6 +24,12 @@ public final class MobileExperienceApi {
         this.execution = execution;
     }
 
+    public HttpApi.Result directory(WorkspaceScope scope, Map<String, String> query) throws Exception {
+        if (query.isEmpty() || query.equals(Map.of("kind", "mobile_home")))
+            return HttpApi.ok(Map.of("items", homes.directory(scope, null)));
+        return HttpApi.ok(homes.customPage(scope, ExperienceDirectoryQuery.customHomes(query)));
+    }
+
     public HttpApi.Result handle(HttpExchange x, Accounts.Actor a) throws Exception {
         String path = x.getRequestURI().getPath().substring(4), method = x.getRequestMethod();
         String[] p = path.split("/");
@@ -32,7 +39,7 @@ public final class MobileExperienceApi {
             return HttpApi.ok(homes.initialize(a));
         if (path.equals("/studio/design-documents")) {
             if (method.equals("GET") && q.getOrDefault("kind", "mobile_home").equals("mobile_home"))
-                return HttpApi.ok(homes.list(a));
+                return directory(WorkspaceScope.member(a), q);
             if (method.equals("POST")) {
                 var doc = HttpApi.body(x);
                 if (doc.path("kind").asText().equals("mobile_home"))

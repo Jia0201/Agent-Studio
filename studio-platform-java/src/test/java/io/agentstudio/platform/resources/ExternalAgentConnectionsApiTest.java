@@ -70,6 +70,53 @@ class ExternalAgentConnectionsApiTest {
     }
 
     @Test
+    void pagesOnlyCurrentDraftsAndSearchesNameOrGoalBeforeCounting() throws Exception {
+        var first = create();
+        var second = api.save(actor, null, null, "second",
+                config().put("name", "Bravo").put("goal", "Track 50%_delivered"));
+        var third = api.save(actor, null, null, "third",
+                config().put("name", "alpha").put("goal", "Check shipping"));
+        var changed = api.save(actor, first.get("id").asText(), 1L, "changed",
+                config().put("name", "Shipping").put("goal", "Review invoices"));
+        var byName = api.page(actor, "pageSize=2&sort=name");
+        assertTrue(new ContractValidator("external-agent-connection.v1.schema.json", "connectionPage")
+                .valid(node(byName)));
+        assertEquals(1, byName.page());
+        assertEquals(2, byName.pageSize());
+        assertEquals(3, byName.total());
+        assertEquals(List.of(third, second), byName.items());
+        assertEquals(List.of(changed), api.page(actor, "page=2&pageSize=2&sort=name").items());
+        var updated = api.page(actor, "page=1");
+        assertEquals(12, updated.pageSize());
+        assertEquals(changed, updated.items().get(0));
+        assertEquals(0, api.page(actor, "page=1&search=orders").total());
+        assertEquals(List.of(second), api.page(actor, "page=1&search=%25_").items());
+        var filtered = api.page(actor, "page=2&pageSize=1&search=SHIPPING&sort=name");
+        assertEquals(2, filtered.total());
+        assertEquals(List.of(changed), filtered.items());
+        var pastEnd = api.page(actor, "page=100000&pageSize=100&search=shipping");
+        assertEquals(2, pastEnd.total());
+        assertTrue(pastEnd.items().isEmpty());
+    }
+
+    @Test
+    void pageRejectsUnscopedFiltersAndInvalidNumbers() {
+        for (String raw : List.of("sort=name", "search=orders", "page=1&sort=time",
+                "page=1&source=external", "page=1&status=draft", "page=1&userId=other",
+                "page=1&page=2", "page=1&search=" + "测".repeat(121))) {
+            var error = assertThrows(Failure.class, () -> api.page(actor, raw));
+            assertEquals(400, error.status);
+            assertEquals("INVALID_CONNECTION_QUERY", error.getMessage());
+        }
+        for (String raw : List.of("page=0", "page=-1", "page=100001", "pageSize=0",
+                "pageSize=101", "pageSize=1.5", "page=", "page=9999999999999999999")) {
+            var error = assertThrows(Failure.class, () -> api.page(actor, raw));
+            assertEquals(400, error.status);
+            assertEquals("INVALID_CONNECTION_PAGE", error.getMessage());
+        }
+    }
+
+    @Test
     void privateImmutableRevisionsAndStableIdempotentReceipt() throws Exception {
         var first = create();
         var id = first.get("id").asText();
@@ -135,12 +182,14 @@ class ExternalAgentConnectionsApiTest {
                 principal(actor.userId(), "other", actor.tenantId()),
                 principal(actor.userId(), actor.spaceId(), "other"))) {
             assertTrue(api.list(other, null).get("items").isEmpty());
+            assertEquals(0, api.page(other, "page=1&search=orders").total());
             assertEquals(404, assertThrows(Failure.class, () -> api.get(other, id, 1L)).status);
             assertEquals(404, assertThrows(Failure.class, () -> api.list(other, id)).status);
             assertEquals(403, assertThrows(Failure.class,
                     () -> api.save(other, id, 1L, "edit", config())).status);
         }
         var unrelated = resources.db.tx(c -> resources.save(c, actor, "prompt", null, config(), null));
+        assertEquals(1, api.page(actor, "page=1").total());
         assertEquals(404, assertThrows(Failure.class,
                 () -> api.get(actor, unrelated.get("id").asText(), null)).status);
     }
@@ -165,6 +214,8 @@ class ExternalAgentConnectionsApiTest {
         var theirs = api.save(other, null, null, "create", config());
         assertNotEquals(id, theirs.get("id").asText());
         assertEquals(List.of(theirs), api.list(other, null).get("items"));
+        assertEquals(List.of(theirs), api.page(other, "page=1&sort=name").items());
+        assertEquals(List.of(first), api.page(actor, "pageSize=1&search=orders").items());
         assertEquals(404, assertThrows(Failure.class,
                 () -> api.save(other, id, 1L, "edit", config())).status);
         assertEquals(first, api.get(actor, id, null));

@@ -2,10 +2,12 @@
 FROM maven:3.9.11-eclipse-temurin-21 AS build
 WORKDIR /src
 COPY pom.xml ./
+COPY studio-deploy/application.yaml studio-deploy/application.yaml
 COPY studio-contracts/pom.xml studio-contracts/pom.xml
 COPY studio-mcp/pom.xml studio-mcp/pom.xml
 COPY studio-platform-java/pom.xml studio-platform-java/pom.xml
 COPY studio-agent-java/pom.xml studio-agent-java/pom.xml
+COPY studio-eval-java/pom.xml studio-eval-java/pom.xml
 COPY studio-contracts/src/main studio-contracts/src/main
 COPY studio-contracts/schemas studio-contracts/schemas
 COPY studio-platform-java/src/main studio-platform-java/src/main

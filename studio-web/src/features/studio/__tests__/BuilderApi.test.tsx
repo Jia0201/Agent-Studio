@@ -130,7 +130,24 @@ function fill(name: string, value: string) {
 }
 
 describe('首页正式创建会话', () => {
-  it('首页仅保留创建操作、管理入口和精选模板，附件仍可添加与移除', async () => {
+  it('默认模型后台刷新期间不插入提示行，也不允许误发', async () => {
+    const pending = deferredEdit();
+    client.setQueryData(['agent-builder','sessions','test-user','test-workspace'], {...index, defaultDeploymentId: assistant});
+    serve(() => { throw Error('模型未就绪时不应创建会话'); });
+    const read = fetch;
+    const delayed = vi.fn((input: RequestInfo | URL, init?: RequestInit) =>
+      input === path ? pending.pending : read(input, init));
+    vi.stubGlobal('fetch', delayed);
+    await renderHome();
+    expect(delayed.mock.calls.some(([url]) => url === path)).toBe(true);
+    expect(host.textContent).not.toContain('正在读取创建助手模型');
+    expect(host.querySelector('.ab-hint')).toBeNull();
+    await click('创建一个客服 Agent');
+    expect(button('创建 Agent').disabled).toBe(true);
+    await flush(() => pending.resolve(Response.json({...index, defaultDeploymentId: assistant})));
+    expect(button('创建 Agent').disabled).toBe(false);
+  });
+  it('首页保留创建操作和管理入口，展示 Skills 与 MCP，附件仍可添加与移除', async () => {
     index.sandboxMode = 'required';
     serve(() => { throw Error('不应提交创建请求'); });
     await mount();
@@ -140,7 +157,11 @@ describe('首页正式创建会话', () => {
     expect(host.textContent).not.toContain('创建助手和新 Agent 优先使用个人默认模型');
     expect(host.textContent).not.toContain('最近的执行记录');
     expect(host.textContent).toContain('运行观测');
-    expect(host.textContent).toContain('精选模板');
+    expect(host.textContent).not.toContain('精选模板');
+    expect(host.textContent).toContain('从模板创建应用');
+    expect(host.querySelector('section[aria-label="Skills"]')).not.toBeNull();
+    expect(host.querySelector('section[aria-label="MCP"]')).not.toBeNull();
+    expect(reads.some(url => url.includes('kind=application_template'))).toBe(false);
     expect(button('添加附件').disabled).toBe(false);
     const picker = field('选择本轮附件');
     const file = Object.assign(new File(['abc'], '需求.txt'), {arrayBuffer: async () => new Uint8Array([97,98,99]).buffer});
@@ -325,7 +346,7 @@ describe('首页正式创建会话', () => {
     const current = {...draft, runtime:'pi' as const, execution:{...initialExecution(),collaboration:'supervisor' as const}};
     await mount({...session,draft:current});
     expect(button('应用执行底座').textContent).toContain('Pi');
-    expect(host.textContent).toContain('Pi 不支持多智能体协作');
+    expect(host.textContent).toContain('当前运行环境不支持多智能体协作');
     expect(button('保存 Agent').disabled).toBe(true);
     expect(draftChanged({...session,draft:{...draft,runtime:'pi'},saved:draft})).toBe(true);
     expect(writes).toEqual([]);
@@ -389,7 +410,7 @@ describe('首页正式创建会话', () => {
     for (const text of ['共 3 个智能体','主从协作','最新客服','订单客服','配送客服','跟踪配送','物流追踪','订单查询','客户偏好','资源暂不可用','知识库','未挂载'])
       expect(dialog.textContent).toContain(text);
     expect(dialog.textContent).not.toContain('retired-mcp');
-    expect([...dialog.querySelectorAll('.ab-roster small')].map(n=>n.textContent)).toEqual(['B','B','A']);
+    expect([...dialog.querySelectorAll('.ab-roster small')].map(n=>n.textContent)).toEqual(['执行模型 · B','执行模型 · B','执行模型 · A']);
     await click('继续编辑');
     expect(field('Agent 名称').value).toBe('最新客服');
     expect(writes).toEqual([]);
@@ -418,7 +439,7 @@ describe('首页正式创建会话', () => {
     const pending:Session = {...session, pending:{execution}, turns:[{input:'增加配送客服',reply:'',state:'pending',summary:['待确认 · 主从协作']}]};
     serve(({key}) => Response.json({...session, revision:2, draft:{...draft,execution}, lastRequestKey:key}));
     await mount(pending);
-    expect(host.querySelector('.ab-summary')?.textContent).toContain('配送客服 · 查询包裹 · 跟随主模型');
+    expect(host.querySelector('.ab-summary')?.textContent).toContain('配送客服 · 查询包裹 · 沿用入口执行模型');
     await click('预览');
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain('共 1 个智能体');
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain('待确认的修改尚未应用');
@@ -429,7 +450,45 @@ describe('首页正式创建会话', () => {
     expect(writes.map(w => w.body.action)).toEqual(['approve']);
   });
 
-  it('主从成员通过手动同步和保存一起提交，成员模型可跟随主模型', async () => {
+  it.each(['pi','google-adk','agentscope'] as const)('%s 在执行时隔离下支持独立决策、编排和多个执行模型', async runtime => {
+    index.sandboxMode='execution';
+    serve(({body,key}) => {
+      if (body.action !== 'save') throw Error('意外提交');
+      return Response.json({...session,revision:2,lastRequestKey:key,draft:body.draft,saved:body.draft});
+    });
+    await mount({...session,draft:{...draft,runtime,deploymentId:null}});
+    expect(button('决策模型').textContent).toBe('使用默认模型');
+    expect(button('编排模型').textContent).toBe('使用默认模型');
+    expect(button('首页 Agent 模型连接').textContent).toBe('使用默认模型');
+    expect(host.querySelector('[aria-label="使用 JEV 决策"]')).toBeNull();
+    expect(host.textContent).not.toMatch(/\bJEV\b/i);
+    await click('决策模型');
+    await click('创建模型 · A');
+    await click('编排模型');
+    await click('业务模型 · B');
+    await flush(() => field('主从协作').click());
+    await click('添加子智能体');
+    await fill('子智能体 1 名称','咨询');
+    await click('子智能体 1 模型');
+    await flush(() => [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(el=>el.textContent==='业务模型 · B')!.click());
+    await click('添加子智能体');
+    await fill('子智能体 2 名称','售后');
+    await click('预览');
+    expect(document.querySelector('.ab-role-summary')?.textContent).toContain('决策模型创建模型 · A编排模型业务模型 · B');
+    const rows=[...document.querySelectorAll('.ab-roster li')].map(el=>el.textContent);
+    expect(rows).toHaveLength(3);
+    expect(rows[1]).toContain('执行模型 · B');
+    expect(rows[2]).toContain('执行模型 · 使用默认模型');
+    await click('继续编辑');
+    await click('保存 Agent');
+    expect(writes).toHaveLength(1);
+    expect(writes[0].body).toMatchObject({action:'save',draft:{runtime,deploymentId:null,execution:{
+      collaboration:'supervisor',modelRoles:{decisionType:'llm',decisionDeploymentId:assistant,orchestrationDeploymentId:target},
+      members:[{name:'咨询',deploymentId:target},{name:'售后',deploymentId:''}],
+    }}});
+  });
+
+  it('旧版主从成员通过手动同步和保存一起提交，成员可沿用入口执行模型', async () => {
     let synced = {...session};
     serve(({key,body}) => {
       if (body.action !== 'edit' && body.action !== 'save') throw Error('意外请求');
@@ -452,19 +511,45 @@ describe('首页正式创建会话', () => {
     expect(synced.draft.execution).toMatchObject(expected);
   });
 
-  it('助手名称与模型 ID 相同时只显示一次，同名模型仍可按不同模型 ID 选择', async () => {
+  it('首页不提供创建助手模型选项，同名连接按默认部署 ID 发送', async () => {
     index.models = [
       { id: assistant, name: 'gpt-6-astra', model: 'gpt-6-astra' },
       { id: target, name: 'gpt-6-astra', model: 'chat-b' },
     ];
+    index.defaultDeploymentId = target;
     serve(({url, key}) => Response.json({...session, id: url.split('/').pop(), lastRequestKey: key, builderDeploymentId: target}));
     await mount();
-    expect(button('创建助手模型').textContent).toBe('助手 · gpt-6-astra');
-    await click('创建助手模型');
-    await click('助手 · gpt-6-astra · chat-b');
+    expect(host.querySelector('[aria-label="创建助手模型"]')).toBeNull();
+    expect(host.querySelector('.ab-initial')?.textContent).not.toContain('gpt-6-astra');
     await fill('描述 Agent 创建需求', '创建客服');
     await click('创建 Agent');
     expect(writes[0].body).toMatchObject({action: 'start', builderDeploymentId: target});
+  });
+
+  it('未指定默认且只有一个可用模型时自动使用该模型', async () => {
+    index.models = [models[0]];
+    index.defaultDeploymentId = null;
+    serve(({url, key}) => Response.json({...session, id: url.split('/').pop(), lastRequestKey: key}));
+    await mount();
+    expect(host.querySelector('.ab-hint')).toBeNull();
+    await click('创建一个客服 Agent');
+    await click('创建 Agent');
+    expect(writes[0].body).toMatchObject({action: 'start', builderDeploymentId: assistant});
+  });
+
+  it.each([
+    { state: '没有连接', available: [] },
+    { state: '有其他连接', available: models },
+  ])('默认连接不可用且$state，提示去模型管理，不擅自切换模型', async ({available}) => {
+    index.models = available;
+    index.defaultDeploymentId = 'unavailable';
+    serve(() => { throw Error('无可用默认模型时不应提交'); });
+    await mount();
+    await click('创建一个客服 Agent');
+    expect(host.querySelector('.ab-hint')?.textContent).toContain('「模型管理」');
+    expect(button('创建 Agent').disabled).toBe(true);
+    await flush(() => field('描述 Agent 创建需求').dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true})));
+    expect(writes).toHaveLength(0);
   });
 
   it.each([
@@ -472,7 +557,7 @@ describe('首页正式创建会话', () => {
     ['AGENT_MODEL_ADAPTER_UNSUPPORTED', '协议适配器'],
     ['AGENT_FULL_URL_ENDPOINT_UNSUPPORTED', '地址模式'],
     ['AGENT_CHAT_MODEL_REQUIRED', '聊天模型'],
-  ])('模型不兼容时提示检查对应配置，保留输入并允许改选模型 %s', async (code, setting) => {
+  ])('模型不兼容时提示检查对应配置，保留输入且不出现临时选项 %s', async (code, setting) => {
     serve(() => Response.json({error: code}, {status: 422}));
     await mount();
     await fill('描述 Agent 创建需求', '创建客服');
@@ -485,21 +570,24 @@ describe('首页正式创建会话', () => {
       expect(message).toContain('OpenAI Chat Completions');
       expect(message).toContain('OpenAI Responses');
     }
-    await click('创建助手模型');
-    await click('助手 · 业务模型 · B');
+    expect(host.querySelector('[aria-label="创建助手模型"]')).toBeNull();
     expect(field('描述 Agent 创建需求').value).toBe('创建客服');
     expect(button('创建 Agent').disabled).toBe(false);
     expect(writes).toHaveLength(1);
   });
 
-  it('多个模型且没有默认值时必须选择助手模型，首轮澄清不虚构草稿', async () => {
+  it('多个模型无默认时禁止发送，刷新读到默认后保留输入，首轮澄清不虚构草稿', async () => {
     index.defaultDeploymentId = null;
     serve(({url,key}) => Response.json({...session, id:url.split('/').pop(), lastRequestKey:key, mode:'step', draft:emptyDraft()}));
     await mount();
     await fill('描述 Agent 创建需求', '创建一个开票 Agent');
     expect(button('创建 Agent').disabled).toBe(true);
-    await click('创建助手模型');
-    await click('助手 · 创建模型 · A');
+    expect(host.querySelector('.ab-hint')?.textContent).toContain('「模型管理」');
+    expect(writes).toHaveLength(0);
+    index.defaultDeploymentId = assistant;
+    await click('刷新模型');
+    await flush();
+    expect(host.querySelector('.ab-hint')).toBeNull();
     await click('创建 Agent');
     expect(writes).toHaveLength(1);
     expect(writes[0].body).toEqual({action:'start', revision:0, input:'创建一个开票 Agent', mode:'step', builderDeploymentId:assistant});
@@ -511,7 +599,8 @@ describe('首页正式创建会话', () => {
     expect(button('保存 Agent').disabled).toBe(true);
   });
 
-  it('个人默认更新只影响未手选的新会话，助手模型和目标模型分别取值', async () => {
+  it('新会话使用最新默认模型，更新默认不改变已有会话或右侧 Agent 模型', async () => {
+    index.defaultDeploymentId = target;
     serve(({url,key,body}) => Response.json({...session,id:url.split('/').pop(),lastRequestKey:key,
       builderDeploymentId:body.action==='start' ? body.builderDeploymentId : assistant}));
     await mount();
@@ -520,25 +609,20 @@ describe('首页正式创建会话', () => {
       await act(async () => { await client.invalidateQueries({queryKey:['agent-builder']}); });
       await flush();
     };
-    expect(button('创建助手模型').textContent).toContain('创建模型');
-    await refresh(target);
-    expect(button('创建助手模型').textContent).toContain('业务模型');
-    await click('创建助手模型');
-    await click('助手 · 创建模型 · A');
-    await refresh(target);
-    expect(button('创建助手模型').textContent).toContain('创建模型');
+    await refresh(assistant);
     await fill('描述 Agent 创建需求', '创建发票审核员');
     await click('创建 Agent');
     await flush();
     expect(writes[0].body).toMatchObject({action:'start',builderDeploymentId:assistant});
     expect(button('首页 Agent 模型连接').textContent).toContain('业务模型');
-    await refresh(assistant);
+    await refresh(target);
     expect(host.querySelector('.ab-chat header')?.textContent).toContain('创建模型');
     expect(button('首页 Agent 模型连接').textContent).toContain('业务模型');
     expect(writes).toHaveLength(1);
-    await refresh(target);
     await click('新建会话');
-    expect(button('创建助手模型').textContent).toContain('业务模型');
+    await click('创建一个客服 Agent');
+    await click('创建 Agent');
+    expect(writes[1].body).toMatchObject({action:'start',builderDeploymentId:target});
   });
 
   it('连续手输仅更新一次会话，后续消息直接使用已同步版本', async () => {
@@ -548,7 +632,10 @@ describe('首页正式创建会话', () => {
     await fill('Agent 名称','专属');
     await advance(300);
     await fill('Agent 名称',manual.name);
-    await fill('Agent 系统提示词',manual.systemPrompt);
+    expect(host.querySelector('label[for="builder-prompt"]')?.textContent).toBe('主智能体描述');
+    expect(host.querySelector('.ab-prompt-label [aria-label="选择提示词"]')).toBeNull();
+    expect(button('复制主智能体描述').disabled).toBe(false);
+    await fill('主智能体描述',manual.systemPrompt);
     await advance(500);
     expect(writes).toHaveLength(0);
     await advance();
@@ -674,7 +761,7 @@ describe('首页正式创建会话', () => {
     await mount();
     expect(reads).toContain(path + '/' + id);
     expect(button('草稿修改方式，智能确认')).toBeTruthy();
-    await fill('Agent 系统提示词','手工开票说明');
+    await fill('主智能体描述','手工开票说明');
     await fill('补充 Agent 创建要求','添加工具');
     await click('发送补充要求');
     expect(writes[0].body).toEqual({action:'message',revision:1,input:'添加工具',draft:manual});
@@ -689,7 +776,7 @@ describe('首页正式创建会话', () => {
     expect(writes.slice(1).map(w => w.body)).toEqual([{action:'approve',revision:2},{action:'undo',revision:3}]);
     expect(new Set(writes.map(w => w.key)).size).toBe(3);
     expect(host.textContent).toContain('已撤销本次修改');
-    expect(field('Agent 系统提示词').value).toBe('手工开票说明');
+    expect(field('主智能体描述').value).toBe('手工开票说明');
   });
 
   it('拒绝不影响既有内容，手动保存只提交创建会话，由服务端返回的应用 ID 打开操场', async () => {
@@ -782,7 +869,7 @@ describe('首页正式创建会话', () => {
     await click('核对结果');
     expect(field('Agent 名称').value).toBe('手动修改');
     await click('保留手动修改');
-    expect(field('Agent 系统提示词').value).toBe('来自另一个窗口');
+    expect(field('主智能体描述').value).toBe('来自另一个窗口');
     expect(field('Agent 名称').value).toBe('手动修改');
     await advance(3000);
     expect(button('重新同步').disabled).toBe(false);
@@ -813,7 +900,7 @@ describe('首页正式创建会话', () => {
 
   it('智能确认的混合操作拒绝后保留已生效的普通修改', async () => {
     const mixed: Session = {...session, pending:{mcpConnectionIds:[mcp]}, turns:[{
-      state:'pending', input:'改名并绑定工具', summary:['已更新 · 名称 → 订单专员','待确认 · MCP 工具 → 订单查询'],
+      state:'pending', input:'改名并绑定工具', summary:['已更新 · 名称 → 订单专员','已更新 · 更新系统提示词','待确认 · MCP 工具 → 订单查询'],
     }]};
     serve(() => Response.json({...session, revision:2, turns:[{...mixed.turns[0],state:'rejected'}]}));
     await mount(mixed);
@@ -822,6 +909,7 @@ describe('首页正式创建会话', () => {
     expect(field('Agent 名称').value).toBe(draft.name);
     expect(host.textContent).toContain('已拒绝 · MCP 工具');
     expect(host.textContent).toContain('已更新 · 名称');
+    expect(host.textContent).toContain('已更新 · 主智能体描述');
   });
 
   it('目标模型缺失时不能保存或触发创建请求', async () => {

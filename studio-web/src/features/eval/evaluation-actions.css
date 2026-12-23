@@ -1,0 +1,124 @@
+.evalc-author {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.evalc-action {
+  container-type: inline-size;
+  --wash: color-mix(in srgb, var(--pigment) 9%, white);
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding: 0;
+  min-width: 0;
+  text-align: left;
+  color: var(--ev-ink);
+  background: var(--ev-canvas);
+  border: 1px solid var(--ev-hairline);
+  border-radius: 10px;
+}
+
+.evalc-action[data-action=generate] { --glint: #7bf1e7; --pigment: #1fc3b2; --shade: #108d8b; }
+.evalc-action[data-action=new] { --glint: #a5d9ff; --pigment: #659bfa; --shade: #426ed5; }
+.evalc-action[data-action=import] { --glint: #ffe9a1; --pigment: #ffb139; --shade: #dc7420; }
+.evalc-action[data-action=mine] { --glint: #e4d8ff; --pigment: #ab87fa; --shade: #7955c8; }
+
+/* Keep the instruments on a small patch of dotted paper, clear of the labels. */
+.evalc-action::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background:
+    radial-gradient(color-mix(in srgb, var(--shade) 17%, transparent) .8px, transparent 1px) 3px 3px / 9px 9px,
+    var(--wash);
+  mask-image: linear-gradient(105deg, #000 4%, transparent 45%);
+  pointer-events: none;
+}
+
+.evalc-action__art {
+  position: relative;
+  flex: none;
+  width: clamp(44px, 20cqi, 62px);
+  height: auto;
+  aspect-ratio: 88 / 80;
+  margin: 10px clamp(9px, 4cqi, 14px);
+  overflow: visible;
+}
+
+.evalc-action__copy {
+  position: relative;
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+  padding: 9px 12px 9px 0;
+}
+.evalc-action__copy strong { font-size: clamp(14px, 4.8cqi, 15px); font-weight: 600; }
+.evalc-action__copy > span { color: var(--ev-ink-3); font-size: clamp(11px, 4cqi, 12px); }
+.evalc-action__arrow { position: absolute; top: 10px; right: 10px; width: 15px; height: 15px; color: var(--shade); opacity: 0; }
+.evalc-action:enabled:is(:hover, :focus-visible) {
+  border-color: color-mix(in srgb, var(--pigment) 53%, var(--ev-hairline));
+  box-shadow: 0 3px 10px #2337580c;
+}
+.evalc-action:enabled:is(:hover, :focus-visible) .evalc-action__arrow { opacity: 1; }
+.evalc-action:focus-visible { outline: 2px solid var(--shade); outline-offset: 2px; }
+.evalc-action:disabled { cursor: not-allowed; opacity: .6; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .evalc-action { transition: border-color .18s, box-shadow .18s; }
+  .evalc-action__arrow { transition: opacity .18s; }
+  .evalc-action:enabled:is(:hover, :focus-visible) {
+    & .ev-flask-bubbles { animation: evalc-rise .7s ease-out; }
+    & .ev-sheet-checks path, & .ev-trace-path {
+      stroke-dasharray: 1;
+      animation: evalc-draw .22s ease-out backwards;
+    }
+    & .ev-sheet-checks path:nth-child(2) { animation-delay: .12s; }
+    & .ev-sheet-checks path:nth-child(3) { animation-delay: .24s; }
+    & .ev-sheet-pencil { animation: evalc-write .52s ease-in-out; }
+    & .ev-import-file { animation: evalc-file .58s ease-in-out; }
+    & .ev-trace-path { animation-duration: .55s; }
+    & .ev-trace-lens { animation: evalc-inspect .62s ease-in-out; }
+  }
+}
+@keyframes evalc-rise {
+  60% { transform: translateY(-8px); opacity: .25; }
+  61% { transform: translateY(4px); opacity: 0; }
+}
+@keyframes evalc-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes evalc-write {
+  30% { transform: translate(-5px, -4px); }
+  50% { transform: translate(-2px, -1px); }
+  75% { transform: translate(4px, -8px); }
+}
+@keyframes evalc-file {
+  35% { transform: translateY(-5px); }
+  70% { transform: translateY(8px); }
+}
+@keyframes evalc-inspect {
+  38% { transform: translate(-7px, 4px); }
+  72% { transform: translate(1px, 3px); }
+}
+
+@container (max-width: 220px) {
+  .evalc-action__copy { gap: 2px; }
+  .evalc-action__copy strong { font-size: 13px; }
+  .evalc-action__art { margin: 8px 7px; width: 22cqi; }
+  .evalc-action__arrow { display: none; }
+}
+@container (max-width: 190px) {
+  .evalc-action__copy { padding-right: 4px; }
+  .evalc-action__copy > span { display: none; }
+}
+@container (max-width: 150px) {
+  .evalc-action__copy strong { font-size: 12px; }
+  .evalc-action__art { margin-inline: 4px; width: 22cqi; }
+}
+@container (max-width: 1080px) {
+  .evalc-author { gap: 10px; }
+}
+@container (max-width: 900px) {
+  .evalc-author { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

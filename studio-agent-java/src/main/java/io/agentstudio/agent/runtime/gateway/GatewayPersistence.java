@@ -1,11 +1,12 @@
 package io.agentstudio.agent.runtime.gateway;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
+import io.agentstudio.agent.runtime.gateway.storage.DirectMysqlSocketFactory;
 import io.agentstudio.agent.runtime.gateway.storage.RuntimeJournal;
 import io.agentstudio.agent.runtime.spi.RuntimeEvent;
 import io.agentstudio.agent.runtime.spi.RuntimeEventSink;
+import io.agentstudio.agent.runtime.spi.RuntimeKind;
 
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -21,7 +22,7 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
-/** MySQL owns session order. Local and Redis signals only wake bounded cursor readers. */
+/** MySQL owns session order and recovery. Redis caches sealed state and wakes cursor readers. */
 final class GatewayPersistence implements RuntimeEventSink, AutoCloseable {
     final RuntimeJournal journal;
     private final HikariDataSource pool;
@@ -41,28 +42,36 @@ final class GatewayPersistence implements RuntimeEventSink, AutoCloseable {
         if (redis != null) redis.start(this::wake);
     }
 
+    static boolean acceptsDatabase(String jdbc, String profile) {
+        if (jdbc.matches("jdbc:mysql://[A-Za-z0-9.-]+:[0-9]{1,5}/studio_runtime_[a-z0-9_]{1,48}[?]sslMode=VERIFY_IDENTITY"))
+            return true;
+        if (jdbc.matches("jdbc:mysql://127[.]0[.]0[.]1:[0-9]{1,5}/studio_runtime_[a-z0-9_]{1,48}[?]sslMode=REQUIRED"))
+            return true;
+        // The shared MySQL test instance provides encryption but has no matching IP SAN.
+        return "test".equals(profile) && jdbc.matches(
+                "jdbc:mysql://[A-Za-z0-9.-]+:[0-9]{1,5}/studio_runtime_test[?]sslMode=REQUIRED");
+    }
+
     static GatewayPersistence open(Map<String,String> env) {
+        return open(GatewayConfiguration.load(env));
+    }
+
+    static GatewayPersistence open(GatewayConfiguration settings) {
+        var env = settings.environment;
+        var hc = settings.pool();
         var cfg = config(env.get("STUDIO_RUNTIME_STORAGE_FILE"),
                 Set.of("jdbcUrl", "username", "password", "keyBase64", "workerId"));
         String jdbc = required(cfg,"jdbcUrl");
-        boolean secure = jdbc.matches("jdbc:mysql://[A-Za-z0-9.-]+:[0-9]{1,5}/studio_runtime_[a-z0-9_]{1,48}[?]sslMode=VERIFY_IDENTITY");
-        boolean tunnel = jdbc.matches("jdbc:mysql://127[.]0[.]0[.]1:[0-9]{1,5}/studio_runtime_[a-z0-9_]{1,48}[?]sslMode=REQUIRED");
         String user = required(cfg,"username");
-        if ((!secure && !tunnel) || "root".equalsIgnoreCase(user) || !cfg.path("workerId").isInt())
+        if (!acceptsDatabase(jdbc, env.get("STUDIO_ENV")) || "root".equalsIgnoreCase(user) || !cfg.path("workerId").isInt())
             throw new IllegalArgumentException("Dedicated runtime MySQL configuration required");
         byte[] key = key(cfg);
         HikariDataSource pool = null;
         try {
-            var hc = new HikariConfig();
             hc.setJdbcUrl(jdbc);
             hc.setUsername(user);
             hc.setPassword(required(cfg, "password"));
-            hc.setMaximumPoolSize(8);
-            hc.setMinimumIdle(1);
-            hc.setConnectionTimeout(5000);
-            hc.addDataSourceProperty("connectTimeout", "5000");
-            hc.addDataSourceProperty("socketTimeout", "15000");
-            hc.addDataSourceProperty("autoReconnect", "false");
+            hc.addDataSourceProperty("socketFactory", DirectMysqlSocketFactory.class.getName());
             pool = new HikariDataSource(hc);
             try (var c = pool.getConnection(); var stmt = c.createStatement()) {
                 if (c.getMetaData().getDatabaseMajorVersion() != 8) throw new IllegalStateException();
@@ -73,8 +82,14 @@ final class GatewayPersistence implements RuntimeEventSink, AutoCloseable {
                 stmt.executeQuery("SELECT id,session_key,event_seq,message_type FROM runtime_message LIMIT 0").close();
                 stmt.executeQuery("SELECT id,session_key,checkpoint_seq,checkpoint_cipher FROM runtime_checkpoint LIMIT 0").close();
             }
-            var journal = new RuntimeJournal(pool, key, cfg.get("workerId").intValue());
-            return new GatewayPersistence(journal, pool, new RedisWakeups(env.get("STUDIO_RUNTIME_REDIS_FILE")));
+            var shared = new RedisWakeups(env.get("STUDIO_RUNTIME_REDIS_FILE"), env.get("STUDIO_ENV"));
+            try {
+                var journal = new RuntimeJournal(pool, key, cfg.get("workerId").intValue(), shared);
+                return new GatewayPersistence(journal, pool, shared);
+            } catch (RuntimeException failed) {
+                shared.close();
+                throw failed;
+            }
         } catch (Exception failure) {
             if (pool != null) pool.close();
             throw new IllegalStateException("RUNTIME_STORAGE_CONFIGURATION_UNAVAILABLE");
@@ -125,9 +140,14 @@ final class GatewayPersistence implements RuntimeEventSink, AutoCloseable {
         return committed(journal.emit(session, type, run, reply, source, payload), session);
     }
 
+    void startCompaction(String session, String owner, String run, RuntimeKind runtime,
+            String reply, JsonNode evidence) {
+        committed(journal.startCompaction(session, owner, run, runtime, reply, evidence), session);
+    }
+
     RuntimeJournal.Admission admit(String session, String owner, String run, JsonNode input, JsonNode started,
-            long cachedSequence) {
-        var admission = journal.admit(session, owner, run, input, started, cachedSequence);
+            long cachedSequence, String expectedAgentId) {
+        var admission = journal.admit(session, owner, run, input, started, cachedSequence, expectedAgentId);
         committed(admission.input(), session);
         return admission;
     }

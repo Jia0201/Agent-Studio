@@ -33,6 +33,12 @@ class SessionConversationCheckpointTest {
             checkpoint = worker.checkpoint();
         }
         var encoded = new String(checkpoint, StandardCharsets.UTF_8);
+        String idField = kind == RuntimeKind.AGENTSCOPE ? "session_id" : "userId";
+        var initial = ConversationCheckpoint.decode(checkpoint).nativeState();
+        if (kind != RuntimeKind.PI) {
+            assertNotNull(initial);
+            assertFalse(initial.path(idField).asText().isBlank());
+        }
         assertFalse(encoded.contains("private-system-prompt"));
         assertFalse(encoded.contains("private-tool-description"));
         assertFalse(encoded.contains("unused-reasoning"));
@@ -62,6 +68,10 @@ class SessionConversationCheckpointTest {
                     assertEquals("third", history.get(6).path("content").asText());
                 }
                 checkpoint = worker.checkpoint();
+                if (initial != null) {
+                    var resumed = ConversationCheckpoint.decode(checkpoint).nativeState();
+                    assertEquals(initial.get(idField), resumed.get(idField));
+                }
             }
         }
         try (var files = Files.list(root)) {

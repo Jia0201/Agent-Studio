@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/directory",
+  "$defs": {
+    "page": {"type": "integer", "minimum": 1, "maximum": 100000, "default": 1},
+    "pageSize": {"enum": [12, 24, 48, 10, 20, 50, 100], "default": 12},
+    "query": {
+      "type": "object", "additionalProperties": false, "minProperties": 1,
+      "properties": {
+        "page": {"$ref": "#/$defs/page"},
+        "pageSize": {"$ref": "#/$defs/pageSize"},
+        "search": {"type": "string", "maxLength": 120, "default": ""},
+        "capability": {"enum": ["", "chat", "image", "image-edit", "video", "tts", "decision"], "default": ""}
+      }
+    },
+    "deployment": {
+      "type": "object",
+      "required": ["id", "name", "providerId", "credentialId", "version", "config", "baseUrl", "sourceName", "apiKeyConfigured", "apiKeyMask", "available"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "name": {"type": "string"},
+        "providerId": {"type": "string"},
+        "credentialId": {"type": "string"},
+        "version": {"type": "integer", "minimum": 1},
+        "config": {
+          "type": "object",
+          "required": ["model", "capabilities"],
+          "properties": {
+            "model": {"type": "string"},
+            "capabilities": {
+              "type": "object", "required": ["operations"],
+              "properties": {"operations": {"type": "array", "items": {"type": "string"}}}
+            },
+            "apiKey": false, "secret": false, "ciphertext": false, "secretHash": false
+          }
+        },
+        "baseUrl": {"type": "string"},
+        "sourceName": {"type": "string"},
+        "apiKeyConfigured": {"type": "boolean"},
+        "apiKeyMask": {"enum": ["", "••••"]},
+        "available": {"type": "boolean"},
+        "apiKey": false, "secret": false, "ciphertext": false, "secretHash": false
+      }
+    },
+    "directory": {
+      "type": "object", "additionalProperties": false,
+      "required": ["items", "total", "page", "pageSize"],
+      "properties": {
+        "items": {"type": "array", "maxItems": 100, "items": {"$ref": "#/$defs/deployment"}},
+        "total": {"type": "integer", "minimum": 0},
+        "page": {"$ref": "#/$defs/page"},
+        "pageSize": {"$ref": "#/$defs/pageSize"}
+      },
+      "allOf": [
+        {"if": {"properties": {"pageSize": {"const": 10}}}, "then": {"properties": {"items": {"type": "array", "maxItems": 10}}}},
+        {"if": {"properties": {"pageSize": {"const": 12}}}, "then": {"properties": {"items": {"type": "array", "maxItems": 12}}}},
+        {"if": {"properties": {"pageSize": {"const": 20}}}, "then": {"properties": {"items": {"type": "array", "maxItems": 20}}}},
+        {"if": {"properties": {"pageSize": {"const": 24}}}, "then": {"properties": {"items": {"type": "array", "maxItems": 24}}}},
+        {"if": {"properties": {"pageSize": {"const": 48}}}, "then": {"properties": {"items": {"type": "array", "maxItems": 48}}}},
+        {"if": {"properties": {"pageSize": {"const": 50}}}, "then": {"properties": {"items": {"type": "array", "maxItems": 50}}}}
+      ]
+    }
+  }
+}

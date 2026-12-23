@@ -40,7 +40,7 @@ describe('prompt detail read feedback',()=>{
   const template={id:'prompt',name:'测试提示词',category:'通用',supportedOperations:['chat'],variables:[],description:'测试说明',updatedAt:'2026-11-07T00:00:00Z'};
   let finish!:(response:Response)=>void;const detail=new Promise<Response>(resolve=>{finish=resolve;});
   vi.stubGlobal('fetch',vi.fn((url:RequestInfo|URL)=>String(url).includes('/prompt-templates?')?Promise.resolve(new Response(JSON.stringify({items:[template],nextCursor:null}),{status:200})):detail));
-  await render(createElement(QueryClientProvider,{client},createElement(PromptTemplates,{actor:{role:'admin',userId:'test'} as Actor,topbar:{sidebarOpen:true,openSidebar:()=>{},environment:'test',mockEnabled:false}})));await flush();
+  await render(createElement(QueryClientProvider,{client},createElement(PromptTemplates,{actor:{role:'admin',userId:'test'} as Actor})));await flush();
   await flush(()=>host.querySelector<HTMLButtonElement>('.prompt-card-main')!.click());expect(document.querySelector('[role=dialog]')?.textContent).toContain('正在读取提示词详情');await flush(()=>button('取消').click());await flush();expect(document.activeElement).toBe(host.querySelector('.prompt-card-main'));
   await flush(()=>finish(new Response(JSON.stringify({...template,content:'迟到的详情'}),{status:200})));expect(document.querySelector('[role=dialog]')).toBeNull();expect(host.textContent).not.toContain('迟到的详情');
  });

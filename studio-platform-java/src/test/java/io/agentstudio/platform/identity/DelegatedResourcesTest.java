@@ -119,8 +119,8 @@ class DelegatedResourcesTest {
                     update(
                             c,
                             "INSERT INTO studio_skill_detail"
-                                    + " (version_id,skill_name,skill_type,publish_state)"
-                                    + " VALUES (?,'Skill','instruction','published')",
+                                    + " (version_id,skill_name,publish_state)"
+                                    + " VALUES (?,'Skill','published')",
                             resource(c, skill, "agent-resource"));
                     String mcpInsert =
                             "INSERT INTO studio_mcp_detail"

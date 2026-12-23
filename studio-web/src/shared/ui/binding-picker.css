@@ -1,7 +1,9 @@
 .binding-picker {
   container-type: inline-size;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
   gap: 14px;
   color: #202226;
   min-width: 0;
@@ -41,6 +43,10 @@
   white-space: nowrap;
 }
 .binding-picker__grid {
+  flex: 1;
+  align-content: start;
+  min-height: 0;
+  overflow: auto;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px 12px;
@@ -75,7 +81,6 @@
   color: #697483;
   margin-top: 2px;
 }
-.binding-picker__pager,
 .binding-picker__empty,
 .binding-picker .binding-picker__warning {
   display: flex;
@@ -84,9 +89,6 @@
   gap: 10px;
   color: #5c6675;
 }
-.binding-picker__pager { font-size: 12px; font-variant-numeric: tabular-nums; }
-.binding-picker__pager span:first-child { margin-right: auto; }
-.binding-picker__pager .btn { padding: 0 6px; }
 .binding-picker__empty { justify-content: center; padding: 28px 0; }
 .binding-picker .binding-picker__warning { color: #886324; }
 @container (max-width: 540px) {

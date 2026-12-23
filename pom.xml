@@ -11,6 +11,7 @@
     <module>studio-platform-java</module>
     <module>studio-mcp</module>
     <module>studio-agent-java</module>
+    <module>studio-eval-java</module>
   </modules>
   <properties>
     <maven.compiler.release>17</maven.compiler.release>
@@ -18,9 +19,12 @@
     <junit.version>6.0.2</junit.version>
     <agentscope.version>2.0.5</agentscope.version>
     <spring-boot.version>4.0.4</spring-boot.version>
+    <spring-framework.version>7.0.6</spring-framework.version>
+    <mybatis-spring.version>4.0.0</mybatis-spring.version>
     <mybatis-plus.version>3.5.12</mybatis-plus.version>
     <mcp.sdk.version>2.1.0</mcp.sdk.version>
     <jedis.version>7.4.1</jedis.version>
+    <eval.jackson.version>2.18.9</eval.jackson.version>
   </properties>
   <dependencyManagement>
     <dependencies>
@@ -52,7 +56,17 @@
       <dependency>
         <groupId>org.springframework</groupId>
         <artifactId>spring-aop</artifactId>
-        <version>7.0.6</version>
+        <version>${spring-framework.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.springframework</groupId>
+        <artifactId>spring-jdbc</artifactId>
+        <version>${spring-framework.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.mybatis</groupId>
+        <artifactId>mybatis-spring</artifactId>
+        <version>${mybatis-spring.version}</version>
       </dependency>
       <dependency>
         <groupId>org.aspectj</groupId>
@@ -63,6 +77,11 @@
         <groupId>com.networknt</groupId>
         <artifactId>json-schema-validator</artifactId>
         <version>2.0.4</version>
+      </dependency>
+      <dependency>
+        <groupId>org.yaml</groupId>
+        <artifactId>snakeyaml</artifactId>
+        <version>2.6</version>
       </dependency>
       <dependency>
         <groupId>org.junit.jupiter</groupId>

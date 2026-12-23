@@ -57,7 +57,8 @@ class RuntimeSelectionTest {
         assertTrue(pin.path("baseUrl").asText().endsWith("/responses"));
         assertEquals("MODEL_PROTOCOL_REQUIRES_AGENTSCOPE", assertThrows(Failure.class,
                 () -> new DefinitionCompiler(fixtures, f.resources).compile(owner, saved)).getMessage());
-        for (String unsupported : Set.of("openai-chat-full", "anthropic", "unknown"))
+        assertTrue(RuntimePolicy.supportsProtocol(input, "openai-chat-full", mode));
+        for (String unsupported : Set.of("anthropic", "unknown"))
             assertFalse(RuntimePolicy.supportsProtocol(input, unsupported, mode));
     }
 

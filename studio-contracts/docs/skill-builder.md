@@ -2,11 +2,15 @@
 
 使用工作台登录会话及同源写请求校验。所有请求作用于当前租户、工作空间和本人。新建生成和试运行请求须提供小写 UUID 格式的 Idempotency-Key。相同身份、业务范围、请求号与请求内容可核对原结果。相同键不同内容返回 IDEMPOTENCY_CONFLICT。未知操作禁止自动重试。回执内容见[工作区类型](../typescript/skill-workspace.ts)，正反例见[共享样例](../fixtures/skill-builder.json)。
 
+## 统一的 Skill 文档
+
+每个 Skill 都包含名称、摘要和文件，根文件为 `SKILL.md`。创建、优化和导入均使用同一文档格式。助手在说明中描述可用文件、适用条件和调用示例。文件扩展名只用于静态检查和调用时的路径验证。保存和发布不要求预选脚本。Agent 按需阅读说明及包内文件，决定本轮是否请求沙箱运行。旧版固定修订与其摘要、权限和 Agent 绑定保持不变。
+
 ## 助手对话
 
 - GET /api/agent-builder/sessions 中的 models 和 defaultDeploymentId 用于选择助手模型。生成服务再次校验可用性。
 - POST /api/skill-builder/generate 使用[生成请求](../schemas/skill-builder.v1.schema.json)。deploymentId 和 input 必填。input 最多 4,000 字。history 最多六轮 input / reply。materials 最多六份 name / content 文本，单份 16,000 字、合计 24,000 字。原始二进制物料无需上传。
-- 优化时 source 携带 id、contentDigest，服务端重新读取所属工作区。继续修改未保存内容时 draft 使用[工作区文档](../schemas/skill-workspace-document.schema.json)，不携带修订控制字段。以当前文档为基础保留未变更文件。助手仅可提议修改名称、说明、类型、入口与允许的文本文件，无法替用户授权、选择执行策略、删除附件、写入工作区或发布。所选模型可接收需求、物料、近期对话、Skill 文本与文件名。二进制和未纳入上下文的附件保留在候选中，不提供文件正文给模型。总上下文按 32,768 个 UTF-16 单元控制，优先省略早期历史。
+- 优化时 source 携带 id、contentDigest，服务端重新读取所属工作区。继续修改未保存内容时 draft 使用[工作区文档](../schemas/skill-workspace-document.schema.json)，不携带修订控制字段。以当前文档为基础保留未变更文件。助手仅可提议修改名称、摘要和允许的文本文件，无法替用户授权、选择执行策略、删除附件、写入工作区或发布。所选模型可接收需求、物料、近期对话、Skill 文本与文件名。二进制和未纳入上下文的附件保留在候选中，不提供文件正文给模型。总上下文按 32,768 个 UTF-16 单元控制，优先省略早期历史。
 - HTTP 200 返回 requestKey、reply，产生变更时另带 document。追问不会清空现有候选。GET /api/skill-builder/requests/{key} 仅查本人该次回执。生成成功不等同于草稿已保存。
 - 常见错误包括 INVALID_SKILL_BUILDER_REQUEST、SKILL_BUILDER_MATERIAL_LIMIT、SKILL_BUILDER_SENSITIVE_CONTENT、BUILDER_CONTEXT_TOO_LARGE、SKILL_CONTENT_CHANGED、BUILDER_MODEL_UNAVAILABLE、BUILDER_SESSION_SANDBOX_UNAVAILABLE、SKILL_BUILDER_INVALID_PROPOSAL。BUILDER_DELIVERY_RESULT_UNKNOWN 表示未确认，SKILL_BUILDER_REQUEST_NOT_FOUND 表示尚无可查回执。
 
@@ -39,6 +43,6 @@ SANDBOX_RUNTIME_NOT_AVAILABLE、SKILL_SCRIPT_NOT_APPROVED、SKILL_VALIDATION_FAI
 
 - 已登录且有当前空间访问权的账号可使用默认禁网沙箱，无需按人配置草稿授权。GET /api/agent-sandbox/policies 对当前用户可用的每条策略返回 draftExecution。缺少该字段时不提供预览。其他专用环境继续支持原有的 draftGrants。资源的访问控制与沙箱可用性独立核验。
 - POST /api/skill-workspaces/sandbox-preview/validate 仅接收 `{"document": SkillDocument}`，读取权限后执行文件检查，返回 SkillPreviewValidation，包含 packageHash 和 runtimeVerified=false。未启用脚本节点时仍可检查文件。检查结果不会授予执行或发布权限。
-- POST /api/skill-workspaces/sandbox-preview 使用[预览试跑请求](../schemas/skill-sandbox-preview.v1.schema.json)，输入为当前 script 文档和 JSON 对象。可直接试跑未保存预览。仅执行受限、禁网的节点调试，静态规则和文件摘要每次校验。每次主动试跑使用新的 Idempotency-Key，GET /api/skill-workspaces/sandbox-preview/{key} 核对原回执。成功回执沿用 SkillSandboxReceipt。不会保存或发布 Skill。
+- POST /api/skill-workspaces/sandbox-preview 使用[预览试跑请求](../schemas/skill-sandbox-preview.v1.schema.json)，输入为当前文档、用户本次指定的包内 Python 路径和沙箱环境，以及 JSON 对象。可直接试跑未保存预览。仅执行受限、禁网的节点调试，静态规则和文件摘要每次校验。每次主动试跑使用新的 Idempotency-Key，GET /api/skill-workspaces/sandbox-preview/{key} 核对原回执。成功回执沿用 SkillSandboxReceipt。不会保存或发布 Skill。
 - 预览的 POST 和 GET 在节点明确报告失败时返回 HTTP 422 与 SKILL_PREVIEW_SCRIPT_FAILED 或 SKILL_PREVIEW_TIMEOUT。该次操作已结束，可调整后用新请求号试跑。未知状态只允许核对原请求。未授权为 SKILL_DRAFT_EXECUTION_NOT_AUTHORIZED，策略变化后不能读取旧输出。
 - 评测中心使用 mode=skills、skillId、skillVersion 和可选的 skillDigest 读取已发布的固定快照，禁止导入草稿。进入评测不会自动运行。功能对比使用文档和样例进行离线模拟，实际 Python 输出需查看沙箱验证。

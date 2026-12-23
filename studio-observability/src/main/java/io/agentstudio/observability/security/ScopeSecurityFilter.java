@@ -62,6 +62,7 @@ public class ScopeSecurityFilter extends OncePerRequestFilter {
 
     public ScopeSecurityFilter(ObservabilityProperties properties, ObjectMapper objectMapper) {
         this.properties = properties;
+        TurnAccess.validate(properties);
         Map<String, RequestScope> loaded = new HashMap<>();
         if (properties.getPrincipalsFile() != null && !properties.getPrincipalsFile().isBlank()) {
             loaded.putAll(loadPrincipals(properties.getPrincipalsFile(), objectMapper));
@@ -196,7 +197,9 @@ public class ScopeSecurityFilter extends OncePerRequestFilter {
     }
 
     private RequestScope identify(HttpServletRequest request) {
+        boolean turnSigned = hasHeader(request, TurnAccess.HEADER);
         if (!authEnforced) {
+            if (turnSigned) return null;
             String remote = request.getRemoteAddr();
             if (remote != null
                     && LOOPBACK_ADDRS.contains(remote)
@@ -221,6 +224,11 @@ public class ScopeSecurityFilter extends OncePerRequestFilter {
             return verifySignedRead(request);
         }
 
+        // Only direct span ingestion may carry a turn signature on a Bearer request.
+        // The controller verifies its body digest before accepting any preview.
+        if (turnSigned && !("POST".equals(request.getMethod()) && "/v1/spans".equals(request.getRequestURI()))) {
+            return null;
+        }
         if (authHeaders.size() != 1) {
             return null;
         }
@@ -270,14 +278,16 @@ public class ScopeSecurityFilter extends OncePerRequestFilter {
             return null;
         }
 
-        String message = String.join("\n",
-                "studio-obs-v1", "GET", rawPath, rawQuery, tenant, workspace, subject, timestamp, nonce);
-        String expected = hmacSha256Hex(proxySecret, message);
+        String canonical = String.join("\n", "GET", rawPath, rawQuery, tenant, workspace, subject, timestamp, nonce);
+        String expected = hmacSha256Hex(proxySecret, "studio-obs-v1\n" + canonical);
         if (!MessageDigest.isEqual(
                 expected.getBytes(StandardCharsets.US_ASCII),
                 signature.getBytes(StandardCharsets.US_ASCII))) {
             return null;
         }
+
+        boolean turnSigned = hasHeader(request, TurnAccess.HEADER);
+        if (turnSigned && !TurnAccess.matches(properties, request, canonical)) return null;
 
         synchronized (usedNonces) {
             if (usedNonces.size() >= MAX_NONCES) {
@@ -290,7 +300,7 @@ public class ScopeSecurityFilter extends OncePerRequestFilter {
             usedNonces.put(nonce, ts + 60);
         }
 
-        return new RequestScope(tenant, workspace, subject, Set.of("read"), true);
+        return new RequestScope(tenant, workspace, subject, turnSigned ? Set.of("read", "read-turns") : Set.of("read"), true);
     }
 
     private static boolean checkScopePrecondition(HttpServletRequest request, RequestScope identity, boolean bearer) {

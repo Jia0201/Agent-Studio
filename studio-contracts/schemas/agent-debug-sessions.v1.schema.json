@@ -2,6 +2,30 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$ref": "#/$defs/page",
   "$defs": {
+    "failedBeforeStart": {
+      "type": "object", "additionalProperties": false,
+      "required": ["state", "accepted", "sessionId", "applicationVersionId", "requestKey", "run", "receipt"],
+      "properties": {
+        "state": {"const": "failed_before_start"},
+        "accepted": {"const": true},
+        "sessionId": {"$ref": "#/$defs/sessionId"},
+        "applicationVersionId": {"$ref": "#/$defs/sessionId"},
+        "requestKey": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"},
+        "run": {"type": "null"},
+        "receipt": {
+          "type": "object", "additionalProperties": false,
+          "required": ["inputEventSeq", "inputEventId", "studio"],
+          "properties": {
+            "inputEventSeq": {"type": "string", "pattern": "^[1-9][0-9]{0,17}$"},
+            "inputEventId": {"type": "string", "pattern": "^evt_[a-f0-9]{32}$"},
+            "studio": {
+              "type": "object", "additionalProperties": false, "required": ["requestKey"],
+              "properties": {"requestKey": {"$ref": "#/$defs/failedBeforeStart/properties/requestKey"}}
+            }
+          }
+        }
+      }
+    },
     "replyPreview": {
       "type": "object", "additionalProperties": false,
       "required": ["runId", "replyId", "eventId", "text"],
@@ -61,9 +85,9 @@
       "required": ["page", "pageSize", "total", "items"],
       "properties": {
         "page": {"type": "integer", "minimum": 1, "maximum": 1000000, "default": 1},
-        "pageSize": {"type": "integer", "minimum": 1, "maximum": 20, "default": 10},
+        "pageSize": {"type": "integer", "minimum": 1, "maximum": 100, "default": 12},
         "total": {"type": "integer", "minimum": 0},
-        "items": {"type": "array", "maxItems": 20, "items": {"$ref": "#/$defs/session"}}
+        "items": {"type": "array", "maxItems": 100, "items": {"$ref": "#/$defs/session"}}
       }
     },
     "deleted": {

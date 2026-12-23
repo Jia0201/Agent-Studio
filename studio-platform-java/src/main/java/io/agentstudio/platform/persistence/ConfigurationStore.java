@@ -6,6 +6,8 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import io.agentstudio.contracts.ContractValidator;
+import io.agentstudio.platform.commons.logging.JdbcTiming;
+import io.agentstudio.platform.commons.logging.JdbcTiming.SavePhase;
 import io.agentstudio.platform.context.KnowledgeAccess;
 import io.agentstudio.platform.context.WorkspacePrincipal;
 import io.agentstudio.platform.identity.Accounts;
@@ -46,7 +48,11 @@ public class ConfigurationStore {
         JsonNode freeze(WorkspacePrincipal principal, JsonNode definition) throws Exception;
     }
 
-    private FreezeHook freezeHook = (principal, definition) -> definition;
+    private FreezeHook freezeHook = (principal, definition) -> {
+        // Without the resource resolver we cannot bind a role to an authenticated deployment.
+        RuntimePolicy.requireRoleGateway(definition, io.agentstudio.platform.config.SessionMode.OFF);
+        return definition;
+    };
     private KnowledgeAccess knowledge;
 
     public ConfigurationStore knowledge(KnowledgeAccess access) {
@@ -77,6 +83,13 @@ public class ConfigurationStore {
     public ConfigurationStore freezeWith(FreezeHook hook) {
         this.freezeHook = java.util.Objects.requireNonNull(hook);
         return this;
+    }
+
+    private java.util.function.BiConsumer<WorkspacePrincipal, JsonNode> onCommitted = (owner, saved) -> {};
+
+    /** The runtime must not observe pending writes or borrow a connection from inside the save transaction. */
+    public void afterSave(java.util.function.BiConsumer<WorkspacePrincipal, JsonNode> listener) {
+        onCommitted = Objects.requireNonNull(listener);
     }
 
     private final PlatformSchema schema;
@@ -114,6 +127,7 @@ public class ConfigurationStore {
             JsonNode definition,
             OnSaved onSaved)
             throws Exception {
+        JdbcTiming.savePhase(SavePhase.VALIDATE);
         validate(definition);
         if (key == null || !key.matches("[A-Za-z0-9_-]{1,64}"))
             throw new Failure(400, "IDEMPOTENCY_KEY_REQUIRED");
@@ -125,10 +139,12 @@ public class ConfigurationStore {
         // pool.
         // The write transaction below rechecks replay, so concurrent identical saves still commit
         // once.
+        JdbcTiming.savePhase(SavePhase.STORE_REPLAY);
         try (var lookup = database.connection()) {
             JsonNode existing = replay(lookup, principal, key, digest);
             if (existing != null) return existing;
         }
+        JdbcTiming.savePhase(SavePhase.FREEZE);
         definition = freezeHook.freeze(principal, definition);
         validate(definition);
         var pins = knowledgeBindings(definition);
@@ -137,6 +153,8 @@ public class ConfigurationStore {
             knowledge.require(principal, pins);
         }
         encoded = JSON.writeValueAsString(JSON.convertValue(definition, Object.class));
+        JsonNode committed;
+        JdbcTiming.savePhase(SavePhase.TX_REPLAY);
         try (var connection = database.connection()) {
             connection.setAutoCommit(false);
             try {
@@ -145,6 +163,7 @@ public class ConfigurationStore {
                     connection.rollback();
                     return existing;
                 }
+                JdbcTiming.savePhase(SavePhase.WRITE);
                 if (id == null) {
                     id = UUID.randomUUID().toString();
                     Jdbc.update(
@@ -186,8 +205,10 @@ public class ConfigurationStore {
                         hash(encoded),
                         createdAt,
                         principal.userId());
+                JdbcTiming.savePhase(SavePhase.LINKS);
                 BusinessLinks.agent(connection, principal.tenantId(), principal.workspaceId(),
                         id, revision, definition);
+                JdbcTiming.savePhase(SavePhase.RECEIPT);
                 ObjectNode response =
                         JSON.createObjectNode()
                                 .put("id", id)
@@ -208,8 +229,9 @@ public class ConfigurationStore {
                         digest,
                         Jdbc.document(connection, JSON.writeValueAsString(response)));
                 onSaved.record(connection, response);
+                JdbcTiming.savePhase(SavePhase.COMMIT);
                 connection.commit();
-                return response;
+                committed = response;
             } catch (SQLException e) {
                 connection.rollback();
                 // A concurrent retry may have committed the same key. Read its immutable response;
@@ -224,6 +246,9 @@ public class ConfigurationStore {
                 throw e;
             }
         }
+        JdbcTiming.savePhase(SavePhase.PRELOAD);
+        onCommitted.accept(principal, committed);
+        return committed;
     }
 
     public void delete(WorkspacePrincipal principal, String id) throws Exception {
@@ -290,7 +315,7 @@ public class ConfigurationStore {
     }
 
     public JsonNode get(WorkspacePrincipal principal, String id, Long revision) throws Exception {
-        return load(principal, id, revision, null);
+        return load(principal, id, revision, null).value();
     }
 
     /** Request-local proof of a scoped, strategy-checked read. Never populated from request JSON. */
@@ -317,7 +342,15 @@ public class ConfigurationStore {
     }
 
     public Revision byVersion(WorkspacePrincipal principal, String version) throws Exception {
-        return new Revision(principal, load(principal, null, null, Objects.requireNonNull(version)));
+        return new Revision(principal, load(principal, null, null, Objects.requireNonNull(version)).value());
+    }
+
+    public Revision forDebug(WorkspacePrincipal principal, String version) throws Exception {
+        var requested = load(principal, null, null, Objects.requireNonNull(version));
+        if (requested.current()) return new Revision(principal, requested.value());
+        var current = get(principal, requested.value().get("id").asText(), null);
+        return new Revision(principal, RuntimePolicy.gatewayRoles(current.get("definition"))
+                ? current : requested.value());
     }
 
     public Revision byRevision(WorkspacePrincipal principal, String id, long revision) throws Exception {
@@ -374,7 +407,9 @@ public class ConfigurationStore {
         }
     }
 
-    private JsonNode load(WorkspacePrincipal principal, String id, Long revision, String version) throws Exception {
+    private record LoadedRevision(JsonNode value, boolean current) {}
+
+    private LoadedRevision load(WorkspacePrincipal principal, String id, Long revision, String version) throws Exception {
         // Match the exact presentation.versionId, even on snapshots predating field_path.
         String matchesVersion =
                 "EXISTS (SELECT 1 FROM studio_value_node p JOIN studio_value_node v"
@@ -384,7 +419,7 @@ public class ConfigurationStore {
                         + " AND v.field_name='versionId' AND v.value_type='string'"
                         + " AND v.value_text=?)";
         String sql =
-                "SELECT " + REVISION_COLUMNS
+                "SELECT a.current_revision," + REVISION_COLUMNS
                     + " FROM studio_agent_config_view r"
                     + AgentStrategy.JOIN
                     + " JOIN studio_agent_app_view a ON"
@@ -401,7 +436,8 @@ public class ConfigurationStore {
             if (revision != null) statement.setLong(5, revision);
             try (var rows = statement.executeQuery()) {
                 if (!rows.next()) throw new Failure(404, version == null ? "AGENT_NOT_FOUND" : "AGENT_VERSION_NOT_FOUND");
-                return readRevision(rows, RelationalValues.read(connection, rows.getObject("definition_json")), version);
+                var saved = readRevision(rows, RelationalValues.read(connection, rows.getObject("definition_json")), version);
+                return new LoadedRevision(saved, rows.getLong("revision") == rows.getLong("current_revision"));
             }
         }
     }

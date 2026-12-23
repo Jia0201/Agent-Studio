@@ -62,7 +62,6 @@ describe('EvalCenterWorkspace (Agent Evals + Skills Evals + Templates)', () => {
                   skill: {
                     name: 'sql-query-auditor',
                     description: 'Audit SQL queries',
-                    skill_type: 'instruction',
                     skill_markdown: '---\nname: sql-query-auditor\n---',
                     files: [],
                   },
@@ -366,7 +365,10 @@ describe('EvalCenterWorkspace (Agent Evals + Skills Evals + Templates)', () => {
     );
     await flush();
 
-    expect(host.textContent).toContain('评测中心');
+    const header = host.querySelector('section[aria-label="评测中心"] > header');
+    expect(header?.querySelector('[aria-label="评测类型切换"]')).toBeTruthy();
+    expect(header?.querySelector('[aria-label="刷新评测中心"]')).toBeTruthy();
+    expect(header?.querySelector('h1, [aria-label="观测中心"]')).toBeNull();
     expect(host.textContent).toContain('订单回归集');
     expect(host.textContent).toContain('pass@3');
     expect(host.querySelector('a[download]')?.getAttribute('href')).toBe(
@@ -421,7 +423,7 @@ describe('EvalCenterWorkspace (Agent Evals + Skills Evals + Templates)', () => {
     expect(host.textContent).not.toMatch(/暂无评测集|运行首次实验|评测集 \(0\)/);
     await flush(finish);
     await flush();
-    expect(host.textContent).toContain('评测服务暂不可用');
+    expect(host.textContent).toContain('服务暂时不可用，请稍后再试～');
     expect(host.textContent).not.toMatch(/暂无评测集|运行首次实验|评测集 \(0\)/);
     const experiments = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
       .find(button => button.textContent?.startsWith('实验 ('));
@@ -459,7 +461,11 @@ describe('EvalCenterWorkspace (Agent Evals + Skills Evals + Templates)', () => {
     );
     await flush();
 
-    expect(host.textContent).toContain('OTel 链路观测');
+    const toolbar = host.querySelector('.obs-topbar-strip');
+    expect(toolbar?.textContent).not.toContain('评测中心');
+    expect(toolbar?.querySelector('[aria-label="刷新观测中心"]')).toBeTruthy();
+    expect(toolbar?.querySelector('[role="tab"]')?.textContent?.trim()).toBe('链路观测');
+    expect(host.textContent).not.toContain('外部接入配置');
     expect(host.textContent).toContain('Debug');
     expect(host.textContent).toContain('模型记录');
     expect(host.textContent).toContain('模型统计');
@@ -467,12 +473,9 @@ describe('EvalCenterWorkspace (Agent Evals + Skills Evals + Templates)', () => {
     expect(host.textContent).not.toContain('观测数据读取失败');
     expect(client.getQueryData(['otel-traces', 'space', 'user', 'member', 'tenant', '', 'all', false, 0]))
       .toEqual({ items: [], total: 0 });
-    const demo = [...host.querySelectorAll('button')].find(b => b.textContent?.includes('写入示例 Trace'));
-    expect(demo?.disabled).toBe(true);
-    expect(demo?.textContent).toContain('只读');
-    await flush(() => demo!.click());
     expect(vi.mocked(fetch).mock.calls.map(([url]) => url)).toEqual([
       '/api/observability/v1/metrics/overview', '/api/observability/v1/traces',
     ]);
+    expect(vi.mocked(fetch).mock.calls.every(([, init]) => init?.method === 'GET')).toBe(true);
   });
 });

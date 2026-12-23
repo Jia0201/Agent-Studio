@@ -14,7 +14,7 @@
 
 |方法与路径|请求|响应|
 |---|---|---|
-|GET `/api/studio/experiences?search=&page=1&pageSize=12`|search<=120；page正整数；pageSize 1..100|ExperiencePage：items/total/page/pageSize/capabilities|
+|GET `/api/studio/experiences?search=&page=1&pageSize=12`|search<=120；page正整数；pageSize 1..100，默认 12|ExperiencePage：items/total/page/pageSize/capabilities|
 |POST `/api/studio/experiences`|`{name,homeId,applicationId}`；Idempotency-Key|201 ExperienceDetail|
 |GET `/api/studio/experiences/{id}`|当前owner权限|ExperienceDetail|
 |PATCH `/api/studio/experiences/{id}/draft`|同三个字段；`If-Match: <draft.revision>`；Idempotency-Key|ExperienceDetail，revision递增，既有publication不变|

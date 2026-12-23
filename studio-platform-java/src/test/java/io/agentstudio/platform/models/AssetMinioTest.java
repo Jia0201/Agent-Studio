@@ -1,6 +1,7 @@
 package io.agentstudio.platform.models;
 
 import static io.agentstudio.platform.persistence.Jdbc.id;
+import static io.agentstudio.platform.persistence.Jdbc.node;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -18,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -80,11 +82,9 @@ class AssetMinioTest {
         }
     }
 
-    @Test
-    void privateObjectRoundTripsThroughSdkAndSurvivesSoftDeletion() throws Exception {
+    private ModelAssets startStore(byte[] png) throws Exception {
         files.setup();
         var owner = files.fixture.actor;
-        var png = ModelAssetsTest.png();
         expectedPath = String.join("/", "", "media-test", "model-assets", owner.tenantId(),
                 owner.spaceId(), owner.userId(), files.session, ContentDigests.sha256(png));
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -92,7 +92,57 @@ class AssetMinioTest {
         server.start();
         var blobs = ModelAssets.minio("http://127.0.0.1:" + server.getAddress().getPort(),
                 id(), id(), "media-test", 4096);
-        var assets = new ModelAssets(files.fixture.resources, blobs, 4096, 8192);
+        files.assets = new ModelAssets(files.fixture.resources, blobs, 4096, 8192);
+        files.fixture.models.setModelAssets(files.assets);
+        return files.assets;
+    }
+
+    @Test
+    void multipartVisionAttachmentIsReadFromMinioAtDispatch() throws Exception {
+        var png = ModelAssetsTest.png();
+        var assets = startStore(png);
+        var owner = files.fixture.actor;
+        var api = new ArtifactApiTest();
+        api.startApi(files);
+        String assetId;
+        try {
+            var image = api.uploadImage(png);
+            assertEquals("ready", image.path("status").asText());
+            assetId = image.path("id").asText();
+        } finally {
+            api.server.close();
+        }
+        assertArrayEquals(png, stored);
+        assertTrue(files.objects.isEmpty());
+        assertEquals(List.of("PUT", "GET"), requests);
+
+        var pins = files.fixture.db.read(c -> assets.pin(c, owner, node(List.of(assetId)), files.session));
+        var snapshot = ModelConversations.object();
+        snapshot.putObject("endpoint").put("adapter", "openai-responses");
+        snapshot.putObject("capabilities").put("vision", true);
+        snapshot.putArray("messages").addObject().put("role", "user")
+                .put("content", "描述这张图").set("assetPins", pins);
+        var wire = assets.hydrate(owner, snapshot);
+        assertEquals(List.of("PUT", "GET", "GET"), requests);
+        assertEquals("input_image", wire.at("/messages/0/content/1/type").asText());
+        assertEquals("data:image/png;base64," + Base64.getEncoder().encodeToString(png),
+                wire.at("/messages/0/content/1/image_url").asText());
+        assertFalse(snapshot.toString().contains("data:image"));
+        assertFalse(snapshot.toString().contains("objectKey"));
+        assertFalse(ModelAssets.evidence(wire).toString().contains("data:image"));
+
+        var corrupt = stored.clone();
+        corrupt[0] ^= 1;
+        stored = corrupt;
+        assertEquals("ASSET_HASH_MISMATCH",
+                assertThrows(Failure.class, () -> assets.hydrate(owner, snapshot)).getMessage());
+    }
+
+    @Test
+    void privateObjectRoundTripsThroughSdkAndSurvivesSoftDeletion() throws Exception {
+        var png = ModelAssetsTest.png();
+        var assets = startStore(png);
+        var owner = files.fixture.actor;
         var library = new AssetLibrary(assets);
         var image = assets.put(owner, files.session, null, "image.png", "image/png", png);
         assertEquals("ready", image.path("status").asText());

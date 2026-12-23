@@ -2,10 +2,14 @@ package io.agentstudio.eval.http;
 
 import com.sun.net.httpserver.HttpServer;
 
+import io.agentstudio.eval.config.EvalProperties;
+import io.agentstudio.eval.config.EvalSettings;
+
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -14,10 +18,16 @@ import java.util.concurrent.TimeUnit;
 public final class EvalServer implements AutoCloseable {
     private final HttpServer server;
     private final ExecutorService executor;
+    private final EvalSettings.Http http;
 
-    public EvalServer(String bindAddress, int port, EvalHttpHandler handler) throws IOException {
-        this.server = HttpServer.create(new InetSocketAddress(bindAddress, port), 128);
-        this.executor = Executors.newFixedThreadPool(Math.max(4, Runtime.getRuntime().availableProcessors() * 2));
+    public EvalServer(EvalProperties properties, EvalHttpHandler handler) throws IOException {
+        this.http = properties.http();
+        var address = new InetSocketAddress(properties.bindAddress(), properties.port());
+        this.server = HttpServer.create(address, http.backlog());
+        // Backpressure on the dispatcher instead of an unbounded queue of exchanges.
+        this.executor = new ThreadPoolExecutor(
+                http.threads(), http.threads(), 0L, TimeUnit.MILLISECONDS,
+                new ArrayBlockingQueue<>(http.queueCapacity()), new ThreadPoolExecutor.CallerRunsPolicy());
         this.server.setExecutor(executor);
         this.server.createContext("/", handler);
     }
@@ -32,10 +42,10 @@ public final class EvalServer implements AutoCloseable {
 
     @Override
     public void close() {
-        server.stop(1);
+        server.stop(http.stopSeconds());
         executor.shutdown();
         try {
-            if (!executor.awaitTermination(3, TimeUnit.SECONDS)) {
+            if (!executor.awaitTermination(http.shutdownSeconds(), TimeUnit.SECONDS)) {
                 executor.shutdownNow();
             }
         } catch (InterruptedException ignored) {

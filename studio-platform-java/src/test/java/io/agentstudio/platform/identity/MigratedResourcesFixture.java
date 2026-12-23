@@ -55,6 +55,7 @@ public final class MigratedResourcesFixture {
         var saved = save(resources, admin, "skill-workspace", skill);
         String skillResource = saved.path("id").asText();
         var changed = skill.deepCopy().put("description", "修改后的说明");
+        changed.remove("skillType");
         var next =
                 db.tx(c -> resources.save(c, admin, "skill-workspace", skillResource, changed, 1L));
         assertEquals(2L, next.path("revision").asLong());
@@ -62,6 +63,9 @@ public final class MigratedResourcesFixture {
         var original =
                 db.read(c -> resources.get(c, admin, "skill-workspace", skillResource, 1L, false));
         assertEquals("", original.path("description").asText());
+        assertEquals("instruction", original.path("skillType").asText());
+        assertEquals(saved.path("contentHash"), original.path("contentHash"));
+        assertFalse(next.has("skillType"));
         assertTrue(original.at("/files/0/size").isInt());
         assertEquals(0, original.at("/files/0/size").intValue());
         assertTrue(original.path("entrypoint").isNull());
@@ -126,13 +130,14 @@ public final class MigratedResourcesFixture {
                 (JsonNode)
                         skills.directory(
                                         new Query(
-                                                "search=fixtureskill&type=instruction&pageSize=12&page=1"),
+                                                "search=fixtureskill&pageSize=12&page=1"),
                                         scope)
                                 .body();
         assertEquals(1L, result.path("total").asLong());
         assertEquals("2", result.at("/items/0/draftRevision").asText());
         assertEquals("0", result.at("/items/0/publishedRevision").asText());
         assertEquals("修改后的说明", result.at("/items/0/description").asText());
+        assertFalse(result.at("/items/0").has("skillType"));
 
         var mcp =
                 new McpWorkspaceApi(

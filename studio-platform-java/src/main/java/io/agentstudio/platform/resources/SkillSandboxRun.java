@@ -57,7 +57,7 @@ final class SkillSandboxRun {
                 || draft.path("revision").asLong() != revision)
             throw fail(409, "SKILL_DRAFT_VERSION_CONFLICT");
         SkillWorkspaceApi.expectDigest(draft, request);
-        if (!"script".equals(draft.path("skillType").textValue()))
+        if (draft.path("entrypoint").asText().isBlank())
             throw fail(422, "SKILL_SCRIPT_REQUIRED");
         var body = (ObjectNode) draft.deepCopy();
         Resources.strip(body);

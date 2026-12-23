@@ -18,28 +18,14 @@ public final class ExperienceApplicationsApi {
         this.experiences = experiences;
     }
 
-    static int positive(String value) {
-        if (value == null || !value.matches("[1-9][0-9]{0,5}"))
-            throw fail(400, "INVALID_EXPERIENCE_PAGE");
-        return Integer.parseInt(value);
-    }
-
     public HttpApi.Result handle(HttpExchange x, Accounts.Actor actor) throws Exception {
         String path = x.getRequestURI().getPath(),
                 method = x.getRequestMethod(),
                 key = x.getRequestHeaders().getFirst("Idempotency-Key");
         var q = HttpApi.query(x.getRequestURI().getRawQuery());
         if (path.equals("/api/studio/experiences")) {
-            if (method.equals("GET")) {
-                if (!Set.of("search", "page", "pageSize").containsAll(q.keySet()))
-                    throw fail(400, "INVALID_EXPERIENCE_QUERY");
-                return HttpApi.ok(
-                        experiences.list(
-                                actor,
-                                q.getOrDefault("search", ""),
-                                positive(q.getOrDefault("page", "1")),
-                                positive(q.getOrDefault("pageSize", "12"))));
-            }
+            if (method.equals("GET"))
+                return HttpApi.ok(experiences.list(actor, ExperienceDirectoryQuery.experiences(q)));
             if (method.equals("POST"))
                 return new HttpApi.Result(201, experiences.create(actor, HttpApi.body(x), key));
             throw fail(405, "METHOD_NOT_ALLOWED");

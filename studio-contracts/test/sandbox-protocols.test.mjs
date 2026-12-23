@@ -183,6 +183,24 @@ test('frozen script catalog contains metadata only and matches the approved pack
   assert.ok(inventory.some(file => file.path === approved.entrypoint));
 });
 
+test('only a frozen selectPath grant opts in to a relative path and nested input', () => {
+  const {selectedInput} = skills.samples[0];
+  skills.check([{...bindings[0], selectPath: true}], true, 'bindings');
+  for (const selectPath of [false, 'true', 1, null]) {
+    skills.check([{...bindings[0], selectPath}], false, 'bindings');
+  }
+  skills.check({...request, selectPath: true}, false);
+  skills.check({...request, input: selectedInput});
+  skills.check(selectedInput, true, 'selectedInput');
+  for (const path of ['../a.py', '/a.py', 'a//b.py', 'x\\b.py', 'x/.hidden.py', ' x.py', 'a\tb.py', 'a'.repeat(241)]) {
+    skills.check({...selectedInput, path}, false, 'selectedInput');
+  }
+  for (const args of [{path: selectedInput.path}, {input: {}}, {...selectedInput, input: []},
+    {...selectedInput, selectPath: true}, {...selectedInput, resourceVersionId: 'other'}]) {
+    skills.check(args, false, 'selectedInput');
+  }
+});
+
 test('approved node payload requires frozen files, deny network and the correct image format', () => {
   skills.check(approved, true, 'approved');
   for (const key of ['operationId', 'runId', 'tenantId', 'workspaceId', 'memberKey', 'resourceVersionId', 'input']) {

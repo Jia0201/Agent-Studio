@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
-  Cpu,
   Pencil,
   Plus,
   Search,
@@ -8,14 +7,9 @@ import {
   Trash2,
   Wifi,
 } from 'lucide-react';
-import {
-  operationLabels,
-  type Operation,
-} from '@agent-studio/contracts/legacy/index';
-import {
-  WorkbenchTopbar,
-  type WorkbenchTopbarProps,
-} from '@/layout/WorkbenchTopbar';
+import { operationLabels } from '@agent-studio/contracts/legacy/index';
+import { DirectoryPagination } from '@/shared/ui/DirectoryPagination';
+import { modelFilters, useModelDirectory } from './useModelDirectory';
 import {
   api,
   del,
@@ -32,36 +26,33 @@ import {
   DialogTitle,
   Empty,
   ErrorMessage,
+  StudioQueryError,
   Input,
 } from '@/shared/ui';
 import { AddModelDialog } from './components/AddModelDialog';
 import { EditModelDialog } from './components/EditModelDialog';
+import { ModelBrandIcon } from './components/ModelBrandIcon';
+import { ModelCardTitle } from './components/ModelCardTitle';
+import { modelBrand } from './modelBrand';
 import { useModelDefault } from './components/ModelDefaultControls';
 import { type Catalog } from './types';
 import './components/models.css';
 
 export type ConfigurationProps = {
-  topbar: WorkbenchTopbarProps;
   actor: Actor;
-  deployments: Deployment[];
   refresh: () => Promise<void>;
   notify: (message: string) => void;
 };
 
-const FILTER_OPTIONS: { id: '' | Operation; label: string }[] = [
-  { id: '', label: '全部' },
-  { id: 'chat', label: '语言' },
-  { id: 'image', label: '图像' },
-  { id: 'image-edit', label: '图像编辑' },
-  { id: 'video', label: '视频' },
-  { id: 'tts', label: '语音' },
-  { id: 'decision', label: '决策' },
-];
-
 export function Configuration(props: ConfigurationProps) {
   const preference = useModelDefault(props.actor, props.notify);
-  const [search, setSearch] = useState('');
-  const [capability, setCapability] = useState<'' | Operation>('');
+  const directory = useModelDirectory(props.actor);
+  const { input: search, capability, page, pageSize, list } = directory;
+  const models = list.data?.items ?? [];
+  const scroll = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (scroll.current) scroll.current.scrollTop = 0;
+  }, [page, pageSize, capability, directory.search]);
   const [catalog, setCatalog] = useState<Catalog>();
   const [catalogError, setCatalogError] = useState('');
   const [addOpen, setAddOpen] = useState(false);
@@ -90,23 +81,6 @@ export function Configuration(props: ConfigurationProps) {
 
   const refreshModels = () =>
     Promise.all([props.refresh(), preference.refresh()]);
-
-  const models = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return props.deployments.filter((item) => {
-      const matchesQuery =
-        !q ||
-        `${item.name} ${item.config.model} ${item.sourceName ?? ''} ${item.baseUrl ?? ''}`
-          .toLowerCase()
-          .includes(q);
-      const matchesCap =
-        !capability ||
-        item.config.capabilities.operations.includes(capability) ||
-        (capability === 'tts' &&
-          item.config.capabilities.operations.includes('asr'));
-      return matchesQuery && matchesCap;
-    });
-  }, [props.deployments, search, capability]);
 
   const handleSaved = async (message: string) => {
     await refreshModels();
@@ -145,48 +119,46 @@ export function Configuration(props: ConfigurationProps) {
   };
 
   return (
-    <section className="models-page">
-      <WorkbenchTopbar
-        {...props.topbar}
-        modes={<span className="topbar-mode-label">模型管理</span>}
-      >
+    <section className="models-page" aria-label="模型管理">
+      <div className="models-toolbar">
+        <div className="search-field models-search">
+          <Search />
+          <Input
+            aria-label="搜索模型"
+            maxLength={120}
+            placeholder="搜索模型名称或模型 ID…"
+            value={search}
+            onChange={(event) => directory.setInput(event.target.value)}
+          />
+        </div>
+        <div className="models-filter-pills" role="group" aria-label="能力筛选">
+          {modelFilters.map((option) => (
+            <button
+              key={option.id || 'all'}
+              type="button"
+              className={`models-filter-pill ${capability === option.id ? 'active' : ''}`}
+              aria-pressed={capability === option.id}
+              onClick={() => directory.setCapability(option.id)}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
         <Button variant="default" onClick={() => setAddOpen(true)}>
           <Plus />
           新增模型
         </Button>
-      </WorkbenchTopbar>
-
-      <div className="models-scroll">
+      </div>
+      <div className="models-scroll" ref={scroll}>
         <div className="models-container">
-          <div className="models-toolbar">
-            <div className="search-field models-search">
-              <Search />
-              <Input
-                aria-label="搜索模型"
-                placeholder="搜索模型名称或模型 ID…"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-            </div>
-            <div className="models-filter-pills" role="group" aria-label="能力筛选">
-              {FILTER_OPTIONS.map((option) => (
-                <button
-                  key={option.id || 'all'}
-                  type="button"
-                  className={`models-filter-pill ${capability === option.id ? 'active' : ''}`}
-                  aria-pressed={capability === option.id}
-                  onClick={() => setCapability(option.id)}
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
-            <span className="models-count">共 {models.length} 个模型</span>
-          </div>
-
           <ErrorMessage message={preference.errorMessage} />
-
-          {models.length > 0 ? (
+          {list.isError ? (
+            <StudioQueryError error={list.error} retry={() => list.refetch()} busy={list.isFetching} />
+          ) : list.isPending || directory.correctingPage ? (
+            <div className="studio-skeleton-grid" aria-label="正在加载模型" role="status">
+              {[0, 1, 2, 3].map(index => <div key={index} />)}
+            </div>
+          ) : models.length > 0 ? (
             <div className="models-grid">
               {models.map((deployment) => {
                 const isDefault = preference.current?.id === deployment.id;
@@ -202,31 +174,22 @@ export function Configuration(props: ConfigurationProps) {
                   >
                     <header className="model-card-header">
                       <div className="model-card-identity">
-                        <span className="model-card-icon" aria-hidden="true">
-                          <Cpu />
-                        </span>
-                        <div className="model-card-titles">
-                          <div className="model-card-name-row">
-                            <strong className="model-card-name">
-                              {deployment.name}
-                            </strong>
-                            {isDefault && (
-                              <span className="model-default-badge">
-                                <Star aria-hidden="true" />
-                                我的默认
-                              </span>
-                            )}
-                          </div>
-                          <span className="model-card-id">
-                            {deployment.config.model}
-                          </span>
-                        </div>
+                        <ModelBrandIcon brand={modelBrand(deployment)} />
+                        <ModelCardTitle name={deployment.name} model={deployment.config.model} />
                       </div>
-                      <span
-                        className={`model-status-dot ${isAvailable ? 'model-status-dot--ok' : 'model-status-dot--off'}`}
-                      >
-                        {isAvailable ? '可用' : '不可用'}
-                      </span>
+                      <div className="model-card-status">
+                        <span
+                          className={`model-status-dot ${isAvailable ? 'model-status-dot--ok' : 'model-status-dot--off'}`}
+                        >
+                          {isAvailable ? '可用' : '不可用'}
+                        </span>
+                        {isDefault && (
+                          <span className="model-default-badge">
+                            <Star aria-hidden="true" />
+                            我的默认
+                          </span>
+                        )}
+                      </div>
                     </header>
 
                     <div className="model-card-tags-row">
@@ -312,12 +275,7 @@ export function Configuration(props: ConfigurationProps) {
               }
             >
               {search || capability ? (
-                <Button
-                  onClick={() => {
-                    setSearch('');
-                    setCapability('');
-                  }}
-                >
+                <Button onClick={directory.clear}>
                   清除筛选
                 </Button>
               ) : (
@@ -330,6 +288,18 @@ export function Configuration(props: ConfigurationProps) {
           )}
         </div>
       </div>
+
+      {list.isSuccess && !directory.correctingPage && (
+        <DirectoryPagination
+          label="模型"
+          total={list.data.total}
+          page={page}
+          pageSize={pageSize}
+          onPage={directory.onPage}
+          onPageSize={directory.onPageSize}
+          loading={list.isFetching}
+        />
+      )}
 
       <AddModelDialog
         open={addOpen}

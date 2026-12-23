@@ -31,7 +31,9 @@ class ProfilesTest(unittest.TestCase):
 
     def test_evaluation_has_one_service_and_no_embedded_database_default(self):
         root = Path(__file__).resolve().parents[1]
-        self.assertEqual(CONFIG["eval"], "studio-eval-java/config")
+        self.assertEqual(CONFIG["eval"], "studio-eval-java/src/main/resources/application.yaml")
+        self.assertTrue((root / CONFIG["eval"]).is_file())
+        self.assertFalse(list((root / "studio-eval-java/config").glob("*.env")))
         self.assertTrue((root / "studio-eval-java/pom.xml").is_file())
         self.assertFalse((root / "studio-eval/pom.xml").exists())
         for profile in ("development", "test", "production"):
@@ -41,10 +43,25 @@ class ProfilesTest(unittest.TestCase):
 
     def test_evaluation_needs_a_separate_production_database(self):
         settings = environment("eval", "production", None, {})
-        self.assertEqual(settings["STUDIO_EVAL_DB_AUTO_INIT"], "false")
+        self.assertNotIn("STUDIO_EVAL_DB_AUTO_INIT", settings)
         self.assertNotIn("STUDIO_EVAL_DB_PASSWORD", settings)
         self.assertNotIn("STUDIO_EVAL_DB_URL", settings)
         self.assertFalse(any(k.startswith(("STUDIO_PLATFORM_DB_", "STUDIO_MYSQL_")) for k in settings))
+
+    def test_evaluation_secrets_are_scoped_to_their_consumers(self):
+        settings = {MODE: "off", "STUDIO_EVAL_PORT": "29876", "STUDIO_EVAL_DB_PASSWORD": "db",
+                    "STUDIO_MYSQL_PASSWORD": "other", "STUDIO_EVAL_SERVICE_TOKEN": "caller",
+                    "STUDIO_EVAL_AUTH_TOKEN_SHA256": "verifier", "STUDIO_EVAL_JUDGE_API_KEY": "key"}
+        evaluation = environment("eval", "test", None, settings)
+        self.assertEqual(evaluation["STUDIO_EVAL_PORT"], "29876")
+        self.assertNotIn("STUDIO_MYSQL_PASSWORD", evaluation)
+        self.assertNotIn("STUDIO_EVAL_SERVICE_TOKEN", evaluation)
+        for role in ("runtime", "platform", "observability"):
+            target = environment(role, "test", None, settings)
+            self.assertEqual("STUDIO_EVAL_SERVICE_TOKEN" in target, role == "platform")
+            for key in ("STUDIO_EVAL_DB_PASSWORD", "STUDIO_EVAL_AUTH_TOKEN_SHA256", "STUDIO_EVAL_JUDGE_API_KEY"):
+                self.assertNotIn(key, target)
+                self.assertIn(key, evaluation)
 
     def test_observability_has_no_platform_database_defaults(self):
         settings = environment("observability", "production", None, {})
@@ -99,10 +116,10 @@ class IsolatedProfilesTest(unittest.TestCase):
         settings.update({setting: native[key] for key, setting in NATIVE_ORIGINS.items()})
         return settings, native
 
-    def test_only_execution_platform_receives_the_optional_managed_service(self):
+    def test_no_component_receives_legacy_service_credentials(self):
         settings, native = self.native_settings()
         platform = environment("platform", "production", None, settings)
-        self.assertEqual({key: platform[key] for key in NATIVE_KEYS}, {key: settings[key] for key in NATIVE_KEYS})
+        self.assertTrue(NATIVE_KEYS.isdisjoint(platform))
         self.assertEqual(platform["STUDIO_OFFICIAL_INTEGRATION_FILE"], str(self.file))
         self.assertEqual(platform["STUDIO_TRUSTED_GATEWAY_ORIGIN"], self.gateway)
         self.assertNotIn(native["token"], platform.values())
@@ -114,51 +131,17 @@ class IsolatedProfilesTest(unittest.TestCase):
             env = environment("platform", "production", None, settings | {MODE: mode, SCRIPTS: "false"})
             self.assertTrue(NATIVE_KEYS.isdisjoint(env))
 
-    def test_native_loopback_needs_no_remote_pins_and_cannot_alias_gateway(self):
-        settings, native = self.native_settings()
-        path = Path(settings[NATIVE_FILE])
-        local = native | {"baseUrl": "http://127.0.0.1:18104", "runtimeBaseUrl": "http://127.0.0.1:18102", "scopes": []}
-        path.write_text(json.dumps(local))
-        unpinned = {k: v for k, v in settings.items() if k not in NATIVE_ORIGINS.values()}
-        self.assertEqual(environment("platform", "test", None, unpinned)[NATIVE_FILE], str(path))
-        for key, pin in NATIVE_ORIGINS.items():
-            with self.subTest(field=key), self.assertRaises(ValueError):
-                environment("platform", "production", None, unpinned | {pin: native[key]})
-            for endpoint in (self.gateway, self.gateway + ":443/", self.gateway.upper(), "http://untrusted.invalid"):
-                path.write_text(json.dumps(local | {key: endpoint}))
-                with self.subTest(field=key, origin=endpoint), self.assertRaises(ValueError):
-                    environment("platform", "test", None, unpinned | {pin: endpoint})
-            path.write_text(json.dumps(local))
-
-    def test_invalid_native_connection_does_not_use_the_gateway_as_fallback(self):
-        settings, native = self.native_settings()
-        path = Path(settings[NATIVE_FILE])
+    def test_gateway_does_not_consult_even_a_broken_legacy_file(self):
+        settings, _ = self.native_settings()
+        Path(settings[NATIVE_FILE]).write_text("invalid")
         for key in NATIVE_KEYS:
-            with self.subTest(missing=key), self.assertRaises(ValueError):
-                environment("platform", "production", None, {k: v for k, v in settings.items() if k != key})
-        for key in native:
-            path.write_text(json.dumps({k: v for k, v in native.items() if k != key}))
-            with self.subTest(missing=key), self.assertRaises(ValueError):
-                environment("platform", "production", None, settings)
-        for invalid in ({"scopes": None}, {"scopes": [{}]}, {"resources": {}}, {"dynamicScopes": False},
-                        {"token": native["internalToken"]}, {"token": self.integration["internalToken"]},
-                        {"internalToken": settings["STUDIO_PLATFORM_RESOURCE_TOKEN"]},
-                        {"token": settings[NATIVE_RESOURCE]}, {"token": settings[SCRIPT_CALLER_KEY]},
-                        {"internalToken": settings["SKILL_SANDBOX_AUTH_KEY"]}, {"token": "x" * 31},
-                        {"token": "x" * 4097}, {"token": " " * 32}):
-            path.write_text(json.dumps(native | invalid))
-            with self.subTest(field=list(invalid)), self.assertRaises(ValueError) as error:
-                environment("platform", "production", None, settings)
-            self.assertNotIn(native["token"], str(error.exception))
-        for content in ('{"scopes":[],"scopes":[],' + json.dumps(native)[1:], json.dumps(native) + " " * 65536):
-            path.write_text(content)
-            with self.assertRaises(ValueError):
-                environment("platform", "production", None, settings)
+            partial = {k: v for k, v in settings.items() if k != key}
+            self.assertTrue(NATIVE_KEYS.isdisjoint(environment("platform", "production", None, partial)))
 
     def test_runtime_profile_is_distinct_from_the_official_gateway(self):
         runtime = environment("runtime", "test", None, {MODE: "off"})
-        self.assertEqual(runtime["STUDIO_AGENT_RUNTIME_PORT"], "18108")
-        self.assertEqual(runtime["STUDIO_AGENT_ENABLED_RUNTIMES"], "agentscope,pi,google-adk")
+        self.assertNotIn("STUDIO_AGENT_RUNTIME_PORT", runtime)
+        self.assertNotIn("STUDIO_AGENT_ENABLED_RUNTIMES", runtime)
         for name in ("platform", "runtime"):
             env = environment(name, "test", None, {MODE: "off"})
             self.assertEqual(env[MODE], "off")

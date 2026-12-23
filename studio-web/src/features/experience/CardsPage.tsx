@@ -9,30 +9,30 @@ import {
 } from '@agent-studio/contracts/a2ui';
 import { Button, Dialog, DialogContent, DialogTitle, DialogDescription, ErrorMessage, Input, Select, Tooltip } from '@/shared/ui';
 import { A2uiSurfaceBlock } from '@/shared/ui/A2uiMessage';
+import { defaultPageSize, DirectoryPagination } from '@/shared/ui/DirectoryPagination';
 import { formatDate, type Actor } from '@/shared/api/client';
 import {
   a2uiCardsQueryKey, a2uiSettingsQueryKey, createA2uiCard, deleteA2uiCard, fetchA2uiCard,
   fetchA2uiCards, fetchA2uiSettings, publishA2uiCard, updateA2uiCard,
 } from '@/shared/api/a2uiApi';
 import { clientUuid } from '@/shared/lib/uuid';
-import { StudioQueryError } from '@/features/studio/StudioDirectory';
+import { StudioQueryError } from '@/shared/ui';
 import { CardGuideEditor } from './CardGuideEditor';
 import { CardThemeDialog } from './CardThemeDialog';
-import { CardCategorySelect, CardPager, CardTemplates, CardThumbnail } from './CardTemplates';
+import { CardCategorySelect, CardTemplates, CardThumbnail } from './CardTemplates';
 import { initialCard, cardError } from './cardDraft';
 import './styles/cards.css';
 
 const saveNoticeKey = [...a2uiCardsQueryKey, 'saved-notice'] as const;
 const statuses = { draft: '草稿', published: '已发布', modified: '有新草稿' } as const;
-const defaults: A2uiCardListParams = { search: '', category: 'all', status: 'all', pageSize: 6, page: 1 };
+const defaults: A2uiCardListParams = { search: '', category: 'all', status: 'all', pageSize: defaultPageSize, page: 1 };
 type Action = { type: 'delete' | 'publish' | 'view'; record: A2uiCardGuideRecord; requestKey: string };
 
 async function ownsCardNamed(name: string) {
-  const pageSize = 48;
   for (let page = 1; ; page++) {
-    const found = await fetchA2uiCards({ ...defaults, page, pageSize, search: name });
+    const found = await fetchA2uiCards({ ...defaults, page, search: name });
     if (found.items.some(card => card.canEdit && card.document.name === name)) return true;
-    if (page * pageSize >= found.total || !found.items.length) return false;
+    if (page * found.pageSize >= found.total || !found.items.length) return false;
   }
 }
 
@@ -159,7 +159,7 @@ export function CardsPage({ editor, editId, presetId, manual, actor, onHref }: {
 
   if (settings.isLoadingError || (editId && detail.isLoadingError)) {
     const failed = settings.isLoadingError ? settings : detail;
-    return <StudioQueryError error={failed.error} retry={() => void failed.refetch()} />;
+    return <StudioQueryError error={failed.error} retry={() => failed.refetch()} />;
   }
   if (inEditor) {
     if (settings.isPending || (editId && detail.isPending)) return <div role="status" className="studio-loading">正在读取卡片…</div>;
@@ -181,36 +181,36 @@ export function CardsPage({ editor, editId, presetId, manual, actor, onHref }: {
   const filtered = params.search || params.status !== 'all' || params.category !== 'all';
   const create = (mode: 'manual' | 'ai') => onHref('/cards/edit?mode=' + mode);
   return (
-    <section className="studio-directory a2ui-studio-page">
+    <section className="studio-directory a2ui-studio-page" aria-label="卡片库">
       <div className="studio-content-toolbar card-library-toolbar">
-        <h2>卡片库</h2>
-        <span className="studio-toolbar-spacer" />
-        <Button variant="ghost" onClick={() => setDialog('theme')} disabled={!settings.data || busy}>
-          <Settings2 />主题与组件白名单
-        </Button>
-        <Button variant="ghost" onClick={() => setDialog('templates')} disabled={busy}>
-          <LayoutTemplate />卡片模板
-        </Button>
-        <Button onClick={() => create('ai')} disabled={busy}><Sparkles />AI 创建卡片</Button>
-        <Button variant="default" onClick={() => create('manual')} disabled={busy}><Plus />新建卡片</Button>
-      </div>
-      <div className="a2ui-filter-bar">
-        <label className="studio-search-field">
-          <Search /><Input type="search" aria-label="按卡片名称搜索" placeholder="搜索卡片名称" maxLength={64}
-            value={search} onChange={event => setSearch(event.target.value)} />
-        </label>
-        <CardCategorySelect value={params.category} onChange={category => filter({ category: category as A2uiCardListParams['category'] })} />
-        <Select aria-label="发布状态" value={params.status} onValueChange={status => filter({ status: status as A2uiCardListParams['status'] })}>
-          <option value="all">全部状态</option>
-          {Object.entries(statuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-        </Select>
-        {filtered && <Button variant="ghost" onClick={clearFilters}>清除筛选</Button>}
+        <div className="a2ui-filter-bar">
+          <label className="studio-search-field">
+            <Search /><Input type="search" aria-label="按卡片名称搜索" placeholder="搜索卡片名称" maxLength={64}
+              value={search} onChange={event => setSearch(event.target.value)} />
+          </label>
+          <CardCategorySelect value={params.category} onChange={category => filter({ category: category as A2uiCardListParams['category'] })} />
+          <Select aria-label="发布状态" value={params.status} onValueChange={status => filter({ status: status as A2uiCardListParams['status'] })}>
+            <option value="all">全部状态</option>
+            {Object.entries(statuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </Select>
+          {filtered && <Button variant="ghost" onClick={clearFilters}>清除筛选</Button>}
+        </div>
+        <div className="card-library-actions">
+          <Button variant="ghost" onClick={() => setDialog('theme')} disabled={!settings.data || busy}>
+            <Settings2 />主题与组件白名单
+          </Button>
+          <Button variant="ghost" onClick={() => setDialog('templates')} disabled={busy}>
+            <LayoutTemplate />卡片模板
+          </Button>
+          <Button onClick={() => create('ai')} disabled={busy}><Sparkles />AI 创建卡片</Button>
+          <Button variant="default" onClick={() => create('manual')} disabled={busy}><Plus />新建卡片</Button>
+        </div>
       </div>
       <div className="studio-directory-scroll a2ui-studio-scroll" ref={scroll}>
         <ErrorMessage message={action ? undefined : error} />
         {notice && <p className="a2ui-success-banner" role="status"><Check />{notice}</p>}
         {list.isPending ? <p className="studio-loading" role="status">正在读取卡片…</p>
-          : list.isError ? <StudioQueryError error={list.error} retry={() => void list.refetch()} />
+          : list.isError ? <StudioQueryError error={list.error} retry={() => list.refetch()} />
           : !items.length ? (
             <div className="card-library-empty">
               <span><PanelsTopLeft /></span>
@@ -260,8 +260,9 @@ export function CardsPage({ editor, editId, presetId, manual, actor, onHref }: {
             </div>
           )}
       </div>
-      {list.data && total > 0 && <CardPager count={total} size={params.pageSize} page={params.page}
-        onSize={pageSize => filter({ pageSize })} onChange={page => setParams(old => ({ ...old, page }))} />}
+      {list.data && <DirectoryPagination label="" total={total} page={params.page} pageSize={params.pageSize}
+        loading={list.isFetching} onPageSize={pageSize => filter({ pageSize, search: search.trim() })}
+        onPage={page => setParams(old => ({ ...old, page }))} />}
       {dialog === 'templates' && <CardTemplates theme={theme} onImport={templates => void importTemplates(templates)} onClose={() => setDialog(undefined)}
         onSelect={preset => { setDialog(undefined); onHref('/cards/edit?preset=' + encodeURIComponent(preset.id)); }} />}
       {dialog === 'theme' && settings.data && <CardThemeDialog record={settings.data}

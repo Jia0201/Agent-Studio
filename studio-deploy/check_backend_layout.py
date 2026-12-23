@@ -7,9 +7,14 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
-MODULES = ("studio-contracts", "studio-platform-java", "studio-mcp", "studio-agent-java")
+# Limit the default check to the root reactor, excluding opt-in Maven profiles.
+MODULES = tuple(
+    node.text.strip()
+    for node in ET.parse(ROOT / "pom.xml").findall("./{*}modules/{*}module")
+)
 PACKAGE = re.compile(r"^package\s+([.\w]+)\s*;", re.MULTILINE)
 
 

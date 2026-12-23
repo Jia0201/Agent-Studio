@@ -5,6 +5,7 @@ import static io.agentstudio.platform.persistence.Jdbc.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpServer;
 
 import io.agentstudio.platform.identity.Accounts;
@@ -187,6 +188,68 @@ class ModelConversationsTest {
             Thread.sleep(20);
         } while (System.nanoTime() < deadline);
         throw new AssertionError("run not terminal: " + v.path("status"));
+    }
+
+    @Test
+    void providerBaseSkipsSavedDefaultsForBothSidesAndPreservesExplicitZeroes() throws Exception {
+        resources.updateModel(actor, deployment, node(Map.of("parameters", Map.of("top_p", 0.75))));
+        var view = node(resources.parameterSettings(actor, deployment, "chat"));
+        resources.parameterDefaults(actor, deployment, node(Map.of(
+                "operation", "chat",
+                "expectedDefinitionVersion", view.path("parameterDefinitionVersion").asLong(),
+                "settings", Map.of("temperature", Map.of("mode", "custom", "value", 0.6)))));
+
+        var trial = ((ObjectNode) input(true)).put("parameterBase", "provider-default");
+        ((ObjectNode) trial.at("/variants/0")).remove("parameters");
+        var sideB = (ObjectNode) trial.at("/variants/1");
+        sideB.putObject("parameterSettings").putObject("top_p").put("mode", "custom").put("value", 0);
+        var prompt = resources.prompt(actor, null, node(Map.of(
+                "name", "Trial", "supportedOperations", List.of("system"), "content", "Trial prompt")));
+        sideB.putObject("systemPromptTemplate").put("templateId", prompt.path("id").asText())
+                .put("templateVersion", 1);
+        var runs = models.submit(actor, trial);
+        assertEquals(2, runs.size());
+        for (var run : runs) {
+            var finished = done(run.path("id").asText());
+            assertEquals("succeeded", finished.path("status").asText());
+            var snapshot = finished.path("snapshot");
+            if ("A".equals(run.path("side").asText())) {
+                assertTrue(snapshot.path("parameters").isEmpty());
+                assertTrue(snapshot.path("parameterSettings").isEmpty());
+            } else {
+                assertEquals(0.0, snapshot.at("/parameters/temperature").asDouble(-1));
+                assertEquals(0.0, snapshot.at("/parameters/top_p").asDouble(-1));
+            }
+        }
+        assertEquals(2, bodies.size());
+        assertTrue(bodies.stream().anyMatch(b -> !b.has("temperature") && !b.has("top_p")));
+        assertTrue(bodies.stream().anyMatch(b ->
+                b.path("temperature").asDouble(-1) == 0 && b.path("top_p").asDouble(-1) == 0
+                        && "Trial prompt".equals(b.at("/messages/0/content").textValue())));
+
+        // An older client still inherits both defaults, and the trial did not change either.
+        var legacy = input(false);
+        ((ObjectNode) legacy.at("/variants/0")).remove("parameters");
+        var result = done(models.submit(actor, legacy).get(0).path("id").asText());
+        assertEquals("succeeded", result.path("status").asText());
+        assertEquals(0.6, bodies.get(2).path("temperature").asDouble());
+        assertEquals(0.75, bodies.get(2).path("top_p").asDouble());
+    }
+
+    @Test
+    void rejectsInvalidParameterBaseBeforeDispatch() throws Exception {
+        for (var value : List.of("inherit", "", "provider-default ", false, 1, Map.of())) {
+            var request = (ObjectNode) input(false);
+            request.set("parameterBase", node(value));
+            var failure = assertThrows(ConfigurationStore.Failure.class,
+                    () -> models.submit(actor, request));
+            assertEquals(400, failure.status);
+            assertEquals("INVALID_PARAMETER_BASE", failure.getMessage());
+        }
+        var request = ((ObjectNode) input(false)).putNull("parameterBase");
+        assertEquals("INVALID_PARAMETER_BASE", assertThrows(ConfigurationStore.Failure.class,
+                () -> models.submit(actor, request)).getMessage());
+        assertEquals(0, requests.get());
     }
 
     @Test

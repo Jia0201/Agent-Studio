@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import io.agentstudio.mcp.audit.OperationJournal;
 import io.agentstudio.mcp.identity.ResourceTestScope;
 import io.agentstudio.mcp.protocol.McpFailure;
+import io.agentstudio.mcp.protocol.ToolPayloads;
 import io.agentstudio.mcp.storage.JdbcLedger;
 import io.modelcontextprotocol.client.McpClient;
 import io.modelcontextprotocol.client.McpSyncClient;
@@ -22,6 +23,10 @@ import java.util.*;
 
 /** SDK protocol adapter. No Agent loop and no direct access to platform tables. */
 public final class Gateway {
+    static final int MAX_RESPONSE_BYTES = 1024 * 1024;
+    private static final int MAX_CATALOG_TOOLS = 128;
+    private static final HttpClient.Redirect REDIRECTS = HttpClient.Redirect.NEVER;
+
     public record Scope(String tenantId, String workspaceId, String applicationId) {
         public Scope {
             if (tenantId == null
@@ -127,6 +132,55 @@ public final class Gateway {
         }
     }
 
+    public record EndpointPolicy(String endpoint, List<String> tools) {}
+
+    /** Project only effective endpoints. Grants for unlisted URIs are not usable. */
+    public Map<String, Object> managementPolicy(Map<URI, Set<String>> policies) {
+        var endpoints = new ArrayList<EndpointPolicy>();
+        for (URI uri : allowedEndpoints) {
+            var tools = policies.getOrDefault(uri, Set.of()).stream()
+                    .filter(ToolPayloads::validToolName)
+                    .sorted()
+                    .toList();
+            endpoints.add(new EndpointPolicy(displayEndpoint(uri), tools));
+        }
+        // Two distinct private routes can have the same display name. Never union their grants.
+        endpoints.sort(Comparator.comparing(EndpointPolicy::endpoint)
+                .thenComparing(row -> String.join(",", row.tools())));
+        return Map.of(
+                "rateLimit", Map.of("enabled", false),
+                "limits", Map.of(
+                        "timeoutMs", timeout.toMillis(),
+                        "maxResponseBytes", MAX_RESPONSE_BYTES,
+                        "maxCatalogTools", MAX_CATALOG_TOOLS),
+                "access", Map.of(
+                        "exactEndpointMatch", true,
+                        "httpsOnlyWithLoopbackException", true,
+                        "followRedirects", REDIRECTS != HttpClient.Redirect.NEVER,
+                        "platformAuthentication", true,
+                        "readOnlyApprovalRequired", true,
+                        "scopedBindings", true),
+                "endpoints", endpoints,
+                "approvedHttpToolCount", sources.approvedHttpToolCount());
+    }
+
+    private static String displayEndpoint(URI uri) {
+        // Path segments may contain an upstream key or tenant identifier, including encoded data.
+        String path = switch (uri.getRawPath()) {
+            case "", "/", "/mcp", "/mcp/" -> uri.getRawPath();
+            default -> "/***";
+        };
+        String port = uri.getPort() == -1 ? "" : ":" + uri.getPort();
+        String host = uri.getHost();
+        String display = uri.getScheme() + "://" + host + port + path;
+        // A zone-qualified IPv6 literal could expose a local interface name.
+        if (!host.matches("[A-Za-z0-9.-]+|\\[[0-9a-fA-F:]+\\]")
+                || uri.getPort() > 65535
+                || display.length() > 2048)
+            throw new McpFailure("MCP_POLICY_UNAVAILABLE");
+        return display;
+    }
+
     HttpToolAdapter.SecretHeader credential(Scope scope, URI endpoint, String reference) {
         if (reference == null) return null;
         if (!reference.matches("[A-Z][A-Z0-9_]{0,63}"))
@@ -148,11 +202,11 @@ public final class Gateway {
                         .openConnectionOnStartup(false)
                         .clientBuilder(
                                 HttpClient.newBuilder()
-                                        .followRedirects(HttpClient.Redirect.NEVER)
+                                        .followRedirects(REDIRECTS)
                                         .proxy(new DirectProxy()))
                         .requestBuilder(request)
                         .connectTimeout(timeout)
-                        .maxResponseSize(1024 * 1024)
+                        .maxResponseSize(MAX_RESPONSE_BYTES)
                         .build();
         var client = McpClient.sync(transport).requestTimeout(timeout).build();
         try {
@@ -186,7 +240,7 @@ public final class Gateway {
             var page = cursor == null ? client.listTools() : client.listTools(cursor);
             tools.addAll(page.tools());
             cursor = page.nextCursor();
-            if (tools.size() > 128 || cursor != null && !cursors.add(cursor))
+            if (tools.size() > MAX_CATALOG_TOOLS || cursor != null && !cursors.add(cursor))
                 throw new McpFailure("CATALOG_LIMIT");
         } while (cursor != null);
         tools.sort(Comparator.comparing(McpSchema.Tool::name));

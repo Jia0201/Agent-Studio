@@ -243,7 +243,7 @@ class IsolatedRuntimeEngineTest {
         for (String protocol : List.of("openai-chat-full", "anthropic", "openai-responses", "unknown")) {
             var pin = JSON.createObjectNode().put("modelName", "controlled").put("baseUrl", base + "/v1")
                     .put("protocol", protocol)
-                    .put("credentialRef", "openai-responses".equals(protocol) ? "FIXTURE" : "platform-version");
+                    .put("credentialRef", Set.of("openai-responses", "openai-chat-full").contains(protocol) ? "FIXTURE" : "platform-version");
             String id = broker.register(JSON.writeValueAsBytes(pin));
             var failure = assertThrows(IllegalArgumentException.class,
                     () -> pins.resolveForSession(id, RuntimeKind.parse(runtime)));

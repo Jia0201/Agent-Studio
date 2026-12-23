@@ -90,6 +90,7 @@ public class ObservabilityIngestService {
         List<MetricSignalData> safeMetrics = metrics == null ? List.of() : metrics;
 
         for (SpanData span : safeSpans) {
+            StudioTurns.prepare(span, safeSpans.size(), scope, properties, redactionService);
             sanitizeSpan(span);
         }
         for (EvaluationData eval : safeEvals) {
@@ -136,7 +137,10 @@ public class ObservabilityIngestService {
                 Map<String, EvaluationData> incomingEvals = evalsByTrace.getOrDefault(traceId, Map.of());
 
                 Map<String, OwnerSpan> currentSpans = loadTraceSpans(session, scope, shardTable, traceId);
-                boolean spansChanged = writeSpans(session, scope, shardTable, traceId, incomingSpans, currentSpans);
+                ObsDetailRow turn = incomingSpans.isEmpty() || currentSpans.isEmpty() ? null
+                        : DetailSharding.withShard(shardTable, () ->
+                                StudioTurns.binding(session.getMapper(ObsDetailMapper.class), scope, traceId));
+                boolean spansChanged = writeSpans(session, scope, shardTable, traceId, incomingSpans, currentSpans, turn);
 
                 if (!spansChanged && incomingEvals.isEmpty()) {
                     continue;
@@ -152,7 +156,8 @@ public class ObservabilityIngestService {
                 List<AnomalyData> detected = anomalyDetector.detect(traceId, allSpans, properties);
                 List<AnomalyData> addedAnomalies = replaceAnomalies(session, scope, shardTable, traceId, detected);
                 newlyDetected.addAll(addedAnomalies);
-                refreshTraceSummary(session, scope, traceId, allSpans, allEvalRows, detected);
+                boolean platformTurn = turn != null || incomingSpans.values().stream().anyMatch(StudioTurns::present);
+                refreshTraceSummary(session, scope, traceId, allSpans, allEvalRows, detected, platformTurn);
             }
 
             persistLogs(session, scope, safeLogs);
@@ -199,7 +204,7 @@ public class ObservabilityIngestService {
             span.attributes.remove("studio.configuration");
         }
 
-        if (!properties.isCaptureContent()) {
+        if (!properties.isCaptureContent() || StudioTurns.present(span)) {
             span.inputPreview = null;
             span.outputPreview = null;
             span.reasoningPreview = null;
@@ -342,7 +347,8 @@ public class ObservabilityIngestService {
                 new LambdaQueryWrapper<ObsTraceKeyRow>()
                         .eq(ObsTraceKeyRow::getTenantId, scope.tenantId())
                         .eq(ObsTraceKeyRow::getWorkspaceId, scope.workspaceId())
-                        .eq(ObsTraceKeyRow::getTraceId, traceId));
+                        .eq(ObsTraceKeyRow::getTraceId, traceId)
+                        .last("FOR UPDATE"));
         if (existing == null) {
             ObsTraceKeyRow row = new ObsTraceKeyRow();
             row.setId(idGenerator.nextId());
@@ -362,7 +368,8 @@ public class ObservabilityIngestService {
                             .eq(ObsDetailRow::getWorkspaceId, scope.workspaceId())
                             .eq(ObsDetailRow::getTraceId, traceId)
                             .eq(ObsDetailRow::getRowKind, "span")
-                            .orderByAsc(ObsDetailRow::getStartTimeMs, ObsDetailRow::getSpanId));
+                            .orderByAsc(ObsDetailRow::getStartTimeMs, ObsDetailRow::getSpanId)
+                            .last("FOR UPDATE"));
             Map<Long, Map<String, Object>> fieldsByOwner = loadFields(detailMapper, scope,
                     spanRows.stream().map(ObsDetailRow::getId).toList());
             Map<String, OwnerSpan> map = new LinkedHashMap<>();
@@ -374,13 +381,32 @@ public class ObservabilityIngestService {
         });
     }
 
+    private static boolean sameRoot(SpanData previous, SpanData next) {
+        return next.spanId.equals(previous.spanId) && next.sessionId.equals(previous.sessionId)
+                && next.runId.equals(previous.runId) && next.agentId.equals(previous.agentId)
+                && next.serviceName.equals(previous.serviceName) && next.kind.equals(previous.kind)
+                && next.name.equals(previous.name) && (previous.parentSpanId == null || previous.parentSpanId.isEmpty());
+    }
+
+    private static void checkChild(ObsDetailRow turn, Map<String, OwnerSpan> current, SpanData child) {
+        OwnerSpan previous = current.get(child.spanId);
+        if (turn.getSpanId().equals(child.spanId) || child.parentSpanId == null
+                || !current.containsKey(child.parentSpanId)
+                || (previous != null && !child.parentSpanId.equals(previous.span().parentSpanId))
+                || (child.sessionId != null && !turn.getSessionId().equals(child.sessionId))
+                || (child.runId != null && !turn.getRunId().equals(child.runId))) {
+            throw new IllegalArgumentException("TURN_TRACE_CONFLICT");
+        }
+    }
+
     private boolean writeSpans(
             SqlSession session,
             RequestScope scope,
             String shardTable,
             String traceId,
             Map<String, SpanData> incoming,
-            Map<String, OwnerSpan> current) {
+            Map<String, OwnerSpan> current,
+            ObsDetailRow turn) {
         if (incoming.isEmpty()) {
             return false;
         }
@@ -388,11 +414,30 @@ public class ObservabilityIngestService {
             ObsDetailMapper detailMapper = session.getMapper(ObsDetailMapper.class);
             ObsSpanStatMapper statMapper = session.getMapper(ObsSpanStatMapper.class);
             boolean changed = false;
+            if (turn != null) {
+                OwnerSpan root = current.get(turn.getSpanId());
+                if (root == null || !turn.getOwnerId().equals(root.ownerId())) {
+                    throw new IllegalArgumentException("TURN_TRACE_CONFLICT");
+                }
+                // Check the whole batch against already persisted parents before any replacement.
+                for (SpanData span : incoming.values()) {
+                    if (StudioTurns.present(span)) {
+                        if (!sameRoot(root.span(), span)) throw new IllegalArgumentException("TURN_TRACE_CONFLICT");
+                        // A completed, verified turn is immutable, including on signed delivery retries.
+                        return false;
+                    }
+                    checkChild(turn, current, span);
+                }
+            }
 
             for (Map.Entry<String, SpanData> entry : incoming.entrySet()) {
                 String sid = entry.getKey();
                 SpanData span = entry.getValue();
                 OwnerSpan prev = current.get(sid);
+                if (StudioTurns.present(span) && !current.isEmpty()
+                        && (current.size() != 1 || prev == null || !sameRoot(prev.span(), span))) {
+                    throw new IllegalArgumentException("TURN_TRACE_CONFLICT");
+                }
                 long ownerId;
                 if (prev != null) {
                     if (!supersedes(span, prev.span())) {
@@ -415,6 +460,9 @@ public class ObservabilityIngestService {
 
                 current.put(sid, new OwnerSpan(ownerId, span));
                 detailMapper.insert(toSpanDetailRow(scope, ownerId, span));
+                if (StudioTurns.present(span)) {
+                    detailMapper.insert(StudioTurns.row(scope, idGenerator.nextId(), ownerId, span));
+                }
                 statMapper.insert(toSpanStatRow(scope, ownerId, span));
 
                 Map<String, Object> nested = new LinkedHashMap<>();
@@ -585,7 +633,8 @@ public class ObservabilityIngestService {
             String traceId,
             List<SpanData> spans,
             List<ObsEvaluationRow> evals,
-            List<AnomalyData> anomalies) {
+            List<AnomalyData> anomalies,
+            boolean platformTurn) {
         if (spans.isEmpty()) {
             return;
         }
@@ -657,10 +706,10 @@ public class ObservabilityIngestService {
         summary.setTraceId(traceId);
         summary.setRootSpanName(root.name);
         summary.setServiceName(root.serviceName);
-        summary.setAgentId(agentId);
-        summary.setAgentName(agentName);
-        summary.setSessionId(sessionId);
-        summary.setRunId(runId);
+        summary.setAgentId(platformTurn ? root.agentId : agentId);
+        summary.setAgentName(platformTurn ? root.agentName : agentName);
+        summary.setSessionId(platformTurn ? root.sessionId : sessionId);
+        summary.setRunId(platformTurn ? root.runId : runId);
         summary.setPrimaryModel(primaryModel);
         summary.setPrimaryProvider(primaryProvider);
         summary.setStatus(status);
@@ -678,8 +727,8 @@ public class ObservabilityIngestService {
         summary.setReasoningTokens(reasTok);
         summary.setTotalTokens(totTok);
         summary.setCostUsd(costUsd);
-        summary.setInputPreview(inputPreview);
-        summary.setOutputPreview(outputPreview);
+        summary.setInputPreview(platformTurn ? null : inputPreview);
+        summary.setOutputPreview(platformTurn ? null : outputPreview);
         summary.setAnomalyCount(anomalies.size());
         summary.setEvaluationCount(evals.size());
         summary.setAvgEvaluationScore(averageScore(evals));

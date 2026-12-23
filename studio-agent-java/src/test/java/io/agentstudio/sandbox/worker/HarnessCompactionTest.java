@@ -76,6 +76,33 @@ class HarnessCompactionTest {
         }
     }
 
+    @Test void pausedWorkspaceDisablesNativeSummaryWithoutDroppingHistoryOrTheOverride() throws Exception {
+        var request = input("now", true);
+        request.withObject("/init").put("compactionPaused", true)
+                .putObject("harnessCompaction").put("triggerMessages", 51);
+        byte[] saved;
+        try (var worker = new SessionConversation(root)) {
+            worker.restore(longHistory());
+            worker.turn(request, frame -> {
+                assertEquals("model", frame.path("op").asText());
+                assertTrue(frame.path("messages").toString().contains("older-request-0"));
+                return reply(frame, "normal");
+            });
+            saved = worker.checkpoint();
+        }
+        var calls = new ArrayList<String>();
+        try (var worker = new SessionConversation(root)) {
+            worker.restore(saved);
+            var next = input("again", true);
+            next.withObject("/init").putObject("harnessCompaction").put("triggerMessages", 51);
+            worker.turn(next, frame -> {
+                calls.add(frame.path("op").asText());
+                return reply(frame, "normal");
+            });
+        }
+        assertEquals(List.of("summarize", "model"), calls);
+    }
+
     @Test void nativeTriggerOverridesRetainZeroAndRespectMessageCount() throws Exception {
         for (int threshold : List.of(0, 52, 51)) {
             var calls = new ArrayList<String>();

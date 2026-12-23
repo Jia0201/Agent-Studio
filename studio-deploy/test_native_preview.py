@@ -96,20 +96,16 @@ class NativePreviewTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.component(name)
 
-    def test_enabled_native_identity_is_limited_to_platform_and_data(self):
+    def test_old_activation_does_not_reenable_the_retired_service(self):
         self.enable()
         old = self.state / 'official-integration.json'
         native.write_private(old, self.admin)
         platform = self.component('platform')
         data = self.component('data')
-        file = Path(platform[NATIVE_FILE])
-        self.assertEqual(file, self.state / native.INTEGRATION)
-        self.assertEqual(native.private_json(file)['token'], self.user['token'])
         self.assertEqual(native.private_json(old), self.admin)
-        self.assertEqual(platform[NATIVE_RESOURCE], self.lease['nativeResourceToken'])
-        self.assertEqual(data['STUDIO_PLATFORM_RESOURCE_TOKEN'], platform[NATIVE_RESOURCE])
-        self.assertTrue(NATIVE_KEYS.isdisjoint(data))
-        for flag in ('STUDIO_FIXED_TEAM_ENABLED', 'STUDIO_EXECUTION_STRATEGIES_ENABLED', 'STUDIO_AGENT_NATIVE_TOOLS'):
+        self.assertNotIn('STUDIO_PLATFORM_RESOURCE_TOKEN', data)
+        self.assertNotIn('STUDIO_AGENT_NATIVE_TOOLS', platform)
+        for flag in ('STUDIO_FIXED_TEAM_ENABLED', 'STUDIO_EXECUTION_STRATEGIES_ENABLED'):
             self.assertEqual(platform[flag], 'true')
             self.assertEqual(self.component('platform', **{flag: 'false'})[flag], 'false')
         runtime = runtime_environment({}, root=self.state, state=self.state, identity=self.identity,
@@ -119,9 +115,8 @@ class NativePreviewTest(unittest.TestCase):
                                               ('control', 'gateway', 'scheduler', 'mcp', 'web', 'mobile'))):
             self.assertNotIn(self.user['token'], env.values())
             self.assertNotIn(self.admin['token'], env.values())
-            if env is not platform and env is not data:
-                self.assertTrue(NATIVE_KEYS.isdisjoint(env))
-                self.assertNotIn(platform[NATIVE_RESOURCE], env.values())
+            self.assertTrue(NATIVE_KEYS.isdisjoint(env))
+            self.assertNotIn(self.lease['nativeResourceToken'], env.values())
 
     def test_reject_admin_or_other_account_for_runtime(self):
         valid = {'username': 'synthetic', 'roles': ['user'], 'userId': 'worker', 'isAdmin': False}

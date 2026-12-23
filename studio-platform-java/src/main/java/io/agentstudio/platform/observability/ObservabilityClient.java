@@ -32,10 +32,11 @@ import javax.crypto.spec.SecretKeySpec;
 
 /** No browser credentials, system proxies, redirects, shared responses or automatic fallback. */
 final class ObservabilityClient {
-    private static final Duration TIMEOUT = Duration.ofSeconds(10);
-    private static final int MAX_BYTES = 8 * 1024 * 1024;
+    private final Duration timeout;
+    private final int maxBytes;
     private final URI origin;
     private final SecretKeySpec key;
+    private final TurnAccess turns;
     private final HttpClient http;
 
     ObservabilityClient(PlatformConfiguration config) {
@@ -48,10 +49,14 @@ final class ObservabilityClient {
         if (secret.strip().getBytes(UTF_8).length < 32)
             throw new IllegalArgumentException("STUDIO_OBS_PROXY_SECRET requires 32 bytes");
         key = new SecretKeySpec(secret.getBytes(UTF_8), "HmacSHA256");
+        turns = TurnAccess.from(config);
+        var settings = config.settings();
+        timeout = Duration.ofMillis(settings.obsTimeoutMs());
+        maxBytes = settings.obsMaxResponseBytes();
         http =
                 HttpClient.newBuilder()
                         .proxy(HttpClient.Builder.NO_PROXY)
-                        .connectTimeout(Duration.ofSeconds(3))
+                        .connectTimeout(Duration.ofMillis(settings.obsConnectTimeoutMs()))
                         .followRedirects(HttpClient.Redirect.NEVER)
                         .build();
     }
@@ -63,10 +68,9 @@ final class ObservabilityClient {
             throw fail(400, "INVALID_OBSERVABILITY_ROUTE");
         URI target = URI.create(origin.resolve(route).toASCIIString());
         String timestamp = Long.toString(seconds);
-        String message =
+        String canonical =
                 String.join(
                         "\n",
-                        "studio-obs-v1",
                         "GET",
                         target.getRawPath(),
                         Objects.toString(target.getRawQuery(), ""),
@@ -78,18 +82,19 @@ final class ObservabilityClient {
         try {
             Mac mac = Mac.getInstance(key.getAlgorithm());
             mac.init(key);
-            String signature = HexFormat.of().formatHex(mac.doFinal(message.getBytes(UTF_8)));
-            return HttpRequest.newBuilder(target)
-                    .timeout(TIMEOUT)
+            String signature = HexFormat.of().formatHex(
+                    mac.doFinal(("studio-obs-v1\n" + canonical).getBytes(UTF_8)));
+            var request = HttpRequest.newBuilder(target)
+                    .timeout(timeout)
                     .header("Accept", "application/json")
                     .header("X-Studio-Tenant", scope.tenantId())
                     .header("X-Studio-Workspace", scope.workspaceId())
                     .header("X-Studio-Subject", scope.userId())
                     .header("X-Studio-Timestamp", timestamp)
                     .header("X-Studio-Nonce", nonce.toString())
-                    .header("X-Studio-Signature", signature)
-                    .GET()
-                    .build();
+                    .header("X-Studio-Signature", signature);
+            if (turns.enabled()) request.header(TurnAccess.HEADER, turns.sign(canonical));
+            return request.GET().build();
         } catch (java.security.GeneralSecurityException unavailable) {
             throw fail(503, "OBSERVABILITY_SIGNATURE_UNAVAILABLE");
         }
@@ -105,13 +110,13 @@ final class ObservabilityClient {
                                 part ->
                                         part.ifPresent(
                                                 chunk -> {
-                                                    if (chunk.length > MAX_BYTES - bytes.size())
+                                                    if (chunk.length > maxBytes - bytes.size())
                                                         throw new IllegalStateException(
                                                                 "Response too large");
                                                     bytes.writeBytes(chunk);
                                                 })));
         try {
-            HttpResponse<Void> response = pending.get(TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
+            HttpResponse<Void> response = pending.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
             var headers = response.headers();
             if (!headers.allValues("X-Studio-Tenant").equals(List.of(scope.tenantId()))
                     || !headers.allValues("X-Studio-Workspace").equals(List.of(scope.workspaceId()))

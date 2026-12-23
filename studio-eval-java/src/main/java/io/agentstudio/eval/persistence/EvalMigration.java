@@ -4,6 +4,9 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import io.agentstudio.eval.config.EvalProperties;
+import io.agentstudio.eval.config.EvalSettings;
+import io.agentstudio.eval.context.EvalScope;
 import io.agentstudio.eval.security.EvalAccessGuard;
 import io.agentstudio.eval.security.SecretScrubber;
 
@@ -56,7 +59,6 @@ public final class EvalMigration {
                     "studio_eval_skill_run");
     private static final Set<String> FREE_TEXT =
             Set.of("name", "description", "skill_name", "reviewer", "comment");
-    private static final int BATCH = 32;
 
     public record Report(long businessRows, long valueRows, String sha256) {}
 
@@ -69,7 +71,12 @@ public final class EvalMigration {
     private final boolean copy;
     private long nodes;
 
-    private EvalMigration(boolean copy, Collection<String> secrets) {
+    private final int batchSize;
+    private final EvalValues values;
+
+    private EvalMigration(boolean copy, Collection<String> secrets, int batchSize, EvalValues values) {
+        this.batchSize = batchSize;
+        this.values = values;
         this.copy = copy;
         this.secrets = secrets;
     }
@@ -78,30 +85,21 @@ public final class EvalMigration {
         try {
             String action = args.length == 0 ? "dry-run" : args[0];
             require(args.length <= 1 && Set.of("dry-run", "copy-frozen").contains(action));
-            String url = setting("STUDIO_EVAL_DB_URL");
-            String user = setting("STUDIO_EVAL_DB_USER");
-            String password = setting("STUDIO_EVAL_DB_PASSWORD");
-            String source = setting("STUDIO_EVAL_MIGRATION_SOURCE");
+            EvalProperties props = EvalProperties.offline();
+            String url = props.dbUrl();
+            String user = props.dbUser();
+            String password = props.dbPassword();
+            String source = props.migrationSource();
             var match = URL.matcher(url);
             require(match.matches() && source.matches(DATABASE) && !match.group(1).equals(source));
             require(
                     user.matches("[A-Za-z0-9_.-]{1,32}")
                             && !Set.of("root", "sa").contains(user.toLowerCase(Locale.ROOT))
                             && !password.isBlank());
-            int node = Integer.parseInt(setting("STUDIO_SNOWFLAKE_NODE"));
-            require(node > 0);
-            EvalIds.configure(node);
+            EvalIds.configure(props.snowflakeNode());
             var db = new UnpooledDataSource("com.mysql.cj.jdbc.Driver", url, user, password);
-            Report report =
-                    migrate(
-                            db,
-                            source,
-                            "copy-frozen".equals(action),
-                            List.of(
-                                    password,
-                                    setting("STUDIO_EVAL_JUDGE_API_KEY"),
-                                    setting("STUDIO_PLATFORM_TOKEN"),
-                                    setting("STUDIO_OBSERVABILITY_TOKEN")));
+            Report report = migrate(db, source, "copy-frozen".equals(action),
+                    props.redactionSecrets(), props.database());
             System.out.println(action + " " + report);
         } catch (Exception invalid) {
             // Driver and parser errors may contain source records or connection details.
@@ -112,35 +110,30 @@ public final class EvalMigration {
         }
     }
 
-    private static String setting(String name) {
-        return System.getenv().getOrDefault(name, "");
-    }
-
-    static Report migrate(
-            DataSource target, String source, boolean copy, Collection<String> secrets)
-            throws Exception {
+    static Report migrate(DataSource target, String source, boolean copy, Collection<String> secrets,
+            EvalSettings.Database database) throws Exception {
         require(source != null && source.matches(DATABASE));
         EvalSchemaInitializer.verifyTables(target);
-        var job = new EvalMigration(copy, secrets);
-        return new EvalOrm(target)
-                .inTransaction(
-                        session -> {
-                            try {
-                                var c = session.getConnection();
-                                checkDatabases(c, source);
-                                for (String table : EvalSchemaInitializer.REQUIRED_TABLES)
-                                    require(count(c, table) == 0);
-                                Report report = job.scan(session, source + ".");
-                                if (copy) {
-                                    require(count(c, VALUES) == report.valueRows());
-                                    require(report.equals(job.scan(session, "")));
-                                }
-                                return report;
-                            } catch (Exception error) {
-                                throw new IllegalStateException(
-                                        "Evaluation migration validation failed");
-                            }
-                        });
+        var orm = EvalOrm.standalone(target, database);
+        var job = new EvalMigration(copy, secrets, database.migrationBatch(), orm.values());
+        return orm.inTransaction(
+                session -> {
+                    try {
+                        var c = session.getConnection();
+                        checkDatabases(c, source);
+                        for (String table : EvalSchemaInitializer.REQUIRED_TABLES)
+                            require(count(c, table) == 0);
+                        Report report = job.scan(session, source + ".");
+                        if (copy) {
+                            require(count(c, VALUES) == report.valueRows());
+                            require(report.equals(job.scan(session, "")));
+                        }
+                        return report;
+                    } catch (Exception error) {
+                        throw new IllegalStateException(
+                                "Evaluation migration validation failed");
+                    }
+                });
     }
 
     private static void checkDatabases(Connection c, String source) throws SQLException {
@@ -232,7 +225,7 @@ public final class EvalMigration {
                                     "SELECT * FROM "
                                             + qualified
                                             + " WHERE id>? ORDER BY id LIMIT "
-                                            + BATCH);
+                                            + batchSize);
                     var write = copy && legacy ? c.prepareStatement(insert) : null) {
                 while (true) {
                     int found = 0;
@@ -257,7 +250,7 @@ public final class EvalMigration {
                                         value = root(session, scope, table, rows, body);
                                     } else {
                                         value = rows.getLong(name);
-                                        body = EvalValues.read(session, scope, (Long) value);
+                                        body = values.read(session, scope, (Long) value);
                                     }
                                     digestRow.put(name, body);
                                 } else {
@@ -274,7 +267,7 @@ public final class EvalMigration {
                         }
                     }
                     seen += found;
-                    if (found < BATCH) break;
+                    if (found < batchSize) break;
                 }
             }
             require(seen == count(c, qualified));
@@ -350,7 +343,7 @@ public final class EvalMigration {
     private long store(SqlSession session, EvalScope scope, ObjectNode body) {
         var rows = EvalValues.prepare(body, secrets, null);
         nodes += rows.size();
-        return copy ? EvalValues.write(session, scope, rows) : 0L;
+        return copy ? values.write(session, scope, rows) : 0L;
     }
 
     private static void require(boolean condition) {

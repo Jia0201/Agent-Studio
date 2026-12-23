@@ -92,6 +92,37 @@ it('切换评测集和历史实验时联动用例、报告和复核目标', asyn
   expect(host.querySelector('a[download]')?.getAttribute('href')).toContain('suite-1');
 });
 
+it('还原同版本自动截短的题目，单一判定保留一致率并解释 κ 不可用', async ()=>{
+  const prefix = '物流'.repeat(24);
+  const input = prefix + '需要提供验证码吗？';
+  const item = {...suite.cases[0],name:prefix,input};
+  suites = [{...suite,cases:[item]}];
+  const report = {...experiment,
+    case_stats:experiment.case_stats.map(stat=>({...stat,case_name:prefix})),
+    trial_results:experiment.trial_results.map(t=>({...t,case_name:prefix})),
+  };
+  const original = fetch;
+  vi.stubGlobal('fetch',vi.fn(async (url:RequestInfo|URL,init?:RequestInit)=>{
+    const path = String(url).split('?')[0];
+    if (path.endsWith('/experiments')) return Response.json({items:[report]});
+    if (path.endsWith('/reviews')) return Response.json({items:[],calibration:{count:2,exact_agreement:1,cohens_kappa:null}});
+    return original(url,init);
+  }));
+  await mount();
+  await flush();
+  expect(host.querySelector('tbody .evalc-case-title')?.textContent).toBe(input);
+  expect(host.querySelector('.evalc-detail-card h2')?.textContent).toBe(input);
+  const calibration = host.querySelector('.evalc-metric-card:last-child')?.textContent;
+  expect(calibration).toContain('100%');
+  expect(calibration).toContain('判定只有一类，无法计算 κ');
+});
+
+it('在报告中保留作者自定义的用例名，未复核时不显示单一判定提示', async ()=>{
+  await mount();
+  expect(host.querySelector('.evalc-detail-card h2')?.textContent).toBe('查询订单');
+  expect(host.textContent).not.toContain('判定只有一类');
+});
+
 it.each([false,true])('不展示另一版本或其他评测集的报告，单智能体 %s',async single=>{
   suites=[{...suite,version_id:'new',revision:2}];
   await mount(single);
@@ -124,7 +155,7 @@ const version = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const deployment = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const otherVersion = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 
-function wireMachine(options:{approved?:boolean; noModel?:boolean; noVersion?:boolean; status?:'running'|'unknown'|'timeout'|'mismatch'}={}) {
+function wireMachine(options:{approved?:boolean; noModel?:boolean; noVersion?:boolean; status?:'running'|'unknown'|'timeout'|'mismatch'|'failed'}={}) {
   let requestId = '';
   let done = false;
   const plan = {scenario:'订单查询',criteria:'按接口说明状态',threshold:0.7,seeds:suite.cases};
@@ -143,6 +174,7 @@ function wireMachine(options:{approved?:boolean; noModel?:boolean; noVersion?:bo
       requestId = headers.get('Idempotency-Key') ?? '';
       if (path.endsWith('/experiments')) return Response.json({...experiment,runner:'local_simulator'});
       if (options.status === 'timeout') throw new TypeError('fetch failed');
+      if (options.status === 'failed') return Response.json({status:'failed',request_id:requestId,code:'EVALUATION_TARGET_FAILED'});
       return Response.json({status:options.status==='unknown' ? 'unknown':'running',request_id:requestId},{status:202});
     }
     if (requestId && path.endsWith('/jobs/'+requestId)) {
@@ -211,6 +243,18 @@ it('真实机评固定已确认版本、基线和模型，仅提交一次，轮�
   expect(host.textContent).toContain('judge-1');
 });
 
+it('执行服务失败时提示检查连接，不能冒充不合格回答或自动补发',async()=>{
+  wireMachine({status:'failed'});
+  await mount();
+  await flush();
+  await click('运行评测');
+  await click('确认运行');
+  await flush();
+  expect(host.textContent).toContain('请先检查执行服务连接');
+  expect(host.textContent).not.toContain('不合格回答');
+  expect(writes).toHaveLength(1);
+});
+
 it.each(['unknown','timeout','mismatch'] as const)('未知提交或错误的报告不重复派发，通过原请求号查证 %s',async status=>{
   wireMachine({status});
   await mount(true);
@@ -250,13 +294,18 @@ it('用例目录区分综合状态与每轮助手判定，忽略基线，点击�
   const results = ['good_case','review_required','not_meaningful','bad_case'].map((label,i) => ({
     ...experiment.trial_results[0],trial_index:i,transcript:{output_text:'第'+(i+1)+'轮候选回答',tool_calls:[]},
     grader_results:[{grader_name:'助手',grader_type:'llm_rubric',judge_mode:'evaluation_agent',tier:'model',
-      threshold:0.7,score:0.8,label,needs_review:i===1,meaningful:i!==2,passed:i===0,explanation:'机评依据'}],
+      threshold:0.7,score:i===0 ? 0.8 : 0.3,label,needs_review:i===1 || i===2,meaningful:i!==2,passed:i===0,explanation:'机评依据'}],
   }));
   const report={...experiment,runner:'studio_platform',trials:4,
     case_stats:[{...experiment.case_stats[0],trials:4,pass_power_k:{'4':0.1}}],
     trial_results:[{...results[3],version_label:'baseline',trial_index:0},...results]};
-  vi.mocked(fetch).mockImplementation((url,init) => String(url).includes('/v1/experiments')
-    ? Promise.resolve(Response.json({items:[report]})) : original(url,init));
+  vi.mocked(fetch).mockImplementation((url,init) => {
+    if (String(url).includes('/v1/experiments')) return Promise.resolve(Response.json({items:[report]}));
+    if (String(url).includes('/reviews') && init?.method === 'GET' && writes.length) {
+      return Promise.resolve(Response.json({items:writes.map((w,i)=>({id:String(i),...w.body})),calibration:{count:writes.length}}));
+    }
+    return original(url,init);
+  });
   await mount();
   const row=host.querySelector('tbody tr')!;
   expect(host.querySelector('thead')?.textContent).toContain('综合状态');
@@ -264,13 +313,26 @@ it('用例目录区分综合状态与每轮助手判定，忽略基线，点击�
   expect(row.textContent).toContain('波动');
   const decisions = [...row.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')];
   expect(decisions.map(b=>b.textContent)).toEqual([
-    '第 1 轮 · 优质回答','第 2 轮 · 待人工复核','第 3 轮 · 无评测意义','第 4 轮 · 不合格回答',
+    '第 1 轮 · 优质回答','第 2 轮 · 待人工复核','第 3 轮 · 无评测意义 · 待复核','第 4 轮 · 不合格回答',
   ]);
+  const counts = host.querySelector('[aria-label="候选机评判定分布"]')!;
+  expect([...counts.querySelectorAll('.obs-pill')].map(el=>el.textContent))
+    .toEqual(['优质回答 1','不合格回答 1','建议人工复核 1','无评测意义 1']);
   await flush(()=>decisions[1].click());
   expect(host.textContent).toContain('第2轮候选回答');
   expect(decisions[1].getAttribute('aria-pressed')).toBe('true');
   await click('人工不通过');
   expect(writes[0].body).toMatchObject({case_id:'lookup',trial_index:1,passed:false});
+  await flush();
+  expect(decisions[1].getAttribute('aria-label')).toContain('建议人工复核 · 已复核');
+  expect(host.querySelector('.evalc-detail-card')?.textContent).not.toContain('待人工复核');
+  expect(decisions[2].textContent).toContain('待复核');
+  await flush(()=>decisions[2].click());
+  await click('人工不通过');
+  await flush();
+  expect(decisions[2].getAttribute('aria-label')).toContain('无评测意义 · 已复核');
+  expect(host.querySelector('.evalc-detail-card')?.textContent).not.toContain('待复核');
+  expect(counts.textContent).toContain('不合格回答 1');
 });
 
 it('离线实验不显示助手判定',async()=>{

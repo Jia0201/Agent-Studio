@@ -24,11 +24,11 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -39,11 +39,14 @@ import java.util.concurrent.TimeUnit;
  */
 public final class MultiRuntimeHttpServer implements AutoCloseable {
     private static final ObjectMapper JSON = new ObjectMapper();
+    private static final String COMPACTION_HOOK = "/api/v1/hooks/context-compaction";
+    private static final String GATEWAY_POLICY = "/api/v1/gateway-policy";
 
     private final HttpServer server;
-    private final ExecutorService executor;
+    private final ThreadPoolExecutor executor;
     private final RuntimeRegistry registry;
     private final RuntimeAccess access;
+    private final GatewayPolicy policy;
 
     public MultiRuntimeHttpServer(String host, int port, RuntimeRegistry registry) throws IOException {
         this(host, port, registry, RuntimeAccess.load(host, Map.of()));
@@ -51,11 +54,17 @@ public final class MultiRuntimeHttpServer implements AutoCloseable {
 
     MultiRuntimeHttpServer(String host, int port, RuntimeRegistry registry, RuntimeAccess access)
             throws IOException {
+        this(host, port, registry, access, new GatewayPolicy(Set.of()));
+    }
+
+    MultiRuntimeHttpServer(String host, int port, RuntimeRegistry registry, RuntimeAccess access,
+            GatewayPolicy policy) throws IOException {
         this.registry = registry;
         this.access = access;
-        this.server = HttpServer.create(new InetSocketAddress(host, port), 128);
+        this.policy = policy;
+        this.server = HttpServer.create(new InetSocketAddress(host, port), GatewayPolicy.HTTP_BACKLOG);
         this.executor =
-                new java.util.concurrent.ThreadPoolExecutor(0, 64, 30, TimeUnit.SECONDS,
+                new ThreadPoolExecutor(0, 64, 30, TimeUnit.SECONDS,
                         new java.util.concurrent.SynchronousQueue<>(),
                         r -> {
                             Thread t = new Thread(r, "studio-multi-runtime-http");
@@ -78,13 +87,15 @@ public final class MultiRuntimeHttpServer implements AutoCloseable {
         try {
             String path = exchange.getRequestURI().getPath();
             String method = exchange.getRequestMethod();
-            boolean scopedSessions = registry.scopedSessions();
-            String prefix = "/internal/isolated";
+            String prefix = GatewayPolicy.SCOPED_PREFIX;
             boolean scopedPath = path.startsWith(prefix + "/api/");
-            if (scopedSessions && scopedPath) path = path.substring(prefix.length());
+            // Settings always use the scoped control plane, even with session isolation off.
+            String route = scopedPath ? path.substring(prefix.length()) : path;
+            boolean scopedSessions = registry.scopedSessions() || COMPACTION_HOOK.equals(route)
+                    || GATEWAY_POLICY.equals(route);
+            if (scopedSessions) path = route;
 
-
-            if ("/healthz".equals(path) && "GET".equals(method)) {
+            if (GatewayPolicy.HEALTH.equals(path) && "GET".equals(method)) {
                 ObjectNode health = JSON.createObjectNode();
                 health.put("status", "up");
                 health.put("service", "studio-agent-java-runtime");
@@ -97,7 +108,7 @@ public final class MultiRuntimeHttpServer implements AutoCloseable {
                 return;
             }
 
-            if ("/api/v1/runtimes".equals(path) && "GET".equals(method)) {
+            if (GatewayPolicy.CATALOGUE.equals(path) && "GET".equals(method)) {
                 writeJson(exchange, 200, registry.publicCatalog());
                 return;
             }
@@ -111,7 +122,6 @@ public final class MultiRuntimeHttpServer implements AutoCloseable {
                 safeError(exchange, 401, "RUNTIME_AUTH_REQUIRED");
                 return;
             }
-            Map<String, String> query = parseQuery(exchange.getRequestURI().getRawQuery());
             String owner = null;
             if (scopedSessions && !path.startsWith("/api/v1/namespaces")) {
                 var owners = exchange.getRequestHeaders().get("X-Studio-Owner");
@@ -122,6 +132,22 @@ public final class MultiRuntimeHttpServer implements AutoCloseable {
                 }
                 owner = owners.get(0);
             }
+            if (GATEWAY_POLICY.equals(path)) {
+                if (!"GET".equals(method)) {
+                    exchange.getResponseHeaders().set("Allow", "GET");
+                    safeError(exchange, 405, "METHOD_NOT_ALLOWED");
+                } else if (exchange.getRequestURI().getRawQuery() != null || exchange.getRequestBody().read() != -1) {
+                    safeError(exchange, 400, "INVALID_RUNTIME_REQUEST");
+                } else {
+                    writeJson(exchange, 200, policy.snapshot(server.getAddress(), executor.getMaximumPoolSize(), registry));
+                }
+                return;
+            }
+            if (COMPACTION_HOOK.equals(path)) {
+                compactionHook(exchange, method, owner);
+                return;
+            }
+            Map<String, String> query = parseQuery(exchange.getRequestURI().getRawQuery());
             if ((path.startsWith("/api/v1/agents") || path.startsWith("/api/v1/chats")
                     || path.startsWith("/api/v1/sessions") || path.startsWith("/api/workspaces"))
                     && !RuntimeAccess.validScope(query)) {
@@ -302,6 +328,22 @@ public final class MultiRuntimeHttpServer implements AutoCloseable {
                 return;
             }
 
+            if (path.matches("/api/v1/chats/[^/]+/configuration") && "POST".equals(method)) {
+                var chat = registry.resolve(path.split("/")[4], owner, true);
+                if (!registry.durable() || !RuntimeAccess.owns(chat, query) || !owns(chat, owner)) {
+                    writeJson(exchange, 404, JSON.createObjectNode().put("error", "CHAT_NOT_FOUND"));
+                    return;
+                }
+                var body = readJson(exchange);
+                if (!body.isObject() || body.size() != 2) throw new IllegalArgumentException();
+                var rebound = registry.rebind(chat.chatId(), owner,
+                        body.path("previousAgentId").textValue(), body.path("agentId").textValue());
+                writeJson(exchange, 200, JSON.createObjectNode().put("chatId", rebound.chatId())
+                        .put("sessionId", rebound.sessionId()).put("agentId", rebound.agentId())
+                        .put("runtime", rebound.runtimeKind().id()).put("engine", rebound.engineId()));
+                return;
+            }
+
             if (path.matches("/api/v1/chats/[^/]+/turns") && "POST".equals(method)) {
                 String chatId = path.split("/")[4];
                 RuntimeChatSession session = registry.resolve(chatId, owner, true);
@@ -309,9 +351,24 @@ public final class MultiRuntimeHttpServer implements AutoCloseable {
                     writeJson(exchange, 404, JSON.createObjectNode().put("error", "CHAT_NOT_FOUND"));
                     return;
                 }
-                RuntimeAgentSpec spec =
-                        registry.sessionSpec(session);
                 JsonNode body = readJson(exchange);
+                String expectedAgentId = body.path("expectedAgentId").textValue();
+                String versionId = body.path("applicationVersionId").textValue();
+                if (body.has("applicationVersionId") && (!"execution".equals(registry.sessionMode())
+                        || expectedAgentId == null || expectedAgentId.isBlank() || versionId == null
+                        || !UUID.fromString(versionId).toString().equals(versionId)))
+                    throw new IllegalArgumentException();
+                if (body.has("expectedAgentId") && !session.agentId().equals(expectedAgentId)) {
+                    session = registry.refresh(session, owner);
+                    if (!session.agentId().equals(expectedAgentId)) {
+                        if (versionId != null) {
+                            safeError(exchange, 409, "RUNTIME_BINDING_MISMATCH");
+                            return;
+                        }
+                        throw new IllegalStateException("RUNTIME_BINDING_MISMATCH");
+                    }
+                }
+                RuntimeAgentSpec spec = registry.sessionSpec(session);
                 String message = body.path("message").asText("");
                 AgentRuntimeEngine engine = registry.engine(session.runtimeKind());
                 if ((body.has("fileContext") || body.has("scriptContext"))
@@ -319,7 +376,7 @@ public final class MultiRuntimeHttpServer implements AutoCloseable {
                     throw new IllegalArgumentException();
                 JsonNode receipt = engine instanceof IsolatedRuntimeEngine sandbox
                         ? sandbox.submitTurn(session, spec, message, registry.eventStore(),
-                                body.get("fileContext"), body.get("scriptContext"))
+                                body.get("fileContext"), body.get("scriptContext"), versionId)
                         : engine.submitTurn(session, spec, message, registry.eventStore());
                 writeJson(exchange, 202, receipt);
                 return;
@@ -647,6 +704,16 @@ public final class MultiRuntimeHttpServer implements AutoCloseable {
         String agentKey = body.path("agentKey").asText(id);
         String displayName =
                 firstNonBlank(body.path("displayName").asText(""), def.path("name").asText("Agent"));
+        String workspaceId = def.path("workspaceId").asText("");
+        if (!workspaceId.isBlank() && !def.path("definitionFiles").isEmpty())
+            throw new IllegalArgumentException("Ambiguous workspace");
+        Map<String, String> files = new LinkedHashMap<>(registry.workspaceFiles(
+                tenant, namespace, workspaceId, def.path("workspaceBinding")));
+        return pinnedSpec(tenant, namespace, id, agentKey, displayName, def, files);
+    }
+
+    static RuntimeAgentSpec pinnedSpec(String tenant, String namespace, String id, String agentKey,
+            String displayName, JsonNode def, Map<String,String> files) {
         String modelId = def.path("model").asText("");
         String systemPrompt = def.path("system").asText("");
         int maxIters = def.path("maxIters").asInt(8);
@@ -682,10 +749,6 @@ public final class MultiRuntimeHttpServer implements AutoCloseable {
                             m.path("timeout").asText("PT15S")));
         }
 
-        if (!workspaceId.isBlank() && !def.path("definitionFiles").isEmpty())
-            throw new IllegalArgumentException("Ambiguous workspace");
-        Map<String, String> files = new LinkedHashMap<>(registry.workspaceFiles(
-                tenant, namespace, workspaceId, def.path("workspaceBinding")));
         if (def.path("definitionFiles").isObject()) {
             def.path("definitionFiles")
                     .fields()
@@ -708,8 +771,51 @@ public final class MultiRuntimeHttpServer implements AutoCloseable {
                 def);
     }
 
+    private void compactionHook(HttpExchange exchange, String method, String owner) throws IOException {
+        if (!"execution".equals(registry.sessionMode()) || owner == null) {
+            safeError(exchange, 503, "HOOK_RUNTIME_UNAVAILABLE");
+            return;
+        }
+        if (!registry.durable()) {
+            safeError(exchange, 503, "HOOK_STORAGE_UNAVAILABLE");
+            return;
+        }
+        if (exchange.getRequestURI().getRawQuery() != null || !("GET".equals(method) || "PUT".equals(method))) {
+            safeError(exchange, 400, "HOOK_CONFIG_INVALID");
+            return;
+        }
+        JsonNode update = null;
+        try {
+            byte[] raw = exchange.getRequestBody().readNBytes(1025);
+            if ("PUT".equals(method)) {
+                if (raw.length == 0 || raw.length > 1024) throw new IllegalArgumentException();
+                update = SessionNode.JSON.readTree(raw);
+                if (!update.isObject() || update.size() != 2 || !update.path("enabled").isBoolean()
+                        || !update.path("revision").isIntegralNumber() || !update.path("revision").canConvertToLong()
+                        || update.path("revision").longValue() < 0
+                        || update.path("revision").longValue() > 9007199254740991L)
+                    throw new IllegalArgumentException();
+            } else if (raw.length != 0) throw new IllegalArgumentException();
+        } catch (IOException | IllegalArgumentException invalid) {
+            safeError(exchange, 400, "HOOK_CONFIG_INVALID");
+            return;
+        }
+        JsonNode result;
+        try {
+            var store = registry.historyStore();
+            result = update == null ? store.compactionHook(owner) :
+                    store.setCompactionHook(owner, update.get("enabled").booleanValue(), update.get("revision").longValue());
+        } catch (IllegalStateException rejected) {
+            if ("HOOK_REVISION_CONFLICT".equals(rejected.getMessage()))
+                safeError(exchange, 409, "HOOK_REVISION_CONFLICT");
+            else safeError(exchange, 503, "HOOK_STORAGE_UNAVAILABLE");
+            return;
+        }
+        writeJson(exchange, 200, result);
+    }
+
     private JsonNode readJson(HttpExchange exchange) throws IOException {
-        int limit = 8 << 20;
+        int limit = GatewayPolicy.SCOPED_JSON_MAX_BYTES;
         byte[] raw = registry.scopedSessions() ? exchange.getRequestBody().readNBytes(limit + 1)
                 : exchange.getRequestBody().readAllBytes();
         if (registry.scopedSessions() && raw.length > limit) throw new IllegalArgumentException();

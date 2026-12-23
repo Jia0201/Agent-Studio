@@ -75,6 +75,8 @@ public class PlatformMigrationTest {
         assertEquals(69, tables);
         assertEquals(29, ddl.lines().filter(line -> line.contains(" VIEW ")).count());
         var sql = PlatformBaseline.ddl("studio_fixture");
+        assertTrue(sql.contains("CREATE TABLE studio_skill_detail ("));
+        assertFalse(sql.contains("skill_type"));
         assertTrue(sql.startsWith("CREATE DATABASE studio_fixture "));
         assertTrue(sql.contains("CREATE DATABASE studio_fixture_evt1 "));
         assertFalse(sql.contains("IF NOT EXISTS"));
@@ -146,6 +148,26 @@ public class PlatformMigrationTest {
         return db.read(c -> number(one(c, "SELECT COUNT(*) AS n FROM " + source), "n"));
     }
 
+    /** Exercise both upgrade phases only in the newly provisioned, empty fixture. */
+    private static void verifySkillSchemaTransitions(HikariDataSource pool) throws Exception {
+        String scripts = "platform/skill-unification/";
+        try (var c = pool.getConnection(); var statement = c.createStatement()) {
+            assertTrue(c.getCatalog().matches("studio_fixture_[0-9a-f]{32}_new"));
+            assertEquals(0, number(one(c, "SELECT COUNT(*) AS n FROM studio_skill_detail"), "n"));
+            assertEquals(PlatformSchema.CURRENT, PlatformSchema.check(pool));
+            statement.execute(file(scripts + "rollback-02.sql"));
+            statement.execute(file(scripts + "rollback-01.sql"));
+            assertEquals(PlatformSchema.LEGACY_SKILL_COLUMN, PlatformSchema.check(pool));
+            statement.execute(file(scripts + "01-expand.sql"));
+            assertEquals(PlatformSchema.CURRENT, PlatformSchema.check(pool));
+            statement.execute(file(scripts + "02-contract.sql"));
+            assertEquals(PlatformSchema.CURRENT, PlatformSchema.check(pool));
+            assertNull(one(c, "SELECT column_name FROM information_schema.columns "
+                    + "WHERE table_schema=DATABASE() AND table_name='studio_skill_detail' "
+                    + "AND column_name='skill_type'"));
+        }
+    }
+
     @Test
     @EnabledIfEnvironmentVariable(named = "STUDIO_FIXTURE_MYSQL_PORT", matches = "[0-9]+")
     void mysqlBaselineAuthAndBusinessHistory() throws Exception {
@@ -159,6 +181,7 @@ public class PlatformMigrationTest {
                 if (!sql.isBlank()) stmt.execute(sql);
         }
         try (var next = pool(target)) {
+            verifySkillSchemaTransitions(next);
             var db = new Jdbc(next, PlatformSchema.check(next));
             try (var c = db.connection()) {
                 ModelEventShards.check(c);

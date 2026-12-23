@@ -1,0 +1,26 @@
+
+.studio-page-viewport .as-resources-page:has(.skill-directory) {
+  display: grid;
+  height: 100%;
+  grid-template-rows: minmax(0, 1fr);
+}
+.as-workspace:has(.skill-directory), .as-workspace__main:has(.skill-directory) {height: 100%; min-height: 0}
+.skill-directory {container: skill-directory / inline-size}
+.skill-directory .studio-search-field > svg {width: 14px; pointer-events: none}
+.skill-directory .studio-resource-icon {flex: none}
+.skill-directory .studio-resource-icon svg {width: 18px; height: 18px}
+.skill-directory .studio-app-card h2 button {display: block; max-width: 100%; text-align: left}
+.skill-directory .studio-app-card h2 button:hover {text-decoration: underline}
+.skill-directory .studio-app-card > p {overflow-wrap: anywhere}
+.skill-directory-actions {display: flex; gap: inherit; margin-left: auto; align-items: center}
+.skill-directory .skill-directory-actions .btn {min-height: 36px}
+.skill-directory-actions .studio-refresh {width: 36px}
+@container skill-directory (max-width: 870px) {
+  .skill-directory .studio-content-toolbar > .studio-search-field {flex: 1 1 0}
+  .skill-directory-actions {width: 100%; flex-wrap: wrap; justify-content: flex-end}
+}
+@container skill-directory (max-width: 450px) {
+  .skill-directory-actions {gap: 6px}
+  .skill-directory .skill-directory-actions .btn {flex: 1; padding-inline: 5px; gap: 4px; font-size: 12px}
+  .skill-directory .skill-directory-actions .studio-refresh {flex: none}
+}

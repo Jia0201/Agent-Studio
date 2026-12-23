@@ -5,7 +5,7 @@ import { clientUuid } from '@/shared/lib/uuid';
 import { useSessionFiles } from '@/shared/ui/SessionFiles';
 import { controlledSessionMode } from '@agent-studio/contracts/legacy/agent/sandbox';
 import { commitStudioLocation, currentPathname, currentSearchParams, HOME_HREF } from '@/router';
-import { creationExecution, initialExecution } from '@/features/agents/creation/execution';
+import { creationExecution, initialExecution, newApplicationExecution } from '@/features/agents/creation/execution';
 import {
   builderError, builderExecutionError, changedFields, draftChanged, emptyDraft, needsVerification, sessionPath, sessionsPath, submitCommand,
   type BuilderRecord, type Command, type Draft, type Mode, type Session, type SessionIndex,
@@ -34,7 +34,6 @@ export function useBuilder(active: boolean, initialSession?: Session) {
     enabled: active, retry: false, staleTime: 0,
   });
   const [selectedMode, selectMode] = useState<Mode>();
-  const [model, selectModel] = useState<string>();
   const [current, setCurrent] = useState(initialSession);
   const files = useSessionFiles(active && controlledSessionMode(index.data?.sandboxMode)
     ? JSON.stringify([actor?.workspaceId, actor?.userId, current?.id]) : null, true);
@@ -61,9 +60,9 @@ export function useBuilder(active: boolean, initialSession?: Session) {
   const inflight = useRef<AbortController | null>(null);
   const preference = selectedMode ?? index.data?.preference ?? 'smart';
   const choices = index.data?.models ?? [];
-  const selection = model ?? index.data?.defaultDeploymentId ?? (choices.length === 1 ? choices[0].id : '');
+  const selection = index.data?.defaultDeploymentId ?? (choices.length === 1 ? choices[0].id : '');
   const modelId = choices.some(m => m.id === selection) ? selection : '';
-  const loadingDefault = !model && index.isFetching && !current;
+  const loadingDefault = index.isFetching && !current;
   const local = changes(current, edited);
   const session = busy?.starting ?? (current && local ? { ...current, draft: local } : current);
   const locked = queued || (!!busy && !busy.background) || !!unknown || !!conflict;
@@ -88,7 +87,6 @@ export function useBuilder(active: boolean, initialSession?: Session) {
     const newerEdit = request?.action === 'edit' && latest.current !== request.submitted;
     if (newerEdit) pauseSync(false);
     else if (request?.action !== 'mode') setEdited(undefined);
-    if (request?.action === 'start') selectModel(undefined);
     if (request?.action === 'start' || request?.action === 'message') {
       files.clear();
       setInput('', request.action === 'start' ? '' : request.id);
@@ -132,12 +130,14 @@ export function useBuilder(active: boolean, initialSession?: Session) {
     if (command.action === 'mode' && command.mode === base?.mode) return;
     if (command.action === 'save') {
       const value = draft ?? base?.draft;
-      if (!base || !value?.deploymentId || !value.name.trim() || !draftChanged({...base, draft: value})
-        || builderExecutionError(value, index.data?.sandboxMode)) return;
-      if (!value.execution && !base.application) command = {...command, draft: {...value, execution: initialExecution()}};
+      if (!base || !value || (!value.deploymentId && (index.data?.sandboxMode !== 'execution' || (!!base.application && !value.execution?.modelRoles)))
+        || !value.name.trim() || !draftChanged({...base, draft: value})
+        || builderExecutionError(value, index.data?.sandboxMode, index.data?.models)) return;
+      if (!base.application && (!value.execution || (index.data?.sandboxMode === 'execution' && !value.execution.modelRoles)))
+        command = {...command, draft: {...value, execution:newApplicationExecution(value.execution ?? initialExecution(), index.data?.sandboxMode)}};
     }
     if ('draft' in command && command.draft?.execution) {
-      if (builderExecutionError(command.draft, index.data?.sandboxMode)) return;
+      if (builderExecutionError(command.draft, index.data?.sandboxMode, index.data?.models)) return;
       const execution = creationExecution(command.draft.execution, {allowSupervisorMembers:true});
       command = { ...command, draft: {...command.draft, execution} };
     }
@@ -183,7 +183,7 @@ export function useBuilder(active: boolean, initialSession?: Session) {
 
   useEffect(() => {
     if (!active || !local || current?.pending || busy || locked || syncPaused ||
-      builderExecutionError(local, index.data?.sandboxMode) || local.systemPrompt.length > 32000) return;
+      builderExecutionError(local, index.data?.sandboxMode, index.data?.models) || local.systemPrompt.length > 32000) return;
     const timer = window.setTimeout(() => {
       if (inflight.current || waiting.current || latest.current !== local) return;
       const operation = submit({action: 'edit', draft: local}, true);
@@ -277,7 +277,7 @@ export function useBuilder(active: boolean, initialSession?: Session) {
     setConflict(undefined);
   }
   return {
-    index, session, preference, modelId, loadingDefault, selectModel, openSession, error, busy, locked,
+    index, session, preference, modelId, loadingDefault, openSession, error, busy, locked,
     conflict, resolveConflict, unknown, setEdited, modified: !!local, syncPaused,
     refresh: unknown ? () => read(unknown.id, unknown) : failedRead ? () => openSession(failedRead) : undefined,
     stopChecking: unknown && unresolved ? () => {

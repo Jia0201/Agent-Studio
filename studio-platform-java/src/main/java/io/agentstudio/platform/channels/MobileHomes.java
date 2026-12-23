@@ -9,6 +9,7 @@ import io.agentstudio.contracts.ContractValidator;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.identity.WorkspaceScope;
 import io.agentstudio.platform.persistence.ConfigurationStore;
+import io.agentstudio.platform.persistence.PlatformOrm;
 import io.agentstudio.platform.resources.ResourceMutations;
 import io.agentstudio.platform.resources.Resources;
 
@@ -127,6 +128,63 @@ public final class MobileHomes {
 
     public Object list(Accounts.Actor a) throws Exception {
         return Map.of("items", directory(WorkspaceScope.member(a), null));
+    }
+
+    Map<String, Object> customPage(WorkspaceScope scope, ExperienceDirectoryQuery query)
+            throws Exception {
+        String match = "h.template_key IS NULL" + switch (query.status()) {
+            case "all" -> "";
+            case "published" -> " AND pub.version_id IS NOT NULL";
+            case "draft" -> " AND pub.version_id IS NULL";
+            default -> throw fail(400, "INVALID_MOBILE_HOME_QUERY");
+        };
+        var filters = new ArrayList<Object>();
+        if (!query.search().isBlank()) {
+            // Match the combined name, title and localized style labels shown in the workbench.
+            match += """
+                     AND LOWER(CONCAT(h.home_name,' ',h.home_title,' ',
+                         CASE h.style_code WHEN 'doubao' THEN '豆包' WHEN 'qwen' THEN '千问'
+                              ELSE h.style_code END)) LIKE ? ESCAPE '!'
+                    """;
+            filters.add(ExperienceDirectoryQuery.pattern(query.search().strip().toLowerCase(Locale.ROOT)));
+        }
+        String condition = "r.id IS NOT NULL AND " + match;
+        return resources.db.tx(c -> {
+            long now = System.currentTimeMillis();
+            var args = new ArrayList<Object>();
+            String from = """
+                     FROM (%s) sc
+                     LEFT JOIN (studio_res_item_view r
+                         JOIN studio_res_version_view v ON v.resource_id=r.id AND v.revision=r.revision
+                         JOIN studio_mobile_home h ON h.version_id=v.id)
+                         ON r.tenant_id=sc.tenant_id AND r.space_id=sc.space_id AND r.owner_id=sc.user_id
+                         AND r.kind='mobile-home' AND r.deleted=FALSE
+                     LEFT JOIN (studio_res_item_view p
+                         JOIN studio_res_version_view pv ON pv.resource_id=p.id AND pv.revision=p.revision
+                         JOIN studio_home_publication pub ON pub.version_id=pv.id)
+                         ON p.tenant_id=r.tenant_id AND p.space_id=r.space_id AND p.owner_id=r.owner_id
+                         AND p.kind='mobile-publication' AND p.deleted=FALSE AND pub.home_id=r.id
+                    """.formatted(scope.authority(args, now));
+            // Keep one scoped aggregate for an empty or overflow page. A revoked session has none.
+            var countArgs = new ArrayList<>(filters);
+            countArgs.addAll(args);
+            var counts = rows(c, "SELECT sc.last_seen,COUNT(h.template_key) AS templates,"
+                    + "COUNT(CASE WHEN " + condition + " THEN 1 END) AS total"
+                    + from + " GROUP BY sc.last_seen", countArgs.toArray());
+            scope.verify(c, counts, now);
+            long total = number(counts.get(0), "total");
+            var items = new ArrayList<JsonNode>();
+            if (query.offset() < total) {
+                args.addAll(filters);
+                String sql = "SELECT r.id,v.revision,r.created_at AS home_created_at,v.id AS version_id,"
+                        + "v.body_json,pv.body_json AS publication" + from
+                        + " WHERE " + condition + " ORDER BY r.created_at,r.id";
+                for (var row : PlatformOrm.page(c, sql, args, query.offset(), query.pageSize()))
+                    items.add(directoryRecord(row));
+            }
+            return Map.of("items", items, "total", total, "page", query.page(),
+                    "pageSize", query.pageSize(), "templateCount", number(counts.get(0), "templates"));
+        });
     }
 
     public List<JsonNode> directory(WorkspaceScope scope, String homeId) throws Exception {

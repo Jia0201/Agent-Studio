@@ -8,6 +8,7 @@ import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.identity.DelegatedResources;
 import io.agentstudio.platform.identity.WorkspaceScope;
 import io.agentstudio.platform.transport.HttpApi;
+import io.agentstudio.platform.validation.DirectoryPageSize;
 import io.agentstudio.platform.validation.RequestFields;
 
 import java.util.*;
@@ -32,7 +33,7 @@ public final class McpWorkspaceApi {
                         query.getOrDefault("sourceType", ""),
                         query.getOrDefault("status", ""),
                         integer(query, "page", 1),
-                        integer(query, "pageSize", 12)));
+                        integer(query, "pageSize", DirectoryPageSize.DEFAULT)));
     }
 
     public HttpApi.Result handle(HttpExchange x, Accounts.Actor actor) throws Exception {

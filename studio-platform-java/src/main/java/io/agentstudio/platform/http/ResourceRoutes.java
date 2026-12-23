@@ -1,5 +1,6 @@
 package io.agentstudio.platform.http;
 
+import static io.agentstudio.platform.persistence.Jdbc.fail;
 import static io.agentstudio.platform.transport.HttpApi.ok;
 
 import com.sun.net.httpserver.HttpExchange;
@@ -29,12 +30,22 @@ public record ResourceRoutes(Accounts accounts, Resources resources) {
             return ok(new AgentApiKeys(resources).options(a));
         if (p.length == 3 && p[1].equals("agent-api-keys") && method.equals("DELETE"))
             return ok(new AgentApiKeys(resources).revoke(a, p[2]));
-        if (path.equals("/provider-catalog") && method.equals("GET")) return ok(resources.catalog);
+        if (path.equals("/provider-catalog") && method.equals("GET"))
+            return ok(new ProviderCatalog(resources).cards());
         if (p.length == 4 && p[1].equals("provider-catalog") && method.equals("POST")) {
             var catalog = new ProviderCatalog(resources);
+            if (p[3].equals("models")) {
+                x.getResponseHeaders().set("Cache-Control", "no-store");
+                if (!query.isEmpty()) throw fail(400, "INVALID_MODEL_DIRECTORY_REQUEST");
+                accounts.rate("provider-models:" + a.userId(), 60);
+                return ok(catalog.discover(p[2], HttpApi.body(x, 16384)));
+            }
             if (p[3].equals("preview")) return ok(catalog.preview(p[2], HttpApi.body(x)));
-            if (p[3].equals("import"))
-                return new Result(201, catalog.importConnection(a, p[2], HttpApi.body(x)));
+            if (p[3].equals("import")) {
+                var input = HttpApi.body(x);
+                if (input.has("source")) accounts.rate("provider-import:" + a.userId(), 30);
+                return new Result(201, catalog.importConnection(a, p[2], input));
+            }
         }
         if (path.equals("/deployments")) {
             if (method.equals("POST"))
@@ -55,8 +66,8 @@ public record ResourceRoutes(Accounts accounts, Resources resources) {
                 && p[1].equals("deployments")
                 && p[3].equals("parameter-settings")
                 && method.equals("GET"))
-            return ok(
-                    resources.parameterSettings(a, p[2], query.getOrDefault("operation", "chat")));
+            return ok(resources.parameterSettings(a, p[2], query.getOrDefault("operation", "chat"),
+                    query.get("parameterBase")));
         if (p.length == 4
                 && p[1].equals("deployments")
                 && p[3].equals("parameter-defaults")

@@ -1,0 +1,36 @@
+.trial-parameters .trial-parameter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 46%);
+  align-items: center;
+  gap: 6px 10px;
+}
+.trial-parameter .parameter-heading {
+  gap: 4px;
+  min-width: 0;
+}
+.trial-parameters .trial-parameter:has(.select-trigger) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 60%);
+}
+.trial-parameter .input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+.trial-parameter .parameter-heading:has(.btn),
+.trial-parameter :is(.textarea, .slider, .hint) {
+  grid-column: 1 / -1;
+}
+.trial-parameter .parameter-heading .btn {
+  margin-left: auto;
+}
+.trial-parameter :is(.input, .select-trigger) {
+  min-width: 0;
+  width: 100%;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.trial-parameter .input:disabled {
+  opacity: .6;
+}
+.trial-parameters .parameter-actions {
+  justify-content: flex-end;
+}

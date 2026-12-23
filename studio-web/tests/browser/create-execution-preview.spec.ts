@@ -65,12 +65,23 @@ async function openConfigurationPreview(page: Page) {
 
 test('操场创建从空表单开始，按计划组织团队并预览配置', async ({ page }) => {
   const writes = await preventWrites(page);
-  await page.goto(`${preview}?view=create`);
-  const name = page.getByRole('textbox', { name: /^名称/ });
+  await page.goto(`${preview}?view=create&isolation=execution`);
+  const name = page.locator('#member-name');
   await expect(name).toHaveValue('');
+  await expect(page.locator('.as-member-list .as-pane-scroll button')).toHaveText(['主智能体']);
+  await expect(page.locator('.as-sandbox-badge,.lucide-cpu')).toHaveCount(0);
+  await expect(page.locator('.agent-role-fields .select-trigger')).toHaveCount(3);
   await name.fill('售后服务助手');
-  await configureTeam(page);
+  await page.getByRole('button', {name:'添加成员'}).click();
+  await name.fill('订单专员');
+  await page.getByRole('button',{name:'Skills',exact:true}).click();
+  await page.getByRole('checkbox',{name:/订单信息提取/}).check();
+  await page.locator('.as-member-list').getByText('售后服务助手',{exact:true}).click();
+  await expect(page.getByRole('checkbox',{name:/订单信息提取/})).not.toBeChecked();
+  await page.getByRole('button',{name:'Agent 配置',exact:true}).click();
   await expect(name).toHaveValue('售后服务助手');
+  await page.getByText('计划执行',{exact:true}).click();
+  await page.getByText('AI Teams',{exact:true}).click();
   await openConfigurationPreview(page);
   expect(writes).toEqual([]);
 });
@@ -108,7 +119,8 @@ for (const [view, width, height] of [
     if (view !== 'create') {
       await expect(page.getByRole('switch', {name:'动态调整计划'})).toBeChecked();
       await expect(page.getByRole('switch', {name:'共享任务进度'})).toBeChecked();
-      await expect(page.getByLabel('成员 2 名称')).toHaveValue('架构师');
+      if (view === 'plan') await expect(page.getByLabel('成员 2 名称')).toHaveValue('架构师');
+      else await expect(page.locator('.as-member-list .as-pane-scroll button')).toHaveCount(4);
     }
     await expectNoHorizontalOverflow(page);
     await expect.poll(() => page.locator('.exe-settings').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
@@ -130,11 +142,12 @@ test('操场预览资源、零值上限与负责人切换', async ({page}) => {
   await leader.click();
   await page.getByRole('option', {name:'架构师'}).click();
   await expect(leader).toContainText('架构师');
-  await page.getByRole('button', {name:'移除成员 2'}).click();
-  await expect(leader).toContainText('主智能体');
-  await page.getByText('进阶配置', {exact:true}).click();
+  await leader.click();
+  await page.getByRole('option',{name:'项目负责人'}).click();
   await page.getByRole('button', {name:/MCP 工具/}).click();
   await page.getByRole('checkbox', {name:/订单查询/}).check();
+  await page.getByRole('button',{name:'Agent 配置',exact:true}).click();
+  await page.locator('summary').filter({hasText:'执行限制'}).click();
   await page.getByRole('spinbutton', {name:'Token 上限'}).fill('0');
   await page.getByRole('spinbutton', {name:'超时（秒）'}).fill('500');
   const show = page.getByRole('button',{name:'预览配置'});
@@ -147,6 +160,7 @@ test('操场预览资源、零值上限与负责人切换', async ({page}) => {
   await expect(dialog).toContainText('60 秒');
   if (process.env.STUDIO_CREATE_SCREENSHOTS) await page.screenshot({path:'output/create-review/summary.png', animations:'disabled'});
   await page.getByRole('button', {name:'继续编辑'}).click();
+  await page.getByRole('button',{name:/MCP 工具/}).click();
   await expect(page.getByRole('checkbox', {name:/订单查询/})).toBeChecked();
   expect(writes).toEqual([]);
 });

@@ -30,8 +30,8 @@
     },
     "draft": {
       "description": "Validated separately against skill-workspace-document.schema.json without revision controls.",
-      "type": "object", "required": ["name", "description", "skillType", "files"],
-      "not": {"anyOf": [{"required": ["expectedRevision"]}, {"required": ["basePublishedRevision"]}]}
+      "type": "object", "required": ["name", "description", "files"],
+      "not": {"anyOf": [{"required": ["skillType"]}, {"required": ["expectedRevision"]}, {"required": ["basePublishedRevision"]}]}
     }
   },
   "$defs": {

@@ -6,7 +6,7 @@
 
 | 方法与路径 | 请求 | 响应 |
 |---|---|---|
-| GET 集合 | search/sourceType/status/page/pageSize | 200 `McpWorkspacePage` |
+| GET 集合 | search/sourceType/status/page/pageSize（1 至 100，默认 12） | 200 `McpWorkspacePage` |
 | POST 集合 | `McpWorkspaceConfiguration` | 201 `McpWorkspaceDetail`，ID 为 `workspace.id` |
 | GET /:id | 无 | 200 detail |
 | PATCH /:id | configuration；`If-Match: revision` | 200 detail |
@@ -49,4 +49,4 @@
 
 HTTP 工具上限 32，映射和响应字段各不超过 100；超时为 100–30000 ms。成功规则必须同时配置 1–20 个 200–299 状态码和 1–20 条业务断言，单有 HTTP 200 不能作为完整成功规则。草稿可暂不提供整个 response，但提供后必须满足完整规则。平台 Schema 最大递归深度 32，引用会明确拒绝，不通过后静默删除。
 
-列表每页执行固定三次数据库查询：有效空间权限、总数、批量分页元数据。不会逐条读取资源，也不访问 MCP 网关；响应仅包含摘要，不返回工具定义或凭据引用。
+列表在一次查询内校验成员身份并取得当前页版本与总数。启用平台 Redis 时，目录与工作台首屏批量复用已校验的版本摘要，未命中项按页批量加载。超出末页时另查总数，会话续期也可能增加一次写入。列表不会逐条查询或访问 MCP 网关，响应仅含摘要，不返回工具定义或凭据引用。

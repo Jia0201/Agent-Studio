@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Download } from 'lucide-react';
 import type { ArtifactView, RunView } from '@agent-studio/contracts/legacy/index';
 import { errorText, post, pretty } from '@/shared/api/client';
-import { Button } from '@/shared/ui';
+import { Button, ErrorMessage } from '@/shared/ui';
 
 export function StructuredResult({ run }: { run: RunView }) {
   if (
@@ -183,7 +183,7 @@ export function AssetResults({
             </>
           ) : (
             <div className="archive-error">
-              <p>模型结果已生成，资产归档失败</p>
+              <ErrorMessage message="模型结果已生成，资产归档失败" />
               <p className="hint">重试只恢复资产保存，不重新发起模型生成。</p>
               <Button
                 disabled={busy === asset.id}

@@ -28,9 +28,11 @@ export function contentUrl(asset: Asset, download = false) {
   return '/api' + relative(asset, 'content') + (download ? '&download=1' : '');
 }
 
-export function listAssets(cursor: string | null, signal: AbortSignal) {
+export function listAssets(cursor: string | null, signal: AbortSignal, pageSize: number) {
+  const params = new URLSearchParams({ limit: String(pageSize) });
+  if (cursor) params.set('cursor', cursor);
   return api<{ items: Asset[]; nextCursor: string | null }>(
-    base + (cursor ? '?cursor=' + encodeURIComponent(cursor) : ''), { signal });
+    base + '?' + params, { signal });
 }
 
 export async function removeAsset(asset: Asset, signal: AbortSignal): Promise<void> {

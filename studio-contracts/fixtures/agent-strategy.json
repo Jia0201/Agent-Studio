@@ -7,6 +7,11 @@
     "timeoutSeconds": "", "maxIterations": 8, "maxTokens": 0
   },
   "cases": [
+    {"name":"role defaults","valid":true,"patch":{"modelRoles":{"decisionType":"llm"}}},
+    {"name":"explicit decision deployment","valid":true,"patch":{"modelRoles":{"decisionType":"llm","decisionDeploymentId":"a128a944-55a4-471b-8ad3-99a33c38d061"}}},
+    {"name":"unbound JEV","valid":false,"patch":{"modelRoles":{"decisionType":"jev"}}},
+    {"name":"no fourth router slot","valid":false,"patch":{"modelRoles":{"decisionType":"llm","router":"free"}}},
+    {"name":"reject unscoped deployment","valid":false,"patch":{"modelRoles":{"decisionType":"llm","orchestrationDeploymentId":"model1"}}},
     {"name":"harness explicit zero","valid":true,"patch":{"harnessCompaction":{"triggerMessages":0}}},
     {"name":"harness invalid window","valid":false,"patch":{"harnessCompaction":{"triggerMessages":20}}},
     {"name":"adk zero overlap","valid":true,"patch":{"adkCompaction":{"compactionInterval":3,"overlapSize":0}}},

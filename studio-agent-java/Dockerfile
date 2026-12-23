@@ -77,6 +77,5 @@ COPY --from=pi-sdk /opt/studio/pi-native ./pi-native
 ENV STUDIO_PI_NODE=/usr/local/bin/node STUDIO_PI_SDK_DIR=/opt/studio/pi-native
 COPY --from=java-build /studio/studio-agent-java/target/studio-agent-java-0.1.0.jar ./studio-agent-java.jar
 COPY --from=java-build /studio/studio-agent-java/target/runtime-libs ./runtime-libs
-ENV STUDIO_ENV=production STUDIO_AGENT_RUNTIME=agentscope STUDIO_AGENT_ENABLED_RUNTIMES=agentscope,pi,google-adk STUDIO_AGENT_RUNTIME_HOST=0.0.0.0 STUDIO_AGENT_RUNTIME_PORT=18108
-EXPOSE 18108
+ENV STUDIO_ENV=production STUDIO_AGENT_RUNTIME_HOST=0.0.0.0
 ENTRYPOINT ["/entrypoint","runtime","java","-cp","/opt/studio/studio-agent-java.jar:/opt/studio/runtime-libs/*","io.agentstudio.agent.runtime.gateway.AgentRuntimeMain"]

@@ -31,7 +31,6 @@
   border-right: 1px solid var(--line);
 }
 .asset-list > .asset-bar { padding: 10px 14px 8px 20px; }
-.asset-list > footer.asset-bar { padding: 7px 14px; border-top: 1px solid var(--line); }
 .asset-rows, .asset-detail { overflow: auto; overscroll-behavior: contain; }
 .asset-rows { padding: 4px 10px 10px; }
 .asset-rows > .asset-hint { padding: 8px 10px; }

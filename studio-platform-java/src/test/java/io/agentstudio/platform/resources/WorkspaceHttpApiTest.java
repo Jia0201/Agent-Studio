@@ -203,6 +203,20 @@ public class WorkspaceHttpApiTest {
     }
 
     @Test
+    void skillAndMcpDirectoriesSharePageSizesIncludingOlderBookmarks() throws Exception {
+        for (String path : List.of(MCP, SKILLS)) {
+            var first = body(200, send("GET", path, null, null, null));
+            assertEquals(12, first.path("pageSize").asInt());
+            for (int size : List.of(12, 24, 48, 10, 20, 50, 100)) {
+                var page = body(200, send("GET", path + "?pageSize=" + size, null, null, null));
+                assertEquals(size, page.path("pageSize").asInt());
+                assertEquals(first.path("total"), page.path("total"));
+            }
+            body(400, send("GET", path + "?pageSize=101", null, null, null));
+        }
+    }
+
+    @Test
     void accountAuthenticationCsrfAndConditionalWritesApplyToNewWorkspaceRoutes() throws Exception {
         for (String path : List.of(MCP, SKILLS, "/api/studio/mcp-credentials")) {
             body(401, request(anonymous, "GET", path, null, null, null, null));

@@ -6,6 +6,7 @@ import { dirname, extname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { entryHeaders } from './src/lib/entry-headers.ts';
 import { allowedParentOrigins } from './src/lib/protocol.ts';
+import { serviceUnavailable } from './src/lib/feedback.ts';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const dist = await realpath(join(root, 'dist'));
@@ -75,7 +76,7 @@ async function handle(req, res) {
           res.end(
             JSON.stringify({
               code: 'CHANNEL_UPSTREAM_UNAVAILABLE',
-              message: '对话服务暂时不可用。',
+              message: serviceUnavailable,
             })
           );
         } else {

@@ -27,3 +27,10 @@ export interface ExternalAgentConnectionValidation {
   configuration: ExternalAgentConnectionConfiguration;
   networkTested: false;
 }
+
+export interface ExternalAgentConnectionPage {
+  items: ExternalAgentConnectionRecord[];
+  page: number;
+  pageSize: number;
+  total: number;
+}

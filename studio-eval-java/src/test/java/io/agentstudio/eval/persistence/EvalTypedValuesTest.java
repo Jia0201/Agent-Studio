@@ -5,7 +5,9 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
-import io.agentstudio.eval.http.EvalApiException;
+import io.agentstudio.eval.config.EvalProperties;
+import io.agentstudio.eval.context.EvalScope;
+import io.agentstudio.eval.error.EvalApiException;
 import io.agentstudio.eval.security.SecretScrubber;
 
 import org.h2.jdbcx.JdbcDataSource;
@@ -43,7 +45,7 @@ class EvalTypedValuesTest {
         db = database();
         EvalSchemaInitializer.applyScript(db, "db/eval-h2.sql");
         EvalSchemaInitializer.verifyTables(db);
-        orm = new EvalOrm(db);
+        orm = EvalOrm.standalone(db, new EvalProperties(java.util.Map.of()).database());
         repository = new EvalRepository(db, orm);
     }
 
@@ -74,6 +76,17 @@ class EvalTypedValuesTest {
         plan.putArray("seeds").addObject().put("id", "seed-1").put("name", "订单状态")
                 .put("input", "查询订单").put("expected_text", "待付款");
         return plan;
+    }
+
+    @Test
+    void springTransactionRollsBackMapperWritesTogetherWithTheirValues() throws Exception {
+        assertThrows(IllegalStateException.class, () -> orm.inTransaction(session -> {
+            repository.createSuite(HERE, sample("rollback"), "rollback-request", NO_SECRETS);
+            assertEquals(1, repository.listSuites(HERE, "app").size());
+            throw new IllegalStateException("roll back this transaction");
+        }));
+        for (String table : List.of("suite", "suite_version", "value_node", "idempotency"))
+            assertEquals(0, scalar("SELECT COUNT(*) FROM studio_eval_" + table), table);
     }
 
     @Test
@@ -173,7 +186,7 @@ class EvalTypedValuesTest {
             assertTrue(repository.listSuites(scope, null).isEmpty());
             assertThrows(
                     IllegalStateException.class,
-                    () -> orm.read(s -> EvalValues.read(s, scope, root)));
+                    () -> orm.read(s -> orm.values().read(s, scope, root)));
         }
         try (var c = db.getConnection();
                 var stmt = c.createStatement()) {

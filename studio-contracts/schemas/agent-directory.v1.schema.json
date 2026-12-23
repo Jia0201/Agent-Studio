@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/applicationPage",
+  "$defs": {
+    "page": {"type": "integer", "minimum": 1, "maximum": 100000, "default": 1},
+    "pageSize": {"type": "integer", "minimum": 1, "maximum": 100, "default": 12},
+    "applicationQuery": {
+      "type": "object", "additionalProperties": false,
+      "anyOf": [
+        {"properties": {"page": true}, "required": ["page"]},
+        {"properties": {"pageSize": true}, "required": ["pageSize"]}
+      ],
+      "properties": {
+        "page": {"$ref": "#/$defs/page"},
+        "pageSize": {"$ref": "#/$defs/pageSize"},
+        "search": {"type": "string", "maxLength": 120, "default": ""},
+        "source": {"enum": ["native", "imported", "external"]},
+        "status": {"enum": ["all", "pending_publish", "published", "archived"], "default": "all"},
+        "sort": {"enum": ["updated", "name"], "default": "updated"}
+      }
+    },
+    "id": {"type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},
+    "version": {"type": ["integer", "null"], "minimum": 1},
+    "application": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "name", "goal", "source", "kind", "templateKey", "memberCount", "currentDraftRevision", "latestVersion", "publishedVersion", "createdAt", "updatedAt", "status"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "name": {"type": "string", "minLength": 1},
+        "goal": {"type": "string"},
+        "icon": {"type": "object", "description": "See agent-definition.v1.schema.json#/$defs/icon"},
+        "source": {"enum": ["native", "imported", "external"]},
+        "kind": {"enum": ["single", "multi"]},
+        "templateKey": {"enum": ["single", "supervisor", "sequential", "parallel"]},
+        "memberCount": {"type": "integer", "minimum": 1},
+        "currentDraftRevision": {"type": "integer", "minimum": 1},
+        "latestVersion": {"$ref": "#/$defs/version"},
+        "publishedVersion": {"$ref": "#/$defs/version"},
+        "createdAt": {"type": "string", "minLength": 1},
+        "updatedAt": {"type": "string", "minLength": 1},
+        "status": {"enum": ["pending_publish", "published", "archived"]},
+        "deploymentId": {"$ref": "#/$defs/id"},
+        "publication": {
+          "type": "object", "additionalProperties": false,
+          "required": ["id", "revision", "releaseId", "configurationRevision", "previousReleaseId"],
+          "properties": {
+            "id": {"$ref": "#/$defs/id"},
+            "revision": {"type": "integer", "minimum": 1},
+            "releaseId": {"$ref": "#/$defs/id"},
+            "configurationRevision": {"type": "integer", "minimum": 1},
+            "previousReleaseId": {"anyOf": [{"$ref": "#/$defs/id"}, {"type": "null"}]}
+          }
+        }
+      }
+    },
+    "applicationPage": {
+      "type": "object", "additionalProperties": false,
+      "required": ["items", "page", "pageSize", "total", "nextCursor"],
+      "properties": {
+        "items": {"type": "array", "maxItems": 100, "items": {"$ref": "#/$defs/application"}},
+        "page": {"$ref": "#/$defs/page"},
+        "pageSize": {"$ref": "#/$defs/pageSize"},
+        "total": {"type": "integer", "minimum": 0},
+        "nextCursor": {"type": "null"}
+      }
+    }
+  }
+}

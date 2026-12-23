@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Operation, RunView, Submit } from '@agent-studio/contracts/legacy/index';
 import type { AgentView } from '@/features/agents/types';
-import { homeList } from '@/features/experience/api/mobileHomeQueries';
+import { customHomeList } from '@/features/experience/api/mobileHomeQueries';
 import { useRuns } from '@/features/playground/useRuns';
 import { mcpQuery, skillsQuery } from '@/features/resources/api/directoryQueries';
 import {
@@ -26,17 +26,16 @@ import {
 } from '@/router';
 import {
   api,
-  errorText,
   type Actor,
   type Deployment,
 } from '@/shared/api/client';
 import { ENABLE_VECTOR } from '@/shared/config/features';
 import {
-  Button,
   Dialog,
   DialogContent,
   DialogDescription,
   DialogTitle,
+  StudioQueryError,
 } from '@/shared/ui';
 
 const Workbench = lazy(() =>
@@ -190,15 +189,13 @@ export function StudioLayout({
   );
   const showModelWorkbench = useVisited(working);
   const showAgentWorkbench = useVisited(route === 'agent');
-  const needsModelSettings = working || route === 'models';
-  const needsModelFilters =
-    route === 'studio' &&
-    page === 'P20' &&
-    routeLocation.observationTab === 'usage';
+  const observing = route === 'studio' && page === 'P20';
+  const showObservation = useVisited(observing);
+  const needsModelFilters = observing && routeLocation.observationTab === 'usage';
 
   const deployments = useQuery({
     queryKey: ['deployments'],
-    enabled: needsModelSettings || needsModelFilters,
+    enabled: working || needsModelFilters,
     queryFn: () => api<Deployment[]>('/deployments'),
   });
 
@@ -286,7 +283,7 @@ export function StudioLayout({
   const prefetchDirectory = (target: StudioPageId) => {
     if (target === 'P13') void client.prefetchQuery(skillsQuery(client));
     if (target === 'P15') void client.prefetchQuery(mcpQuery(client));
-    if (target === 'P18') void client.prefetchQuery(homeList(client));
+    if (target === 'P18') void client.prefetchQuery(customHomeList(client));
   };
 
   const sidebar = (
@@ -348,7 +345,6 @@ export function StudioLayout({
         <div className="studio-page-viewport">
           <WorkbenchRoutes
             actor={actor}
-            topbar={topbar}
             deployments={deployments.data ?? []}
             refreshModels={refresh}
             notify={setNotice}
@@ -357,7 +353,7 @@ export function StudioLayout({
             onNavigatePage={navigatePage}
             onHref={navigateHref}
           />
-          <Suspense fallback={moduleFallback}>
+          <Suspense fallback={working || observing || route === 'agent' ? moduleFallback : null}>
             {showModelWorkbench && (
               <div className="studio-model-host" hidden={!working}>
                 <div className="workbench-host">
@@ -409,8 +405,8 @@ export function StudioLayout({
                 </div>
               </div>
             )}
-            <ObservationWorkspace
-              active={route === 'studio' && page === 'P20'}
+            {showObservation && <ObservationWorkspace
+              active={observing}
               location={routeLocation}
               onHref={navigateHref}
               records={(recordRoute, options) => (
@@ -459,7 +455,7 @@ export function StudioLayout({
                   }}
                 />
               )}
-            />
+            />}
             {showAgentWorkbench && (
               <div
                 className="agent-workbench-host"
@@ -484,12 +480,13 @@ export function StudioLayout({
         </div>
         </A2uiThemeProvider>
         {deployments.error && (
-          <div className="connection-error" role="alert">
-            配置加载失败：
-            {errorText(deployments.error)}{' '}
-            <Button variant="ghost" onClick={() => void refresh()}>
-              重新加载
-            </Button>
+          <div className="connection-error">
+            <StudioQueryError
+              error={deployments.error}
+              retry={refresh}
+              busy={deployments.isFetching}
+              label="重新加载配置"
+            />
           </div>
         )}
       </div>

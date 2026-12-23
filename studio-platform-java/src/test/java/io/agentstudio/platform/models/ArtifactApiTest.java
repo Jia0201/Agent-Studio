@@ -4,6 +4,8 @@ import static io.agentstudio.platform.persistence.Jdbc.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.fasterxml.jackson.databind.JsonNode;
+
 import io.agentstudio.platform.http.PlatformServer;
 import io.agentstudio.platform.http.WorkbenchFixture;
 import io.agentstudio.platform.identity.Passwords;
@@ -27,6 +29,11 @@ class ArtifactApiTest {
     void setup() throws Exception {
         images = new ModelAssetsTest();
         images.setup();
+        startApi(images);
+    }
+
+    void startApi(ModelAssetsTest files) throws Exception {
+        images = files;
         var f = images.fixture;
         token = Passwords.token();
         String hash = Passwords.digest(token);
@@ -127,9 +134,7 @@ class ArtifactApiTest {
         assertTrue(thumbnail.body().contains("ASSET_THUMBNAIL_NOT_APPLICABLE"));
     }
 
-    @Test
-    void multipartUploadAuthenticatedRangeThumbnailListAndSoftDeleteUseActualRoutes()
-            throws Exception {
+    JsonNode uploadImage(byte[] png) throws Exception {
         String boundary = "controlled-boundary";
         var body = new ByteArrayOutputStream();
         body.write(
@@ -140,7 +145,7 @@ class ArtifactApiTest {
                                 + " filename=\"test.png\"\r\n"
                                 + "Content-Type: image/png\r\n\r\n")
                         .getBytes(StandardCharsets.UTF_8));
-        body.write(ModelAssetsTest.png());
+        body.write(png);
         body.write(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
         var uploaded =
                 client.send(
@@ -150,9 +155,15 @@ class ArtifactApiTest {
                                 .build(),
                         HttpResponse.BodyHandlers.ofString());
         assertEquals(201, uploaded.statusCode(), uploaded.body());
-        var asset = ConfigurationStore.JSON.readTree(uploaded.body());
-        String id = asset.path("id").asText();
         assertFalse(uploaded.body().contains("objectKey"));
+        return ConfigurationStore.JSON.readTree(uploaded.body());
+    }
+
+    @Test
+    void multipartUploadAuthenticatedRangeThumbnailListAndSoftDeleteUseActualRoutes()
+            throws Exception {
+        var asset = uploadImage(ModelAssetsTest.png());
+        String id = asset.path("id").asText();
         var listed =
                 client.send(
                         request("/api/asset-sessions/" + images.session + "/assets").GET().build(),

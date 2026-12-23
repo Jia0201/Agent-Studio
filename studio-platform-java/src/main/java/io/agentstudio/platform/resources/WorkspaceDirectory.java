@@ -16,9 +16,11 @@ public final class WorkspaceDirectory {
 
     enum Directory {
         SKILLS("studio_skill_detail sk", "sk",
-                "sk.skill_id,sk.skill_name,sk.summary_text,sk.skill_type,"
+                "sk.skill_id,sk.skill_name,sk.summary_text,"
                         + "sk.publish_state AS skill_status,sk.published_revision AS skill_revision"),
-        MCP("studio_mcp_detail mc", "mc", "v.body_json AS body_root,v.content_hash");
+        MCP("studio_mcp_detail mc", "mc", "v.body_json AS body_root,v.content_hash"),
+        MCP_INDEX("studio_mcp_detail mc", "mc",
+                "sc.tenant_id,sc.space_id,sc.user_id,v.id AS version_id,v.body_json AS body_root,v.content_hash");
 
         final String relation;
         final String columns;

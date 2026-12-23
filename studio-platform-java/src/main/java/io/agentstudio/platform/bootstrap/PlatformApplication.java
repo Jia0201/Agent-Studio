@@ -5,8 +5,10 @@ import com.zaxxer.hikari.HikariDataSource;
 
 import io.agentstudio.platform.commons.concurrent.StudioExecutors;
 import io.agentstudio.platform.compilation.DefinitionCompiler;
-import io.agentstudio.platform.config.PlatformConfiguration;
 import io.agentstudio.platform.config.DeploymentSecurity;
+import io.agentstudio.platform.config.EvaluationConfiguration;
+import io.agentstudio.platform.config.PlatformConfiguration;
+import io.agentstudio.platform.config.PlatformSettings;
 import io.agentstudio.platform.context.WorkspacePrincipal;
 import io.agentstudio.platform.execution.DebugRunAssociations;
 import io.agentstudio.platform.execution.ExecutionLinks;
@@ -15,16 +17,18 @@ import io.agentstudio.platform.execution.OfficialMemoryProjection;
 import io.agentstudio.platform.execution.OfficialRunExport;
 import io.agentstudio.platform.execution.OfficialServiceClient;
 import io.agentstudio.platform.http.PlatformServer;
-import io.agentstudio.platform.identity.Accounts;
+import io.agentstudio.platform.http.WorkbenchApi;
 import io.agentstudio.platform.migration.PlatformMaintenance;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 import io.agentstudio.platform.persistence.Jdbc;
 import io.agentstudio.platform.persistence.PlatformSchema;
 import io.agentstudio.platform.persistence.StudioIds;
 import io.agentstudio.platform.persistence.shard.ModelEventShards;
+import io.agentstudio.platform.resources.InternalSkillAccess;
 import io.agentstudio.platform.resources.PlatformMcpBindings;
 import io.agentstudio.platform.resources.PlatformMcpManagement;
 import io.agentstudio.platform.resources.Resources;
+import io.agentstudio.platform.resources.SessionFiles;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -39,7 +43,6 @@ import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.EnumerablePropertySource;
 
 import java.net.URI;
-import java.time.Duration;
 import java.util.*;
 
 /** Spring owns application lifetimes. The existing HTTP transport is the only listener. */
@@ -78,6 +81,16 @@ public class PlatformApplication {
     }
 
     @Bean
+    PlatformSettings platformSettings(PlatformConfiguration config) {
+        return config.settings();
+    }
+
+    @Bean
+    EvaluationConfiguration evaluationConfiguration(PlatformConfiguration config) {
+        return config.evaluation();
+    }
+
+    @Bean
     PlatformConfiguration platformConfiguration(ConfigurableEnvironment environment) {
         // Retain the first (highest priority) value and do not expand placeholders in credentials.
         Map<String, String> values = new HashMap<>();
@@ -104,7 +117,6 @@ public class PlatformApplication {
         final Map<String, WorkspacePrincipal> principals;
         final JsonNode account;
         final JsonNode integration;
-        final NativeAgentScope managed;
         final JsonNode assets;
         final PlatformMcpManagement management;
 
@@ -116,7 +128,6 @@ public class PlatformApplication {
                 throw new IllegalArgumentException(
                         "Configure account authentication or explicit isolated test identities");
             integration = config.document("STUDIO_OFFICIAL_INTEGRATION_FILE");
-            managed = NativeAgentScope.load(config, integration, principals.keySet());
             assets = account == null ? null : config.document("STUDIO_ASSET_CONFIG_FILE");
             management = management(config);
         }
@@ -212,40 +223,15 @@ public class PlatformApplication {
     }
 
     @Bean(destroyMethod = "close")
-    WorkbenchModules workbenchModules(
-            PlatformConfiguration config,
-            Inputs inputs,
-            Jdbc db,
-            ConfigurationStore store,
-            Optional<Resources> resources,
-            Optional<ExecutionLinks> execution,
-            Optional<DefinitionCompiler> compiler,
-            StudioExecutors pools)
-            throws Exception {
-        if (inputs.account == null) return null;
-        var accounts = new Accounts(db, false);
-        return WorkbenchModules.create(
-                accounts,
-                resources.orElseThrow(),
-                strings(inputs.account.path("origins")),
-                inputs.account.path("secureCookie").asBoolean(true),
-                store,
-                execution.orElse(null),
-                compiler.orElse(null),
-                inputs.assets,
-                inputs.management,
-                config,
-                pools);
-    }
-
-    @Bean(destroyMethod = "close")
     PlatformServer platformServer(
             PlatformConfiguration config,
             Inputs inputs,
             ConfigurationStore store,
             Optional<Resources> resources,
             Optional<ExecutionLinks> execution,
-            Optional<WorkbenchModules> modules,
+            Optional<WorkbenchApi> workbenchApi,
+            Optional<SessionFiles> sessionFiles,
+            Optional<InternalSkillAccess> skillAccess,
             StudioExecutors pools)
             throws Exception {
         // Validate internal access configuration before binding a socket.
@@ -254,9 +240,7 @@ public class PlatformApplication {
                         ? new InternalModelAccess(
                                 resources.get(),
                                 config.required("STUDIO_PLATFORM_RESOURCE_TOKEN"),
-                                config.origins(),
-                                inputs.managed == null ? null : inputs.managed.modelToken,
-                                inputs.managed == null ? null : inputs.managed.origins)
+                                config.origins())
                         : null;
         var server =
                 new PlatformServer(
@@ -265,13 +249,13 @@ public class PlatformApplication {
                         store,
                         inputs.principals,
                         execution.orElse(null),
-                        modules.map(WorkbenchModules::api).orElse(null),
+                        workbenchApi.orElse(null),
                         pools,
                         config.slowRequestMillis(),
                         DeploymentSecurity.ingress(config));
         if (access != null) server.modelCredentials(access.knowledge(execution.orElse(null))
-                .sessionFiles(modules.map(WorkbenchModules::sessionFiles).orElse(null)));
-        modules.map(WorkbenchModules::skillAccess).ifPresent(server::skillExecution);
+                .sessionFiles(sessionFiles.orElse(null)));
+        skillAccess.ifPresent(server::skillExecution);
         return server;
     }
 
@@ -289,7 +273,7 @@ public class PlatformApplication {
         };
     }
 
-    private static Set<String> strings(JsonNode values) {
+    static Set<String> strings(JsonNode values) {
         var result = new HashSet<String>();
         values.forEach(v -> result.add(v.asText()));
         return Set.copyOf(result);
@@ -321,7 +305,7 @@ public class PlatformApplication {
         return new PlatformMcpManagement(
                 URI.create(config.required("STUDIO_MCP_MANAGEMENT_URL")),
                 config.required("STUDIO_MCP_PLATFORM_TOKEN"),
-                Duration.ofSeconds(40),
+                config.mcpManagementTimeout(),
                 config.origins());
     }
 
@@ -360,19 +344,16 @@ public class PlatformApplication {
                                 URI.create(integration.path("baseUrl").asText()),
                                 integration.path("token").asText(),
                                 integration.path("scopes"),
-                                256,
+                                config.officialClientMaxScopes(),
                                 config.origins())
-                        .dynamicScopes("default")
+                        .dynamicScopes(config.officialDynamicTenant())
                         .runtime(
                                 URI.create(integration.path("runtimeBaseUrl").asText()),
                                 integration.path("internalToken").asText());
         var links = new ExecutionLinks(pool, store, compiler, official);
-        if (inputs.managed != null) links.nativeAgentScope(inputs.managed.client);
-        if (config.enabled("STUDIO_FIXED_MEMORY_ENABLED")
-                && (inputs.managed != null || !config.origins().scopedSessions())) {
-            var memoryClient = inputs.managed == null ? official : inputs.managed.client;
-            links.memoryProjection(new OfficialMemoryProjection(pool, memoryClient, store.schema()));
-        }
+        // Prepare the pinned revision on debug/session open. Draft saves do not register a runtime.
+        if (config.enabled("STUDIO_FIXED_MEMORY_ENABLED") && !config.origins().scopedSessions())
+            links.memoryProjection(new OfficialMemoryProjection(pool, official, store.schema()));
         return links;
     }
 }

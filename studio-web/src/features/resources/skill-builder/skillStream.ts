@@ -5,7 +5,7 @@ import {builderEvents} from '@/features/studio/builder/replyStream';
 
 import {validFilePath} from '../lib/skillFiles';
 
-export type LivePreview = Partial<Pick<SkillDocument,'name'|'description'|'skillType'|'entrypoint'>> & {
+export type LivePreview = Partial<Pick<SkillDocument,'name'|'description'>> & {
   files: {path:string; content:string; complete:boolean}[];
 };
 export type LiveUpdate = {reply: string; records: SkillBuilderRecord[]; preview?: LivePreview};
@@ -69,8 +69,7 @@ function applyPatch(current: LivePreview = {files:[]}, patch: SkillPreviewPatch)
     const {field,value} = patch;
     if (typeof value !== 'string' || !value.trim() || value.length > 500 || typeof field !== 'string' ||
         (field === 'name' && Array.from(value).length > 120) ||
-        !['name','description','skillType','entrypoint'].includes(field) || Object.hasOwn(current,field) ||
-        (field === 'skillType' && !['instruction','script'].includes(value))) return unknown();
+        !['name','description'].includes(field) || Object.hasOwn(current,field)) return unknown();
     return {...current,[field]:value};
   }
   const {path,text,complete} = patch;

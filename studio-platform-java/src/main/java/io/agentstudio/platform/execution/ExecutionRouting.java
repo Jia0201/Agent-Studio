@@ -36,37 +36,39 @@ final class ExecutionRouting {
         managed = service;
     }
 
-    static boolean needsManaged(JsonNode definition, SessionMode mode) {
-        boolean managed = managedRoute(definition, mode);
-        if (RuntimePolicy.compactionField(definition) != null && (mode != SessionMode.EXECUTION || managed))
+    static void validate(JsonNode definition, SessionMode mode) {
+        if (RuntimePolicy.compactionField(definition) != null && mode != SessionMode.EXECUTION)
             throw fail(422, "NATIVE_COMPACTION_UNSUPPORTED");
-        return managed;
-    }
-
-    private static boolean managedRoute(JsonNode definition, SessionMode mode) {
-        if (mode == SessionMode.OFF) return false;
-        boolean nativeFeatures = mode == SessionMode.EXECUTION && RuntimePolicy.agentScope(definition);
-        if (!RuntimePolicy.singleExecution(definition, mode)) {
-            if (nativeFeatures) return true;
+        RuntimePolicy.requireRoleGateway(definition, mode);
+        if (RuntimePolicy.gatewayRoles(definition)) {
+            RuntimePolicy.validate(definition);
+            return;
+        }
+        if (mode == SessionMode.OFF) return;
+        boolean entryRoles = RuntimePolicy.usesEntryModelRoles(definition, mode);
+        if (entryRoles && (definition.at("/execution/maxTokens").asLong() > 0
+                || definition.at("/limits/maxTokens").asLong() > 0))
+            throw fail(422, "MODEL_ROLES_TOKEN_BUDGET_UNSUPPORTED");
+        if (entryRoles && !definition.at("/execution/leader").asText("").isEmpty())
+            throw fail(422, "MODEL_ROLES_LEADER_UNSUPPORTED");
+        if (!entryRoles && !RuntimePolicy.singleExecution(definition, mode)) {
             throw fail(422, "SANDBOX_UNSUPPORTED_TEAM");
         }
         for (var member : definition.path("members")) {
             var ui = definition.at("/presentation/members").path(member.path("key").asText());
             if (!member.path("memoryBindings").isEmpty() || !ui.path("memoryResourceIds").isEmpty()
                     || !"off".equals(ui.path("memoryWrite").asText("off"))) {
-                if (nativeFeatures) return true;
                 throw fail(422, "SANDBOX_UNSUPPORTED_MEMORY");
             }
         }
-        if (RuntimePolicy.needsStrategy(definition)) {
-            if (nativeFeatures) return true;
+        if (!entryRoles && RuntimePolicy.needsStrategy(definition)) {
             throw fail(422, "SANDBOX_UNSUPPORTED_EXECUTION_STRATEGY");
         }
-        return false;
     }
 
     OfficialServiceClient select(JsonNode definition) {
-        return needsManaged(definition, primary.mode()) ? requireManaged() : primary;
+        validate(definition, primary.mode());
+        return primary;
     }
 
     private OfficialServiceClient requireManaged() {
@@ -101,6 +103,7 @@ final class ExecutionRouting {
                 link.path("officialRuntimeSessionId").textValue())) return;
         String id = link.get("id").asText();
         if (status == null && digest == null) return;
+        if (managed == null) throw fail(409, "SESSION_CONFIGURATION_CHANGED");
         if (primary.mode() != SessionMode.EXECUTION || !ExecutionLinks.isAgentScopeEngine(link.get("engine").asText())
                 || !"acknowledged".equals(status)
                 || !binding(owner, id, link.get("agentId").asText(), link.get("configurationRevision").asLong())
@@ -110,6 +113,8 @@ final class ExecutionRouting {
     }
 
     OfficialServiceClient forSession(JsonNode link) {
-        return "managed".equals(link.path("runner").textValue()) ? requireManaged() : primary;
+        if ("managed".equals(link.path("runner").textValue()))
+            throw fail(409, "SESSION_CONFIGURATION_CHANGED");
+        return primary;
     }
 }

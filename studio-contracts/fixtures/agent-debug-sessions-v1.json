@@ -1,4 +1,35 @@
 {
+  "failedBeforeStart": {
+    "valid": [
+      {
+        "state": "failed_before_start", "accepted": true, "sessionId": "00000000-0000-4000-8100-000000000001",
+        "applicationVersionId": "00000000-0000-4000-8100-000000000002", "requestKey": "turn_1", "run": null,
+        "receipt": {"inputEventSeq": "1", "inputEventId": "evt_00000000000000000000000000000001", "studio": {"requestKey": "turn_1"}}
+      }
+    ],
+    "invalid": [
+      {
+        "state": "failed_before_start", "accepted": true, "sessionId": "00000000-0000-4000-8100-000000000001",
+        "requestKey": "turn_1", "run": null,
+        "receipt": {"inputEventSeq": "1", "inputEventId": "evt_00000000000000000000000000000001", "studio": {"requestKey": "turn_1"}}
+      },
+      {
+        "state": "failed_before_start", "accepted": true, "sessionId": "00000000-0000-4000-8100-000000000001",
+        "applicationVersionId": "00000000-0000-4000-8100-000000000002", "requestKey": "turn_1", "run": null,
+        "receipt": {"inputEventSeq": "1", "studio": {"requestKey": "turn_1"}}
+      },
+      {
+        "state": "failed_before_start", "accepted": true, "sessionId": "00000000-0000-4000-8100-000000000001",
+        "applicationVersionId": "00000000-0000-4000-8100-000000000002", "requestKey": "turn_1", "run": {"id": "synthetic"},
+        "receipt": {"inputEventSeq": "1", "inputEventId": "evt_00000000000000000000000000000001", "studio": {"requestKey": "turn_1"}}
+      },
+      {
+        "state": "failed_before_start", "accepted": true, "sessionId": "00000000-0000-4000-8100-000000000001",
+        "applicationVersionId": "00000000-0000-4000-8100-000000000002", "requestKey": "turn_1", "run": null, "message": "raw exception",
+        "receipt": {"inputEventSeq": "1", "inputEventId": "evt_00000000000000000000000000000001", "studio": {"requestKey": "turn_1"}}
+      }
+    ]
+  },
   "replyPreview": {
     "valid": [{"runId":"run","replyId":"reply","eventId":"evt_00000000000000000000000000000001","text":"我先核对销售明细。"}],
     "invalid": [
@@ -12,14 +43,14 @@
     "invalid": [{"enabled": true}, {"enabled": false, "scriptFiles": true}, {"enabled": "true", "scriptFiles": true}]
   },
   "pageQuery": {
-    "valid": [{}, {"page": 2, "pageSize": 10, "deploymentId": "00000000-0000-4000-8100-000000000003"}],
-    "invalid": [{"deploymentId": ""}, {"deploymentId": "not-a-uuid"}, {"page": 0}, {"userId": "other"}]
+    "valid": [{}, {"pageSize": 24}, {"pageSize": 48}, {"pageSize": 10}, {"pageSize": 20}, {"pageSize": 50}, {"pageSize": 100}, {"page": 2, "pageSize": 12, "deploymentId": "00000000-0000-4000-8100-000000000003"}],
+    "invalid": [{"pageSize": 101}, {"deploymentId": ""}, {"deploymentId": "not-a-uuid"}, {"page": 0}, {"userId": "other"}]
   },
   "page": {
     "valid": [
       {
         "page": 1,
-        "pageSize": 10,
+        "pageSize": 12,
         "total": 1,
         "items": [
           {
@@ -35,7 +66,7 @@
       },
       {
         "page": 1,
-        "pageSize": 10,
+        "pageSize": 12,
         "total": 1,
         "items": [
           {
@@ -54,7 +85,7 @@
     "invalid": [
       {
         "page": 0,
-        "pageSize": 10,
+        "pageSize": 12,
         "total": 1,
         "items": [
           {
@@ -70,7 +101,7 @@
       },
       {
         "page": 1,
-        "pageSize": 21,
+        "pageSize": 101,
         "total": 1,
         "items": [
           {
@@ -86,7 +117,7 @@
       },
       {
         "page": 1,
-        "pageSize": 10,
+        "pageSize": 12,
         "total": 1,
         "items": [
           {
@@ -103,7 +134,7 @@
       },
       {
         "page": 1,
-        "pageSize": 10,
+        "pageSize": 12,
         "total": 1,
         "items": [
           {
@@ -120,7 +151,7 @@
       },
       {
         "page": 1,
-        "pageSize": 10,
+        "pageSize": 12,
         "total": 1,
         "items": [
           {
@@ -136,7 +167,7 @@
       },
       {
         "page": 1,
-        "pageSize": 10,
+        "pageSize": 12,
         "total": 1,
         "items": [
           {

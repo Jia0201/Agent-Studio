@@ -93,6 +93,7 @@ class EvalSpringBootIntegrationTest {
 
         TestResponse ready = send("GET", "/readyz", null, Map.of());
         assertEquals(200, ready.status());
+        assertEquals("close", ready.header("Connection"));
         assertEquals("ok", JSON.readTree(ready.body()).path("db").asText());
     }
 
@@ -227,6 +228,7 @@ class EvalSpringBootIntegrationTest {
 
         TestResponse r1 = send("POST", "/v1/suites", payload.toString(), headersA);
         assertEquals(201, r1.status());
+        assertEquals("close", r1.header("Connection"));
         JsonNode s1 = JSON.readTree(r1.body());
         String suiteId = s1.path("id").asText();
         assertEquals(1, s1.path("revision").asInt());
@@ -440,6 +442,43 @@ class EvalSpringBootIntegrationTest {
     }
 
     @Test
+    void skillAuditUsesSubmittedContentAndIgnoresLegacyCategory() throws Exception {
+        ObjectNode skill = JSON.createObjectNode().put("name", "order-check")
+                .put("description", "Use when checking amounts in a submitted order.")
+                .put("skill_markdown", "# Order check\n## Input\nOrder amount\n## Output\nValidation result");
+        var files = skill.putArray("files");
+        String auditPath = "/v1/skills/audit";
+        var baseline = JSON.readTree(send("POST", auditPath, skill.toString(), Map.of()).body());
+        assertEquals(6, baseline.path("checks").size());
+        assertEquals("pass", baseline.at("/checks/5/status").asText());
+        for (String value : List.of("script", "instruction")) {
+            skill.put("skill_type", value);
+            assertEquals(baseline, JSON.readTree(send("POST", auditPath, skill.toString(), Map.of()).body()));
+        }
+
+        var file = files.addObject().put("path", "scripts/check.py").put("content", "print(1)");
+        files.addObject().put("path", "scripts/sum.py").put("content", "print(2)");
+        var withFiles = JSON.readTree(send("POST", auditPath, skill.toString(), Map.of()).body());
+        assertEquals(baseline.at("/checks/5"), withFiles.at("/checks/5"));
+        ObjectNode suite = JSON.createObjectNode().put("name", "Legacy suite");
+        suite.set("skill", skill);
+        var saved = send("POST", "/v1/skills/suites", suite.toString(), Map.of());
+        assertEquals(201, saved.status());
+        var definition = JSON.readTree(saved.body()).path("skill");
+        assertFalse(definition.has("skill_type"));
+        assertEquals(files, definition.path("files"));
+
+        file.put("content", " ");
+        var incomplete = JSON.readTree(send("POST", auditPath, skill.toString(), Map.of()).body());
+        assertEquals("warning", incomplete.at("/checks/5/status").asText());
+        file.put("path", "references/example.txt").put("content", "chmod 777 /tmp/example");
+        var dangerous = JSON.readTree(send("POST", auditPath, skill.toString(), Map.of()).body());
+        assertEquals("fail", dangerous.at("/checks/4/status").asText());
+        assertFalse(dangerous.path("passed").asBoolean(true));
+        assertEquals("D", dangerous.path("grade").asText());
+    }
+
+    @Test
     void skillsEvalAuditTriggersAndAbUpliftWorkEndToEnd() throws Exception {
         // 1) Audit a malicious skill containing hardcoded secret + path traversal -> must FAIL
         ObjectNode badSkill = JSON.createObjectNode();
@@ -460,6 +499,7 @@ class EvalSpringBootIntegrationTest {
         // 2) Instantiate golden Skill template & execute full 3-stage Skill Eval Run
         TestResponse inst =
                 send("POST", "/v1/templates/skill_trigger_and_uplift/instantiate", "{}", Map.of());
+        assertFalse(JSON.readTree(inst.body()).at("/suite/skill").has("skill_type"));
         String skillSuiteId = JSON.readTree(inst.body()).path("suite").path("id").asText();
 
         ObjectNode runReq = JSON.createObjectNode();

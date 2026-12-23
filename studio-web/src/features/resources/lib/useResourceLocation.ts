@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { readDirectoryPage, normalizeDirectoryPage } from '@/shared/lib/pagination';
 import {
   commitStudioLocation,
   currentPathname,
@@ -16,7 +17,7 @@ export function useResourceLocation() {
   );
 
   const change = (values: Record<string, string | null>, replace = false) => {
-    const next = currentSearchParams();
+    const next = normalizeDirectoryPage(currentSearchParams());
     for (const [key, value] of Object.entries(values)) {
       if (value === null || value === '') next.delete(key);
       else next.set(key, value);
@@ -37,18 +38,10 @@ export function useResourceLocation() {
     }
   };
 
-  const page = Math.max(
-    1,
-    Math.min(100_000, Math.floor(Number(query.get('page'))) || 1)
-  );
-  const size = Number(query.get('pageSize'));
-  const pageSize = (size === 24 || size === 48 ? size : 12) as 12 | 24 | 48;
-
   return {
     query,
     change,
-    page,
-    pageSize,
+    ...readDirectoryPage(query),
     id: query.get('resource') ?? '',
     search: query.get('search') ?? '',
   };

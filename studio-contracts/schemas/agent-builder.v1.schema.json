@@ -30,6 +30,14 @@
     "execution":{
       "type":"object","additionalProperties":false,
       "properties":{
+        "modelRoles": {
+          "type":"object","additionalProperties":false,"required":["decisionType"],
+          "properties":{
+            "decisionType":{"const":"llm"},
+            "decisionDeploymentId":{"type":"string","pattern":"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"},
+            "orchestrationDeploymentId":{"type":"string","pattern":"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"}
+          }
+        },
         "mode": {"enum":["react","plan"]},
         "collaboration": {"enum":["single","supervisor","teams"]},
         "leader": {"type":"string","pattern":"^[A-Za-z0-9_-]{0,57}$"},

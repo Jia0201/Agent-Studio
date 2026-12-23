@@ -1,11 +1,13 @@
-import {useEffect, useLayoutEffect, useRef, useState} from 'react';
+import {useEffect, useLayoutEffect, useRef, useState, type RefObject} from 'react';
 import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {
-  ArrowLeft, ArrowRight, BookOpenCheck, Braces, Check, ChevronLeft, ChevronRight, FileCode2, FileText,
-  FlaskConical, GitCompareArrows, ListChecks, LoaderCircle, MessageSquareText, Plus, Search, Sparkles, Upload, Workflow,
+  ArrowLeft, ArrowRight, BookOpenCheck, Braces, Check, ChevronRight, FileCode2, FileText,
+  FlaskConical, GitCompareArrows, ListChecks, LoaderCircle, MessageSquareText, Plus, Search, Upload, Workflow,
 } from 'lucide-react';
-import {Button, Dialog, DialogContent, DialogDescription, DialogTitle, Input} from '@/shared/ui';
+import {Button, Dialog, DialogContent, DialogDescription, DialogTitle, Input, StudioQueryError} from '@/shared/ui';
+import {defaultPageSize, DirectoryPagination} from '@/shared/ui/DirectoryPagination';
 import {LiveSkillTurn, SkillTurn} from './SkillRun';
+import {skillStatus, skillSubtitle} from '../lib/skillPresentation';
 import {errorText} from '@/shared/api/client';
 import {studioHref} from '@/router';
 import {useNavigationGuard} from '@/features/studio/useNavigationGuard';
@@ -24,7 +26,7 @@ import './skill-builder.css';
 const examples = [
   [ListChecks,'审核报销单','创建一个报销审核 Skill，按费用类型、金额上限和票据完整性逐项核对，输出问题清单和处理建议。'],
   [BookOpenCheck,'提炼操作流程','把我提供的操作手册整理成分步骤的 Skill，说明每一步需要的输入、判断条件和异常处理。'],
-  [Braces,'用脚本校验数据','创建一个 Python 脚本型 Skill，检查 JSON 中的订单号和金额，拒绝空订单号和负金额，输出校验结果与原因。'],
+  [Braces,'用脚本校验数据','创建一个 Skill，提供 Python 脚本检查 JSON 中的订单号和金额，拒绝空订单号和负金额，输出校验结果与原因。'],
 ] as const;
 const improvements = [
   [Workflow,'优化流程','梳理当前执行流程，合并重复步骤，补充必要的判断条件和失败处理，保留原有业务规则。'],
@@ -32,67 +34,82 @@ const improvements = [
   [FileCode2,'升级版本','为下一版本增强异常处理和输入校验，保持原有输入输出兼容，并在说明里补充示例和变更摘要。'],
 ] as const;
 
-function Suggestions({b, existing = false}: {b: SkillBuilder; existing?: boolean}) {
+function Suggestions({b, onOptimize}: {b: SkillBuilder; onOptimize?: () => void}) {
   return <div className="studio-home-suggestions sb-examples">
-    {(existing ? improvements : examples).map(([Icon, label, prompt]) =>
+    {(onOptimize ? examples : improvements).map(([Icon, label, prompt]) =>
       <button type="button" key={label} disabled={b.locked} onClick={() => {
         b.setInput(prompt);
         document.querySelector<HTMLTextAreaElement>('.sb-composer textarea')?.focus();
       }}><Icon/>{label}</button>)}
+    {onOptimize && <button type="button" disabled={b.locked} onClick={onOptimize}><Workflow/>优化已有 Skill</button>}
   </div>;
 }
 
-function SkillPicker({b}: {b: SkillBuilder}) {
+function SkillPicker({b, input}: {b: SkillBuilder; input: RefObject<HTMLInputElement | null>}) {
   const client = useQueryClient();
   const [value, setValue] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(defaultPageSize);
   useEffect(() => {
+    if (value.trim() === search) return;
     const timer = setTimeout(() => {setPage(1); setSearch(value.trim());}, 250);
     return () => clearTimeout(timer);
-  }, [value]);
-  const list = useQuery(skillsQuery(client, search, 'all', page, 12));
-  const pages = Math.ceil((list.data?.total ?? 0) / 12);
-  return <div className="sb-picker">
-    <label><Search/><Input type="search" placeholder="搜索已有 Skill" aria-label="搜索已有 Skill"
-      value={value} onChange={e => setValue(e.target.value)}/></label>
-    {list.isPending ? <p role="status">正在读取 Skills…</p> :
-      list.isError ? <p role="alert">{errorText(list.error)}<Button onClick={() => void list.refetch()}>重新读取</Button></p> :
-      !list.data.items.length ? <p>{search ? '没有匹配的 Skill' : '暂无可优化的 Skill，可以先创建一个。'}</p> :
-      <div>{list.data.items.map(item =>
-        <button key={item.id} disabled={b.locked || !item.canEdit || value.trim() !== search} onClick={() => b.open(item.id)}>
-          {item.skillType === 'instruction' ? <FileText/> : <FileCode2/>}
-          <span><strong>{item.name}</strong><small>{item.description || (item.skillType === 'script' ? '脚本型' : '指令型')}</small></span>
-          <small>{item.publishedRevision !== '0' && 'v' + item.publishedRevision}
-            {item.status !== 'published' && ' 草稿'}</small><ArrowRight/>
-        </button>)}</div>}
-    {pages > 1 && <footer>
-      <Button aria-label="上一页" size="icon" disabled={page === 1} onClick={() => setPage(page - 1)}><ChevronLeft/></Button>
-      {page} / {pages}
-      <Button aria-label="下一页" size="icon" disabled={page === pages} onClick={() => setPage(page + 1)}><ChevronRight/></Button>
-    </footer>}
-  </div>;
+  }, [value, search]);
+  const list = useQuery(skillsQuery(client, search, page, pageSize));
+  return <section className="studio-home-section sb-picker" aria-label="选择要优化的 Skill">
+    <header>
+      <h2>我的 Skills</h2>
+      <label className="studio-search-field"><Search/>
+        <Input ref={input} type="search" placeholder="搜索要优化的 Skill…" aria-label="搜索已有 Skill"
+          value={value} onChange={e => setValue(e.target.value)}/>
+      </label>
+    </header>
+    <div className="sb-picker-results" key={page + '-' + pageSize}>
+      {list.isPending ? <div className="studio-resource-state" role="status">正在读取 Skills…</div> :
+        list.isError ? <StudioQueryError error={list.error} retry={() => list.refetch()} busy={list.isFetching}/> :
+        !list.data.items.length ? <div className="studio-empty-inline" role="status">
+          <p>{search ? '没有匹配的 Skill' : '暂无可优化的 Skill，可以先创建一个。'}</p>
+        </div> :
+        <div className="studio-home-directory sb-picker-list">
+          {list.data.items.map(item =>
+            <button key={item.id} type="button" className="studio-resource-row"
+              disabled={b.locked || !item.canEdit || value.trim() !== search} onClick={() => b.open(item.id)}>
+              <span className="studio-resource-icon"><FileText/></span>
+              <span className="studio-resource-name">
+                <strong title={item.name}>{item.name}</strong>
+                <small title={item.description}>{[skillSubtitle(item),item.description].filter(Boolean).join(' · ')}</small>
+              </span>
+              <span className="studio-resource-status" data-status={item.status}>{skillStatus[item.status]}</span>
+              <ChevronRight aria-hidden="true"/>
+            </button>)}
+        </div>}
+    </div>
+    <DirectoryPagination label="已有 Skill" page={page} pageSize={pageSize} total={list.data?.total ?? 0}
+      loading={list.isFetching} error={list.error ? errorText(list.error) : undefined}
+      onPage={setPage} onPageSize={size => {setPage(1); setPageSize(size);}}/>
+  </section>;
 }
 
 function Start({b}: {b: SkillBuilder}) {
-  const [existing, setExisting] = useState(false);
-  return <div className="sb-start">
-    <section className="ab-hero">
-      <div className="sb-switch" aria-label="选择创建方式">
-        <button aria-pressed={!existing} disabled={b.locked} onClick={() => setExisting(false)}><Sparkles/>新建 Skill</button>
-        <button aria-pressed={existing} disabled={b.locked} onClick={() => setExisting(true)}><Workflow/>优化已有 Skill</button>
-      </div>
-      <h1>{existing ? '选择要优化的 Skill' : '你想创建什么 Skill？'}</h1>
-      <p>{existing ? '从当前草稿或已发布版本开始，预览修改后再保存。' : '描述任务，或直接添加物料。助手会生成可预览的 Skill 文件。'}</p>
-      {existing ? <SkillPicker b={b}/> : <>
+  const search = useRef<HTMLInputElement>(null);
+  return <div className="studio-home sb-start">
+    <div className="studio-home-dashboard">
+      <section className="studio-home-hero ab-hero" aria-label="新建 Skill">
+        <h1>创建 Skill</h1>
+        <p>描述任务或添加物料，在对话中完善并验证 Skill。</p>
         <div className="creation-stage">
-          <div className="creation-scene"><CreationOrbit/><CreationBear/></div>
+          <div className="creation-scene"><CreationOrbit home/><CreationBear home/></div>
           <SkillComposer b={b} initial/>
         </div>
-        <Suggestions b={b}/>
-        <p className="sb-formats">可添加文本、代码、DOCX、XLSX、PDF、图片和 ZIP。需求与物料文字会发给所选模型。</p>
-      </>}
-    </section>
+        <Suggestions b={b} onOptimize={() => {
+          search.current?.focus();
+          search.current?.scrollIntoView?.({block: 'center'});
+        }}/>
+        <p className="sb-formats">支持文本、代码、DOCX、XLSX、PDF、图片和 ZIP。需求和物料文字会发送给所选模型。</p>
+      </section>
+      <SkillPicker b={b} input={search}/>
+    </div>
   </div>;
 }
 
@@ -102,7 +119,7 @@ function Conversation({b}: {b: SkillBuilder}) {
   useLayoutEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
   }, [b.turns.length, b.busy, b.mobileView, b.live?.key, b.live?.reply, b.live?.records]);
-  return <section className="sb-chat ab-chat" aria-label="创建对话">
+  return <section className="sb-chat ab-panel ab-chat" aria-label="创建对话">
     <header><MessageSquareText/>需求沟通
       <small title={assistant?.model}>创建助手 · {assistant?.name ?? '未选择模型'}</small>
     </header>
@@ -110,7 +127,7 @@ function Conversation({b}: {b: SkillBuilder}) {
       {b.base && !b.turns.length && !b.live && <>
         <p>已读取「{b.base.name}」{b.base.status === 'published' ? '的发布版本 v' + b.base.publishedRevision : '的当前草稿'}。
           想改进哪一步？可以直接告诉我，或附上新规则和样例。</p>
-        <Suggestions b={b} existing/>
+        <Suggestions b={b}/>
       </>}
       {b.turns.map(turn => <SkillTurn key={turn.requestKey} turn={turn}/>)}
       <LiveSkillTurn b={b}/>
@@ -128,13 +145,13 @@ function Workspace({b, onHref}: {b: SkillBuilder; onHref: (href: string) => void
   const published = base && /^[1-9][0-9]*$/.test(base.publishedRevision) ? base.publishedRevision : '';
   const label = proposal ? '待确认' : base?.status === 'published' ? '已发布 v' + base.publishedRevision : '已保存草稿';
   return <>
-    <div className="sb-switch sb-mobile">
+    <div className="ab-switch sb-mobile">
       <button aria-pressed={b.mobileView === 'chat'} onClick={() => b.setMobileView('chat')}>对话</button>
       <button aria-pressed={b.mobileView === 'preview'} onClick={() => b.setMobileView('preview')}>预览与验证</button>
     </div>
-    <div className="sb-grid" data-view={b.mobileView}>
+    <div className="sb-grid ab-split" data-view={b.mobileView}>
       <Conversation b={b}/>
-      <section className="sb-output" aria-label="Skill 草稿">
+      <section className="sb-output ab-panel ab-editor" aria-label="Skill 草稿">
         {live && <LiveSkillPreview key={live.key} live={live} original={original}
           onOriginal={doc ? show => setView({key:live.key,original:show}) : undefined}/>}
         {!doc && !live && <div className="sb-empty">
@@ -143,16 +160,16 @@ function Workspace({b, onHref}: {b: SkillBuilder; onHref: (href: string) => void
             b.turns.length ? '补充对话中的问题后，生成的文件会显示在这里。' : '等待生成文件'}</p>
         </div>}
         {doc && <div className="sb-checked-view" hidden={!!live && !original}>
-          <header>
-            <button aria-pressed={!b.testing} onClick={() => b.setTesting(false)}><FileText/>文件预览</button>
-            <button aria-pressed={b.testing} onClick={() => b.setTesting(true)}><FlaskConical/>{b.script ? '沙箱验证' : '文件检查'}</button>
-            <span className="rw-spacer"/><small>{label}</small>
+          <header className="ab-editor-head">
+            <div className="ab-tabs">
+              <button aria-pressed={!b.testing} onClick={() => b.setTesting(false)}><FileText/>文件预览</button>
+              <button aria-pressed={b.testing} onClick={() => b.setTesting(true)}><FlaskConical/>沙箱验证</button>
+            </div>
+            <small className="ab-state" data-dirty={!!proposal}>{label}</small>
           </header>
           {b.testing ? <SkillChecks b={b}/> : <SkillPreview document={doc} baseline={proposal && base}/>}
           {!!b.validation && !b.testing && !b.validation.valid &&
             <button className="sb-problem sb-review" onClick={() => b.setTesting(true)}>查看文件检查与发布条件 <ArrowRight/></button>}
-          {b.script && !b.testing && !b.policy && !b.policies.isPending && !b.validation &&
-            <button className="sb-review" onClick={() => b.setTesting(true)}>选择脚本执行环境 <ArrowRight/></button>}
           <footer>
             {base && <Button size="sm" variant="ghost" disabled={b.locked}
               onClick={() => onHref(studioHref('P13', {resource:base.id}))}>查看详情</Button>}
@@ -179,7 +196,7 @@ function Workspace({b, onHref}: {b: SkillBuilder; onHref: (href: string) => void
   </>;
 }
 
-const actions = {read:'读取 Skill', generate:'生成预览', save:'保存草稿并检查', publish:'发布版本', run:'运行脚本', validate:'检查文件'};
+const actions = {read:'读取 Skill', generate:'生成预览', save:'保存草稿并检查', publish:'发布版本', validate:'检查文件'};
 type PageProps = {onHref: (href: string) => void};
 
 function ConversationPage({onHref, reset}: PageProps & {reset: () => void}) {
@@ -192,10 +209,10 @@ function ConversationPage({onHref, reset}: PageProps & {reset: () => void}) {
   function restart() {
     if (window.dispatchEvent(new CustomEvent('studio:before-navigate', {cancelable:true, detail:{proceed: reset}}))) reset();
   }
-  return <section className="sb-page" aria-label="智能创建 Skill">
-    <header className="sb-top">
+  return <section className={active ? 'sb-page ab-workspace' : 'sb-page'} aria-label="智能创建 Skill">
+    <header className="sb-top ab-toolbar">
       <Button variant="ghost" onClick={() => onHref('/skills')}><ArrowLeft/>返回 Skills</Button>
-      <span aria-hidden="true">/</span><strong>智能创建</strong>
+      {active && <strong>智能创建</strong>}
       {b.base && <small>{b.base.name}{b.base.publishedRevision !== '0' && ' · v' + b.base.publishedRevision}</small>}
       <span className="rw-spacer"/>
       {active && <Button disabled={b.locked} onClick={restart}><Plus/>新对话</Button>}

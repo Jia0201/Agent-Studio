@@ -5,12 +5,18 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /** Wire-level field validation and safe results for the management API and HTTP adapter. */
 public final class ToolPayloads {
     private static final ObjectMapper JSON = new ObjectMapper();
+    private static final Pattern TOOL_NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_.-]{0,79}");
 
     private ToolPayloads() {}
+
+    public static boolean validToolName(String value) {
+        return value != null && TOOL_NAME.matcher(value).matches();
+    }
 
     public static void fields(JsonNode n, String... allowed) {
         if (n == null || !n.isObject()) throw new McpFailure("INVALID_MANAGEMENT_REQUEST");

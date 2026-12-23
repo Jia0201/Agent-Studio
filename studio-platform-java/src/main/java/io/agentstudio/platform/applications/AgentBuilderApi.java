@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpExchange;
 
 import io.agentstudio.contracts.ContractValidator;
+import io.agentstudio.platform.config.EvaluationConfiguration;
 import io.agentstudio.platform.execution.BuilderRunRecords;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.persistence.BuilderStore;
@@ -28,12 +29,19 @@ public final class AgentBuilderApi {
     private final UserModelDefaults defaults;
     private final String defaultModel;
     private final boolean sandboxRequired;
+    private final EvaluationConfiguration evaluation;
 
     public AgentBuilderApi(AgentApplicationsApi apps, String defaultModel) {
         this(apps, defaultModel, false);
     }
 
     public AgentBuilderApi(AgentApplicationsApi apps, String defaultModel, boolean sandboxRequired) {
+        this(apps, defaultModel, sandboxRequired, EvaluationConfiguration.from(Map.of()));
+    }
+
+    public AgentBuilderApi(AgentApplicationsApi apps, String defaultModel, boolean sandboxRequired,
+            EvaluationConfiguration evaluation) {
+        this.evaluation = evaluation;
         this.sandboxRequired = sandboxRequired || (apps.execution != null && apps.execution.isolatedSessions());
         this.apps = apps;
         this.store = new BuilderStore(apps.resources.db);
@@ -103,9 +111,9 @@ public final class AgentBuilderApi {
                     .add(definition("卡片设计助手", "1.0", A2uiCardsApi.systemPrompt())
                             .put("id", "a2ui-builder"))
                     .add(definition(EvaluationAgent.SEED_NAME, EvaluationAgent.VERSION,
-                            EvaluationAgent.SEED_PROMPT).put("id", "evaluation-seed"))
+                            evaluation.seedPrompt()).put("id", "evaluation-seed"))
                     .add(definition(EvaluationAgent.NAME, EvaluationAgent.VERSION,
-                            EvaluationAgent.PROMPT).put("id", "evaluation"));
+                            evaluation.judgePrompt()).put("id", "evaluation"));
             output.set("activity", store.activity(actor.principal()));
         } else {
             output.set("items", node(store.list(actor.principal())));
@@ -165,6 +173,8 @@ public final class AgentBuilderApi {
                     var catalog = catalog(actor);
                     records.catalog(catalog.referencesFor(s.path("draft")));
                     if (action.equals("start")) {
+                        if (catalog.roleGateway() && !s.at("/draft/execution").has("modelRoles"))
+                            ((ObjectNode) s.at("/draft/execution")).putObject("modelRoles").put("decisionType", "llm");
                         String initial = catalog.availableModel(defaults.get(p), s.path("draft"));
                         if (initial != null)
                             ((ObjectNode) s.get("draft")).put("deploymentId", initial);
@@ -233,7 +243,8 @@ public final class AgentBuilderApi {
     private JsonNode save(Accounts.Actor actor, Lease lease, ObjectNode s) throws Exception {
         var draft = s.path("draft");
         String name = required(draft, "name", 80);
-        if (!draft.hasNonNull("deploymentId")) throw fail(409, "BUILDER_MODEL_UNAVAILABLE");
+        if (!draft.hasNonNull("deploymentId") && !draft.at("/execution/modelRoles").isObject())
+            throw fail(409, "BUILDER_MODEL_UNAVAILABLE");
         catalog(actor).describe(draft);
         if (draft.equals(s.get("saved"))) throw fail(409, "BUILDER_NO_CHANGES");
         String goal = s.at("/turns/0/input").asText();
@@ -271,6 +282,7 @@ public final class AgentBuilderApi {
                 key,
                 canonical,
                 (connection, saved) -> {
+                    CreationExecution.applySavedModels(saved.path("definition"), legacy, draft);
                     var detail = s.putObject("application");
                     detail.set("application", AgentApplicationsApi.summary(saved));
                     detail.putObject("draft")

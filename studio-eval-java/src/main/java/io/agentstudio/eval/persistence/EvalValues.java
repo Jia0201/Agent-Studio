@@ -5,9 +5,11 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
-import io.agentstudio.eval.http.EvalApiException;
-import io.agentstudio.eval.persistence.mapper.EvalValueMapper;
+import io.agentstudio.eval.config.EvalSettings;
+import io.agentstudio.eval.context.EvalScope;
+import io.agentstudio.eval.error.EvalApiException;
 import io.agentstudio.eval.persistence.mapper.EvalValueMapper.Row;
+import io.agentstudio.eval.persistence.mapper.EvalValueMapper;
 import io.agentstudio.eval.security.SecretScrubber;
 
 import org.apache.ibatis.session.SqlSession;
@@ -25,12 +27,15 @@ import java.util.Map;
 final class EvalValues {
     private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
     private static final int MAX_DEPTH = 128;
-    private static final int INSERT_BATCH = 128;
-    private static final int READ_BATCH = 32;
+    private final int insertBatch;
+    private final int readBatch;
 
-    private EvalValues() {}
+    EvalValues(EvalSettings.Database database) {
+        insertBatch = database.insertBatch();
+        readBatch = database.readBatch();
+    }
 
-    static long save(
+    long save(
             SqlSession session,
             EvalScope scope,
             ObjectNode body,
@@ -47,10 +52,10 @@ final class EvalValues {
         return rows;
     }
 
-    static long write(SqlSession session, EvalScope scope, List<Row> rows) {
+    long write(SqlSession session, EvalScope scope, List<Row> rows) {
         var mapper = session.getMapper(EvalValueMapper.class);
-        for (int offset = 0; offset < rows.size(); offset += INSERT_BATCH) {
-            var batch = rows.subList(offset, Math.min(offset + INSERT_BATCH, rows.size()));
+        for (int offset = 0; offset < rows.size(); offset += insertBatch) {
+            var batch = rows.subList(offset, Math.min(offset + insertBatch, rows.size()));
             if (mapper.append(scope, batch) != batch.size())
                 throw new IllegalStateException("Incomplete evaluation write");
         }
@@ -116,15 +121,15 @@ final class EvalValues {
             for (var child : node) append(rows, child, secrets, root, id, null, depth + 1, null);
     }
 
-    static ObjectNode read(SqlSession session, EvalScope scope, long root) {
+    ObjectNode read(SqlSession session, EvalScope scope, long root) {
         return readMany(session, scope, List.of(root)).get(0);
     }
 
-    static List<ObjectNode> readMany(SqlSession session, EvalScope scope, List<Long> roots) {
+    List<ObjectNode> readMany(SqlSession session, EvalScope scope, List<Long> roots) {
         var mapper = session.getMapper(EvalValueMapper.class);
         var result = new ArrayList<ObjectNode>(roots.size());
-        for (int offset = 0; offset < roots.size(); offset += READ_BATCH) {
-            var batch = roots.subList(offset, Math.min(offset + READ_BATCH, roots.size()));
+        for (int offset = 0; offset < roots.size(); offset += readBatch) {
+            var batch = roots.subList(offset, Math.min(offset + readBatch, roots.size()));
             Map<Long, List<Row>> fields = new HashMap<>();
             for (var row : mapper.find(scope, batch))
                 fields.computeIfAbsent(row.rootId(), x -> new ArrayList<>()).add(row);

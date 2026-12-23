@@ -8,12 +8,14 @@ export const ChatTopbar = forwardRef<
   HTMLButtonElement,
   {
     modalities?: ReactNode;
+    operationModes?: ReactNode;
+    modelPickers?: ReactNode;
+    saveExperiment?: ReactNode;
     dual: boolean;
     running: boolean;
     sidebarOpen: boolean;
     debugOpen: boolean;
     environment: string;
-    role: string;
     mockEnabled: boolean;
     toggleMode: (dual: boolean) => void;
     openSidebar: () => void;
@@ -24,6 +26,9 @@ export const ChatTopbar = forwardRef<
   (
     {
       modalities,
+      operationModes,
+      modelPickers,
+      saveExperiment,
       dual,
       running,
       sidebarOpen,
@@ -46,8 +51,9 @@ export const ChatTopbar = forwardRef<
       modes={
         <>
           {modalities}
-          <span className="topbar-mode-divider" aria-hidden="true" />
-          <div className="segment" aria-label="运行模式">
+          {(modelPickers || operationModes) && <span className="topbar-mode-divider" aria-hidden="true" />}
+          {operationModes}
+          {modelPickers && <div className="segment" role="group" aria-label="运行模式">
             <button
               className={!dual ? 'active' : ''}
               aria-pressed={!dual}
@@ -64,10 +70,12 @@ export const ChatTopbar = forwardRef<
             >
               双模型
             </button>
-          </div>
+          </div>}
+          {modelPickers}
         </>
       }
     >
+      {saveExperiment}
       <Button
         ref={ref}
         aria-controls="debug-panel"
@@ -77,7 +85,7 @@ export const ChatTopbar = forwardRef<
         <SlidersHorizontal />
         调试
       </Button>
-      <Button onClick={newConversation}>
+      <Button variant="default" onClick={newConversation}>
         <Plus />
         新对话
       </Button>

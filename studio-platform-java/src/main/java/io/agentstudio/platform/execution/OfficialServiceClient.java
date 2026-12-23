@@ -18,6 +18,7 @@ import java.nio.file.*;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -366,6 +367,11 @@ public final class OfficialServiceClient {
                         || definition.path("definitionFiles").size() != 1
                         || !definition.path("model").asText().matches("studio:[a-f0-9]{64}"))
                     throw new ConfigurationStore.Failure(422, "BUILDER_DEFINITION_MISMATCH");
+            } else if (file.getKey().equals(CompiledTeamDefinition.MODEL_ROLES)) {
+                if (mode() != SessionMode.EXECUTION || builder
+                        || !new io.agentstudio.contracts.ContractValidator("model-roles.v1.schema.json")
+                                .valid(ConfigurationStore.JSON.readTree(file.getValue().textValue())))
+                    throw new ConfigurationStore.Failure(422, "MODEL_ROLES_INVALID");
             } else if (file.getKey().equals("studio/harnessCompaction.json")
                     || file.getKey().equals("studio/adkCompaction.json")
                     || file.getKey().equals("studio/piCompaction.json")) {
@@ -512,6 +518,110 @@ public final class OfficialServiceClient {
 
     public JsonNode request(String method, String path, JsonNode body) throws Exception {
         return request(method, path, body, null, null);
+    }
+
+    /** This read is always scoped, even when the gateway runs without session isolation. */
+    JsonNode agentGatewayPolicy(WorkspacePrincipal owner) {
+        if (owner == null || externalCredentials != null || token == null || token.isBlank()
+                || !"https".equals(base.getScheme()) && !Set.of("localhost", "127.0.0.1").contains(base.getHost()))
+            throw new ConfigurationStore.Failure(503, "AGENT_GATEWAY_UNAVAILABLE");
+        String path = "/internal/isolated/api/v1/gateway-policy";
+        long started = System.nanoTime();
+        int status = 0;
+        try {
+            var timeout = Duration.ofSeconds(5);
+            var request = HttpRequest.newBuilder(base.resolve(path))
+                    .timeout(timeout)
+                    .header("Authorization", "Bearer " + token)
+                    .header("X-Studio-Owner", String.join("/", owner.tenantId(), owner.workspaceId(), owner.userId()))
+                    .header("Accept", "application/json")
+                    .GET().build();
+            // The public policy includes at most 100 origins of up to 300 characters each.
+            int limit = 64 * 1024;
+            var output = new java.io.ByteArrayOutputStream();
+            var pending = http.sendAsync(request, HttpResponse.BodyHandlers.ofByteArrayConsumer(chunk ->
+                    chunk.ifPresent(bytes -> {
+                        if (bytes.length > limit - output.size()) throw new IllegalArgumentException();
+                        output.writeBytes(bytes);
+                    })));
+            try {
+                var response = pending.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+                status = response.statusCode();
+                String type = response.headers().firstValue("Content-Type").orElse("").split(";", 2)[0];
+                if (status == 200 && "application/json".equalsIgnoreCase(type.strip())) {
+                    JsonNode policy = ConfigurationStore.JSON.reader()
+                            .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+                            .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                            .readTree(output.toByteArray());
+                    if (policy != null && policy.isObject() && !containsCredential(policy)) return policy;
+                }
+            } finally {
+                if (!pending.isDone()) pending.cancel(true);
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        } catch (Exception invalid) {
+            // Invalid responses, status bodies and transport diagnostics must never reach the browser.
+        } finally {
+            observation("control", "GET", path, status, started);
+        }
+        throw new ConfigurationStore.Failure(503, "AGENT_GATEWAY_UNAVAILABLE");
+    }
+
+    private boolean containsCredential(JsonNode policy) {
+        // Origins contain normalized hostnames. Also reject a credential embedded in a host label.
+        String text = policy.toString().toLowerCase(Locale.ROOT);
+        return text.contains(token.toLowerCase(Locale.ROOT))
+                || internalToken != null && text.contains(internalToken.toLowerCase(Locale.ROOT));
+    }
+
+    /** Admin operations use the scoped control plane only, never the event or native client. */
+    JsonNode contextCompaction(WorkspacePrincipal owner, JsonNode update) {
+        if (mode() != SessionMode.EXECUTION || owner == null)
+            throw new ConfigurationStore.Failure(503, "HOOK_RUNTIME_UNAVAILABLE");
+        String path = "/api/v1/hooks/context-compaction";
+        String method = update == null ? "GET" : "PUT";
+        long started = System.nanoTime();
+        int status = 0;
+        try {
+            // The gateway derives tenant and workspace from X-Studio-Owner. No namespace query.
+            var builder = scoped(base, path, owner).timeout(Duration.ofSeconds(10))
+                    .header("Authorization", "Bearer " + bearer())
+                    .header("Accept", "application/json");
+            if (update != null)
+                builder.header("Content-Type", "application/json").PUT(
+                        HttpRequest.BodyPublishers.ofByteArray(ConfigurationStore.JSON.writeValueAsBytes(update)));
+            int limit = 64 * 1024;
+            var output = new java.io.ByteArrayOutputStream();
+            var response = http.send(builder.build(), HttpResponse.BodyHandlers.ofByteArrayConsumer(chunk ->
+                    chunk.ifPresent(bytes -> {
+                        int allowance = limit + 1 - output.size();
+                        if (allowance > 0) output.write(bytes, 0, Math.min(allowance, bytes.length));
+                    })));
+            status = response.statusCode();
+            if (output.size() > limit) throw new IOException();
+            JsonNode body = ConfigurationStore.JSON.reader()
+                    .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+                    .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                    .readTree(output.toByteArray());
+            if (body != null && body.isObject()) {
+                if (status == 200) return body;
+                String code = body.path("error").textValue();
+                if (status == 503 && "HOOK_STORAGE_UNAVAILABLE".equals(code)
+                        || update != null && (status == 409 && "HOOK_REVISION_CONFLICT".equals(code)
+                                || status == 400 && "HOOK_CONFIG_INVALID".equals(code)))
+                    throw new ConfigurationStore.Failure(status, code);
+            }
+        } catch (ConfigurationStore.Failure known) {
+            throw known;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        } catch (Exception invalid) {
+            // Transport and parser details may contain sensitive data.
+        } finally {
+            observation("control", method, path, status, started);
+        }
+        throw new ConfigurationStore.Failure(503, "HOOK_RUNTIME_UNAVAILABLE");
     }
 
     private HttpRequest.Builder scoped(URI origin, String path, WorkspacePrincipal principal) {

@@ -5,13 +5,12 @@
   "properties": {
     "document": {
       "description": "Additionally validated using the complete skill-workspace-document schema and workspace file rules.",
-      "type": "object", "required": ["name","description","skillType","files","entrypoint","pythonTarget","policyVersionId"],
+      "type": "object", "required": ["name","description","files","entrypoint","policyVersionId"],
       "properties": {
-        "skillType": {"const": "script"},
         "entrypoint": {"type": "string", "pattern": "\\.py$"},
         "policyVersionId": {"type": "string", "pattern":"^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"}
       },
-      "not": {"anyOf": [{"required": ["expectedRevision"]}, {"required": ["basePublishedRevision"]}]}
+      "not": {"anyOf": [{"required": ["skillType"]}, {"required": ["expectedRevision"]}, {"required": ["basePublishedRevision"]}]}
     },
     "input": {"type":"object"}
   }

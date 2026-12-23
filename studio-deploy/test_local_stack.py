@@ -50,6 +50,16 @@ class ArtifactTest(unittest.TestCase):
         control, events = "STUDIO_AGENT_RUNTIME_TOKEN", "STUDIO_AGENT_RUNTIME_INTERNAL_TOKEN"
         pair = {control: secrets.token_urlsafe(48), events: secrets.token_urlsafe(48)}
         self.assertEqual(simulate(entry[1], pair), 0)
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            settings = {"STUDIO_RUNTIME_SECRETS_DIR": directory}
+            (root / "runtime-token").write_text(pair[control])
+            (root / "runtime-internal-token").write_text(pair[events])
+            self.assertNotEqual(simulate(entry[1], settings), 0)
+            (root / "platform-resource-token").write_text(secrets.token_urlsafe(48))
+            self.assertEqual(simulate(entry[1], settings), 0)
+            (root / "runtime-token").write_text(pair[events])
+            self.assertNotEqual(simulate(entry[1], settings), 0)
         for bad in ({}, {control: pair[control]}, {events: pair[events]}, pair | {control: pair[events]}):
             self.assertNotEqual(simulate(entry[1], bad), 0)
         self.assertNotEqual(simulate("gateway", pair), 0)
@@ -104,7 +114,9 @@ class ArtifactTest(unittest.TestCase):
         for action in ("start", "stop", "status"):
             self.assertTrue({"observability", "eval"} <= local_stack.default_components(action, {}))
         self.assertNotIn("runtime", native)
-        self.assertEqual(local_stack.default_components("start", {}), native | {"runtime"})
+        retired = {"control", "data", "scheduler", "gateway"}
+        self.assertEqual(local_stack.default_components("start", {}), (native - retired) | {"runtime"})
+        self.assertTrue(retired <= local_stack.default_components("stop", {}))
         for mode in ("execution", "off", "required"):
             env = {"STUDIO_SESSION_SANDBOX_MODE": mode}
             local_stack.check_runtime_health(env, {"sessionIsolation": mode})

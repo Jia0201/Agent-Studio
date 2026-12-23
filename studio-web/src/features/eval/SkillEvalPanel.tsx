@@ -1,16 +1,18 @@
+import { defaultPageSize, DirectoryPagination } from '@/shared/ui/DirectoryPagination';
 import { workbenchScope } from '@/shared/api/workbenchServices';
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowUpRight,
   CheckCircle2,
+  ChartNoAxesColumn,
   FileCode2,
   Play,
   Plus,
   ShieldAlert,
   Sparkles,
 } from 'lucide-react';
-import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Select } from '@/shared/ui';
+import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Select, StudioQueryError } from '@/shared/ui';
 import { errorText } from '@/shared/api/client';
 import { useEditorGuard } from '@/features/studio/useNavigationGuard';
 import { clientUuid } from '@/shared/lib/uuid';
@@ -38,7 +40,6 @@ interface DraftSkillSuite {
   skill_id?: string | null;
   skill_name: string;
   skill_description: string;
-  skill_type: 'instruction' | 'script';
   skill_markdown: string;
   files?: SkillEvalSuiteRecord['skill']['files'];
   trigger_queries: SkillTriggerQueryItem[];
@@ -51,7 +52,6 @@ function defaultDraft(): DraftSkillSuite {
     description: '',
     skill_name: '',
     skill_description: '',
-    skill_type: 'instruction',
     skill_markdown:
       '---\nname: my-skill\ndescription: Use when user asks to ... Do not use for ...\n---\n\n# My Skill\n\n## 执行步骤\n1. ...\n',
     trigger_queries: [
@@ -96,6 +96,7 @@ export function SkillEvalPanel({
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [pendingSource, setPendingSource] = useState(source);
+  const [platformPageSize, setPlatformPageSize] = useState(defaultPageSize);
   const [platformPage, setPlatformPage] = useState(1);
   const [dirty, setDirty] = useState(false);
   const { requestLeave, guard } = useEditorGuard(!!editor && dirty);
@@ -142,15 +143,20 @@ export function SkillEvalPanel({
   });
 
   const platformSkills = useQuery({
-    queryKey: ['skill-eval-platform-skills', ...scope, platformPage],
-    queryFn: ({signal}) => listSkills('', 'all', platformPage, 48, signal),
+    queryKey: ['skill-eval-platform-skills', ...scope, platformPage, platformPageSize],
+    queryFn: ({signal}) => listSkills('', platformPage, platformPageSize, signal),
     retry: false,
   });
 
   const published = (platformSkills.data?.items ?? []).filter(item =>
     isPublishedSkill(item.id, item.publishedRevision)
   );
-  const platformPages = Math.ceil((platformSkills.data?.total ?? 0) / 48);
+  useEffect(() => {
+    if (platformSkills.data) {
+      const lastPage = Math.max(1, Math.ceil(platformSkills.data.total / platformPageSize));
+      if (platformPage > lastPage) setPlatformPage(lastPage);
+    }
+  }, [platformSkills.data, platformPage, platformPageSize]);
   const suiteList = suites.data?.items ?? [];
   const runList = runs.data?.items ?? [];
   const activeSuite: SkillEvalSuiteRecord | undefined =
@@ -199,7 +205,6 @@ export function SkillEvalPanel({
       skill_id: suite.skill.skill_id,
       skill_name: suite.skill.name,
       skill_description: suite.skill.description,
-      skill_type: suite.skill.skill_type,
       skill_markdown: suite.skill.skill_markdown,
       files: suite.skill.files,
       trigger_queries: structuredClone(suite.trigger_queries),
@@ -232,7 +237,6 @@ export function SkillEvalPanel({
             skill_id: editor.skill_id ?? null,
             name: editor.skill_name.trim(),
             description: editor.skill_description.trim(),
-            skill_type: editor.skill_type,
             skill_markdown: editor.skill_markdown,
             files: editor.files ?? [],
           },
@@ -350,11 +354,13 @@ export function SkillEvalPanel({
                   key={suite.id}
                   type="button"
                   className={`evalc-list-row ${activeSuite?.id === suite.id ? 'is-selected' : ''}`}
+                  aria-pressed={activeSuite?.id === suite.id}
+                  title={suite.name}
                   onClick={() => selectSuite(suite.id)}
                 >
+                  <span className="evalc-icon evalc-icon--teal"><FileCode2 aria-hidden="true" /></span>
                   <div className="evalc-list-row__top">
                     <strong>{suite.name}</strong>
-                    <span className="obs-pill">{suite.skill.skill_type}</span>
                   </div>
                   <div className="evalc-list-row__meta">
                     <span>{suite.skill.name}</span>
@@ -364,19 +370,14 @@ export function SkillEvalPanel({
                 </button>
               ))
             ) : (
-              <div className="obs-empty-state">
-                <FileCode2 aria-hidden="true" />
-                <strong>暂无 Skills 评测集</strong>
-                <span>可加载官方模板、从平台 Skills 导入或新建自定义 SKILL.md 评测集。</span>
-                <Button disabled={busy} onClick={() => void handleLoadTemplate()}>
-                  <Sparkles /> 加载示例模板
-                </Button>
-              </div>
+              <p className="obs-empty-state">暂无 Skills 评测集</p>
             )
           ) : runList.length > 0 ? (
             runList.map((run) => (
               <button
                 key={run.id}
+                title={run.skill_name}
+                aria-pressed={activeRun?.id === run.id}
                 type="button"
                 className={`evalc-list-row ${activeRun?.id === run.id ? 'is-selected' : ''}`}
                 onClick={() => {
@@ -386,6 +387,7 @@ export function SkillEvalPanel({
                   setSelectedBenchCaseId('');
                 }}
               >
+                <span className="evalc-icon"><ChartNoAxesColumn aria-hidden="true" /></span>
                 <div className="evalc-list-row__top">
                   <strong>{run.skill_name}</strong>
                   <span className={`obs-pill ${run.release_gate === 'pass' ? 'obs-pill--ok' : 'obs-pill--warn'}`}>
@@ -415,11 +417,6 @@ export function SkillEvalPanel({
       {/* Right Stage */}
       <main className="evalc-panel">
         <div className="evalc-stage">
-          {(suites.error || runs.error) && (
-            <div className="obs-alert-card obs-alert-card--critical" role="alert">
-              {errorText(suites.error ?? runs.error)}
-            </div>
-          )}
           {error && !editor && (
             <div className="obs-alert-card obs-alert-card--critical" role="alert">
               {error}
@@ -433,45 +430,14 @@ export function SkillEvalPanel({
 
           {/* Top Skills Action Bar */}
           <div className="evalc-runbar">
-            <div style={{ minWidth: 160 }}>
-              <strong style={{ fontSize: 14 }}>
+            <div className="evalc-runbar__title">
+              <h2>
                 {activeSuite ? `${activeSuite.name} · ${activeSuite.skill.name}` : 'Skills 评测工作台'}
-              </strong>
-              <div style={{ fontSize: 11, color: '#6b7280' }}>
+              </h2>
+              <div className="evalc-note">
                 文档规范与安全体检 · 触发准确率 · 功能对比（离线模拟）
               </div>
             </div>
-
-            {platformSkills.isError ? (
-              <Button variant="outline" onClick={() => void platformSkills.refetch()}>重试读取平台 Skills</Button>
-            ) : (
-              <div className="evalc-published-picker">
-                <Select
-                  aria-label="从平台 Skills 导入评测"
-                  value=""
-                  disabled={busy || !published.length}
-                  onValueChange={id => {
-                    const item = published.find(skill => skill.id === id);
-                    if (item) setPendingSource({ id, version: item.publishedRevision });
-                  }}
-                >
-                  <option value="">{platformSkills.isPending ? '正在读取 Skills…' :
-                    published.length ? '导入已发布 Skill…' : '本页暂无已发布 Skill'}</option>
-                  {published.map(sk => (
-                    <option key={sk.id} value={sk.id}>
-                      {sk.name} · v{sk.publishedRevision}{sk.status === 'modified' && '（忽略草稿）'}
-                    </option>
-                  ))}
-                </Select>
-                {(platformPages > 1 || platformPage > 1) && <>
-                  <Button size="sm" disabled={busy || platformPage <= 1}
-                    onClick={() => setPlatformPage(platformPage - 1)}>上一页</Button>
-                  <span>{platformPage} / {Math.max(platformPages, platformPage)}</span>
-                  <Button size="sm" disabled={busy || platformPage >= platformPages}
-                    onClick={() => setPlatformPage(platformPage + 1)}>下一页</Button>
-                </>}
-              </div>
-            )}
 
             <Select
               aria-label="Skills 对比轮数"
@@ -498,12 +464,17 @@ export function SkillEvalPanel({
                 <Button variant="outline" disabled={busy} onClick={() => void handleAuditOnly()}>
                   <ShieldAlert /> 规范体检
                 </Button>
-                <Button disabled={busy} onClick={() => void handleRunFull()}>
+                <Button variant="default" disabled={busy} onClick={() => void handleRunFull()}>
                   <Play /> {busy ? '评测中…' : '运行 Skills 评测'}
                 </Button>
               </>
             )}
           </div>
+
+          {(suites.error || runs.error) && (
+            <StudioQueryError error={suites.error ?? runs.error} busy={suites.isFetching || runs.isFetching}
+              retry={() => Promise.all([suites.refetch(), runs.refetch()])} />
+          )}
 
           {/* Summary KPI Band */}
           {(activeRun || shownAudit) && (
@@ -648,7 +619,7 @@ export function SkillEvalPanel({
                   ))}
 
                   <div className="evalc-scroll-table">
-                    <table className="evalc-table">
+                    <table className="evalc-table evalc-cases">
                       <thead>
                         <tr>
                           <th>测试查询</th>
@@ -662,10 +633,10 @@ export function SkillEvalPanel({
                       <tbody>
                         {activeRun.triggers.items.map((item) => (
                           <tr key={item.query_id}>
-                            <td style={{ maxWidth: 300 }}>{item.query}</td>
-                            <td>{item.should_trigger ? '应触发' : '不触发'}</td>
-                            <td>{item.predicted_trigger ? '已触发' : '未触发'}</td>
-                            <td>
+                            <td>{item.query}</td>
+                            <td data-label="期望">{item.should_trigger ? '应触发' : '不触发'}</td>
+                            <td data-label="实际">{item.predicted_trigger ? '已触发' : '未触发'}</td>
+                            <td data-label="判定">
                               <span
                                 className={`obs-pill ${
                                   item.outcome === 'TP' || item.outcome === 'TN'
@@ -678,8 +649,8 @@ export function SkillEvalPanel({
                                 {item.outcome}
                               </span>
                             </td>
-                            <td>{(item.confidence * 100).toFixed(0)}%</td>
-                            <td style={{ fontSize: 12, color: '#6b7280' }}>{item.rationale}</td>
+                            <td data-label="置信度">{(item.confidence * 100).toFixed(0)}%</td>
+                            <td className="evalc-note" data-label="说明">{item.rationale}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -691,7 +662,7 @@ export function SkillEvalPanel({
               {reportTab === 'benchmark' && activeRun?.benchmark && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                   <div className="evalc-scroll-table">
-                    <table className="evalc-table">
+                    <table className="evalc-table evalc-cases">
                       <thead>
                         <tr>
                           <th>任务用例</th>
@@ -714,14 +685,14 @@ export function SkillEvalPanel({
                                 {c.case_name}
                               </button>
                             </td>
-                            <td>{(c.with_skill_score * 100).toFixed(0)}%</td>
-                            <td>{(c.without_skill_score * 100).toFixed(0)}%</td>
-                            <td style={{ fontWeight: 600, color: c.score_delta >= 0 ? '#15803d' : '#b91c1c' }}>
+                            <td data-label="With-Skill">{(c.with_skill_score * 100).toFixed(0)}%</td>
+                            <td data-label="Without-Skill">{(c.without_skill_score * 100).toFixed(0)}%</td>
+                            <td data-label="增益 Delta" style={{ fontWeight: 600, color: c.score_delta >= 0 ? '#15803d' : '#b91c1c' }}>
                               {c.score_delta >= 0 ? '+' : ''}
                               {(c.score_delta * 100).toFixed(1)}%
                             </td>
-                            <td>+{c.token_overhead} tok</td>
-                            <td>
+                            <td data-label="Token 开销">+{c.token_overhead} tok</td>
+                            <td data-label="结论">
                               <span
                                 className={`obs-pill ${
                                   c.verdict === 'improved'
@@ -804,10 +775,37 @@ export function SkillEvalPanel({
               <strong>{activeSuite ? `当前评测集有 ${activeSuite.benchmark_cases.length} 个功能用例` : '开始 Skills 评测'}</strong>
               <span>
                 {activeSuite ? '点击「运行 Skills 评测」查看离线模拟结果。' :
-                  '点击「官方模板」体验 SQL 巡检 Skill 的规范体检、触发准确率和功能对比。'}
+                  '可从平台导入已发布的 Skill，或用「官方模板」试评 SQL 巡检 Skill。'}
               </span>
             </div>
           )}
+        </div>
+        <div className="evalc-published-picker">
+          {platformSkills.isError ? (
+            <Button variant="outline" onClick={() => void platformSkills.refetch()}>重试读取平台 Skills</Button>
+          ) : (
+            <Select
+              aria-label="从平台 Skills 导入评测"
+              value=""
+              disabled={busy || !published.length}
+              onValueChange={id => {
+                const item = published.find(skill => skill.id === id);
+                if (item) setPendingSource({ id, version: item.publishedRevision });
+              }}
+            >
+              <option value="">{platformSkills.isPending ? '正在读取 Skills…' :
+                published.length ? '导入已发布 Skill…' : '本页暂无已发布 Skill'}</option>
+              {published.map(sk => (
+                <option key={sk.id} value={sk.id}>
+                  {sk.name} · v{sk.publishedRevision}{sk.status === 'modified' && '（忽略草稿）'}
+                </option>
+              ))}
+            </Select>
+          )}
+          <DirectoryPagination label="导入平台 Skills" page={platformPage}
+            total={platformSkills.data?.total ?? 0} pageSize={platformPageSize}
+            loading={busy || platformSkills.isFetching} onPage={setPlatformPage}
+            onPageSize={size => { setPlatformPageSize(size); setPlatformPage(1); }}/>
         </div>
       </main>
 

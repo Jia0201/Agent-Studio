@@ -9,12 +9,15 @@ import { A2uiMessage } from '@/shared/ui/A2uiMessage';
 import { A2UI_DEMO_PRESETS } from '@agent-studio/contracts/a2ui';
 
 describe('20260927 新版工作台导航合同',()=>{
-  it('智能创建作为 Skills 子页，保留既有顶级菜单和 P24 空位',()=>{
-    expect(studioPages).toHaveLength(31);
+  it('智能创建作为 Skills 子页，模板中心只保留页面路由，保留 P24 空位',()=>{
+    expect(studioPages).toHaveLength(32);
     expect(studioPages.find(page=>page.id==='skill-builder')).toMatchObject({parent:'P13',href:'/skills/builder'});
     expect(new Set(studioPages.map(page=>page.id)).size).toBe(studioPages.length);
     expect(studioPages.some(page=>String(page.id)==='P24')).toBe(false);
-    expect(studioPages.filter(page=>page.navigation).map(page=>page.label)).toEqual(['首页','Agent 广场','模型广场','智能体验','Agent 操场','模板中心','AI 对话首页','卡片配置','Skills','MCP 管理','提示词模板','模型管理','知识服务','观测中心','评测中心','租户与空间','系统设置']);
+    expect(studioPages.filter(page=>page.navigation).map(page=>page.label)).toEqual(['首页','Agent 广场','模型广场','智能体验','Agent 操场','AI 对话首页','卡片配置','Skills','MCP 管理','工具','提示词模板','模型管理','知识服务','观测中心','评测中心','租户与空间','系统设置']);
+    expect(readStudioLocation('/tools')).toMatchObject({page:'tools',group:'资源',navigationPage:'tools'});
+    expect(readStudioLocation('/templates').page).toBe('P26');
+    expect(readStudioLocation('/P26').canonicalPath).toBe('/templates');
   });
   it('默认进入首页，保留全部既有模型和管理深链接',()=>{
     expect(readStudioLocation('/').page).toBe('P00');
@@ -38,6 +41,7 @@ describe('20260927 新版工作台导航合同',()=>{
     expect(html).toContain('aria-current="page"');
     expect(html).toContain('模型广场');
     expect(html).toContain('Agent 操场');
+    expect(html).not.toContain('模板中心');
     expect(html).not.toContain('sidebar-project');
     expect(html).not.toContain('示例租户');
     expect(html).not.toContain('向量');

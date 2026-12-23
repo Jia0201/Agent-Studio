@@ -39,69 +39,61 @@ public final class BusinessLinks {
                 != 1) throw fail(409, "AGENT_VERSION_MISSING");
         AgentStrategy.write(c, tenant, space, agent, revision, definition);
         Set<String> members = new java.util.HashSet<>();
-        for (var member : definition.path("members")) {
-            String key = required(member, "key", 64);
-            if (!members.add(key)) throw fail(409, "DUPLICATE_MEMBER");
-            update(
-                    c,
-                    "INSERT INTO studio_agent_member"
-                        + " (tenant_id,space_id,agent_id,revision,member_key,member_name,member_role,system_prompt,is_entry)"
-                        + " VALUES (?,?,?,?,?,?,?,?,?)",
-                    tenant,
-                    space,
-                    agent,
-                    revision,
-                    key,
-                    member.path("name").asText(),
-                    definition
-                            .path("presentation")
-                            .path("members")
-                            .path(key)
-                            .path("role")
-                            .asText(null),
-                    member.path("systemPrompt").asText(),
-                    key.equals(definition.path("entryMemberKey").asText()));
-            var params = member.path("parameters").fields();
-            while (params.hasNext()) {
-                var entry = params.next();
-                update(
-                        c,
-                        "INSERT INTO studio_agent_parameter"
-                            + " (tenant_id,space_id,agent_id,revision,member_key,parameter_key,setting_mode,value_node_id)"
-                            + " VALUES (?,?,?,?,?,?,?,?)",
-                        tenant,
-                        space,
-                        agent,
-                        revision,
-                        key,
-                        entry.getKey(),
-                        "custom",
-                        document(c, json(entry.getValue())));
+        String entryKey = definition.path("entryMemberKey").asText();
+        var rolesByMember = definition.at("/presentation/members");
+        try (var rows = statement(c,
+                "INSERT INTO studio_agent_member"
+                    + " (tenant_id,space_id,agent_id,revision,member_key,member_name,member_role,system_prompt,is_entry,id)"
+                    + " VALUES (?,?,?,?,?,?,?,?,?,?)", tenant, space, agent, revision)) {
+            for (var member : definition.path("members")) {
+                String key = required(member, "key", 64);
+                if (!members.add(key)) throw fail(409, "DUPLICATE_MEMBER");
+                rows.setString(5, key);
+                rows.setString(6, member.path("name").asText());
+                rows.setString(7, rolesByMember.path(key).path("role").asText(null));
+                rows.setString(8, member.path("systemPrompt").asText());
+                rows.setBoolean(9, key.equals(entryKey));
+                rows.setLong(10, StudioIds.next());
+                rows.addBatch();
             }
+            if (!members.contains(entryKey)) throw fail(409, "ENTRY_MEMBER_MISSING");
+            rows.executeBatch();
         }
-        if (!members.contains(definition.path("entryMemberKey").asText()))
-            throw fail(409, "ENTRY_MEMBER_MISSING");
-        try (var pins =
+        try (var values = new RelationalValues.Batch(c);
+                var parameters = statement(c,
+                        "INSERT INTO studio_agent_parameter"
+                            + " (tenant_id,space_id,agent_id,revision,member_key,parameter_key,setting_mode,value_node_id,id)"
+                            + " VALUES (?,?,?,?,?,?,'custom',?,?)", tenant, space, agent, revision);
+                var delegations = statement(c,
+                        "INSERT INTO studio_agent_delegation"
+                            + " (tenant_id,space_id,agent_id,revision,member_key,target_key,id)"
+                            + " VALUES (?,?,?,?,?,?,?)", tenant, space, agent, revision);
+                var pins =
                 c.prepareStatement(
                         "INSERT INTO studio_agent_binding"
                             + " (tenant_id,space_id,agent_id,revision,member_key,binding_type,resource_id,resource_revision,ordinal_no,id)"
                             + " VALUES (?,?,?,?,?,?,?,?,?,?)")) {
+            boolean hasParameters = false, hasDelegations = false;
             for (var member : definition.path("members")) {
-                String key = member.path("key").asText();
+                String key = required(member, "key", 64);
+                var params = member.path("parameters").fields();
+                while (params.hasNext()) {
+                    var entry = params.next();
+                    parameters.setString(5, key);
+                    parameters.setString(6, entry.getKey());
+                    parameters.setLong(7, values.add(json(entry.getValue())));
+                    parameters.setLong(8, StudioIds.next());
+                    parameters.addBatch();
+                    hasParameters = true;
+                }
                 for (var target : member.path("allowTargets")) {
                     if (!members.contains(target.asText()) || key.equals(target.asText()))
                         throw fail(409, "INVALID_DELEGATION_TARGET");
-                    update(
-                            c,
-                            "INSERT INTO studio_agent_delegation"
-                                + " (tenant_id,space_id,agent_id,revision,member_key,target_key)"
-                                + " VALUES (?,?,?,?,?,?)",
-                            tenant,
-                            space,
-                            agent,
-                            revision,
-                            key,
-                            target.asText());
+                    delegations.setString(5, key);
+                    delegations.setString(6, target.asText());
+                    delegations.setLong(7, StudioIds.next());
+                    delegations.addBatch();
+                    hasDelegations = true;
                 }
                 pins.setString(1, tenant);
                 pins.setString(2, space);
@@ -116,11 +108,24 @@ public final class BusinessLinks {
                         if (dep.isObject()) pin(pins, type, dep, 0);
                     }
                 }
+                if (key.equals(definition.path("entryMemberKey").textValue())) {
+                    var roles = definition.at("/execution/modelRoles");
+                    for (String role : List.of("decision", "orchestration")) {
+                        var pinned = roles.path(role + "Pin");
+                        if (pinned.isMissingNode()) continue;
+                        pin(pins, role + "_model", pinned, 0);
+                        for (String type : List.of("provider", "credential"))
+                            pin(pins, role + "_" + type, pinned.path("dependencies").path(type), 0);
+                    }
+                }
                 for (String type : List.of("skills", "mcpBindings", "memoryBindings", "knowledgeBindings")) {
                     int i = 0;
                     for (var item : member.path(type)) pin(pins, type, item, i++);
                 }
             }
+            values.flush();
+            if (hasParameters) parameters.executeBatch();
+            if (hasDelegations) delegations.executeBatch();
             pins.executeBatch();
         }
     }
@@ -137,6 +142,7 @@ public final class BusinessLinks {
 
     public static void resource(
             Connection c,
+            PlatformSchema schema,
             String tenant,
             String space,
             String actor,
@@ -159,7 +165,7 @@ public final class BusinessLinks {
                 version,
                 revision,
                 baseline ? "baseline" : "save");
-        ResourceDetails.write(c, version, kind, body);
+        ResourceDetails.write(c, schema, version, kind, body);
         if (baseline) ResourceDetails.verify(c, version, kind, body);
         List<String> references =
                 switch (kind) {

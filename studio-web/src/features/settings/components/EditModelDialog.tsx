@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Check, X } from 'lucide-react';
 import {
   operationLabels,
-  type Adapter,
   type DeploymentInput,
   type Operation,
   type Parameters,
@@ -32,7 +31,7 @@ import {
   Input,
   Select,
 } from '@/shared/ui';
-import { PROTOCOLS } from '../types';
+import { ADAPTERS, PROTOCOLS } from '../types';
 import { EndpointFields } from './EndpointFields';
 
 function deriveBaseUrl(deployment: Deployment): string {
@@ -57,7 +56,7 @@ function deriveBaseUrl(deployment: Deployment): string {
   }
   return (
     PROTOCOLS.find((item) => item.id === (deployment.protocol ?? 'openai'))
-      ?.url ?? PROTOCOLS[0].url
+      ?.url ?? ''
   );
 }
 
@@ -76,10 +75,10 @@ export function EditModelDialog({
 }) {
   const [name, setName] = useState('');
   const [modelId, setModelId] = useState('');
-  const [protocol, setProtocol] = useState<Protocol>('openai');
+  const [protocol, setProtocol] = useState('openai');
   const [baseUrl, setBaseUrl] = useState('');
   const [initialBaseUrl, setInitialBaseUrl] = useState('');
-  const [initialProtocol, setInitialProtocol] = useState<Protocol>('openai');
+  const [initialProtocol, setInitialProtocol] = useState('openai');
   const [apiKey, setApiKey] = useState('');
   const [operations, setOperations] = useState<Operation[]>(['chat']);
   const [vision, setVision] = useState(false);
@@ -130,7 +129,14 @@ export function EditModelDialog({
 
   if (!deployment) return null;
 
-  const possibleOperations = supportedOperations[protocol];
+  // The provider may be shared by several models with different native routes.
+  const editableProtocol = PROTOCOLS.find((item) => item.id === protocol)?.id;
+  const possibleOperations = editableProtocol
+    ? supportedOperations[editableProtocol]
+    : operations;
+  const protocolLabel = protocol === 'native'
+    ? '厂商原生协议'
+    : ADAPTERS.find((adapter) => adapter.id === protocol)?.name ?? protocol;
 
   const toggleOperation = (op: Operation) => {
     setOperations((prev) => {
@@ -157,8 +163,6 @@ export function EditModelDialog({
       const payload: Record<string, unknown> = {
         name: name.trim(),
         model: modelId.trim(),
-        protocol,
-        baseUrl: trimmedBaseUrl,
         capabilities: {
           operations,
           vision,
@@ -167,9 +171,11 @@ export function EditModelDialog({
         },
         parameters,
       };
-      if (endpointEdited) {
-        payload.endpointConfig = endpointConfig;
-      } else if (!baseChanged) {
+      if (editableProtocol && baseChanged) {
+        payload.protocol = editableProtocol;
+        payload.baseUrl = trimmedBaseUrl;
+      }
+      if (editableProtocol && endpointEdited) {
         payload.endpointConfig = endpointConfig;
       }
       if (apiKey.trim()) {
@@ -233,6 +239,7 @@ export function EditModelDialog({
                 <Select
                   aria-label="接口协议"
                   value={protocol}
+                  disabled={!editableProtocol}
                   onChange={(event) => {
                     const next = event.target.value as Protocol;
                     setProtocol(next);
@@ -247,6 +254,9 @@ export function EditModelDialog({
                     setEndpointOperation(nextOps[0]);
                   }}
                 >
+                  {!editableProtocol && (
+                    <option value={protocol}>{protocolLabel || '厂商预置协议'}</option>
+                  )}
                   {PROTOCOLS.filter(
                     (item) => item.id !== 'mock' || actor.mockEnabled
                   ).map((item) => (
@@ -260,7 +270,9 @@ export function EditModelDialog({
                 <Input
                   aria-label="接口地址"
                   type="url"
-                  required
+                  readOnly={!editableProtocol}
+                  required={!!editableProtocol}
+                  placeholder="由厂商线路提供"
                   maxLength={500}
                   value={baseUrl}
                   onChange={(event) => setBaseUrl(event.target.value)}
@@ -295,6 +307,7 @@ export function EditModelDialog({
                           type="button"
                           key={op}
                           aria-pressed={active}
+                          disabled={!editableProtocol}
                           className={`capability-toggle ${active ? 'active' : ''}`}
                           onClick={() => toggleOperation(op)}
                         >
@@ -329,39 +342,43 @@ export function EditModelDialog({
                     声明取消支持
                   </label>
                 </div>
-                <fieldset className="endpoint-config">
-                  <legend>接口路径与超时覆盖</legend>
-                  {operations.length > 1 && (
-                    <Field label="配置操作">
-                      <Select
-                        aria-label="接口配置操作"
-                        value={endpointOperation}
-                        onChange={(event) =>
-                          setEndpointOperation(event.target.value as Operation)
-                        }
-                      >
-                        {operations.map((op) => (
-                          <option key={op} value={op}>
-                            {operationLabels[op]}
-                          </option>
-                        ))}
-                      </Select>
-                    </Field>
-                  )}
-                  <EndpointFields
-                    operation={endpointOperation}
-                    providerBase={baseUrl}
-                    providerProtocol={protocol as Adapter}
-                    value={endpointConfig[endpointOperation]}
-                    change={(value) => {
-                      setEndpointEdited(true);
-                      setEndpointConfig((prev) => ({
-                        ...prev,
-                        [endpointOperation]: value,
-                      }));
-                    }}
-                  />
-                </fieldset>
+                {editableProtocol ? (
+                  <fieldset className="endpoint-config">
+                    <legend>接口路径与超时覆盖</legend>
+                    {operations.length > 1 && (
+                      <Field label="配置操作">
+                        <Select
+                          aria-label="接口配置操作"
+                          value={endpointOperation}
+                          onChange={(event) =>
+                            setEndpointOperation(event.target.value as Operation)
+                          }
+                        >
+                          {operations.map((op) => (
+                            <option key={op} value={op}>
+                              {operationLabels[op]}
+                            </option>
+                          ))}
+                        </Select>
+                      </Field>
+                    )}
+                    <EndpointFields
+                      operation={endpointOperation}
+                      providerBase={baseUrl}
+                      providerProtocol={editableProtocol}
+                      value={endpointConfig[endpointOperation]}
+                      change={(value) => {
+                        setEndpointEdited(true);
+                        setEndpointConfig((prev) => ({
+                          ...prev,
+                          [endpointOperation]: value,
+                        }));
+                      }}
+                    />
+                  </fieldset>
+                ) : (
+                  <p className="hint">接口协议、地址和模型能力沿用厂商预置线路。</p>
+                )}
                 <fieldset>
                   <legend>允许调整的参数</legend>
                   <div className="checkbox-grid">
@@ -427,7 +444,7 @@ export function EditModelDialog({
             variant="default"
             loading={busy}
             loadingLabel="保存中…"
-            disabled={busy || !name.trim() || !modelId.trim() || !baseUrl.trim()}
+            disabled={busy || !name.trim() || !modelId.trim() || (!!editableProtocol && !baseUrl.trim())}
           >
             保存修改
           </Button>

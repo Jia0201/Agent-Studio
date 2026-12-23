@@ -45,6 +45,7 @@ export type StudioPageId =
   | 'P26'
   | 'P27'
   | 'P28'
+  | 'tools'
   | 'prompts'
   | 'evaluations'
   | 'skill-builder';

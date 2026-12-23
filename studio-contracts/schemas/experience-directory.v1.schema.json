@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/homePage",
+  "$defs": {
+    "page": {"type": "integer", "minimum": 1, "maximum": 100000, "default": 1},
+    "pageSize": {"type": "integer", "minimum": 1, "maximum": 100, "default": 12},
+    "search": {"type": "string", "maxLength": 120, "default": ""},
+    "homeQuery": {
+      "type": "object", "additionalProperties": false,
+      "required": ["kind", "scope"],
+      "properties": {
+        "kind": {"const": "mobile_home"},
+        "scope": {"const": "custom"},
+        "search": {"$ref": "#/$defs/search"},
+        "status": {"enum": ["all", "draft", "published"], "default": "all"},
+        "page": {"$ref": "#/$defs/page"},
+        "pageSize": {"$ref": "#/$defs/pageSize"}
+      }
+    },
+    "experienceQuery": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "search": {"$ref": "#/$defs/search"},
+        "status": {"enum": ["all", "draft", "published", "offline"], "default": "all"},
+        "page": {"$ref": "#/$defs/page"},
+        "pageSize": {"$ref": "#/$defs/pageSize"}
+      }
+    },
+    "id": {"type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},
+    "home": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "resourceId", "revision", "versionId", "publishedVersionId", "document", "createdAt"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "resourceId": {"$ref": "#/$defs/id"},
+        "revision": {"type": "integer", "minimum": 1},
+        "versionId": {"$ref": "#/$defs/id"},
+        "publishedVersionId": {"anyOf": [{"$ref": "#/$defs/id"}, {"type": "null"}]},
+        "builtinTemplateKey": {"type": "null"},
+        "document": {
+          "description": "Validated separately against legacy-mobile-home.schema.json",
+          "type": "object", "required": ["kind"], "properties": {"kind": {"const": "mobile_home"}}
+        },
+        "createdAt": {"type": "string", "minLength": 1}
+      }
+    },
+    "homePage": {
+      "type": "object", "additionalProperties": false,
+      "required": ["items", "total", "page", "pageSize", "templateCount"],
+      "properties": {
+        "items": {"type": "array", "maxItems": 100, "items": {"$ref": "#/$defs/home"}},
+        "total": {"type": "integer", "minimum": 0},
+        "page": {"$ref": "#/$defs/page"},
+        "pageSize": {"$ref": "#/$defs/pageSize"},
+        "templateCount": {"type": "integer", "minimum": 0}
+      }
+    }
+  }
+}

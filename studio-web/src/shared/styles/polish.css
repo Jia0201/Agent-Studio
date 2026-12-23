@@ -1,27 +1,12 @@
 /* Global UI polish: unified sizing, alignment, density, and clean product aesthetic */
 
-/* 1. Shell: sidebar density & non-clipping, header search width */
-.studio-nav {
-  padding: 10px 10px 14px;
-}
-.studio-nav-group + .studio-nav-group {
-  margin-top: 10px;
-}
-.studio-nav-group-title {
-  padding: 2px 12px 4px;
-  font-size: 11px;
-  letter-spacing: 0.02em;
-}
-.studio-nav a {
-  height: 34px;
-  gap: 10px;
-  font-size: 13px;
-  border-radius: 8px;
-}
-.studio-global-search {
-  width: 300px;
-  min-width: 220px;
-  max-width: 360px;
+/* 1. Shell: header search width */
+@media (min-width: 821px) {
+  .studio-global-search {
+    width: 300px;
+    min-width: 220px;
+    max-width: 360px;
+  }
 }
 @media (max-width: 1120px) and (min-width: 821px) {
   .studio-global-search {
@@ -81,7 +66,31 @@
   color: #4e5661;
 }
 
-/* 3. Unified toolbar alignment & single-row desktop layout */
+/* 3. Directory controls. Keep focus and error outlines independent of passive borders. */
+.studio-page-viewport :is(.studio-search-field, .as-app-filters .as-search) > input:not(:focus, [aria-invalid=true]),
+.studio-page-viewport :is(.rw-search, .models-search):not(:focus-within),
+.prompts-page .content-filterbar > .input:not(:focus) {
+  background: var(--studio-field-bg);
+  border-color: var(--studio-field-line);
+}
+.studio-page-viewport :is(.rw-search, .models-search):focus-within {
+  border-color: #8491a5;
+  box-shadow: 0 0 0 2px #eef2f7;
+}
+.studio-page-viewport :is(.studio-content-toolbar, .rw-toolbar, .as-app-filters, .prompts-page .content-filterbar, .directory-pagination)
+  .select-trigger:not(:focus-visible, [aria-expanded=true], [aria-invalid=true]) {
+  border-color: var(--studio-field-line);
+}
+.agent-applications-page .as-app-card:not(:hover, :focus-within),
+.studio-page-viewport .rw-directory .rw-card:not(:hover, :focus-within) {
+  border-color: var(--studio-card-line);
+}
+.studio-page-viewport .rw-directory .rw-toolbar,
+.agent-applications-page .as-app-filters,
+.agent-applications-page .as-app-card__footer {
+  border-color: var(--studio-divider);
+}
+
 .agent-applications-page .as-app-filters {
   flex-wrap: nowrap;
   gap: 8px;
@@ -187,7 +196,7 @@
   min-height: 52px;
   padding: 0 24px;
   gap: 16px;
-  border-bottom: 1px solid #eef0f3;
+  border-bottom: 1px solid var(--studio-divider);
   background: #fff;
 }
 .studio-model-host .chat-topbar .topbar-primary {
@@ -226,7 +235,7 @@
 .studio-model-host .topbar-mode-divider {
   width: 1px;
   height: 18px;
-  background: #e5e7eb;
+  background: var(--studio-divider);
   flex-shrink: 0;
 }
 .studio-model-host .chat-topbar .segment {
@@ -236,7 +245,7 @@
   padding: 2px;
   border-radius: 8px;
   background: #f3f4f6;
-  border: 1px solid rgba(15, 23, 42, 0.04);
+  border: 0;
 }
 .studio-model-host .chat-topbar .segment button {
   min-height: 26px;
@@ -312,7 +321,7 @@
   color: #fff;
 }
 
-/* Persistent chat stage with smooth FLIP glide from center to bottom */
+/* Model playground conversation */
 .chat-stage {
   flex: 1;
   min-height: 0;
@@ -350,17 +359,11 @@
   padding: 0;
 }
 .chat-empty-title {
-  margin: 0 0 8px;
+  margin: 0 0 22px;
   font-size: 28px;
   font-weight: 600;
   letter-spacing: -0.025em;
   color: #1d1f23;
-  text-align: center;
-}
-.chat-empty-sub {
-  margin: 0 0 26px;
-  font-size: 13px;
-  color: #767d86;
   text-align: center;
 }
 .chat-empty-cta {
@@ -423,27 +426,6 @@
   font-size: 15px;
   font-weight: 600;
   color: #202226;
-}
-.studio-model-host .media-empty {
-  height: auto;
-  min-height: 220px;
-  max-width: 440px;
-  margin: 64px auto;
-  padding: 36px 28px;
-  border: 1px solid #eceef2;
-  border-radius: 16px;
-  background: #fafbfc;
-  gap: 10px;
-}
-.studio-model-host .media-empty > span {
-  font-size: 16px;
-  font-weight: 600;
-  color: #202226;
-}
-.studio-model-host .media-empty > p {
-  color: #697078;
-  font-size: 13px;
-  line-height: 1.6;
 }
 .chat-empty-chips > button {
   height: 34px;
@@ -517,18 +499,6 @@
   color: #5c6470;
 }
 .composer-add:hover:not(:disabled) {
-  background: #f2f3f5;
-  color: #202226;
-}
-.composer-tool-btn {
-  height: 30px;
-  padding: 0 10px;
-  border-radius: 8px;
-  font-size: 12px;
-  color: #5c6470;
-  gap: 5px;
-}
-.composer-tool-btn:hover:not(:disabled) {
   background: #f2f3f5;
   color: #202226;
 }
@@ -679,35 +649,7 @@
   box-shadow: 0 0 0 2px rgba(83, 102, 125, 0.14);
 }
 
-/* 10. Prompts page filterbar & responsive header, MCP empty state card */
-.prompts-page .prompt-list-content {
-  padding-top: 0;
-}
-.prompts-page .content-filterbar {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  background: #fff;
-  padding: 14px 0;
-  margin-bottom: 4px;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-.prompts-page .content-filterbar > .input,
-.prompts-page .content-filterbar > .select-trigger {
-  height: 36px;
-}
-.prompts-page .chat-topbar {
-  flex-wrap: nowrap;
-  padding-inline: 24px;
-}
-.prompts-page .chat-topbar .topbar-primary {
-  min-width: 0;
-  flex: 1;
-}
-.prompts-page .chat-topbar .topbar-actions {
-  flex: none;
-}
+/* 10. Resource empty state */
 .rw-state {
   min-height: 120px;
   display: flex;

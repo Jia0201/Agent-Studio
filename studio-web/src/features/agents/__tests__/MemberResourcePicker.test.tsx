@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { KnowledgeBinding } from '@/features/knowledge/KnowledgeBinding';
+import { AgentApplicationCreate, blankApplication, createRequestBody, type AgentCreateValue } from '../components/ApplicationCreate';
 import { ResourceBinding, type RuntimeResource } from '../components/ResourceBinding';
 
 let host: HTMLDivElement;
@@ -28,6 +29,50 @@ const render = (children: ReactNode) => act(() => root.render(
 ));
 const click = (selector: string) => act(() => host.querySelector<HTMLElement>(selector)!.click());
 const choices = () => Array.from(host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'));
+
+it('操场首次创建可逐个配置多个成员，点击创建才提交完整编排', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  const skill = crypto.randomUUID(), mcp = crypto.randomUUID();
+  client.setQueryData(['agent-resources'], [
+    { type:'skill', id:'skill', versionId:skill, name:'说明', currentRevision:1 },
+    { type:'mcp', id:'tool', versionId:mcp, name:'查询', currentRevision:1 },
+  ]);
+  const submitted: AgentCreateValue[] = [];
+  function Create() {
+    const [draft,setDraft] = useState(() => {
+      const value = blankApplication(null, 'execution');
+      value.name = value.definition.members[0].name = '客服';
+      return value;
+    });
+    return <AgentApplicationCreate value={draft} isolation="execution" onChange={setDraft}
+      onSubmit={value=>submitted.push(value)} onCancel={()=>{}}/>;
+  }
+  await render(<Create/>);
+  const press = (label: string) => act(() => {
+    const control = Array.from(host.querySelectorAll('button')).find(b=>b.textContent?.trim()===label);
+    expect(control?.disabled).toBe(false);
+    control!.click();
+  });
+  expect(host.textContent).not.toContain('仅执行时隔离');
+  const tabs = Array.from(host.querySelectorAll('[aria-label="配置分类"] button'),item=>item.textContent?.trim());
+  expect(tabs).toEqual(['Agent 配置','Skills','MCP 工具','知识库','高级设置']);
+  await press('Skills');
+  await click('input[type="checkbox"]');
+  await click('button[aria-label="添加成员"]');
+  await press('MCP 工具');
+  await click('input[type="checkbox"]');
+  await click('button[aria-label="添加成员"]');
+  expect(submitted).toHaveLength(0);
+  await press('创建智能体');
+  expect(submitted).toHaveLength(1);
+  const {definition} = JSON.parse(createRequestBody(submitted[0]));
+  const [main,first,second] = definition.members;
+  expect(definition.execution.collaboration).toBe('supervisor');
+  expect(main).toMatchObject({skillVersionIds:[skill],mcpConnectionIds:[],allowTargets:[first.key,second.key]});
+  expect(first).toMatchObject({skillVersionIds:[],mcpConnectionIds:[mcp]});
+  expect(second).toMatchObject({skillVersionIds:[],mcpConnectionIds:[]});
+  expect(second.name).not.toBe(first.name);
+});
 
 async function search(text: string) {
   const input = host.querySelector<HTMLInputElement>('input[type="search"]')!;

@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.node.*;
 import com.sun.net.httpserver.HttpExchange;
 
 import io.agentstudio.platform.commons.cache.SingleFlight;
+import io.agentstudio.platform.config.PlatformConfiguration;
 import io.agentstudio.platform.context.WorkspacePrincipal;
 import io.agentstudio.platform.commons.concurrent.StudioExecutors;
 import io.agentstudio.platform.commons.concurrent.StudioExecutors.Lane;
@@ -46,7 +47,16 @@ public final class StudioDirectoryApi implements AutoCloseable {
 
     public StudioDirectoryApi(
             Resources resources, ConfigurationStore store, ExecutionLinks execution) {
-        this(resources, store, execution, StudioExecutors.defaults(), null);
+        this(resources, store, execution, StudioExecutors.defaults(), (String) null);
+    }
+
+    public StudioDirectoryApi(
+            Resources resources,
+            ConfigurationStore store,
+            ExecutionLinks execution,
+            StudioExecutors pools,
+            PlatformConfiguration config) {
+        this(resources.db, (a, s) -> execution.runtimeEvents(a.principal(), s, "0"), 3000, pools, new RecentRunsCache(config));
     }
 
     public StudioDirectoryApi(
@@ -55,16 +65,21 @@ public final class StudioDirectoryApi implements AutoCloseable {
             ExecutionLinks execution,
             StudioExecutors pools,
             String redisFile) {
-        this(resources.db, (a, s) -> execution.runtimeEvents(a.principal(), s, "0"), 3000, pools, redisFile);
+        this(resources.db, (a, s) -> execution.runtimeEvents(a.principal(), s, "0"), 3000, pools, new RecentRunsCache(redisFile));
     }
 
     StudioDirectoryApi(Jdbc db, EventReader events, long budgetMillis) {
-        this(db, events, budgetMillis, StudioExecutors.defaults(), null);
+        this(db, events, budgetMillis, StudioExecutors.defaults(), (String) null);
     }
 
     StudioDirectoryApi(
             Jdbc db, EventReader events, long budgetMillis, StudioExecutors pools, String redisFile) {
-        cache = new RecentRunsCache(redisFile);
+        this(db, events, budgetMillis, pools, new RecentRunsCache(redisFile));
+    }
+
+    private StudioDirectoryApi(
+            Jdbc db, EventReader events, long budgetMillis, StudioExecutors pools, RecentRunsCache cache) {
+        this.cache = cache;
         this.db = db;
         this.events = events;
         this.budgetMillis = budgetMillis;

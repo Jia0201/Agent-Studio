@@ -27,10 +27,12 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import org.apache.ibatis.session.SqlSession;
 import org.springframework.stereotype.Service;
@@ -42,6 +44,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 public class ObservabilityQueryService {
+    private static final int TURN_LIST_CHARS = 512;
     private final ObsOrm orm;
     private final ObservabilityProperties properties;
     private final ObservabilityIngestService ingestService;
@@ -111,18 +114,37 @@ public class ObservabilityQueryService {
 
             String search = q == null ? "" : q.trim().toLowerCase(Locale.ROOT);
             List<ObsTraceRow> filtered = candidates;
+            Map<String, ObsDetailRow> turns = new HashMap<>();
             if (!search.isEmpty()) {
-                filtered = candidates.stream()
-                        .filter(row -> matchesSearch(row, toolsByTrace.getOrDefault(row.getTraceId(), List.of()), search))
-                        .toList();
+                Set<String> matches = new HashSet<>();
+                for (var row : candidates) {
+                    if (matchesSearch(row, toolsByTrace.getOrDefault(row.getTraceId(), List.of()), search)) {
+                        matches.add(row.getTraceId());
+                    }
+                }
+                // Search the complete redacted fields but retain only short list excerpts.
+                StudioTurns.read(session, scope, properties, redactionService, candidates, (id, turn) -> {
+                    if (matches.contains(id) || contains(turn.getInputPreview(), search)
+                            || contains(turn.getOutputPreview(), search)) {
+                        matches.add(id);
+                        turns.put(id, excerpt(turn));
+                    }
+                });
+                filtered = candidates.stream().filter(row -> matches.contains(row.getTraceId())).toList();
             }
 
             int total = filtered.size();
             List<Map<String, Object>> items = new ArrayList<>();
             if (clampedOffset < total) {
                 int end = Math.min(total, clampedOffset + clampedLimit);
-                for (ObsTraceRow row : filtered.subList(clampedOffset, end)) {
-                    items.add(toTraceSummaryMap(row, toolsByTrace.getOrDefault(row.getTraceId(), List.of())));
+                List<ObsTraceRow> page = filtered.subList(clampedOffset, end);
+                if (search.isEmpty()) {
+                    StudioTurns.read(session, scope, properties, redactionService, page,
+                            (id, turn) -> turns.put(id, excerpt(turn)));
+                }
+                for (ObsTraceRow row : page) {
+                    items.add(toTraceSummaryMap(row, toolsByTrace.getOrDefault(row.getTraceId(), List.of()),
+                            turns.get(row.getTraceId())));
                 }
             }
 
@@ -493,8 +515,19 @@ public class ObservabilityQueryService {
                         .eq(ObsAnomalyRow::getTraceId, traceId)
                         .orderByDesc(ObsAnomalyRow::getDetectedAtMs, ObsAnomalyRow::getId));
 
+        Map<String, ObsDetailRow> turns = new HashMap<>();
+        StudioTurns.read(session, scope, properties, redactionService, List.of(traceRow), turns::put);
+        ObsDetailRow turn = turns.get(traceId);
+        if (turn != null) {
+            for (var span : spans) {
+                if (turn.getSpanId().equals(span.spanId)) {
+                    span.inputPreview = turn.getInputPreview();
+                    span.outputPreview = turn.getOutputPreview();
+                }
+            }
+        }
         Map<String, Object> detail = new LinkedHashMap<>();
-        detail.put("trace", toTraceSummaryMap(traceRow, tools.getOrDefault(traceId, List.of())));
+        detail.put("trace", toTraceSummaryMap(traceRow, tools.getOrDefault(traceId, List.of()), turn));
         detail.put("spans", spans.stream().map(SpanData::toApiMap).toList());
         detail.put("evaluations", materializeEvaluations(session, scope, evalRows).stream().map(EvaluationData::toApiMap).toList());
         detail.put("anomalies", materializeAnomalies(session, scope, anomalyRows).stream().map(AnomalyData::toApiMap).toList());
@@ -580,6 +613,12 @@ public class ObservabilityQueryService {
         return out;
     }
 
+    private ObsDetailRow excerpt(ObsDetailRow turn) {
+        turn.setInputPreview(redactionService.turnPreview(turn.getInputPreview(), TURN_LIST_CHARS));
+        turn.setOutputPreview(redactionService.turnPreview(turn.getOutputPreview(), TURN_LIST_CHARS));
+        return turn;
+    }
+
     private boolean matchesSearch(ObsTraceRow row, List<String> tools, String needle) {
         if (contains(row.getTraceId(), needle)
                 || contains(row.getRootSpanName(), needle)
@@ -603,7 +642,7 @@ public class ObservabilityQueryService {
         return false;
     }
 
-    private Map<String, Object> toTraceSummaryMap(ObsTraceRow r, List<String> tools) {
+    private Map<String, Object> toTraceSummaryMap(ObsTraceRow r, List<String> tools, ObsDetailRow turn) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("trace_id", r.getTraceId());
         m.put("root_span_name", redactionService.redactString(r.getRootSpanName(), false).value());
@@ -629,10 +668,10 @@ public class ObservabilityQueryService {
         m.put("reasoning_tokens", orZero(r.getReasoningTokens()));
         m.put("total_tokens", orZero(r.getTotalTokens()));
         m.put("cost_usd", r.getCostUsd() == null ? 0.0 : r.getCostUsd());
-        m.put("input_preview", properties.isCaptureContent()
+        m.put("input_preview", turn != null ? turn.getInputPreview() : properties.isCaptureContent()
                 ? redactionService.redactString(r.getInputPreview(), properties.isRedactPii()).value()
                 : null);
-        m.put("output_preview", properties.isCaptureContent()
+        m.put("output_preview", turn != null ? turn.getOutputPreview() : properties.isCaptureContent()
                 ? redactionService.redactString(r.getOutputPreview(), properties.isRedactPii()).value()
                 : null);
         m.put("tool_names", tools.stream().map(t -> redactionService.redactString(t, false).value()).toList());

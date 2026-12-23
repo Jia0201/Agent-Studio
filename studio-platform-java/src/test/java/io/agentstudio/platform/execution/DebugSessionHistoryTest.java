@@ -81,7 +81,12 @@ class DebugSessionHistoryTest {
         assertEquals(2, page.path("items").size());
         assertTrue(page.at("/items/1/summaryPending").asBoolean());
         assertTrue(page.at("/items/1/traceId").isNull());
-        assertEquals(10, get("?page=1&pageSize=10").path("items").size());
+        assertEquals(12, get("?page=1").path("items").size());
+        for (int size : java.util.List.of(24, 48, 20, 50, 100)) {
+            var expanded = get("?page=1&pageSize=" + size);
+            assertEquals(size, expanded.path("pageSize").asInt());
+            assertEquals(12, expanded.path("items").size());
+        }
         assertEquals(0, f.runtimeReads.get());
         var requested = get("/" + f.session);
         assertEquals(1, f.runtimeReads.get());
@@ -108,7 +113,7 @@ class DebugSessionHistoryTest {
         assertEquals(last.path("traceId"), global.at("/items/1/traceId"));
         assertEquals(2, f.runtimeReads.get());
         f.response(400, f.send(f.manager, "GET", path + "?page=0", null));
-        f.response(400, f.send(f.manager, "GET", path + "?pageSize=21", null));
+        f.response(400, f.send(f.manager, "GET", path + "?pageSize=101", null));
     }
 
     @Test

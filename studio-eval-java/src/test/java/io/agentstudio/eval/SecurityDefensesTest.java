@@ -6,7 +6,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import io.agentstudio.eval.config.EvalProperties;
 import io.agentstudio.eval.engine.SuiteImporter;
-import io.agentstudio.eval.http.EvalApiException;
+import io.agentstudio.eval.error.EvalApiException;
 import io.agentstudio.eval.security.EndpointGuard;
 import io.agentstudio.eval.security.EvalAccessGuard;
 import io.agentstudio.eval.security.SecretScrubber;

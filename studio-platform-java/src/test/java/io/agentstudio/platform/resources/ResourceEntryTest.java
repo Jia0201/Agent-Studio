@@ -32,6 +32,8 @@ class ResourceEntryTest {
         assertEquals(fixture.api.list(store.actor, 1, 12, "", "all"), entry.get("skills"));
         assertEquals(13, entry.at("/skills/total").asInt());
         assertEquals(12, entry.at("/skills/items").size());
+        assertEquals(12, entry.at("/skills/pageSize").asInt());
+        assertEquals(12, entry.at("/mcp/pageSize").asInt());
         assertEquals(node(home.list(store.actor)), entry.get("homes"));
         var other = accounts.bootstrap("19900000809", "Controlled-package-test", "Other workspace");
         var foreign = session(store, other.get("userId"), other.get("workspaceId"), "c".repeat(64));

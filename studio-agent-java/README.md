@@ -6,13 +6,15 @@
 
 ## 当前资源绑定
 
+执行网关从 [runtime/application.yaml](src/main/resources/runtime/application.yaml) 加载默认引擎、监听参数、上游地址和持久化超时。环境变量优先于 `SPRING_CONFIG_ADDITIONAL_LOCATION` 指定的单个绝对路径 YAML 文件，再使用包内默认值。外部 YAML 只接受网关列出的非密键。模型授权、存储身份和 Redis 凭据保留原有独立入口。评测使用该网关的[容器编排与配置关系](../studio-deploy/README.md#评测链路的容器配置)。
+
 1. Java 平台保存 Agent 配置时，冻结每个模型的 deployment、provider、credential 版本。客户端请求幂等回执先检查，再解析依赖，重试不会切换版本。
 2. 平台将固定模型快照写入 MySQL。快照含配置与固定凭据引用，不含 API Key。网关与官方 `ModelProvider` SPI 通过[内部模型接口](../studio-contracts/docs/internal-model-pin.md)读取快照并核对 SHA-256 指纹。
 3. SPI 用独立内部服务身份调用平台 `/internal/agent-models/{fingerprint}`。平台校验既存指纹、租户/空间/用户归属、固定版本及当前撤销状态后返回凭据；浏览器登录态不能调用该接口。
-4. 指令型 Skills 通过官方 Workspace API 写入 `skills/{name}/SKILL.md`，发布不可变 Workspace revision 后绑定官方 Agent。仅在创建请求中增加 `definitionFiles` 不会生效，因此平台实际完成 Workspace 文件写入和发布。
+4. 所有 Skill 从 `skills/{name}/SKILL.md` 开始。平台通过官方 Workspace API 写入文件，发布不可变 Workspace revision 后绑定官方 Agent。仅在创建请求中增加 `definitionFiles` 不会生效。
 5. MCP 通过独立 Java 网关授予的绑定级消费身份调用。上游端点与只读工具必须经过网关服务端审批；管理员凭据不下发给 Agent。运行定义固定资源版本与工具目录，不能绕过网关直连上游。
 
-模型创建、ReAct、Skill 加载、工具调用和状态均由官方框架执行。只有配置了 Skills 时，才为官方 `load_skill_through_path` 增加读取权限；它按本次运行过滤后的 SkillCatalog 查找框架实际公布的 `skill-id`（来源后缀由官方仓库合并顺序确定，不能只按名称推测），本工程只发布 SKILL.md 正文，不提供宿主路径或脚本。未授权的宿主 Shell、文件工具、动态团队及 Skill 修改工具保持关闭。
+模型创建、ReAct、Skill 加载、工具调用和状态均由官方框架执行。只有配置了 Skills 时，才为官方 `load_skill_through_path` 增加读取权限。它按本次运行过滤后的 SkillCatalog 查找框架实际公布的 `skill-id`（来源后缀由官方仓库合并顺序确定）。Agent 先查看 SKILL.md 和文件清单，再按需读取参考文件。读取不会执行脚本，也不会暴露宿主路径。未授权的宿主 Shell、文件工具、动态团队及 Skill 修改工具保持关闭。
 
 ## 网络与超时
 
@@ -37,7 +39,7 @@
 
 本机测试预览还可选择[预览工具](../studio-deploy/BACKENDS.md#本机测试预览工具)，不要与手动方式混用。先准备测试库、官方组件和运行网关，在 `project/` 下执行 `python3 studio-deploy/native_preview.py check` 核对作用域数量。确认范围后运行 `python3 studio-deploy/native_preview.py sync` 预置授权，首次启用时重新加载 `data,platform`。新所有者需要再次同步。已核验的同一账号可执行 `python3 studio-deploy/native_preview.py renew` 热续签，仅更新登录令牌。工具仅用于本机，停用时先排空会话，移开 `.local/v2-runtime/preview-native.enabled` 并重启上述两个组件。
 
-原生会话通过 `runner=managed` 识别。同步升级平台和数据面插件后，工作台新建的个人调试会话可通过[本轮沙箱授权](../studio-contracts/docs/execution-isolation-v1.md)读写附件、使用禁网沙箱运行 Python 或调用入口成员绑定的固定版本脚本 Skill。脚本只在独立沙箱执行，团队其他成员不继承授权。原生服务不可用时不会切换或重复提交。
+原生会话通过 `runner=managed` 识别。同步升级平台和数据面插件后，工作台新建的个人调试会话可通过[本轮沙箱授权](../studio-contracts/docs/execution-isolation-v1.md)读写附件、使用禁网沙箱运行 Python 或调用入口成员绑定的固定版本 Skill。新绑定带有 `selectPath: true` 时，Agent 仅在需要执行脚本时提交包内相对路径和业务输入。网关与原生工具均使用[同一参数结构](../studio-contracts/docs/skill-sandbox-execute-v1.md)，旧绑定仍使用固定脚本。脚本只在独立沙箱执行，团队其他成员不继承授权。原生服务不可用时不会切换或重复提交。
 
 ### 运行配置
 
@@ -59,7 +61,7 @@ AgentScope 的模型协议包括 OpenAI Chat、Responses 和 [Anthropic Messages
 - Messages 通过 AgentScope 现有模型 SPI 和隔离网关共用的传输适配器发送。平台配置基础地址时应包含版本路径，例如 `https://api.anthropic.com/v1`。未指定 `max_tokens` 时采用 4096。Pi、ADK 仍拒绝此协议。
 - Messages 仅处理文本、受控内联图片和 PDF、普通函数工具及结果。收到 [message_stop](https://platform.claude.com/docs/en/build-with-claude/streaming) 前不得执行工具。流中断、超过输出上限、未授权调用、签名思考块和服务端工具按失败处理。保留用户原始请求，不自动重发。
 
-固定主从团队已增加受控装配，详见下节；其他拓扑、自定义上下文压缩、完整记忆资源接入和单 Agent 整次运行总预算/超时尚未完整承接。指令型 Skill 的加载不代表代码型 Skill 沙箱已完成；默认框架策略也不等同旧平台的全部自定义策略。
+固定主从团队已增加受控装配，详见下节。其他拓扑、自定义上下文压缩、完整记忆资源接入和单 Agent 整次运行总预算/超时尚未完整承接。读取 Skill 和申请沙箱执行分别授权，默认框架策略也不等同旧平台的全部自定义策略。
 
 ## 模型观测适配
 
@@ -121,15 +123,25 @@ AgentScope 的模型协议包括 OpenAI Chat、Responses 和 [Anthropic Messages
 
 | 创建时的选择 | 原生处理及恢复内容 |
 |---|---|
-| AgentScope Java 2.0.5 | Harness 负责压缩和模型上下文。网关保存 SDK 的 Msg 与摘要。托管路径用完整 Service 及其 PostgreSQL，不能混用检查点。 |
-| Pi Coding Agent 1.10.0 | [锁定的 SDK](pi-native/README.md) 使用原生 SessionManager、会话树与压缩条目。运行标识为 `pi-coding-agent-1.10.0`。缺失时不可用。 |
-| Google ADK Java 1.16.0 | App、Runner、EventsCompactionConfig 和 LlmEventSummarizer 负责摘要和窗口。网关还原原生事件，保留摘要事件和状态增量。 |
+| AgentScope Java 2.0.5 | Harness 压缩上下文。直连网关恢复 AgentState 中的上下文、摘要、任务与计划。托管 Service 使用独立的 PostgreSQL，不能混用检查点。 |
+| Pi Coding Agent 1.10.0 | [锁定的 SDK](pi-native/README.md) 使用 SessionManager 读写原生 JSONL，保存整棵会话树和活动叶节点。运行标识为 `pi-coding-agent-1.10.0`。 |
+| Google ADK Java 1.16.0 | Runner 按 EventsCompactionConfig 调用 LlmEventSummarizer。网关实现 BaseSessionService，恢复 Session 中的事件、摘要和已经应用增量的状态。 |
+
+网关以运行库 MySQL 的成功事务为续聊依据，Redis 缓存加密检查点 30 分钟。原生临时文件仅供本轮 SDK 读写。详见[三套底座的存储边界、权限与升级注意事项](../docs/changes/2026-12-23-native-session-storage.md)。
 
 `off` 和 `required` 的旧 Pi 路径仍使用 `pi-agent-java-0.1.0`。旧会话只可在匹配的底座继续。内存中未迁移的对话不能靠 ID 恢复。已有 [执行记录](../docs/changes/2026-12-16-runtime-storage.md) 列出持久化范围、配置、迁移与回退。
 
+### 工作空间上下文压缩开关
+
+开关仅管理 `execution` 模式下启用运行库的会话。可信平台使用控制面令牌调用 `GET` 或 `PUT /internal/isolated/api/v1/hooks/context-compaction`。网关从 `X-Studio-Owner` 的租户和工作空间确定范围，同一空间的授权管理者共享设置和记录。首次读取为开启、版本 0。保存时提交 `enabled` 和当前 `revision`，版本冲突应重新读取。
+
+每轮受理前读取一次开关，已开始的运行保持原设置。关闭后暂停三种底座的新摘要请求，保留已提交的原生检查点及会话原有阈值。再次开启时沿用原配置。每次实际请求摘要时创建一条记录，管理接口仅返回最近 50 条的标识、底座、时间和状态。记录随所属运行提交终态，只有运行成功且新检查点已提交才显示成功。
+
+新库使用 [schema.sql](src/main/resources/db/runtime/schema.sql)。已有五表的专用运行库应停写后由建库账号执行一次 [增量脚本](src/main/resources/db/runtime/upgrade-context-compaction-hook.sql)。运行账号需对两张新增表有 `SELECT` 和 `INSERT` 权限，另对 `runtime_compaction_policy` 授予 `UPDATE`。无需回填历史。数据库明确返回策略表不存在时，原有会话保持底座默认行为，管理接口返回不可用。按表授权的旧库可能先返回权限错误，须先完成迁移和授权再启用新版，权限或连接异常会阻止新运行，避免误开压缩。
+
 ### 启动时选择底座
 
-通过环境变量或启动参数指定默认底座与允许并存的底座集合（配置文件位于 `config/runtime/{development,test,production}.env`）：
+[网关 application.yaml](src/main/resources/runtime/application.yaml) 声明默认底座与允许并存的底座集合。可通过外部配置、环境变量或启动参数覆盖。
 
 ```sh
 # 1. 在 project/ 根目录构建并打包运行依赖

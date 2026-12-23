@@ -1,14 +1,28 @@
 package io.agentstudio.agent.runtime.gateway;
 
+import io.agentstudio.agent.runtime.gateway.storage.RuntimeJournal;
+import org.apache.commons.pool2.impl.GenericObjectPoolConfig;
+import redis.clients.jedis.Connection;
+import redis.clients.jedis.ConnectionFactory;
+import redis.clients.jedis.RedisClient;
+import redis.clients.jedis.params.SetParams;
+import redis.clients.jedis.providers.PooledConnectionProvider;
 import redis.clients.jedis.ClientSetInfoConfig;
 import redis.clients.jedis.DefaultJedisClientConfig;
+import redis.clients.jedis.DefaultJedisSocketFactory;
 import redis.clients.jedis.HostAndPort;
 import redis.clients.jedis.Jedis;
 import redis.clients.jedis.JedisPubSub;
+import redis.clients.jedis.JedisSocketFactory;
+import redis.clients.jedis.exceptions.JedisConnectionException;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import javax.net.ssl.SSLParameters;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.Proxy;
+import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.util.Arrays;
@@ -19,10 +33,19 @@ import java.util.function.Consumer;
 
 import static io.agentstudio.agent.runtime.gateway.GatewayPersistence.required;
 
-/** Opaque notifications only. Redis cannot select the actor, move a cursor or authorize an action. */
-final class RedisWakeups implements AutoCloseable {
+/** Redis transports opaque notifications and sealed SDK state. MySQL authorizes every resume. */
+final class RedisWakeups implements AutoCloseable, RuntimeJournal.ContextCache {
+    private final String statePrefix;
+    private final RedisClient contexts;
+    private volatile long retryAfter;
+    private final ThreadPoolExecutor writes = new ThreadPoolExecutor(0, 4, 30, TimeUnit.SECONDS,
+            new SynchronousQueue<>(), job -> {
+                var t = new Thread(job, "studio-runtime-context-cache");
+                t.setDaemon(true);
+                return t;
+            });
     private final String channel;
-    private final HostAndPort endpoint;
+    private final JedisSocketFactory sockets;
     private final DefaultJedisClientConfig config;
     private final byte[] key;
     private final ArrayBlockingQueue<String> pending = new ArrayBlockingQueue<>(256);
@@ -35,15 +58,21 @@ final class RedisWakeups implements AutoCloseable {
     private volatile boolean subscribed;
 
     RedisWakeups(String file) {
+        this(file, System.getenv("STUDIO_ENV"));
+    }
+
+    RedisWakeups(String file, String profile) {
         var cfg = GatewayPersistence.config(file,
-                Set.of("host", "port", "username", "password", "prefix", "tls", "keyBase64"));
+                Set.of("host", "port", "username", "password", "prefix", "tls", "keyBase64", "allowPlaintextForTest"));
         String host = required(cfg, "host");
         int port = cfg.path("port").intValue();
         String prefix = required(cfg, "prefix");
         boolean tls = cfg.path("tls").booleanValue();
+        boolean directTest = "test".equals(profile) && cfg.path("allowPlaintextForTest").booleanValue()
+                && cfg.path("username").isTextual() && !"default".equalsIgnoreCase(cfg.path("username").textValue());
         if (!prefix.matches("[A-Za-z0-9][A-Za-z0-9_-]{0,47}") || !host.matches("[A-Za-z0-9.:-]{1,253}")
                 || !cfg.path("port").isInt() || port < 1 || port > 65535 || !cfg.path("tls").isBoolean()
-                || (!tls && !Set.of("127.0.0.1", "::1").contains(host)))
+                || (!tls && !directTest && !Set.of("127.0.0.1", "::1").contains(host)))
             throw new IllegalArgumentException("Invalid Redis destination");
         var builder = DefaultJedisClientConfig.builder().password(required(cfg,"password"))
                 .connectionTimeoutMillis(1200).socketTimeoutMillis(1200)
@@ -55,9 +84,74 @@ final class RedisWakeups implements AutoCloseable {
             builder.ssl(true).sslParameters(params);
         }
         config = builder.build();
-        endpoint = new HostAndPort(host, port);
+        sockets = tls ? new DefaultJedisSocketFactory(new HostAndPort(host, port), config)
+                : () -> connectDirect(host, port, config);
         channel = prefix + ":runtime:wake";
         key = GatewayPersistence.key(cfg);
+        statePrefix = prefix + ":runtime:context:1:";
+        var fast = builder.connectionTimeoutMillis(250).socketTimeoutMillis(250).build();
+        var pool = new GenericObjectPoolConfig<Connection>();
+        pool.setMaxTotal(8);
+        pool.setMaxIdle(4);
+        pool.setMaxWait(java.time.Duration.ofMillis(30));
+        pool.setJmxEnabled(false);
+        JedisSocketFactory dataSockets = tls ? new DefaultJedisSocketFactory(new HostAndPort(host, port), fast)
+                : () -> connectDirect(host, port, fast);
+        var provider = new PooledConnectionProvider(new ConnectionFactory(dataSockets, fast), pool);
+        contexts = RedisClient.builder().hostAndPort(host, port).clientConfig(fast).connectionProvider(provider).build();
+    }
+
+    private byte[] contextKey(String session) {
+        return (statePrefix + topic("context/" + session)).getBytes(StandardCharsets.US_ASCII);
+    }
+
+    private boolean coolingDown() {
+        return retryAfter != 0 && System.nanoTime() - retryAfter < 0;
+    }
+
+    private void unavailable() {
+        if (!coolingDown()) System.err.println("RUNTIME_CONTEXT_CACHE_UNAVAILABLE");
+        retryAfter = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+    }
+
+    @Override public byte[] read(String session) {
+        if (coolingDown()) return null;
+        try {
+            return contexts.getrange(contextKey(session), 0, (4 << 20) + 28);
+        } catch (RuntimeException offline) {
+            unavailable();
+            return null;
+        }
+    }
+
+    @Override public void stage(String session, byte[] ciphertext) {
+        if (coolingDown()) return;
+        byte[] target = contextKey(session);
+        try {
+            writes.execute(() -> {
+                try {
+                    contexts.set(target, ciphertext, SetParams.setParams().ex(1800));
+                } catch (RuntimeException offline) {
+                    unavailable();
+                }
+            });
+        } catch (RejectedExecutionException busy) {
+            // No unbounded backlog of session data. The next turn can read the durable copy.
+        }
+    }
+
+    private static Socket connectDirect(String host, int port, DefaultJedisClientConfig config) {
+        var socket = new Socket(Proxy.NO_PROXY);
+        try {
+            socket.setTcpNoDelay(true);
+            socket.setKeepAlive(true);
+            socket.connect(new InetSocketAddress(host, port), config.getConnectionTimeoutMillis());
+            socket.setSoTimeout(config.getSocketTimeoutMillis());
+            return socket;
+        } catch (IOException | RuntimeException error) {
+            try { socket.close(); } catch (IOException close) { error.addSuppressed(close); }
+            throw new JedisConnectionException("Redis connection failed", error);
+        }
     }
 
     String topic(String session) {
@@ -76,7 +170,7 @@ final class RedisWakeups implements AutoCloseable {
     void start(Consumer<String> wake) {
         workers.execute(() -> {
             while (!workers.isShutdown()) {
-                try (var client = new Jedis(endpoint, config)) {
+                try (var client = new Jedis(sockets, config)) {
                     subscriber = client;
                     if (workers.isShutdown()) return;
                     client.subscribe(new JedisPubSub() {
@@ -96,7 +190,7 @@ final class RedisWakeups implements AutoCloseable {
         });
         workers.execute(() -> {
             while (!workers.isShutdown()) {
-                try (var client = new Jedis(endpoint, config)) {
+                try (var client = new Jedis(sockets, config)) {
                     while (!workers.isShutdown()) client.publish(channel, pending.take());
                 } catch (InterruptedException closed) {
                     Thread.currentThread().interrupt();
@@ -115,6 +209,8 @@ final class RedisWakeups implements AutoCloseable {
     }
 
     public void close() {
+        writes.shutdownNow();
+        contexts.close();
         workers.shutdownNow();
         var current = subscriber;
         if (current != null) {

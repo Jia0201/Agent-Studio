@@ -35,12 +35,16 @@ final class BuilderProposal {
             子智能体和团队成员可独立配置 skillVersionIds 和 mcpConnectionIds，分别使用 skill、mcp 别名数组。
             用户指定给某个成员的资源只写在该成员内。顶层资源只给主智能体。未要求修改的成员保持原 id 并省略资源字段。
             修改成员资源时给出该字段完整列表，清空才用 []。不给成员分配记忆。请在 reply 中说明各成员的挂载变更。
-            role 是成员的执行指令，写清职责和交付内容，最多 240 字。deploymentId 使用目录内 model 别名或空字符串跟随主模型。
+            role 是成员的执行指令，写清职责和交付内容，最多 240 字。deploymentId 使用目录内 model 别名或空字符串使用默认值。
             shareProgress、discussion、review、reassign 为布尔值，parallelism 为 1 到 8，rounds 为 1 到 10。
             首次创建时给出简洁名称和可直接执行的中文系统提示词。draft 是用户刚同步的最新配置，优先于 history。
             catalog 的 model 别名仅包含与应用底座兼容的模型。defaultModel 若存在，仅表示应用已选模型。
             除非用户本轮明确要求选择或切换模型，否则省略 deploymentId。模型未选或标记 modelIncompatible 时继续配置其他字段，留待用户手选。
-            未找到指定的兼容模型时说明原因，不代选。Pi 和 Google ADK 只支持单智能体自主执行，不支持记忆、计划、团队和自定义超时或 Token 上限。
+            未找到指定的兼容模型时说明原因，不代选。仅 roleGateway 为 true 时，三种底座均可通过 execution.modelRoles 配置分工。
+            decisionType 固定为 llm，decisionDeploymentId 负责识别意图和路由，orchestrationDeploymentId 负责拆解、调度和汇总。
+            仅当用户要求修改时提供完整 modelRoles，保留未修改的选择。两个可选字段使用 model 别名，省略表示保存时使用个人默认模型。
+            采用 modelRoles 时，顶层和各成员的 deploymentId 分别指定执行模型，成员留空使用个人默认模型。允许计划及串行多成员，leader 留空，不支持记忆或自定义 Token 上限。
+            没有 roleGateway 时禁止提交 modelRoles，Pi 和 Google ADK 仅支持单智能体自主执行，不支持记忆、计划、团队和自定义超时或 Token 上限。
             后续按用户要求修改，保留手动修改。系统提示词包含角色、任务、边界、必要时追问和无法处理时的路径。
             只有用户要求时才绑定或移除资源。deploymentId 必须是目录内的 model 别名。
             资源字段分别是目录内 skill、mcp、memory、knowledge 别名组成的完整数组，保留仍需使用的资源。
@@ -69,6 +73,7 @@ final class BuilderProposal {
         catalog.alias("model", session.path("builderDeploymentId").asText());
         var draft = catalog.describe(session.path("draft"));
         var ctx = JSON.createObjectNode();
+        if (catalog.roleGateway()) ctx.put("roleGateway", true);
         if (draft.hasNonNull("deploymentId")) ctx.set("defaultModel", draft.get("deploymentId"));
         ctx.set("catalog", catalog.referencesFor(draft));
         if (!catalog.resourceHints.isEmpty()) ctx.set("resourceHints", catalog.resourceHints);
@@ -146,6 +151,16 @@ final class BuilderProposal {
                                 ? CreationExecution.complete(draft.get(field))
                                 : CreationExecution.defaults();
                 var patch = (ObjectNode) value.deepCopy();
+                if (patch.get("modelRoles") instanceof ObjectNode roles) {
+                    if (!catalog.roleGateway()) throw fail(502, "BUILDER_INVALID_PROPOSAL");
+                    for (var modelRole : BuilderCatalog.MODEL_ROLES) {
+                        if (!roles.hasNonNull(modelRole)) continue;
+                        String alias = roles.get(modelRole).asText();
+                        roles.put(modelRole, catalog.resolveModel(alias, draft));
+                        String role = modelRole.equals("decisionDeploymentId") ? "决策模型" : "编排模型";
+                        memberChanges.add(role + " → " + catalog.references.get(alias).asText());
+                    }
+                }
                 if (patch.has("collaboration")
                         && !patch.get("collaboration").equals(execution.get("collaboration"))
                         && !execution.path("members").isEmpty()

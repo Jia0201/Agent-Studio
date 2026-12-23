@@ -12,6 +12,7 @@
       "runId": "11111111-2222-4321-8123-123456789abc",
       "input": {}
     },
+    "selectedInput": {"path": "scripts/report.py", "input": {"total": 15}},
     "bindings": [{
       "name": "run_report",
       "memberKey": "main",

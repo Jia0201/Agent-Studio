@@ -42,6 +42,10 @@ public final class ToolSources {
         http = new HttpToolAdapter(endpoints, digests);
     }
 
+    int approvedHttpToolCount() {
+        return http.approvalCount();
+    }
+
     static String credentialKey(JsonNode authentication) {
         var ref = authentication.path("credentialRef");
         if (!ref.path("id").asText().matches("[a-fA-F0-9-]{36}")
@@ -89,7 +93,7 @@ public final class ToolSources {
                 collect(tool.path("authentication"), refs);
             } else {
                 ToolPayloads.fields(tool, "name", "enabled");
-                if (!tool.path("name").asText().matches("[A-Za-z_][A-Za-z0-9_.-]{0,79}")
+                if (!ToolPayloads.validToolName(tool.path("name").asText())
                         || !tool.path("enabled").isBoolean())
                     throw new McpFailure("INVALID_MCP_SOURCE");
             }

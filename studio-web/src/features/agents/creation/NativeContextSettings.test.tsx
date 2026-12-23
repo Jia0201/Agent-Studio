@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createAgentApplicationSchema, patchAgentDraftSchema } from '@agent-studio/contracts/legacy/agent/applications';
+import { createAgentFromDraftSchema, patchAgentDraftSchema } from '@agent-studio/contracts/legacy/agent/applications';
 import { NativeContextSettings } from './NativeContextSettings';
 import { clearCompaction, existingContextScope, nativeContextError, runtimeSettingError, type ContextScope } from './nativeContext';
 import { executionFromDefinition, initialExecution, withExecution, type ExecutionDraft } from './execution';
@@ -24,9 +24,9 @@ describe('底座上下文参数', () => {
   ] as const)('创建和编排 PATCH 均保留 %s 原生参数和显式 0', (runtime, params) => {
     const execution = {...initialExecution(), ...params};
     expect(runtimeSettingError(execution, {...engine, runtime})).toBe('');
-    const request = createRequestBody({name:'订单助手', goal:'', kind:'single', runtime, execution});
-    expect(createAgentApplicationSchema.parse(JSON.parse(request)).execution).toEqual(execution);
     const definition = withExecution({...single, runtime}, execution);
+    const request = createRequestBody({name:'订单助手', goal:'', definition});
+    expect(createAgentFromDraftSchema.parse(JSON.parse(request)).definition).toEqual(definition);
     const restored = patchAgentDraftSchema.parse({definition}).definition;
     expect(executionFromDefinition(restored)).toEqual(execution);
     expect(clearCompaction(executionFromDefinition(restored))).toEqual(initialExecution());
@@ -37,10 +37,10 @@ describe('底座上下文参数', () => {
       expect(nativeContextError(manual, {isolation})).toContain('运行环境');
     expect(nativeContextError(manual, {...engine,runtime:'pi'})).toContain('不匹配');
     const definition = withExecution({...single, members:[{...single.members[0], memoryWrite:'append_reply'}]}, manual);
-    expect(nativeContextError(manual, existingContextScope(definition,'execution'))).toContain('原生服务');
+    expect(nativeContextError(manual, existingContextScope(definition,'execution'))).toContain('外部记忆');
     expect(definition.execution?.harnessCompaction?.triggerMessages).toBe(30);
     for (const patch of [{mode:'plan'}, {collaboration:'teams'}, {timeoutSeconds:1}, {maxTokens:0}] as const)
-      expect(nativeContextError({...manual,...patch}, engine)).toContain('原生服务');
+      expect(nativeContextError({...manual,...patch}, engine)).toBe('');
   });
 });
 
@@ -76,7 +76,28 @@ describe('上下文编辑', () => {
   }
   const error = () => host.querySelector('[role=alert]')?.textContent;
 
-  it('Harness 阈值大于最近保留条数，允许关闭按条数触发，托管模式显式清除冲突', () => {
+  it('问号按底座和当前参数说明触发规则，错误仍然直接显示', () => {
+    const hint = () => host.querySelector('.sr-only')?.textContent;
+    mount({runtime:'agentscope'});
+    expect(host.querySelector('[aria-label="压缩规则说明"]')).not.toBeNull();
+    expect(host.querySelector('.exe-context-title')?.textContent).toBe('上下文压缩');
+    expect(hint()).toContain('50 条消息');
+    expect(hint()).toContain('160,000 Token');
+    edit(0,'0');
+    expect(hint()).toContain('仍会触发');
+    mount({runtime:'google-adk'});
+    expect(hint()).toContain('8 轮');
+    edit(1,'2');
+    expect(hint()).toContain('末尾的 2 轮');
+    mount({runtime:'pi'});
+    expect(hint()).toContain('49,152 Token');
+    edit(0,'0');
+    expect(hint()).toContain('超过 65,536 Token');
+    edit(0,'65535');
+    expect(error()).toContain('65536');
+  });
+
+  it('Harness 阈值大于最近保留条数，允许关闭按条数触发，外部记忆显式清除冲突', () => {
     mount({runtime:'agentscope'});
     expect(inputs().map(i=>i.value)).toEqual(['50']);
     expect(value.harnessCompaction).toBeUndefined();
@@ -85,11 +106,13 @@ describe('上下文编辑', () => {
     edit(0,'0');
     expect(value.harnessCompaction).toEqual({triggerMessages:0});
     expect(error()).toBeUndefined();
-    mount({managed:true}, value);
+    mount({memory:true}, value);
     expect(inputs()).toHaveLength(0);
-    expect(error()).toContain('原生服务');
+    expect(error()).toContain('外部记忆');
     act(() => host.querySelector('button')!.click());
     expect(value.harnessCompaction).toBeUndefined();
+    expect(error()).toContain('外部记忆');
+    mount({memory:false}, value);
     expect(error()).toBeUndefined();
   });
 

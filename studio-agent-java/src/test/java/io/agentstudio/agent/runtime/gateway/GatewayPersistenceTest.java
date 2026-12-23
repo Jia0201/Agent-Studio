@@ -14,6 +14,34 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.TempDir;
 
 class GatewayPersistenceTest {
+    @Test void directDatabaseStillRequiresTlsAndTestScope() {
+        String url = "jdbc:mysql://db.example.invalid:3306/studio_runtime_test?sslMode=REQUIRED";
+        assertTrue(GatewayPersistence.acceptsDatabase(url, "test"));
+        assertFalse(GatewayPersistence.acceptsDatabase(url, "production"));
+        assertFalse(GatewayPersistence.acceptsDatabase(url, null));
+        assertFalse(GatewayPersistence.acceptsDatabase(url.replace("runtime_test", "runtime_live"), "test"));
+        assertFalse(GatewayPersistence.acceptsDatabase(url.replace("REQUIRED", "DISABLED"), "test"));
+        assertFalse(GatewayPersistence.acceptsDatabase(url + "&sslMode=DISABLED", "test"));
+        assertTrue(GatewayPersistence.acceptsDatabase(url.replace("REQUIRED", "VERIFY_IDENTITY"), "production"));
+    }
+
+    @Test void directRedisRequiresExplicitTestSettings(@TempDir Path temp) throws Exception {
+        var file = Files.createFile(temp.resolve("redis.json"),
+                PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+        var settings = SessionNode.JSON.createObjectNode().put("tls", false).put("port", 6379)
+                .put("host", "redis.example.invalid").put("prefix", "test").put("username", "test_role")
+                .put("password", UUID.randomUUID().toString()).put("keyBase64", new byte[32]);
+        Files.writeString(file, settings.toString());
+        assertThrows(IllegalArgumentException.class, () -> new RedisWakeups(file.toString(), "test"));
+        Files.writeString(file, settings.put("allowPlaintextForTest", true).toString());
+        assertThrows(IllegalArgumentException.class, () -> new RedisWakeups(file.toString(), "production"));
+        try (var client = new RedisWakeups(file.toString(), "test")) {
+            assertFalse(client.ready());
+        }
+        Files.writeString(file, settings.put("username", "default").toString());
+        assertThrows(IllegalArgumentException.class, () -> new RedisWakeups(file.toString(), "test"));
+    }
+
     @Test void refusesMissingStoreAndInsecureTargets(@TempDir Path temp) throws Exception {
         assertThrows(IllegalArgumentException.class, () -> GatewayPersistence.open(Map.of()));
         var file = Files.createFile(temp.resolve("private.json"),

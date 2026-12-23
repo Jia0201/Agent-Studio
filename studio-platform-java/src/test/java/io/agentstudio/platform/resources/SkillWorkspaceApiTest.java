@@ -83,7 +83,7 @@ class SkillWorkspaceApiTest {
     }
 
     @Test
-    void unfinishedScriptsAndBinaryFilesPersistAsDraftWithoutSandboxOrPublishedVersion()
+    void formerLabelAndMissingTrialSettingsDoNotClassifyOrBlockPublication()
             throws Exception {
         var d = doc("script");
         d.put("entrypoint", "scripts/main.py");
@@ -101,20 +101,14 @@ class SkillWorkspaceApiTest {
                 SkillWorkspaceFiles.bytes(state.path("files").get(1)));
         assertEquals(0, fixture.resources.list(fixture.actor, "agent-resource").size());
         var checked = validate(state);
-        assertFalse(checked.path("valid").asBoolean());
-        assertTrue(checked.toString().contains("SANDBOX_RUNTIME_NOT_AVAILABLE"));
-        assertEquals(
-                422,
-                assertThrows(
-                                ConfigurationStore.Failure.class,
-                                () ->
-                                        api.publish(
-                                                fixture.actor,
-                                                saved.path("id").asText(),
-                                                pubInput(state),
-                                                "publish"))
-                        .status);
-        assertEquals(state, detail(saved));
+        assertTrue(checked.path("valid").asBoolean());
+        assertFalse(state.has("skillType"));
+        var released = api.publish(fixture.actor, saved.path("id").asText(), pubInput(state), "publish");
+        assertFalse(released.has("executionMode"));
+        var version = api.history(fixture.actor, saved.path("id").asText(), 1L);
+        assertFalse(version.has("skillType"));
+        assertFalse(version.has("entrypoint"));
+        assertEquals(state.path("files"), version.path("files"));
     }
 
     @Test
@@ -336,7 +330,7 @@ class SkillWorkspaceApiTest {
     }
 
     @Test
-    void listPaginatesAndFiltersAllDataIncludingLegacyInstructionSkills() throws Exception {
+    void directorySearchIncludesOldVersionsAndIgnoresObsoleteFilter() throws Exception {
         for (int i = 0; i < 13; i++) {
             var d = doc(i % 2 == 0 ? "instruction" : "script");
             d.put("name", "skill_" + i);
@@ -365,7 +359,8 @@ class SkillWorkspaceApiTest {
         assertEquals(14, page.path("total").asLong());
         assertEquals(12, page.path("items").size());
         assertEquals(2, api.list(fixture.actor, 2, 12, "", "all").path("items").size());
-        assertEquals(6, api.list(fixture.actor, 1, 12, "", "script").path("total").asInt());
+        assertEquals(page, api.list(fixture.actor, 1, 12, "", "script"));
+        for (var item : page.path("items")) assertFalse(item.has("skillType"));
         assertEquals(
                 1, api.list(fixture.actor, 1, 12, "legacy", "instruction").path("total").asInt());
         var state = api.detail(fixture.actor, legacy.path("id").asText());

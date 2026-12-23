@@ -11,6 +11,15 @@ const root = await realpath(join(import.meta.dirname, '..'));
 const tool = { name: 'lookup', description: 'Controlled test', parametersSchema: {
   type: 'object', properties: { n: { type: 'integer' } }, required: ['n'], additionalProperties: false,
 } };
+function entries(checkpoint) {
+  assert.equal(checkpoint.entries, undefined);
+  const [header, ...rows] = checkpoint.jsonl.trimEnd().split('\n').map(line => JSON.parse(line));
+  assert.equal(header.type, 'session');
+  assert.equal(header.id, checkpoint.sessionId);
+  assert.equal(header.cwd, '/studio');
+  return rows;
+}
+
 const answer = text => ({ text, reasoning: '', finishReason: 'stop', toolCalls: [] });
 const ask = name => ({ ...answer(''), finishReason: 'tool_calls',
   toolCalls: [{ id: 'tool-1', name, argumentsJson: '{"n":0}' }] });
@@ -104,6 +113,19 @@ test('a preloaded SDK accepts one fresh turn only after readiness and exits with
   assert.equal(next.checkpoint.sessionId, first.checkpoint.sessionId);
 });
 
+test('cross-engine transfer accepts only alternating texts and returns an ordinary Pi checkpoint', async () => {
+  const checkpoint = { engine: 'pi-coding-agent-1.10.0', textTurns: ['request', 'answer'] };
+  const resumed = await turn({ checkpoint, text: 'continue', reply: () => answer('done') });
+  assert.deepEqual(resumed.events[0].messages.map(m => [m.role, m.content]), [
+    ['system', 'approved'], ['user', 'request'], ['assistant', 'answer'], ['user', 'continue'],
+  ]);
+  assert(!resumed.checkpoint.textTurns && entries(resumed.checkpoint).length >= 4);
+  for (const textTurns of [[], ['incomplete'], ['request', { role: 'toolResult' }]]) {
+    const bad = await turn({ checkpoint: { ...checkpoint, textTurns }, text: 'deny', denied: true });
+    assert.deepEqual(bad.events, []);
+  }
+});
+
 test('native Pi runs the authorized tool, preserves exact text, then resumes the same branch', async () => {
   const init = { tools: [tool], piCompaction: { reserveTokens: 0, keepRecentTokens: 0 } };
   const first = await turn({ init, text: 'first', reply(frame, index) {
@@ -125,8 +147,8 @@ test('native Pi runs the authorized tool, preserves exact text, then resumes the
   const branch = await turn({ init, checkpoint: { ...next.checkpoint, leafId: first.checkpoint.leafId },
     text: 'fork', reply: () => answer('branch') });
   assert(!branch.events[0].messages.some(m => m.content === 'second'));
-  assert(branch.checkpoint.entries.some(e => e.message?.content?.[0]?.text === 'second'));
-  assert.equal(branch.checkpoint.entries.at(-2).parentId, first.checkpoint.leafId);
+  assert(entries(branch.checkpoint).some(e => e.message?.content?.[0]?.text === 'second'));
+  assert.equal(entries(branch.checkpoint).at(-2).parentId, first.checkpoint.leafId);
 });
 
 test('Pi chooses its own summary boundary and restores its compacted transcript after restart', async () => {
@@ -136,11 +158,16 @@ test('Pi chooses its own summary boundary and restores its compacted transcript 
   const second = await turn({ init, checkpoint: first.checkpoint, text: 'def'.repeat(520), reply });
   assert.deepEqual(second.events.map(e => e.op), ['model', 'summarize', 'done']);
   assert(second.events[1].messages.some(m => m.content.includes('abcabc')));
-  const compact = second.checkpoint.entries.at(-1);
+  const compact = entries(second.checkpoint).at(-1);
   assert.equal(compact.type, 'compaction');
   assert.equal(compact.summary, 'SDK-summary');
   assert.equal(compact.fromHook, false);
   assert(compact.tokensBefore > 536);
+  const paused = await turn({init: {nativeCompaction: false}, checkpoint: second.checkpoint,
+    text: 'def'.repeat(68000), reply });
+  assert.deepEqual(paused.events.map(e => e.op), ['model', 'done']);
+  assert(paused.events[0].messages.some(m => m.content.includes('SDK-summary')));
+  assert.equal(entries(paused.checkpoint).filter(e => e.type === 'compaction').length, 1);
   const restored = await turn({ init, checkpoint: second.checkpoint, text: 'continue', reply });
   const messages = restored.events[0].messages;
   assert(messages.some(m => m.content.includes('SDK-summary')));
@@ -164,6 +191,20 @@ test('rejects host tool registration and path-based restores before model dispat
     { init: { piCompaction: { reserveTokens: 65000, keepRecentTokens: 1000 } } },
   ]) {
     const result = await turn({ ...request, text: 'invalid', denied: true });
+    assert.deepEqual(result.events, []);
+  }
+});
+
+test('legacy Pi entry trees upgrade to native files and damaged files cannot dispatch', async () => {
+  const first = await turn({ text: 'first', reply: () => answer('first output') });
+  const { jsonl, ...identity } = first.checkpoint;
+  const upgraded = await turn({ text: 'next', checkpoint: { ...identity, entries: entries(first.checkpoint) },
+    reply: () => answer('next output') });
+  assert.equal(upgraded.checkpoint.sessionId, identity.sessionId);
+  assert.equal(entries(upgraded.checkpoint).at(-1).id, upgraded.checkpoint.leafId);
+  assert.deepEqual(upgraded.events[0].messages.map(m => m.content), ['approved', 'first', 'first output', 'next']);
+  for (const broken of [jsonl + 'invalid\n', jsonl.replace('/studio', '/other')]) {
+    const result = await turn({ text: 'deny', checkpoint: { ...identity, jsonl: broken }, denied: true });
     assert.deepEqual(result.events, []);
   }
 });

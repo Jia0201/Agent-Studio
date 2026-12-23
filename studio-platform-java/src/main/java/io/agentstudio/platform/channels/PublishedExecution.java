@@ -100,7 +100,7 @@ public final class PublishedExecution {
     // Preserve pre-existing AgentScope releases whose receipts have no engine field.
     static void requirePublishedEngine(ExecutionLinks execution, JsonNode fixed, String engine) {
         var definition = fixed.path("definition");
-        if (RuntimePolicy.agentScope(definition)
+        if (RuntimePolicy.agentScope(definition) && !RuntimePolicy.gatewayRoles(definition)
                 ? engine != null && !ExecutionLinks.isAgentScopeEngine(engine)
                 : !execution.matchesCurrentEngine(definition, engine))
             throw fail(409, "PUBLICATION_CONFIGURATION_MISMATCH");
@@ -108,7 +108,8 @@ public final class PublishedExecution {
 
     static void requireSessionEngine(JsonNode definition, String publishedEngine, String sessionEngine) {
         if (!ExecutionLinks.matchesEngine(definition, sessionEngine)
-                || (!RuntimePolicy.agentScope(definition) && !sessionEngine.equals(publishedEngine)))
+                || ((!RuntimePolicy.agentScope(definition) || RuntimePolicy.gatewayRoles(definition))
+                        && !sessionEngine.equals(publishedEngine)))
             throw fail(409, "SESSION_ENGINE_MISMATCH");
     }
 
@@ -240,6 +241,42 @@ public final class PublishedExecution {
         return result(actor, submission.sessionId(), saved, submission.receipt(), async);
     }
 
+    // Only a new turn may advance a channel session. An idempotent retry keeps its receipt,
+    // and a saved but unpublished role configuration never supplies the active revision.
+    private JsonNode followPublished(Accounts.Actor actor, String app, String sessionId, JsonNode previous,
+            String turnKey, boolean external, ArrayNode files) throws Exception {
+        var target = resources.db.read(c -> one(c, """
+                SELECT r.configuration_revision,r.configuration_hash,r.load_receipt_json
+                  FROM studio_agent_deployment_view p
+                  JOIN studio_agent_release_view r ON r.tenant_id=p.tenant_id AND r.space_id=p.space_id
+                   AND r.user_id=p.user_id AND r.agent_id=p.agent_id AND r.id=p.release_id
+                 WHERE p.tenant_id=? AND p.space_id=? AND p.user_id=? AND p.agent_id=?
+                   AND r.configuration_revision<>?
+                   AND EXISTS (SELECT 1 FROM studio_agent_binding b WHERE b.tenant_id=p.tenant_id
+                        AND b.space_id=p.space_id AND b.agent_id=p.agent_id
+                        AND b.revision=r.configuration_revision AND b.binding_type='decision_model')
+                   AND NOT EXISTS (SELECT 1 FROM studio_agent_delivery_view d WHERE d.tenant_id=p.tenant_id
+                        AND d.workspace_id=p.space_id AND d.user_id=p.user_id AND d.session_id=? AND d.request_key=?)
+                """, actor.tenantId(), actor.spaceId(), actor.userId(), app, previous.path("revision").asLong(),
+                sessionId, turnKey));
+        if (target == null) return previous;
+        var fixed = configurations.get(actor.principal(), app, number(target, "configuration_revision"));
+        if (!RuntimePolicy.gatewayRoles(fixed.path("definition"))
+                || !fixed.path("contentSha256").asText().equals(text(target, "configuration_hash")))
+            throw fail(409, "PUBLICATION_CONFIGURATION_MISMATCH");
+        if (external && !ConfigurationStore.knowledgeBindings(fixed.path("definition")).isEmpty())
+            throw fail(403, "KNOWLEDGE_VERIFIED_MEMBER_REQUIRED");
+        String engine = releaseEngine(target);
+        requirePublishedEngine(execution, fixed, engine);
+        execution.checkPublishedAttachments(fixed, files);
+        var link = execution.followPublished(actor.principal(), sessionId, fixed);
+        if (!app.equals(link.path("agentId").asText()) || !sessionId.equals(link.path("id").asText())
+                || fixed.path("revision").asLong() != link.path("configurationRevision").asLong())
+            throw fail(409, "PUBLICATION_CONFIGURATION_MISMATCH");
+        requireSessionEngine(fixed.path("definition"), engine, link.path("engine").asText());
+        return fixed;
+    }
+
     private JsonNode sendPublished(Accounts.Actor actor, String applicationId, String sessionId,
             String input, String idempotencyKey, boolean external, ArrayNode files) throws Exception {
         RequestFields.requestKey(idempotencyKey);
@@ -247,6 +284,7 @@ public final class PublishedExecution {
             throw fail(400, "INVALID_MESSAGE");
         access(actor, applicationId);
         JsonNode saved;
+        boolean continuing = sessionId != null;
         String sessionKey =
                 ConfigurationStore.hash("published:" + applicationId + ":" + idempotencyKey);
         if (sessionId == null) {
@@ -287,6 +325,7 @@ public final class PublishedExecution {
         if (external && !ConfigurationStore.knowledgeBindings(saved.path("definition")).isEmpty())
             throw fail(403, "KNOWLEDGE_VERIFIED_MEMBER_REQUIRED");
         String turnKey = ConfigurationStore.hash("published-turn:" + idempotencyKey);
+        if (continuing) saved = followPublished(actor, applicationId, sessionId, saved, turnKey, external, files);
         var receipt = execution.send(actor.principal(), sessionId, turnKey, input, files);
         return result(actor, sessionId, saved, receipt, false);
     }

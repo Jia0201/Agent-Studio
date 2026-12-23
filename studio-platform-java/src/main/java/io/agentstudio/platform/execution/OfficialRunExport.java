@@ -12,6 +12,7 @@ import io.agentstudio.platform.commons.util.ContentDigests;
 import io.agentstudio.platform.config.PlatformConfiguration;
 import io.agentstudio.platform.config.SessionMode;
 import io.agentstudio.platform.context.WorkspacePrincipal;
+import io.agentstudio.platform.observability.TurnAccess;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 
 import org.slf4j.Logger;
@@ -28,6 +29,7 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -44,6 +46,7 @@ public final class OfficialRunExport implements AutoCloseable {
     private record Scope(String tenant, String workspace) {}
 
     private final Map<Scope, String> tokens;
+    private final TurnAccess turns;
     private final URI endpoint;
     private final HttpClient client;
     private final ExecutorService workers;
@@ -68,6 +71,7 @@ public final class OfficialRunExport implements AutoCloseable {
     }
 
     public OfficialRunExport(PlatformConfiguration config, StudioExecutors pools) {
+        turns = TurnAccess.from(config);
         try {
             endpoint =
                     config.origins()
@@ -122,7 +126,20 @@ public final class OfficialRunExport implements AutoCloseable {
         observe(principal, link, events, false);
     }
 
+    boolean turnsEnabled() {
+        return turns.enabled();
+    }
+
+    void observe(WorkspacePrincipal principal, JsonNode link, JsonNode events, boolean debug) {
+        project(principal, link, events, debug && turns.enabled(), null);
+    }
+
     void observeGateway(WorkspacePrincipal principal, JsonNode link, JsonNode transcript, History history) {
+        observeGateway(principal, link, transcript, false, history);
+    }
+
+    void observeGateway(WorkspacePrincipal principal, JsonNode link, JsonNode transcript,
+            boolean debug, History history) {
         Scope scope = new Scope(principal.tenantId(), principal.workspaceId());
         if (!tokens.containsKey(scope) || !transcript.isArray()) return;
         String sessionId = link.path("id").asText();
@@ -139,21 +156,25 @@ public final class OfficialRunExport implements AutoCloseable {
                 String endedAt = occurred(event);
                 if (start != null && endedAt != null && withinWindow(Instant.parse(endedAt))) {
                     String hash = correlationHash(scope.tenant(), scope.workspace(), sessionId, runId);
-                    if (!wasAttempted(hash) && pendingHistory.add(hash))
-                        readGatewayWindow(principal, link, Long.toString(start - 1), hash, history);
+                    if (!wasAttempted(hash) && pendingHistory.add(hash)) {
+                        // The durable gateway admits user.message immediately BEFORE run_started.
+                        boolean preview = debug && turns.enabled();
+                        long after = Math.max(0, start - (preview ? 2 : 1));
+                        readGatewayWindow(principal, link, Long.toString(after), hash, history, preview);
+                    }
                 }
             }
         }
     }
 
     private void readGatewayWindow(WorkspacePrincipal principal, JsonNode link, String after,
-            String hash, History history) {
+            String hash, History history, boolean preview) {
         try {
             workers.execute(() -> {
                 try {
                     if (wasAttempted(hash)) return;
                     // The transcript omits deltas. Re-read from the known start in the full log.
-                    observe(principal, link, history.read(after), true);
+                    project(principal, link, history.read(after), preview, hash);
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
                     failed("history-interrupted");
@@ -186,7 +207,8 @@ public final class OfficialRunExport implements AutoCloseable {
         };
     }
 
-    private void observe(WorkspacePrincipal principal, JsonNode link, JsonNode events, boolean onWorker) {
+    private void project(WorkspacePrincipal principal, JsonNode link, JsonNode events,
+            boolean preview, String requestedHash) {
         try {
             Scope scope = new Scope(principal.tenantId(), principal.workspaceId());
             if (!tokens.containsKey(scope)
@@ -238,7 +260,8 @@ public final class OfficialRunExport implements AutoCloseable {
                 if (outcome == null) continue;
                 if (!outcome.equals("unknown")
                         && matches(event, runner, mode, start.at("/payload/run_id").asText()))
-                    capture(scope, link, start, event, outcome, mode.scoped(), onWorker);
+                    capture(scope, link, start, event, outcome, mode.scoped(), requestedHash,
+                            preview ? ordered : null);
                 start = null;
             }
         } catch (RuntimeException unavailable) {
@@ -258,7 +281,7 @@ public final class OfficialRunExport implements AutoCloseable {
     }
 
     private void capture(Scope scope, JsonNode link, JsonNode start, JsonNode end, String status,
-            boolean gateway, boolean onWorker) {
+            boolean gateway, String requestedHash, List<JsonNode> timeline) {
         String from = occurred(start), to = occurred(end);
         if (from == null || to == null) return;
         Instant finishedAt = Instant.parse(to);
@@ -269,6 +292,8 @@ public final class OfficialRunExport implements AutoCloseable {
         if (begin < 0 || finish < begin) return;
         String sessionId = link.path("id").asText(), runId = start.at("/payload/run_id").asText();
         String hash = correlationHash(scope.tenant(), scope.workspace(), sessionId, runId);
+        // A control-history page can include later turns. They have their own admission windows.
+        if (requestedHash != null && !requestedHash.equals(hash)) return;
         if (!claim(hash, now)) return;
         var body = ConfigurationStore.JSON.createObjectNode();
         var span =
@@ -305,8 +330,16 @@ public final class OfficialRunExport implements AutoCloseable {
                         .put("studio.usage_captured", false);
         String attempt = start.at("/payload/attempt_id").asText();
         if (uuid(attempt)) attrs.put("studio.attempt_id", attempt);
+        if (timeline != null) {
+            try {
+                var preview = ObservedTurn.preview(link, timeline, start, end, gateway, status.equals("succeeded"));
+                if (!preview.isEmpty()) span.set("turn_preview", preview);
+            } catch (RuntimeException unavailable) {
+                failed("turn-preview");
+            }
+        }
         // Only this finite allowlist enters the queue. Never retain the runtime event tree.
-        if (onWorker) send(scope, body);
+        if (requestedHash != null) send(scope, body);
         else try {
             workers.execute(() -> send(scope, body));
         } catch (java.util.concurrent.RejectedExecutionException unavailable) {
@@ -334,17 +367,26 @@ public final class OfficialRunExport implements AutoCloseable {
 
     private void send(Scope scope, JsonNode body) {
         try {
-            var request =
+            var builder =
                     HttpRequest.newBuilder(endpoint)
                             .timeout(Duration.ofSeconds(5))
                             .header("Content-Type", "application/json")
                             .header("Authorization", "Bearer " + tokens.get(scope))
                             .header("X-Studio-Expected-Tenant", scope.tenant())
-                            .header("X-Studio-Expected-Workspace", scope.workspace())
-                            .POST(
-                                    HttpRequest.BodyPublishers.ofByteArray(
-                                            ConfigurationStore.JSON.writeValueAsBytes(body)))
-                            .build();
+                            .header("X-Studio-Expected-Workspace", scope.workspace());
+            byte[] raw = ConfigurationStore.JSON.writeValueAsBytes(body);
+            var span = body.at("/spans/0");
+            if (span.has("turn_preview")) {
+                try {
+                    builder.header("X-Studio-Turn-Signature", turns.signIngest(scope.tenant(), scope.workspace(), raw));
+                } catch (Exception unavailable) {
+                    // No request has been issued yet. Fall back to metadata, never unsigned content.
+                    ((com.fasterxml.jackson.databind.node.ObjectNode) span).remove("turn_preview");
+                    raw = ConfigurationStore.JSON.writeValueAsBytes(body);
+                    failed("turn-signature");
+                }
+            }
+            var request = builder.POST(HttpRequest.BodyPublishers.ofByteArray(raw)).build();
             var response = client.send(request, HttpResponse.BodyHandlers.discarding());
             if (response.statusCode() != 200) failed("http-" + response.statusCode());
         } catch (InterruptedException interrupted) {

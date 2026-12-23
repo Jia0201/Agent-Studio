@@ -9,7 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import { Button, Tooltip } from '@/shared/ui';
-import { isolationDescriptions, isolationLabels, type AgentRuntimeId } from '@/shared/api/runtimeApi';
+import { FALLBACK_RUNTIMES, isAgentScopeEngine, isolationDescriptions, isolationLabels, type AgentRuntimeId } from '@/shared/api/runtimeApi';
 import { controlledSessionMode, type SessionIsolationMode } from '@agent-studio/contracts/legacy/agent/sandbox';
 import type { AgentEvent } from '@agent-studio/contracts/legacy/agent';
 import type { AgentRunView } from '@agent-studio/contracts/legacy/agent/executions';
@@ -30,7 +30,6 @@ export function DebugInspectorPanel({
   sessionBusy = false,
   submissionUnknown,
   submitting,
-  onReconcile,
   onCloseSandbox,
   onRefresh,
   onClose,
@@ -48,7 +47,6 @@ export function DebugInspectorPanel({
   sessionBusy?: boolean;
   submissionUnknown: boolean;
   submitting: boolean;
-  onReconcile: () => void;
   onCloseSandbox?: () => void;
   onRefresh?: () => void;
   onClose?: () => void;
@@ -56,6 +54,11 @@ export function DebugInspectorPanel({
   const [copiedKey, setCopiedKey] = useState('');
   const controlled = controlledSessionMode(isolation);
   const gateway = controlled && (!runner || runner === 'gateway');
+  // The selected run can predate a change to the application's runtime.
+  const runRuntime = !run?.engine ? runtime
+    : isAgentScopeEngine(run.engine) ? 'agentscope'
+    : run.engine === 'pi-agent-java-0.1.0' ? 'pi'
+    : FALLBACK_RUNTIMES.runtimes.find(item => item.engineId === run.engine)?.id;
 
   const copyText = async (key: string, value?: string | null) => {
     if (!value) return;
@@ -102,21 +105,6 @@ export function DebugInspectorPanel({
       </header>
 
       <div className="as-debug-panel__scroll">
-        {submissionUnknown && (
-          <div className="as-run-error as-debug-reconcile" role="alert">
-            <strong>提交结果未知</strong>
-            <p>保留原幂等键核对本次提交，不创建另一项生成任务。</p>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={submitting}
-              onClick={onReconcile}
-            >
-              核对本次提交
-            </Button>
-          </div>
-        )}
-
         <section className="as-debug-card" aria-label="运行概要">
           <header className="as-debug-card__head">
             <span>
@@ -124,12 +112,12 @@ export function DebugInspectorPanel({
               运行概要
             </span>
             <span className="as-debug-card__tag">
-              {deploymentId ? '已发布版本' : dirty ? '草稿未保存' : `草稿 r${revision}`}
+              {deploymentId ? '已发布版本' : run ? '运行配置' : dirty ? '草稿未保存' : `草稿 r${revision}`}
             </span>
           </header>
 
           <dl className="as-debug-kv">
-            <div>
+            {isolation !== 'execution' && <div>
               <dt>平台隔离策略</dt>
               <dd>
                 {isolation ? (
@@ -141,7 +129,7 @@ export function DebugInspectorPanel({
                   <span className="as-debug-muted">策略未确认</span>
                 )}
               </dd>
-            </div>
+            </div>}
             <div>
               <dt>执行底座</dt>
               <dd>
@@ -150,11 +138,11 @@ export function DebugInspectorPanel({
                     ? 'AgentScope 原生服务'
                     : runner === 'mismatch' ? '会话模式不符'
                     : runner === 'unconfirmed' ? '未确认'
-                    : runtime === 'pi'
+                    : runRuntime === 'pi'
                     ? 'Pi Agent'
-                    : runtime === 'google-adk'
+                    : runRuntime === 'google-adk'
                       ? 'Google ADK'
-                      : runtime === 'agentscope'
+                      : runRuntime === 'agentscope'
                         ? controlled ? 'AgentScope Harness' : 'AgentScope'
                         : '未确认'}
                 </span>
@@ -206,7 +194,7 @@ export function DebugInspectorPanel({
                 <code title={run?.applicationVersionId ?? undefined}>
                   {run?.applicationVersionId
                     ? shortId(run.applicationVersionId)
-                    : '运行时记录'}
+                    : run ? '未采集' : '运行时记录'}
                 </code>
               </dd>
             </div>

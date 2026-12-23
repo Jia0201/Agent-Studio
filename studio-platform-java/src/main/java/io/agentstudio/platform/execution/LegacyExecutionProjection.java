@@ -14,6 +14,8 @@ import io.agentstudio.platform.validation.RequestFields;
 
 import java.time.Instant;
 import java.util.*;
+import java.util.function.Function;
+import java.util.function.Predicate;
 
 /**
  * Read-through projection only: identities, ordering and outcomes come from official Service
@@ -82,7 +84,65 @@ public final class LegacyExecutionProjection {
                         link.path("configurationRevision").asLong());
         var raw = execution.projectionEvents(a.principal(), link);
         associations.observe(a, link, raw);
-        return execution.decorateNative(a.principal(), link, runs(link, configuration, raw));
+        return projectRuns(a, link, configuration, raw, start -> true);
+    }
+
+    private record Turn(JsonNode link, JsonNode configuration) {}
+
+    private ArrayNode projectRuns(Accounts.Actor actor, JsonNode link, JsonNode current, JsonNode raw,
+            Predicate<JsonNode> include) throws Exception {
+        var timeline = ordered(raw);
+        var versions = new HashMap<String, JsonNode>();
+        var turns = new IdentityHashMap<JsonNode, Turn>();
+        for (var start : timeline) {
+            if ("session.run_started".equals(type(start)) && include.test(start))
+                turns.put(start, turn(actor, link, current, start, versions));
+        }
+        return execution.decorateNative(actor.principal(), link, runs(timeline, null, turns::get));
+    }
+
+    // Only the execution gateway can rebind an idle chat. Never route a request using event metadata.
+    private Turn turn(Accounts.Actor actor, JsonNode link, JsonNode current, JsonNode start,
+            Map<String, JsonNode> versions) throws Exception {
+        var original = new Turn(link, current);
+        String session = link.path("officialRuntimeSessionId").textValue();
+        var payload = start.path("payload");
+        String run = payload.path("run_id").textValue();
+        if (!SessionMode.EXECUTION.matches(link.path("officialSessionId").textValue(), session)
+                || !SessionMode.EXECUTION.matchesIsolation(payload.path("isolation").textValue())
+                || !root(start) || !unambiguousRoot(start) || !uuid(run)
+                || !run.equals(start.path("runId").textValue()) || !run.equals(start.path("run_id").textValue())
+                || start.has("sessionId") && !session.equals(start.get("sessionId").textValue()))
+            return original;
+        String engine = payload.path("engine").textValue();
+        var runtime = Arrays.stream(ApplicationRuntime.values())
+                .filter(r -> r.engine.equals(engine) && r.id.equals(payload.path("runtime").textValue()))
+                .findFirst().orElse(null);
+        if (runtime == null || runtime == ApplicationRuntime.PI) return original;
+
+        boolean sameEngine = engine.equals(link.path("engine").textValue());
+        JsonNode snapshot = sameEngine ? link : ((ObjectNode) link.deepCopy()).put("engine", engine);
+        // Old single-version chats lack a version pin. A different engine disproves that fallback.
+        if (!payload.has("application_version_id"))
+            return sameEngine ? original : new Turn(snapshot, MissingNode.getInstance());
+
+        String version = payload.get("application_version_id").textValue();
+        if (!uuid(version)) throw fail(502, "OFFICIAL_EVIDENCE_UNAVAILABLE");
+        JsonNode saved = version.equals(current.at("/definition/presentation/versionId").textValue())
+                ? current : versions.get(version);
+        if (saved == null) {
+            try {
+                saved = configurations.byVersion(actor.principal(), version).saved();
+            } catch (ConfigurationStore.Failure unavailable) {
+                if (unavailable.status != 404) throw unavailable;
+                throw fail(502, "OFFICIAL_EVIDENCE_UNAVAILABLE");
+            }
+            versions.put(version, saved);
+        }
+        if (!link.path("agentId").equals(saved.path("id"))
+                || runtime != ApplicationRuntime.from(saved.path("definition"), SessionMode.EXECUTION))
+            throw fail(502, "OFFICIAL_EVIDENCE_UNAVAILABLE");
+        return new Turn(snapshot, saved);
     }
 
     public JsonNode locate(Accounts.Actor actor, String sessionId, String runId, String attemptId)
@@ -131,7 +191,14 @@ public final class LegacyExecutionProjection {
         var raw = execution.projectionEvents(actor.principal(), link);
         target.verify(raw);
         JsonNode found = null;
-        for (var run : execution.decorateNative(actor.principal(), link, runs(link, configuration, raw)))
+        var candidates = projectRuns(actor, link, configuration, raw, start -> {
+            String id = start.at("/payload/run_id").asText();
+            return (runId == null || runId.equals(id))
+                    && (attemptId == null || attemptId.equals(start.at("/payload/attempt_id").textValue()))
+                    && (traceId == null || uuid(id) && traceId.equals(
+                            OfficialRunExport.traceId(actor.principal(), target.sessionId(), id)));
+        });
+        for (var run : candidates)
             if ((runId == null || run.path("id").asText().equals(runId))
                     && (attemptId == null || run.path("attemptId").asText().equals(attemptId))
                     && (traceId == null || run.path("traceId").asText().equals(traceId))) {
@@ -144,9 +211,7 @@ public final class LegacyExecutionProjection {
     }
 
     public JsonNode run(Accounts.Actor a, String sessionId, String runId) throws Exception {
-        for (var run : sessionRuns(a, sessionId))
-            if (run.path("id").asText().equals(runId)) return run;
-        throw fail(404, "RUN_NOT_FOUND");
+        return locate(a, sessionId, runId, null);
     }
 
     public Object events(Accounts.Actor a, String sessionId, String runId, String after)
@@ -237,14 +302,15 @@ public final class LegacyExecutionProjection {
                         a.principal(),
                         link.path("agentId").asText(),
                         link.path("configurationRevision").asLong());
-        var views = runs(link, configuration, timeline, selected);
+        var turn = turn(a, link, configuration, selected.get(0), new HashMap<>());
+        var views = runs(timeline, selected, ignored -> turn);
         if (views.size() != 1) throw fail(409, "RUN_LOCATOR_AMBIGUOUS");
         var view = execution.decorateNative(a.principal(), link, views).get(0);
         var output = ConfigurationStore.JSON.createArrayNode();
         int deltas = 0;
         for (var event : selected)
             if (sequence(event) > since) {
-                var projected = event(link, runId, event, configuration.at("/definition/execution"),
+                var projected = event(turn.link(), runId, event, turn.configuration().at("/definition/execution"),
                         page.replyAllowed());
                 if (projected != null) {
                     output.add(projected);
@@ -319,19 +385,24 @@ public final class LegacyExecutionProjection {
     }
 
     public static ArrayNode runs(JsonNode link, JsonNode configuration, JsonNode raw) {
-        return runs(link, configuration, ordered(raw), null);
+        var turn = new Turn(link, configuration);
+        return runs(ordered(raw), null, ignored -> turn);
     }
 
     // Keep the full timeline for receipt validation, but don't rebuild the other turns on
     // every poll. Duplicate starts for the selected id must still fail as ambiguous.
-    private static ArrayNode runs(JsonNode link, JsonNode configuration, List<JsonNode> timeline,
-            ArrayNode selected) {
+    private static ArrayNode runs(List<JsonNode> timeline, ArrayNode selected,
+            Function<JsonNode, Turn> turns) {
         var out = ConfigurationStore.JSON.createArrayNode();
         String filter = selected == null ? null : selected.get(0).at("/payload/run_id").asText();
         for (var event : timeline) {
             if (!type(event).equals("session.run_started")) continue;
             String id = event.path("payload").path("run_id").asText();
             if (id.isBlank() || filter != null && !filter.equals(id)) continue;
+            var turn = turns.apply(event);
+            if (turn == null) continue;
+            var link = turn.link();
+            var configuration = turn.configuration();
             var events = selected == null ? forRun(timeline, id) : selected;
             String status = "running",
                     answer = null,
@@ -442,6 +513,7 @@ public final class LegacyExecutionProjection {
                     run.putObject("capture")
                             .put("attempt", run.has("attemptId") ? "captured" : "not_captured")
                             .put("input", input == null ? "not_captured" : "captured");
+            if (configuration.isMissingNode()) runCapture.put("applicationVersionId", "not_captured");
             String startedAt = occurred(event);
             runCapture
                     .put("startedAt", startedAt == null ? "not_captured" : "captured")

@@ -1,6 +1,6 @@
 # Agent Studio 部署边界
 
-当前提供迁移保护、隔离新栈本地启动和验证工具，不是已部署的生产全栈。
+当前提供迁移保护、本地隔离启动、离线检查和评测链路的容器编排。生产部署由运维独立执行。
 
 现行后端的 Maven、环境配置和容器构建命令见 [后端工程说明](BACKENDS.md)。
 
@@ -36,22 +36,54 @@ node --test studio-deploy/tests/legacy-entry.test.mjs
 私密连接配置均在 Git 忽略的 `.local/v2-runtime`；启动不会迁移 MySQL 或初始化账号/桶。
 当前账户/资源迁移说明与构建命令见 `../studio-platform-java/README.md`。
 
+平台 MySQL 默认沿用系统路由。如需绑定本机网卡，可在当前用户持有、权限为 0600 的 `.local/v2-runtime/preview-platform.env` 中设置 `STUDIO_MYSQL_NETWORK_INTERFACE=en0`，以实际网卡名为准。启动进程的同名环境变量优先。网卡名以英文字母开头，限 1 至 15 个英文字母、数字、点、下划线或短横线。Java 平台启动时检查网卡是否启用并具有 IPv4 地址。此设置只影响平台 MySQL 连接。修改后只需重启平台，移除文件中的这一项并取消同名环境变量后重启即可恢复默认路由。
+
+平台 MySQL 传输压缩默认关闭。远程连接带宽受限时，可在同一份 `preview-platform.env` 中设置 `STUDIO_MYSQL_WIRE_COMPRESSION=true`，重启平台后通过 Connector/J 启用压缩。仅接受小写 `true` 和 `false`，启动进程的同名变量优先。设置为 `false` 或移除两处配置后重启平台即可关闭。压缩与网卡绑定可独立使用，原有 TLS 校验保持不变。
+
 停止时使用同一脚本并仅选择本次启动的组件，例如 `stop --components runtime,platform,web`。等待旧 PID 退出后才重新 start。
 不会执行根目录历史部署入口，也不会修改远程 systemd 或生产数据库。
+
+### 评测链路的容器配置
+
+[compose.yaml](compose.yaml) 统一声明工作台平台、执行网关和评测服务。工作台经平台访问评测数据，种子生成和机评还要通过运行网关调用当前空间的模型。平台进程、评测库或网关任一部分可独立失败。检查网关时同时核对集成地址、模型授权、网关专库及 Redis。
+
+| 配置入口 | 职责 |
+|---|---|
+| [共享 application.yaml](application.yaml) | 两个 Spring Boot 应用导入评测端口和请求大小。预览用同一份端口值。 |
+| [平台 application.yaml](../studio-platform-java/src/main/resources/application.yaml) | 评测代理、提示词、执行预算、平台连接池。 |
+| [评测 application.yaml](../studio-eval-java/src/main/resources/application.yaml) | 环境差异、监听、连接池、SQL、批量参数、评分器和观测客户端。 |
+| [网关 runtime/application.yaml](../studio-agent-java/src/main/resources/runtime/application.yaml) | 执行网关专用的监听、引擎、连接池及数据库驱动参数。 |
+
+同机编排使用 execution 模式。平台拥有网络命名空间，网关和评测在同一命名空间只监听回环地址。仅发布平台入口到宿主机回环。入口代理需按平台生产规则处理 HTTPS 与受信来源。编排不创建业务库、Redis、外部模型或观测服务。
+
+部署环境指定绝对目录 `STUDIO_DEPLOY_ROOT` 和两个不同的端口 `STUDIO_PLATFORM_PORT`、`STUDIO_AGENT_RUNTIME_PORT`。如要改评测端口或请求上限，统一传 `STUDIO_EVAL_PORT`、`STUDIO_EVAL_MAX_REQUEST_BYTES`。各服务使用独立只读子目录，在容器内均挂于 `/run/secrets`。宿主机应限制访问，容器进程 UID 10001 需有读取权限。
+
+| 私密子目录 | 需要提供的内容 |
+|---|---|
+| `platform/` | `application.yaml` 提供[平台生产配置](../studio-platform-java/README.md)、平台数据库、资源授权及评测服务令牌。挂载账户等配置引用的文件。通过 `official-integration.json` 提供运行网关的两项身份，`baseUrl` 和 `runtimeBaseUrl` 都指向网关回环地址与所选网关端口。 |
+| `eval/` | `application.yaml` 提供[评测专库、独占节点号、服务令牌摘要](../studio-eval-java/README.md#构建和运行)。使用观测时另配受信观测源站及对应凭据。 |
+| `runtime/` | `application.yaml` 提供至少一项网关 YAML 中的非密键。按现有网关规则提供 `storage.json`、`redis.json`。用独立文件 `runtime-token` 和 `runtime-internal-token` 对应平台集成的两项身份，`platform-resource-token` 对应平台资源授权。 |
+
+Compose 通过 `SPRING_CONFIG_ADDITIONAL_LOCATION` 指向各自的外部 YAML。环境变量优先，修改外部配置后重启对应服务，修改容器变量时重建对应容器。提示词和连接参数可在外部覆盖，无需重建镜像。令牌轮换需同步更新调用方与校验方，禁止将密钥放入共享配置、命令行或日志。
+
+跨机器部署时在平台配置中指定受信的 `STUDIO_EVAL_URL` HTTPS 源站。评测 HTTP 监听器前需提供认证证书有效的 TLS 入口，优先让入口与评测进程同机走回环。非回环入口需设置 `STUDIO_EVAL_BIND` 并用 `STUDIO_EVAL_TRUSTED_INGRESS_ADDRESSES` 列出直连入口的精确 IP。入口仅允许平台服务调用，清除外部 `Origin`、`Forwarded` 与 `X-Forwarded-For`，保留服务鉴权和平台断言的租户、空间、用户头。禁止把评测 HTTP 端口直接暴露给浏览器。
 
 ### 观测与评测
 
 默认后端启动同时包含观测与评测。两者要求独立的 MySQL 8 库、账号和节点号，缺少配置会在启动前报错。单独启动使用 `python3 -B studio-deploy/local_stack.py start --components observability,eval`。首次初始化、验证和回退见[专库切换说明](../docs/changes/2026-12-15-observation-evaluation-mysql.md)。只启动工作台和平台时使用上方显式组件列表。
 
-工作台统一走平台的 `/api/observability/v1/` 和 `/api/eval/v1/`。本机联调使用以下三个独立文件，置于 `.local/v2-runtime/`，属主为运行用户，权限 0600。平台只向本机 18116 和 18117 转发。配置变更后需重启对应进程。
+工作台统一走平台的 `/api/observability/v1/` 和 `/api/eval/v1/`。本机联调使用以下独立文件，置于 `.local/v2-runtime/`，属主为运行用户，权限 0600。本机预览只向回环地址转发。平台和评测共享 `STUDIO_EVAL_PORT`，平台和执行网关共享 `STUDIO_AGENT_RUNTIME_PORT`。端口覆盖同时用于预览探测和平台连接。下列文件兼容既有私密配置，普通评测参数均在 YAML 中。
 
 | 私有文件 | 用途 |
 |---|---|
 | `preview-platform.env` | `STUDIO_OBS_PROXY_SECRET` 启用观测只读代理，`STUDIO_EVAL_SERVICE_TOKEN` 启用评测代理。两个值分别随机生成，使用 32 至 128 位 Base64URL 无填充字符。可选 `STUDIO_OBS_INGEST_FILE` 必须指向本目录的 `preview-obs-ingest.json` 绝对路径 |
 | `preview-observability.env` | 观测库连接与节点号、同一只读签名密钥、按空间绑定的 `STUDIO_OBS_PRINCIPALS_FILE`。采集身份只授权 ingest，配置中保存其令牌摘要 |
+| `preview-obs-turn.env` | 可选。仅一项 `STUDIO_OBS_TURN_SECRET`，独立生成 32 至 128 位 Base64URL 无填充字符。启动器只向平台和观测服务注入，用于授权调试对话的脱敏正文上报与查询 |
 | `preview-eval.env` | 评测库连接与节点号、`STUDIO_EVAL_AUTH_TOKEN_SHA256` 作为评测服务令牌的十六进制摘要。签名回溯另需同一 `STUDIO_OBS_PROXY_SECRET` |
 
 私有配置不进入前端、镜像或 Git。签名读取、采集写入和评测服务使用不同凭据。新增空间的采集需要单独绑定。完整验证和回退见[工作台联调记录](../docs/changes/2026-12-16-eval-observation-preview.md)。
+
+启用[调试对话正文](../docs/changes/2026-12-23-observation-turn-content.md)时，先让观测服务加载新版及专用密钥，再让平台加载相同密钥。保留 `STUDIO_OBS_CAPTURE_CONTENT=false`。撤销时先停用平台的专用密钥，再停用观测端，原有链路采集和签名读取继续工作。
 
 ### 智能体验与独立 H5
 

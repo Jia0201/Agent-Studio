@@ -1,0 +1,4 @@
+# Shared transport contract imported by both Spring Boot applications.
+# Credentials, user content and model selections never belong here.
+STUDIO_EVAL_PORT: 18117
+STUDIO_EVAL_MAX_REQUEST_BYTES: 2097152

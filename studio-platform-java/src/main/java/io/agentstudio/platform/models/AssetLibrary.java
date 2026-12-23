@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.agentstudio.contracts.ContractValidator;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.resources.Resources;
+import io.agentstudio.platform.validation.DirectoryPageSize;
 
 import java.sql.Connection;
 import java.time.Instant;
@@ -47,7 +48,7 @@ public final class AssetLibrary {
     }
 
     public ObjectNode list(Accounts.Actor actor, int limit, String cursor) throws Exception {
-        if (limit < 1 || limit > 50) throw fail(400, "INVALID_PAGE_SIZE");
+        if (limit < 1 || limit > DirectoryPageSize.MAX) throw fail(400, "INVALID_PAGE_SIZE");
         return assets.resources.db.read(c -> {
             assets.access(c, actor);
             var args = new ArrayList<Object>(List.of(

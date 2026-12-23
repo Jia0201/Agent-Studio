@@ -36,6 +36,8 @@ def default_components(action, settings):
     # Stop and status must still work if the original configuration has been removed.
     if action != "start" or session_mode(settings) != "off":
         components.add("runtime")
+    if action == "start" and session_mode(settings) == "execution":
+        components.difference_update({"control", "data", "scheduler", "gateway"})
     return components
 
 
@@ -50,6 +52,11 @@ def private_json(path, value):
 
 
 def check_runtime_settings(platform, runtime):
+    if session_mode(platform) != "off" and "STUDIO_AGENT_RUNTIME_PORT" in runtime:
+        expected = "http://127.0.0.1:" + runtime["STUDIO_AGENT_RUNTIME_PORT"]
+        if any(platform.get(key) != expected for key in (
+                "STUDIO_TRUSTED_GATEWAY_ORIGIN", "STUDIO_TRUSTED_DATAPLANE_ORIGIN")):
+            raise ValueError("Platform and runtime gateway ports must match")
     if (session_mode(platform) != session_mode(runtime)
             or platform.get(SCRIPT_CALLER_KEY) != runtime.get(SCRIPT_CALLER_KEY)
             or any(platform.get(k, "false") != runtime.get(k, "false") for k in (LOCAL_DOCKER, SCRIPTS))):
@@ -427,14 +434,15 @@ def main():
     # Resolve additional services before starting any process. In particular, a
     # missing MySQL configuration must never silently launch a volatile service.
     service_envs = {}
-    for name, module, port in [
-        ("observability", "studio-observability", 18116),
-        ("eval", "studio-eval-java", 18117),
+    for name, module in [
+        ("observability", "studio-observability"),
+        ("eval", "studio-eval-java"),
     ]:
         if name in selected:
             service_envs[name] = persistent_preview_environment(
                 name, os.environ, state=STATE, java_home=java_home
             )
+            port = int(service_envs[name]["STUDIO_EVAL_PORT"]) if name == "eval" else 18116
             jar = ROOT / module / "target" / f"{module}-0.1.0.jar"
             programs.append((name, port, [java, "-Djava.awt.headless=true", "-jar", str(jar)], {}))
     if "runtime" in selected:
@@ -443,7 +451,7 @@ def main():
             os.environ, root=ROOT, state=STATE, identity=identity, java_home=java_home
         )
         programs.append((
-            "runtime", 18108,
+            "runtime", int(service_envs["runtime"]["STUDIO_AGENT_RUNTIME_PORT"]),
             [java, "-Djava.awt.headless=true", "-cp",
              runtime_classpath(target, service_envs["runtime"]),
              RUNTIME_MAIN],

@@ -4,13 +4,28 @@
 
 | 内容 | 入口 |
 |---|---|
+| 智能体执行 | [2026-12-23 统一执行网关、流式回复和附件](changes/2026-12-23-agent-gateway.md) |
+| 底座会话 | [2026-12-23 AgentScope、Pi、ADK 的上下文存储与恢复](changes/2026-12-23-native-session-storage.md) |
+| 评测后端 | [2026-12-23 评测配置、Spring 事务、统一构建与部署](changes/2026-12-23-evaluation-configuration.md) |
+| 提示词管理 | [卡片展示、模板来源与本机目录隔离](changes/prompt-templates.md) |
+| 数据库性能 | [2026-12-23 Agent 保存与 MCP 目录耗时](changes/2026-12-23-platform-database-latency.md) |
+| 工作台分页 | [2026-12-23 统一底部分页、每页 12／24／48 项与旧链接处理](changes/2026-12-23-directory-pagination.md) |
+| MCP 管理 | [2026-12-23 目录筛选、卡片、真实接入和网关规则](changes/2026-12-23-mcp-directory.md) |
+| 应用编排和执行 | [2026-12-23 三类模型、成员与会话版本](changes/2026-12-23-agent-model-roles.md) |
+| 模型广场 | [视觉附件与媒体预览](changes/2026-12-23-playground-vision.md) · [2026-12-23 临时调参和厂商默认值](changes/2026-12-23-playground-parameters.md) · [2026-12-22 工具栏、对话输入与 JEV 单选决策](changes/2026-12-22-playground-layout.md) |
+| Agent 操场 | [2026-12-23 创建业务目标与广场会话栏](changes/2026-12-23-agent-gallery-header.md) · [2026-12-22 应用与外部连接草稿分页](changes/2026-12-22-agent-application-pagination.md) · [分页接口](../studio-contracts/docs/agent-directory.md) |
+| 工作台与首页 | [2026-12-22 首页小熊、资源入口、模型分页与错误提示](changes/2026-12-22-home-resources.md) · [模型管理查询约定](../studio-contracts/docs/deployment-directory.md) |
+| AI 对话首页与智能体验 | [2026-12-22 主列表分页与状态筛选](changes/2026-12-22-experience-pagination.md) · [查询约定](../studio-contracts/docs/experience-directory.md) |
+| 模型管理 | [2026-12-22 填写 Key 后查询厂商最新模型](changes/2026-12-22-provider-models.md) |
 | 客服 Agent 实测 | [2026-12-22 创建与多轮对话、修复 Debug 模型调用配对](changes/2026-12-22-customer-agent-debug.md) |
 | 创建助手故障处理 | [2026-12-22 区分运行服务不可用与整会话隔离失败](changes/2026-12-22-builder-admission.md) |
 | 智能体图标 | [2026-12-20 应用与成员的角色头像](changes/2026-12-20-agent-icons.md) |
 | Agent 对话与权限策略 | [2026-12-17 调试与广场对话、历史分页和回复顺序](changes/2026-12-17-agent-chat-workbench.md) · [历史会话接口](../studio-contracts/docs/agent-debug-sessions.md) |
+| 调试对话正文 | [2026-12-23 脱敏采集、分表存储与空间成员检索](changes/2026-12-23-observation-turn-content.md) |
+| 观测中心 | [2026-12-23 链路视图、Debug 与模型用量](changes/2026-12-23-observation-workspace.md) |
 | Debug 与观测关联 | [2026-12-17 Trace ID、Session ID 与调试运行上报](changes/2026-12-17-debug-observation-correlation.md) |
-| 三底座会话与记忆 | [2026-12-19 Pi 与 ADK 预热、增量回复和发布](changes/2026-12-19-runtime-parity.md) · [执行网关存储、原生压缩与 Redis](changes/2026-12-16-runtime-storage.md) |
-| 智能体评测 | [2026-12-19 文档生成、整批确认与机评复核](changes/2026-12-19-evaluation-agents.md) · [接口约定](../studio-contracts/docs/evaluation-access.md) |
+| 三底座会话与记忆 | [2026-12-22 对话压缩钩子、管理员设置和触发记录](changes/2026-12-22-context-compaction-hook.md) · [2026-12-19 Pi 与 ADK 预热、增量回复和发布](changes/2026-12-19-runtime-parity.md) · [执行网关存储、原生压缩与 Redis](changes/2026-12-16-runtime-storage.md) |
+| 智能体评测 | [2026-12-23 真实机评与失效版本检查](changes/2026-12-23-evaluation-live.md) · [评测入口、工作区与联调](changes/2026-12-23-evaluation-ui.md) · [2026-12-19 文档生成、整批确认与机评复核](changes/2026-12-19-evaluation-agents.md) · [接口约定](../studio-contracts/docs/evaluation-access.md) |
 | 评测与观测联调 | [2026-12-16 工作台鉴权、MySQL 专库与重启回读](changes/2026-12-16-eval-observation-preview.md) |
 | 工作树差异补齐 | [2026-12-16 外部 Agent 草稿、Anthropic 与数据库访问](changes/2026-12-16-worktree-integration.md) |
 | 本地产物与配置 | [2026-12-16 停止跟踪 output，隔离本机私密配置](changes/2026-12-16-local-artifacts.md) |
@@ -30,12 +45,12 @@
 | Java 平台启动与运行 | [Spring Boot、线程池、日志和验收](changes/2026-12-13-platform-boot.md) |
 | 工作台登录 | [2026-12-13 验证码过期后随鼠标操作刷新](changes/2026-12-13-login-captcha.md) |
 | Skill 智能创建 | [2026-12-16 独立助手、流式执行、草稿调试与发布版评测](changes/2026-12-16-skill-builder-live.md) · [2026-12-15 对话生成、预览、沙箱验证和版本升级](changes/2026-12-15-skill-builder.md) |
-| 首页创建助手 | [2026-12-20 首页小熊、背景和管理入口](changes/2026-12-20-home-art.md) · [2026-12-16 精简首页提示和入口](changes/2026-12-16-home-simplify.md) · [流式回复、执行底座和成员挂载](changes/2026-12-15-builder-stream-runtime-bindings.md) · [主从协作与配置预览](changes/2026-12-15-builder-supervisor-preview.md) · [2026-12-15 Responses 协议与真实草稿验证](changes/2026-12-15-builder-responses.md) · [手动编辑同步与个人默认模型](changes/2026-12-14-builder-sync.md) · [默认模型数据库增量](changes/2026-12-14-user-model-defaults-db.md) · [2026-12-14 数据库、内置助手与操场联调](changes/2026-12-14-builder-runtime.md) · [2026-12-13 对话创建、会话权限与内置智能体只读页](changes/2026-12-13-builder.md) |
+| 首页创建助手 | [2026-12-22 默认模型、主智能体描述和模型分工评估](changes/2026-12-22-builder-default-and-roles.md) · [2026-12-20 首页小熊、背景和管理入口](changes/2026-12-20-home-art.md) · [2026-12-16 精简首页提示和入口](changes/2026-12-16-home-simplify.md) · [流式回复、执行底座和成员挂载](changes/2026-12-15-builder-stream-runtime-bindings.md) · [主从协作与配置预览](changes/2026-12-15-builder-supervisor-preview.md) · [2026-12-15 Responses 协议与真实草稿验证](changes/2026-12-15-builder-responses.md) · [手动编辑同步与个人默认模型](changes/2026-12-14-builder-sync.md) · [默认模型数据库增量](changes/2026-12-14-user-model-defaults-db.md) · [2026-12-14 数据库、内置助手与操场联调](changes/2026-12-14-builder-runtime.md) · [2026-12-13 对话创建、会话权限与内置智能体只读页](changes/2026-12-13-builder.md) |
 | 智能体创建 | [团队委派确认与独立预览](changes/2026-12-14-agent-tool-confirmation.md) · [执行策略入库与验证](changes/2026-12-14-agent-strategy-storage.md) · [早期交互预览](changes/2026-12-14-agent-creation.md) |
 | 附件与图片识别 | [2026-12-15 私有附件管理、按需 OCR 与视觉问答](changes/2026-12-15-asset-analysis.md) |
 | 智能体验 | [2026-12-13 独立 H5 预览与已发布首页绑定](changes/2026-12-13-h5.md) |
 | 本地预览 | [2026-12-13 重启与临时端口](changes/2026-12-13-preview.md) |
-| 开发规范 | [2026-12-14 防御性编程与凭据保护](changes/2026-12-14-spce-security.md) · [2026-12-12 分主题整理开发规范](changes/2026-12-12-spce.md) |
+| 开发规范 | [2026-12-22 前后端开发与联调](changes/2026-12-22-spce-development.md) · [2026-12-14 防御性编程与凭据保护](changes/2026-12-14-spce-security.md) · [2026-12-12 分主题整理开发规范](changes/2026-12-12-spce.md) |
 | 后端工程 | [2026-12-12 后端重构与仓库整理](changes/2026-12-12-backend.md) |
 | 初始迁移与数据库决策 | [2026 年 11 月仓库与测试库记录](history/2026-11/REPOSITORY-AND-DB-DECISIONS.md) |
 | 早期差异清单及阶段验证 | [2026 年 11 月历史资料](history/2026-11/) |

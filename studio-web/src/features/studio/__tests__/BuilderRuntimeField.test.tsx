@@ -12,6 +12,19 @@ const model: Deployment = {
 };
 
 describe('Agent model protocol compatibility', () => {
+  it.each(['pi','google-adk'] as const)('%s 仅在受控会话下可使用标准 Responses 和完整 OpenAI Chat URL', runtime=>{
+    const responses={...model,protocol:'openai-responses'};
+    expect(fitsRuntime(runtime,responses,undefined,'execution')).toBe(true);
+    expect(fitsRuntime(runtime,responses,undefined,'required')).toBe(true);
+    expect(fitsRuntime(runtime,responses,undefined,'off')).toBe(false);
+    const full:Deployment={...model,config:{...model.config,endpointConfig:{
+      chat:{adapter:'openai',addressMode:'full-url',timeoutMs:30000},
+    }}};
+    expect(fitsRuntime(runtime,full,undefined,'execution')).toBe(true);
+    expect(fitsRuntime(runtime,full,undefined,'required')).toBe(true);
+    expect(fitsRuntime(runtime,full,undefined,'off')).toBe(false);
+    expect(fitsRuntime(runtime,full)).toBe(false);
+  });
   it('restricts inherited Anthropic routes to AgentScope when runtime metadata is absent', () => {
     expect(fitsRuntime('agentscope', model)).toBe(true);
     expect(fitsRuntime('pi', model)).toBe(false);

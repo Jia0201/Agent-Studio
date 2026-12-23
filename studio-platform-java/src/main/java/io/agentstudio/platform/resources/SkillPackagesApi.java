@@ -361,7 +361,6 @@ public final class SkillPackagesApi {
                                     "policyVersionId",
                                     "entrypoint",
                                     "packageHash")) manifest.set(f, input.get(f));
-                    manifest.put("executionMode", "sandbox").put("scriptsDeclared", true);
                     manifest.put("policyDigest", SkillScripts.digest(selected));
                     manifest.put("storageFormat", SkillArchives.RAW);
                     manifest.set("files", SkillWorkspaceFiles.index(files));
@@ -370,8 +369,6 @@ public final class SkillPackagesApi {
                                     .createObjectNode()
                                     .put("type", "skill")
                                     .put("name", input.path("name").asText())
-                                    .put("executionMode", "sandbox")
-                                    .put("scriptsDeclared", true)
                                     .put("readOnly", false)
                                     .put("status", "ready");
                     body.set("manifest", manifest);
@@ -431,7 +428,7 @@ public final class SkillPackagesApi {
                         });
         var m = fixed.path("manifest");
         if (!fixed.path("type").asText().equals("skill")
-                || !m.path("executionMode").asText().equals("sandbox")
+                || !SkillScripts.fixedEntry(m)
                 || !m.path("packageHash").asText().matches("[a-f0-9]{64}"))
             throw fail(404, "SKILL_PACKAGE_NOT_FOUND");
         if (blobs == null) throw fail(503, "SKILL_STORAGE_NOT_CONFIGURED");
@@ -443,7 +440,7 @@ public final class SkillPackagesApi {
         checked.set("files", files);
         validate(checked);
         var result = (ObjectNode) m.deepCopy();
-        result.remove(List.of("storageFormat", "policyDigest", "workspaceContentDigest", "pythonTarget"));
+        result.remove(List.of("executionMode", "scriptsDeclared", "storageFormat", "policyDigest", "workspaceContentDigest", "pythonTarget"));
         result.put("id", fixed.path("id").asText())
                 .put("versionId", versionId)
                 .put("revision", fixed.path("revision").asLong())

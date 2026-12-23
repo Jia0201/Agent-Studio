@@ -1,10 +1,11 @@
+import { displayError, serviceUnavailable } from '@/shared/api/errorMessage';
 import { ApiError, errorText } from '@/shared/api/client';
 
 export const nativeServiceErrors = {
-  AGENTSCOPE_NATIVE_UNAVAILABLE: '当前配置需要 AgentScope 原生服务。请联系管理员检查服务连接和授权。',
-  AGENTSCOPE_NATIVE_FILES_UNSUPPORTED: '当前会话未开通文件访问。请移除附件后发送文字，或在工作台个人调试中检查附件授权。',
-  AGENTSCOPE_NATIVE_SCRIPT_UNSUPPORTED: '当前环境无法运行脚本 Skill。请检查沙箱和原生工具服务，启用后新建调试会话。',
-  MANAGED_SCRIPT_DEBUG_ONLY: '团队脚本目前仅在个人调试会话中可用。请在编排中移除脚本型 Skill 后再发布。',
+  AGENTSCOPE_NATIVE_UNAVAILABLE: '旧版会话服务已停用。请新建会话，使用当前版本继续对话。',
+  AGENTSCOPE_NATIVE_FILES_UNSUPPORTED: '旧版会话无法接收附件。请新建会话后重新添加附件。',
+  AGENTSCOPE_NATIVE_SCRIPT_UNSUPPORTED: '旧版会话无法运行 Skill 中的脚本。请新建会话后重试。',
+  MANAGED_SCRIPT_DEBUG_ONLY: '当前团队会话未启用脚本工具。请在个人调试会话中检查工具权限。',
   SESSION_FILES_DISABLED: '当前会话尚未启用文件服务。请移除附件后发送文字，或联系管理员检查文件服务。',
   SESSION_FILE_REQUIRES_SCRIPT: '此文件类型需要已授权的脚本工具。请检查工具权限，或改用文本、图片或 PDF。',
   PYTHON_DEBUG_SESSION_REQUIRED: '此会话创建时未启用脚本执行。请在工作台个人调试中新建会话并选择权限策略。',
@@ -15,11 +16,13 @@ export const nativeServiceErrors = {
 
 const reasons: Record<string, string> = {
   ...nativeServiceErrors,
-  CHAT_ACCESS_CHANGED: '会话权限或发布版本已变更。请刷新页面，确认能访问该智能体后再新建会话。',
+  CHAT_ACCESS_CHANGED: '会话权限或发布版本已变更。请刷新页面，确认仍能访问该智能体后重试。',
   CHAT_DISPATCH_BUSY: '提交服务正忙，本条消息未发送，请稍后重试。',
   CHAT_PREPARATION_FAILED: '会话准备失败，本条消息未发送，请检查底座连接和智能体配置后重试。',
   OFFICIAL_RUNTIME_HTTP_404: '运行服务找不到这段会话。请核对历史会话，或新建会话继续。',
   SESSION_NOT_FOUND: '会话已失效或无法访问。请核对工作空间，或新建会话继续。',
+  SESSION_CONFIGURATION_CHANGED: '当前会话无法沿用更新后的配置。请刷新核对最新版本，必要时新建会话。历史记录仍保留。',
+  SESSION_ENGINE_MISMATCH: '当前会话与新的执行底座不兼容。请新建会话继续，原会话记录仍保留。',
   INVALID_SCRIPT_MODE: '无法识别权限策略，请重新选择。',
   PYTHON_NOT_AUTHORIZED: '此会话无法执行脚本。请检查沙箱是否可用，并在未绑定 MCP 或长期记忆的个人调试中重试。',
   KNOWLEDGE_ENTRY_MEMBER_ONLY: '仅入口智能体可以挂载知识库，请检查负责人和挂载配置。',
@@ -43,10 +46,18 @@ const reasons: Record<string, string> = {
   NATIVE_COMPACTION_INVALID: '上下文压缩参数无效，请在执行底座下检查取值范围。',
   NATIVE_COMPACTION_ENGINE_MISMATCH: '压缩参数与当前执行底座不匹配，请恢复默认设置后重新配置。',
   NATIVE_COMPACTION_UNSUPPORTED: '当前执行配置无法使用自定义压缩参数，请恢复默认设置或调整执行配置。',
-  FIXED_TEAM_REQUIRES_AGENTSCOPE: '多智能体协作需要 AgentScope，请调整执行底座。',
+  FIXED_TEAM_REQUIRES_AGENTSCOPE: '当前运行环境只允许 AgentScope 团队。使用 Pi 或 Google ADK 团队需启用「仅执行时隔离」。',
+  MODEL_DEFAULT_UNAVAILABLE: '未找到可用的默认模型，请在「模型管理」设置默认模型或逐项指定模型。',
+  MODEL_DEPLOYMENT_UNAVAILABLE: '模型连接已失效，请在编排中重新选择可用模型并保存。',
+  MODEL_CREDENTIAL_UNAVAILABLE: '模型凭据已失效，请在模型管理中检查连接。',
+  TEAM_DELEGATION_CONFIRMATION_UNSUPPORTED: '当前团队不支持委派前确认，请检查委派授权。',
+  MODEL_ROLES_REQUIRE_EXECUTION: '独立的决策和编排模型需要「仅执行时隔离」运行环境。',
+  MODEL_ROLES_TOKEN_BUDGET_UNSUPPORTED: '当前执行方式不支持单独设置 Token 上限，请清空后保存。',
+  MODEL_ROLES_LEADER_UNSUPPORTED: '当前执行方式仅支持主智能体作为团队负责人。',
+  MODEL_ROLES_MEMORY_UNSUPPORTED: '当前执行方式不支持外部记忆，请移除记忆绑定。',
   EXECUTION_STRATEGY_REQUIRES_AGENTSCOPE: '当前执行设置需要 AgentScope，请调整执行底座。',
   MEMORY_REQUIRES_AGENTSCOPE: '使用记忆需要 AgentScope，请调整执行底座。',
-  MODEL_PROTOCOL_REQUIRES_AGENTSCOPE: '当前模型连接协议需要 AgentScope，请调整执行底座或选择标准 Chat Completions 连接。',
+  MODEL_PROTOCOL_REQUIRES_AGENTSCOPE: '当前模型连接协议需要 AgentScope。请调整执行底座或选择兼容的对话模型。',
   AGENT_RUNTIME_UNAVAILABLE: '所选底座暂不可用，请检查运行网关或更换底座。',
   AGENT_RUNTIME_MISMATCH: '运行服务返回的底座与应用配置不一致，请核对运行环境。',
   INVALID_EXECUTION_SETTINGS: '请检查执行策略、团队成员和资源配置。',
@@ -138,8 +149,8 @@ export function publicationErrorText(error: unknown, action: 'publish' | 'rollba
     return '执行服务无法加载所选版本。请选择其他版本，或联系管理员检查该版本的运行环境。';
   if (parameterIssue(error)) return executionErrorText(error);
   // Keep specific platform guidance, never render a raw technical identifier in the dialog.
-  if (/\p{Script=Han}/u.test(error.message) && !/操作未完成|[A-Z]{2,}_[A-Z_]+/.test(error.message))
-    return error.message;
+  const guidance = displayError(error.message);
+  if (guidance !== serviceUnavailable) return guidance;
   if (Object.hasOwn(reasons, reason)) return reasons[reason];
   if (code.startsWith('PUBLICATION_LOAD_'))
     return '执行服务未能加载智能体配置。请联系管理员检查执行服务和当前空间的授权。';

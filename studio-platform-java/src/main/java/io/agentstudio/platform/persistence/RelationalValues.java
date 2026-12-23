@@ -28,14 +28,12 @@ public final class RelationalValues {
                     "homeId",
                     "index",
                     "keyId",
-                    "manifest.executionMode",
                     "name",
                     "publication.configurationDigest",
                     "publication.version",
                     "publishedVersionId",
                     "sessionId",
                     "skillId",
-                    "skillType",
                     "type",
                     "version",
                     "workspaceId",
@@ -74,38 +72,64 @@ public final class RelationalValues {
 
     public static Object store(Connection c, Object raw) throws SQLException {
         if (raw == null) return raw;
-        if (c.getAutoCommit()) throw new SQLException("Value write requires transaction");
-        var original = (String) raw;
-        long root = StudioIds.next();
-        try (var parser = JSON.getFactory().createParser(original);
-                var stmt =
-                        c.prepareStatement(
-                                "INSERT INTO studio_value_node"
-                                    + " (id,root_id,parent_id,position_no,field_name,field_path,value_type,value_text)"
-                                    + " VALUES (?,?,?,?,?,?,?,?)")) {
-            parser.enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
-            var writer = new Writer(stmt, root);
-            if (parser.nextToken() == null) throw new SQLException("Missing value");
-            writer.save(parser, 0, null, "");
-            if (parser.nextToken() != null) throw new SQLException("Multiple roots");
-            writer.flush();
-            if (!original.equals(writer.toText()))
-                throw new SQLException("Noncanonical version: refusing lossy conversion");
+        try (var batch = new Batch(c)) {
+            long root = batch.add((String) raw);
+            batch.flush();
             return root;
-        } catch (IOException e) {
-            throw new SQLException("Invalid version content");
+        }
+    }
+
+    /** Each document owns its root and positions. Flush before writing references to the roots. */
+    static final class Batch implements AutoCloseable {
+        private final PreparedStatement statement;
+        private int pending;
+
+        Batch(Connection c) throws SQLException {
+            if (c.getAutoCommit()) throw new SQLException("Value write requires transaction");
+            statement = c.prepareStatement(
+                    "INSERT INTO studio_value_node"
+                        + " (id,root_id,parent_id,position_no,field_name,field_path,value_type,value_text)"
+                        + " VALUES (?,?,?,?,?,?,?,?)");
+        }
+
+        long add(String original) throws SQLException {
+            long root = StudioIds.next();
+            try (var parser = JSON.getFactory().createParser(original)) {
+                parser.enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
+                var writer = new Writer(this, root);
+                if (parser.nextToken() == null) throw new SQLException("Missing value");
+                writer.save(parser, 0, null, "");
+                if (parser.nextToken() != null) throw new SQLException("Multiple roots");
+                if (!original.equals(writer.toText()))
+                    throw new SQLException("Noncanonical version: refusing lossy conversion");
+                return root;
+            } catch (IOException e) {
+                throw new SQLException("Invalid version content");
+            }
+        }
+
+        void flush() throws SQLException {
+            if (pending != 0) {
+                statement.executeBatch();
+                pending = 0;
+            }
+        }
+
+        @Override
+        public void close() throws SQLException {
+            statement.close();
         }
     }
 
     private static final class Writer {
-        final PreparedStatement statement;
+        final Batch batch;
         final long root;
-        int position, pending;
+        int position;
         final StringWriter encoded = new StringWriter();
         final JsonGenerator output;
 
-        Writer(PreparedStatement statement, long root) throws IOException {
-            this.statement = statement;
+        Writer(Batch batch, long root) throws IOException {
+            this.batch = batch;
             this.root = root;
             output = JSON.getFactory().createGenerator(encoded);
         }
@@ -127,6 +151,7 @@ public final class RelationalValues {
                     p.currentToken().isStructStart() || p.currentToken() == JsonToken.VALUE_NULL
                             ? null
                             : p.getText();
+            var statement = batch.statement;
             statement.setLong(1, id);
             statement.setLong(2, root);
             statement.setLong(3, parent);
@@ -136,7 +161,7 @@ public final class RelationalValues {
             statement.setString(7, type);
             statement.setString(8, value);
             statement.addBatch();
-            if (++pending == 128) flush();
+            if (++batch.pending == 128) batch.flush();
             if (key != null) output.writeFieldName(key);
             emit(output, type, value);
             if (type.equals("object")) {
@@ -152,13 +177,6 @@ public final class RelationalValues {
                 while (p.nextToken() != JsonToken.END_ARRAY)
                     save(p, id, null, path.equals("supportedOperations") ? path : "-");
                 output.writeEndArray();
-            }
-        }
-
-        void flush() throws SQLException {
-            if (pending != 0) {
-                statement.executeBatch();
-                pending = 0;
             }
         }
 

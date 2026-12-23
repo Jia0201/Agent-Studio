@@ -19,7 +19,7 @@ final class SkillChangesPreview implements Consumer<String> {
         COMMA, CHANGES, COLON, OBJECT, KEY, VALUE_COLON, VALUE, NEXT,
         FILE, PATH_KEY, PATH_COLON, PATH, SEPARATOR, CONTENT_KEY, CONTENT_COLON, CONTENT, END_FILE, NEXT_FILE, END
     }
-    private static final Set<String> ALLOWED = Set.of("name", "description", "skillType", "entrypoint", "files");
+    private static final Set<String> ALLOWED = Set.of("name", "description", "files", "skillType");
     private final Set<String> fields = new HashSet<>(), paths = new HashSet<>();
     private final SkillBuilderProposal proposal;
     private final Consumer<JsonNode> sink;
@@ -111,9 +111,10 @@ final class SkillChangesPreview implements Consumer<String> {
                 if ("files".equals(field) || value.length() > 500 || value.isBlank()
                         || ("name".equals(field) && value.codePointCount(0, value.length()) > 120))
                     throw new IOException();
-                if ("skillType".equals(field) && !Set.of("script", "instruction").contains(value))
-                    throw new IOException();
-                if ("entrypoint".equals(field)) SkillRuntimeFiles.path(value);
+                if ("skillType".equals(field)) {
+                    if (!Set.of("script", "instruction").contains(value)) throw new IOException();
+                    yield State.NEXT;
+                }
                 sink.accept(JSON.createObjectNode().put("field", field).put("value", value));
                 yield State.NEXT;
             }

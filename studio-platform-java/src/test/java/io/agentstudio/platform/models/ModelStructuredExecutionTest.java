@@ -188,6 +188,23 @@ class ModelStructuredExecutionTest {
     }
 
     @Test
+    void embeddingTrialOmitsSavedDimensionsUnlessExplicitlyRequested() throws Exception {
+        f.resources.parameterDefaults(f.actor, f.deployment, node(Map.of(
+                "operation", "embedding",
+                "expectedDefinitionVersion", 2,
+                "settings", Map.of("dimensions", Map.of("mode", "custom", "value", 3)))));
+        var request = input("embedding", false).put("parameterBase", "provider-default");
+        ((ObjectNode) request.at("/variants/0")).remove("parameters");
+        var result = run(request);
+        assertEquals("succeeded", result.path("status").asText());
+        assertFalse(bodies.get(0).has("dimensions"));
+        assertEquals(2, result.at("/result/dimensions").asInt());
+        assertEquals("succeeded", run(input("embedding", false)
+                .put("parameterBase", "provider-default")).path("status").asText());
+        assertEquals(2, bodies.get(1).path("dimensions").asInt());
+    }
+
+    @Test
     void embeddingsSendArraySortIndicesPreserveZeroAndIdempotency() throws Exception {
         var input = input("embedding", true);
         var queued = f.models.submit(f.actor, input);

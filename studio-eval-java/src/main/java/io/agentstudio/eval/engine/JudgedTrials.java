@@ -1,40 +1,26 @@
 package io.agentstudio.eval.engine;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.networknt.schema.Schema;
-import com.networknt.schema.SchemaRegistry;
-import com.networknt.schema.SpecificationVersion;
 
-import io.agentstudio.eval.http.EvalApiException;
+import io.agentstudio.contracts.ContractValidator;
+import io.agentstudio.eval.error.EvalApiException;
 
-import java.io.IOException;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 
 /** Observations for exactly one immutable suite version, supplied by the authenticated platform. */
 final class JudgedTrials {
-    private static final Schema CONTRACT = loadContract();
+    private static final ContractValidator CONTRACT =
+            new ContractValidator("evaluation-agent.v1.schema.json", "judged");
 
     private record Key(String version, String caseId, int index) {}
 
     private final Map<Key, JsonNode> observations = new HashMap<>();
 
-    private static Schema loadContract() {
-        try (var input = JudgedTrials.class.getResourceAsStream("/schemas/evaluation-agent.v1.schema.json")) {
-            if (input == null) throw new IllegalStateException("Missing evaluation agent contract");
-            var root = (ObjectNode) new ObjectMapper().readTree(input);
-            root.put("$ref", "#/$defs/judged");
-            return SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12).getSchema(root);
-        } catch (IOException error) {
-            throw new IllegalStateException("Cannot read evaluation agent contract", error);
-        }
-    }
-
     static String suiteVersion(ObjectNode request) {
-        require(CONTRACT.validate(request).isEmpty());
+        require(CONTRACT.valid(request));
         require(!request.get("candidate_version_id").equals(request.get("baseline_version_id")));
         return request.get("suite_version_id").textValue();
     }

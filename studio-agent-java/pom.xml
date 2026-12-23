@@ -13,6 +13,15 @@
     <jackson.version>2.19.4</jackson.version>
   </properties>
   <dependencies>
+    <!-- The standalone execution gateway loads Config Data. The SPI stays a thin JAR. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.yaml</groupId>
+      <artifactId>snakeyaml</artifactId>
+    </dependency>
     <dependency>
       <groupId>redis.clients</groupId>
       <artifactId>jedis</artifactId>
@@ -28,7 +37,6 @@
     <dependency>
       <groupId>com.mysql</groupId>
       <artifactId>mysql-connector-j</artifactId>
-      <scope>runtime</scope>
     </dependency>
     <dependency>
       <groupId>com.h2database</groupId>

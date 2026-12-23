@@ -2,9 +2,12 @@ package io.agentstudio.eval.config;
 
 import com.zaxxer.hikari.HikariConfig;
 
+import io.agentstudio.eval.security.EndpointGuard;
+
+import org.springframework.core.env.ConfigurableEnvironment;
+
 import java.nio.charset.StandardCharsets;
-import java.util.Collections;
-import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -14,56 +17,85 @@ import java.util.Map;
  */
 public final class EvalProperties {
     private final Map<String, String> values;
+    private final EvalSettings settings;
 
-    public EvalProperties(Map<String, String> values) {
-        this.values = Collections.unmodifiableMap(new HashMap<>(values));
+    public EvalProperties(Map<String, String> overrides) {
+        this(EvalConfigurationSources.isolated(overrides));
     }
 
-    public String value(String key, String defaultValue) {
-        String v = values.get(key);
-        return (v == null || v.isBlank()) ? defaultValue : v.trim();
-    }
-
-    public String secret(String key) {
-        String v = values.get(key);
-        return (v == null || v.isEmpty()) ? "" : v;
-    }
-
-    public boolean enabled(String key, boolean defaultValue) {
-        String v = values.get(key);
-        if (v == null || v.isBlank()) return defaultValue;
-        String lower = v.trim().toLowerCase();
-        return lower.equals("1") || lower.equals("true") || lower.equals("yes") || lower.equals("on");
-    }
-
-    public int intValue(String key, int defaultValue, int min, int max) {
-        String v = values.get(key);
-        if (v == null || v.isBlank()) return defaultValue;
-        int parsed = Integer.parseInt(v.trim());
-        if (parsed < min || parsed > max) {
-            throw new IllegalArgumentException(key + " out of allowed bounds");
+    public EvalProperties(ConfigurableEnvironment environment) {
+        this.values = EvalConfigurationSources.read(environment);
+        this.settings = EvalSettings.load(environment);
+        if (!judgeBaseUrl().isEmpty() && !EndpointGuard.isValidEndpoint(judgeBaseUrl(), true)) {
+            throw new IllegalArgumentException("Evaluation judge requires HTTPS or loopback HTTP");
         }
-        return parsed;
+    }
+
+    public static EvalProperties offline() {
+        return new EvalProperties(EvalConfigurationSources.offline());
+    }
+
+    public EvalSettings.Http http() {
+        return settings.http();
+    }
+
+    public EvalSettings.Database database() {
+        return settings.db();
+    }
+
+    public EvalSettings.Clients clients() {
+        return settings.clients();
+    }
+
+    /** Used only to scrub persisted values, never to populate response fields or prompts. */
+    public List<String> redactionSecrets() {
+        return List.of(judgeApiKey(), platformToken(), observabilityToken(), observationReadSecret(), dbPassword())
+                .stream().filter(value -> !value.isEmpty()).toList();
+    }
+
+    private String secret(String key) {
+        return values.getOrDefault(key, "");
     }
 
     public String bindAddress() {
-        return value("STUDIO_EVAL_BIND", "127.0.0.1");
+        return settings.bind();
     }
 
     public int port() {
-        return intValue("STUDIO_EVAL_PORT", 18117, 0, 65535);
+        return settings.port();
     }
 
     public int maxRequestBytes() {
-        return intValue("STUDIO_EVAL_MAX_REQUEST_BYTES", 2 * 1024 * 1024, 4096, 16 * 1024 * 1024);
+        return settings.maxRequestBytes();
     }
 
     public int snowflakeNode() {
-        return intValue("STUDIO_SNOWFLAKE_NODE", 0, 0, 1023);
+        String raw = secret("STUDIO_SNOWFLAKE_NODE");
+        int node = raw.matches("[0-9]{1,4}") ? Integer.parseInt(raw) : 0;
+        if (node < 1 || node > 1023) {
+            throw new IllegalArgumentException("STUDIO_SNOWFLAKE_NODE must be 1..1023");
+        }
+        return node;
     }
 
     public String dbUrl() {
-        return value("STUDIO_EVAL_DB_URL", "");
+        return secret("STUDIO_EVAL_DB_URL");
+    }
+
+    public String dbUser() {
+        return secret("STUDIO_EVAL_DB_USER");
+    }
+
+    public String dbPassword() {
+        return secret("STUDIO_EVAL_DB_PASSWORD");
+    }
+
+    public String migrationSource() {
+        return secret("STUDIO_EVAL_MIGRATION_SOURCE");
+    }
+
+    public String trustedIngressAddresses() {
+        return secret("STUDIO_EVAL_TRUSTED_INGRESS_ADDRESSES");
     }
 
     public String databaseName() {
@@ -74,23 +106,23 @@ public final class EvalProperties {
     }
 
     public String observabilityUrl() {
-        return stripTrailingSlash(value("STUDIO_OBSERVABILITY_URL", "http://127.0.0.1:18116"));
+        return stripTrailingSlash(clients().observabilityUrl().trim());
     }
 
     public String platformUrl() {
-        return stripTrailingSlash(value("STUDIO_PLATFORM_URL", "http://127.0.0.1:18100"));
+        return stripTrailingSlash(clients().platformUrl().trim());
     }
 
     public String judgeBaseUrl() {
-        return stripTrailingSlash(value("STUDIO_EVAL_JUDGE_BASE_URL", ""));
+        return stripTrailingSlash(secret("STUDIO_EVAL_JUDGE_BASE_URL").trim());
     }
 
     public String judgeModel() {
-        return value("STUDIO_EVAL_JUDGE_MODEL", "gpt-4.1-mini");
+        return clients().judgeModel();
     }
 
     public boolean emitTelemetry() {
-        return enabled("STUDIO_EVAL_EMIT_TELEMETRY", false);
+        return settings.emitTelemetry();
     }
 
     public String observationReadSecret() {
@@ -98,7 +130,7 @@ public final class EvalProperties {
     }
 
     public String authTokenSha256() {
-        return value("STUDIO_EVAL_AUTH_TOKEN_SHA256", "");
+        return secret("STUDIO_EVAL_AUTH_TOKEN_SHA256");
     }
 
     public String platformToken() {
@@ -118,40 +150,32 @@ public final class EvalProperties {
         HikariConfig hc = new HikariConfig();
         hc.setPoolName("studio-eval-pool");
         hc.setJdbcUrl(dbUrl());
-        hc.setUsername(value("STUDIO_EVAL_DB_USER", ""));
-        hc.setPassword(secret("STUDIO_EVAL_DB_PASSWORD"));
-        hc.setMaximumPoolSize(intValue("STUDIO_EVAL_DB_POOL_SIZE", 8, 1, 64));
-        hc.setMinimumIdle(1);
-        hc.setConnectionTimeout(10_000L);
-        hc.setIdleTimeout(300_000L);
+        hc.setUsername(dbUser());
+        hc.setPassword(dbPassword());
+        hc.setMaximumPoolSize(database().poolSize());
+        hc.setMinimumIdle(database().minIdle());
+        hc.setConnectionTimeout(database().connectionTimeoutMs());
+        hc.setIdleTimeout(database().idleTimeoutMs());
         hc.setAutoCommit(true);
         return hc;
     }
 
     public boolean production() {
-        return "production".equals(value("STUDIO_ENV", "development"));
+        return "production".equals(values.get("STUDIO_ENV"));
     }
 
     public void validateDeployment() {
-        String env = value("STUDIO_ENV", "development");
-        if (!production() && !"development".equals(env) && !"test".equals(env)) {
-            throw new IllegalArgumentException("Unsupported evaluation environment");
-        }
         databaseName();
-        String account = value("STUDIO_EVAL_DB_USER", "");
+        snowflakeNode();
+        String account = dbUser();
         if (!account.matches("[a-zA-Z0-9_.-]{1,32}")
                 || "root".equalsIgnoreCase(account) || "sa".equalsIgnoreCase(account)
-                || secret("STUDIO_EVAL_DB_PASSWORD").isBlank()) {
+                || dbPassword().isBlank()) {
             throw new IllegalArgumentException("Dedicated evaluation database credentials required");
         }
-        if (!"false".equalsIgnoreCase(value("STUDIO_EVAL_DB_AUTO_INIT", "false"))) {
-            throw new IllegalArgumentException("Automatic evaluation schema initialization is disabled");
-        }
-        if (snowflakeNode() < 1) {
-            throw new IllegalArgumentException("STUDIO_SNOWFLAKE_NODE must be 1..1023");
-        }
         String readSecret = observationReadSecret();
-        if ((production() || !readSecret.isEmpty()) && !authTokenSha256().matches("[a-fA-F0-9]{64}")) {
+        if ((production() || !readSecret.isEmpty() || !authTokenSha256().isEmpty())
+                && !authTokenSha256().matches("[a-fA-F0-9]{64}")) {
             throw new IllegalArgumentException("Evaluation service authentication required");
         }
         if (!readSecret.isEmpty() && (readSecret.strip().getBytes(StandardCharsets.UTF_8).length < 32
@@ -163,8 +187,8 @@ public final class EvalProperties {
     public void validateInitialization() {
         validateDeployment();
         String schema = databaseName();
-        if (!("test".equals(value("STUDIO_ENV", "")) && "studio_eval_test".equals(schema))
-                && !("development".equals(value("STUDIO_ENV", "")) && "studio_eval_dev".equals(schema))) {
+        if (!("test".equals(values.get("STUDIO_ENV")) && "studio_eval_test".equals(schema))
+                && !("development".equals(values.get("STUDIO_ENV")) && "studio_eval_dev".equals(schema))) {
             throw new IllegalArgumentException("Schema initialization requires an explicit test or development database");
         }
     }

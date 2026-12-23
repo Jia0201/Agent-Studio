@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 import { QueryClient } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { workbenchScope } from '@/shared/api/workbenchServices';
+import { evalFetch, workbenchScope } from '@/shared/api/workbenchServices';
 import {
   evalSuiteExportUrl, importEvalSuite, instantiateEvalTemplate, listEvalSuites,
   runSkillEval, saveEvalSuite, saveSkillEvalSuite, startEvalExperiment, submitHumanReview,
 } from '@/features/agents/eval/client';
 import {
-  fetchOtelOverview, fetchOtelTraceDetail, fetchOtelTraces, fetchOtlpSnippets, promoteTraceToEvalSuite,
+  fetchOtelOverview, fetchOtelTraceDetail, fetchOtelTraces, promoteTraceToEvalSuite,
 } from '@/features/records/observability/client';
 
 beforeEach(() => {
@@ -30,14 +30,12 @@ it('uses only the active session and query scope for evaluation and read-only te
   await fetchOtelOverview();
   await fetchOtelTraces({ q: 'a&space_id=x', status: 'ok', hasAnomalies: true });
   await fetchOtelTraceDetail('trace-1');
-  await fetchOtlpSnippets();
   await listEvalSuites('app-2');
   const requests = vi.mocked(fetch).mock.calls;
   expect(requests.map(([url]) => url)).toEqual([
     '/api/observability/v1/metrics/overview',
     '/api/observability/v1/traces?q=a%26space_id%3Dx&status=ok&has_anomalies=true',
     '/api/observability/v1/traces/trace-1',
-    '/api/observability/v1/config/otlp-snippets',
     '/api/eval/v1/suites?application_id=app-2',
   ]);
   for (const [, init] of requests) {
@@ -58,7 +56,7 @@ it('keeps the edit key and revision, generates independent keys for other writes
   await submitHumanReview({ experiment_id: 'exp', case_id: 'case', trial_index: 0, reviewer: 'user',
     passed: false, score: 0, comment: '' });
   await saveSkillEvalSuite({
-    name: 'test', description: '', skill: { name: 's', description: '', skill_type: 'instruction',
+    name: 'test', description: '', skill: { name: 's', description: '',
       skill_markdown: '# test', files: [] }, trigger_queries: [], benchmark_cases: [],
   }, 'skill-1');
   await runSkillEval({ suite_id: 'skill-1' });
@@ -90,15 +88,24 @@ it.each([
   [403, 'CROSS_ORIGIN_DENIED', '来源'],
   [403, 'FORBIDDEN', '拒绝'],
   [503, 'OBSERVABILITY_NOT_CONFIGURED', '服务尚未配置'],
-  [502, 'OBSERVABILITY_UNAVAILABLE', '服务暂不可用'],
+  [502, 'OBSERVABILITY_UNAVAILABLE', '服务暂时不可用，请稍后再试～'],
   [502, 'OBSERVABILITY_SCOPE_MISMATCH', '空间'],
-  [500, 'UNEXPECTED', '服务暂不可用'],
+  [500, 'UNEXPECTED', '服务暂时不可用，请稍后再试～'],
 ] as const)('maps observation %s %s without disclosing service errors', async (status, code, hint) => {
   vi.mocked(fetch).mockResolvedValueOnce(Response.json({ code, message: '内部响应原文' }, { status }));
   const failure = await fetchOtelOverview().catch((err: Error) => err);
   expect(failure).toBeInstanceOf(Error);
   expect((failure as Error).message).toContain(hint);
   expect((failure as Error).message).not.toMatch(/管理员|内部响应原文/);
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it('identifies a missing published target model before dispatch without retrying', async () => {
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({
+    code:'EVALUATION_TARGET_MODEL_UNAVAILABLE', message:'内部错误原文',
+  }, {status:422}));
+  await expect(evalFetch('/v1/jobs', {method:'POST', key:'test', body:'{}'}))
+    .rejects.toThrow('被测版本绑定的模型已删除或不可用');
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 

@@ -6,9 +6,12 @@ import { AgentAvatar } from './AgentIconPicker';
 import { NameText } from '@/shared/ui/NameText';
 import { Tooltip } from '@/shared/ui';
 import type { AgentDraftDefinition } from '@/features/agents/types';
+import type { Deployment } from '@/shared/api/client';
+import { roleChoices, roleSummary } from '../creation/modelRoles';
 import { orchestrationLayout, teamTemplateLabels, type TeamTemplate } from '@/features/agents/lib/orchestrationLayout';
 
-export function AgentOrchestrationWorkspace({ state, members, selectedMemberKey, onSelectMember, templateKey = 'single', draftStatus, onConfigureMember, onTrace, mode:controlledMode, onModeChange, compactToolbar=false, showInspector=true, definition, resourceLabels={} }: {
+export function AgentOrchestrationWorkspace({ state, members, selectedMemberKey, onSelectMember, templateKey = 'single', draftStatus, onConfigureMember, onTrace, mode:controlledMode, onModeChange, compactToolbar=false, showInspector=true, definition, deployments = [], resourceLabels={} }: {
+  deployments?: Deployment[];
   resourceLabels?:Record<string,string>;mode?:'graph'|'list'; onModeChange?:(mode:'graph'|'list')=>void; compactToolbar?:boolean; showInspector?:boolean; definition?:AgentDraftDefinition;
   state: DataState;
   members: AgentMemberSummary[];
@@ -39,6 +42,7 @@ export function AgentOrchestrationWorkspace({ state, members, selectedMemberKey,
   const scale = Math.max(.8, Math.min(1, (availableWidth || layout.width) / layout.width)) * zoom / 100;
   const selected = members.find(member => member.key === selectedMemberKey) ?? members[0];
   const teams = definition?.execution?.collaboration === 'teams';
+  const roles = definition?.execution?.modelRoles && roleSummary(definition.execution.modelRoles,roleChoices(deployments));
   const strategy = definition?.execution && (definition.execution.mode === 'plan' ? 'Plan' : 'ReAct');
   const relationLabel = templateKey === 'supervisor' ? '允许委派关系' : templateKey === 'parallel' ? '并行汇总关系' : templateKey === 'sequential' ? '顺序执行关系' : '成员配置';
   return <div className="as-orchestration-workspace">
@@ -72,11 +76,19 @@ export function AgentOrchestrationWorkspace({ state, members, selectedMemberKey,
       </section>
       {showInspector&&<aside className="as-orchestration-inspector" aria-label="选中成员详情">
         <section className="as-panel as-inspector-card"><p className="as-muted">选中成员</p><header><span className="as-member-avatar"><AgentAvatar icon={selected.icon}/></span><div><strong><NameText name={selected.name}/></strong><span>{selected.role}</span></div></header>
-          <dl><div><dt>模型</dt><dd>{selected.modelLabel || '待配置'}</dd></div><div><dt>Skills</dt><dd>{selected.skillCount} 个</dd></div><div><dt>MCP 连接</dt><dd>{selected.mcpCount} 个</dd></div></dl>
+          <dl>
+            {roles && <>
+              <div><dt>决策模型</dt><dd>{roles.decision}</dd></div>
+              <div><dt>编排模型</dt><dd>{roles.orchestration}</dd></div>
+            </>}
+            <div><dt>执行模型</dt><dd>{selected.modelLabel || '待配置'}</dd></div>
+            <div><dt>Skills</dt><dd>{selected.skillCount} 个</dd></div>
+            <div><dt>MCP 连接</dt><dd>{selected.mcpCount} 个</dd></div>
+          </dl>
           {templateKey === 'supervisor' && <div className="as-member-targets"><strong>允许委派</strong>{selected.allowTargets?.length ? <ul>{selected.allowTargets.map(key => <li key={key}><NameText name={members.find(member => member.key === key)?.name ?? key}/></li>)}</ul> : <p>当前成员未授权委派目标。</p>}</div>}
           {!compactToolbar && onConfigureMember && <button type="button" className="as-button as-configure-member" onClick={onConfigureMember}><SlidersHorizontal/>编辑成员配置</button>}
         </section>
-        {definition&&<section className="as-panel as-inspector-card as-preview-configuration"><h4>系统提示词</h4><p className="as-preview-prompt">{definition.members.find(member=>member.key===selected.key)?.systemPrompt||'未配置'}</p><h4>Skills</h4>{definition.members.find(member=>member.key===selected.key)?.skillVersionIds.length?<ul>{definition.members.find(member=>member.key===selected.key)?.skillVersionIds.map(id=><li key={id}><span>{resourceLabels[id]??'已绑定资源（名称未返回）'}</span></li>)}</ul>:<p className="as-muted">未绑定</p>}<h4>MCP</h4>{definition.members.find(member=>member.key===selected.key)?.mcpConnectionIds.length?<ul>{definition.members.find(member=>member.key===selected.key)?.mcpConnectionIds.map(id=><li key={id}><span>{resourceLabels[id]??'已绑定资源（名称未返回）'}</span></li>)}</ul>:<p className="as-muted">未绑定</p>}</section>}
+        {definition&&<section className="as-panel as-inspector-card as-preview-configuration"><h4>{selected.key===definition.members[0]?.key?'主智能体描述':'成员描述'}</h4><p className="as-preview-prompt">{definition.members.find(member=>member.key===selected.key)?.systemPrompt||'未配置'}</p><h4>Skills</h4>{definition.members.find(member=>member.key===selected.key)?.skillVersionIds.length?<ul>{definition.members.find(member=>member.key===selected.key)?.skillVersionIds.map(id=><li key={id}><span>{resourceLabels[id]??'已绑定资源（名称未返回）'}</span></li>)}</ul>:<p className="as-muted">未绑定</p>}<h4>MCP</h4>{definition.members.find(member=>member.key===selected.key)?.mcpConnectionIds.length?<ul>{definition.members.find(member=>member.key===selected.key)?.mcpConnectionIds.map(id=><li key={id}><span>{resourceLabels[id]??'已绑定资源（名称未返回）'}</span></li>)}</ul>:<p className="as-muted">未绑定</p>}</section>}
 
       </aside>}
     </div>

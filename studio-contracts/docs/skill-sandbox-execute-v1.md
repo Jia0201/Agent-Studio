@@ -1,10 +1,13 @@
 # 固定版本脚本调用 v1
 
-部署方在平台策略中指定 `defaultSandboxPolicyId` 后，所有已登录且能访问当前工作空间对应资源的账号均可使用该禁网环境。保存草稿、静态校验、试跑、发布和绑定使用同一个环境标识。无需按用户或包版本审批。发布和调用仍须核对固定的包摘要、入口、策略摘要及成员绑定，绝不把已绑定的脚本替换为新版本。
+所有 Skill 从 `SKILL.md` 开始。Agent 按任务需要查看固定版本中的文件，仅当需要且已获授权时，才选择包内相对路径请求禁网沙箱运行。手选的草稿试跑设置不决定发布后的调用方式。部署方可以通过 `defaultSandboxPolicyId` 配置共享禁网环境。平台仍核对成员绑定、资源版本、包摘要、所选路径和执行权限。
 
 原生团队在工作台调试时只向入口成员注册版本对应的工具别名。平台在收到[本轮回调](execution-isolation-v1.md)时按冻结的资源版本还原清单，原生注册对象不存放平台的内部脚本清单。
 
-仅在 STUDIO_SESSION_SANDBOX_MODE 取 execution（默认）或 required，且 STUDIO_SKILL_SANDBOX_ENABLED=true 时可用。平台冻结文件 studio/skill-scripts.json 为数组，每项为 memberKey、name（即工具名）、resourceVersionId、packageHash、description。全部为非空字符串。工具名只允许字母数字下划线和连字符，长度 1 到 64。元数据须来自可信编译，平台重新核验，脚本内容不得进入模型。
+仅在 STUDIO_SESSION_SANDBOX_MODE 取 execution（默认）或 required，且 STUDIO_SKILL_SANDBOX_ENABLED=true 时可用。平台冻结文件 `studio/skill-scripts.json` 为数组，每项包含五个非空字符串 memberKey、name（工具名）、resourceVersionId、packageHash、description。工具名只允许字母数字下划线和连字符，长度 1 到 64。元数据须来自可信编译，平台重新核验。
+
+- 新绑定可额外声明 `selectPath: true`。网关和原生工具都接收形如 `{"path":"scripts/report.py","input":{"total":15}}` 的参数。原生回调沿用外层 `arguments.input` 包装，平台解包后两条链路都将上述对象作为执行请求的 `input`。结构见 [selectedInput](../schemas/skill-sandbox-execute.v1.schema.json#/$defs/selectedInput)。只有内部的业务输入交给脚本。路径必须相对于本次绑定的 Skill，不能使用绝对路径、隐藏目录或父目录。当前沙箱只支持 Python。
+- 缺少该标志时保留旧版固定脚本和原有参数语义。请求中即使出现同名业务字段，也不能切换绑定方式或修改授权。模型不得提交执行策略、脚本内容或其他版本来替换冻结资源。
 
 运行网关以单独 Bearer 鉴权，凭据变量为 STUDIO_SKILL_EXECUTION_TOKEN 向平台 POST /internal/agent-skills/execute。请求字段为 tenantId、workspaceId、userId、officialRuntimeSessionId、memberKey、resourceVersionId、runId、operationId、input。input 是 JSON 对象，其余均非空字符串，operationId 为 UUID。可选 fileAccess 必须为 true，传入时平台根据本轮授权取附件并在成功响应中增加 artifacts 元数据。普通请求成功返回 {"output":"受限文本"}。未授权、策略不可用、身份缺失、未启用、执行结果不明均不得回传成功。平台校验身份、会话归属、修订和执行环境并持久化唯一的派发记录。
 

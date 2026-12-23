@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type ReactNode } from 'react';
-import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
+import { defaultPageSize, DirectoryPagination } from './DirectoryPagination';
+import { Search } from 'lucide-react';
 import { Button, Input } from './primitives';
 import './binding-picker.css';
 
@@ -23,7 +24,6 @@ type BindingPickerProps = {
   children?: ReactNode;
 };
 
-const pageSize = 12;
 
 // Callers own the complete selection and revision checks. Searching and paging only affect display.
 export function BindingPicker({
@@ -32,6 +32,7 @@ export function BindingPicker({
   const heading = useId();
   const toolbar = useRef<HTMLElement>(null);
   const [query, setQuery] = useState('');
+  const [pageSize, setPageSize] = useState(defaultPageSize);
   const [page, setPage] = useState(1);
   const needle = query.trim().toLowerCase();
   const matches = needle ? choices.filter(item => item.name.toLowerCase().includes(needle)) : choices;
@@ -66,7 +67,7 @@ export function BindingPicker({
       {children}
       {selectedCount >= limit && <p role="status">最多关联 {limit} 项，请先取消已选项再添加。</p>}
       {visible.length ? <>
-        <div className="binding-picker__grid">
+        <div className="binding-picker__grid" key={current + '/' + pageSize}>
           {visible.map(item => <label className="binding-picker__choice" key={item.key}>
             <input type="checkbox" aria-label={item.label} checked={item.checked}
               disabled={item.disabled} onChange={item.toggle}/>
@@ -76,14 +77,8 @@ export function BindingPicker({
             </span>
           </label>)}
         </div>
-        <footer className="binding-picker__pager">
-          <span aria-live="polite">共 {matches.length} 项</span>
-          <Button size="sm" aria-label="上一页" disabled={current === 1}
-            onClick={() => goTo(current - 1)}><ChevronLeft aria-hidden="true"/></Button>
-          <span>{current} / {totalPages}</span>
-          <Button size="sm" aria-label="下一页" disabled={current === totalPages}
-            onClick={() => goTo(current + 1)}><ChevronRight aria-hidden="true"/></Button>
-        </footer>
+        <DirectoryPagination label="" total={matches.length} page={current} pageSize={pageSize}
+          onPage={goTo} onPageSize={size => { setPageSize(size); goTo(1); }}/>
       </> : <p className="binding-picker__empty" role="status">
         {choices.length ? <>没有匹配的{title}<Button size="sm" onClick={() => { setQuery(''); setPage(1); }}>清空搜索</Button></>
           : <>暂无可关联的{title}</>}

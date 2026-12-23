@@ -65,6 +65,21 @@ class AssetLibraryApiTest {
         select(files.upload());
     }
 
+    @Test
+    void libraryReturnsTwelveByDefaultAndContinuesAfterOneHundredAssets() throws Exception {
+        for (int i = 0; i < 100; i++) files.upload();
+        var first = send(get(""), 200);
+        assertEquals(12, first.path("items").size());
+        assertEquals(first, send(get("?limit=12"), 200));
+        var full = send(get("?limit=100"), 200);
+        assertEquals(100, full.path("items").size());
+        var next = send(get("?limit=100&cursor=" + full.get("nextCursor").asText()), 200);
+        assertEquals(1, next.path("items").size());
+        for (var item : full.path("items")) assertNotEquals(item.get("id"), next.at("/items/0/id"));
+        assertTrue(next.path("nextCursor").isNull());
+        send(get("?limit=101"), 400);
+    }
+
     private void select(JsonNode metadata) {
         pin = ((ObjectNode) metadata).retain("id", "versionId", "revision", "sessionId", "sha256");
         query = "/" + pin.get("id").asText() + "/analyses?versionId=" + pin.get("versionId").asText();

@@ -8,7 +8,8 @@ import javax.sql.DataSource;
 
 /** Never infer cutover from the presence of some new tables. No DDL at runtime. */
 public enum PlatformSchema {
-    CURRENT;
+    CURRENT,
+    LEGACY_SKILL_COLUMN;
 
     public static final String VERIFIED_VERSION = "platform-relational";
 
@@ -33,8 +34,13 @@ public enum PlatformSchema {
             } catch (java.sql.SQLException unavailable) {
                 throw new IllegalStateException("Agent strategy schema is unavailable", unavailable);
             }
+            // Detect the write constraint once per pool. Fresh and expanded schemas omit the column.
+            return one(c, """
+                    SELECT column_name FROM information_schema.columns
+                    WHERE table_schema=DATABASE() AND table_name='studio_skill_detail'
+                      AND column_name='skill_type' AND is_nullable='NO'
+                    """) == null ? CURRENT : LEGACY_SKILL_COLUMN;
         }
-        return CURRENT;
     }
 
     public void createAccount(

@@ -4,7 +4,7 @@
 
 | 方法 | 请求 | 返回 |
 |---|---|---|
-| GET 根路径 | 可选 page 从 1 开始，pageSize 为 1 至 48，search 按名称字面子串匹配，category 按分类，status 取 draft、published、modified。省略筛选表示全部 | 分页时返回 items、page、pageSize、total。无参数兼容既有列表。按最近修改时间倒序 |
+| GET 根路径 | 可选 page 从 1 开始，pageSize 为 1 至 100，默认 12，search 按名称字面子串匹配，category 按分类，status 取 draft、published、modified。省略筛选表示全部 | 分页时返回 items、page、pageSize、total。无参数兼容既有列表。按最近修改时间倒序 |
 | GET 根路径 | publishedOnly=true | 智能体挂载可用的本空间发布快照列表，未重新发布的编辑不影响该列表 |
 | GET /{id} | 卡片 ID | 本人工作稿或可读的已发布快照 |
 | POST 根路径 | 设计文档与 Idempotency-Key | 创建本人草稿 |
@@ -21,4 +21,4 @@
 - 甲携带当前修订和独立请求键发布修订 1。返回修订 2，status 为 published，publishedRevision 为 2。相同请求键和相同参数重试返回原结果。
 - 甲用修订 2 把标题改为「区域销量」，保存得到修订 3。甲取到 modified 和 publishedRevision 2。乙按「华东销量」搜索仍得到修订 2，canEdit 为 false。乙按「区域销量」搜索无结果。甲和乙在智能体选择器中都得到修订 2。
 - 甲用新的请求键和过期的修订 2 尝试发布时，服务返回 409。乙不能发布甲的草稿。其他空间即使知道卡片 ID 也只能得到 404。
-- 名称搜索最多 64 字符。请求 page=0、pageSize=49、status=private、publishedOnly=false 或未知参数时，服务返回 400 INVALID_CARD_QUERY。
+- 名称搜索最多 64 字符。请求 page=0、pageSize=101、status=private、publishedOnly=false 或未知参数时，服务返回 400 INVALID_CARD_QUERY。

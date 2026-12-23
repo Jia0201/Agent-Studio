@@ -12,6 +12,8 @@ import io.agentstudio.platform.applications.AgentApplicationsApi;
 import io.agentstudio.platform.applications.AgentApplicationsApiTest;
 import io.agentstudio.platform.commons.concurrent.StudioExecutors;
 import io.agentstudio.platform.compilation.CompilerFixture;
+import io.agentstudio.platform.config.ServiceOrigins;
+import io.agentstudio.platform.context.WorkspacePrincipal;
 import io.agentstudio.platform.http.PlatformServer;
 import io.agentstudio.platform.http.WorkbenchFixture;
 import io.agentstudio.platform.identity.Accounts;
@@ -209,6 +211,82 @@ class DebugProjectionApiTest {
     JsonNode response(int expected, HttpResponse<String> actual) throws Exception {
         assertEquals(expected, actual.statusCode(), actual.body());
         return ConfigurationStore.JSON.readTree(actual.body());
+    }
+
+    private ObjectNode gatewayStart(String id, ApplicationRuntime runtime, String version) {
+        var start = add("session.run_started", Map.of("run_id", id, "runtime", runtime.id,
+                "engine", runtime.engine, "isolation", "execution")).put("runId", id).put("run_id", id);
+        if (version != null) ((ObjectNode) start.get("payload")).put("application_version_id", version);
+        add("session.status_idle", Map.of("run_id", id));
+        return start;
+    }
+
+    @Test
+    void reboundChatProjectsEachAdmissionWithoutChangingTheCurrentBinding() throws Exception {
+        var actor = fixture.actor;
+        var owner = actor.principal();
+        String old = UUID.randomUUID().toString(), current = UUID.randomUUID().toString();
+        var definition = (ObjectNode) ConfigurationStore.JSON.readTree(ConfigurationApiTest.DEFINITION);
+        definition.putObject("presentation").put("versionId", old).put("kind", "single")
+                .put("templateKey", "single").put("goal", "").putObject("members");
+        fixture.store.save(owner, app, 1L, "old", definition.deepCopy());
+        definition.put("runtime", "google-adk").put("name", "新版");
+        ((ObjectNode) definition.get("presentation")).put("versionId", current);
+        fixture.store.save(owner, app, 2L, "current", definition.deepCopy());
+        String gateway = "exec_" + "1".repeat(32);
+        fixture.db.tx(c -> update(c, "UPDATE studio_agent_session_view SET configuration_revision=3,"
+                + " engine=?,official_session_id=?,official_runtime_session_id=? WHERE session_id=?",
+                ApplicationRuntime.GOOGLE_ADK.engine, gateway, gateway, session));
+        var reads = new AtomicInteger();
+        var store = new ConfigurationStore(fixture.db.source) {
+            @Override public Revision byVersion(WorkspacePrincipal principal, String version) throws Exception {
+                reads.incrementAndGet();
+                return super.byVersion(principal, version);
+            }
+        };
+        var origin = URI.create("http://127.0.0.1:" + upstream.getAddress().getPort());
+        var client = new OfficialServiceClient(origin, UUID.randomUUID().toString(),
+                ConfigurationStore.JSON.createArrayNode(), 4, new ServiceOrigins(Map.of()))
+                .dynamicScopes("default").runtime(origin, UUID.randomUUID().toString());
+        var links = new ExecutionLinks(fixture.db.source, store, null, client);
+        var history = new LegacyExecutionProjection(fixture.db, store, links);
+        var start = gatewayStart(run, ApplicationRuntime.AGENTSCOPE, old);
+        gatewayStart(UUID.randomUUID().toString(), ApplicationRuntime.AGENTSCOPE, old);
+        gatewayStart(UUID.randomUUID().toString(), ApplicationRuntime.PI_NATIVE, null);
+        String latest = UUID.randomUUID().toString();
+        gatewayStart(latest, ApplicationRuntime.GOOGLE_ADK, current);
+        var all = history.sessionRuns(actor, session);
+        assertEquals(1, reads.get());
+        assertEquals(old, all.at("/0/applicationVersionId").textValue());
+        assertEquals("客服", all.at("/0/presentation/name").textValue());
+        assertEquals(ApplicationRuntime.AGENTSCOPE.engine, all.at("/0/engine").textValue());
+        assertEquals(ApplicationRuntime.PI_NATIVE.engine, all.at("/2/engine").textValue());
+        assertEquals("", all.at("/2/applicationVersionId").textValue());
+        assertEquals("not_captured", all.at("/2/capture/applicationVersionId").textValue());
+        assertEquals(all.get(3), history.locate(actor, session, latest, null));
+        assertEquals(1, reads.get());
+        assertEquals(all.get(0), history.locateTrace(actor, session, OfficialRunExport.traceId(owner, session, run)));
+        var events = (JsonNode) history.workbenchEvents(actor, session, run, "0");
+        assertEquals(all.get(0), events.get("run"));
+        assertEquals(2, events.get("items").size());
+        for (var event : events.get("items"))
+            assertEquals(ApplicationRuntime.AGENTSCOPE.engine, event.path("sourceId").textValue());
+        assertEquals(ApplicationRuntime.GOOGLE_ADK.engine, links.session(owner, session).path("engine").textValue());
+        ((ObjectNode) start.get("payload")).remove("application_version_id");
+        var legacy = (JsonNode) history.workbenchEvents(actor, session, run, "0");
+        assertEquals("", legacy.at("/run/applicationVersionId").textValue());
+        assertEquals(ApplicationRuntime.AGENTSCOPE.engine, legacy.at("/items/0/sourceId").textValue());
+        ((ObjectNode) start.get("payload")).put("application_version_id", current);
+        assertEquals(502, assertThrows(ConfigurationStore.Failure.class,
+                () -> history.locate(actor, session, run, null)).status);
+        String foreign = UUID.randomUUID().toString();
+        ((ObjectNode) definition.get("presentation")).put("versionId", foreign);
+        definition.put("runtime", "agentscope");
+        fixture.store.save(owner, null, null, "other-app", definition);
+        ((ObjectNode) start.get("payload")).put("application_version_id", foreign);
+        assertEquals(502, assertThrows(ConfigurationStore.Failure.class,
+                () -> history.locate(actor, session, run, null)).status);
+        assertEquals(all.get(3), history.locate(actor, session, latest, null));
     }
 
     @Test

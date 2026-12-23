@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useIsFetching, useQueryClient } from '@tanstack/react-query';
 import { workbenchScope } from '@/shared/api/workbenchServices';
-import { FlaskConical, RefreshCw } from 'lucide-react';
-import { Button } from '@/shared/ui';
+import { RefreshButton } from '@/shared/ui';
 import type { ObservationTab, StudioLocation } from '@/router';
+import './observation-workspace.css';
 import { OfficialDebug } from './OfficialDebug';
 import { TelemetryObservabilityPanel } from './observability/TelemetryObservabilityPanel';
 
@@ -67,10 +67,10 @@ export function ObservationWorkspace({
 
   return (
     <section className="ob-workspace obs-shell" hidden={!active}>
-      <header className="obs-topbar-strip">
-        <nav className="obs-segmented" aria-label="观测中心标签" role="tablist">
+      <header className="studio-content-toolbar obs-topbar-strip">
+        <nav className="ob-tabs" aria-label="观测中心标签" role="tablist">
           {([
-            ['telemetry', 'OTel 链路观测'],
+            ['telemetry', '链路观测'],
             ['debug', 'Debug'],
             ['models', '模型记录'],
             ['usage', '模型统计'],
@@ -87,21 +87,10 @@ export function ObservationWorkspace({
           ))}
         </nav>
 
-        <div className="ob-current-controls" ref={setControls} />
+        <div className="ob-current-controls" data-tab={tab} ref={setControls} />
 
         <div className="obs-topbar-actions">
-          <Button variant="outline" onClick={() => onHref('/evaluations')}>
-            <FlaskConical /> 评测中心
-          </Button>
-          <Button
-            variant="outline"
-            loading={refreshing}
-            loadingLabel="刷新中…"
-            aria-label="刷新观测中心"
-            onClick={() => setRefresh((n) => n + 1)}
-          >
-            <RefreshCw /> 刷新
-          </Button>
+          <RefreshButton busy={refreshing} aria-label="刷新观测中心" onRefresh={() => setRefresh((n) => n + 1)} />
         </div>
       </header>
 
@@ -113,6 +102,7 @@ export function ObservationWorkspace({
               active={active && tab === 'telemetry'}
               refreshSignal={refresh}
               initialTraceId={initialTraceId}
+              toolbarHost={controls}
               onHref={onHref}
             />
           </div>
@@ -122,6 +112,7 @@ export function ObservationWorkspace({
           <div className="ob-tab-body" hidden={tab !== 'debug'}>
             <OfficialDebug
               key={JSON.stringify(scope)}
+              searchParams={queryParams}
               onBusyChange={setDebugBusy}
               embedded
               active={active && tab === 'debug'}

@@ -9,7 +9,6 @@ import com.google.adk.agents.RunConfig;
 import com.google.adk.apps.App;
 import com.google.adk.events.Event;
 import com.google.adk.flows.llmflows.AutoFlow;
-import com.google.adk.runner.InMemoryRunner;
 import com.google.adk.runner.Runner;
 import com.google.adk.sessions.Session;
 import com.google.adk.summarizer.EventsCompactionConfig;
@@ -64,7 +63,11 @@ public final class GoogleAdkRuntimeEngine implements AgentRuntimeEngine {
 
     /** The window is measured in ADK invocations. Summary requests have no tool grants. */
     public record Compaction(int compactionInterval, int overlapSize,
-                             StudioPinnedBaseLlm.ModelInvoker summarizer) {
+                             StudioPinnedBaseLlm.ModelInvoker summarizer, boolean paused) {
+        public Compaction(int interval, int overlap, StudioPinnedBaseLlm.ModelInvoker summarizer) {
+            this(interval, overlap, summarizer, false);
+        }
+
         public Compaction {
             if (summarizer == null || compactionInterval < 1 || compactionInterval > 100
                     || overlapSize < 0 || overlapSize >= compactionInterval) {
@@ -189,6 +192,11 @@ public final class GoogleAdkRuntimeEngine implements AgentRuntimeEngine {
 
     private AdkSessionState createAdkSession(
             RuntimeChatSession session, RuntimeAgentSpec spec, RuntimeModelConfig modelConfig) {
+        return createAdkSession(session, spec, modelConfig, null);
+    }
+
+    private AdkSessionState createAdkSession(RuntimeChatSession session, RuntimeAgentSpec spec,
+            RuntimeModelConfig modelConfig, Session restored) {
         AtomicBoolean cancelFlag = new AtomicBoolean(false);
         StudioPinnedBaseLlm baseLlm =
                 new StudioPinnedBaseLlm(modelConfig, modelInvoker, cancelFlag);
@@ -216,22 +224,27 @@ public final class GoogleAdkRuntimeEngine implements AgentRuntimeEngine {
 
         String appName = "studio_" + session.namespace().replaceAll("[^A-Za-z0-9_]", "_");
         String userId = session.tenant() + ":" + session.namespace();
-        Runner runner = newRunner(appName, agent, modelConfig, cancelFlag, compaction);
-        Session adkSession =
-                runner.sessionService()
-                        .createSession(appName, userId, Map.of(), session.sessionId())
-                        .blockingGet();
+        if (restored != null && (!appName.equals(restored.appName()) || !userId.equals(restored.userId())
+                || !restored.id().matches("adk_sess_[0-9a-f-]{36}"))) {
+            throw new IllegalArgumentException("Unexpected ADK session identity");
+        }
+        Runner runner = newRunner(appName, agent, modelConfig, cancelFlag, compaction, restored);
+        Session adkSession = restored != null ? restored :
+                runner.sessionService().createSession(appName, userId, Map.of(), session.sessionId()).blockingGet();
         return new AdkSessionState(runner, appName, userId, adkSession.id(), cancelFlag);
     }
 
     private static Runner newRunner(String appName, LlmAgent agent, RuntimeModelConfig modelConfig,
-            AtomicBoolean cancelFlag, Compaction compaction) {
-        if (compaction == null) return new InMemoryRunner(agent, appName);
+            AtomicBoolean cancelFlag, Compaction compaction, Session restored) {
+        // Paused sessions can still restore prior authenticated summaries. Only disable
+        // creation of new summaries; a legacy runner may not import them at all.
+        var runner = Runner.builder().sessionService(new JournalSessionService(restored));
+        if (compaction == null || compaction.paused()) return runner.agent(agent).appName(appName).build();
         var summaryModel = new StudioPinnedBaseLlm(modelConfig, compaction.summarizer(), cancelFlag);
         var config = new EventsCompactionConfig(compaction.compactionInterval(), compaction.overlapSize(),
                 new LlmEventSummarizer(summaryModel));
         var app = App.builder().name(appName).rootAgent(agent).eventsCompactionConfig(config).build();
-        return Runner.builder().app(app).build();
+        return runner.app(app).build();
     }
 
     /** Initialize SDK factories, processors and codecs without opening a session or running a turn. */
@@ -244,7 +257,7 @@ public final class GoogleAdkRuntimeEngine implements AgentRuntimeEngine {
         var flag = new AtomicBoolean();
         var agent = LlmAgent.builder().name("studio_bootstrap")
                 .model(new StudioPinnedBaseLlm(config, offline, flag)).maxSteps(1).build();
-        var runner = newRunner("studio_bootstrap", agent, config, flag, new Compaction(8, 0, offline));
+        var runner = newRunner("studio_bootstrap", agent, config, flag, new Compaction(8, 0, offline), null);
         try {
             new AutoFlow();
             RunConfig.builder().setStreamingMode(RunConfig.StreamingMode.SSE).setMaxLlmCalls(1).build();
@@ -262,14 +275,22 @@ public final class GoogleAdkRuntimeEngine implements AgentRuntimeEngine {
     }
 
     /** Preserve ADK's history including compaction markers. ADK chooses the effective context. */
-    public List<Event> checkpointEvents(RuntimeChatSession session) {
+    public Session checkpointSession(RuntimeChatSession session) {
         var state = sessions.get(session.sessionId());
         if (state == null || session.runtimeKind() != kind()) throw new IllegalStateException();
-        return nativeSession(state).immutableEvents();
+        return nativeSession(state);
     }
 
     /** Restore into a fresh isolated runner via ADK's session service, without running the model. */
     public void restoreEvents(RuntimeChatSession session, RuntimeAgentSpec spec, List<Event> history) {
+        restore(session, spec, history, null);
+    }
+
+    public void restoreSession(RuntimeChatSession session, RuntimeAgentSpec spec, Session committed) {
+        restore(session, spec, committed.immutableEvents(), committed);
+    }
+
+    private void restore(RuntimeChatSession session, RuntimeAgentSpec spec, List<Event> history, Session committed) {
         if (session.runtimeKind() != kind() || !session.agentId().equals(spec.id())
                 || !session.tenant().equals(spec.tenant()) || !session.namespace().equals(spec.namespace())
                 || !spec.mcpServers().isEmpty() || history.isEmpty() || !"user".equals(history.get(0).author())) {
@@ -280,7 +301,7 @@ public final class GoogleAdkRuntimeEngine implements AgentRuntimeEngine {
         int last = history.size() - 1;
         if (isSummary(history.get(last))) last--;
         if (last < 0 || !completed(history.get(last), agentName)) throw new IllegalArgumentException("Incomplete ADK turn");
-        var state = createAdkSession(session, spec, modelResolver.resolve(spec.modelId()));
+        var state = createAdkSession(session, spec, modelResolver.resolve(spec.modelId()), committed);
         try {
             Session target = nativeSession(state);
             var service = state.runner().sessionService();
@@ -304,7 +325,9 @@ public final class GoogleAdkRuntimeEngine implements AgentRuntimeEngine {
                         throw new IllegalArgumentException("Invalid ADK compaction event");
                     }
                 }
-                service.appendEvent(target, event).blockingGet();
+                // Legacy records contain events only. A native Session already includes the
+                // reduced state and all events, so applying deltas again would corrupt it.
+                if (committed == null) service.appendEvent(target, event).blockingGet();
                 previous = event;
             }
             if (sessions.putIfAbsent(session.sessionId(), state) != null) throw new IllegalStateException();

@@ -1,5 +1,6 @@
 package io.agentstudio.platform.http;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.*;
 
 import io.agentstudio.platform.channels.ExternalAgentApi;
@@ -28,6 +29,10 @@ import java.util.concurrent.*;
 
 /** Independently executable platform API. No model execution or ReAct implementation. */
 public final class PlatformServer implements AutoCloseable {
+    private static final String ACCESS_DENIED = "当前账号没有操作权限，请联系管理员确认授权。";
+    private static final String RATE_LIMITED = "请求过于频繁，请稍后重试";
+    private static final String SERVICE_UNAVAILABLE = "服务暂时不可用，请稍后再试～";
+
     private final HttpServer server;
     private final Predicate<InetAddress> trustedIngress;
     private final long slowRequestMillis;
@@ -141,7 +146,7 @@ public final class PlatformServer implements AutoCloseable {
                 && !trustedIngress.test(exchange.getRemoteAddress().getAddress())) {
             try {
                 exchange.getResponseHeaders().set("Connection", "close");
-                reply(exchange, 403, Map.of("error", "INGRESS_DENIED"), request.id());
+                reply(exchange, 403, errorBody(403, "INGRESS_DENIED"), request.id());
             } finally {
                 request.finish(403);
                 exchange.close();
@@ -177,7 +182,7 @@ public final class PlatformServer implements AutoCloseable {
                             });
         } catch (RejectedExecutionException overloaded) {
             try {
-                reply(exchange, 503, Map.of("error", "PLATFORM_BUSY"), request.id());
+                reply(exchange, 503, errorBody(503, "PLATFORM_BUSY"), request.id());
             } finally {
                 request.finish(503);
                 exchange.close();
@@ -195,10 +200,7 @@ public final class PlatformServer implements AutoCloseable {
             reply(
                     exchange,
                     admission.status(),
-                    Map.of(
-                            "error", admission.error(),
-                            "code", admission.error(),
-                            "message", errorMessage(admission.error())),
+                    errorBody(admission.status(), admission.error()),
                     requestId);
         } finally {
             exchange.close();
@@ -434,20 +436,16 @@ public final class PlatformServer implements AutoCloseable {
         } catch (ConfigurationStore.Failure e) {
             status = e.status;
             if (status == 413) exchange.getResponseHeaders().set("Connection", "close");
-            var error = ConfigurationStore.JSON.createObjectNode()
-                    .put("error", e.getMessage())
-                    .put("code", e.getMessage());
+            var error = errorBody(status, e.getMessage());
             if (e instanceof ModelParameters.MemberFailure member) {
                 error.put("memberIndex", member.memberIndex())
                         .put("parameterLabel", member.parameterLabel())
                         .put("message", member.guidance());
-            } else {
-                error.put("message", errorMessage(e.getMessage()));
             }
             reply(exchange, status, error, requestId);
         } catch (Exception e) {
             status = 500;
-            reply(exchange, status, Map.of("error", "PLATFORM_UNAVAILABLE"), requestId);
+            reply(exchange, status, errorBody(status, "PLATFORM_UNAVAILABLE"), requestId);
             RequestLog.error(e);
         } finally {
             exchange.close();
@@ -515,7 +513,7 @@ public final class PlatformServer implements AutoCloseable {
             case "SANDBOX_UNSUPPORTED_TOOL_POLICY" ->
                     "当前运行环境不支持此工具授权。请返回编排，核对 Skills、MCP 工具的版本和授权后保存。";
             case "SANDBOX_SCRIPT_DISABLED" ->
-                    "当前运行环境未启用脚本执行。请返回编排，移除脚本型 Skill 后保存，或联系管理员确认脚本执行权限。";
+                    "当前运行环境未启用脚本执行。请返回编排，检查 Skill 的沙箱权限后保存，或联系管理员确认脚本执行权限。";
             case "OFFICIAL_SCOPE_NOT_PROVISIONED", "OFFICIAL_SCOPE_MISMATCH" ->
                     "当前空间无法使用指定的执行环境。请联系管理员核对空间授权和执行服务配置。";
             case "CONFIGURATION_VERSION_MISMATCH" ->
@@ -524,7 +522,27 @@ public final class PlatformServer implements AutoCloseable {
         };
     }
 
+    // Keep machine-readable identifiers separate from public copy, including early rejections.
+    static ObjectNode errorBody(int status, String code) {
+        String fallback = switch (status) {
+            case 401 -> "身份验证失败，请检查登录状态或访问凭据。";
+            case 403 -> ACCESS_DENIED;
+            case 413 -> "提交内容过大，请减少内容或缩小文件后重试。";
+            case 429 -> RATE_LIMITED;
+            default -> SERVICE_UNAVAILABLE;
+        };
+        return ConfigurationStore.JSON.createObjectNode()
+                .put("error", code)
+                .put("code", code)
+                .put("message", errorMessage(code, fallback));
+    }
+
     static String errorMessage(String code) {
+        return errorMessage(code, SERVICE_UNAVAILABLE);
+    }
+
+    private static String errorMessage(String code, String fallback) {
+        if (code == null || code.isBlank()) return fallback;
         String loadPrefix = "PUBLICATION_LOAD_FAILED_";
         if (code.startsWith(loadPrefix)) {
             return publicationLoadMessage(code.substring(loadPrefix.length()));
@@ -535,7 +553,7 @@ public final class PlatformServer implements AutoCloseable {
             case "AGENTSCOPE_NATIVE_SCRIPT_UNSUPPORTED" ->
                     "此环境没有接入原生脚本工具。请检查沙箱和原生工具服务，启用后新建调试会话。";
             case "MANAGED_SCRIPT_DEBUG_ONLY" ->
-                    "团队脚本目前仅在个人调试会话中可用。请在编排中移除脚本型 Skill 后再发布。";
+                    "团队脚本目前仅在个人调试会话中可用。请在编排中检查 Skill 的沙箱权限后再发布。";
             case "AGENTSCOPE_NATIVE_FILES_UNSUPPORTED" ->
                     "此会话未启用附件。请在工作台新建调试会话，或移除附件后重试。";
             case "PUBLICATION_CONFIGURATION_MISMATCH" ->
@@ -551,13 +569,15 @@ public final class PlatformServer implements AutoCloseable {
                     "网关返回的执行底座与所选版本不一致。请联系管理员核对底座配置。";
             case "AGENT_RELEASE_NOT_FOUND" -> "找不到所选正式版或无权访问。请刷新版本记录并重新选择。";
             case "AGENT_DEPLOYMENT_NOT_FOUND" -> "当前发布记录不可用。请刷新并确认智能体已发布。";
-            case "CANCEL_RESULT_UNKNOWN" -> "取消请求结果未知，请查看运行状态；不会重复发送取消指令";
-            case "DELIVERY_RESULT_UNKNOWN" -> "提交结果未知，请核对原请求；不会自动重复执行";
+            case "CANCEL_RESULT_UNKNOWN" -> "取消结果尚未确认，请查看运行状态，避免重复取消。";
+            case "DELIVERY_RESULT_UNKNOWN", "BUILDER_DELIVERY_RESULT_UNKNOWN" ->
+                    "提交结果尚未确认，请先核对原请求，避免重复提交。";
             case "UNAUTHENTICATED" -> "请登录后继续";
             case "LOGIN_FAILED" -> "手机号或密码错误";
             case "CAPTCHA_INVALID" -> "验证码错误、已使用或已过期，请刷新后重试";
-            case "API_NOT_MIGRATED" -> "此功能服务尚未接入";
-            case "RATE_LIMITED" -> "请求过于频繁，请稍后重试";
+            case "RATE_LIMITED", "MODEL_DIRECTORY_RATE_LIMITED", "MODEL_HTTP_429" -> RATE_LIMITED;
+            case "WORKSPACE_FORBIDDEN", "TENANT_FORBIDDEN", "RESOURCE_FORBIDDEN" -> ACCESS_DENIED;
+            case "INGRESS_DENIED" -> "当前网络无法访问此服务，请联系管理员确认访问范围。";
             case "LAST_ADMIN_REQUIRED" -> "必须保留至少一名启用的管理员";
             case "RESOURCE_NOT_FOUND" -> "资源不存在或无权访问";
             case "RESOURCE_VERSION_CONFLICT" -> "内容已被修改，请刷新后重试";
@@ -567,7 +587,9 @@ public final class PlatformServer implements AutoCloseable {
                     "参数值无效，请检查参数类型、范围和步长。";
             case "ACCOUNT_EXISTS" -> "账号已存在，不会覆盖密码";
             case "CROSS_ORIGIN_DENIED" -> "跨源请求已拒绝";
-            default -> "操作未完成（" + code + "）";
+            default -> code.endsWith("_UNKNOWN") || code.endsWith("_UNCONFIRMED")
+                    ? "操作结果尚未确认，请先核对状态，避免重复提交。"
+                    : fallback;
         };
     }
 

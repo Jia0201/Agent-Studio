@@ -52,7 +52,7 @@ class LocalSkillNodeIT {
             String marker = id();
             var draft = fixture.input();
             draft.remove(List.of("instructions", "packageHash", "idempotencyKey"));
-            draft.put("skillType", "script").put("pythonTarget", "py311");
+            draft.remove(List.of("entrypoint", "policyVersionId"));
             String script = "print('" + marker + "')\n";
             if (Boolean.getBoolean("studio.test.files")) script = """
                     from pathlib import Path
@@ -86,7 +86,6 @@ class LocalSkillNodeIT {
             var saved = runtime.workspace.save(fixture.actor, null, draft, id());
             String skill = saved.path("id").asText();
             var detail = runtime.workspace.detail(fixture.actor, skill);
-            assertThrows(ConfigurationStore.Failure.class, () -> runtime.release(skill, id()));
             String hash = SkillPackagesApi.packageHash(draft.path("files"));
             assertEquals(hash, detail.path("packageHash").asText());
             approvals.addObject().put("policyVersionId", fixture.policy.path("id").asText())
@@ -95,7 +94,7 @@ class LocalSkillNodeIT {
             var scripts = SkillScripts.configured(config);
             runtime.workspace = new SkillWorkspaceApi(fixture.resources, runtime.storage, checks, scripts);
             var released = runtime.release(skill, id());
-            assertEquals("sandbox", released.path("executionMode").asText());
+            assertFalse(released.has("executionMode"));
             if (System.getProperty("studio.test.sessionGateway") != null) {
                 LocalSessionGateway.exercise(runtime, scripts, released, config, caller,
                         settings.get("STUDIO_SESSION_SANDBOX_TOKEN"), marker, temp);
@@ -117,7 +116,7 @@ class LocalSkillNodeIT {
                     .put("officialRuntimeSessionId", session).put("runId", id())
                     .put("operationId", id()).put("memberKey", "main")
                     .put("resourceVersionId", released.path("versionId").asText());
-            request.putObject("input");
+            request.putObject("input").put("path", "scripts/main.py").putObject("input");
             var packages = new SkillPackagesApi(fixture.resources, runtime.storage, scripts);
             try (var platform = new PlatformServer(0, new ConfigurationStore(fixture.db.source), Map.of())) {
                 platform.skillExecution(new InternalSkillAccess(config, packages, scripts));

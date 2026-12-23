@@ -144,6 +144,10 @@ class PlatformApplicationTest {
                 assertEquals(1, context.getBeansOfType(PlatformServer.class).size());
                 assertSame(pool, context.getBean(HikariDataSource.class));
                 assertEquals(3, context.getBean(StudioExecutors.class).pollLimit());
+                assertEquals(withAccounts ? 1 : 0,
+                        context.getBeansOfType(io.agentstudio.platform.http.WorkbenchApi.class).size());
+                assertEquals(withAccounts ? 1 : 0,
+                        context.getBeansOfType(io.agentstudio.platform.models.ModelApi.class).size());
                 assertTrue(AopUtils.isAopProxy(context.getBean(ConfigurationStore.class)));
                 var timing = context.getBean(BusinessTiming.class);
                 var client = HttpClient.newHttpClient();

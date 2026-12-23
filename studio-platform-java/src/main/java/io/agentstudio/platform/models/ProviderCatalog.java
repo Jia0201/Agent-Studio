@@ -7,12 +7,13 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.identity.Passwords;
+import io.agentstudio.platform.parameters.CatalogChatParameters;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 import io.agentstudio.platform.resources.Resources;
 
 import java.util.*;
 
-/** Imports a versioned, bundled catalog snapshot. Never probes a vendor during import. */
+/** Live provider selection and import. Legacy snapshot requests keep their original semantics. */
 public final class ProviderCatalog {
     final Resources resources;
 
@@ -24,30 +25,60 @@ public final class ProviderCatalog {
 
     record Plan(JsonNode provider, List<Selection> selected, List<Map<String, String>> skipped) {}
 
-    Plan plan(String id) {
-        JsonNode provider = null;
+    public Object cards() {
+        var result = ConfigurationStore.JSON.createObjectNode();
+        result.set("revision", resources.catalog.path("revision"));
+        var providers = result.putArray("providers");
+        for (var provider : resources.catalog.path("providers")) {
+            var card = providers.addObject();
+            for (var field : List.of("id", "name", "region", "connectionProfiles", "connectionFields"))
+                card.set(field, provider.path(field));
+            var routes = card.putArray("routes");
+            for (var route : provider.path("routes")) {
+                var item = routes.addObject();
+                for (var field : List.of("id", "runtimeStatus", "operations"))
+                    item.set(field, route.path(field));
+            }
+        }
+        return result;
+    }
+
+    private JsonNode provider(String id) {
         for (var p : resources.catalog.path("providers"))
-            if (p.path("id").asText().equals(id)) provider = p;
-        if (provider == null) throw fail(404, "CATALOG_PROVIDER_NOT_FOUND");
+            if (p.path("id").asText().equals(id)) return p;
+        throw fail(404, "CATALOG_PROVIDER_NOT_FOUND");
+    }
+
+    public Object discover(String id, JsonNode input) {
+        return new ProviderDirectory(resources, provider(id)).discover(input);
+    }
+
+    static Selection selection(JsonNode provider, JsonNode model) {
+        var routes = new LinkedHashMap<String, JsonNode>();
+        for (var routeId : model.path("routeIds"))
+            for (var route : provider.path("routes"))
+                if (route.path("id").equals(routeId)
+                        && route.path("runtimeStatus").asText().equals("implemented-unverified")
+                        && !route.path("adapter").asText().equals("unsupported"))
+                    for (var operation : route.path("operations"))
+                        routes.putIfAbsent(operation.asText(), route);
+        return new Selection(model, routes);
+    }
+
+    Plan plan(String id) {
+        var provider = provider(id);
         var selected = new ArrayList<Selection>();
         var skipped = new ArrayList<Map<String, String>>();
         for (var model : provider.path("models")) {
-            var routes = new LinkedHashMap<String, JsonNode>();
-            for (var routeId : model.path("routeIds"))
-                for (var route : provider.path("routes"))
-                    if (route.path("id").equals(routeId)
-                            && route.path("runtimeStatus").asText().equals("implemented-unverified")
-                            && !route.path("adapter").asText().equals("unsupported"))
-                        for (var operation : route.path("operations"))
-                            routes.putIfAbsent(operation.asText(), route);
+            var selection = selection(provider, model);
             String reason =
                     !model.path("recommended").asBoolean()
                             ? "不是默认推荐模型"
-                            : routes.isEmpty() ? "当前操作适配器尚未实现" : null;
+                            : selection.routes().isEmpty() ? "当前操作适配器尚未实现" : null;
             if (reason != null)
                 skipped.add(
                         Map.of("catalogModelId", model.path("id").asText(), "reasonLabel", reason));
-            else selected.add(new Selection(model, routes));
+            else selected.add(selection);
         }
         return new Plan(provider, selected, skipped);
     }
@@ -86,6 +117,7 @@ public final class ProviderCatalog {
         var available = new HashSet<String>();
         for (var item : plan.selected()) {
             String mid = item.model().path("id").asText();
+            if (item.routes().isEmpty()) continue;
             available.add(mid);
             if (wanted.contains(mid)) chosen.add(item);
         }
@@ -151,7 +183,7 @@ public final class ProviderCatalog {
                 false);
     }
 
-    String url(String value, String provider, String profileId, JsonNode input, String model) {
+    static String url(String value, String provider, String profileId, JsonNode input, String model) {
         if (provider.equals("qwen") && profileId.equals("public-cn"))
             value =
                     value.replace(
@@ -164,44 +196,50 @@ public final class ProviderCatalog {
                                 .replace("+", "%20"));
     }
 
+    private JsonNode receipt(java.sql.Connection c, Accounts.Actor actor, String scope,
+            String key, String hash) throws Exception {
+        var prior = one(c, "SELECT digest,response_json FROM studio_biz_request_view"
+                + " WHERE actor_id=? AND scope_id=? AND request_key=?", actor.userId(), scope, key);
+        if (prior == null) return null;
+        if (!text(prior, "digest").equals(hash)) throw fail(409, "IDEMPOTENCY_CONFLICT");
+        return ConfigurationStore.JSON.readTree(text(prior, "response_json"));
+    }
+
     public Object importConnection(Accounts.Actor a, String id, JsonNode input) throws Exception {
-        fields(
-                input,
-                "connectionName",
-                "profileId",
-                "workspaceId",
-                "apiKey",
-                "idempotencyKey",
-                "modelIds");
-        var plan = plan(id);
+        boolean live = input.has("source");
+        if (live) {
+            if (!ProviderDirectory.IMPORT.valid(input))
+                throw fail(400, "INVALID_MODEL_DIRECTORY_REQUEST");
+        } else {
+            fields(input, "connectionName", "profileId", "workspaceId", "apiKey",
+                    "idempotencyKey", "modelIds");
+        }
+        String key = required(input, "idempotencyKey", 100);
+        if (key.length() < 8) throw fail(400, "INVALID_IDEMPOTENCY_KEY");
+        String hash = Passwords.digest(id + ":" + json(input));
+        String scope = "catalog:" + a.spaceId();
+        // Do not contact the provider on a retry of an already committed import.
+        ProviderDirectory.Listing listing = null;
+        if (live) {
+            var prior = resources.db.read(c -> receipt(c, a, scope, key, hash));
+            if (prior != null) return prior;
+            listing = new ProviderDirectory(resources, provider(id)).read(input);
+        }
+        int requests = live ? listing.requests() : 0;
+        var plan = live ? listing.plan() : plan(id);
         if (!missing(plan, input).isEmpty()) throw fail(400, "CONNECTION_FIELDS_REQUIRED");
         var chosen = selectedModels(plan, input);
         String connName = connectionName(plan, input);
         String resolvedProfile = profileId(plan, input);
         String secret = secret(input, "apiKey", 8192);
         if (secret.length() < 4) throw fail(400, "INVALID_CREDENTIAL");
-        String key = required(input, "idempotencyKey", 100);
         if (key.contains(secret) || input.path("workspaceId").asText("").contains(secret))
             throw fail(400, "INVALID_CREDENTIAL_METADATA");
-        if (key.length() < 8) throw fail(400, "INVALID_IDEMPOTENCY_KEY");
-        String hash = Passwords.digest(id + ":" + json(input));
         return resources.db.tx(
                 c -> {
                     one(c, "SELECT id FROM studio_iam_user_view WHERE id=? FOR UPDATE", a.userId());
-                    String scope = "catalog:" + a.spaceId();
-                    var prior =
-                            one(
-                                    c,
-                                    "SELECT digest,response_json FROM studio_biz_request_view"
-                                            + " WHERE actor_id=? AND scope_id=? AND request_key=?",
-                                    a.userId(),
-                                    scope,
-                                    key);
-                    if (prior != null) {
-                        if (!text(prior, "digest").equals(hash))
-                            throw fail(409, "IDEMPOTENCY_CONFLICT");
-                        return ConfigurationStore.JSON.readTree(text(prior, "response_json"));
-                    }
+                    var prior = receipt(c, a, scope, key, hash);
+                    if (prior != null) return prior;
                     if (chosen.isEmpty()) throw fail(409, "CATALOG_ROUTES_UNAVAILABLE");
                     var first = chosen.get(0);
                     var route = first.routes().values().iterator().next();
@@ -272,7 +310,7 @@ public final class ProviderCatalog {
                                     "catalogRevision",
                                     resources.catalog.path("revision"),
                                     "upstreamRequests",
-                                    0);
+                                    requests);
                     update(
                             c,
                             "INSERT INTO studio_biz_request_view"
@@ -298,6 +336,15 @@ public final class ProviderCatalog {
             String credential)
             throws Exception {
         var model = selected.model();
+        // Materialize definitions only for selected live chat models, before pinning their version.
+        if ("live".equals(input.path("source").asText())
+                && selected.routes().containsKey("chat")
+                && model.path("parameterContracts").isEmpty()) {
+            ObjectNode dynamic = model.deepCopy();
+            dynamic.set("parameterContracts",
+                    CatalogChatParameters.contracts(catalogId, model.path("id").asText()));
+            model = dynamic;
+        }
         var config =
                 ConfigurationStore.JSON
                         .createObjectNode()
@@ -308,7 +355,7 @@ public final class ProviderCatalog {
         config.putObject("parameters");
         var caps = config.putObject("capabilities");
         caps.set("operations", node(selected.routes().keySet()));
-        caps.put("vision", false).put("cancel", false);
+        caps.put("cancel", false);
         var keys = new LinkedHashSet<String>();
         for (var contract : model.path("parameterContracts"))
             for (var d : contract.path("definitions"))
@@ -361,6 +408,7 @@ public final class ProviderCatalog {
                                 input,
                                 model.path("id").asText()));
         }
+        caps.put("vision", CatalogVision.supports(catalogId, config));
         resources.validate("deployment", config);
         ObjectNode body =
                 ConfigurationStore.JSON

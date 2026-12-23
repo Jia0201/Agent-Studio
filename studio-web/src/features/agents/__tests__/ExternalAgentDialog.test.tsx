@@ -7,6 +7,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AgentStudioRoute } from '../AgentStudioRoute';
 
 const path = '/api/studio/external-agent-connections';
+const firstPage = path + '?page=1&pageSize=12&sort=updated';
+const metadata = {page:1, pageSize:12, total:1};
 const configuration = {
   name: '订单客服', url: 'https://orders.example.test/agent', goal: '查询订单状态',
   observationMode: 'basic', credentialAlias: '', timeoutSeconds: 30,
@@ -58,9 +60,11 @@ async function render(workspaceId = 'workspace') {
 }
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  vi.stubGlobal('fetch', request);
+  window.history.replaceState(null, '', '/agents');
+  vi.stubGlobal('fetch', (url:string, init:RequestInit) => url.startsWith('/api/agent-applications?')
+    ? Promise.resolve(Response.json({...metadata, total:0, nextCursor:null, items:[]}))
+    : request(url, init));
   client = new QueryClient({ defaultOptions:{ queries:{retry:false, staleTime:Infinity} } });
-  client.setQueryData(['agent-applications'], []);
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -71,6 +75,7 @@ afterEach(async () => {
   host.remove();
   client.clear();
   request.mockReset();
+  window.history.replaceState(null, '', '/');
   vi.unstubAllGlobals();
 });
 
@@ -88,17 +93,19 @@ it('只在选中外部接入时列出草稿，创建与编辑带幂等键，不�
   expect(key).toBeTruthy();
   expect(document.querySelector('#external-name')).toBeNull();
   expect(host.textContent).toContain('草稿已保存');
-  request.mockResolvedValueOnce(Response.json({items:[saved]}));
+  request.mockResolvedValueOnce(Response.json({...metadata,items:[saved]}));
   await click('外部接入');
   await act(async () => { await vi.waitFor(() => expect(host.textContent).toContain(configuration.name)); });
-  expect(request.mock.calls[1][0]).toBe(path);
+  expect(request.mock.calls[1][0]).toBe(firstPage);
   expect(host.textContent).toContain('未验证');
   expect(host.querySelector('[aria-label="删除 订单客服"]')).toBeNull();
   await click('编辑连接草稿 订单客服');
   expect(field('goal').value).toBe(configuration.goal);
   await act(async () => fill('goal', '查询物流'));
   const changed = {...saved.configuration, goal:'查询物流'};
-  request.mockResolvedValueOnce(Response.json({...saved, configuration:changed, revision:2}));
+  const edited = {...saved, configuration:changed, revision:2};
+  request.mockResolvedValueOnce(Response.json(edited))
+    .mockResolvedValueOnce(Response.json({...metadata,items:[edited]}));
   await click('保存草稿');
   const [address, patch] = request.mock.calls[2];
   expect(address).toBe(path + '/' + draft.id);
@@ -106,7 +113,8 @@ it('只在选中外部接入时列出草稿，创建与编辑带幂等键，不�
   expect(new Headers(patch?.headers).get('If-Match')).toBe('1');
   expect(new Headers(patch?.headers).get('Idempotency-Key')).not.toBe(key);
   expect(JSON.parse(String(patch?.body))).toEqual(changed);
-  expect(request).toHaveBeenCalledTimes(3);
+  expect(request).toHaveBeenCalledTimes(4);
+  expect(request.mock.calls[3][0]).toBe(firstPage);
   await act(async () => { await vi.waitFor(() => expect(host.textContent).toContain(changed.goal)); });
 });
 
@@ -150,12 +158,12 @@ it('冲突保留输入，关闭前需确认，切换空间后不保留上一个�
 
 it('拒绝虚构已连接的列表响应，手动重读后展示合同中的未验证草稿', async () => {
   const lists = (JSON.parse(readFileSync('../studio-contracts/fixtures/external-agent-connections.json', 'utf8'))
-    .cases as {definition:string; valid:boolean; value:unknown}[]).filter(item => item.definition === 'list');
-  request.mockResolvedValueOnce(Response.json(lists.find(item => !item.valid)?.value));
+    .cases as {definition:string; valid:boolean; value:object}[]).filter(item => item.definition === 'list');
+  request.mockResolvedValueOnce(Response.json({...metadata, ...lists.find(item => !item.valid)?.value}));
   await click('外部接入');
   await act(async () => { await vi.waitFor(() => expect(host.textContent).toContain('连接草稿加载失败')); });
   expect(host.textContent).not.toContain('Orders');
-  request.mockResolvedValueOnce(Response.json(lists.find(item => item.valid)?.value));
+  request.mockResolvedValueOnce(Response.json({...metadata, ...lists.find(item => item.valid)?.value}));
   await click('重新加载');
   await act(async () => { await vi.waitFor(() => expect(host.textContent).toContain('Orders')); });
   expect(host.textContent).toContain('未验证');
@@ -176,4 +184,17 @@ it('保存过程中不重复发送，切换空间即中止请求，迟到的回�
   await act(async () => finish(Response.json(draft, { status:201 })));
   expect(field('name').value).toBe('新空间的客服');
   expect(host.textContent).not.toContain('草稿已保存');
+});
+
+it('外部连接按页读取，翻页时不加载全部连接或重复读取首页', async () => {
+  const name = '第二页的外部连接';
+  request.mockResolvedValueOnce(Response.json({...metadata, total:13, items:[draft]}))
+    .mockResolvedValueOnce(Response.json({...metadata, total:13, page:2,
+      items:[{...draft, configuration:{...configuration, name}}]}));
+  await click('外部接入');
+  await act(async () => { await vi.waitFor(() => expect(host.textContent).toContain('1 / 2')); });
+  await click('Agent 操场下一页');
+  await act(async () => { await vi.waitFor(() => expect(host.textContent).toContain(name)); });
+  expect(request.mock.calls.map(([url]) => url)).toEqual([firstPage, path + '?page=2&pageSize=12&sort=updated']);
+  expect(host.textContent).not.toContain(configuration.name);
 });

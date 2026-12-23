@@ -1,6 +1,5 @@
 import type { SessionIsolationMode } from '@agent-studio/contracts/legacy/agent/sandbox';
 import type { AgentRuntimeId } from '@/shared/api/runtimeApi';
-import { needsManagedService } from '../lib/sessionRunner';
 import type { AgentDraftDefinition } from '../types';
 import type { ExecutionDraft } from './execution';
 
@@ -8,29 +7,29 @@ type Overrides = Pick<ExecutionDraft, 'harnessCompaction' | 'adkCompaction' | 'p
 export type ContextScope = {
   runtime?: AgentRuntimeId;
   isolation?: SessionIsolationMode;
-  managed?: boolean;
   memory?: boolean;
 };
 
 export function existingContextScope(draft: AgentDraftDefinition, isolation?: SessionIsolationMode): ContextScope {
   return {
-    runtime:draft.runtime, isolation, managed:needsManagedService(draft),
+    runtime:draft.runtime, isolation,
     memory:draft.members.some(m => !!m.memoryResourceIds?.length || (m.memoryWrite ?? 'off') !== 'off'),
   };
 }
 
-export function contextConstraint(v?: ExecutionDraft, memory = false) {
-  if (v && (v.members.length || v.collaboration !== 'single')) return '多智能体协作';
-  if (memory || v?.resources?.memory?.length) return '外部记忆';
-  if (v && (v.mode === 'plan' || typeof v.maxTokens === 'number' || typeof v.timeoutSeconds === 'number'))
-    return '当前执行设置';
-  return '';
-}
-
 export function runtimeSettingError(value: ExecutionDraft, scope: ContextScope) {
-  if (scope.runtime && scope.runtime !== 'agentscope') {
-    const unavailable = contextConstraint(value, scope.memory);
-    if (unavailable) return (scope.runtime === 'pi' ? 'Pi' : 'Google ADK') + ' 不支持' + unavailable + '，请调整配置或选择 AgentScope。';
+  const independent = scope.runtime === 'pi' || scope.runtime === 'google-adk';
+  const team = value.members.length > 0 || value.collaboration !== 'single';
+  if (scope.isolation !== 'execution') {
+    if (value.modelRoles) return '独立的决策和编排模型需要「仅执行时隔离」运行环境。';
+    if (team && (independent || scope.isolation === 'required')) return '当前运行环境不支持多智能体协作，请切换到「仅执行时隔离」。';
+    if (independent && (value.mode === 'plan' || value.maxTokens !== '' || value.timeoutSeconds !== ''))
+      return '当前运行环境不支持此执行设置，请切换到「仅执行时隔离」。';
+  }
+  if (independent || value.modelRoles || scope.isolation === 'execution') {
+    if (scope.memory || value.resources?.memory?.length) return '当前执行方式不支持外部记忆，请移除记忆绑定。';
+    if (value.leader) return '当前执行方式仅支持主智能体作为团队负责人。';
+    if (value.maxTokens !== '' && value.maxTokens > 0) return '当前执行方式不支持单独设置 Token 上限，请清空后保存。';
   }
   return nativeContextError(value, scope);
 }
@@ -44,14 +43,10 @@ export function hasCompaction(value?: Overrides) {
   return !!(value?.harnessCompaction || value?.adkCompaction || value?.piCompaction);
 }
 
-export function contextUnavailable(value: ExecutionDraft, {runtime = 'agentscope', isolation, managed}: ContextScope) {
+export function contextUnavailable(value: ExecutionDraft, {isolation, memory}: ContextScope) {
   if (!isolation) return '尚未确认运行环境，暂时无法调整压缩设置。';
   if (isolation !== 'execution') return '当前运行环境不支持自定义压缩设置。';
-  if (runtime === 'agentscope' && (managed || value.mode === 'plan' || value.collaboration === 'teams'
-    || typeof value.timeoutSeconds === 'number' || typeof value.maxTokens === 'number'
-    || value.resources?.memory?.length)) {
-    return '此配置由 AgentScope 原生服务管理上下文，无法使用 Harness 的压缩设置。';
-  }
+  if (memory || value.resources?.memory?.length) return '当前执行方式不支持外部记忆，请移除记忆绑定。';
   return '';
 }
 

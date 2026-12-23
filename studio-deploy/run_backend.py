@@ -14,7 +14,7 @@ CONFIG = {
     "mcp": "studio-mcp/config",
     "sandbox": "studio-sandbox/config",
     "observability": "studio-observability/config",
-    "eval": "studio-eval-java/config",
+    "eval": "studio-eval-java/src/main/resources/application.yaml",
     **{
         role: f"studio-agent-java/config/{role}"
         for role in ("control", "dataplane", "scheduler", "gateway", "runtime")
@@ -93,37 +93,19 @@ def _unique_object(pairs):
     return obj
 
 
-def _endpoint(address):
-    uri = urlsplit(_origin(address))
-    host = uri.hostname.rstrip(".")
-    return uri.scheme, "localhost" if host in LOOPBACK else host, uri.port or (443 if uri.scheme == "https" else 80)
-
-
-def _native_integration(env):
-    """Only the execution platform may connect to a separate Managed Service."""
-    try:
-        with Path(env[NATIVE_FILE]).open("rb") as stream:
-            content = stream.read(65537)
-        if len(content) > 65536:
-            raise ValueError()
-        config = json.loads(content, object_pairs_hook=_unique_object)
-        if (config.keys() - {*NATIVE_ORIGINS, "token", "internalToken", "scopes"}
-                or config.get("scopes", []) != []):
-            raise ValueError()
-        gateway = _endpoint(env["STUDIO_TRUSTED_GATEWAY_ORIGIN"])
-        for key, setting in NATIVE_ORIGINS.items():
-            address = _origin(config[key])
-            if _endpoint(address) == gateway:
-                raise ValueError()
-            if (setting in env or urlsplit(address).hostname not in LOOPBACK) and _origin(env[setting]) != address:
-                raise ValueError()
-        credentials = [config["token"], config["internalToken"], env[NATIVE_RESOURCE]]
-        if any(env.get(key) in credentials for key in ("STUDIO_MCP_PLATFORM_TOKEN", "STUDIO_EVAL_SERVICE_TOKEN",
-                                                        "STUDIO_OBS_PROXY_SECRET", "STUDIO_MYSQL_PASSWORD")):
-            raise ValueError()
-        return credentials
-    except (KeyError, TypeError, ValueError, OSError, AttributeError, RecursionError):
-        raise ValueError("Invalid or untrusted AgentScope native integration") from None
+def _evaluation_setting(service, key):
+    if key.startswith("STUDIO_EVAL_") and not key.startswith("STUDIO_EVAL_REPLAY_"):
+        if service == "platform":
+            return not key.startswith((
+                "STUDIO_EVAL_DB_", "STUDIO_EVAL_AUTH_", "STUDIO_EVAL_MIGRATION_",
+            )) and key != "STUDIO_EVAL_JUDGE_API_KEY"
+        return service == "eval" and key not in {"STUDIO_EVAL_SERVICE_TOKEN", "STUDIO_EVAL_URL"}
+    if service == "eval" and key.startswith(("STUDIO_", "BUILDER_", "AISTIO_")):
+        return key.startswith("STUDIO_LOG_") or key in {
+            "STUDIO_ENV", "STUDIO_SNOWFLAKE_NODE", "STUDIO_PLATFORM_URL", "STUDIO_PLATFORM_TOKEN",
+            "STUDIO_OBSERVABILITY_URL", "STUDIO_OBSERVABILITY_TOKEN", "STUDIO_OBS_PROXY_SECRET",
+        }
+    return True
 
 
 def service_environment(service, values):
@@ -139,12 +121,14 @@ def service_environment(service, values):
     env = {
         key: value for key, value in values.items()
         if not key.startswith(("STUDIO_SESSION_SANDBOX_", "STUDIO_SKILL_SANDBOX_", "SKILL_SANDBOX_"))
+        and (service in {"platform", "observability"} or key != "STUDIO_OBS_TURN_SECRET")
         and key != SCRIPT_CALLER_KEY and (service == "runtime" or key not in RUNTIME_PAIR)
         and (service == "platform" or key != "STUDIO_OFFICIAL_INTEGRATION_FILE")
-        and (service == "runtime" or key not in {"STUDIO_RUNTIME_REDIS_FILE", "STUDIO_RUNTIME_STORAGE_FILE"})
+        and (service == "runtime" or key not in {"STUDIO_RUNTIME_REDIS_FILE", "STUDIO_RUNTIME_STORAGE_FILE",
+                                                 "STUDIO_RUNTIME_SECRETS_DIR"})
         and (service == "platform" or key != "STUDIO_PLATFORM_REDIS_FILE")
         and key not in {"STUDIO_PI_NODE", "STUDIO_PI_SDK_DIR"}
-        and key not in NATIVE_KEYS
+        and key not in NATIVE_KEYS and key != "STUDIO_AGENT_NATIVE_TOOLS" and _evaluation_setting(service, key)
     }
     if service not in {"platform", "runtime"}:
         return env
@@ -194,9 +178,6 @@ def service_environment(service, values):
     else:
         host = env.get("STUDIO_PLATFORM_BIND_ADDRESS")
         credentials.extend(_platform_integration(env))
-        if mode == "execution" and not NATIVE_KEYS.isdisjoint(values):
-            env.update({key: values[key] for key in NATIVE_KEYS if key in values})
-            credentials.extend(_native_integration(env))
         if scripts:
             allowed.update(SCRIPT_NODE)
             credentials.append(values.get("SKILL_SANDBOX_AUTH_KEY"))
@@ -217,7 +198,10 @@ def service_environment(service, values):
 def profile_values(service, profile, private_file, inherited):
     if profile not in {"development", "test", "production"}:
         raise ValueError("STUDIO_ENV must be development, test or production")
-    values = read_env(ROOT / CONFIG[service] / f"{profile}.env")
+    # Spring Config Data owns YAML, profile selection and deployment overrides.
+    # Re-exporting its defaults here would give them environment-variable priority.
+    source = ROOT / CONFIG[service]
+    values = {} if source.suffix == ".yaml" else read_env(source / f"{profile}.env")
     if private_file:
         values.update(read_env(private_file))
     values.update(inherited)

@@ -4,6 +4,7 @@ import static io.agentstudio.platform.persistence.Jdbc.*;
 
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.identity.WorkspaceScope;
+import io.agentstudio.platform.validation.DirectoryPageSize;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -20,20 +21,24 @@ public record ResourceEntry(
     }
 
     public Object read(WorkspaceScope scope) throws Exception {
-        return accounts.db.read(
+        List<Map<String, Object>> snapshot = accounts.db.read(
                 connection -> {
                     var args = new ArrayList<Object>();
                     long now = System.currentTimeMillis();
                     String authority = scope.authority(args, now);
-                    var rows = rows(connection, query(authority), args.toArray());
+                    var rows = rows(connection, query(authority, mcp.workspaces.directoryCache != null), args.toArray());
                     scope.verify(connection, rows, now);
-                    var actor = Accounts.actor(rows.get(0), scope.sessionHash());
-                    return present(actor, rows);
+                    return rows;
                 });
+        return present(Accounts.actor(snapshot.get(0), scope.sessionHash()), snapshot);
     }
 
     public static String query(String authority) {
-        // Rank IDs before fetching documents so only the first 12 per directory cross the wire.
+        return query(authority, false);
+    }
+
+    private static String query(String authority, boolean indexedMcp) {
+        // Rank IDs before fetching documents so only first-page records per directory cross the wire.
         return "WITH authority AS ("
                 + authority
                 + "), eligible AS (SELECT r.id,r.kind,r.revision,r.created_at AS"
@@ -52,11 +57,15 @@ public record ResourceEntry(
                 + " BY section ORDER BY CASE WHEN section='homes' THEN home_created_at END,CASE"
                 + " WHEN section='skills' THEN home_created_at WHEN section='mcp' THEN created_at"
                 + " END DESC,id) AS position_in_list FROM eligible e) SELECT"
-                + " a.*,q.*,CASE WHEN q.section IN ('homes','mcp') THEN v.body_json END AS body_json,"
+                + " a.*,q.*,"
+                + (indexedMcp
+                        ? "CASE WHEN q.section='homes' THEN v.body_json END AS body_json,"
+                                + "CASE WHEN q.section='mcp' THEN v.body_json END AS body_root,"
+                        : "CASE WHEN q.section IN ('homes','mcp') THEN v.body_json END AS body_json,")
                 + "v.content_hash,pv.body_json AS publication,"
                 + WorkspaceDirectory.Directory.SKILLS.columns
                 + " FROM authority a"
-                + " LEFT JOIN ranked q ON q.position_in_list<=12 LEFT JOIN"
+                + " LEFT JOIN ranked q ON q.position_in_list<=" + DirectoryPageSize.DEFAULT + " LEFT JOIN"
                 + " studio_res_version_view v ON v.id=q.version_id"
                 + " LEFT JOIN " + WorkspaceDirectory.Directory.SKILLS.relation
                 + " LEFT JOIN (studio_res_item_view"
@@ -75,8 +84,8 @@ public record ResourceEntry(
         }
         var result = new LinkedHashMap<String, Object>();
         result.put("actor", accounts.me(actor));
-        result.put("skills", skills.directoryPage(page(groups, "skills"), 1, 12));
-        result.put("mcp", mcp.workspaces.directoryPage(page(groups, "mcp"), 1, 12));
+        result.put("skills", skills.directoryPage(page(groups, "skills"), 1, DirectoryPageSize.DEFAULT));
+        result.put("mcp", mcp.workspaces.directoryPage(page(groups, "mcp"), 1, DirectoryPageSize.DEFAULT));
         var homes = page(groups, "homes");
         if (homes.total() == homes.items().size()) {
             var items = new ArrayList<>();

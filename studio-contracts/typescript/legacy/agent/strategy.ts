@@ -2,9 +2,15 @@ import { z } from 'zod';
 
 const executionNumber = (min: number, max: number) =>
   z.union([z.number().int().min(min).max(max), z.literal('')]);
+export const modelRolesSchema = z.object({
+  decisionType: z.literal('llm'),
+  decisionDeploymentId: z.uuid().optional(),
+  orchestrationDeploymentId: z.uuid().optional(),
+}).strict();
 // Blank limits inherit the platform default. An explicit zero token budget stays zero.
 export const agentExecutionSchema = z.object({
   mode: z.enum(['react', 'plan']),
+  modelRoles: modelRolesSchema.optional(),
   collaboration: z.enum(['single', 'supervisor', 'teams']),
   leader: z.string().regex(/^[A-Za-z0-9_-]{0,57}$/),
   replan: z.boolean(), showProgress: z.boolean(), shareProgress: z.boolean(),

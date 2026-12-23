@@ -24,7 +24,7 @@ import java.util.concurrent.atomic.AtomicReference;
 class SkillBuilderApiTest {
     static final String INSTRUCTION = """
             {"reply":"已拟好订单检查流程","changes":{"name":"订单检查","description":"检查订单字段",
-             "skillType":"instruction","files":[{"path":"SKILL.md","content":"# 订单检查\\n校验金额。"}]}}
+             "files":[{"path":"SKILL.md","content":"# 订单检查\\n校验金额。"}]}}
             """;
     private SkillWorkspaceApiTest workspace;
     private Accounts.Actor actor;
@@ -41,14 +41,18 @@ class SkillBuilderApiTest {
         workspace = new SkillWorkspaceApiTest();
         workspace.setup();
         actor = workspace.fixture.actor;
-        examples = JSON.readTree(Files.readString(
-                Path.of("../studio-contracts/fixtures/skill-builder.json")));
+        Path contract = Path.of("studio-contracts/fixtures/skill-builder.json");
+        examples = JSON.readTree(Files.readString(Files.isRegularFile(contract) ? contract : Path.of("..").resolve(contract)));
         request = examples.get("generate").deepCopy();
         builder = new SkillBuilderApi(workspace.api, (owner, deployment, prompt, input, token) -> {
             count.incrementAndGet();
             assertEquals(actor, owner);
             assertEquals(request.get("deploymentId").asText(), deployment);
             assertTrue(prompt.contains("STUDIO_INPUT"));
+            assertTrue(prompt.contains("先读 SKILL.md"));
+            assertTrue(prompt.contains("按相对路径请求沙箱运行"));
+            assertFalse(prompt.contains("skillType"));
+            assertFalse(prompt.contains("entrypoint"));
             assertNotEquals(key, token);
             context.set(JSON.readTree(input));
             return output.get();
@@ -67,6 +71,8 @@ class SkillBuilderApiTest {
         var first = builder.generate(actor, key, request);
         assertEquals(key, first.path("requestKey").asText());
         assertEquals("订单检查", first.at("/document/name").asText());
+        assertFalse(first.path("document").has("skillType"));
+        assertFalse(first.path("document").has("entrypoint"));
         assertEquals(request.path("history"), context.get().path("history"));
         assertEquals(request.path("materials"), context.get().path("materials"));
         assertFalse(context.get().has("deploymentId"));
@@ -94,10 +100,12 @@ class SkillBuilderApiTest {
 
     @Test
     void optimizationPreservesFilesAndPolicyAndChecksSourceBeforeDispatch() throws Exception {
-        var doc = workspace.doc("script").put("entrypoint", "scripts/main.py")
+        var doc = JSON.createObjectNode().put("name", "订单").put("description", "校验金额")
+                .put("entrypoint", "scripts/main.py")
                 .put("pythonTarget", "py311").put("policyVersionId", id());
         var binary = SkillWorkspaceFiles.file("assets/data.bin", new byte[] {(byte) 0xff, 0});
-        doc.withArray("files").add(binary).add(workspace.fixture.file("scripts/main.py", "print(1)"));
+        doc.putArray("files").add(workspace.fixture.file("SKILL.md", "# 校验金额"))
+                .add(binary).add(workspace.fixture.file("scripts/main.py", "print(1)"));
         var state = workspace.detail(workspace.save(doc, "original"));
         request.putObject("source").set("id", state.get("id"));
         request.withObject("source").put("contentDigest", "0".repeat(64));
@@ -105,13 +113,18 @@ class SkillBuilderApiTest {
                 () -> builder.generate(actor, key, request)).getMessage());
         assertEquals(0, count.get());
         request.withObject("source").set("contentDigest", state.get("contentDigest"));
+        // Trial settings belong to the user's local draft, not the published or saved snapshot.
+        request.set("draft", doc);
         output.set("""
                 {"reply":"脚本按订单金额校验","changes":{"files":[
                     {"path":"scripts/main.py","content":"print(STUDIO_INPUT.get('total'))"}]}}
                 """);
         var draft = builder.generate(actor, key, request).path("document");
-        for (String field : List.of("name", "skillType", "policyVersionId", "pythonTarget", "entrypoint"))
+        for (String field : List.of("name", "policyVersionId", "pythonTarget", "entrypoint"))
             assertEquals(doc.path(field), draft.path(field));
+        assertFalse(draft.has("skillType"));
+        for (String field : List.of("skillType", "entrypoint", "pythonTarget", "policyVersionId"))
+            assertFalse(context.get().path("draft").has(field));
         assertEquals(binary, draft.at("/files/1"));
         assertEquals("print(1)", context.get().at("/draft/files/2/content").asText());
         assertFalse(context.get().at("/draft/files/1").has("content"));
@@ -119,7 +132,6 @@ class SkillBuilderApiTest {
         assertFalse(context.get().toString().contains("contentBase64"));
         ObjectNode latest = draft.deepCopy();
         latest.withArray("files").remove(1);
-        latest.remove("policyVersionId");
         request.set("draft", latest);
         output.set("""
                 {"reply":"已调整说明","changes":{"description":"校验金额是否为零"}}
@@ -136,16 +148,49 @@ class SkillBuilderApiTest {
     }
 
     @Test
-    void newScriptCarriesTheGuestEntrypointAndNoApproval() throws Exception {
+    void oversizedDebugFileStaysProtectedWithoutBlockingDocumentationChanges() throws Exception {
+        var draft = JSON.createObjectNode().put("name", "订单").put("description", "核验金额")
+                .put("entrypoint", "scripts/large.py").put("pythonTarget", "py312");
+        draft.putArray("files").add(workspace.fixture.file("SKILL.md", "# 订单"))
+                .add(workspace.fixture.file("scripts/large.py", "#" + "x".repeat(40_000)));
+        request.set("draft", draft);
         output.set("""
-                {"reply":"已创建候选","changes":{"name":"订单","description":"计算总额","skillType":"script",
-                "entrypoint":"scripts/main.py","files":[{"path":"SKILL.md","content":"# 计算订单总额"},
-                {"path":"scripts/main.py","content":"print(STUDIO_INPUT.get('total', 0))"}]}}
+                {"reply":"调整说明","changes":{"files":[{"path":"SKILL.md","content":"# 核验订单"}]}}
+                """);
+        var updated = builder.generate(actor, key, request).path("document");
+        assertEquals("scripts/large.py", updated.path("entrypoint").asText());
+        assertFalse(context.get().at("/draft/files/1").has("content"));
+        assertEquals(draft.at("/files/1/contentBase64"), updated.at("/files/1/contentBase64"));
+        output.set("""
+                {"reply":"覆盖文件","changes":{"files":[{"path":"scripts/large.py","content":"print(1)"}]}}
+                """);
+        assertThrows(Failure.class, () -> builder.generate(actor, id(), request));
+    }
+
+    @Test
+    void multipleScriptsRemainFilesWithoutAnExecutionChoiceAcrossTurns() throws Exception {
+        output.set("""
+                {"reply":"已创建候选","changes":{"name":"订单","description":"计算总额","files":[
+                {"path":"SKILL.md","content":"# 订单\\n核验金额时用 scripts/check.py，求和时用 scripts/sum.py。"},
+                {"path":"scripts/check.py","content":"print(STUDIO_INPUT['total'] >= 0)"},
+                {"path":"scripts/sum.py","content":"print(sum(STUDIO_INPUT['items']))"}]}}
                 """);
         var document = builder.generate(actor, key, request).path("document");
-        assertEquals("py312", document.path("pythonTarget").asText());
-        assertEquals("scripts/main.py", document.path("entrypoint").asText());
+        assertEquals(3, document.path("files").size());
+        assertFalse(document.has("skillType"));
+        assertFalse(document.has("entrypoint"));
         assertFalse(document.has("policyVersionId"));
+        request.set("draft", document);
+        output.set("""
+                {"reply":"已调整金额校验","changes":{"files":[
+                {"path":"scripts/check.py","content":"print(STUDIO_INPUT['total'] > 0)"}]}}
+                """);
+        var updated = builder.generate(actor, id(), request).path("document");
+        assertEquals(document.at("/files/0"), updated.at("/files/0"));
+        assertNotEquals(document.at("/files/1"), updated.at("/files/1"));
+        assertEquals(document.at("/files/2"), updated.at("/files/2"));
+        assertFalse(updated.has("entrypoint"));
+        assertFalse(updated.has("policyVersionId"));
         assertEquals(0, workspace.fixture.writes.get());
     }
 
@@ -173,11 +218,17 @@ class SkillBuilderApiTest {
 
     @Test
     void invalidModelResponsesNeverWriteOrGrantPermissionAndErrorsReplay() throws Exception {
-        request.set("draft", workspace.doc("instruction"));
+        request.set("draft", SkillBuilderProposal.prepare(request, null).answer(INSTRUCTION, key).get("document"));
         for (String raw : List.of("invalid", INSTRUCTION + "{}", "{}", """
                 {"reply":"ok","changes":{},"changes":{}}
                 """, """
                 {"reply":"ok","changes":{"policyVersionId":"selected-by-model"}}
+                """, """
+                {"reply":"ok","changes":{"entrypoint":"scripts/main.py"}}
+                """, """
+                {"reply":"ok","changes":{"pythonTarget":"py312"}}
+                """, """
+                {"reply":"ok","changes":{"skillType":"other"}}
                 """, """
                 {"reply":"ok","changes":{"files":[{"path":"../a.py","content":"x"}]}}
                 """, """

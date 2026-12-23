@@ -9,6 +9,7 @@ import java.util.*;
 /** Validates the supported fixed supervisor topology before any resources are loaded. */
 public final class CompiledTeamDefinition {
     public static final String FILE = "studio/fixed-team.json";
+    public static final String MODEL_ROLES = "studio/model-roles.json";
 
     public static void validateCompiled(JsonNode team) {
         if (!new io.agentstudio.contracts.ContractValidator("fixed-team.v1.schema.json")

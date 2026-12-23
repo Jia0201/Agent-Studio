@@ -4,7 +4,6 @@ CREATE TABLE studio_skill_detail (
   skill_id VARCHAR(64) COMMENT '草稿对应的技能标识',
   skill_name VARCHAR(120) NOT NULL COMMENT '技能名',
   summary_text MEDIUMTEXT COMMENT '用途说明',
-  skill_type VARCHAR(24) NOT NULL COMMENT '指令或脚本类型',
   publish_state VARCHAR(16) NOT NULL COMMENT '草稿或发布状态',
   base_revision BIGINT UNSIGNED COMMENT '编辑所基于的发布修订',
   published_revision BIGINT UNSIGNED COMMENT '草稿对应的已发布修订',
@@ -15,13 +14,11 @@ CREATE TABLE studio_skill_detail (
   entrypoint VARCHAR(240) COMMENT '脚本入口',
   python_target VARCHAR(240) COMMENT '目标版本',
   policy_version_id VARCHAR(240) COMMENT '执行策略版本',
-  execution_mode VARCHAR(32) COMMENT '正式版执行模式',
   create_time DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '本行创建时间',
   update_time DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3) COMMENT '本行修改时间',
   CONSTRAINT pk_id PRIMARY KEY (id),
   UNIQUE KEY uk_version_id (version_id),
-  KEY idx_skill_id (skill_id),
-  KEY idx_skill_type_publish_state (skill_type,publish_state)
+  KEY idx_skill_id (skill_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin COMMENT='技能草稿与发布文件包索引';
 
 CREATE TABLE studio_skill_file (

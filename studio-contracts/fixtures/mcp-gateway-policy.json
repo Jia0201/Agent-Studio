@@ -1,0 +1,116 @@
+{
+  "valid": {
+    "rateLimit": {
+      "enabled": false
+    },
+    "limits": {
+      "timeoutMs": 5000,
+      "maxResponseBytes": 1048576,
+      "maxCatalogTools": 128
+    },
+    "access": {
+      "exactEndpointMatch": true,
+      "httpsOnlyWithLoopbackException": true,
+      "followRedirects": false,
+      "platformAuthentication": true,
+      "readOnlyApprovalRequired": true,
+      "scopedBindings": true
+    },
+    "endpoints": [
+      {
+        "endpoint": "http://127.0.0.1:8010/***",
+        "tools": []
+      },
+      {
+        "endpoint": "https://example.org/mcp",
+        "tools": [
+          "get-id",
+          "search"
+        ]
+      }
+    ],
+    "approvedHttpToolCount": 0,
+    "listener": {
+      "port": 18105,
+      "bindScope": "loopback",
+      "maxThreads": 16,
+      "maxConnections": 64,
+      "connectionTimeoutMs": 10000
+    }
+  },
+  "invalid": [
+    [
+      "rateLimit.enabled",
+      true
+    ],
+    [
+      "access.followRedirects",
+      true
+    ],
+    [
+      "access.platformAuthentication",
+      false
+    ],
+    [
+      "limits.timeoutMs",
+      0
+    ],
+    [
+      "approvedHttpToolCount",
+      -1
+    ],
+    [
+      "endpoints.0.endpoint",
+      "http://example.org/mcp"
+    ],
+    [
+      "endpoints.0.endpoint",
+      "https://example.org/private/path"
+    ],
+    [
+      "endpoints.0.endpoint",
+      "https://example.org/mcp?query=value"
+    ],
+    [
+      "endpoints.0.tools",
+      [
+        "lookup",
+        "lookup"
+      ]
+    ],
+    [
+      "endpoints.0.tools",
+      [
+        "invalid/name"
+      ]
+    ],
+    [
+      "endpoints.0.credentialRef",
+      "unexpected"
+    ],
+    [
+      "unexpected",
+      "field"
+    ],
+    [
+      "listener.port",
+      65536
+    ],
+    [
+      "listener.bindScope",
+      "wrong"
+    ],
+    [
+      "listener.maxConnections",
+      -1
+    ],
+    [
+      "listener.maxThreads",
+      0
+    ],
+    [
+      "listener.connectionTimeoutMs",
+      0
+    ]
+  ]
+}

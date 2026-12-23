@@ -11,6 +11,7 @@ import io.agentscope.core.message.ToolUseBlock;
 import io.agentscope.core.middleware.ModelCallInput;
 import io.agentscope.core.tool.AgentTool;
 import io.agentscope.core.tool.ToolCallParam;
+import io.agentstudio.agent.runtime.support.SkillCatalogSupport;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import reactor.core.publisher.Mono;
@@ -90,14 +91,20 @@ final class NativeToolTurn {
                         ? " Use from studio_egress import save_artifact and save_artifact(name, data) for outputs." : ""));
         for (var skill : reply.get("skills")) {
             String name = skill.path("toolName").asText("");
+            boolean selectPath = skill.path("selectPath").booleanValue();
             if (!name.matches("[A-Za-z][A-Za-z0-9_-]{0,63}") || RESERVED.contains(name)
+                    || skill.has("selectPath") && !selectPath
                     || !skill.path("description").isTextual()) throw invalid();
-            add(name, skill.get("description").textValue());
+            add(name, skill.get("description").textValue(), selectPath);
         }
     }
 
     private void add(String name, String description) {
-        if (tools.putIfAbsent(name, new Tool(name, description)) != null) throw invalid();
+        add(name, description, false);
+    }
+
+    private void add(String name, String description, boolean selectPath) {
+        if (tools.putIfAbsent(name, new Tool(name, description, selectPath)) != null) throw invalid();
     }
 
     void register() {
@@ -173,16 +180,19 @@ final class NativeToolTurn {
     private final class Tool implements AgentTool {
         private final String name;
         private final String description;
+        private final boolean selectPath;
 
-        Tool(String name, String description) {
+        Tool(String name, String description, boolean selectPath) {
             this.name = name;
             this.description = description;
+            this.selectPath = selectPath;
         }
 
         @Override public String getName() { return name; }
         @Override public String getDescription() { return description; }
 
         @Override public Map<String, Object> getParameters() {
+            if (selectPath) return SkillCatalogSupport.pathParameters();
             Map<String, Object> string = Map.of("type", "string");
             Map<String, Object> properties = switch (name) {
                 case READ -> Map.of("id", string, "offset", Map.of("type", "integer", "minimum", 0));
@@ -202,7 +212,10 @@ final class NativeToolTurn {
                         && args.get("text") instanceof String text && text.getBytes(StandardCharsets.UTF_8).length <= 65536;
                 case PYTHON -> args.size() == 1 && args.get("code") instanceof String code && !code.isBlank()
                         && code.indexOf(0) < 0 && code.getBytes(StandardCharsets.UTF_8).length <= 16384;
-                default -> args.size() == 1 && args.get("input") instanceof Map<?, ?>;
+                default -> args.get("input") instanceof Map<?, ?> && (selectPath
+                        ? args.size() == 2 && args.get("path") instanceof String path
+                                && SkillCatalogSupport.validSelectionPath(path)
+                        : args.size() == 1);
             };
             if (!valid) throw invalid();
         }
@@ -210,7 +223,9 @@ final class NativeToolTurn {
         @Override public Mono<ToolResultBlock> callAsync(ToolCallParam param) {
             return Mono.defer(() -> {
                 claim(this, param);
-                return client.invoke(context.getSessionId(), grant, run, name, param.getInput())
+                // Only the native callback protocol wraps the model's {path, input} in arguments.input.
+                Map<String, Object> arguments = selectPath ? Map.of("input", param.getInput()) : param.getInput();
+                return client.invoke(context.getSessionId(), grant, run, name, arguments)
                         .map(result -> ToolResultBlock.text(result.isTextual() ? result.textValue() : result.toString()))
                         .doOnError(error -> unknown = true).doOnCancel(() -> unknown = true);
             });

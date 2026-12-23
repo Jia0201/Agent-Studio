@@ -26,6 +26,16 @@
       "type": "object",
       "description": "The platform validates nested keys for secrets and enforces a serialized size of at most 65536 bytes."
     },
+    "selectedInput": {
+      "description": "Only for a frozen selectPath binding. The platform verifies the chosen path against the pinned Skill and the execution policy before dispatch.",
+      "type": "object",
+      "required": ["path", "input"],
+      "additionalProperties": false,
+      "properties": {
+        "path": {"$ref": "#/$defs/path", "type": "string", "pattern": "^(?!.*[\\u0000-\\u001f\\u007f])\\S(?:.*\\S)?$"},
+        "input": {"$ref": "#/$defs/input"}
+      }
+    },
     "bindings": {
       "title": "Frozen studio/skill-scripts.json",
       "type": "array", "minItems": 1, "uniqueItems": true,
@@ -37,7 +47,8 @@
           "name": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$", "not": {"const": "load_skill_through_path"}},
           "resourceVersionId": {"$ref": "#/$defs/identifier"},
           "packageHash": {"$ref": "#/$defs/hash"},
-          "description": {"type": "string", "pattern": "\\S"}
+          "description": {"type": "string", "pattern": "\\S"},
+          "selectPath": {"const": true}
         }
       }
     },

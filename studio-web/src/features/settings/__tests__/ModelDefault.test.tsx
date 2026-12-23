@@ -58,6 +58,7 @@ beforeEach(() => {
   current = { deploymentId: null, models };
   get = () => Response.json(current);
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    if (url.startsWith('/api/deployments?')) return Response.json({ items: deployments, total: deployments.length, page: 1, pageSize: 12 });
     if (url === '/api/deployments') return Response.json(deployments);
     if (url === '/api/provider-catalog') return Response.json({ providers: [] });
     if (url !== '/api/model-default') throw new Error('Unexpected API ' + url);
@@ -95,8 +96,7 @@ async function render(node: ReactNode) {
 }
 
 function manager() {
-  return render(<Configuration actor={actor} topbar={toolbar}
-    deployments={deployments} refresh={async () => {}} notify={() => {}} />);
+  return render(<Configuration actor={actor} refresh={async () => {}} notify={() => {}} />);
 }
 
 function button(name: string) {

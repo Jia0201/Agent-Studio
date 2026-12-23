@@ -4,6 +4,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import io.agentstudio.eval.config.EvalProperties;
+import io.agentstudio.eval.config.EvalSettings;
+import io.agentstudio.eval.context.EvalScope;
 import io.agentstudio.eval.security.EvalAccessGuard;
 import io.agentstudio.eval.security.SecretScrubber;
 
@@ -13,9 +16,11 @@ import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 class EvalMigrationTest {
+    private final EvalSettings.Database database = new EvalProperties(Map.of()).database();
     private static final String SOURCE = "studio_eval_old";
     private static final List<String> SECRETS = List.of("synthetic-credential");
     private static final EvalScope SCOPE = new EvalScope("t", "s", "a");
@@ -104,11 +109,11 @@ class EvalMigrationTest {
 
     @Test
     void dryRunAndCopyVerifyAllSevenTablesBeforeCommit() throws Exception {
-        var preview = EvalMigration.migrate(db, SOURCE, false, SECRETS);
+        var preview = EvalMigration.migrate(db, SOURCE, false, SECRETS, database);
         assertEquals(7, preview.businessRows());
         assertTrue(preview.sha256().matches("[0-9a-f]{64}"));
         assertEquals(0, scalar("SELECT count(*) FROM studio_eval_value_node"));
-        assertEquals(preview, EvalMigration.migrate(db, SOURCE, true, SECRETS));
+        assertEquals(preview, EvalMigration.migrate(db, SOURCE, true, SECRETS, database));
         assertEquals(4, scalar("SELECT count(DISTINCT root_id) FROM studio_eval_value_node"));
         assertEquals(2, scalar("SELECT id FROM studio_eval_suite_version"));
         assertEquals(200, scalar("SELECT updated_at_ms FROM studio_eval_suite"));
@@ -122,7 +127,7 @@ class EvalMigrationTest {
                 scalar(
                         "SELECT count(*) FROM studio_eval_old.studio_eval_suite WHERE body_json"
                             + " LIKE '%synthetic-credential%'"));
-        var repo = new EvalRepository(db, new EvalOrm(db));
+        var repo = new EvalRepository(db, EvalOrm.standalone(db, database));
         var suite = repo.getSuite(SCOPE, "s1");
         assertEquals(suite, repo.getSuiteVersion(SCOPE, "v1"));
         assertEquals(
@@ -140,7 +145,7 @@ class EvalMigrationTest {
         assertEquals("trace1", repo.getSkillRun(SCOPE, "run1").path("trace_id").asText());
         assertThrows(
                 IllegalStateException.class,
-                () -> EvalMigration.migrate(db, SOURCE, true, SECRETS));
+                () -> EvalMigration.migrate(db, SOURCE, true, SECRETS, database));
         assertEquals(preview.valueRows(), scalar("SELECT count(*) FROM studio_eval_value_node"));
     }
 
@@ -152,10 +157,10 @@ class EvalMigrationTest {
         }
         assertThrows(
                 IllegalStateException.class,
-                () -> EvalMigration.migrate(db, SOURCE, false, SECRETS));
+                () -> EvalMigration.migrate(db, SOURCE, false, SECRETS, database));
         assertThrows(
                 IllegalStateException.class,
-                () -> EvalMigration.migrate(db, SOURCE, true, SECRETS));
+                () -> EvalMigration.migrate(db, SOURCE, true, SECRETS, database));
         for (String table : EvalSchemaInitializer.REQUIRED_TABLES)
             assertEquals(0, scalar("SELECT count(*) FROM " + table));
     }
@@ -164,14 +169,14 @@ class EvalMigrationTest {
     void badSourceAndMalformedLateDataCannotCreatePartialCopy() throws Exception {
         assertThrows(
                 IllegalStateException.class,
-                () -> EvalMigration.migrate(db, "studio_eval_other.src", true, List.of()));
+                () -> EvalMigration.migrate(db, "studio_eval_other.src", true, List.of(), database));
         try (var c = db.getConnection();
                 var stmt = c.createStatement()) {
             stmt.execute("UPDATE studio_eval_old.studio_eval_skill_run SET body_json='invalid'");
         }
         assertThrows(
                 IllegalStateException.class,
-                () -> EvalMigration.migrate(db, SOURCE, true, SECRETS));
+                () -> EvalMigration.migrate(db, SOURCE, true, SECRETS, database));
         for (String table : EvalSchemaInitializer.REQUIRED_TABLES)
             assertEquals(0, scalar("SELECT count(*) FROM " + table));
     }

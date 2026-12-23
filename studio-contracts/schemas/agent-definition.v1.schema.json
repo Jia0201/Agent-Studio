@@ -166,6 +166,16 @@
       "additionalProperties": false,
       "required": ["mode","collaboration","leader","replan","showProgress","shareProgress","discussion","review","reassign","maxIterations","timeoutSeconds","maxTokens","steps","replans","parallelism","rounds"],
       "properties": {
+        "modelRoles": {
+          "type":"object","additionalProperties":false,"required":["decisionType"],
+          "properties":{
+            "decisionType":{"const":"llm"},
+            "decisionDeploymentId":{"type":"string","pattern":"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"},
+            "orchestrationDeploymentId":{"type":"string","pattern":"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"},
+            "decisionPin":{"$ref":"#/$defs/modelPin"},
+            "orchestrationPin":{"$ref":"#/$defs/modelPin"}
+          }
+        },
         "mode": {"enum":["react","plan"]},
         "collaboration": {"enum":["single","supervisor","teams"]},
         "leader": {"type":"string","pattern":"^[A-Za-z0-9_-]{0,57}$"},

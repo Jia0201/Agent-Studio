@@ -47,6 +47,7 @@ public final class SkillWorkspaceChecks {
     JsonNode capabilities(boolean sandboxConfigured) {
         return ConfigurationStore.JSON.valueToTree(
                 Map.of(
+                        "unifiedSkills", true,
                         "binaryUpload",
                         true,
                         "zipImport",
@@ -147,7 +148,7 @@ public final class SkillWorkspaceChecks {
                         "Skill 说明需要 1 至 50000 个字符");
             if (path.endsWith(".md")) markdown(path, text, files.keySet(), issues);
             if (path.endsWith(".py")) {
-                String target = document.path("pythonTarget").asText();
+                String target = document.path("pythonTarget").asText("py312");
                 if (!target.matches("py3(7|8|9|10|11|12|13|14)")) {
                     issue(issues, path, 1, 1, "PYTHON_TARGET_REQUIRED", "error", "请选择目标 Python 版本");
                     continue;
@@ -166,7 +167,7 @@ public final class SkillWorkspaceChecks {
                 }
             }
         }
-        if (document.path("skillType").asText().equals("script")) {
+        if (document.hasNonNull("entrypoint") && !document.path("entrypoint").asText().isBlank()) {
             String entry = document.path("entrypoint").asText();
             if (!entry.endsWith(".py") || !files.containsKey(entry))
                 issue(
@@ -176,7 +177,7 @@ public final class SkillWorkspaceChecks {
                         1,
                         "PYTHON_ENTRY_REQUIRED",
                         "error",
-                        "脚本型 Skill 需要有效的 Python 入口");
+                        "请选择包内存在的 Python 脚本");
         }
         boolean valid = true;
         for (var i : issues) if (i.path("severity").asText().equals("error")) valid = false;
@@ -259,7 +260,7 @@ public final class SkillWorkspaceChecks {
                                 "包内资源不存在：" + decoded);
                     else if (!runtimeAttachments
                             && path.equals("SKILL.md")
-                            && !target.equals("SKILL.md"))
+                            && !target.equals("SKILL.md") && !target.endsWith(".py"))
                         issue(
                                 issues,
                                 path,
@@ -440,7 +441,7 @@ public final class SkillWorkspaceChecks {
             if (file.path("path").asText().equals(path)) found = file;
         if (found == null) throw fail(404, "SKILL_FILE_NOT_FOUND");
         if (!path.endsWith(".py")) throw fail(422, "SKILL_FORMAT_LANGUAGE_UNSUPPORTED");
-        String target = document.path("pythonTarget").asText();
+        String target = document.path("pythonTarget").asText("py312");
         if (!target.matches("py3(7|8|9|10|11|12|13|14)")) throw fail(400, "PYTHON_TARGET_REQUIRED");
         String before = SkillWorkspaceFiles.text(SkillWorkspaceFiles.bytes(found));
         verify();

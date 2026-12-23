@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { SkillDocument, SkillFile } from '@agent-studio/contracts/skill-workspace';
 import { Download } from 'lucide-react';
-import { Button } from '@/shared/ui';
+import { Button, Select } from '@/shared/ui';
 import { downloadSkillFile, readText } from '../lib/skillFiles';
 import './skill-preview.css';
 
@@ -40,11 +40,7 @@ function diffLines(before: string, after: string) {
 function metadata(skill: SkillDocument) {
   return {
     名称: skill.name,
-    类型: skill.skillType === 'script' ? '脚本型' : '指令型',
     摘要: skill.description,
-    入口: skill.entrypoint,
-    Python: skill.pythonTarget,
-    执行环境: skill.policyVersionId,
   };
 }
 
@@ -55,7 +51,7 @@ function SkillMetadata({ document, baseline }: PreviewProps) {
     {(Object.keys(latest) as (keyof typeof latest)[]).map(label => {
       const before = original?.[label], after = latest[label];
       if (!before && !after) return null;
-      return <div key={label}>
+      return <div key={label} className="skill-preview-wide">
         <dt>{label}</dt>
         <dd>{original && before !== after
           ? <><del>{before || '未设置'}</del> → <ins>{after || '未设置'}</ins></>
@@ -129,12 +125,13 @@ export function SkillPreview({ document, baseline }: PreviewProps) {
     <SkillMetadata document={document} baseline={baseline} />
     {active ? <>
       <div className="skill-preview-files">
-        <select aria-label="预览文件" title={active.path} value={active.path}
-          onChange={event => setSelected(event.target.value)}>
-          {rows.map(({ path, change }) => <option key={path} value={path}>
-            {change ? change + ' · ' + path : path}
-          </option>)}
-        </select>
+        <div className="skill-preview-picker" title={active.path}>
+          <Select aria-label="预览文件" value={active.path} onValueChange={setSelected}>
+            {rows.map(({ path, change }) => <option key={path} value={path}>
+              {change ? change + ' · ' + path : path}
+            </option>)}
+          </Select>
+        </div>
         <span>{baseline ? `${changed.length} 个文件变更` : `${rows.length} 个文件`}</span>
         {active.after && <Button size="sm" variant="ghost" aria-label={'下载预览文件 ' + active.path}
           title="下载当前预览文件" onClick={() => active.after && downloadSkillFile(active.after)}>

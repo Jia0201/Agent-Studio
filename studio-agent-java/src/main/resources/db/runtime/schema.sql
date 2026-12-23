@@ -1,6 +1,7 @@
 -- MySQL 8.0. Apply only to a new, dedicated execution database with the gateway stopped.
 -- No imports from the platform, official AgentScope or legacy Pi databases.
--- Grant the runtime SELECT/INSERT on all five tables, UPDATE on runtime_session, runtime_run and runtime_checkpoint.
+-- Grant the runtime SELECT/INSERT on all tables, UPDATE on runtime_session, runtime_run,
+-- runtime_checkpoint and runtime_compaction_policy.
 CREATE TABLE runtime_session (
     id BIGINT NOT NULL PRIMARY KEY COMMENT '雪花主键',
     session_id VARCHAR(128) NOT NULL COMMENT '运行网关会话 ID',
@@ -59,4 +60,27 @@ CREATE TABLE runtime_checkpoint (
     create_time DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     update_time DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
     UNIQUE KEY uk_runtime_checkpoint (session_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE runtime_compaction_policy (
+    id BIGINT NOT NULL PRIMARY KEY COMMENT '雪花主键',
+    workspace_hash BINARY(32) NOT NULL COMMENT '租户和工作空间组合的摘要',
+    enabled TINYINT NOT NULL COMMENT '是否启用执行网关的原生压缩',
+    revision BIGINT NOT NULL COMMENT '工作空间内递增版本',
+    create_time DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    update_time DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+    UNIQUE KEY uk_compaction_workspace (workspace_hash),
+    CHECK (enabled IN (0,1)),
+    CHECK (revision BETWEEN 1 AND 9007199254740991)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE runtime_compaction_record (
+    id BIGINT NOT NULL PRIMARY KEY COMMENT '每次原生摘要回调一个雪花主键',
+    workspace_hash BINARY(32) NOT NULL COMMENT '租户和工作空间组合的摘要',
+    session_key BIGINT NOT NULL COMMENT '所属 runtime_session 主键',
+    run_id VARCHAR(128) NOT NULL COMMENT '关联 runtime_run 读取原子提交的终态',
+    engine_kind VARCHAR(16) NOT NULL COMMENT '底座标识',
+    create_time DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    KEY idx_compaction_recent (workspace_hash, create_time, id),
+    CHECK (engine_kind IN ('agentscope','pi','google-adk'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;

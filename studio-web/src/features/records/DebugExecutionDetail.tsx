@@ -1,3 +1,5 @@
+import { conversationFailure, failureMessage } from '@/features/agents/lib/conversationFailure';
+import { ErrorMessage } from '@/shared/ui';
 import { ChevronRight } from 'lucide-react';
 import type { Event } from '@/entries/java/api';
 import { eventType, type TraceNode } from '@/entries/java/evidence';
@@ -53,6 +55,7 @@ export function DebugExecutionDetail({ data, graph, node }: {
   node: TraceNode;
 }) {
   const isRoot = node.id === graph.root.id;
+  const failure = isRoot && conversationFailure(data.run);
   const connected = new Set<string>([node.id]);
   const pending = [node.id];
   for (let index = 0; index < pending.length; index++) {
@@ -79,7 +82,7 @@ export function DebugExecutionDetail({ data, graph, node }: {
       {isRoot && <AgentStatusBadge status={data.run.status}/>}
     </header>
     <dl className="od-facts">
-      <div><dt>调用模型</dt><dd>{models.length ? models.join('、') : '未采集'}</dd></div>
+      <div><dt>调用模型</dt><dd>{models.length ? models.join('、') : data.pending === 'steps' ? '读取中…' : '未采集'}</dd></div>
       <div><dt>耗时</dt><dd>{debugDuration(node) ?? '未采集'}</dd></div>
     </dl>
 
@@ -103,15 +106,15 @@ export function DebugExecutionDetail({ data, graph, node }: {
           <StepContent node={step}/>
         </details>
       </li>)}
-    </ol> : <p className="od-muted">暂无已采集的处理步骤。</p>}
+    </ol> : data.pending === 'steps' ? <p className="od-muted" role="status">正在读取处理步骤…</p>
+      : <p className="od-muted">暂无已采集的处理步骤。</p>}
 
     <section className="od-output">
       <h3>{isRoot ? '最终回复' : '输出内容'}</h3>
       {output === undefined ? <p className="od-muted">未采集</p>
         : output ? <MarkdownMessage text={output}/> : <p className="od-muted">回复为空</p>}
     </section>
-    {isRoot && (data.run.errorCode || data.run.safeMessage)
-      && <p role="alert" className="as-run-error">{data.run.safeMessage || data.run.errorCode}</p>}
+    {failure && <ErrorMessage message={failureMessage(failure)} />}
     <details className="od-secondary">
       <summary>执行技术标识</summary>
       <dl className="od-facts">
@@ -122,8 +125,9 @@ export function DebugExecutionDetail({ data, graph, node }: {
     </details>
     <details className="od-secondary">
       <summary>固定配置与原始事件</summary>
+      {data.pending && <p className="od-muted" role="status">正在读取固定配置与原始事件…</p>}
       {data.evidence && <pre>{json(data.evidence.configuration)}</pre>}
-      <pre>{json(data.events)}</pre>
+      {data.pending !== 'steps' && <pre>{json(data.events)}</pre>}
     </details>
   </section>;
 }

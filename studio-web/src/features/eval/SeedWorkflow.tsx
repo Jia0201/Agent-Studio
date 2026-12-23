@@ -9,6 +9,7 @@ import { chatModelLabel, modelDefaultQuery } from '@/shared/api/modelDefault';
 import { evalFetch, workbenchScope } from '@/shared/api/workbenchServices';
 import { clientUuid } from '@/shared/lib/uuid';
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Input, Select, Textarea } from '@/shared/ui';
+import { inputKey, shortName } from './caseName';
 import './seed-workflow.css';
 
 type Sample = Pick<EvalCaseItem, 'input' | 'expected_text' | 'rubrics'>;
@@ -21,10 +22,8 @@ type Props = {
   onSaved: (suite: EvalSuiteRecord) => void;
 };
 const steps = ['场景与资料', '种子集', '扩写测试集', '人工确认'];
-const inputKey = (value: string) => value.trim().replace(/\s+/g, ' ');
 const sensitive = /-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:sk-|gh[pousr]_)[a-z0-9_-]{16,}|\bbearer\s+[a-z0-9._~+/-]{12,}|(?:api[-_ ]?key|access[-_ ]?token|client[-_ ]?secret|password|密码|密钥)["']?\s*[=:：]\s*["']?[^\s"',}{]{6,}/i;
 const unknown = (cause: unknown) => (cause as {code?:string})?.code === 'EVALUATION_RESULT_UNKNOWN';
-const shortName = (text: string) => Array.from(inputKey(text)).slice(0,48).join('');
 
 function newItem(sample: Sample = {input:'', expected_text:'', rubrics:[]}): EvalCaseItem {
   return {

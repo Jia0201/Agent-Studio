@@ -1,21 +1,23 @@
 # 三引擎会话存储和 Redis
 
+后续变更见[三套底座的原生会话格式与 Redis 恢复缓存](2026-12-23-native-session-storage.md)。下文记录 12 月 16 日的实现和当时的验证结果。
+
 ## 迁移顺序
 
 1. 仅新增执行网关专库 `studio_runtime_test`。核对 MySQL 8.0、环境、连接身份、库及目标账号不存在，若重名停止。新库没有历史表可备份。切换前保留原预览制品及私密配置，已有平台、官方服务、观测和评测表均不改写。后续升级此库需在排空写入后做加密一致性备份、隔离恢复和游标核对。
-2. 使用独立建库身份在空库运行 [schema.sql](../../studio-agent-java/src/main/resources/db/runtime/schema.sql)，不在业务启动时建表。为当前可信来源配置独立运行账号，要求 TLS，对五张表授予 SELECT、INSERT，仅对 runtime_session、runtime_run、runtime_checkpoint 另授 UPDATE。保留独立 AES-256 密钥和唯一节点号。使用受信 SSH 隧道时本地仅绑定回环地址，远程直连要求校验服务器身份。
-3. 验证专库五张表、权限、会话加密、合成消息、重复派发、失败回退、游标续读、空闲回收和重建网关续聊。验收完成后再替换网关。停旧进程会丢失其仅存于内存的上下文，不能将旧 ID 或派发回执当作可恢复的消息。先排空旧会话，无法恢复的历史不自动重放。
+2. 使用独立建库身份在空库运行 [schema.sql](../../studio-agent-java/src/main/resources/db/runtime/schema.sql)，不在业务启动时建表。为当前可信来源配置独立运行账号，要求 TLS，对七张表授予 SELECT、INSERT，仅对 runtime_session、runtime_run、runtime_checkpoint 和 runtime_compaction_policy 另授 UPDATE。保留独立 AES-256 密钥和唯一节点号。生产远程直连要求校验服务器身份，测试专库的连接条件见[部署说明](../../studio-deploy/BACKENDS.md)。
+3. 验证专库七张表、权限、会话加密、合成消息、重复派发、失败回退、游标续读、空闲回收和重建网关续聊。验收完成后再替换网关。停旧进程会丢失其仅存于内存的上下文，不能将旧 ID 或派发回执当作可恢复的消息。先排空旧会话，无法恢复的历史不自动重放。
 4. 回退时阻止新建会话，排空并停止新实例，保留专库和密钥，恢复原配置和制品。旧制品不能续接已落库的新会话，需恢复新实例后按原引擎读取。Redis 通知失效时查询 MySQL 游标，不因缓存故障改变事件、权限或重发操作。
 
 ## 消息与当前上下文分开读取
 
-新装使用五表结构。先期三表测试库只有受控消息。停止写入后，先加密备份原三表并复核行数，执行 [增量安装](../../studio-agent-java/src/main/resources/db/runtime/upgrade-messages-checkpoints.sql)，将消息事件索引和当前恢复点填入新表。对两张新增表授 SELECT、INSERT，对 runtime_checkpoint 另授 UPDATE。保留旧表、原始 ID 和既有行。执行 [四项关联核对](../../studio-agent-java/src/main/resources/db/runtime/verify-messages-checkpoints.sql) 均为零后才允许新服务写入。DDL 独立提交，失败停止并核查。未开始新写入可直接切回原制品，已有新写入需停写，将当前恢复点核对并回填旧列后再回退。
+新装包含五张会话表和两张[对话压缩钩子表](2026-12-22-context-compaction-hook.md)。已有五表的库只需安装钩子增量。先期三表测试库只有受控消息。停止写入后，先加密备份原三表并复核行数，执行 [增量安装](../../studio-agent-java/src/main/resources/db/runtime/upgrade-messages-checkpoints.sql)，将消息事件索引和当前恢复点填入新表。对两张新增表授 SELECT、INSERT，对 runtime_checkpoint 另授 UPDATE。保留旧表、原始 ID 和既有行。执行 [四项关联核对](../../studio-agent-java/src/main/resources/db/runtime/verify-messages-checkpoints.sql) 均为零后才允许新服务写入。DDL 独立提交，失败停止并核查。未开始新写入可直接切回原制品，已有新写入需停写，将当前恢复点核对并回填旧列后再回退。
 
 runtime_message 按会话和顺序号索引用户及智能体消息，正文仅随事件加密保存在 runtime_event。事件还包含部分流式片段、工具事件和运行状态。runtime_checkpoint 每会话保留最近成功的原生状态。该状态用于续聊，用户查看历史不依赖压缩后的模型输入。未决操作保留运行号，不在重启后自动重试。
 
 ## 每次对话保留哪些内容
 
-平台的 `studio_agent_session` 负责列表、所有者和版本路由。网关会话的五表各有职责。runtime_session 固定租户、空间、用户、会话和底座版本，runtime_run 记录各轮受理与去重。消息、事件和恢复点按上节分开读取。[游标、分页和压缩参数](../../studio-contracts/docs/execution-isolation-v1.md)有独立约束。Redis 负责通知和部分热点查询缓存。进程执行一轮时需要工作内存，30 分钟空闲回收只影响热对象。成功终态和新恢复点同事务提交，失败或取消保留前一次成功状态。未决运行不自动重放。
+平台的 `studio_agent_session` 负责列表、所有者和版本路由。网关的五张核心会话表各有职责。runtime_session 固定租户、空间、用户、会话和底座版本，runtime_run 记录各轮受理与去重。消息、事件和恢复点按上节分开读取。[游标、分页和压缩参数](../../studio-contracts/docs/execution-isolation-v1.md)有独立约束。Redis 负责通知和部分热点查询缓存。进程执行一轮时需要工作内存，30 分钟空闲回收只影响热对象。成功终态和新恢复点同事务提交，失败或取消保留前一次成功状态。未决运行不自动重放。
 
 | 路径 | 下一轮从哪里恢复 | 记忆边界 |
 | --- | --- | --- |

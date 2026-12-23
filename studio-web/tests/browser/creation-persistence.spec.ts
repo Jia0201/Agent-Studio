@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import type { AgentDraftDefinition, CreateAgentApplication } from '@agent-studio/contracts/legacy/agent/applications';
+import type { AgentDraftDefinition, CreateAgentFromDraft } from '@agent-studio/contracts/legacy/agent/applications';
 import { appId, modelId, sessionId, uiFixture } from './ui-fixtures';
 import type { Draft } from '../../src/features/studio/builder/session';
 
@@ -21,7 +21,7 @@ async function configure(page: Page) {
 test('真实操场路由通过 POST 提交策略，刷新后通过 PATCH 保存变更（受控接口）', async ({ page }) => {
   await uiFixture(page);
   await page.route("**/agent-runtime/**", route => route.fulfill({json:{}, status:503}));
-  let posted:CreateAgentApplication|undefined;
+  let posted:CreateAgentFromDraft|undefined;
   let definition:AgentDraftDefinition;
   let rev = 1;
   const detail = () => ({
@@ -33,12 +33,9 @@ test('真实操场路由通过 POST 提交策略，刷新后通过 PATCH 保存�
     if(request.method() !== 'POST') return route.fallback();
     expect(request.headers()['idempotency-key']).toBeTruthy();
     posted = request.postDataJSON();
-    const {members, resources, ...execution} = posted!.execution!;
-    const common = { role:'worker', deploymentId:modelId, skillVersionIds:[], mcpConnectionIds:[] };
-    definition = {kind:posted!.kind,templateKey:posted!.templateKey, execution, members:[
-      {...common, name:'审核组', key:'main', systemPrompt:'审核', allowTargets:['member_' + members[0].id]},
-      {...common, name:members[0].name, key:'member_' + members[0].id, systemPrompt:members[0].role},
-    ]};
+    definition = posted!.definition;
+    expect(definition.members[0].allowTargets).toEqual([definition.members[1].key]);
+    expect(definition.members[1].systemPrompt).toBe('检查清单');
     return route.fulfill({status:201, json:detail()});
   });
   await page.route('**/api/agent-applications/' + appId, route => route.fulfill({json:detail()}));
@@ -51,17 +48,22 @@ test('真实操场路由通过 POST 提交策略，刷新后通过 PATCH 保存�
   });
   await page.setViewportSize({width:1440, height:900});
   await page.goto('/agents/new');
-  await page.getByRole('textbox', { name: /^名称/ }).fill('审核组');
+  await page.locator('#member-name').fill('审核组');
   await page.getByRole('button',{name:'Agent 模型'}).click();
   await page.getByRole('option', {name:/受控模型配置很长/}).click();
-  await configure(page);
-  await page.getByText('进阶配置',{exact:true}).click();
+  await page.getByText('计划执行',{exact:true}).click();
+  await page.getByRole('button',{name:'添加成员'}).click();
+  await page.locator('#member-name').fill('核对员');
+  await page.locator('#member-prompt').fill('检查清单');
+  await page.getByText('AI Teams',{exact:true}).click();
+  await page.getByRole('switch',{name:'共享任务进度'}).uncheck();
+  await page.locator('summary').filter({hasText:'执行限制'}).click();
   await page.getByRole('spinbutton',{name:'Token 上限'}).fill('0');
   await page.getByText('计划执行',{exact:true}).evaluate(el=>el.scrollIntoView({block:'start'}));
   await capture(page, 'wired-create-1440');
   await page.getByRole('button', { name:'创建智能体', exact:true }).click();
   await expect(page).toHaveURL(/agents\/overview/);
-  expect(posted).toMatchObject({kind:'multi',templateKey:'supervisor',execution:{mode:'plan',collaboration:'teams',maxTokens:0,shareProgress:false}});
+  expect(posted?.definition).toMatchObject({kind:'multi',templateKey:'supervisor',execution:{mode:'plan',collaboration:'teams',maxTokens:0,shareProgress:false}});
   await page.getByRole('button', {name:'编排', exact:true}).click();
   await expect(page).toHaveURL(/agents\/members/);
   await page.reload();

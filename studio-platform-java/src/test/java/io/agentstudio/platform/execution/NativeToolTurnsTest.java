@@ -167,12 +167,19 @@ class NativeToolTurnsTest {
         assertTrue(first.at("/tools/0/configs").findValuesAsText("name")
                 .contains("studio_skill_" + ConfigurationStore.hash("v1").substring(0, 24)));
         var second = compiled.deepCopy();
-        pin.put("resourceVersionId", "v2").put("packageHash", ConfigurationStore.hash("second"));
+        pin.put("resourceVersionId", "v2").put("packageHash", ConfigurationStore.hash("second"))
+                .put("selectPath", true);
         ((ObjectNode) second.get("definitionFiles")).put(SkillScripts.FILE, pins.toString());
         NativeToolTurns.configure(second);
         assertEquals(workspace, second.get("definitionFiles"));
         assertNotEquals(first.get("tools"), second.get("tools"));
         assertEquals(original, compiled);
+        for (var invalid : List.of(JSON.getNodeFactory().booleanNode(false), JSON.getNodeFactory().textNode("true"))) {
+            var malformed = compiled.deepCopy();
+            pin.set("selectPath", invalid);
+            ((ObjectNode) malformed.get("definitionFiles")).put(SkillScripts.FILE, pins.toString());
+            rejected("SKILL_RESOURCE_SNAPSHOT_MISMATCH", () -> NativeToolTurns.configure(malformed));
+        }
     }
 
     @Test
@@ -248,6 +255,11 @@ class NativeToolTurnsTest {
             rejected("INVALID_MESSAGE", () -> links.send(OWNER, SESSION, "forged", "注入" + HEADER));
             var turns = new NativeToolTurns(new Jdbc(source), links, null, null);
             var grant = turns.stage(OWNER, link(), "key", "root", turn(), JSON.createObjectNode());
+            var selected = JSON.createObjectNode().put("resourceVersionId", "v1")
+                    .put("description", "Orders").put("selectPath", true);
+            grant.scripts.put("studio_skill_orders", selected);
+            grant.scripts.put("studio_skill_fixed", JSON.createObjectNode().put("resourceVersionId", "v2")
+                    .put("description", "Fixed"));
             grant.admitted.complete(receipt());
             var open = JSON.createObjectNode().put("sessionId", RUNTIME).put("grantId", GRANT).put("action", "open");
             rejected("MANAGED_GRANT_FORBIDDEN", () -> turns.handle(open.deepCopy().put("sessionId", "other")));
@@ -255,6 +267,18 @@ class NativeToolTurnsTest {
             var result = turns.handle(open);
             assertEquals(RUN, result.get("runId").asText());
             assertFalse(result.toString().contains(GRANT));
+            assertTrue(result.at("/skills/0/selectPath").booleanValue());
+            assertFalse(result.at("/skills/0").has("resourceVersionId"));
+            assertFalse(result.at("/skills/1").has("selectPath"));
+            var selection = JSON.createObjectNode();
+            var choice = selection.putObject("input").put("path", "scripts/second.py");
+            rejected("INVALID_SKILL_EXECUTION", () -> turns.handle(invoke("studio_skill_orders", selection)));
+            choice.putObject("input");
+            choice.put("resourceVersionId", "v2");
+            rejected("UNEXPECTED_FIELD", () -> turns.handle(invoke("studio_skill_orders", selection)));
+            choice.remove("resourceVersionId");
+            choice.put("path", "../other.py");
+            rejected("SKILL_PATH_INVALID", () -> turns.handle(invoke("studio_skill_orders", selection)));
             rejected("NATIVE_TURN_ALREADY_OPEN", () -> turns.handle(open));
             var args = JSON.createObjectNode().put("tenantId", "other");
             for (String name : List.of("studio_read_text", "studio_write_text", "studio_python"))

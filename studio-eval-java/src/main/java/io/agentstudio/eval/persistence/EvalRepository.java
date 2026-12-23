@@ -2,13 +2,15 @@ package io.agentstudio.eval.persistence;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
-import io.agentstudio.eval.http.EvalApiException;
+import io.agentstudio.eval.context.EvalScope;
+import io.agentstudio.eval.error.EvalApiException;
 import io.agentstudio.eval.persistence.entity.EvalExperimentEntity;
 import io.agentstudio.eval.persistence.entity.EvalHumanReviewEntity;
 import io.agentstudio.eval.persistence.entity.EvalIdempotencyEntity;
@@ -26,8 +28,8 @@ import io.agentstudio.eval.persistence.mapper.EvalSuiteVersionMapper;
 import io.agentstudio.eval.security.EvalAccessGuard;
 import io.agentstudio.eval.security.SecretScrubber;
 
-import org.apache.ibatis.exceptions.PersistenceException;
 import org.apache.ibatis.session.SqlSession;
+import org.springframework.dao.DataAccessException;
 
 import java.sql.Connection;
 import java.sql.Statement;
@@ -50,10 +52,12 @@ public class EvalRepository {
 
     private final DataSource dataSource;
     private final EvalOrm orm;
+    private final EvalValues values;
 
     public EvalRepository(DataSource dataSource, EvalOrm orm) {
         this.dataSource = dataSource;
         this.orm = orm;
+        this.values = orm.values();
     }
 
     public boolean ping() {
@@ -82,7 +86,7 @@ public class EvalRepository {
                         q.eq(EvalSuiteEntity::getApplicationId, applicationId.trim());
                     }
                     List<EvalSuiteEntity> rows = mapper.selectList(q);
-                    return EvalValues.readMany(
+                    return values.readMany(
                             session,
                             scope,
                             rows.stream().map(EvalSuiteEntity::getBodyRootId).toList());
@@ -95,7 +99,7 @@ public class EvalRepository {
                     EvalSuiteEntity row = findSuiteRow(session, scope, suiteId);
                     return row == null
                             ? null
-                            : EvalValues.read(session, scope, row.getBodyRootId());
+                            : values.read(session, scope, row.getBodyRootId());
                 });
     }
 
@@ -113,7 +117,7 @@ public class EvalRepository {
                                             .eq(EvalSuiteVersionEntity::getVersionId, versionId));
                     return row == null
                             ? null
-                            : EvalValues.read(session, scope, row.getBodyRootId());
+                            : values.read(session, scope, row.getBodyRootId());
                 });
     }
 
@@ -130,7 +134,7 @@ public class EvalRepository {
                                             .eq(EvalSuiteVersionEntity::getSpaceId, scope.spaceId())
                                             .eq(EvalSuiteVersionEntity::getSuiteId, suiteId)
                                             .orderByDesc(EvalSuiteVersionEntity::getRevision));
-                    return EvalValues.readMany(
+                    return values.readMany(
                             session,
                             scope,
                             rows.stream().map(EvalSuiteVersionEntity::getBodyRootId).toList());
@@ -157,7 +161,7 @@ public class EvalRepository {
 
                     ObjectNode record =
                             buildSuiteRecord(suiteId, versionId, 1, cleanInput, nowIso, nowIso);
-                    long bodyRootId = EvalValues.save(session, scope, record, runtimeSecrets, null);
+                    long bodyRootId = values.save(session, scope, record, runtimeSecrets, null);
 
                     EvalSuiteEntity entity = new EvalSuiteEntity();
                     entity.setId(EvalIds.next());
@@ -236,7 +240,7 @@ public class EvalRepository {
                                     cleanInput,
                                     createdIso,
                                     updatedIso);
-                    long bodyRootId = EvalValues.save(session, scope, record, runtimeSecrets, null);
+                    long bodyRootId = values.save(session, scope, record, runtimeSecrets, null);
 
                     existing.setApplicationId(record.path("application_id").asText());
                     existing.setName(record.path("name").asText());
@@ -309,7 +313,7 @@ public class EvalRepository {
         orm.inTransaction(
                 session -> {
                     entity.setBodyRootId(
-                            EvalValues.save(session, scope, clean, runtimeSecrets, null));
+                            values.save(session, scope, clean, runtimeSecrets, null));
                     session.getMapper(EvalExperimentMapper.class).insert(entity);
                     return null;
                 });
@@ -326,12 +330,12 @@ public class EvalRepository {
                                     .eq(EvalExperimentEntity::getTenantId, scope.tenantId())
                                     .eq(EvalExperimentEntity::getSpaceId, scope.spaceId())
                                     .orderByDesc(EvalExperimentEntity::getCreatedAtMs)
-                                    .last("LIMIT " + safeLimit);
+                                    .orderByDesc(EvalExperimentEntity::getId);
                     if (applicationId != null && !applicationId.isBlank()) {
                         q.eq(EvalExperimentEntity::getApplicationId, applicationId.trim());
                     }
-                    List<EvalExperimentEntity> rows = mapper.selectList(q);
-                    return EvalValues.readMany(
+                    List<EvalExperimentEntity> rows = mapper.selectPage(new Page<>(1, safeLimit, false), q).getRecords();
+                    return values.readMany(
                             session,
                             scope,
                             rows.stream().map(EvalExperimentEntity::getBodyRootId).toList());
@@ -352,7 +356,7 @@ public class EvalRepository {
                                                     experimentId));
                     return row == null
                             ? null
-                            : EvalValues.read(session, scope, row.getBodyRootId());
+                            : values.read(session, scope, row.getBodyRootId());
                 });
     }
 
@@ -475,7 +479,7 @@ public class EvalRepository {
                                                             scope.spaceId())
                                                     .orderByDesc(
                                                             EvalSkillSuiteEntity::getUpdatedAtMs));
-                    return EvalValues.readMany(
+                    return values.readMany(
                             session,
                             scope,
                             rows.stream().map(EvalSkillSuiteEntity::getBodyRootId).toList());
@@ -488,7 +492,7 @@ public class EvalRepository {
                     EvalSkillSuiteEntity row = findSkillSuiteRow(session, scope, suiteId);
                     return row == null
                             ? null
-                            : EvalValues.read(session, scope, row.getBodyRootId());
+                            : values.read(session, scope, row.getBodyRootId());
                 });
     }
 
@@ -517,7 +521,7 @@ public class EvalRepository {
         orm.inTransaction(
                 session -> {
                     entity.setBodyRootId(
-                            EvalValues.save(session, scope, record, runtimeSecrets, null));
+                            values.save(session, scope, record, runtimeSecrets, null));
                     session.getMapper(EvalSkillSuiteMapper.class).insert(entity);
                     return null;
                 });
@@ -543,7 +547,7 @@ public class EvalRepository {
                     ObjectNode record =
                             buildSkillSuiteRecord(suiteId, nextRev, clean, createdIso, updatedIso);
                     long bodyRootId =
-                            EvalValues.save(
+                            values.save(
                                     session,
                                     scope,
                                     record,
@@ -606,7 +610,7 @@ public class EvalRepository {
         orm.inTransaction(
                 session -> {
                     entity.setBodyRootId(
-                            EvalValues.save(session, scope, clean, runtimeSecrets, null));
+                            values.save(session, scope, clean, runtimeSecrets, null));
                     session.getMapper(EvalSkillRunMapper.class).insert(entity);
                     return null;
                 });
@@ -622,13 +626,14 @@ public class EvalRepository {
                                     .eq(EvalSkillRunEntity::getTenantId, scope.tenantId())
                                     .eq(EvalSkillRunEntity::getSpaceId, scope.spaceId())
                                     .orderByDesc(EvalSkillRunEntity::getCreatedAtMs)
-                                    .last("LIMIT " + safeLimit);
+                                    .orderByDesc(EvalSkillRunEntity::getId);
                     if (suiteId != null && !suiteId.isBlank()) {
                         q.eq(EvalSkillRunEntity::getSuiteId, suiteId.trim());
                     }
                     List<EvalSkillRunEntity> rows =
-                            session.getMapper(EvalSkillRunMapper.class).selectList(q);
-                    return EvalValues.readMany(
+                            session.getMapper(EvalSkillRunMapper.class)
+                                    .selectPage(new Page<>(1, safeLimit, false), q).getRecords();
+                    return values.readMany(
                             session,
                             scope,
                             rows.stream().map(EvalSkillRunEntity::getBodyRootId).toList());
@@ -651,7 +656,7 @@ public class EvalRepository {
                                                     .eq(EvalSkillRunEntity::getRunId, runId));
                     return row == null
                             ? null
-                            : EvalValues.read(session, scope, row.getBodyRootId());
+                            : values.read(session, scope, row.getBodyRootId());
                 });
     }
 
@@ -715,7 +720,7 @@ public class EvalRepository {
                                 lookupIdempotency(session, scope, scopeKey, key, digest);
                         return result == null ? action.apply(session) : result;
                     });
-        } catch (PersistenceException | EvalApiException failure) {
+        } catch (DataAccessException | EvalApiException failure) {
             if (key == null
                     || key.isBlank()
                     || (failure instanceof EvalApiException api && api.status() != 412))
@@ -749,7 +754,7 @@ public class EvalRepository {
             throw new EvalApiException(
                     409, "Idempotency-Key reused with different request payload");
         }
-        return EvalValues.read(session, scope, existing.getResponseRootId());
+        return values.read(session, scope, existing.getResponseRootId());
     }
 
     private void storeIdempotency(
@@ -906,9 +911,8 @@ public class EvalRepository {
         if (skill.path("name").asText("").isBlank()) {
             throw new EvalApiException(400, "skill.name is required");
         }
-        if (skill.path("skill_type").asText("").isBlank()) {
-            skill.put("skill_type", "instruction");
-        }
+        // Older clients can still edit a suite, but the category is no longer part of a new revision.
+        skill.remove("skill_type");
         if (!skill.has("files") || !skill.get("files").isArray()) {
             skill.set("files", JSON.createArrayNode());
         }

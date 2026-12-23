@@ -8,15 +8,16 @@ import { AgentSidebar } from '@/layout/AgentSidebar';
 import { useNarrowViewport } from '@/layout/StudioHeader';
 import { propose, startSession, resolveTurn } from './fixture';
 import type { Command, Mode, Session } from '@/features/studio/builder/session';
-import { AgentStudioFeature } from '@/features/agents/AgentStudioFeature';
-import { AgentApplicationCreate, type AgentCreateValue } from '@/features/agents/components/ApplicationCreate';
-import { initialExecution } from '@/features/agents/creation/execution';
+import { AgentApplicationCreate, blankApplication, type AgentCreateValue } from '@/features/agents/components/ApplicationCreate';
+import { initialExecution, withExecution } from '@/features/agents/creation/execution';
 import type { Deployment } from '@/shared/api/client';
+import { FALLBACK_RUNTIMES } from '@/shared/api/runtimeApi';
 import { StudioHome } from '@/features/studio/StudioHome';
 import { StudioSettings } from '@/features/settings/StudioSettings';
 import type { RuntimeResource } from '@/features/agents/components/ResourceBinding';
 import { Button } from '@/shared/ui';
 import '@/entries/workbench/styles';
+import '@/features/agents/styles/agents.css';
 
 const client = new QueryClient({ defaultOptions: { queries: { retry:false, staleTime:Infinity } } });
 client.setQueryData(['actor'], { userId:'preview-builder', workspaceId:'example' });
@@ -41,10 +42,17 @@ const team = {
     { id:'qa', name:'测试工程师', role:'评审方案并编写用例', deploymentId:'0' },
   ],
 } as const;
+const isolation = preview.get('isolation') === 'execution' ? 'execution' : 'off';
+const initial = blankApplication(null, isolation);
 const project: AgentCreateValue = {
-  name:'研发项目组', kind:'multi', templateKey:'supervisor', goal:'完成订单管理系统的设计与开发',
-  deploymentId:'1', systemPrompt:'你是项目负责人。根据用户需求拆分任务，让相关成员讨论并交叉审核。汇总交付成果，标出尚待确认的事项。',
-  execution:{...team, members:[...team.members]},
+  name:'研发项目组', goal:'完成订单管理系统的设计与开发',
+  definition:withExecution({
+    kind:'multi', templateKey:'supervisor', runtime:'agentscope',
+    members:[{ ...initial.definition.members[0], name:'项目负责人', deploymentId:'1',
+      systemPrompt:'你是项目负责人。根据用户需求拆分任务，让相关成员讨论并交叉审核。汇总交付成果，标出尚待确认的事项。' },
+      ...team.members.map(member=>({key:'member_'+member.id,name:member.name,role:member.role,systemPrompt:member.role,
+        deploymentId:member.deploymentId,skillVersionIds:[],mcpConnectionIds:[]}))],
+  },{...team, members:[...team.members], modelRoles:initial.definition.execution?.modelRoles}),
 };
 const request = startSession('smart', '创建一个研发项目组，使用计划执行和 AI Teams，动态调整计划，共享进度并互审。');
 request.draft.deploymentId = '1';
@@ -55,6 +63,13 @@ const initialSession = preview.get('view') === 'plan' ? request : preview.get('v
 const sessions = new Map<string, Session>();
 if (initialSession) sessions.set(initialSession.id, initialSession);
 let preference: Mode = 'smart';
+const platformAdmin = preview.get('role') !== 'member';
+let compression = {enabled:true,revision:0};
+const triggers = ['agentscope','google-adk','pi','agentscope'].map((runtime,i) => ({
+  id:String(i),runtime,sessionId:'session-demo-'+i,runId:'run-demo-'+i,
+  status:['running','succeeded','failed','cancelled'][i],
+  triggeredAt:`2026-12-22T10:0${4-i}:01Z`,finishedAt:i ? `2026-12-22T10:0${4-i}:10Z` : null,
+}));
 const options = {
   models: models.map(m => ({id: m.id, name: m.name, model: m.config.model,
     runtimes:m.id === '0' ? ['agentscope'] : ['agentscope','pi','google-adk']})),
@@ -88,6 +103,10 @@ function builderSession(id: string, init?: RequestInit) {
 
 window.fetch = async (url, init) => {
   const path = String(url).replace(/^\/api/, '');
+  if (path === '/agent-runtime/api/v1/runtimes') return Response.json({
+    ...FALLBACK_RUNTIMES, sessionIsolation:preview.get('isolation') ?? 'off',
+    runtimes:FALLBACK_RUNTIMES.runtimes.map(runtime => ({...runtime,enabled:true,available:true,status:'ready'})),
+  });
   if (path === '/agent-builder/builtin') return Response.json({
     name: '创建助手', version: '预览版', engine: '示例数据', systemPrompt: '协助整理用户的创建需求。',
     tools: ['更新示例草稿'], activity: [], ...options,
@@ -95,10 +114,19 @@ window.fetch = async (url, init) => {
   if (path === '/agent-builder/sessions') return Response.json({
     items: [...sessions.values()].reverse().map(s => ({
       id: s.id, revision: s.revision, mode: s.mode, name: s.draft.name, updatedAt: '2026-12-13T10:00:00Z',
-    })), preference, ...options,
+    })), preference, ...options, sandboxMode:preview.get('isolation') === 'execution' ? 'execution' : undefined,
   });
   if (path.startsWith('/agent-builder/sessions/')) return builderSession(path.split('/').pop()!, init);
-  if (path === '/me/contexts') return Response.json({ platformAdmin:true,items:[] });
+  if (path === '/me/contexts') return Response.json({platformAdmin,items:[]});
+  if (path === '/settings/hooks/context-compaction') {
+    if (!platformAdmin) return Response.json({code:'PLATFORM_ADMIN_REQUIRED'},{status:403});
+    if (init?.method === 'PUT') {
+      const body = JSON.parse(String(init.body));
+      if (body.revision !== compression.revision) return Response.json({code:'HOOK_REVISION_CONFLICT'},{status:409});
+      compression = {enabled:body.enabled,revision:compression.revision+1};
+    }
+    return Response.json({...compression,records:triggers});
+  }
   if (path === '/me') return Response.json({displayName:'预览用户',workspace:{name:'示例空间'}});
   if (path === '/agent-resources') return Response.json({ items: resources });
   if (path === '/deployments') return Response.json(models);
@@ -117,10 +145,10 @@ window.fetch = async (url, init) => {
 };
 
 function Preview() {
-  const [page, setPage] = useState(preview.get('tab') === 'builtin-agents' ? 'P28' :
+  const [page, setPage] = useState(['builtin-agents','hooks'].includes(preview.get('tab') ?? '') ? 'P28' :
     ['create', 'team'].includes(preview.get('view') ?? '') ? 'P04' : 'P00');
   const [draft, setDraft] = useState<AgentCreateValue>(preview.get('view') === 'team' ? project :
-    {name:'',kind:'single',templateKey:'single',deploymentId:null,systemPrompt:'',goal:''});
+    initial);
   const settings = page === 'P28';
   const [closed, setClosed] = useState(false);
   const [tip, setTip] = useState('');
@@ -155,10 +183,8 @@ function Preview() {
           <StudioHome previewOnly={preview.get('view') !== 'workspace'} initialSession={initialSession} active={page==='P00'} deployments={[]} onNavigate={go} onHref={go}/>
         </div>
         {page === 'P04' && <div className="agent-workbench-host">
-          <AgentStudioFeature view="create">
-            <AgentApplicationCreate previewOnly value={draft} deployments={models as Deployment[]}
-              onChange={setDraft} onSubmit={() => {}} onCancel={() => go('P00')}/>
-          </AgentStudioFeature>
+          <AgentApplicationCreate previewOnly value={draft} deployments={models as Deployment[]} isolation={isolation}
+            onChange={setDraft} onSubmit={() => {}} onCancel={() => {setDraft(initial);go('P00');}}/>
         </div>}
         {settings && <StudioSettings preferences={{motion:true,density:'comfortable'}} onPreferences={() => {}}/>}
       </div>

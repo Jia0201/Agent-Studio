@@ -1,0 +1,15 @@
+[
+  {"kind":"discover","valid":false,"input":{}},
+  {"kind":"discover","valid":true,"input":{"profileId":"default","apiKey":""}},
+  {"kind":"discover","valid":false,"input":{"credentialId":"00000000-0000-4000-8000-000000000001"}},
+  {"kind":"discover","valid":true,"input":{"profileId":"business-cn","workspaceId":"space-a","apiKey":""}},
+  {"kind":"discover","valid":false,"input":{"profileId":"business-cn","apiKey":""}},
+  {"kind":"discover","valid":false,"input":{"credentialId":"00000000-0000-4000-8000-000000000001","profileId":"default","apiKey":""}},
+  {"kind":"discover","valid":false,"input":{"profileId":"default","apiKey":"","baseUrl":"https://example.org"}},
+  {"kind":"liveImport","valid":true,"input":{"source":"live","profileId":"default","apiKey":"","modelIds":["sample-next"],"idempotencyKey":"sample-key"}},
+  {"kind":"liveImport","valid":false,"input":{"source":"live","credentialId":"00000000-0000-4000-8000-000000000001","modelIds":["sample-next"],"idempotencyKey":"sample-key"}},
+  {"kind":"liveImport","valid":false,"input":{"source":"live","profileId":"default","apiKey":"","modelIds":[],"idempotencyKey":"sample-key"}},
+  {"kind":"liveImport","valid":false,"input":{"source":"live","profileId":"default","apiKey":"","modelIds":["model","model"],"idempotencyKey":"sample-key"}},
+  {"kind":"result","valid":true,"input":{"models":[{"id":"sample-next","operations":["chat"]}]}},
+  {"kind":"result","valid":false,"input":{"models":[],"apiKey":""}}
+]

@@ -2,8 +2,25 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { resolve, dirname, relative } from 'node:path';
+import { isLocalArtifact } from '../config/vite-dev-bridge.ts';
 
 const root = resolve(import.meta.dirname, '..');
+
+test('local artifacts stay outside the dev server and public build inputs', () => {
+  for (const url of [
+    '/output', '/output/example/index.html', '/output/example/script.ts?import',
+    '/.local/settings.json', '/@fs/example/studio-web/output/report.json',
+    '/@fs/example/studio-web/.local/config', '/%6futput/example', '/OUTPUT/TEST',
+  ]) {
+    assert.ok(isLocalArtifact(url), url);
+  }
+  for (const url of ['/', '/prompts', '/src/main.tsx', '/api/jobs/output', '/api/search?q=/output/']) {
+    assert.equal(isLocalArtifact(url), false, url);
+  }
+  for (const entry of readdirSync(resolve(root, 'public'), { recursive: true, encoding: 'utf8' })) {
+    assert.doesNotMatch(entry, /(?:^|[\\/])(?:output|\.local)(?:[\\/]|$)/i);
+  }
+});
 
 function collectSources(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) =>

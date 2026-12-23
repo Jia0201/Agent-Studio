@@ -48,9 +48,10 @@ public final class PythonAnalysis {
 
     public boolean enabled(WorkspacePrincipal owner, JsonNode saved, boolean managed) {
         var definition = saved.path("definition");
-        if (managed) {
+        if (managed || scripts.mode == SessionMode.EXECUTION) {
             if (scripts.mode != SessionMode.EXECUTION || scripts.pythonPolicy(owner) == null
-                    || !RuntimePolicy.agentScope(definition) || !definition.path("members").isArray())
+                    || (managed && !RuntimePolicy.agentScope(definition))
+                    || !definition.path("members").isArray())
                 return false;
             int entries = 0;
             for (var item : definition.path("members")) {
@@ -192,8 +193,9 @@ public final class PythonAnalysis {
                    AND NOT EXISTS (SELECT 1 FROM studio_agent_binding b WHERE b.tenant_id=a.tenant_id
                     AND b.space_id=a.space_id AND b.agent_id=a.agent_id AND b.revision=a.revision
                     AND b.binding_type='mcpBindings')
-                   AND (SELECT COUNT(*) FROM studio_agent_member m WHERE m.tenant_id=a.tenant_id
-                    AND m.space_id=a.space_id AND m.agent_id=a.agent_id AND m.revision=a.revision)=1
+                   AND EXISTS (SELECT 1 FROM studio_agent_member m WHERE m.tenant_id=a.tenant_id
+                    AND m.space_id=a.space_id AND m.agent_id=a.agent_id AND m.revision=a.revision
+                    AND m.member_key=a.entry_member_key)
                  LIMIT 2
                 """ + (lock ? " FOR UPDATE" : ""), owner.tenantId(), owner.workspaceId(), owner.userId(),
                 request.get("officialRuntimeSessionId").asText());

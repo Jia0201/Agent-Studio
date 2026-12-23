@@ -113,6 +113,14 @@ class MultiRuntimeHttpServerTest {
                     "Origin", "https://browser.example.invalid").statusCode());
             assertEquals(403, get(http, base.resolve("/api/v1/agents/private-id"),
                     "Authorization", "Bearer " + CONTROL).statusCode());
+            var hook = base.resolve("/internal/isolated/api/v1/hooks/context-compaction");
+            assertEquals(401, get(http, hook).statusCode());
+            assertEquals(403, get(http, base.resolve("/api/v1/hooks/context-compaction"),
+                    "Authorization", "Bearer " + CONTROL).statusCode());
+            var unsupported = get(http, hook, "Authorization", "Bearer " + CONTROL,
+                    "X-Studio-Owner", "tenant/space/alice");
+            assertEquals(503, unsupported.statusCode());
+            assertTrue(unsupported.body().contains("HOOK_RUNTIME_UNAVAILABLE"));
 
             // 1. Discover all 3 coexisting runtimes
             JsonNode runtimes = request(http, "GET", base.resolve("/api/v1/runtimes"), null);

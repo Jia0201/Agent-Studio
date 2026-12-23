@@ -24,7 +24,7 @@ public final class WorkbenchFixture implements AutoCloseable {
     public io.agentstudio.platform.applications.AgentBuilderApi builder;
     private DesignDocumentsApi documents;
     private StudioDirectoryApi directory;
-    private MobileExperienceApi mobile;
+    public MobileExperienceApi mobile;
     private ResourceEntry entry;
     public ExperienceEntryApi experienceEntry;
     public ExperienceConsumerApi experienceConsumer;

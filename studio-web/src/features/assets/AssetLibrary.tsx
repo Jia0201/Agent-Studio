@@ -1,6 +1,7 @@
+import { defaultPageSize, DirectoryPagination } from '@/shared/ui/DirectoryPagination';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ArrowLeft, ChevronLeft, ChevronRight, Download, FileAudio, FileImage,
+  ArrowLeft, Download, FileAudio, FileImage,
   History, Image as ImageIcon, RefreshCw, ScanText, Trash2, X,
 } from 'lucide-react';
 import { errorText, formatDate, type Deployment } from '@/shared/api/client';
@@ -224,6 +225,7 @@ function Preview({ asset }: { asset: Asset }) {
 type LibraryProps = { onClose: () => void; deployments: Deployment[] };
 
 export function AssetLibrary({ onClose, deployments }: LibraryProps) {
+  const [pageSize, setPageSize] = useState(defaultPageSize);
   const [pages, setPages] = useState<(string | null)[]>([null]);
   const [selected, setSelected] = useState<Asset>();
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -234,7 +236,7 @@ export function AssetLibrary({ onClose, deployments }: LibraryProps) {
   const [failure, setFailure] = useState('');
   const deletion = useRef<AbortController | null>(null);
   const cursor = pages.at(-1) ?? null;
-  const { data, error, refresh } = useRead(useCallback(signal => listAssets(cursor, signal), [cursor]));
+  const { data, error, refresh } = useRead(useCallback(signal => listAssets(cursor, signal, pageSize), [cursor, pageSize]));
   const items = data?.items.filter(asset => isImage(asset) || asset.mime.startsWith('audio/'));
   const locked = busy || deleting;
   const { requestLeave, guard } = useEditorGuard(dirty);
@@ -242,13 +244,14 @@ export function AssetLibrary({ onClose, deployments }: LibraryProps) {
     && item.config.capabilities.operations.includes('chat'));
   useEffect(() => () => deletion.current?.abort(), []);
 
-  function navigate(asset?: Asset, nextPages?: (string | null)[]) {
+  function navigate(asset?: Asset, nextPages?: (string | null)[], nextSize?: number) {
     if (locked || (asset && asset.versionId === selected?.versionId)) return;
     requestLeave(() => {
       setDirty(false);
       setNotice('');
       setSelected(asset);
       if (nextPages) setPages(nextPages);
+      if (nextSize) setPageSize(nextSize);
     });
   }
 
@@ -296,7 +299,7 @@ export function AssetLibrary({ onClose, deployments }: LibraryProps) {
                   setSelected(undefined); setDirty(false); setNotice(''); refresh();
                 })}><RefreshCw/></Button>
             </div>
-            <div className="asset-rows">
+            <div className="asset-rows" key={pages.length + '/' + pageSize}>
               {notice && <p className="asset-hint" role="status">{notice}</p>}
               <ActionStatus active={!data && !error} label="正在读取附件…"/>
               <ErrorMessage message={error}/>
@@ -309,13 +312,13 @@ export function AssetLibrary({ onClose, deployments }: LibraryProps) {
                   <small>{formatDate(asset.createdAt)}</small></span>
               </button>)}
             </div>
-            <footer className="asset-bar">
-              <Button variant="ghost" size="icon" aria-label="上一页" disabled={locked || pages.length <= 1}
-                onClick={() => navigate(undefined, pages.slice(0, -1))}><ChevronLeft/></Button>
-              <small>第 {pages.length} 页</small>
-              <Button variant="ghost" size="icon" aria-label="下一页" disabled={locked || !data?.nextCursor}
-                onClick={() => data?.nextCursor && navigate(undefined, [...pages, data.nextCursor])}><ChevronRight/></Button>
-            </footer>
+            <DirectoryPagination label="附件" page={pages.length} pageSize={pageSize}
+              hasNext={!!data?.nextCursor} loading={locked || (!data && !error)}
+              onPage={next => {
+                if (next < pages.length) navigate(undefined, pages.slice(0, -1));
+                else if (data?.nextCursor) navigate(undefined, [...pages, data.nextCursor]);
+              }}
+              onPageSize={size => navigate(undefined, [null], size)}/>
           </section>
           {selected ? <section key={selected.versionId} className="asset-detail" aria-label="附件详情">
             <Button className="asset-back" variant="ghost" size="sm" disabled={locked}

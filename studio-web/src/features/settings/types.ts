@@ -28,12 +28,6 @@ export type CatalogProvider = {
     notes: string;
   }>;
   routes: CatalogRoute[];
-  models: Array<{
-    id: string;
-    displayName: string;
-    recommended: boolean;
-    routeIds: string[];
-  }>;
 };
 
 export type Catalog = {
@@ -115,28 +109,8 @@ export function hostLabel(url?: string): string {
   }
 }
 
-export function catalogModelOperations(
-  provider: CatalogProvider,
-  routeIds: string[]
-): string[] {
-  const ops = new Set<string>();
-  for (const routeId of routeIds) {
-    const route = provider.routes.find(
-      (item) =>
-        item.id === routeId && item.runtimeStatus === 'implemented-unverified'
-    );
-    if (!route) continue;
-    for (const op of route.operations) ops.add(op);
-  }
-  return [...ops];
-}
-
-export function catalogSelectableModels(provider: CatalogProvider) {
-  return provider.models
-    .filter((model) => model.recommended)
-    .map((model) => ({
-      ...model,
-      operations: catalogModelOperations(provider, model.routeIds),
-    }))
-    .filter((model) => model.operations.length > 0);
+export function catalogOperations(provider: CatalogProvider) {
+  return [...new Set(provider.routes
+    .filter((route) => route.runtimeStatus === 'implemented-unverified')
+    .flatMap((route) => route.operations))];
 }

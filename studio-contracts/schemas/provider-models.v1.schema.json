@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Live provider model selection",
+  "$ref": "#/$defs/discover",
+  "$defs": {
+    "modelId": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,159}$"},
+    "identity": {
+      "type": "object",
+      "required": ["apiKey", "profileId"],
+      "properties": {
+        "profileId": {"enum": ["default", "public-cn", "business-cn"]},
+        "workspaceId": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,100}$"},
+        "apiKey": {"type": "string", "minLength": 4, "maxLength": 8192, "pattern": "^[!-~]+$"}
+      },
+      "if": {"properties": {"profileId": {"const": "business-cn"}}},
+      "then": {"required": ["workspaceId"]},
+      "else": {"not": {"required": ["workspaceId"]}}
+    },
+    "discover": {
+      "type": "object",
+      "$ref": "#/$defs/identity",
+      "unevaluatedProperties": false
+    },
+    "liveImport": {
+      "type": "object",
+      "allOf": [{"$ref": "#/$defs/identity"}],
+      "required": ["source", "modelIds", "idempotencyKey"],
+      "properties": {
+        "source": {"const": "live"},
+        "modelIds": {"type": "array", "items": {"$ref": "#/$defs/modelId"}, "minItems": 1, "maxItems": 100, "uniqueItems": true},
+        "idempotencyKey": {"type": "string", "pattern": "^[a-zA-Z0-9_-]{8,100}$"}
+      },
+      "unevaluatedProperties": false
+    },
+    "result": {
+      "type": "object",
+      "required": ["models"],
+      "properties": {
+        "models": {"type": "array", "items": {
+          "type": "object", "required": ["id", "operations"], "additionalProperties": false,
+          "properties": {
+            "id": {"$ref": "#/$defs/modelId"},
+            "operations": {"type": "array", "uniqueItems": true, "items": {"enum": ["chat", "image", "image-edit", "video"]}}
+          }
+        }}
+      },
+      "additionalProperties": false
+    }
+  }
+}

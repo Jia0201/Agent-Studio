@@ -125,7 +125,7 @@ class AssetLibraryTest {
         var failed = revise(upload(), b -> b.put("status", "upload_failed"));
         update(keep, "UPDATE studio_res_item_view SET created_at=1000 WHERE kind=?", ModelAssets.KIND);
         reads = 0;
-        var all = library.list(owner, 50, null);
+        var all = library.list(owner, 100, null);
         assertEquals(2, all.path("items").size());
         assertTrue(all.path("nextCursor").isNull());
         var ids = new TreeSet<String>();
@@ -149,7 +149,7 @@ class AssetLibraryTest {
         }
         denied(409, () -> library.requireReady(owner, pin(failed)));
         denied(400, () -> library.list(owner, 0, null));
-        denied(400, () -> library.list(owner, 51, null));
+        denied(400, () -> library.list(owner, 101, null));
         denied(400, () -> library.list(owner, 1, ""));
         denied(400, () -> library.list(owner, 1, id()));
         assertEquals(0, reads);

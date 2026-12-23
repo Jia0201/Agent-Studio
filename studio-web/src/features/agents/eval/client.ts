@@ -323,7 +323,6 @@ export interface SkillDefinitionPayload {
   skill_id?: string | null;
   name: string;
   description: string;
-  skill_type: 'instruction' | 'script';
   skill_markdown: string;
   files: SkillFileItem[];
 }

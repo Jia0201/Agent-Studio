@@ -12,7 +12,9 @@ describe('per-experience HTTP frame policy',()=>{
  });
  it('fails closed for service failure, malformed policy, and unpublished entries',async()=>{
   for(const response of [new Response('{}',{status:503}),new Response('{}',{status:404}),new Response(JSON.stringify({experienceId:id,accessMode:'public',embedOrigins:['*']})),new Response(JSON.stringify({experienceId:'other',accessMode:'public',embedOrigins:[]}))]){
-   const base=await server(vi.fn().mockResolvedValue(response)),res=await fetch(`${base}/e/${id}`);expect(res.status).toBeGreaterThanOrEqual(400);expect(res.headers.get('content-security-policy')).toBe("frame-ancestors 'none'");expect(await res.text()).not.toContain('<html>');
+   const base=await server(vi.fn().mockResolvedValue(response)),res=await fetch(`${base}/e/${id}`);expect(res.status).toBeGreaterThanOrEqual(400);expect(res.headers.get('content-security-policy')).toBe("frame-ancestors 'none'");
+   expect(res.headers.get('content-type')).toBe('text/plain; charset=utf-8');
+   expect(await res.text()).toBe(response.status===404?'体验链接无效或已下线，请确认链接。':'服务暂时不可用，请稍后再试～');
   }
  });
  it('permits top-level only without embeds and keeps preview on its own allowlist',async()=>{

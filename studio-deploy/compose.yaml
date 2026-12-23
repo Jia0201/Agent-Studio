@@ -1,0 +1,70 @@
+# Evaluation deployment on one host. Only the platform ingress is published.
+# Externally managed DB, Redis, model and telemetry services are not provisioned here.
+x-spring: &spring
+  STUDIO_ENV: production
+  SPRING_CONFIG_ADDITIONAL_LOCATION: file:/run/secrets/application.yaml
+  # Omitted variables leave the shared application.yaml defaults in effect.
+  STUDIO_EVAL_PORT:
+  STUDIO_EVAL_MAX_REQUEST_BYTES:
+
+x-settings: &settings
+  type: bind
+  target: /run/secrets
+  read_only: true
+  bind:
+    create_host_path: false
+
+services:
+  platform:
+    build:
+      context: ..
+      dockerfile: studio-platform-java/Dockerfile
+    environment:
+      <<: *spring
+      STUDIO_PLATFORM_PORT: "${STUDIO_PLATFORM_PORT:?set the platform port}"
+      STUDIO_EVAL_PROXY_ENABLED: "true"
+      STUDIO_SESSION_SANDBOX_MODE: execution
+      STUDIO_OFFICIAL_INTEGRATION_FILE: /run/secrets/official-integration.json
+      STUDIO_TRUSTED_GATEWAY_ORIGIN: &gateway "http://127.0.0.1:${STUDIO_AGENT_RUNTIME_PORT:?set the runtime port}"
+      STUDIO_TRUSTED_DATAPLANE_ORIGIN: *gateway
+    volumes:
+      - <<: *settings
+        source: "${STUDIO_DEPLOY_ROOT:?set the private configuration directory}/platform"
+    ports:
+      - "127.0.0.1:${STUDIO_PLATFORM_PORT}:${STUDIO_PLATFORM_PORT}"
+
+  eval:
+    build:
+      context: ..
+      dockerfile: studio-eval-java/Dockerfile
+    network_mode: service:platform
+    environment:
+      <<: *spring
+      STUDIO_EVAL_BIND: 127.0.0.1
+      STUDIO_PLATFORM_URL: &platform "http://127.0.0.1:${STUDIO_PLATFORM_PORT}"
+    volumes:
+      - <<: *settings
+        source: "${STUDIO_DEPLOY_ROOT}/eval"
+
+  runtime:
+    build:
+      context: ..
+      dockerfile: studio-agent-java/Dockerfile
+      target: runtime
+    network_mode: service:platform
+    environment:
+      STUDIO_ENV: production
+      STUDIO_SESSION_SANDBOX_MODE: execution
+      STUDIO_AGENT_RUNTIME_HOST: 127.0.0.1
+      STUDIO_AGENT_RUNTIME_PORT: "${STUDIO_AGENT_RUNTIME_PORT}"
+      STUDIO_PLATFORM_RESOURCE_URL: *platform
+      STUDIO_TRUSTED_PLATFORM_ORIGIN: *platform
+      STUDIO_RUNTIME_STORAGE_FILE: /run/secrets/storage.json
+      STUDIO_RUNTIME_REDIS_FILE: /run/secrets/redis.json
+      SPRING_CONFIG_ADDITIONAL_LOCATION: file:/run/secrets/application.yaml
+      STUDIO_RUNTIME_SECRETS_DIR: /run/secrets
+      STUDIO_TRUSTED_MCP_ORIGIN:
+      STUDIO_MODEL_ALLOWED_ENDPOINTS:
+    volumes:
+      - <<: *settings
+        source: "${STUDIO_DEPLOY_ROOT}/runtime"

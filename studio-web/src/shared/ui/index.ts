@@ -26,3 +26,4 @@ export { A2uiMessage, A2uiSurfaceBlock, A2uiThemeProvider } from './A2uiMessage'
 export { MarkdownMessage } from './MarkdownMessage';
 export { NameText } from './NameText';
 export { SliderField } from './SliderField';
+export { RefreshButton, StudioQueryError } from './QueryFeedback';

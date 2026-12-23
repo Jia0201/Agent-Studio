@@ -27,7 +27,7 @@ public class EvalApplication {
     public static void main(String[] args) {
         if (args.length == 1 && "--init-schema".equals(args[0])) {
             try {
-                EvalSchemaInitializer.initializeEmpty(new EvalProperties(System.getenv()));
+                EvalSchemaInitializer.initializeEmpty(EvalProperties.offline());
                 System.out.println("Evaluation schema initialized and verified");
             } catch (Exception failure) {
                 // The driver can include a JDBC URL or account information in the cause.

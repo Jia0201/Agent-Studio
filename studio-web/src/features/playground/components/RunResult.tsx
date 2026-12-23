@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   Copy,
   Download,
+  LoaderCircle,
   RotateCcw,
   SlidersHorizontal,
   Square,
@@ -87,8 +88,7 @@ export function RunResult({
 
   const header = (
     <div className="answer-head">
-      <span className="side-tag">{run.side}</span>
-      <strong>{run.snapshot.model}</strong>
+      <strong title={run.snapshot.model}>{run.snapshot.model}</strong>
       <span className="hint">v{run.snapshot.deploymentVersion}</span>
       {run.snapshot.protocol === 'mock' && <span className="badge">Mock</span>}
       <span className="spacer" />
@@ -155,6 +155,9 @@ export function RunResult({
       <p className="inline-note">请管理员核对任务归属后恢复查询。</p>
     ));
 
+  const visualMedia = presentation === 'image' || presentation === 'video';
+  const active = isActive(run.status);
+  const showMetrics = !active || (!visualMedia && (reconnecting || Boolean(run.text)));
   const actions = (
     <div className="answer-actions">
       <Button
@@ -215,11 +218,11 @@ export function RunResult({
       >
         <Download />
       </Button>
-      <span className="run-metrics">
-        {reconnecting ? '连接中断，正在恢复…' : statusLabels[run.status]} ·
-        Token {formatUsage(run.usage?.totalTokens)}
-        {run.usage?.totalSource === 'derived' ? '（推导）' : ''}
-      </span>
+      {showMetrics && <span className="run-metrics">
+        {reconnecting ? '连接中断，正在恢复…' : statusLabels[run.status]}
+        {run.usage?.totalTokens != null && <> · Token {formatUsage(run.usage.totalTokens)}
+          {run.usage.totalSource === 'derived' && '（推导）'}</>}
+      </span>}
     </div>
   );
 
@@ -231,28 +234,29 @@ export function RunResult({
     />
   );
 
-  if (presentation === 'image') {
+  if (visualMedia) {
+    const label = presentation === 'image' ? '图像' : '视频';
+    const progress = reconnecting ? '连接中断，正在恢复…'
+      : run.status === 'cancel_requested' || run.status === 'queued' ? statusLabels[run.status]
+      : `正在生成${label}…`;
     return (
       <article
-        className="media-result media-image-result"
+        className={`media-result media-${presentation}-result`}
         data-testid={`run-${run.id}`}
         data-side={run.side}
         data-status={run.status}
       >
         {header}
-        <div className="image-canvas">
-          {assets}
-          {isActive(run.status) && (
-            <p className="muted generating">
-              <span className="pulse-dot" />
-              正在生成图像…
-            </p>
-          )}
-          {!isActive(run.status) && !run.artifacts?.length && (
-            <p className="hint">本次运行没有可预览的图像。</p>
-          )}
+        <div className="media-preview">
+          {Boolean(run.artifacts?.length) && assets}
+          {active && <div className="media-progress" role="status">
+            <LoaderCircle aria-hidden="true" />{progress}
+          </div>}
+          {!active && run.error && <ErrorMessage message={run.error} />}
+          {!active && !run.error && !run.artifacts?.length && run.status === 'succeeded' &&
+            <p className="hint">暂无可预览{label}</p>}
         </div>
-        <ErrorMessage message={run.error} />
+        {recovery}
         {actions}
       </article>
     );
@@ -272,11 +276,11 @@ export function RunResult({
             <span>转写文本</span>
             {run.text ? (
               <div className="message-text">{run.text}</div>
-            ) : (
+            ) : !run.error && (
               <p className="hint">
                 {isActive(run.status)
                   ? '正在识别音频…'
-                  : '本次运行没有返回转写文本。'}
+                  : '无转写文本'}
               </p>
             )}
           </div>
@@ -298,34 +302,6 @@ export function RunResult({
     );
   }
 
-  if (presentation === 'video') {
-    return (
-      <article
-        className="media-result media-video-result"
-        data-testid={`run-${run.id}`}
-        data-side={run.side}
-        data-status={run.status}
-      >
-        {header}
-        <div className="video-canvas">
-          {run.artifacts?.length ? (
-            assets
-          ) : (
-            <div className="video-placeholder">
-              <span>
-                {isActive(run.status) ? '正在生成视频…' : '暂无视频预览'}
-              </span>
-              <p>任务状态会持续更新，完成归档后可播放和拖动。</p>
-            </div>
-          )}
-        </div>
-        <ErrorMessage message={run.error} />
-        {recovery}
-        {actions}
-      </article>
-    );
-  }
-
   return (
     <article
       className="answer"
@@ -342,8 +318,8 @@ export function RunResult({
             <span className="pulse-dot" />
             正在等待模型响应…
           </p>
-        ) : !resultOnly && !run.artifacts?.length ? (
-          <p className="hint">本次运行未返回文本。</p>
+        ) : !run.error && !resultOnly && !run.artifacts?.length ? (
+          <p className="hint">无文本回复</p>
         ) : null}
         {resultOnly && <StructuredResult run={run} />} {assets}
         <ErrorMessage message={run.error} />

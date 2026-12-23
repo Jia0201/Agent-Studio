@@ -1,25 +1,28 @@
-import { useState } from 'react';
 import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
-import { ArrowRight, BookOpenText, BriefcaseBusiness, Grid2X2, MessageSquareText } from 'lucide-react';
-import { Button, ErrorMessage } from '@/shared/ui';
+import { ArrowRight, ChevronRight, FileText, PlugZap } from 'lucide-react';
+import { Button, RefreshButton, StudioQueryError } from '@/shared/ui';
 import {homeList} from '@/features/experience/api/mobileHomeQueries';
-import { api, errorText } from '@/shared/api/client';
-import type { StudioPageId } from '@/router';
+import { api } from '@/shared/api/client';
+import { studioHref, type StudioPageId } from '@/router';
 import { A2UI_BASIC_CATALOG_ENTRIES } from '@agent-studio/contracts/a2ui';
 import type { HomeTotals, StudioActivity } from './contracts';
 import { HomeLinkArt } from './HomeLinkArt';
-import { TemplateUseDialog, templateCategories, type ApplicationTemplateRecord } from './TemplateUseDialog';
+import { skillsQuery, mcpQuery } from '@/features/resources/api/directoryQueries';
 
 type PublishedRecord = { id: string; publishedVersionId: string | null };
-const templateIcons = { general: Grid2X2, customer_service: MessageSquareText, knowledge: BookOpenText, business: BriefcaseBusiness };
+const statusLabels = { draft: '草稿', published: '已发布', modified: '有未发布修改' };
 
 export function HomeOverview({ active, overview, onNavigate, onHref }: { active: boolean; overview: UseQueryResult<StudioActivity>; onNavigate: (page: StudioPageId) => void; onHref: (href: string) => void }) {
   // 与管理页面共享查询键。保存、发布及切换空间后沿用既有缓存失效逻辑。
   const client=useQueryClient();
   const homes=useQuery({...homeList(client),enabled:active});
   const totals = useQuery({ queryKey: ['studio-overview','totals'], queryFn: () => api<HomeTotals>('/studio/overview?section=totals'), enabled: active });
-  const templates = useQuery({ queryKey: ['studio-templates'], queryFn: () => api<{ items: ApplicationTemplateRecord[] }>('/studio/design-documents?kind=application_template'), enabled: active });
-  const [selected, setSelected] = useState<ApplicationTemplateRecord>();
+  const skills = useQuery({ ...skillsQuery(client), enabled: active });
+  const mcp = useQuery({ ...mcpQuery(client), enabled: active });
+  const directories = [
+    { title: 'Skills', page: 'P13', query: skills },
+    { title: 'MCP', page: 'P15', query: mcp },
+  ] as const;
   const publicationStats = (query: UseQueryResult<{items:PublishedRecord[]}>, label: string) => [
     [label, query.isError ? undefined : query.data?.items.length],
     ['已发布', query.isError ? undefined : query.data?.items.filter(item => item.publishedVersionId).length],
@@ -46,16 +49,40 @@ export function HomeOverview({ active, overview, onNavigate, onHref }: { active:
           {item.stats.map(([label, value]) => <div key={label}><b>{value ?? '—'}</b><span>{label}</span></div>)}
         </div>
         {item.query.isError && <div className="studio-home-card-error">
-          <span>统计加载失败</span><Button variant="ghost" onClick={() => void item.query.refetch()}>重试</Button>
+          <span>统计加载失败</span><RefreshButton label="重试" aria-label={"刷新"+item.title+"统计"} busy={item.query.isFetching} onRefresh={() => item.query.refetch()} />
         </div>}
       </article>)}
     </section>
-    <section className="studio-home-section" aria-label="精选模板"><header><h2>精选模板</h2><Button variant="ghost" onClick={() => onNavigate('P26')}><ArrowRight />查看全部</Button></header>
-      {templates.isPending ? <div className="studio-template-grid studio-template-loading" aria-label="正在加载模板">{[0, 1, 2, 3].map(n => <div key={n} />)}</div> : templates.isError ? <div className="studio-error"><ErrorMessage message={errorText(templates.error)} /><Button onClick={() => void templates.refetch()}>重新加载模板</Button></div> : templates.data.items.length ? <div className="studio-template-grid">{templates.data.items.slice(0, 4).map(item => {
-        const Icon = templateIcons[item.document.category];
-        return <article className="studio-home-template" key={item.id}><header><span className={`studio-template-icon studio-template-icon--${item.document.category}`}><Icon /></span><h3>{item.document.name}</h3></header><p>{item.document.description || item.document.goal}</p><div className="studio-template-tags"><span>{templateCategories[item.document.category]}</span><span>{item.document.definition.members.length} 个成员</span></div><Button onClick={() => setSelected(item)}>使用模板</Button></article>;
-      })}</div> : <div className="studio-empty-inline studio-home-empty"><strong>暂无可用模板</strong><small>在模板中心将自己的应用保存为模板后，会显示在这里。</small><Button onClick={() => onNavigate('P26')}>打开模板中心</Button></div>}
-    </section>
-    {selected && <TemplateUseDialog key={`${selected.id}:${selected.versionId}`} template={selected} onClose={() => setSelected(undefined)} onHref={onHref} />}
+    <div className="studio-home-directories">
+      {directories.map(({ title, page, query }) => (
+        <section className="studio-home-section" key={page} aria-label={title}>
+          <header>
+            <h2>{title}</h2>
+            <Button variant="ghost" aria-label={`查看全部 ${title}`} onClick={() => onNavigate(page)}>
+              查看全部<ArrowRight aria-hidden="true" />
+            </Button>
+          </header>
+          <div className="studio-home-directory" aria-busy={query.isPending}>
+            {query.isPending ? <div className="studio-resource-state" role="status">正在加载{title}…</div>
+              : query.isError ? <StudioQueryError error={query.error} retry={() => query.refetch()} />
+              : !query.data.items.length ? <div className="studio-resource-state">暂无{title === 'Skills' ? ' Skill' : ' MCP'}</div>
+              : query.data.items.slice(0, 3).map(item => {
+                const skill = 'publishedRevision' in item;
+                const Icon = skill ? FileText : PlugZap;
+                const detail = skill
+                  ? [item.publishedRevision !== '0' && 'v' + item.publishedRevision, item.description].filter(Boolean).join(' · ')
+                  : (item.sourceType === 'http' ? 'HTTP API 封装' : '已有 MCP') + ' · 已启用 ' + item.toolsEnabled + ' 个工具';
+                return <button className="studio-resource-row" key={item.id} type="button"
+                  onClick={() => onHref(studioHref(page, { resource: item.id }))}>
+                  <span className={skill ? 'studio-resource-icon' : 'studio-resource-icon is-mcp'}><Icon aria-hidden="true" /></span>
+                  <span className="studio-resource-name"><strong title={item.name}>{item.name}</strong><small>{detail}</small></span>
+                  <span className="studio-resource-status" data-status={item.status}>{statusLabels[item.status]}</span>
+                  <ChevronRight aria-hidden="true" />
+                </button>;
+              })}
+          </div>
+        </section>
+      ))}
+    </div>
   </>;
 }

@@ -50,7 +50,10 @@ class NativeToolsMiddlewareTest {
                 ObjectNode body = JSON.createObjectNode();
                 if ("open".equals(request.path("action").asText())) {
                     body.put("runId", RUN).put("fileAccess", true).put("python", true);
-                    body.putArray("skills").addObject().put("toolName", "analyse").put("description", "Analyse");
+                    var skills = body.putArray("skills");
+                    skills.addObject().put("toolName", "analyse").put("description", "Analyse");
+                    skills.addObject().put("toolName", "studio_skill_sample").put("description", "Orders")
+                            .put("selectPath", true);
                     var items = body.putArray("attachments");
                     items.addObject().put("id", FILE).put("size", 1).put("sha256", "a".repeat(64)).put("name", "a.txt");
                     items.addObject().put("id", UUID.randomUUID().toString()).put("size", 1)
@@ -134,6 +137,35 @@ class NativeToolsMiddlewareTest {
         }
         assertEquals(4, operations.size());
         assertEquals(JSON.getNodeFactory().booleanNode(false), requests.get(4).at("/arguments/input/enabled"));
+    }
+
+    @Test void selectedSkillShowsDirectArgumentsAndWrapsOnlyTheCallback() {
+        var root = agent((messages, tools, options) -> Flux.empty());
+        var user = Msg.builder().role(MsgRole.USER).textContent(INPUT).build();
+        middleware.onAgent(root, ctx, new AgentInput(List.of(user)), input -> {
+            String name = "studio_skill_sample";
+            var registered = root.getToolkit().getTool(name);
+            assertEquals(List.of("path", "input"), registered.getParameters().get("required"));
+            var turn = NativeToolTurn.current(root, ctx);
+            for (var invalid : List.of(tool(name, Map.of("input", Map.of())),
+                    tool(name, Map.of("path", "../outside.py", "input", Map.of())),
+                    tool(name, Map.of("path", "scripts/test.py", "input", 3)),
+                    tool(name, Map.of("path", "scripts/test.py", "input", Map.of(), "memberKey", "other")),
+                    tool("analyse", Map.of("path", "scripts/test.py", "input", Map.of()))))
+                assertThrows(SecurityException.class, () -> turn.checkCalls(List.of(invalid)));
+            var call = tool(name, Map.of("path", "scripts/second.py", "input", Map.of("n", 2)));
+            turn.checkCalls(List.of(call));
+            var param = ToolCallParam.builder().agent(root).runtimeContext(ctx)
+                    .toolUseBlock(call).input(call.getInput()).build();
+            assertNotNull(registered.callAsync(param).block(WAIT));
+            return Flux.empty();
+        }).blockLast(WAIT);
+        assertNull(root.getToolkit().getTool("studio_skill_sample"));
+        assertEquals(2, requests.size());
+        var args = requests.get(1).get("arguments");
+        assertEquals(1, args.size());
+        assertEquals("scripts/second.py", args.at("/input/path").textValue());
+        assertEquals(2, args.at("/input/input/n").intValue());
     }
 
     @Test void cannotGrantFromEarlierMessagesOrInheritedChildContexts() {

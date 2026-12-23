@@ -1,8 +1,11 @@
 import type {QueryClient} from '@tanstack/react-query';
 import {takeInitialEntry} from '@/shared/api/initialEntry';
 import {api,ApiError,type Actor} from '@/shared/api/client';
+import {defaultPageSize} from '@/shared/lib/pagination';
 import {homeList,homeListKey,loadHomeList} from '@/features/experience/api/mobileHomeQueries';
 import {skillsKey,skillsQuery,mcpKey,mcpQuery} from '@/features/resources/api/directoryQueries';
+import {listSkills} from '@/features/resources/api/skillApi';
+import {listMcp} from '@/features/resources/api/mcpApi';
 import type {MobileHomeRecord} from '@/features/experience/MobileHomePage';
 import type {SkillWorkspacePage} from '@agent-studio/contracts/skill-workspace';
 import type {McpWorkspacePage} from '@agent-studio/contracts/mcp/workspace';
@@ -10,9 +13,14 @@ import type {McpWorkspacePage} from '@agent-studio/contracts/mcp/workspace';
 export type Entry={actor:Actor;skills:SkillWorkspacePage;mcp:McpWorkspacePage;homes?:{items:MobileHomeRecord[]}};
 const readEntry=(signal?:AbortSignal)=>api<Entry>('/studio/resource-entry',{signal});
 
+// Never reuse a snapshot with different page boundaries under the default query key.
+function firstPage(value: SkillWorkspacePage | McpWorkspacePage) {
+  return value?.page === 1 && value.pageSize === defaultPageSize && value.items.length <= defaultPageSize;
+}
+
 export function seedEntry(client:QueryClient,entry:Entry) {
-  client.setQueryData(skillsKey(entry.actor),entry.skills);
-  client.setQueryData(mcpKey(entry.actor),entry.mcp);
+  if(firstPage(entry.skills))client.setQueryData(skillsKey(entry.actor),entry.skills);
+  if(firstPage(entry.mcp))client.setQueryData(mcpKey(entry.actor),entry.mcp);
   if(entry.homes)client.setQueryData(homeListKey(entry.actor),entry.homes);
 }
 
@@ -37,7 +45,9 @@ export function warmAfterLogin(client:QueryClient,actor:Actor) {
     return entry;
   });
   // Navigation and prefetch share these in-flight queries.
-  void client.prefetchQuery({...skillsQuery(client),queryFn:()=>read().then(entry=>entry.skills)});
-  void client.prefetchQuery({...mcpQuery(client),queryFn:()=>read().then(entry=>entry.mcp)});
+  void client.prefetchQuery({...skillsQuery(client),queryFn:({signal})=>read().then(entry=>
+    firstPage(entry.skills) ? entry.skills : listSkills('', 1, defaultPageSize, signal))});
+  void client.prefetchQuery({...mcpQuery(client),queryFn:({signal})=>read().then(entry=>
+    firstPage(entry.mcp) ? entry.mcp : listMcp('', 'all', 'all', 1, defaultPageSize, signal))});
   void client.prefetchQuery({...homeList(client),queryFn:({signal})=>read().then(entry=>entry.homes??loadHomeList(signal))});
 }

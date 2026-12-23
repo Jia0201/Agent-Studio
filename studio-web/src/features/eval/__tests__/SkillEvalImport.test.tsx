@@ -13,7 +13,7 @@ const href = '/evaluations?mode=skills&skillId=' + id + '&skillVersion=3&skillDi
 const versionPath = '/api/skill-workspaces/' + id + '/versions/3';
 const markdown = '# 检查金额\n拒绝负值。';
 const release = {
-  id, name:'金额检查', description:'检查订单金额', skillType:'script', version:'3', readOnly:true,
+  id, name:'金额检查', description:'检查订单金额', version:'3', readOnly:true,
   contentDigest:digest, files:[textFile('references/SKILL.md', '其他文件'), textFile('SKILL.md',markdown)],
 };
 let host: HTMLDivElement, root: Root, client: QueryClient;
@@ -97,8 +97,10 @@ it('固定发布版本，导入并填写功能用例期间不保存也不执行'
   expect(writes).toHaveLength(0);
   await flush(() => button('保存 Skills 评测集').click());
   expect(writes).toHaveLength(1);
+  expect(writes[0].body.skill).not.toHaveProperty('skill_type');
+  expect(writes[0].body.skill).not.toHaveProperty('entrypoint');
   expect(writes[0]).toMatchObject({url:'/api/eval/v1/skills/suites',body:{
-    skill:{skill_id:id,name:release.name,skill_type:'script',skill_markdown:markdown},
+    skill:{skill_id:id,name:release.name,skill_markdown:markdown},
     benchmark_cases:[{prompt:'订单金额为 -1',expected_assertions:['拒绝','金额,负值']}],
   }});
   await flush();
@@ -141,7 +143,7 @@ it('已修改的 Skill 可仅凭固定版本号导入，空白功能用例不会
 
 it('评测中心手动导入只列已发布版本，不会导入在改草稿',async () => {
   await mount('/evaluations?mode=skills');
-  expect(requests.some(p=>p.includes('pageSize=48'))).toBe(true);
+  expect(requests.some(p=>p.includes('pageSize=12'))).toBe(true);
   await flush(() => host.querySelector<HTMLButtonElement>('[aria-label="从平台 Skills 导入评测"]')!.click());
   const options = [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')];
   expect(options.some(o=>o.textContent?.includes('只有草稿'))).toBe(false);

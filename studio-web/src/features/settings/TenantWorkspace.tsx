@@ -6,7 +6,7 @@ import type { TenantMemberView, TenantWorkspaceView } from '@agent-studio/contra
 import { api, errorText } from '@/shared/api/client';
 import { clientUuid } from '@/shared/lib/uuid';
 import type { StudioContexts } from '@/features/studio/contracts';
-import { StudioQueryError } from '@/features/studio/StudioDirectory';
+import { StudioQueryError } from '@/shared/ui';
 import {useEditorGuard} from '@/features/studio/useNavigationGuard';
 
 type Editor = { kind: 'tenant' | 'space' | 'rename' | 'member'; member?: TenantMemberView; space?: TenantWorkspaceView };
@@ -72,8 +72,8 @@ export function TenantWorkspace() {
       {tenantId && (tab === 'spaces' || canManageMembers) && <Button variant="default" onClick={() => open({ kind: tab === 'spaces' ? 'space' : 'member' })}><Plus/>{tab === 'spaces' ? '创建空间' : workspace ? '邀请成员' : '添加成员'}</Button>}
     </div>
     <div className="studio-directory-scroll">
-      {contexts.isPending ? <div className="studio-loading" role="status">正在读取租户与空间权限…</div> : contexts.isError ? <StudioQueryError error={contexts.error} retry={() => void contexts.refetch()}/> : !tenantId ? <div className="studio-empty-inline">当前空间尚未完成租户归属迁移，请由管理员运行默认租户迁移。原数据不会自动删除。</div> : tab === 'spaces' ? <>
-        {spaces.isPending ? <div className="studio-loading" role="status">正在读取空间…</div> : spaces.isError ? <StudioQueryError error={spaces.error} retry={() => void spaces.refetch()}/> : <div className="studio-table-scroll"><table className="studio-table">
+      {contexts.isPending ? <div className="studio-loading" role="status">正在读取租户与空间权限…</div> : contexts.isError ? <StudioQueryError error={contexts.error} retry={() => contexts.refetch()}/> : !tenantId ? <div className="studio-empty-inline">当前空间尚未完成租户归属迁移，请由管理员运行默认租户迁移。原数据不会自动删除。</div> : tab === 'spaces' ? <>
+        {spaces.isPending ? <div className="studio-loading" role="status">正在读取空间…</div> : spaces.isError ? <StudioQueryError error={spaces.error} retry={() => spaces.refetch()}/> : <div className="studio-table-scroll"><table className="studio-table">
           <thead><tr><th>项目空间</th><th>成员</th><th>当前角色</th><th>归属租户</th><th>操作</th></tr></thead>
           <tbody>{visibleSpaces.map(item => {
             const mine = contexts.data?.items.find(context => context.workspaceId === item.id);
@@ -82,10 +82,13 @@ export function TenantWorkspace() {
             return <tr key={item.id}><td><span className="studio-cell-label"><Building2/>{item.name}{item.isDefault && <small className="studio-status-pill">默认</small>}{item.id === contexts.data?.currentWorkspaceId && <small className="studio-status-pill studio-status-pill--current">当前</small>}</span></td><td>{item.memberCount ?? '—'}</td><td>{ownRole === 'admin' ? '空间管理员' : ownRole === 'member' ? '空间成员' : '未加入'}</td><td>{tenants.find(tenant => tenant.id === item.tenantId)?.name}</td><td><div className="tenant-row-actions">{manage ? <><Button onClick={() => { setWorkspace(item); setTab('members'); setQuery(''); }}><Users/>成员与角色</Button><Button variant="ghost" aria-label={`修改空间名称：${item.name}`} onClick={() => open({ kind: 'rename', space: item })}><Pencil/></Button></> : <span className="studio-muted">由空间管理员管理成员</span>}</div></td></tr>;
           })}</tbody>
         </table>{!visibleSpaces.length && <div className="studio-empty-inline">{query ? '没有符合条件的项目空间' : '暂无项目空间'}</div>}</div>}
-        <p className="studio-muted tenant-permission-note">一个项目一个空间。空间成员仅能访问获准资源；个人模型连接、凭据和历史记录不会自动共享。</p>
+        <p className="studio-muted tenant-permission-note">空间成员只能访问获准资源。个人模型连接、凭据和历史记录不会自动共享。</p>
       </> : <>
-        <div className="studio-content-toolbar"><strong>{workspace ? `${workspace.name} · 空间成员` : '租户成员'}</strong>{workspace && <Button variant="ghost" onClick={() => { setWorkspace(null); setTab('spaces'); setQuery(''); }}>返回空间列表</Button>}</div>
-        {members.isPending ? <div className="studio-loading" role="status">正在读取成员…</div> : members.isError ? <StudioQueryError error={members.error} retry={() => void members.refetch()}/> : <div className="studio-table-scroll"><table className="studio-table"><thead><tr><th>成员</th><th>手机号</th><th>角色</th><th>状态</th><th>操作</th></tr></thead><tbody>{visibleMembers.map(item => <tr key={item.userId}><td>{item.displayName || `用户 ${item.phone.slice(-4)}`}</td><td>{item.phone}</td><td>{item.role === 'admin' ? workspace ? '空间管理员' : '租户管理员' : '成员'}</td><td>{item.enabled ? '已启用' : '已停用'}</td><td><Button onClick={() => open({ kind: 'member', member: item })}>编辑权限</Button></td></tr>)}</tbody></table>{!visibleMembers.length && <div className="studio-empty-inline">暂无符合条件的成员</div>}</div>}
+        {workspace && <div className="studio-content-toolbar">
+          <strong>{workspace.name} · 空间成员</strong>
+          <Button variant="ghost" onClick={() => { setWorkspace(null); setTab('spaces'); setQuery(''); }}>返回空间列表</Button>
+        </div>}
+        {members.isPending ? <div className="studio-loading" role="status">正在读取成员…</div> : members.isError ? <StudioQueryError error={members.error} retry={() => members.refetch()}/> : <div className="studio-table-scroll"><table className="studio-table"><thead><tr><th>成员</th><th>手机号</th><th>角色</th><th>状态</th><th>操作</th></tr></thead><tbody>{visibleMembers.map(item => <tr key={item.userId}><td>{item.displayName || `用户 ${item.phone.slice(-4)}`}</td><td>{item.phone}</td><td>{item.role === 'admin' ? workspace ? '空间管理员' : '租户管理员' : '成员'}</td><td>{item.enabled ? '已启用' : '已停用'}</td><td><Button onClick={() => open({ kind: 'member', member: item })}>编辑权限</Button></td></tr>)}</tbody></table>{!visibleMembers.length && <div className="studio-empty-inline">暂无符合条件的成员</div>}</div>}
       </>}
     </div>
     <Dialog open={Boolean(editor)} onOpenChange={value => { if (!value) close(); }}><DialogContent className="tenant-editor-dialog">
@@ -98,7 +101,7 @@ export function TenantWorkspace() {
           {editor?.kind === 'member' && <>
             {editor.member ? <Field label="成员账号"><Input aria-label="成员账号" value={`${editor.member.displayName || '用户'} · ${editor.member.phone}`} readOnly/></Field> : workspace ? <>
               <Field label="搜索租户成员"><Input aria-label="搜索可邀请成员" placeholder="姓名或手机号" value={memberSearch} onChange={event => setMemberSearch(event.target.value)}/></Field>
-              {candidates.isError ? <StudioQueryError error={candidates.error} retry={() => void candidates.refetch()}/> : <Field label="选择成员"><Select aria-label="选择空间成员" value={userId} onValueChange={setUserId} disabled={candidates.isPending}><option value="">{candidates.isPending ? '正在读取…' : '选择本租户成员'}</option>{choices.map(item => <option key={item.userId} value={item.userId}>{`${item.displayName || '用户'} · ${item.phone}${members.data?.items.some(member => member.userId === item.userId) ? '（已加入）' : ''}`}</option>)}</Select></Field>}
+              {candidates.isError ? <StudioQueryError error={candidates.error} retry={() => candidates.refetch()}/> : <Field label="选择成员"><Select aria-label="选择空间成员" value={userId} onValueChange={setUserId} disabled={candidates.isPending}><option value="">{candidates.isPending ? '正在读取…' : '选择本租户成员'}</option>{choices.map(item => <option key={item.userId} value={item.userId}>{`${item.displayName || '用户'} · ${item.phone}${members.data?.items.some(member => member.userId === item.userId) ? '（已加入）' : ''}`}</option>)}</Select></Field>}
               {candidates.isSuccess && !choices.length && <p className="studio-muted">没有匹配的租户成员，请联系租户管理员先添加账号。</p>}
             </> : <Field label="成员手机号"><Input aria-label="成员手机号" type="tel" autoComplete="off" required value={phone} onChange={event => setPhone(event.target.value)}/></Field>}
             <Field label="成员角色"><Select aria-label="成员角色" value={role} onValueChange={setRole}><option value="member">成员</option><option value="admin">{workspace ? '空间管理员' : '租户管理员'}</option></Select></Field>

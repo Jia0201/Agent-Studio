@@ -33,8 +33,9 @@ export function ContextSwitcher({actor}:{actor:Actor}) {
 export function StudioHeader({actor,page,routeLocation,sidebarOpen,toggleSidebar,logout,onNavigate,onHref}:{actor:Actor;page:StudioPageId;routeLocation?:StudioLocation;sidebarOpen:boolean;toggleSidebar:()=>void;logout:()=>void;onNavigate:(page:StudioPageId)=>void;onHref:(href:string)=>void}) {
   const [searchOpen,setSearchOpen]=useState(false),[search,setSearch]=useState('');
   const searchTrigger=useRef<HTMLButtonElement>(null);
-  const current=routeLocation??studioPages.find(item=>item.id===page)!;
   const parent=studioPages.find(item=>item.id===(routeLocation?.navigationPage??activeStudioNavigation(page)))!;
+  // The playground shows its active modality in the toolbar just below the breadcrumb.
+  const current=page==='P03'?parent:routeLocation??studioPages.find(item=>item.id===page)!;
   const applications=useQuery({queryKey:['studio-search-applications',search],queryFn:()=>api<AgentApplicationList>(`/agent-applications?limit=20&search=${encodeURIComponent(search)}`),enabled:searchOpen});
   useEffect(()=>{const key=(event:KeyboardEvent)=>{if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='k'){event.preventDefault();setSearchOpen(value=>!value);}};window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key);},[]);
   const found=studioPages.filter(item=>item.navigation&&`${item.label} ${item.group}`.toLowerCase().includes(search.toLowerCase()));

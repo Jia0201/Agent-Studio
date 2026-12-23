@@ -1,24 +1,111 @@
-import {NameText} from '@/shared/ui/NameText';
-import { useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, Search } from 'lucide-react';
+import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { Box, Check, ChevronDown, Search } from 'lucide-react';
 import { Button, Input, Popover, PopoverContent, PopoverTrigger } from '@/shared/ui';
 
-export type ModelOption={id:string;name:string;model:string;provider:string;disabled?:boolean;reason?:string};
+export type ModelOption = {
+  id: string;
+  name: string;
+  model: string;
+  provider: string;
+  disabled?: boolean;
+  reason?: string;
+};
 
-export function ModelPicker({ side, showSide=true, value, options, disabled, onChange }: { side:'A'|'B'; showSide?:boolean; value?:string; options:ModelOption[]; disabled?:boolean; onChange:(id:string)=>void }) {
-  const [open,setOpen]=useState(false),[query,setQuery]=useState('');
-  const optionRefs=useRef<(HTMLButtonElement|null)[]>([]);
-  const selected=options.find(option=>option.id===value);
-  const filtered=useMemo(()=>options.filter(option=>`${option.name} ${option.model} ${option.provider}`.toLowerCase().includes(query.trim().toLowerCase())),[options,query]);
-  const groups=useMemo(()=>[...new Set(filtered.map(option=>option.provider))].map(provider=>({provider,options:filtered.filter(option=>option.provider===provider)})),[filtered]);
-  const move=(direction:1|-1)=>{const enabled=optionRefs.current.filter((item):item is HTMLButtonElement=>Boolean(item&&!item.disabled));if(!enabled.length)return;const index=enabled.indexOf(document.activeElement as HTMLButtonElement);enabled[(index+direction+enabled.length)%enabled.length]?.focus();};
-  const displayLabel = selected
-    ? selected.name === selected.model
-      ? selected.name
-      : `${selected.name} · ${selected.model}`
-    : '选择模型配置';
-  return <div className={`model-picker ${showSide?'':'model-picker-full'}`}>{showSide&&<span className="side-tag">{side}</span>}<Popover open={open} onOpenChange={next=>{setOpen(next);if(!next)setQuery('');}}><PopoverTrigger asChild><Button className="model-picker-trigger" aria-label={showSide?`模型 ${side}`:'模型'} aria-haspopup="listbox" disabled={disabled}><span>{displayLabel}</span><ChevronDown/></Button></PopoverTrigger><PopoverContent className="model-picker-popover" align="start" onOpenAutoFocus={event=>{event.preventDefault();requestAnimationFrame(()=>document.querySelector<HTMLInputElement>(`[data-model-search="${side}"]`)?.focus());}}>
-    <div className="model-search"><Search/><Input data-model-search={side} aria-label={`搜索模型 ${side}`} value={query} onChange={event=>setQuery(event.target.value)} onKeyDown={event=>{if(event.key==='ArrowDown'){event.preventDefault();move(1);}if(event.key==='ArrowUp'){event.preventDefault();move(-1);}}} placeholder="搜索模型名称或 ID"/></div>
-    <div className="model-options" role="listbox" aria-label={`模型 ${side} 选项`} onKeyDown={event=>{if(event.key==='ArrowDown'){event.preventDefault();move(1);}if(event.key==='ArrowUp'){event.preventDefault();move(-1);}}}>{groups.map(group=><div className="model-group" key={group.provider}><div className="model-group-label">{group.provider}</div>{group.options.map(option=><button ref={node=>{optionRefs.current[filtered.indexOf(option)]=node;}} type="button" role="option" aria-selected={option.id===value} disabled={option.disabled} key={option.id} onClick={()=>{onChange(option.id);setOpen(false);}}><span><strong><NameText name={option.name}/></strong><small>{option.model}{option.reason?` · ${option.reason}`:''}</small></span>{option.id===value&&<Check/>}</button>)}</div>)}{!filtered.length&&<p className="model-no-results">没有匹配的模型</p>}</div>
-  </PopoverContent></Popover></div>;
+type Props = {
+  side: 'A' | 'B';
+  showSide?: boolean;
+  value?: string;
+  options: ModelOption[];
+  disabled?: boolean;
+  onChange: (id: string) => void;
+};
+
+export function ModelPicker({ side, showSide = true, value, options, disabled, onChange }: Props) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const search = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const selected = options.find(option => option.id === value);
+  const label = showSide ? `模型 ${side}` : '模型';
+  const groups = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    const providers = new Map<string, ModelOption[]>();
+    for (const option of options) {
+      const text = [option.name, option.model, option.provider].join(' ').toLowerCase();
+      if (!text.includes(needle)) continue;
+      const items = providers.get(option.provider) ?? [];
+      items.push(option);
+      providers.set(option.provider, items);
+    }
+    return Array.from(providers);
+  }, [options, query]);
+
+  const changeOpen = (next: boolean) => {
+    setOpen(next);
+    if (!next) setQuery('');
+  };
+
+  const move = (event: KeyboardEvent) => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    event.preventDefault();
+    const enabled = Array.from(list.current?.querySelectorAll<HTMLButtonElement>('button:enabled') ?? []);
+    if (!enabled.length) return;
+    const index = enabled.findIndex(button => button === document.activeElement);
+    const step = event.key === 'ArrowDown' ? 1 : -1;
+    const first = step > 0 ? 0 : enabled.length - 1;
+    enabled[index < 0 ? first : (index + step + enabled.length) % enabled.length].focus();
+  };
+
+  const display = selected?.name || selected?.model || '选择模型配置';
+  const details = selected && selected.model !== display ? `${display} · ${selected.model}` : display;
+
+  return (
+    <div className={`model-picker ${showSide ? '' : 'model-picker-full'}`}>
+      <Popover open={open} onOpenChange={changeOpen}>
+        <PopoverTrigger asChild>
+          <Button className="model-picker-trigger" aria-label={label} aria-haspopup="listbox"
+            title={details} disabled={disabled}>
+            {showSide ? <span className="side-tag" aria-hidden="true">{side}</span> : <Box aria-hidden="true" />}
+            <span className="model-picker-name">{display}</span>
+            <ChevronDown aria-hidden="true" />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent className="model-picker-popover" align="start" collisionPadding={12}
+          onOpenAutoFocus={event => {
+            event.preventDefault();
+            search.current?.focus();
+          }}>
+          <div className="model-search">
+            <Search aria-hidden="true" />
+            <Input ref={search} data-model-search={side} aria-label={`搜索${label}`}
+              value={query} onChange={event => setQuery(event.target.value)}
+              onKeyDown={move} placeholder="搜索模型名称、ID 或厂商" />
+          </div>
+          <div ref={list} className="model-options" role="listbox" aria-label={`${label} 选项`} onKeyDown={move}>
+            {groups.map(([provider, items]) => (
+              <div className="model-group" key={provider}>
+                <div className="model-group-label">{provider}</div>
+                {items.map(option => (
+                  <button key={option.id} type="button" role="option" aria-selected={option.id === value}
+                    disabled={option.disabled} onClick={() => {
+                      onChange(option.id);
+                      changeOpen(false);
+                    }}>
+                    <span>
+                      <strong title={option.name}>{option.name}</strong>
+                      {(option.model !== option.name || option.reason) && (
+                        <small>{[option.model !== option.name && option.model, option.reason].filter(Boolean).join(' · ')}</small>
+                      )}
+                    </span>
+                    {option.id === value && <Check aria-hidden="true" />}
+                  </button>
+                ))}
+              </div>
+            ))}
+            {!groups.length && <p className="model-no-results">{options.length ? '没有匹配的模型' : '暂无模型配置'}</p>}
+          </div>
+        </PopoverContent>
+      </Popover>
+    </div>
+  );
 }

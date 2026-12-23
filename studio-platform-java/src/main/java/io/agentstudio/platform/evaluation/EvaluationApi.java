@@ -29,7 +29,6 @@ public final class EvaluationApi {
     private static final Set<String> CREATE = Set.of(
             "/v1/suites", "/v1/suites/import", "/v1/datasets/from-traces", "/v1/experiments",
             "/v1/reviews", "/v1/skills/suites", "/v1/skills/runs", "/v1/skills/audit");
-    private static final int MAX_BODY = 2 * 1024 * 1024;
     private static final Pattern JOB = Pattern.compile("/v1/jobs/[a-f0-9-]{36}");
     private static final Pattern APPROVAL = Pattern.compile("/v1/approvals/[A-Za-z0-9_-]{1,64}");
     private static final Set<String> WORKFLOW = Set.of("/v1/generations", "/v1/jobs", "/v1/approvals");
@@ -37,11 +36,11 @@ public final class EvaluationApi {
     private final EvaluationWorkflow workflow;
 
     public EvaluationApi(PlatformConfiguration config) {
-        this(config.enabled("STUDIO_EVAL_PROXY_ENABLED") ? EvaluationClient.configured(config) : null);
+        this(config.evaluation().proxyEnabled() ? EvaluationClient.configured(config) : null);
     }
 
     public EvaluationApi(PlatformConfiguration config, Resources resources, EvaluationRuntime runtime) {
-        this(config.enabled("STUDIO_EVAL_PROXY_ENABLED") ? EvaluationClient.configured(config) : null, resources, runtime);
+        this(config.evaluation().proxyEnabled() ? EvaluationClient.configured(config) : null, resources, runtime);
     }
 
     EvaluationApi(EvaluationClient client) {
@@ -76,7 +75,7 @@ public final class EvaluationApi {
                 && !headers.containsKey("Transfer-Encoding")
                 && headers.getOrDefault("Content-Length", List.of("0")).equals(List.of("0"));
         if (!method.equals("GET") && !emptyTemplate) {
-            body = (ObjectNode) HttpApi.body(exchange, MAX_BODY);
+            body = (ObjectNode) HttpApi.body(exchange, client.maxRequestBytes());
             if (TEMPLATE.matcher(path).matches() && !body.isEmpty())
                 throw fail(400, "EVALUATION_BODY_NOT_ALLOWED");
             for (var field : List.of("tenantId", "tenant_id", "spaceId", "space_id", "workspaceId",

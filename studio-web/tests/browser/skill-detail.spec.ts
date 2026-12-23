@@ -18,9 +18,9 @@ const script = [
 ].join('\n');
 const file = (path:string, text:string) => ({path,contentBase64:Buffer.from(text).toString('base64')});
 const draft = {
-  id, name:'订单检查', description:'检查订单编号和金额，提示缺失的订单信息和无效金额。', skillType:'script',
+  id, name:'订单检查', description:'检查订单编号和金额，提示缺失的订单信息和无效金额。',
   status:'draft', draftRevision:'1', publishedRevision:'0', basePublishedRevision:'0', canEdit:true,
-  contentDigest:'d'.repeat(64), packageHash:'a'.repeat(64), entrypoint, pythonTarget:'py312', policyVersionId:policy,
+  contentDigest:'d'.repeat(64), packageHash:'a'.repeat(64),
   files:[file('SKILL.md',markdown), file(entrypoint,script), file('examples/input.json','{"order_id":"S001","total":12}')],
   capabilities:{binaryUpload:true,zipImport:true,scriptExecution:false,staticPython:'configured',runtimeAttachments:true},
   limits:{maxFiles:128,maxFileBytes:1048576,maxTotalBytes:2097152,maxImportBytes:3200000,maxDefinitionBytes:8388608},
@@ -29,8 +29,8 @@ const validation = {
   valid:false, runtimeVerified:false, contentDigest:draft.contentDigest, ruleSet:'studio-skill/1', ruffVersion:'0.14.3',
   issues:[
     {path:entrypoint,line:3,column:8,severity:'warning',rule:'F401',message:'`json` imported but unused'},
-    {path:entrypoint,line:1,column:1,severity:'error',rule:'SANDBOX_RUNTIME_NOT_AVAILABLE',
-      message:'脚本执行尚未开放；可以保存草稿，不能发布为可执行版本'},
+    {path:entrypoint,line:1,column:1,severity:'error',rule:'F821',
+      message:'Undefined name total'},
   ],
 };
 
@@ -42,7 +42,7 @@ async function checkWidth(page:Page, regions:Locator[]) {
   }
 }
 
-test('脚本草稿编辑页展示容量限制，校验后可展开原因、定位问题行并关闭结果', async ({page,baseURL}) => {
+test('Skill 草稿编辑页展示容量限制，校验后可展开原因、定位问题行并关闭结果', async ({page,baseURL}) => {
   test.setTimeout(90_000);
   await uiFixture(page);
   const actor = {userId:'user',workspaceId:'workspace',workspaceName:'页面验收空间',
@@ -92,7 +92,7 @@ test('脚本草稿编辑页展示容量限制，校验后可展开原因、定�
       const summary = workspace.getByRole('textbox',{name:'摘要',exact:true});
       await expect(summary).toHaveValue(draft.description);
       await expect(summary).toBeEditable();
-      await expect(button('Python 版本')).toBeEnabled();
+      await expect(button('Python 版本')).toHaveCount(0);
       await expect(button('执行策略')).not.toBeVisible();
       await expect(workspace.getByLabel('packageHash')).not.toBeVisible();
       await expect(diagnostics).toHaveCount(0);
@@ -109,8 +109,10 @@ test('脚本草稿编辑页展示容量限制，校验后可展开原因、定�
       await expect(page.getByRole('tooltip')).toContainText('单个 Skill 的文件合计不能超过 2 MiB');
       await button('运行设置').click();
       const settings = page.getByRole('dialog',{name:/运行设置/});
-      await expect(settings.getByRole('button',{name:'执行策略',exact:true})).toBeVisible();
-      await expect(settings.getByRole('button',{name:'Python 入口',exact:true})).toBeVisible();
+      await expect(settings.getByRole('button',{name:'执行环境',exact:true})).toContainText('选择执行环境');
+      await expect(settings.getByRole('button',{name:'试跑脚本',exact:true})).toContainText('选择 Python 文件');
+      await expect(settings.getByRole('button',{name:'Python 版本',exact:true})).toBeEnabled();
+      await expect(settings.getByRole('button',{name:'在沙箱运行',exact:true})).toBeDisabled();
       await screenshot('settings-'+view);
       await page.keyboard.press('Escape');
       await expect(settings).toHaveCount(0);
@@ -122,11 +124,11 @@ test('脚本草稿编辑页展示容量限制，校验后可展开原因、定�
       await expect(diagnostics.getByRole('status')).toBeInViewport({ratio:0.99});
       await screenshot('checked-'+view);
       const warning = issues.filter({hasText:'F401'});
-      const unavailable = issues.filter({hasText:'SANDBOX_RUNTIME_NOT_AVAILABLE'});
-      await expect(unavailable.locator('summary')).toContainText('脚本沙箱未启用');
-      await unavailable.locator('summary').click();
-      await expect(unavailable).toHaveJSProperty('open',true);
-      await expect(unavailable.getByText(/请管理员启用脚本沙箱/)).toBeVisible();
+      const undefinedName = issues.filter({hasText:'F821'});
+      await expect(undefinedName.locator('summary')).toContainText('变量未定义');
+      await undefinedName.locator('summary').click();
+      await expect(undefinedName).toHaveJSProperty('open',true);
+      await expect(undefinedName.getByText(/检查变量名拼写/)).toBeVisible();
       await expect(warning.locator('summary')).toContainText('导入的模块未使用');
       await warning.locator('summary').click();
       await expect(warning).toHaveJSProperty('open',true);

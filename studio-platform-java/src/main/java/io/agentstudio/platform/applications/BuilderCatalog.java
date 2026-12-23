@@ -20,6 +20,7 @@ import java.util.regex.Pattern;
 /** Short references are local to one prompt. Never expose manifests, endpoints or credentials. */
 final class BuilderCatalog {
     private static final List<String> RUNTIMES = List.of("agentscope", "pi", "google-adk");
+    static final List<String> MODEL_ROLES = List.of("decisionDeploymentId", "orchestrationDeploymentId");
     static final Map<String, String> TYPES =
             Map.of(
                     "deploymentId",
@@ -46,6 +47,10 @@ final class BuilderCatalog {
     // A null protocol is a valid legacy Chat Completions base URL.
     private final Map<String, String> modelProtocols = new HashMap<>();
     private final SessionMode sessionMode;
+
+    boolean roleGateway() {
+        return sessionMode == SessionMode.EXECUTION;
+    }
 
     BuilderCatalog withKnowledge(JsonNode bases) {
         for (var base : bases)
@@ -273,6 +278,19 @@ final class BuilderCatalog {
             var execution = CreationExecution.complete(draft.get("execution"));
             // Resource aliases are supplied above. Never forward opaque binding/model IDs.
             execution.remove("resources");
+            if (execution.get("modelRoles") instanceof ObjectNode roles) {
+                if (!roleGateway()) throw fail(422, "MODEL_ROLES_REQUIRE_EXECUTION");
+                for (String field : MODEL_ROLES) {
+                    if (!roles.hasNonNull(field)) continue;
+                    String id = roles.get(field).asText();
+                    String ref = alias("model", id);
+                    if (availableModel(id, draft) != null) roles.put(field, ref);
+                    else {
+                        roles.remove(field);
+                        safe.put("modelIncompatible", true);
+                    }
+                }
+            }
             for (var member : execution.path("members")) {
                 String model = member.path("deploymentId").asText();
                 if (!model.isEmpty()) describeModel((ObjectNode) member, draft, model);

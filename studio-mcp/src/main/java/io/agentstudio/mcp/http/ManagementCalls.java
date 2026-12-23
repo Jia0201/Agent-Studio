@@ -67,7 +67,7 @@ final class ManagementCalls {
         var out = new HashSet<String>();
         for (var t : n)
             if (!t.isTextual()
-                    || !t.asText().matches("[a-zA-Z_][a-zA-Z0-9_.-]{0,79}")
+                    || !ToolPayloads.validToolName(t.asText())
                     || !out.add(t.asText())) throw new McpFailure("INVALID_MANAGEMENT_REQUEST");
         return Set.copyOf(out);
     }

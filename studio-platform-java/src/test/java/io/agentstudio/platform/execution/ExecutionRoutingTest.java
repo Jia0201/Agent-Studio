@@ -71,7 +71,8 @@ class ExecutionRoutingTest {
             }
             assertEquals(sample.get("expected").asText(), actual, sample::toString);
         }
-        var routing = new ExecutionRouting(client(endpoint, SessionMode.EXECUTION));
+        var gateway = client(endpoint, SessionMode.EXECUTION);
+        var routing = new ExecutionRouting(gateway);
         routing.configure(nativeService);
         var script = JSON.createObjectNode();
         script.putObject("definitionFiles").put(SkillScripts.FILE, "[]");
@@ -80,7 +81,14 @@ class ExecutionRoutingTest {
         for (var runtime : List.of("pi", "google-adk")) {
             var def = JSON.createObjectNode().put("runtime", runtime);
             def.putArray("members").addObject();
-            def.putObject("execution").put("mode", "plan");
+            var policy = def.putObject("execution").put("mode", "plan");
+            assertSame(gateway, routing.select(def), runtime);
+            for (var mode : List.of(SessionMode.OFF, SessionMode.REQUIRED)) {
+                var unsupported = new ExecutionRouting(client(endpoint, mode));
+                assertEquals("EXECUTION_STRATEGY_REQUIRES_AGENTSCOPE",
+                        assertThrows(ConfigurationStore.Failure.class, () -> unsupported.select(def)).getMessage());
+            }
+            policy.put("mode", "react").put("maxTokens", 500);
             assertEquals("SANDBOX_UNSUPPORTED_EXECUTION_STRATEGY",
                     assertThrows(ConfigurationStore.Failure.class, () -> routing.select(def)).getMessage());
         }
@@ -92,28 +100,28 @@ class ExecutionRoutingTest {
         var execution = (ObjectNode) def.get("execution");
         execution.put("collaboration", "single");
         var harness = execution.putObject("harnessCompaction").put("triggerMessages", 0);
-        assertFalse(ExecutionRouting.needsManaged(def, SessionMode.EXECUTION));
-        assertThrows(ConfigurationStore.Failure.class, () -> ExecutionRouting.needsManaged(def, SessionMode.OFF));
-        assertThrows(ConfigurationStore.Failure.class, () -> ExecutionRouting.needsManaged(def, SessionMode.REQUIRED));
+        assertDoesNotThrow(() -> ExecutionRouting.validate(def, SessionMode.EXECUTION));
+        assertThrows(ConfigurationStore.Failure.class, () -> ExecutionRouting.validate(def, SessionMode.OFF));
+        assertThrows(ConfigurationStore.Failure.class, () -> ExecutionRouting.validate(def, SessionMode.REQUIRED));
         execution.put("mode", "plan");
-        assertThrows(ConfigurationStore.Failure.class, () -> ExecutionRouting.needsManaged(def, SessionMode.EXECUTION));
+        assertDoesNotThrow(() -> ExecutionRouting.validate(def, SessionMode.EXECUTION));
         execution.put("mode", "react");
         harness.put("triggerMessages", 15);
-        assertThrows(ConfigurationStore.Failure.class, () -> ExecutionRouting.needsManaged(def, SessionMode.EXECUTION));
+        assertThrows(ConfigurationStore.Failure.class, () -> ExecutionRouting.validate(def, SessionMode.EXECUTION));
         harness.put("triggerMessages", 24);
         def.put("runtime", "google-adk");
-        assertThrows(ConfigurationStore.Failure.class, () -> ExecutionRouting.needsManaged(def, SessionMode.EXECUTION));
+        assertThrows(ConfigurationStore.Failure.class, () -> ExecutionRouting.validate(def, SessionMode.EXECUTION));
         execution.remove("harnessCompaction");
         var adk = execution.putObject("adkCompaction").put("compactionInterval", 4).put("overlapSize", 4);
-        assertThrows(ConfigurationStore.Failure.class, () -> ExecutionRouting.needsManaged(def, SessionMode.EXECUTION));
+        assertThrows(ConfigurationStore.Failure.class, () -> ExecutionRouting.validate(def, SessionMode.EXECUTION));
         adk.put("overlapSize", 0);
-        assertFalse(ExecutionRouting.needsManaged(def, SessionMode.EXECUTION));
+        assertDoesNotThrow(() -> ExecutionRouting.validate(def, SessionMode.EXECUTION));
         execution.remove("adkCompaction");
         def.put("runtime", "pi");
         var pi = execution.putObject("piCompaction").put("reserveTokens", 65535).put("keepRecentTokens", 1);
-        assertThrows(ConfigurationStore.Failure.class, () -> ExecutionRouting.needsManaged(def, SessionMode.EXECUTION));
+        assertThrows(ConfigurationStore.Failure.class, () -> ExecutionRouting.validate(def, SessionMode.EXECUTION));
         pi.put("keepRecentTokens", 0);
-        assertFalse(ExecutionRouting.needsManaged(def, SessionMode.EXECUTION));
+        assertDoesNotThrow(() -> ExecutionRouting.validate(def, SessionMode.EXECUTION));
         assertEquals(ApplicationRuntime.PI_NATIVE, ApplicationRuntime.from(def, SessionMode.EXECUTION));
         assertEquals(ApplicationRuntime.PI, ApplicationRuntime.from(def, SessionMode.OFF));
         assertNotEquals(ApplicationRuntime.PI, ApplicationRuntime.byEngine(ApplicationRuntime.PI_NATIVE.engine));
@@ -163,7 +171,7 @@ class ExecutionRoutingTest {
     }
 
     @Test
-    void nativeReplyPreviewRequiresAnOwnedDebugOrCurrentWorkbenchRelease() throws Exception {
+    void gatewayOutputRequiresAnOwnedDebugOrCurrentWorkbenchRelease() throws Exception {
         var db = database();
         var store = new ConfigurationStore(db);
         var saved = store.save(OWNER, null, null, "team", definition(true));
@@ -171,10 +179,11 @@ class ExecutionRoutingTest {
         try (var gateway = new Transport(true); var service = new Transport(false)) {
             var links = new ExecutionLinks(db, store, compiler(), client(gateway.endpoint(), SessionMode.EXECUTION))
                     .nativeAgentScope(client(service.endpoint(), SessionMode.OFF));
+            gateway.timeline = JSON.createArrayNode();
             var unmarked = links.createSession(OWNER, team, 1, "other");
             assertFalse(links.projectionPage(OWNER, unmarked, true).replyAllowed());
             var personal = links.createDebugSession(OWNER, team, 1, "personal", null);
-            assertTrue(links.projectionPage(OWNER, personal, true).preview().has("text"));
+            assertTrue(links.projectionPage(OWNER, personal, true).replyAllowed());
             assertTrue(links.runtimeEvents(OWNER, personal.get("id").asText(), "0").isArray());
             var plaza = links.createPlazaSession(OWNER, team, 1, "web", release);
             assertFalse(links.projectionPage(OWNER, plaza, true).replyAllowed());
@@ -194,13 +203,12 @@ class ExecutionRoutingTest {
             var current = links.projectionPage(OWNER, plaza, true);
             assertTrue(current.replyAllowed());
             assertTrue(current.events().isEmpty());
-            assertEquals("正在生成", current.preview().path("text").textValue());
-            assertTrue(gateway.calls.isEmpty());
+            assertTrue(service.calls.isEmpty());
         }
     }
 
     @Test
-    void oneVerifiedRevisionAndOneRegistrationReadPerNewManagedChat() throws Exception {
+    void oneVerifiedRevisionAndNoReregistrationPerNewGatewayChat() throws Exception {
         var db = database();
         var reads = new java.util.concurrent.atomic.AtomicInteger();
         var store = new ConfigurationStore(db) {
@@ -211,20 +219,19 @@ class ExecutionRoutingTest {
         };
         String team = store.save(OWNER, null, null, "team", definition(true)).get("id").asText();
         try (var gateway = new Transport(true); var service = new Transport(false)) {
+            gateway.epoch = UUID.randomUUID().toString();
             var links = new ExecutionLinks(db, store, compiler(), client(gateway.endpoint(), SessionMode.EXECUTION))
                     .nativeAgentScope(client(service.endpoint(), SessionMode.OFF));
             links.createDebugSession(OWNER, team, 1, "first", null);
-            service.calls.clear();
+            gateway.calls.clear();
             reads.set(0);
             var revision = store.byRevision(OWNER, team, 1);
             ((ObjectNode) revision.saved()).put("id", "untrusted");
             var first = links.submitWorkbench(revision, null, null, "new", "one", "test", null, null, true);
             assertEquals(1, reads.get());
-            assertEquals(3, service.calls.size(), service.calls.toString());
-            assertTrue(service.calls.get(0).endsWith("/definition"));
-            assertEquals("POST /api/v1/chats", service.calls.get(1));
-            assertTrue(service.calls.get(2).endsWith("/turns"));
-            service.calls.clear();
+            assertEquals(List.of("GET /internal/isolated/api/v1/runtimes", "POST /internal/isolated/api/v1/chats", "POST /internal/isolated/api/v1/chats/chat/turns"),
+                    gateway.calls);
+            gateway.calls.clear();
             try (var timing = io.agentstudio.platform.commons.logging.JdbcTiming.begin()) {
                 var next = store.byRevision(OWNER, team, 1);
                 var sent = links.submitWorkbench(next, first.sessionId(), null, "ignored", "two", "next", null, null, true);
@@ -232,31 +239,27 @@ class ExecutionRoutingTest {
                 // Revision + relational values, session + routing, lock + claim, receipt + ACK.
                 assertEquals(7, timing.statements());
             }
-            assertEquals(1, service.calls.size());
+            assertEquals(2, gateway.turns.size());
             assertEquals(2, reads.get());
             var wrongRelease = UUID.randomUUID().toString();
             assertEquals(404, assertThrows(ConfigurationStore.Failure.class,
                     () -> links.submitWorkbench(revision, first.sessionId(), wrongRelease, "ignored", "three",
                             "third", null, null, true)).status);
-            assertEquals(1, service.calls.size());
-            assertTrue(gateway.calls.isEmpty());
+            assertEquals(2, gateway.turns.size());
+            assertTrue(service.calls.isEmpty());
         }
     }
 
     @Test
-    void singleSupervisorStaysOnGatewayAndRealTeamResumesOnlyOnBoundService() throws Exception {
+    void bothSingleAndTeamUseGatewayWithoutNativeService() throws Exception {
         var db = database();
         var store = new ConfigurationStore(db);
         var compiler = compiler();
-        var single = store.save(OWNER, null, null, "single", definition(false)).path("id").asText();
+        var single = store.save(OWNER, null, null, "solo", definition(false)).path("id").asText();
         var team = store.save(OWNER, null, null, "team", definition(true)).path("id").asText();
         try (var gateway = new Transport(true); var service = new Transport(false)) {
             var primary = client(gateway.endpoint(), SessionMode.EXECUTION);
             var links = new ExecutionLinks(db, store, compiler, primary);
-            assertEquals("AGENTSCOPE_NATIVE_UNAVAILABLE", assertThrows(ConfigurationStore.Failure.class,
-                    () -> links.createSession(OWNER, team, 1, "create")).getMessage());
-            assertTrue(gateway.calls.isEmpty());
-            links.nativeAgentScope(client(service.endpoint(), SessionMode.OFF));
             var solo = links.createSession(OWNER, single, 1, "solo");
             assertTrue(solo.path("officialSessionId").asText().startsWith("exec_"));
             String prompt = "介绍一下你的核心能力与适用场景";
@@ -266,59 +269,44 @@ class ExecutionRoutingTest {
             assertTrue(gateway.calls.stream().noneMatch(path -> path.endsWith("/events")));
             assertEquals(1, gateway.turns.size());
             assertTrue(service.calls.isEmpty());
-            int before = gateway.calls.size();
             var session = links.createSession(OWNER, team, 1, "create");
-            assertEquals("managed", session.path("runner").asText());
-            assertTrue(service.files.contains(CompiledTeamDefinition.FILE));
+            assertTrue(session.path("officialSessionId").asText().startsWith("exec_"));
+            assertTrue(gateway.files.contains(CompiledTeamDefinition.FILE));
+            assertTrue(gateway.files.contains(CompiledTeamDefinition.MODEL_ROLES));
+            var snapshot = compiler.compile(OWNER, store.get(OWNER, team, 1L), SessionMode.EXECUTION);
+            var roles = JSON.readTree(snapshot.path("definitionFiles").get(CompiledTeamDefinition.MODEL_ROLES).asText());
+            assertEquals(snapshot.get("model"), roles.get("decisionModel"));
+            assertEquals(snapshot.get("model"), roles.get("orchestrationModel"));
             String id = session.get("id").asText();
-            var resumed = new ExecutionLinks(db, store, compiler, primary)
-                    .nativeAgentScope(client(service.endpoint(), SessionMode.OFF));
+            var resumed = new ExecutionLinks(db, store, compiler, primary);
             assertEquals(session, resumed.createSession(OWNER, team, 1, "create"));
-            assertEquals("AGENTSCOPE_NATIVE_FILES_UNSUPPORTED", assertThrows(ConfigurationStore.Failure.class,
-                    () -> resumed.send(OWNER, id, "turn", prompt, JSON.createArrayNode().add("attachment"))).getMessage());
-            var receipt = resumed.send(OWNER, id, "turn", prompt, JSON.createArrayNode());
+            var receipt = resumed.send(OWNER, id, "turn", prompt);
             assertEquals(receipt, resumed.send(OWNER, id, "turn", prompt));
-            assertEquals(1, service.turns.size());
-            assertEquals(JSON.createObjectNode().put("message", prompt), service.turns.get(0));
-            int start = service.calls.size();
+            assertEquals(2, gateway.turns.size());
             var accepted = resumed.sendWorkbench(OWNER, id, "workbench", prompt, null, null);
             assertEquals("42", accepted.path("inputEventSeq").asText());
             assertEquals("41", accepted.at("/studio/beforeSequence").asText());
             assertEquals(accepted, resumed.sendWorkbench(OWNER, id, "workbench", prompt, null, null));
-            assertEquals(1, service.calls.size() - start);
-            assertTrue(service.calls.get(start).endsWith("/turns"));
+            assertEquals(3, gateway.turns.size());
             resumed.events(OWNER, id, "0");
             resumed.cancel(OWNER, id, "run");
-            assertTrue(service.calls.contains("GET /api/v1/sessions/control/events"));
-            assertTrue(service.calls.contains("POST /api/sessions/worker/events"));
-            assertThrows(ConfigurationStore.Failure.class, () -> resumed.closeSandbox(OWNER, id));
+            assertTrue(gateway.calls.contains("POST /internal/isolated/api/sessions/" + gateway.control + "/events"));
             for (var mode : List.of(SessionMode.REQUIRED, SessionMode.OFF)) {
                 var other = new ExecutionLinks(db, store, compiler, client(service.endpoint(), mode));
                 assertEquals("SANDBOX_SESSION_MODE_MISMATCH", assertThrows(ConfigurationStore.Failure.class,
                         () -> other.session(OWNER, id)).getMessage());
             }
-            var changed = new ExecutionLinks(db, store, compiler, primary)
-                    .nativeAgentScope(client(gateway.endpoint(), SessionMode.OFF));
-            assertEquals("SANDBOX_SESSION_MODE_MISMATCH", assertThrows(ConfigurationStore.Failure.class,
-                    () -> changed.send(OWNER, id, "different", prompt)).getMessage());
-            var disconnected = new ExecutionLinks(db, store, compiler, primary);
-            assertEquals("AGENTSCOPE_NATIVE_UNAVAILABLE", assertThrows(ConfigurationStore.Failure.class,
-                    () -> disconnected.session(OWNER, id)).getMessage());
-            var legacy = new ExecutionLinks(db, store, compiler, client(service.endpoint(), SessionMode.OFF));
-            var original = legacy.createSession(OWNER, team, 1, "legacy");
-            assertFalse(original.has("runner"));
-            assertEquals("SANDBOX_SESSION_MODE_MISMATCH", assertThrows(ConfigurationStore.Failure.class,
-                    () -> resumed.session(OWNER, original.get("id").asText())).getMessage());
-            assertEquals(before, gateway.calls.size());
+            assertTrue(service.calls.isEmpty());
         }
     }
 
     @Test
-    void publishedManagedChatUsesPinnedRegistrationOnlyOnOpen() throws Exception {
+    void publishedTeamUsesWarmGatewayRegistration() throws Exception {
         var fixture = new io.agentstudio.platform.channels.PublishedExecutionTest();
         fixture.pins = directory.resolve("fixture");
         try (var gateway = new Transport(true); var service = new Transport(false)) {
             fixture.setup();
+            gateway.epoch = UUID.randomUUID().toString();
             var owner = fixture.actor.principal();
             var links = new ExecutionLinks(fixture.db.source, fixture.store, compiler(owner),
                     client(gateway.endpoint(), SessionMode.EXECUTION))
@@ -331,17 +319,17 @@ class ExecutionRoutingTest {
                     .get("id").toString();
             var release = fixture.store.byPlazaDeployment(owner, deployment, true);
             assertEquals(1, release.revision().registration().path("officialDefinitionVersion").asInt());
-            service.calls.clear();
+            gateway.calls.clear();
             var first = links.submitWorkbench(release.revision(), null, release.releaseId(),
                     "new", "one", "hello", null, null, true);
-            assertEquals(List.of("POST /api/v1/chats/registered", "POST /api/v1/chats/chat/turns"), service.calls);
+            assertEquals(List.of("GET /internal/isolated/api/v1/runtimes", "POST /internal/isolated/api/v1/chats", "POST /internal/isolated/api/v1/chats/chat/turns"), gateway.calls);
             var next = fixture.store.byPlazaDeployment(owner, deployment, false);
             assertNull(next.revision().registration());
-            service.calls.clear();
+            gateway.calls.clear();
             links.submitWorkbench(next.revision(), first.sessionId(), next.releaseId(),
                     "unused", "two", "next", null, null, true);
-            assertEquals(List.of("POST /api/v1/chats/chat/turns"), service.calls);
-            service.calls.clear();
+            assertEquals(List.of("GET /internal/isolated/api/v1/runtimes", "POST /internal/isolated/api/v1/chats/chat/turns"), gateway.calls);
+            gateway.calls.clear();
             try (var dispatcher = new WorkbenchDispatch(fixture.db,
                     io.agentstudio.platform.commons.concurrent.StudioExecutors.defaults())) {
                 links.workbenchDispatch(dispatcher);
@@ -353,16 +341,10 @@ class ExecutionRoutingTest {
                 assertTrue(accepted.path("accepted").asBoolean(), accepted.toString());
                 assertEquals("widget", accepted.at("/receipt/studio/requestKey").asText());
                 assertThrows(ConfigurationStore.Failure.class, () -> dispatcher.status(owner, sid, turnKey, null));
-                assertEquals(List.of("POST /api/v1/chats/registered", "POST /api/v1/chats/chat/turns"), service.calls);
+                assertEquals(List.of("GET /internal/isolated/api/v1/runtimes", "POST /internal/isolated/api/v1/chats", "POST /internal/isolated/api/v1/chats/chat/turns"), gateway.calls);
             }
-            service.calls.clear();
-            service.pinResponse = 2;
-            assertEquals("PUBLICATION_CONFIGURATION_MISMATCH",
-                    assertThrows(ConfigurationStore.Failure.class, () -> links.submitWorkbench(
-                        release.revision(), null, release.releaseId(), "fresh", "three", "no", null, null, true))
-                        .getMessage());
-            assertEquals(List.of("POST /api/v1/chats/registered"), service.calls);
-            assertTrue(gateway.calls.isEmpty());
+            gateway.calls.clear();
+            assertTrue(service.calls.isEmpty());
         } finally {
             fixture.stop();
         }
@@ -374,6 +356,7 @@ class ExecutionRoutingTest {
         fixture.pins = directory.resolve("deferred");
         try (var gateway = new Transport(true); var service = new Transport(false)) {
             fixture.setup();
+            gateway.epoch = UUID.randomUUID().toString();
             var owner = fixture.actor.principal();
             var links = new ExecutionLinks(fixture.db.source, fixture.store, compiler(owner),
                     client(gateway.endpoint(), SessionMode.EXECUTION))
@@ -383,7 +366,7 @@ class ExecutionRoutingTest {
                 links.workbenchDispatch(dispatcher);
                 var app = fixture.store.save(owner, null, null, "test", definition(true)).path("id").asText();
                 var revision = fixture.store.byRevision(owner, app, 1);
-                service.block = new java.util.concurrent.CountDownLatch(1);
+                gateway.block = new java.util.concurrent.CountDownLatch(1);
                 var first = links.startWorkbench(revision, null, null, "one", "one", "one", "hello", null, null);
                 String id = first.get("sessionId").asText();
                 assertFalse(first.has("accepted"));
@@ -392,34 +375,35 @@ class ExecutionRoutingTest {
                 assertEquals("IDEMPOTENCY_CONFLICT", assertThrows(ConfigurationStore.Failure.class, () ->
                         links.startWorkbench(revision, null, null, "one", "one", "one", "different", null, null)).getMessage());
                 assertEquals("submitting", dispatcher.status(owner, id, "one", null).path("state").asText());
-                service.block.countDown();
+                gateway.block.countDown();
                 JsonNode admitted = dispatcher.status(owner, id, "one", null);
                 assertTrue(admitted.path("accepted").asBoolean(), admitted.toString());
                 assertEquals("42", admitted.at("/receipt/inputEventSeq").asText());
                 assertEquals("one", admitted.at("/receipt/studio/requestKey").asText());
-                assertEquals(1, service.turns.size());
+                assertEquals(1, gateway.turns.size());
                 assertThrows(ConfigurationStore.Failure.class, () -> dispatcher.status(OWNER, id, "one", null));
                 assertThrows(ConfigurationStore.Failure.class, () -> dispatcher.status(owner, id, "one", UUID.randomUUID().toString()));
-                service.calls.clear();
+                gateway.calls.clear();
                 links.startWorkbench(revision, id, null, "two", "two", "two", "next", null, null);
                 assertTrue(dispatcher.status(owner, id, "two", null).path("accepted").asBoolean());
-                assertEquals(List.of("POST /api/v1/chats/chat/turns"), service.calls);
-                service.calls.clear();
+                assertEquals(List.of("GET /internal/isolated/api/v1/runtimes", "POST /internal/isolated/api/v1/chats/chat/turns"), gateway.calls);
+                gateway.calls.clear();
                 String newId = links.startWorkbench(revision, null, null, "three", "three", "three",
                         "new", null, null).path("sessionId").asText();
                 assertTrue(dispatcher.status(owner, newId, "three", null).path("accepted").asBoolean());
-                assertEquals(List.of("POST /api/v1/chats/registered", "POST /api/v1/chats/chat/turns"), service.calls);
-                service.pinResponse = 2;
+                assertEquals(List.of("GET /internal/isolated/api/v1/runtimes", "POST /internal/isolated/api/v1/chats", "POST /internal/isolated/api/v1/chats/chat/turns"), gateway.calls);
+                gateway.rejectOpen = true;
                 String denied = links.startWorkbench(revision, null, null, "four", "four", "four",
                         "new", null, null).path("sessionId").asText();
-                assertEquals("rejected",dispatcher.status(owner, denied, "four", null).path("state").asText());
-                assertEquals(3, service.turns.size());
+                assertEquals("rejected", dispatcher.status(owner, denied, "four", null).path("state").asText());
+                assertTrue(service.calls.isEmpty());
+                assertEquals(3, gateway.turns.size());
             }
         } finally { fixture.stop(); }
     }
 
     @Test
-    void waitingForNativeTextReadsOnlyTheVerifiedTailAndNeverCachesPreview() throws Exception {
+    void teamStreamsOnlyNewTextAndReconcilesTerminalState() throws Exception {
         var f = new io.agentstudio.platform.channels.PublishedExecutionTest();
         f.pins = directory.resolve("live");
         try (var gateway = new Transport(true); var service = new Transport(false)) {
@@ -434,29 +418,27 @@ class ExecutionRoutingTest {
             var projection = new LegacyExecutionProjection(f.db, f.store, links);
             var events = JSON.createArrayNode();
             events.addObject().put("type","user.message").put("seq",1).put("id","input")
-                    .putObject("payload").put("text","hello");
+                    .putObject("payload").put("text","hello").put("run_id",run);
             events.addObject().put("type","session.run_started").put("seq",2).put("id","start")
                     .putObject("payload").put("run_id",run);
-            events.addObject().put("type","span.model_request_start").put("sessionId","worker")
-                    .put("seq",3).put("id","open").putObject("payload").put("reply_id","r").put("run_id",run);
-            service.preview = JSON.createObjectNode().put("runId",run).put("sessionId","worker")
-                    .put("eventId","evt_" + "1".repeat(32)).put("replyId","r").put("text","first");
-            service.timeline = events;
-            var first = Jdbc.node(projection.workbenchEvents(f.actor, id, run, null, "0", true));
-            assertEquals("first", first.at("/replyPreview/text").asText());
-            service.preview = service.preview.deepCopy().put("text","first + fresh");
-            var second = Jdbc.node(projection.workbenchEvents(f.actor, id, run, null, "3", true));
-            assertTrue(second.path("unchanged").asBoolean());
+            gateway.timeline = events;
+            var first = Jdbc.node(projection.workbenchEvents(f.actor,id,run,null,"0",false));
+            assertEquals("2", first.path("nextCursor").asText());
+            events.addObject().put("type","agent.output.delta").put("seq",3).put("id","text")
+                    .put("runId",run).put("run_id",run).put("reply_id","r").put("occurredAt","2026-01-01T00:00:00Z")
+                    .putObject("payload").put("run_id",run).put("reply_id","r").put("delta","first");
+            var second = Jdbc.node(projection.workbenchEvents(f.actor,id,run,null,"2",true,true));
+            assertEquals("first", second.at("/items/0/payload/delta").asText(), second::toString);
             assertFalse(second.has("run"));
-            assertEquals("first + fresh", second.at("/replyPreview/text").asText());
-            assertEquals(List.of(0,2), service.readAfter);
-            service.timeline = events.deepCopy().add(JSON.createObjectNode().put("type","session.status_idle")
+            assertEquals(List.of(0,1), gateway.readAfter);
+            gateway.timeline = events.deepCopy().add(JSON.createObjectNode().put("type","session.status_idle")
                     .put("seq",4).put("id","done"));
-            var changed = Jdbc.node(projection.workbenchEvents(f.actor, id, run, null, "3", true));
+            var changed = Jdbc.node(projection.workbenchEvents(f.actor,id,run,null,"3",true,true));
             assertEquals("4", changed.path("nextCursor").asText());
             assertTrue(changed.has("run"));
             assertFalse(changed.has("replyPreview"));
-            assertEquals(List.of(0,2,2,0), service.readAfter);
+            assertEquals(List.of(0,1,2,0), gateway.readAfter);
+            assertTrue(service.calls.isEmpty());
         } finally { f.stop(); }
     }
 
@@ -538,7 +520,7 @@ class ExecutionRoutingTest {
         private ApplicationRuntime runtime = ApplicationRuntime.AGENTSCOPE;
         private volatile String epoch;
         private volatile boolean omitSequence;
-        private volatile int pinResponse = 1;
+        private volatile boolean rejectOpen;
         private volatile JsonNode timeline;
         private volatile ObjectNode preview;
         private final List<Integer> readAfter = new CopyOnWriteArrayList<>();
@@ -598,13 +580,8 @@ class ExecutionRoutingTest {
                     for (String key : List.of("id", "tenant", "namespace", "agentKey")) agent.set(key, body.get(key));
                     response.set("definition", ((ObjectNode) body.get("definition")).put("version", 1));
                     registered = response.deepCopy();
-                } else if (path.equals("/api/v1/chats/registered")) {
-                    if (!body.path("agentKey").equals(registered.at("/agent/agentKey"))
-                            || !body.path("agentId").equals(registered.at("/agent/id"))
-                            || !body.path("definitionVersion").equals(registered.at("/definition/version"))) status = 409;
-                    response.put("definitionVersion", pinResponse)
-                            .set("chat", receipt().put("id", "chat").set("agentId", body.get("agentId")));
                 } else if (path.equals("/api/v1/chats")) {
+                    if (rejectOpen) status = 409;
                     if (epoch != null && !epoch.equals(body.path("registrationEpoch").textValue())) status = 409;
                     response.set("chat", receipt().put("id", "chat").set("agentId", body.get("agentId")));
                 } else if (scoped && path.endsWith("/cursor")) {

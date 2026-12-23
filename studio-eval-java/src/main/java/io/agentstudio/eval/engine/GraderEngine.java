@@ -55,7 +55,8 @@ public class GraderEngine {
 
     public GraderEngine(EvalProperties properties) {
         this.properties = properties;
-        this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+        this.http = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofMillis(properties.clients().modelConnectTimeoutMs())).build();
     }
 
     public List<ObjectNode> gradeAll(JsonNode evalCase, JsonNode transcript, List<JsonNode> graders) {
@@ -579,9 +580,7 @@ public class GraderEngine {
             ArrayNode messages = JSON.createArrayNode();
             ObjectNode sys = JSON.createObjectNode();
             sys.put("role", "system");
-            sys.put(
-                    "content",
-                    "You are an objective AI evaluation judge. Return strictly JSON: {\"score\": 0.0-1.0, \"label\": \"pass|fail\", \"explanation\": \"concise reason\"}.");
+            sys.put("content", properties.clients().rubricPrompt());
             messages.add(sys);
             ObjectNode usr = JSON.createObjectNode();
             usr.put("role", "user");
@@ -600,7 +599,7 @@ public class GraderEngine {
 
             HttpRequest req =
                     HttpRequest.newBuilder(URI.create(judgeBaseUrl + "/chat/completions"))
-                            .timeout(Duration.ofSeconds(12))
+                            .timeout(Duration.ofMillis(properties.clients().judgeTimeoutMs()))
                             .header("Content-Type", "application/json")
                             .header("Authorization", "Bearer " + judgeApiKey)
                             .POST(HttpRequest.BodyPublishers.ofByteArray(JSON.writeValueAsBytes(reqBody)))

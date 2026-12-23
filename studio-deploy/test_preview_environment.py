@@ -9,6 +9,7 @@ from pathlib import Path
 
 from local_stack import write_web_identity
 from preview_environment import check_persistent_identities, component_environment, persistent_preview_environment
+from run_backend import service_environment
 
 
 class PersistentPreviewTest(unittest.TestCase):
@@ -37,9 +38,37 @@ class PersistentPreviewTest(unittest.TestCase):
         self.assertEqual(evaluation["STUDIO_EVAL_DB_URL"], self.values["STUDIO_EVAL_DB_URL"])
         self.assertEqual(obs["STUDIO_OBS_AUTO_INIT_SCHEMA"], "false")
         self.assertEqual(obs["STUDIO_OBS_VERIFY_SCHEMA"], "true")
-        self.assertEqual(evaluation["STUDIO_EVAL_DB_AUTO_INIT"], "false")
+        self.assertNotIn("STUDIO_EVAL_DB_AUTO_INIT", evaluation)
         self.assertNotIn("STUDIO_OBS_DB_PASSWORD", evaluation)
         self.assertNotIn("STUDIO_EVAL_DB_PASSWORD", obs)
+
+    def test_eval_port_override_and_validation(self):
+        self.assertEqual(self.env("eval", self.values | {"STUDIO_EVAL_PORT": "29988"})["STUDIO_EVAL_PORT"], "29988")
+        for invalid in ("-1", "0", "65536", "123/another", "01"):
+            with self.assertRaisesRegex(ValueError, "STUDIO_EVAL_PORT"):
+                self.env("eval", self.values | {"STUDIO_EVAL_PORT": invalid})
+
+    def test_workspace_turn_key_is_separate_and_never_given_to_eval(self):
+        key = "STUDIO_OBS_TURN_SECRET"
+        proxy, turn = secrets.token_urlsafe(40), secrets.token_urlsafe(40)
+        settings = self.values | {"STUDIO_OBS_PROXY_SECRET": proxy}
+        self.assertNotIn(key, self.env("observability", settings))
+        path = self.state / "preview-obs-turn.env"
+        path.write_text(f"{key}={turn}\n")
+        path.chmod(0o600)
+        obs = self.env("observability", settings)
+        self.assertEqual(obs[key], turn)
+        self.assertEqual(obs["STUDIO_OBS_CAPTURE_CONTENT"], "false")
+        self.assertNotIn(key, self.env("eval", settings | {key: turn}))
+        self.assertNotIn(key, service_environment("eval", settings | {key: turn}))
+        with self.assertRaises(ValueError):
+            check_persistent_identities({"observability": obs, "platform": {key: proxy}})
+        path.write_text(f"{key}={proxy}\n")
+        with self.assertRaises(ValueError):
+            self.env("observability", settings)
+        path.chmod(0o644)
+        with self.assertRaises(ValueError):
+            self.env("observability", settings)
 
     def test_missing_or_misrouted_credentials_do_not_fall_back(self):
         for name in ("observability", "eval"):
@@ -119,7 +148,7 @@ class PreviewEnvironmentTest(unittest.TestCase):
             "mysqlPassword": "mysql-example",
         }
 
-    def component(self, name, initialize=False):
+    def component(self, name, initialize=False, *, mysql_interface="en0", mysql_compression=None):
         inherited = {
             "PATH": "/bin",
             "UNRELATED_TOKEN": "ignored",
@@ -129,7 +158,6 @@ class PreviewEnvironmentTest(unittest.TestCase):
             "STUDIO_BUILDER_SESSION_SANDBOX_REQUIRED": "true",
             "STUDIO_CONFIRM_TEAM_DELEGATION": "true",
             "STUDIO_SNOWFLAKE_NODE": "7",
-            "STUDIO_MYSQL_NETWORK_INTERFACE": "en0",
             "STUDIO_ASSET_OCR_NODE": "/opt/node/bin/node",
             "STUDIO_ASSET_OCR_MODULES": "/opt/studio/node_modules",
             "STUDIO_MYSQL_PASSWORD": "ignored",
@@ -139,6 +167,10 @@ class PreviewEnvironmentTest(unittest.TestCase):
             "BUILDER_JPA_DDL_AUTO": "update",
             "STUDIO_TRUSTED_MCP_ORIGIN": "https://unrelated.invalid",
         }
+        if mysql_interface is not None:
+            inherited["STUDIO_MYSQL_NETWORK_INTERFACE"] = mysql_interface
+        if mysql_compression is not None:
+            inherited["STUDIO_MYSQL_WIRE_COMPRESSION"] = mysql_compression
         return component_environment(
             name,
             inherited,
@@ -150,6 +182,65 @@ class PreviewEnvironmentTest(unittest.TestCase):
             initialize_schema=initialize,
         )
 
+    def test_mysql_interface_is_optional_private_and_overridable_only_for_platform(self):
+        key = "STUDIO_MYSQL_NETWORK_INTERFACE"
+        self.assertNotIn(key, self.component("platform", mysql_interface=None))
+        path = self.state / "preview-platform.env"
+        path.write_text(f"{key}=en1\n")
+        path.chmod(0o644)
+        with self.assertRaisesRegex(ValueError, "Unsafe preview configuration"):
+            self.component("platform", mysql_interface=None)
+        path.chmod(0o600)
+        self.assertEqual(self.component("platform", mysql_interface=None)[key], "en1")
+        for name in ("eth0.10", "br-123456789abc"):
+            self.assertEqual(self.component("platform", mysql_interface=name)[key], name)
+        for name in ("web", "mobile", "mcp", "fixtures", "control", "data", "scheduler", "gateway"):
+            self.assertNotIn(key, self.component(name, mysql_interface=None))
+
+    def test_mysql_interface_rejects_invalid_file_and_process_values(self):
+        key = "STUDIO_MYSQL_NETWORK_INTERFACE"
+        path = self.state / "preview-platform.env"
+        path.touch(mode=0o600)
+        for value in ("", " en0", "en0 ", "en/0", "../en0", "127.0.0.1", "en0;id", "en０", "a" * 16):
+            with self.subTest(value=value):
+                path.write_text(f"{key}={value}\n")
+                with self.assertRaisesRegex(ValueError, key):
+                    self.component("platform", mysql_interface=None)
+                path.write_text(f"{key}=en0\n")
+                with self.assertRaisesRegex(ValueError, key):
+                    self.component("platform", mysql_interface=value)
+
+    def test_mysql_wire_compression_is_private_optional_and_overridable(self):
+        key = "STUDIO_MYSQL_WIRE_COMPRESSION"
+        self.assertNotIn(key, self.component("platform"))
+        self.assertEqual(self.component("platform", mysql_compression="true")[key], "true")
+        path = self.state / "preview-platform.env"
+        path.write_text(f"{key}=true\nSTUDIO_MYSQL_NETWORK_INTERFACE=en1\n")
+        path.chmod(0o644)
+        with self.assertRaisesRegex(ValueError, "Unsafe preview configuration"):
+            self.component("platform")
+        path.chmod(0o600)
+        env = self.component("platform", mysql_interface=None)
+        self.assertEqual(env[key], "true")
+        self.assertEqual(env["STUDIO_MYSQL_NETWORK_INTERFACE"], "en1")
+        self.assertEqual(env["STUDIO_MYSQL_URL"], self.db["mysqlUrl"])
+        self.assertEqual(self.component("platform", mysql_compression="false")[key], "false")
+        for name in ("web", "mobile", "mcp", "fixtures", "control", "data", "scheduler", "gateway"):
+            self.assertNotIn(key, self.component(name, mysql_compression="true"))
+
+    def test_mysql_wire_compression_rejects_invalid_file_and_process_values(self):
+        key = "STUDIO_MYSQL_WIRE_COMPRESSION"
+        path = self.state / "preview-platform.env"
+        path.touch(mode=0o600)
+        for value in ("", "TRUE", "1", " true", "false "):
+            with self.subTest(value=value):
+                path.write_text(f"{key}={value}\n")
+                with self.assertRaisesRegex(ValueError, key):
+                    self.component("platform")
+                path.write_text(f"{key}=false\n")
+                with self.assertRaisesRegex(ValueError, key):
+                    self.component("platform", mysql_compression=value)
+
     def test_platform_links_are_private_and_use_fixed_local_destinations(self):
         self.assertEqual(self.component("platform")["STUDIO_OBS_PROXY_ENABLED"], "false")
         path = self.state / "preview-platform.env"
@@ -158,7 +249,8 @@ class PreviewEnvironmentTest(unittest.TestCase):
         path.chmod(0o600)
         platform = self.component("platform")
         self.assertEqual(platform["STUDIO_OBS_URL"], "http://127.0.0.1:18116")
-        self.assertEqual(platform["STUDIO_EVAL_URL"], "http://127.0.0.1:18117")
+        self.assertNotIn("STUDIO_EVAL_URL", platform)
+        self.assertTrue(platform["STUDIO_EVAL_PORT"].isdecimal())
         self.assertEqual(platform["STUDIO_EVAL_PROXY_ENABLED"], "true")
         self.assertEqual(platform["STUDIO_OBS_PROXY_ENABLED"], "true")
         self.assertEqual(platform["STUDIO_OBS_RUN_EXPORT_ENABLED"], "false")
@@ -183,6 +275,14 @@ class PreviewEnvironmentTest(unittest.TestCase):
             self.component("platform")
         bindings.chmod(0o600)
         self.assertEqual(self.component("platform")["STUDIO_OBS_RUN_EXPORT_ENABLED"], "true")
+        key = "STUDIO_OBS_TURN_SECRET"
+        path = self.state / "preview-obs-turn.env"
+        turn = secrets.token_urlsafe(40)
+        path.write_text(f"{key}={turn}\n")
+        path.chmod(0o600)
+        self.assertEqual(self.component("platform")[key], turn)
+        for service in ("web", "mobile", "mcp", "control", "gateway"):
+            self.assertNotIn(key, self.component(service))
         self.assertNotIn("STUDIO_OBS_INGEST_FILE", self.component("web"))
         self.assertNotIn("STUDIO_OBS_INGEST_FILE", self.component("mobile"))
 

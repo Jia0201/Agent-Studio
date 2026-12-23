@@ -116,6 +116,31 @@
       ],
       "additionalProperties": false
     },
+    "pageNumber": {"type": "integer", "minimum": 1, "maximum": 100000, "default": 1},
+    "pageSize": {"type": "integer", "minimum": 1, "maximum": 100, "default": 12},
+    "connectionQuery": {
+      "type": "object", "additionalProperties": false,
+      "anyOf": [
+        {"properties": {"page": true}, "required": ["page"]},
+        {"properties": {"pageSize": true}, "required": ["pageSize"]}
+      ],
+      "properties": {
+        "page": {"$ref": "#/$defs/pageNumber"},
+        "pageSize": {"$ref": "#/$defs/pageSize"},
+        "search": {"type": "string", "maxLength": 120, "default": ""},
+        "sort": {"enum": ["updated", "name"], "default": "updated"}
+      }
+    },
+    "connectionPage": {
+      "type": "object", "additionalProperties": false,
+      "required": ["items", "total", "page", "pageSize"],
+      "properties": {
+        "items": {"type": "array", "maxItems": 100, "items": {"$ref": "#/$defs/record"}},
+        "page": {"$ref": "#/$defs/pageNumber"},
+        "pageSize": {"$ref": "#/$defs/pageSize"},
+        "total": {"type": "integer", "minimum": 0}
+      }
+    },
     "list": {
       "type": "object",
       "properties": {

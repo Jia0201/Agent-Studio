@@ -83,10 +83,8 @@ export const agentDraftDefinitionSchema = z.object({
     }
   }
 });
-export const patchAgentDraftSchema = z.object({
+const draftWriteSchema = z.object({
   definition: agentDraftDefinitionSchema,
-  // 多智能体单独命名；旧客户端不传时保留已有名称。单智能体以成员名称为准。
-  applicationName: agentApplicationNameSchema.optional(),
 }).strict().superRefine(({definition},context) => {
   // Allow historical definitions to be displayed, but enforce the current limit before saving.
   definition.members.forEach((member,index) => {
@@ -94,6 +92,15 @@ export const patchAgentDraftSchema = z.object({
       context.addIssue({code:'custom',path:['definition','members',index,'systemPrompt'],message:`系统提示词最多 ${AGENT_SYSTEM_PROMPT_LIMIT} 个字符。`});
   });
 });
+export const patchAgentDraftSchema = draftWriteSchema.safeExtend({
+  // 多智能体单独命名；旧客户端不传时保留已有名称。单智能体以成员名称为准。
+  applicationName: agentApplicationNameSchema.optional(),
+});
+export const createAgentFromDraftSchema = draftWriteSchema.safeExtend({
+  name: agentApplicationNameSchema,
+  goal: z.string().trim().max(500).default(''),
+});
+export type CreateAgentFromDraft = z.infer<typeof createAgentFromDraftSchema>;
 export const agentApplicationListQuerySchema = z.object({
   search: z.string().trim().max(120).optional(),
   source: agentApplicationSourceSchema.optional(),
@@ -116,9 +123,16 @@ export type AgentApplicationSummary = {
 export type AgentApplicationDetail = {
   application: AgentApplicationSummary;
   draft: {
-    applicationId: string; revision: number;
+    applicationId: string; revision: number; versionId?: string;
     schemaVersion: typeof AGENT_APPLICATION_SCHEMA_VERSION;
     definition: AgentDraftDefinition; definitionHash: string; updatedAt: string;
   };
 };
 export type AgentApplicationList = { items: AgentApplicationSummary[]; nextCursor: string | null };
+
+export type AgentApplicationPage = AgentApplicationList & {
+  page: number;
+  pageSize: number;
+  total: number;
+  nextCursor: null;
+};

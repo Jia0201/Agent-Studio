@@ -125,6 +125,9 @@
 @media(max-width:980px){.mh-editor-shell,.mh-editor-layout,.mh-experience-layout{display:flex;flex-direction:column;overflow-y:auto}.mh-config-scroll{overflow:visible;min-height:auto}.mh-preview-panel{min-height:660px;flex:none}.mh-preview-body{overflow:visible}.mh-experience-phone{min-height:665px;flex:none;overflow:visible}.mh-evidence-panel{min-height:420px;flex:none}.mh-evidence-scroll{max-height:640px}.mh-editor-actions>.studio-muted{display:none}.mh-editor-actions .studio-toolbar-spacer{display:none}.mh-editor-actions{justify-content:flex-end;gap:8px}.mh-selection-bar{gap:8px}.mh-selection-bar .select-trigger{width:180px}.mh-selection-bar .studio-toolbar-spacer{min-width:0}}
 @media(max-width:560px){.mh-page{padding:0 12px 12px}.mh-selection-bar>span:first-child{width:100%}.mh-selection-bar .select-trigger{flex:1;min-width:140px}.mh-selection-bar .studio-toolbar-spacer{display:none}.mh-editor-actions{padding-top:10px;justify-content:flex-start}.mh-editor-actions .btn{font-size:11px;padding-inline:8px}.mh-editor-actions>.studio-status{order:-1;width:100%;background:none;padding:0}.mh-field-pair{grid-template-columns:minmax(0,1fr)}.mh-config-panel{padding:14px}.mh-preview-panel{min-height:630px}.mh-phone{width:294px;height:540px}.mh-preview-body{padding:16px 8px}.mh-style-grid{gap:10px}.mh-style-grid>button{padding:16px}.mh-experience-actions{gap:8px}.mh-experience-actions>.studio-status{width:100%}.mh-experience-actions>.studio-toolbar-spacer{display:none}.mh-experience-phone{padding:12px 8px}.mh-evidence-panel>header{padding:0 12px}.mh-evidence-panel>header .mh-tabs{gap:12px}.mh-evidence-panel>header .mh-tabs button{font-size:11px}.mh-evidence-scroll{padding:12px}.mh-event>pre{margin-left:0}.mh-dialog.dialog-content{width:calc(100vw - 20px);max-height:calc(100dvh - 24px)}.mh-dialog>header,.mh-dialog-body,.mh-dialog>footer{padding:16px}.mh-version-list>article{flex-wrap:wrap}.mh-version-list>article>div{min-width:160px}}
 @media(prefers-reduced-motion:reduce){.mh-toggle input,.mh-toggle input::before{transition:none}}
+.mh-page:has(> .directory-pagination) { padding-bottom: 0; }
+.mh-page > .directory-pagination { padding-inline: 0; }
+
 .mh-library {
   flex: 1;
   min-height: 0;
@@ -138,7 +141,7 @@
   gap: 10px;
   min-height: 60px;
   padding: 12px 0;
-  border-bottom: 1px solid #e9ebee;
+  border-bottom: 1px solid var(--studio-divider, #f0f2f5);
   flex: none;
   flex-wrap: wrap;
 }
@@ -157,7 +160,7 @@
 .mh-toolbar-divider {
   width: 1px;
   height: 18px;
-  background: #e9ebee;
+  background: var(--studio-divider, #f0f2f5);
   flex: none;
 }
 
@@ -205,7 +208,7 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  border: 1px solid #e4e7ed;
+  border: 1px solid var(--studio-card-line, #e9edf3);
   border-radius: 12px;
   overflow: hidden;
   background: #ffffff;
@@ -222,7 +225,7 @@
   width: 100%;
   padding: 0;
   border: 0;
-  border-bottom: 1px solid #edf0f5;
+  border-bottom: 1px solid var(--studio-divider, #f0f2f5);
   overflow: hidden;
   position: relative;
   display: flex;
@@ -303,7 +306,7 @@
   gap: 8px;
   margin-top: auto;
   padding-top: 10px;
-  border-top: 1px solid #edf0f5;
+  border-top: 1px solid var(--studio-divider, #f0f2f5);
 }
 
 .mh-card-actions .btn {
@@ -345,7 +348,7 @@
   gap: 10px;
   min-height: 240px;
   padding: 40px 24px;
-  border: 1px solid #e9ebee;
+  border: 1px solid var(--studio-card-line, #e9edf3);
   border-radius: 12px;
   background: #ffffff;
   text-align: center;

@@ -1,10 +1,10 @@
-import { Activity, BookOpen, Bot, Brain, Boxes, FileCode2, FlaskConical, Grid2X2, Home, Layers, MessageSquare, Network, PanelLeftClose, Plug, Settings, Smartphone, TextQuote, Users } from 'lucide-react';
+import { Activity, BookOpen, Bot, Brain, Boxes, FileCode2, FlaskConical, Grid2X2, Home, LayoutTemplate, MessageSquare, Network, PanelLeftClose, Plug, Settings, Smartphone, TextQuote, Users, Wrench } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Button, Tooltip } from '@/shared/ui';
 import { NameText } from '@/shared/ui/NameText';
 import { HOME_HREF, studioHref, activeStudioNavigation, studioPages, type StudioPageId } from '@/router';
 
-const icons = { prompts:TextQuote, evaluations:FlaskConical, P00:Home,P01:Grid2X2,P03:MessageSquare,P17:Smartphone,P04:Network,P26:Layers,P18:Smartphone,P25:Grid2X2,P13:FileCode2,P15:Plug,P19:Boxes,P10:Brain,P22:BookOpen,P20:Activity,P23:Users,P28:Settings };
+const icons = { tools:Wrench, prompts:TextQuote, evaluations:FlaskConical, P00:Home,P01:Bot,P03:MessageSquare,P17:Smartphone,P04:Network,P18:LayoutTemplate,P25:Grid2X2,P13:FileCode2,P15:Plug,P19:Boxes,P10:Brain,P22:BookOpen,P20:Activity,P23:Users,P28:Settings };
 
 // 形状来自 20260927 交接包 prototype-brand-mark.svg；不是重新设计品牌。
 export function StudioBrandMark() {

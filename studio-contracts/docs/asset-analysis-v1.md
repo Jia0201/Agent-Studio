@@ -8,7 +8,7 @@
 
 | 方法与路径 | 输入和输出 |
 |---|---|
-| GET /api/asset-library | 可选 limit 1–50，默认 20，cursor 为上一页 nextCursor。返回 items、nextCursor（末页为 null）。每项含 id、sessionId、versionId、revision、sha256、name、mime、size、createdAt、status |
+| GET /api/asset-library | 可选 limit 1–100，默认 12，cursor 为上一页 nextCursor。返回 items、nextCursor（末页为 null）。每项含 id、sessionId、versionId、revision、sha256、name、mime、size、createdAt、status |
 | GET /{id}/content | 必填 versionId，可选 download=1。返回私有原件，支持单段 Range。原 /api/artifacts 不变 |
 | POST /delete | 请求体为五字段 pin。重复删除同一固定版本返回已删除，保留历史固定引用 |
 | POST /analyses | 按 Schema 提交。mode 为 ocr、vision 或 both。后两项必须明确选择 deploymentId 与 prompt。返回 202 和识别记录 |

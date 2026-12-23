@@ -11,6 +11,7 @@ import io.agentstudio.platform.applications.PublicationApi;
 import io.agentstudio.platform.channels.MobileExperienceApi;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.identity.WorkspaceScope;
+import io.agentstudio.platform.resources.DeploymentDirectory;
 import io.agentstudio.platform.resources.McpWorkspaceApi;
 import io.agentstudio.platform.resources.ResourceEntry;
 import io.agentstudio.platform.resources.Resources;
@@ -36,7 +37,17 @@ public record DirectoryRoutes(
             throws Exception {
         String session = HttpApi.cookie(x, "studio_session");
         if (path.equals("/deployments")) {
-            return ok(resources.listDeployments(WorkspaceScope.session(session)));
+            x.getResponseHeaders().set("Cache-Control", "private, no-store");
+            var scope = WorkspaceScope.session(session);
+            return ok(query.isEmpty()
+                    ? resources.listDeployments(scope)
+                    : DeploymentDirectory.list(resources.db, scope, query));
+        }
+        if (mobileExperience != null && path.equals("/studio/design-documents")
+                && (query.containsKey("scope")
+                        || query.getOrDefault("kind", "mobile_home").equals("mobile_home"))) {
+            x.getResponseHeaders().set("Cache-Control", "private, no-store");
+            return mobileExperience.directory(WorkspaceScope.session(session), query);
         }
         String kind =
                 switch (path) {
@@ -67,16 +78,6 @@ public record DirectoryRoutes(
         if (path.equals("/studio/resource-entry") && entry != null) {
             x.getResponseHeaders().set("Cache-Control", "private, no-store");
             return ok(entry.read(WorkspaceScope.session(session)));
-        }
-        if (mobileExperience != null
-                && path.equals("/studio/design-documents")
-                && query.getOrDefault("kind", "mobile_home").equals("mobile_home")) {
-            x.getResponseHeaders().set("Cache-Control", "private, no-store");
-            return ok(
-                    Map.of(
-                            "items",
-                            mobileExperience.homes.directory(
-                                    WorkspaceScope.session(session), null)));
         }
         if (mobileExperience != null
                 && p.length == 5

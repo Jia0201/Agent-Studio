@@ -92,7 +92,7 @@ public final class SkillArchiveMigration {
                 && !metadata.has(field)
                 && !metadata.has("storageFormat")
                 && !metadata.has("files")
-                && "instruction_only".equals(metadata.path("executionMode").asText())) return null;
+                && SkillScripts.readable(metadata)) return null;
         String hash = metadata.path(script ? "packageHash" : field).asText();
         if (!hash.matches("[a-f0-9]{64}")) throw fail(409, "SKILL_ARCHIVE_MISMATCH");
         fixed.put("id", text(row, "id"))
@@ -150,7 +150,7 @@ public final class SkillArchiveMigration {
         ArrayNode validate(ArrayNode source) throws Exception {
             if (archive == SkillArchives.PACKAGE) {
                 var input = (ObjectNode) fixed.path("manifest").deepCopy();
-                input.remove(List.of("executionMode", "scriptsDeclared", "storageFormat"));
+                input.remove(List.of("executionMode", "scriptsDeclared", "storageFormat", "policyDigest", "workspaceContentDigest", "pythonTarget"));
                 input.put("idempotencyKey", fixed.path("versionId").asText());
                 input.set("files", source);
                 SkillPackagesApi.validate(input);

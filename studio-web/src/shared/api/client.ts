@@ -1,3 +1,4 @@
+import { displayError, messageCode, serviceUnavailable } from './errorMessage';
 import type { Capabilities, DeploymentInput, Json, Operation, ParameterDefinition, ParameterKey, ParameterSettings, Parameters, Protocol, RunView, Status, Usage } from '@agent-studio/contracts/legacy/index';
 
 export type Actor = { userId: string; workspaceId: string; role: 'admin' | 'member'; workspaceName: string; environment: string; mockEnabled: boolean };
@@ -12,7 +13,8 @@ export type Deployment = {
   publicModelVersionId?: string | null;
   catalogModelId?: string | null;
   catalogProviderId?: string | null;
-  protocol?: Protocol;
+  // Catalog deployments can use provider-specific protocols outside the custom form.
+  protocol?: string;
   baseUrl?: string;
   sourceName?: string;
   apiKeyConfigured?: boolean;
@@ -39,7 +41,18 @@ export async function apiResponse(path: string, init?: RequestInit): Promise<Res
   }
   const timeout=AbortSignal.timeout(!init?.method||['GET','HEAD'].includes(init.method)?20000:120000);
   const response = await fetch(`/api${path}`, { ...init, headers, credentials: 'same-origin',signal:init?.signal?AbortSignal.any([init.signal,timeout]):timeout });
-  if (!response.ok) { const error = await response.json().catch(() => ({ message: '服务暂时不可用，请稍后重试' })) as Record<string,unknown>; if (response.status === 401 && path !== '/auth/login/password' && path !== '/auth/me' && path !== '/studio/resource-entry') window.dispatchEvent(new Event('studio:session-expired')); const code=typeof error.code==='string'?error.code:typeof error.error==='string'?error.error:undefined;throw new ApiError(typeof error.message==='string'?error.message:code??'请求未完成',response.status,code,error); }
+  if (!response.ok) {
+    if (response.status === 401 && !['/auth/login/password', '/auth/me', '/studio/resource-entry'].includes(path)) {
+      window.dispatchEvent(new Event('studio:session-expired'));
+    }
+    const body: unknown = await response.json().catch(() => null);
+    const details = body && typeof body === 'object' ? body as Record<string, unknown> : {};
+    const message = typeof details.message === 'string' ? details.message : '';
+    const code = typeof details.code === 'string' ? details.code
+      : typeof details.error === 'string' ? details.error : messageCode(message);
+    // Retain status and codes for permission checks and pending operations.
+    throw new ApiError(displayError(message), response.status, code, details);
+  }
   return response;
 }
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
@@ -50,7 +63,19 @@ export const post = <T>(path: string, body: unknown = {}) => api<T>(path, { meth
 export const put = <T>(path: string, body: unknown) => api<T>(path, { method: 'PUT', body: JSON.stringify(body) });
 export const patch = <T>(path: string, body: unknown) => api<T>(path, { method: 'PATCH', body: JSON.stringify(body) });
 export const del = <T>(path: string) => api<T>(path, { method: 'DELETE' });
-export const errorText = (error: unknown) => error instanceof Error&&error.name==='TimeoutError'?'请求超时，请重试；如刚提交操作，请先确认结果，避免重复提交':error instanceof TypeError && /fetch|network|load/i.test(error.message) ? '网络连接失败，请检查服务连接后重试' : error instanceof Error ? error.message : '操作未完成，请重试';
+export function errorText(error: unknown) {
+  if (error instanceof Error && error.name === 'TimeoutError') {
+    return '请求超时，如刚提交操作，请先确认结果，避免重复提交。';
+  }
+  if (!(error instanceof Error)) return serviceUnavailable;
+  const message = displayError(error.message);
+  if (error instanceof ApiError && message === serviceUnavailable) {
+    if (error.status === 401) return '登录已过期，请重新登录。';
+    if (error.status === 403) return '当前账号没有此操作权限。';
+    if (error.status === 429) return '请求过于频繁，请稍后重试。';
+  }
+  return message;
+}
 export const pretty = (value: unknown) => JSON.stringify(value ?? null, null, 2);
 export const formatUsage = (value: string | null | undefined) => value == null ? '未提供' : value;
 export const formatDate = (date: string) => new Date(date).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });

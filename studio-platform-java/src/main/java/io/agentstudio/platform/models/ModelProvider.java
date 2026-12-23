@@ -36,6 +36,13 @@ final class ModelProvider {
                         e -> {
                             if (!e.getKey().equals("system")) body.set(e.getKey(), e.getValue());
                         });
+        if (adapter.equals("openai") && body.has("thinking_mode")) {
+            switch (snapshot.at("/endpoint/parameterDialect").asText()) {
+                case "deepseek" -> body.putObject("thinking").set("type", body.remove("thinking_mode"));
+                case "qwen" -> body.put("enable_thinking",
+                        "enabled".equals(body.remove("thinking_mode").textValue()));
+            }
+        }
         if (adapter.equals("anthropic")) {
             var messages = ConfigurationStore.JSON.createArrayNode();
             for (var m : snapshot.path("messages")) {
@@ -49,6 +56,8 @@ final class ModelProvider {
         if (adapter.equals("openai-responses")) {
             body.set("input", body.remove("messages"));
             if (body.has("max_tokens")) body.set("max_output_tokens", body.remove("max_tokens"));
+            if (body.has("reasoning_effort"))
+                body.putObject("reasoning").set("effort", body.remove("reasoning_effort"));
         }
         return body;
     }

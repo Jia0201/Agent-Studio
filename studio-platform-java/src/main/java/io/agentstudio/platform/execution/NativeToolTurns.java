@@ -12,6 +12,7 @@ import io.agentstudio.platform.persistence.Jdbc;
 import io.agentstudio.platform.resources.InternalSkillAccess;
 import io.agentstudio.platform.resources.SessionFileAccess;
 import io.agentstudio.platform.resources.SessionFiles;
+import io.agentstudio.platform.resources.SkillRuntimeFiles;
 import io.agentstudio.platform.resources.SkillScripts;
 import java.time.Instant;
 import java.util.*;
@@ -72,7 +73,8 @@ final class NativeToolTurns {
 
     private static String scriptName(JsonNode script) throws Exception {
         String version = script.path("resourceVersionId").asText();
-        if (version.isBlank()) throw fail(409, "SKILL_RESOURCE_SNAPSHOT_MISMATCH");
+        if (version.isBlank() || script.has("selectPath") && !script.path("selectPath").booleanValue())
+            throw fail(409, "SKILL_RESOURCE_SNAPSHOT_MISMATCH");
         return "studio_skill_" + hash(version).substring(0,24);
     }
 
@@ -202,8 +204,10 @@ final class NativeToolTurns {
                 .put("python", !g.python.isEmpty());
         result.set("attachments", g.attachments);
         var list = result.putArray("skills");
-        g.scripts.forEach((name, pin) -> list.addObject().put("toolName", name)
-                .put("description", pin.path("description").asText()));
+        g.scripts.forEach((name, pin) -> {
+            var tool = list.addObject().put("toolName", name).put("description", pin.path("description").asText());
+            if (pin.path("selectPath").booleanValue()) tool.put("selectPath", true);
+        });
         for (var file : g.attachments)
             if (file.path("name").asText().matches("(?i).*\\.(png|jpe?g|webp|gif|pdf)")) {
                 var media = SessionFileAccess.executeManaged(files, g.request(UUID.randomUUID().toString()).put("action","media"));
@@ -254,7 +258,16 @@ final class NativeToolTurns {
             result = skills.python().executeManaged(req);
         } else if (g.scripts.containsKey(name)) {
             fields(args, "input");
-            req.set("resourceVersionId", g.scripts.get(name).get("resourceVersionId"));
+            var pin = g.scripts.get(name);
+            if (pin.path("selectPath").booleanValue()) {
+                var selection = args.path("input");
+                fields(selection, "path", "input");
+                String path = selection.path("path").textValue();
+                if (path == null || !path.equals(path.strip()) || !selection.path("input").isObject())
+                    throw fail(400, "INVALID_SKILL_EXECUTION");
+                SkillRuntimeFiles.path(path);
+            }
+            req.set("resourceVersionId", pin.get("resourceVersionId"));
             req.set("input", args.get("input"));
             if (g.fileAccess) req.put("fileAccess", true);
             result = skills.executeManaged(req);

@@ -235,17 +235,13 @@ class PublishedChannelsApiTest {
     }
 
     @Test
-    void plazaFileSupportUsesPublishedRevisionAndRejectsBeforeCreatingManagedSession() throws Exception {
+    void plazaAndExternalFilesStayEnabledOnPreviouslyManagedRevisions() throws Exception {
         platform.close();
         f.execution = ChannelFileFixture.downloads(f.resources, f.store);
-        var endpoint = URI.create("http://127.0.0.1:" + f.server.getAddress().getPort());
-        f.execution.nativeAgentScope(new OfficialServiceClient(endpoint, "a".repeat(32))
-                .runtime(endpoint, "b".repeat(32)).dynamicScopes("default"));
         f.execution.sessionFiles(new SessionFiles(f.resources, new SkillPackagesApi.Blobs() {
             public void put(String key, byte[] bytes) { fail("metadata check cannot upload"); }
             public byte[] get(String key) { throw new AssertionError("metadata check cannot download"); }
         }, true));
-        f.execution.enableNativeTools(null);
         f.published = new PublishedExecution(f.store, f.resources, f.execution, f.publications);
         startServer();
         var root = base + "/api/agent-deployments/" + deployment;
@@ -271,39 +267,28 @@ class PublishedChannelsApiTest {
         f.publish(2, 1);
         var after = client.send(capability.build(), HttpResponse.BodyHandlers.ofString());
         assertEquals(200, after.statusCode(), after.body());
-        assertEquals(node(Map.of("enabled", false, "scriptFiles", false)), ConfigurationStore.JSON.readTree(after.body()));
+        assertEquals(ConfigurationStore.JSON.readTree(before.body()), ConfigurationStore.JSON.readTree(after.body()));
         var afterExternal = client.send(externalFiles, HttpResponse.BodyHandlers.ofString());
         assertEquals(200, afterExternal.statusCode(), afterExternal.body());
         assertEquals(ConfigurationStore.JSON.readTree(after.body()), ConfigurationStore.JSON.readTree(afterExternal.body()));
-        assertNull(f.published.currentFiles(f.actor, f.app, false));
+        assertNotNull(f.published.currentFiles(f.actor, f.app, false));
 
         var bridge = new GrantedExperienceExecution(f.store, f.execution);
         var owner = f.actor.principal();
         var consumer = new WorkspacePrincipal(owner.tenantId(), owner.workspaceId(), UUID.randomUUID().toString());
         var grant = new GrantedExperienceExecution.Grant(owner, f.app, 2, fixed.get("contentSha256").asText(),
                 UUID.randomUUID().toString(), null);
-        assertNull(bridge.currentFiles(grant, consumer));
+        assertNotNull(bridge.currentFiles(grant, consumer));
         assertThrows(ConfigurationStore.Failure.class, () -> bridge.currentFiles(grant, owner));
         var invalid = new GrantedExperienceExecution.Grant(owner, f.app, 2, "0".repeat(64), grant.publicationId(), grant.engine());
         assertEquals("PUBLICATION_CONFIGURATION_MISMATCH", assertThrows(ConfigurationStore.Failure.class,
                 () -> bridge.currentFiles(invalid, consumer)).getMessage());
         var upload = bridge.files(node(Map.of("attachments", List.of(Map.of(
                 "name", "sample.txt", "contentBase64", "YWJj")))));
-        assertEquals("AGENTSCOPE_NATIVE_FILES_UNSUPPORTED", assertThrows(ConfigurationStore.Failure.class,
-                () -> bridge.send(grant, consumer, null, "read", "guest-first", upload)).getMessage());
-        var text = f.execution.files(node(Map.of("fileAccess", true)));
-        assertTrue(text.isEmpty());
-        f.execution.checkPublishedAttachments(fixed, text);
-        var request = HttpRequest.newBuilder(URI.create(root + "/runs"))
-                .header("Cookie", "studio_session=" + cookie)
-                .header("Origin", "http://127.0.0.1:5180").header("X-Studio-Request", "1")
-                .header("Content-Type", "application/json").header("Idempotency-Key", "with-file")
-                .POST(HttpRequest.BodyPublishers.ofString(json(Map.of("input", "read", "fileAccess", true,
-                        "attachments", List.of(Map.of("name", "sample.txt", "contentBase64", "YWJj")))))).build();
-        var rejected = client.send(request, HttpResponse.BodyHandlers.ofString());
-        assertEquals(422, rejected.statusCode(), rejected.body());
-        assertEquals("AGENTSCOPE_NATIVE_FILES_UNSUPPORTED",
-                ConfigurationStore.JSON.readTree(rejected.body()).path("error").asText());
+        assertEquals(1, upload.size());
+        f.execution.checkPublishedAttachments(fixed, upload);
+        f.execution.checkPublishedAttachments(fixed, f.execution.files(node(Map.of("fileAccess", true))));
+        // Checking a capability must not start a session or dispatch a turn.
         assertEquals(0, f.turns.get());
         assertTrue(f.events.isEmpty());
         assertTrue(f.db.read(c -> rows(c, "SELECT session_id FROM studio_agent_session_view")).isEmpty());

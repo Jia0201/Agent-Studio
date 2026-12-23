@@ -17,7 +17,9 @@ public final class DeploymentSecurity {
     private DeploymentSecurity() {}
 
     public static boolean production(Map<String, String> env) {
-        return switch (env.getOrDefault("STUDIO_ENV", "development")) {
+        String profile = env.get("STUDIO_ENV");
+        if (profile == null) profile = PackagedDefaults.value("STUDIO_ENV");
+        return switch (profile) {
             case "production" -> true;
             case "development", "test" -> false;
             default -> throw new IllegalArgumentException("Invalid STUDIO_ENV");

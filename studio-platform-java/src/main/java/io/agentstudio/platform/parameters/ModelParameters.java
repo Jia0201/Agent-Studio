@@ -40,6 +40,8 @@ public final class ModelParameters {
         if (published.isArray()) return published.deepCopy();
         Set<String> keys = new HashSet<>();
         config.path("capabilities").path("parameters").forEach(v -> keys.add(v.asText()));
+        if ("chat".equals(operation) && keys.isEmpty() && !model.path("parameterContracts").has("chat"))
+            return CatalogChatParameters.legacyDefinitions(model);
         for (var item : metadata.path(operation))
             if (keys.contains(item.path("key").asText())) {
                 ObjectNode d = item.deepCopy();
@@ -162,6 +164,10 @@ public final class ModelParameters {
             }
             if (defaults.has(key) && !defaults.path(key).path("mode").asText().equals("inherit"))
                 v = (ObjectNode) defaults.get(key).deepCopy();
+            // Match mode-dependent controls even when the provider selects the mode.
+            // The second pass still omits this key from the outgoing request.
+            if ("provider-default".equals(v.path("mode").asText()) && d.has("providerDefaultValue"))
+                v.set("value", d.get("providerDefaultValue"));
             settings.set(key, v);
         }
         defaults.fieldNames()
@@ -183,8 +189,7 @@ public final class ModelParameters {
             try {
                 for (var condition : d.path("disabledWhen")) {
                     var other = settings.path(condition.path("key").asText());
-                    if (other.path("mode").asText().equals("custom")
-                            && other.path("value").equals(condition.path("equals")))
+                    if (other.has("value") && other.path("value").equals(condition.path("equals")))
                         throw fail(400, "PARAMETER_DISABLED");
                 }
                 validate(d, setting.path("value"));

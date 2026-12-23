@@ -12,6 +12,7 @@ test('Skill generation accepts scoped sources, bounded text and workspace docume
   assert.ok(schema('skill-workspace-document')(draft));
   assert.ok(validate(generate));
   assert.ok(validate({...generate, source, draft}));
+  assert.equal(validate({...generate, draft:{...draft,skillType:'script'}}), false);
   for (const invalid of [...invalidGenerate, {materials:Array(7).fill(generate.materials[0])},
     {history:Array(7).fill(generate.history[0])}, {draft:{...draft, expectedRevision:'2'}}]) {
     assert.equal(validate({...generate, ...invalid}), false);
@@ -24,12 +25,12 @@ test('sandbox run only accepts saved revision, digest and object input', () => {
 });
 test('a scratch run requires a script, explicit policy and no workspace writes', () => {
   const validate = schema('skill-sandbox-preview.v1');
-  const document = {...read('fixtures/skill-workspace-document.json'), skillType:'script',
+  const document = {...read('fixtures/skill-workspace-document.json'),
     entrypoint:'scripts/main.py', pythonTarget:'py312', policyVersionId:source.id};
   delete document.expectedRevision;
   delete document.basePublishedRevision;
   assert.ok(validate({document,input:{}}));
-  for (const extra of [{skillType:'instruction'},{expectedRevision:'1'},{entrypoint:'a.txt'},{policyVersionId:''}])
+  for (const extra of [{skillType:'script'},{skillType:'instruction'},{expectedRevision:'1'},{entrypoint:'a.txt'},{policyVersionId:''}])
     assert.equal(validate({document:{...document,...extra},input:{}}),false);
   for (const extra of [{approved:true},{input:[]},{skillId:source.id}])
     assert.equal(validate({document,input:{},...extra}),false);

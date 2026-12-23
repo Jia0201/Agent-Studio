@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.*;
 import com.sun.net.httpserver.HttpServer;
 
+import io.agentstudio.contracts.ContractValidator;
 import io.agentstudio.platform.applications.AgentPublications;
 import io.agentstudio.platform.applications.AgentPublicationsTest;
 import io.agentstudio.platform.applications.DesignDocumentsApi;
@@ -29,6 +30,8 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.net.*;
 import java.net.http.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -202,6 +205,7 @@ class ExperienceChannelApiTest {
         granted = new GrantedExperienceExecution(configurations, links);
         channel = new ExperienceChannelApi(consumers, configurations, granted);
         var api = new WorkbenchFixture(accounts, resources, Set.of(PARENT), false);
+        api.mobile = new MobileExperienceApi(resources, null);
         api.experienceConsumer = new ExperienceConsumerApi(consumers);
         api.experienceChannel = channel;
         api.experienceEntry = new ExperienceEntryApi(experiences);
@@ -395,6 +399,133 @@ class ExperienceChannelApiTest {
 
     JsonNode management(String method, String path, Object body, String key) throws Exception {
         return expect(200, request(manager, method, path, body, null, PARENT, key));
+    }
+
+    private static final String HOMES = "/api/studio/design-documents?kind=mobile_home";
+    private static final String CUSTOM = HOMES + "&scope=custom";
+    private static final String EXPERIENCES = "/api/studio/experiences";
+
+    private JsonNode directory(HttpClient client, String path, int status) throws Exception {
+        return expect(status, request(client, "GET", path, null, null, null, null));
+    }
+
+    @Test
+    void directoryPagesOnlyCustomHomesAndKeepsTheUnfilteredTemplateCount() throws Exception {
+        var initial = directory(manager, CUSTOM, 200);
+        assertEquals(0, initial.path("templateCount").asInt(-1));
+        assertEquals(1, initial.path("page").asInt());
+        assertEquals(12, initial.path("pageSize").asInt());
+        homes.initialize(owner);
+        homes.save(owner, null, null, "a", homeDocument("Test!_%").put("style", "doubao"));
+        homes.save(owner, null, null, "b", homeDocument("Test!a1").put("title", "Special"));
+        var legacy = directory(manager, HOMES, 200);
+        assertEquals(8, legacy.path("items").size());
+        assertFalse(legacy.has("total"));
+        var page = directory(manager, CUSTOM + "&pageSize=1&page=2", 200);
+        assertTrue(new ContractValidator("experience-directory.v1.schema.json").valid(page));
+        assertEquals(5, page.path("templateCount").asInt());
+        assertEquals(3, page.path("total").asInt());
+        assertEquals(2, page.path("page").asInt());
+        assertEquals(1, page.path("pageSize").asInt());
+        assertEquals(1, page.path("items").size());
+        assertEquals("Test!_%", page.at("/items/0/document/name").asText());
+        var draft = directory(manager, CUSTOM + "&status=draft&pageSize=1", 200);
+        assertEquals(2, draft.path("total").asInt());
+        assertEquals(page.get("items"), draft.get("items"));
+        for (String search : List.of("!_%", "豆包", "test!_% hello 豆包")) {
+            String term = URLEncoder.encode(search, StandardCharsets.UTF_8);
+            var match = directory(manager, CUSTOM + "&search=" + term, 200);
+            assertEquals(1, match.path("total").asInt());
+            assertEquals(draft.get("items"), match.get("items"));
+        }
+        assertEquals("Test!a1", directory(manager, CUSTOM + "&search=special", 200)
+                .at("/items/0/document/name").asText());
+        var published = directory(manager, CUSTOM + "&status=published", 200);
+        assertEquals(1, published.path("total").asInt());
+        assertEquals(homeId, published.at("/items/0/id").asText());
+        assertTrue(published.at("/items/0/publishedVersionId").isTextual());
+        var overflow = directory(manager, CUSTOM + "&page=100000&pageSize=100", 200);
+        assertEquals(3, overflow.path("total").asInt());
+        assertEquals(5, overflow.path("templateCount").asInt());
+        assertTrue(overflow.path("items").isEmpty());
+        var empty = directory(manager, CUSTOM + "&search=absent", 200);
+        assertEquals(0, empty.path("total").asInt(-1));
+        assertEquals(5, empty.path("templateCount").asInt());
+        assertTrue(empty.path("items").isEmpty());
+    }
+
+    @Test
+    void directoryFiltersExperienceStatusBeforeCountingAndPaging() throws Exception {
+        for (String name : List.of("Old", "New", "Extra")) {
+            experiences.create(owner, node(Map.of("name", name, "homeId", homeId,
+                    "applicationId", applicationId)), "create-" + name);
+        }
+        var published = directory(manager, EXPERIENCES + "?status=published&pageSize=1", 200);
+        assertTrue(new ContractValidator("experience-page.schema.json").valid(published));
+        assertEquals(1, published.path("total").asInt());
+        assertEquals(experienceId, published.at("/items/0/id").asText());
+        var drafts = directory(manager, EXPERIENCES + "?status=draft&page=2&pageSize=1", 200);
+        assertEquals(3, drafts.path("total").asInt());
+        assertEquals(1, drafts.path("items").size());
+        assertEquals("New", drafts.at("/items/0/name").asText());
+        experiences.unpublish(owner, experienceId, node(Map.of("expectedRevision", "2")), "offline");
+        var offline = directory(manager, EXPERIENCES + "?search=Contro&status=offline", 200);
+        assertEquals(12, offline.path("pageSize").asInt());
+        assertEquals(1, offline.path("total").asInt());
+        assertEquals(experienceId, offline.at("/items/0/id").asText());
+        var empty = directory(manager, EXPERIENCES + "?status=published", 200);
+        assertEquals(0, empty.path("total").asInt(-1));
+        assertTrue(empty.path("items").isEmpty());
+        var overflow = directory(manager, EXPERIENCES + "?page=100000&status=all", 200);
+        assertEquals(4, overflow.path("total").asInt());
+        assertTrue(overflow.path("items").isEmpty());
+    }
+
+    @Test
+    void directoryIsPrivateEvenForEmptyOrOutOfRangePages() throws Exception {
+        homes.initialize(owner);
+        management("POST", "/api/admin/members",
+                Map.of("phone", "19900000822", "password", PASSWORD), null);
+        var other = HttpClient.newBuilder().cookieHandler(
+                new CookieManager(null, CookiePolicy.ACCEPT_ALL)).build();
+        login(other, "19900000822", PASSWORD);
+        for (String query : List.of(CUSTOM + "&page=2", EXPERIENCES + "?page=2")) {
+            directory(anonymous, query, 401);
+            var empty = directory(other, query, 200);
+            assertEquals(0, empty.path("total").asInt(-1));
+            assertTrue(empty.path("items").isEmpty());
+            if (query.startsWith(CUSTOM)) assertEquals(0, empty.path("templateCount").asInt(-1));
+        }
+    }
+
+    @Test
+    void directoryAcceptsContractExamplesAndRejectsInvalidPageAndFilterFields() throws Exception {
+        var fixtures = ConfigurationStore.JSON.readTree(Files.readString(
+                Path.of("../studio-contracts/fixtures/experience-directory-v1.json")));
+        for (String group : List.of("homeQuery", "experienceQuery")) {
+            String path = group.equals("homeQuery") ? "/api/studio/design-documents" : EXPERIENCES;
+            String prefix = group.equals("homeQuery") ? "INVALID_MOBILE_HOME_" : "INVALID_EXPERIENCE_";
+            for (String kind : List.of("valid", "invalid")) {
+                for (var sample : fixtures.path(group).path(kind)) {
+                    var params = new StringJoiner("&", "?", "").setEmptyValue("");
+                    sample.properties().forEach(field -> params.add(field.getKey() + "="
+                            + URLEncoder.encode(field.getValue().asText(), StandardCharsets.UTF_8)));
+                    var response = directory(manager, path + params, kind.equals("valid") ? 200 : 400);
+                    if (kind.equals("invalid")) {
+                        boolean page = sample.has("page") || sample.has("pageSize") || sample.has("search");
+                        assertEquals(prefix + (page ? "PAGE" : "QUERY"), response.path("code").asText());
+                    }
+                }
+            }
+        }
+        for (String path : List.of(HOMES + "&page=1", "/api/studio/design-documents?scope=custom"))
+            assertEquals("INVALID_MOBILE_HOME_QUERY", directory(manager, path, 400).path("code").asText());
+        for (String arg : List.of("page=", "page=01", "pageSize=1.2", "search=" + "x".repeat(121))) {
+            assertEquals("INVALID_MOBILE_HOME_PAGE",
+                    directory(manager, CUSTOM + "&" + arg, 400).path("code").asText());
+            assertEquals("INVALID_EXPERIENCE_PAGE",
+                    directory(manager, EXPERIENCES + "?" + arg, 400).path("code").asText());
+        }
     }
 
     void login(HttpClient client, String phone, String password) throws Exception {

@@ -12,6 +12,13 @@ import { a2uiCardsQueryKey, a2uiSettingsQueryKey } from '@/shared/api/a2uiApi';
 import { CardsPage } from '../CardsPage';
 import { initialCard } from '../cardDraft';
 
+// 内置模板恰好填满第一页，增加一个测试模板以覆盖跨页预览。
+vi.mock('@agent-studio/contracts/a2ui', async importOriginal => {
+  const actual = await importOriginal<typeof import('@agent-studio/contracts/a2ui')>();
+  const extra = { ...actual.A2UI_DEMO_PRESETS[0], id: 'page-two', title: '第二页测试卡片' };
+  return { ...actual, A2UI_DEMO_PRESETS: [...actual.A2UI_DEMO_PRESETS, extra] };
+});
+
 const cards = '/api/studio/a2ui/cards';
 const settings = '/api/studio/a2ui/settings';
 const theme = {
@@ -20,7 +27,7 @@ const theme = {
   updatedAt: '2026-12-15T12:00:00Z',
 };
 const navigate = vi.fn();
-const defaults = { search: '', category: 'all', status: 'all', page: 1, pageSize: 6 };
+const defaults = { search: '', category: 'all', status: 'all', page: 1, pageSize: 12 };
 
 function card(index: number, status: A2uiCardStatus, canEdit = true): A2uiCardGuideRecord {
   return {
@@ -120,10 +127,11 @@ it('服务端渲染使用当前分页缓存、草稿状态和空间主色', () =
   const item = card(0, 'draft');
   client.setQueryData(a2uiSettingsQueryKey, theme);
   client.setQueryData([...a2uiCardsQueryKey, 'library', defaults], {
-    items: [item], total: 1, page: 1, pageSize: 6,
+    items: [item], total: 1, page: 1, pageSize: 12,
   });
   const html = renderToStaticMarkup(view());
-  expect(html).toContain('卡片库');
+  expect(html).toContain('aria-label="卡片库"');
+  expect(html).not.toContain('<h2>卡片库</h2>');
   expect(html).toContain('主题与组件白名单');
   expect(html).toContain(item.document.name);
   expect(html).toContain('data-state="draft"');
@@ -134,6 +142,11 @@ it('服务端渲染使用当前分页缓存、草稿状态和空间主色', () =
 
 it('空卡片库不混入模板，手动新建与 AI 创建分别进入对应编辑页', async () => {
   await mount();
+  const toolbar = host.querySelector('.card-library-toolbar')!;
+  expect(toolbar.querySelector('input[aria-label="按卡片名称搜索"]')).not.toBeNull();
+  for (const label of ['卡片业务分类', '发布状态', '主题与组件白名单', '卡片模板', 'AI 创建卡片', '新建卡片']) {
+    expect(button(label, toolbar)).toBeDefined();
+  }
   expect(host.textContent).toContain('还没有卡片');
   expect(host.textContent).not.toContain('关联智能体');
   expect(host.querySelector('article, [data-surface-id], [aria-label="分页"]')).toBeNull();
@@ -147,17 +160,17 @@ it('空卡片库不混入模板，手动新建与 AI 创建分别进入对应编
 it('名称搜索去掉两端空格并合并连续输入，分页、分类与状态交给服务端，清除时保留每页数量', { timeout: 15_000 }, async () => {
   page = { items: [card(0, 'draft')], total: 25 };
   await mount();
-  expect(queries).toEqual([{ page: '1', pageSize: '6' }]);
+  expect(queries).toEqual([{ page: '1', pageSize: '12' }]);
   expect(button('上一页').disabled).toBe(true);
   await click('下一页');
-  expect(queries.at(-1)).toEqual({ page: '2', pageSize: '6' });
-  await choose('每页数量', '每页 12 张');
-  expect(queries.at(-1)).toEqual({ page: '1', pageSize: '12' });
+  expect(queries.at(-1)).toEqual({ page: '2', pageSize: '12' });
+  await choose('每页数量', '每页 24 项');
+  expect(queries.at(-1)).toEqual({ page: '1', pageSize: '24' });
   await click('下一页');
   const before = queries.length;
   await fill('按卡片名称搜索', '订');
   await fill('按卡片名称搜索', '  订单 & 配送  ', 260);
-  const search = { page: '1', pageSize: '12', search: '订单 & 配送' };
+  const search = { page: '1', pageSize: '24', search: '订单 & 配送' };
   expect(queries.slice(before)).toEqual([search]);
   await click('下一页');
   await choose('卡片业务分类', '订单交易');
@@ -169,17 +182,21 @@ it('名称搜索去掉两端空格并合并连续输入，分页、分类与状�
   expect(host.textContent).toContain('没有找到符合条件的卡片');
   expect(host.textContent).not.toContain('浏览模板');
   await click('清除筛选');
-  expect(queries.at(-1)).toEqual({ page: '1', pageSize: '12' });
+  expect(queries.at(-1)).toEqual({ page: '1', pageSize: '24' });
   expect(host.querySelector<HTMLInputElement>('input[type=search]')?.value).toBe('');
 });
 
 it('模板弹窗独立分页和搜索，预览后选择模板进入编辑页，不写入卡片库', { timeout: 15_000 }, async () => {
   await mount();
   await click('浏览模板');
-  expect(dialog().querySelectorAll('article')).toHaveLength(6);
+  expect(dialog().querySelectorAll('article')).toHaveLength(12);
   await click('下一页', dialog());
-  const template = A2UI_DEMO_PRESETS[6];
+  const template = A2UI_DEMO_PRESETS[12];
   expect(dialog().textContent).toContain(template.title);
+  await click('每页数量', dialog());
+  await click('每页 24 项', document.querySelector('[role="listbox"]')!);
+  expect(dialog().querySelectorAll('article')).toHaveLength(A2UI_DEMO_PRESETS.length);
+  expect(button('上一页', dialog()).disabled).toBe(true);
   await fill('搜索模板', '不存在的模板名');
   expect(dialog().textContent).toContain('没有符合条件的模板');
   await fill('搜索模板', template.title);

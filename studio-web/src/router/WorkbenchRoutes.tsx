@@ -76,12 +76,6 @@ const pageFallback = (
 
 export interface WorkbenchRoutesProps {
   actor: Actor;
-  topbar: {
-    sidebarOpen: boolean;
-    openSidebar: () => void;
-    environment: string;
-    mockEnabled: boolean;
-  };
   deployments: Deployment[];
   refreshModels: () => Promise<void>;
   notify: (message: string) => void;
@@ -134,7 +128,6 @@ function StudioPageHost({ children }: { children: ReactNode }) {
  */
 export function WorkbenchRoutes({
   actor,
-  topbar,
   deployments,
   refreshModels,
   notify,
@@ -168,7 +161,7 @@ export function WorkbenchRoutes({
       path: '/explore/agents',
       element: (
         <StudioPageHost>
-          <StudioGallery onNavigate={onNavigatePage} onHref={onHref} />
+          <StudioGallery onHref={onHref} />
         </StudioPageHost>
       ),
     },
@@ -265,10 +258,14 @@ export function WorkbenchRoutes({
       ),
     },
     {
+      path: '/tools',
+      element: <ResourcePageHost>{null}</ResourcePageHost>,
+    },
+    {
       path: '/prompts',
       element: (
         <LegacyResourceHost>
-          <PromptTemplates actor={actor} topbar={topbar} />
+          <PromptTemplates actor={actor} />
         </LegacyResourceHost>
       ),
     },
@@ -277,9 +274,8 @@ export function WorkbenchRoutes({
       element: (
         <LegacyResourceHost>
           <Configuration
-            topbar={topbar}
+            key={JSON.stringify([actor.userId, actor.workspaceId])}
             actor={actor}
-            deployments={deployments}
             refresh={refreshModels}
             notify={notify}
           />
@@ -305,9 +301,9 @@ export function WorkbenchRoutes({
     {
       path: '/knowledge',
       element: (
-        <ResourcePageHost>
+        <StudioPageHost>
           <KnowledgePage key={JSON.stringify([actor.workspaceId, actor.userId])}/>
-        </ResourcePageHost>
+        </StudioPageHost>
       ),
     },
 

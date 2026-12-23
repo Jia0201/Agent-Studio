@@ -543,6 +543,10 @@ class A2uiCardsApiTest {
         api.saveCard(actor, null, null, "two", card("AX100X 客服", "order"));
         api.saveCard(actor, null, null, "three", card("快递退款", "approval"));
         var recent = api.saveCard(actor, first.get("id").asText(), 1L, "newest", first.get("document"));
+        assertEquals(12, node(api.listCards(actor, Map.of("page", "1"))).path("pageSize").asInt());
+        assertEquals(3, node(api.listCards(actor, Map.of("pageSize", "100"))).path("items").size());
+        assertFalse(node(api.listCards(actor, Map.of())).has("pageSize"));
+        assertFalse(node(api.listCards(actor, Map.of("publishedOnly", "true"))).has("pageSize"));
         var page = node(api.listCards(actor, Map.of("page", "1", "pageSize", "2")));
         assertEquals(3, page.path("total").intValue());
         assertEquals(2, page.path("items").size());
@@ -558,7 +562,7 @@ class A2uiCardsApiTest {
                 "status", "draft"))).path("total").asInt());
         assertEquals(0, node(api.listCards(actor, Map.of("search", "只在描述"))).path("total").asInt());
         assertEquals(0, node(api.listCards(actor, Map.of("page", "99"))).path("items").size());
-        for (var query : List.of(Map.of("page", "0"), Map.of("pageSize", "49"),
+        for (var query : List.of(Map.of("page", "0"), Map.of("pageSize", "101"),
                 Map.of("page", "999999999999999"), Map.of("pageSize", "-1"),
                 Map.of("category", "any"), Map.of("status", "all"), Map.of("tenantId", "other")))
             assertEquals("INVALID_CARD_QUERY", assertThrows(ConfigurationStore.Failure.class,

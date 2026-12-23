@@ -3,6 +3,15 @@ set -eu
 role="$1"
 shift
 if [ "$role" = runtime ]; then
+  # The evaluation deployment mounts only this role's files. Keep tokens out of
+  # Compose interpolation, image layers, command arguments and inspection output.
+  if [ -n "${STUDIO_RUNTIME_SECRETS_DIR:-}" ]; then
+    STUDIO_AGENT_RUNTIME_TOKEN=$(cat "$STUDIO_RUNTIME_SECRETS_DIR/runtime-token")
+    STUDIO_AGENT_RUNTIME_INTERNAL_TOKEN=$(cat "$STUDIO_RUNTIME_SECRETS_DIR/runtime-internal-token")
+    STUDIO_PLATFORM_RESOURCE_TOKEN=$(cat "$STUDIO_RUNTIME_SECRETS_DIR/platform-resource-token")
+    : "${STUDIO_PLATFORM_RESOURCE_TOKEN:?required}"
+    export STUDIO_AGENT_RUNTIME_TOKEN STUDIO_AGENT_RUNTIME_INTERNAL_TOKEN STUDIO_PLATFORM_RESOURCE_TOKEN
+  fi
   : "${STUDIO_AGENT_RUNTIME_TOKEN:?required}" "${STUDIO_AGENT_RUNTIME_INTERNAL_TOKEN:?required}"
   if [ "$STUDIO_AGENT_RUNTIME_TOKEN" = "$STUDIO_AGENT_RUNTIME_INTERNAL_TOKEN" ]; then
     echo "runtime service credentials must be distinct" >&2

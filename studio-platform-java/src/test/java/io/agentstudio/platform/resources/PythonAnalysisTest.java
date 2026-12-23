@@ -122,13 +122,26 @@ class PythonAnalysisTest {
         assertEquals(0, attempts.get());
     }
 
-    private void nativeSession() throws Exception {
+    private void saveTeam() throws Exception {
         var definition = (ObjectNode) saved.path("definition").deepCopy();
         var entry = (ObjectNode) definition.at("/members/0");
         var reviewer = entry.deepCopy().put("key", "review");
         entry.withArray("allowTargets").add("review");
         definition.withArray("members").insert(0, reviewer);
         saved = new ConfigurationStore(fixture.db.source).save(owner, null, null, "native_team", definition);
+    }
+
+    @Test void gatewayTeamUsesOnlyEntryGrantWithUploadedFiles() throws Exception {
+        saveTeam();
+        fixture.db.tx(c -> update(c, "UPDATE studio_agent_session_view SET agent_id=? WHERE session_id=?",
+                saved.path("id").asText(), session));
+        python.execute(grant("auto", true));
+        assertEquals("main", captured.path("memberKey").asText());
+        assertEquals("Miwz", captured.at("/attachments/0/contentBase64").asText());
+    }
+
+    private void nativeSession() throws Exception {
+        saveTeam();
         official = "official_runtime_1";
         fixture.db.tx(c -> update(c, """
                 UPDATE studio_agent_session_view SET official_session_id=?,official_runtime_session_id=?,
@@ -194,7 +207,7 @@ class PythonAnalysisTest {
 
     @Test void nativeTeamChecksReceiptOwnerEntryFilesAndActualRunApproval() throws Exception {
         nativeSession();
-        assertFalse(python.enabled(owner, saved));
+        assertTrue(python.enabled(owner, saved));
         assertTrue(python.enabled(owner, saved, true));
         for (String field : new String[]{"mcpBindings", "memoryBindings"}) {
             var incompatible = saved.deepCopy();

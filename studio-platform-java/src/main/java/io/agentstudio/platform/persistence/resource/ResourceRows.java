@@ -30,7 +30,6 @@ public final class ResourceRows {
         public String skillId;
         public String skillName;
         public String summaryText;
-        public String skillType;
         public String publishState;
         public Long baseRevision;
         public Long publishedRevision;
@@ -41,10 +40,23 @@ public final class ResourceRows {
         public String entrypoint;
         public String pythonTarget;
         public String policyVersionId;
-        public String executionMode;
     }
 
-    public interface SkillDetailMapper extends BaseMapper<SkillDetail> {}
+    public interface SkillDetailMapper extends BaseMapper<SkillDetail> {
+        /** Only for the original NOT NULL column. The marker never enters a version snapshot. */
+        @Insert(
+                """
+                INSERT INTO studio_skill_detail
+                (id,version_id,skill_id,skill_name,summary_text,skill_type,publish_state,
+                 base_revision,published_revision,content_digest,archive_hash,storage_format,
+                 package_hash,entrypoint,python_target,policy_version_id)
+                VALUES
+                (#{id},#{versionId},#{skillId},#{skillName},#{summaryText},'skill',#{publishState},
+                 #{baseRevision},#{publishedRevision},#{contentDigest},#{archiveHash},#{storageFormat},
+                 #{packageHash},#{entrypoint},#{pythonTarget},#{policyVersionId})
+                """)
+        int insertLegacy(SkillDetail row);
+    }
 
     @TableName(value = "studio_skill_file", autoResultMap = true)
     public static final class SkillFile extends Row {

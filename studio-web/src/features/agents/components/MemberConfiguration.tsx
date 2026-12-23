@@ -23,6 +23,7 @@ import {
   Tooltip,
 } from '@/shared/ui';
 import type { Deployment } from '@/shared/api/client';
+import type { AgentRuntimeCatalog } from '@/shared/api/runtimeApi';
 import { useQuery } from '@tanstack/react-query';
 import { a2uiCardsQueryKey, fetchPublishedA2uiCards } from '@/shared/api/a2uiApi';
 import { A2UI_CARD_CATEGORY_LABELS } from '@agent-studio/contracts/a2ui';
@@ -32,7 +33,6 @@ import type {
   AgentDraftDefinition,
   AgentDraftMember,
 } from '@/features/agents/types';
-import { PromptFieldButton } from '@/features/prompts/PromptFieldButton';
 import { ResourceBinding } from './ResourceBinding';
 import { AgentAvatar, AgentIconPicker } from './AgentIconPicker';
 import { NameText } from '@/shared/ui/NameText';
@@ -41,13 +41,15 @@ import { RuntimeEngineSelector } from './RuntimeEngineSelector';
 import { AGENT_SYSTEM_PROMPT_LIMIT } from '@agent-studio/contracts/legacy/agent/applications';
 import { ExecutionLimits, ExecutionSettings } from '../creation/ExecutionSettings';
 import { NativeContextSettings } from '../creation/NativeContextSettings';
-import { clearCompaction, existingContextScope, runtimeSettingError, type ContextScope } from '../creation/nativeContext';
+import { clearCompaction, existingContextScope, type ContextScope } from '../creation/nativeContext';
 import {
   executionFromDefinition,
   singleMemberDraft,
   withExecution,
   type ExecutionDraft,
 } from '../creation/execution';
+import { ModelRoleFields } from '../creation/ModelRoleFields';
+import { chatDeployments, roleChoices } from '../creation/modelRoles';
 
 export type ConfigTab = 'config' | 'skill' | 'mcp' | 'knowledge' | 'advanced';
 
@@ -81,6 +83,8 @@ export function MemberConfigSection({
 
 export function MemberConfiguration({
   saveInHeader = false,
+  creating = false,
+  runtimeCatalog,
   applicationId,
   isolation,
   definition,
@@ -99,6 +103,8 @@ export function MemberConfiguration({
   validationTarget,
 }: {
   saveInHeader?: boolean;
+  creating?: boolean;
+  runtimeCatalog?: AgentRuntimeCatalog;
   applicationId?: string | null;
   isolation?: ContextScope['isolation'];
   applicationNameField?: ReactNode;
@@ -152,12 +158,10 @@ export function MemberConfiguration({
 
   const execution = executionFromDefinition(definition);
   const scope = existingContextScope(definition, isolation);
-  const restricted = !!definition.runtime && definition.runtime !== 'agentscope';
-  const runtimeError = runtimeSettingError(execution, scope);
+  const restricted = isolation === 'required' ||
+    (!!definition.runtime && definition.runtime !== 'agentscope' && isolation !== 'execution');
   const isTeam = execution.collaboration === 'teams';
-  const chatModels = deployments.filter((item) =>
-    item.config.capabilities.operations.includes('chat')
-  );
+  const chatModels = chatDeployments(deployments,definition.runtime,isolation);
 
   const updateExecution = (value: ExecutionDraft) => {
     if (value.leader !== execution.leader && definition.members[0].knowledgeBindings?.length) {
@@ -183,18 +187,22 @@ export function MemberConfiguration({
   const add = (copy = false) => {
     if (restricted || definition.members.length >= 16) return;
     const key = 'member_' + clientUuid();
+    const base = copy ? (member.name.trim() || '新成员').slice(0, 74) + ' 副本' : '新成员';
+    const names = new Set(definition.members.map(item => item.name.trim()));
+    let name = base;
+    for (let n = 2; names.has(name); n++) name = base + ' ' + n;
     const next: AgentDraftMember = copy
       ? {
           ...structuredClone(member),
           key,
-          name: member.name.slice(0, 75) + ' 副本',
+          name,
           allowTargets: [],
           memoryResourceIds: [],
           knowledgeBindings: [],
         }
       : {
           key,
-          name: '新成员',
+          name,
           role: '执行成员',
           systemPrompt: '',
           deploymentId: null,
@@ -208,6 +216,10 @@ export function MemberConfiguration({
       if (updated.execution) {
         updated.execution = { ...updated.execution, collaboration: 'supervisor' };
       }
+    }
+    if (creating && updated.templateKey === 'supervisor') {
+      const main = updated.members[0];
+      updated.members[0] = {...main, allowTargets:[...(main.allowTargets ?? []), key]};
     }
     onChange(updated);
     onSelect(key);
@@ -241,13 +253,41 @@ export function MemberConfiguration({
     setTimeout(() => setCopiedPrompt(''), 1700);
   };
 
+  const executionSelect = (
+    <Select
+      aria-label={creating && entry ? 'Agent 模型' : '成员模型配置'}
+      disabled={saving}
+      value={member.deploymentId ?? ''}
+      onValueChange={(value) =>
+        change({ deploymentId: value || null })
+      }
+    >
+      <option value="">
+        {deploymentsLoading
+          ? '正在读取模型…'
+          : chatModels.length
+            ? execution.modelRoles ? '使用默认模型' : creating ? '选择模型（可稍后配置）' : '选择对话模型'
+            : '暂无可用对话模型'}
+      </option>
+      {chatModels.map((item) => (
+        <option key={item.id} value={item.id}>
+          {chatModelLabel(item.name, item.config.model)}
+        </option>
+      ))}
+      {member.deploymentId &&
+        !chatModels.some((m) => m.id === member.deploymentId) && (
+          <option value={member.deploymentId}>原模型暂不可用</option>
+        )}
+    </Select>
+  );
+
   return (
     <div className="as-member-config as-member-config--page as-member-builder">
       <div className="as-member-mobile">
         <Select aria-label="当前成员" value={member.key} onValueChange={onSelect}>
-          {definition.members.map((item) => (
+          {definition.members.map((item,index) => (
             <option key={item.key} value={item.key}>
-              {item.name}
+              {item.name.trim() || (index === 0 ? '主智能体' : '未命名成员')}
             </option>
           ))}
         </Select>
@@ -290,13 +330,13 @@ export function MemberConfiguration({
               </span>
               <span>
                 <strong>
-                  <NameText name={item.name} />
+                  <NameText name={item.name.trim() || (index === 0 ? '主智能体' : '未命名成员')} />
                 </strong>
-                <small>
+                {(item.name.trim() || index > 0) && <small>
                   {definition.templateKey === 'supervisor' && index === 0
                     ? '入口 Agent'
                     : item.role}
-                </small>
+                </small>}
               </span>
             </button>
           ))}
@@ -370,36 +410,28 @@ export function MemberConfiguration({
                     onChange={(event) => change({ name: event.target.value })}
                   />
                 </label>
-                <div className="as-builder-field">
-                  <span>模型连接</span>
-                  <Select
-                    aria-label="成员模型配置"
+                {entry ? (
+                  <RuntimeEngineSelector
+                    catalog={runtimeCatalog}
+                    agentId={applicationId}
+                    editor
+                    value={definition.runtime ?? 'agentscope'}
+                    onChange={(runtime) => onChange({
+                      ...definition, runtime,
+                      execution:definition.execution && clearCompaction(definition.execution),
+                    })}
                     disabled={saving}
-                    value={member.deploymentId ?? ''}
-                    onValueChange={(value) =>
-                      change({ deploymentId: value || null })
-                    }
-                  >
-                    <option value="">
-                      {deploymentsLoading
-                        ? '正在读取模型…'
-                        : chatModels.length
-                          ? '选择对话模型'
-                          : '暂无可用对话模型'}
-                    </option>
-                    {chatModels.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {chatModelLabel(item.name, item.config.model)}
-                      </option>
-                    ))}
-                    {member.deploymentId &&
-                      !chatModels.some((m) => m.id === member.deploymentId) && (
-                        <option value={member.deploymentId}>原模型暂不可用</option>
-                      )}
-                  </Select>
-                </div>
+                  />
+                ) : (
+                  <div className="as-builder-field">
+                    <span>执行模型</span>
+                    {executionSelect}
+                  </div>
+                )}
               </div>
 
+              {entry && <ModelRoleFields value={execution} models={roleChoices(chatModels)} onChange={updateExecution}
+                disabled={saving} loading={deploymentsLoading} isolation={isolation} executionModel={executionSelect}/>}
               {deploymentsError && (
                 <p role="alert" className="as-error as-builder-alert">
                   {deploymentsError}{' '}
@@ -413,23 +445,15 @@ export function MemberConfiguration({
 
               <div className="as-builder-prompt-head">
                 <TextAlignStart />
-                <label htmlFor="member-prompt">系统提示词</label>
+                <label htmlFor="member-prompt">{entry ? '主智能体描述' : '成员描述'}</label>
                 <span className="as-builder-prompt-count">
                   {member.systemPrompt.length} / {AGENT_SYSTEM_PROMPT_LIMIT}
                 </span>
-                <PromptFieldButton
-                  key={member.key}
-                  operation="agent"
-                  value={member.systemPrompt}
-                  onChange={(systemPrompt) => change({ systemPrompt })}
-                  disabled={saving}
-                  targetId="member-prompt"
-                />
-                <Tooltip content={copiedPrompt || '复制提示词'}>
+                <Tooltip content={copiedPrompt || '复制描述'}>
                   <button
                     type="button"
                     className="as-builder-icon-btn"
-                    aria-label={copiedPrompt || '复制提示词'}
+                    aria-label={copiedPrompt || '复制描述'}
                     disabled={!member.systemPrompt}
                     onClick={() => void copyPrompt()}
                   >
@@ -460,8 +484,10 @@ export function MemberConfiguration({
               <ExecutionSettings
                 value={execution}
                 runtime={definition.runtime}
-                models={deployments}
+                models={chatModels}
+                isolation={isolation}
                 existing={{
+                  allowCollaboration:!restricted && definition.templateKey === 'supervisor' && definition.members.length > 1,
                   mainName:
                     definition.members.find((m) => m.key === 'main')?.name ??
                     '主智能体',
@@ -469,7 +495,7 @@ export function MemberConfiguration({
                 disabled={saving}
                 onChange={updateExecution}
               />
-              {runtimeError && <p role="alert">{runtimeError} 请在高级设置中检查执行底座。</p>}
+              <NativeContextSettings {...scope} value={execution} disabled={saving} onChange={updateExecution}/>
 
               {blockedLeader && !!definition.members[0].knowledgeBindings?.length &&
                 <p role="alert">请先移除「{definition.members[0].name}」的知识库挂载，再切换团队负责人。</p>}
@@ -482,6 +508,7 @@ export function MemberConfiguration({
                 <ExecutionLimits
                   value={execution}
                   runtime={definition.runtime}
+                  isolation={isolation}
                   disabled={saving}
                   onChange={updateExecution}
                 />
@@ -498,9 +525,6 @@ export function MemberConfiguration({
                       已选 {member.allowTargets?.length ?? 0} 项
                     </span>
                   </header>
-                  <p className="as-builder-card__desc">
-                    仅允许入口成员向选中的协作成员委派任务。
-                  </p>
                   <div className="as-builder-check-grid">
                     {definition.members.slice(1).map((child) => (
                       <label className="as-checkbox-row" key={child.key}>
@@ -618,7 +642,7 @@ export function MemberConfiguration({
                 <header className="as-builder-card__head">
                   <h4>
                     <SlidersHorizontal />
-                    <span>身份与执行底座</span>
+                    <span>成员身份</span>
                   </h4>
                 </header>
                 <div className="as-builder-identity-grid">
@@ -637,18 +661,8 @@ export function MemberConfiguration({
                       onChange={(event) => change({ role: event.target.value })}
                     />
                   </div>
-                  <RuntimeEngineSelector
-                    agentId={applicationId}
-                    editor
-                    value={definition.runtime ?? 'agentscope'}
-                    onChange={(runtime) => onChange({
-                      ...definition, runtime,
-                      execution:definition.execution && clearCompaction(definition.execution),
-                    })}
-                    disabled={saving}
-                  />
                 </div>
-                <NativeContextSettings {...scope} value={execution} disabled={saving} onChange={updateExecution}/>
+
               </section>
 
               <section className="as-builder-card">

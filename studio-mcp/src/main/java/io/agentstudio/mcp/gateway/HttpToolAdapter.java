@@ -56,6 +56,10 @@ final class HttpToolAdapter {
         approvals = Set.copyOf(approvedDigests);
     }
 
+    int approvalCount() {
+        return approvals.size();
+    }
+
     static String digest(JsonNode definition) {
         return Gateway.hash(JSON.convertValue(definition, Object.class));
     }
@@ -112,7 +116,7 @@ final class HttpToolAdapter {
                 "mappings",
                 "response",
                 "authentication");
-        if (!tool.path("name").asText().matches("[A-Za-z_][A-Za-z0-9_.-]{0,79}")
+        if (!ToolPayloads.validToolName(tool.path("name").asText())
                 || !tool.path("enabled").isBoolean()) throw new McpFailure("INVALID_HTTP_TOOL");
         schema(tool.path("inputSchema"));
         if (!tool.at("/inputSchema/type").asText().equals("object"))
@@ -526,7 +530,7 @@ final class HttpToolAdapter {
         public void onNext(List<ByteBuffer> parts) {
             try {
                 for (var p : parts) {
-                    if (buffer.size() + p.remaining() > 1048576)
+                    if (buffer.size() + p.remaining() > Gateway.MAX_RESPONSE_BYTES)
                         throw new java.io.IOException("Response limit");
                     byte[] bytes = new byte[p.remaining()];
                     p.get(bytes);

@@ -29,12 +29,18 @@ export function saveA2uiSettings(
   });
 }
 
-export function fetchA2uiCards(params: A2uiCardListParams, signal?: AbortSignal) {
+export async function fetchA2uiCards(params: A2uiCardListParams, signal?: AbortSignal) {
   const query = new URLSearchParams({ page: String(params.page), pageSize: String(params.pageSize) });
   if (params.search) query.set('search', params.search);
   if (params.category !== 'all') query.set('category', params.category);
   if (params.status !== 'all') query.set('status', params.status);
-  return api<A2uiCardPage>(`/studio/a2ui/cards?${query}`, { signal });
+  const result = await api<A2uiCardPage>(`/studio/a2ui/cards?${query}`, { signal });
+  if (result?.page !== params.page || result.pageSize !== params.pageSize ||
+      !Number.isSafeInteger(result.total) || result.total < 0 ||
+      !Array.isArray(result.items) || result.items.length > params.pageSize) {
+    throw new Error('卡片分页信息无效，请重新加载。');
+  }
+  return result;
 }
 
 export function fetchPublishedA2uiCards() {

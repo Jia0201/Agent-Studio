@@ -126,14 +126,33 @@ public final class Jdbc {
     public static List<Map<String, Object>> rows(Connection c, String sql, Object... args)
             throws SQLException {
         long start = System.nanoTime();
-        try (var s = statement(c, sql, args);
-                var r = s.executeQuery()) {
-            var result = rows(r);
-            RelationalValues.hydrate(
-                    c, result, sql.contains("FOR UPDATE") || sql.contains("FOR SHARE"));
-            return result;
+        long prepared = 0, executed = 0, decoded = 0;
+        int count = -1;
+        try (var s = statement(c, sql, args)) {
+            prepared = System.nanoTime();
+            try (var r = s.executeQuery()) {
+                executed = System.nanoTime();
+                var result = rows(r);
+                decoded = System.nanoTime();
+                count = result.size();
+                RelationalValues.hydrate(
+                        c, result, sql.contains("FOR UPDATE") || sql.contains("FOR SHARE"));
+                return result;
+            }
         } finally {
-            timing("read", start);
+            long end = System.nanoTime();
+            long duration = (end - start) / 1_000_000;
+            if (duration >= 300) {
+                // With a buffered driver executeQuery also waits for the result transfer.
+                if (prepared == 0) prepared = end;
+                if (executed == 0) executed = end;
+                if (decoded == 0) decoded = end;
+                LOG.warn("database_slow operation=read durationMs={} rows={} prepareMs={}"
+                                + " jdbcExecuteMs={} decodeMs={} hydrateAndCloseMs={}",
+                        duration, count, (prepared - start) / 1_000_000,
+                        (executed - prepared) / 1_000_000, (decoded - executed) / 1_000_000,
+                        (end - decoded) / 1_000_000);
+            }
         }
     }
 

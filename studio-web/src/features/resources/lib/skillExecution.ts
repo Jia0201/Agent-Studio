@@ -1,17 +1,10 @@
 import {ApiError, errorText} from '@/shared/api/client';
-import type {ScriptPolicy} from '../api/skillApi';
-
-/** Never infer preview access from a policy name or from a published version. */
-export function soleDraftPolicy(items: readonly ScriptPolicy[]) {
-  return items.length === 1 && items[0].draftExecution === true ? items[0].id : undefined;
-}
-
 // Older API versions may return approval instructions in the message. The code still
 // represents a denial; show the action available in the current workspace instead.
 const environmentProblems: Record<string, [string, string]> = {
-  SANDBOX_RUNTIME_NOT_AVAILABLE: ['脚本沙箱暂不可用', '可以先保存草稿。沙箱可用后，请选择当前空间的执行环境并重新校验。'],
-  SANDBOX_POLICY_NOT_APPROVED: ['原执行环境已不可用', '请选择当前空间的有效执行环境，保存后重新校验。'],
-  SKILL_SCRIPT_NOT_APPROVED: ['脚本与执行环境不匹配', '请核对 Python 入口，选择当前空间的有效执行环境，保存草稿后重新校验。'],
+  SANDBOX_RUNTIME_NOT_AVAILABLE: ['脚本沙箱暂不可用', '可以先保存草稿。沙箱可用后，请选择当前空间的执行环境并重试。'],
+  SANDBOX_POLICY_NOT_APPROVED: ['原执行环境已不可用', '请选择当前空间的有效执行环境后重试。'],
+  SKILL_SCRIPT_NOT_APPROVED: ['脚本与执行环境不匹配', '请核对试跑脚本，选择当前空间的有效执行环境后重试。'],
   SKILL_DRAFT_EXECUTION_NOT_AUTHORIZED: ['当前环境不支持草稿调试', '请刷新环境列表，选择支持草稿调试的环境并重新校验。'],
   SKILL_EXECUTION_MODE_NOT_AUTHORIZED: ['当前脚本无法执行', '请检查当前空间的沙箱是否可用，选择有效执行环境并重新校验。'],
   SKILL_RESOURCE_HASH_MISMATCH: ['脚本内容或执行环境已变更', '请核对当前版本和原请求结果，重新读取后再校验。'],

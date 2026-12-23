@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MobileHome } from '@agent-studio/contracts/legacy/agent/mobile-home';
 import { MobileHomePage, type MobileHomeRecord } from '../MobileHomePage';
-import { homeListKey } from '../api/mobileHomeQueries';
+import { customHomeList, homeListKey } from '../api/mobileHomeQueries';
 import { api } from '@/shared/api/client';
 
 vi.mock('@/shared/api/client', async () => {
@@ -67,7 +67,9 @@ beforeEach(() => {
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
   client.setQueryData(homeListKey(), { items: [builtinHome, customHome] });
-  vi.mocked(api).mockReset();
+  const counts = { page: 1, pageSize: 12, templateCount: 1 };
+  client.setQueryData(customHomeList(client).queryKey, { ...counts, items: [customHome], total: 1 });
+  vi.mocked(api).mockReset().mockResolvedValue({ ...counts, items: [], total: 0 });
 });
 
 afterEach(async () => {
@@ -118,6 +120,7 @@ describe('AI 对话首页自定义列表、模板独立页与删除交互', () =
       `/studio/design-documents/${customHome.id}`,
       expect.objectContaining({ method: 'DELETE' })
     );
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
     expect(host.textContent).not.toContain('我的售后首页');
   });
 
@@ -133,6 +136,7 @@ describe('AI 对话首页自定义列表、模板独立页与删除交互', () =
 
     expect(host.textContent).toContain('ChatGPT 风格首页');
     expect(host.textContent).toContain('使用模板');
+    expect(host.querySelector('.mh-card-badges')?.textContent).not.toContain('内置模板');
     expect(host.textContent).not.toContain('我的售后首页');
     expect(
       host.querySelector('button[aria-label^="删除 "]')

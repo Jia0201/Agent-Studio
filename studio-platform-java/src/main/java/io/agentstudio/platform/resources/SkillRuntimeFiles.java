@@ -74,8 +74,7 @@ public final class SkillRuntimeFiles {
         if (!manifest.equals(supplied.path("manifest")))
             throw fail(409, "SKILL_RESOURCE_SNAPSHOT_MISMATCH");
         if (!fixed.path("type").asText().equals("skill")
-                || !manifest.path("executionMode").asText().equals("instruction_only")
-                || manifest.path("scriptsDeclared").asBoolean())
+                || !SkillScripts.readable(manifest))
             throw fail(422, "SKILL_EXECUTION_MODE_NOT_AUTHORIZED");
         var result = ConfigurationStore.JSON.createObjectNode();
         if (!manifest.has("workspaceArchiveHash"))
@@ -94,6 +93,8 @@ public final class SkillRuntimeFiles {
                 instructions = true;
                 continue; // Compiler generates the official front matter.
             }
+            // The model sees a file inventory. Executable bytes stay in the verified archive.
+            if (path.endsWith(".py")) continue;
             String content;
             try {
                 content = SkillWorkspaceFiles.text(bytes);

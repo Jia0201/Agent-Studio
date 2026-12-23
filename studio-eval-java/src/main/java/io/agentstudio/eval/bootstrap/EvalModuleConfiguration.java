@@ -17,17 +17,17 @@ import io.agentstudio.eval.persistence.EvalRepository;
 import io.agentstudio.eval.persistence.EvalSchemaInitializer;
 import io.agentstudio.eval.security.EvalAccessGuard;
 
-import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.apache.ibatis.session.SqlSessionFactory;
+import org.mybatis.spring.SqlSessionTemplate;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.ConfigurableEnvironment;
-import org.springframework.core.env.EnumerablePropertySource;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 
 import javax.sql.DataSource;
 import java.io.IOException;
-import java.util.HashMap;
-import java.util.Map;
 
 /**
  * Self-contained Spring Boot module configuration for studio-eval-java.
@@ -38,17 +38,7 @@ public class EvalModuleConfiguration {
 
     @Bean
     public EvalProperties evalProperties(ConfigurableEnvironment environment) {
-        // Capture highest-priority STUDIO_* keys without expanding placeholders in secrets
-        Map<String, String> values = new HashMap<>();
-        for (var source : environment.getPropertySources()) {
-            if (!(source instanceof EnumerablePropertySource<?> available)) continue;
-            for (String key : available.getPropertyNames()) {
-                if (!key.startsWith("STUDIO_") || values.containsKey(key)) continue;
-                Object val = available.getProperty(key);
-                if (val != null) values.put(key, val.toString());
-            }
-        }
-        EvalProperties props = new EvalProperties(values);
+        EvalProperties props = new EvalProperties(environment);
         props.validateDeployment();
         EvalIds.configure(props.snowflakeNode());
         return props;
@@ -60,9 +50,26 @@ public class EvalModuleConfiguration {
     }
 
     @Bean
-    public EvalOrm evalOrm(@Qualifier("evalDataSource") DataSource dataSource) throws Exception {
+    public SqlSessionFactory evalSqlSessionFactory(
+            @Qualifier("evalDataSource") DataSource dataSource, EvalProperties props) throws Exception {
         EvalSchemaInitializer.verifyTables(dataSource);
-        return new EvalOrm(dataSource);
+        return EvalOrm.sessionFactory(dataSource, props.database());
+    }
+
+    @Bean
+    public SqlSessionTemplate evalSqlSession(@Qualifier("evalSqlSessionFactory") SqlSessionFactory factory) {
+        return new SqlSessionTemplate(factory);
+    }
+
+    @Bean
+    public DataSourceTransactionManager evalTransactionManager(@Qualifier("evalDataSource") DataSource dataSource) {
+        return new DataSourceTransactionManager(dataSource);
+    }
+
+    @Bean
+    public EvalOrm evalOrm(@Qualifier("evalSqlSession") SqlSessionTemplate sessions,
+            @Qualifier("evalTransactionManager") DataSourceTransactionManager transactions, EvalProperties props) {
+        return new EvalOrm(sessions, transactions, props.database());
     }
 
     @Bean
@@ -73,7 +80,7 @@ public class EvalModuleConfiguration {
     @Bean
     public EvalAccessGuard evalAccessGuard(EvalProperties props) {
         return new EvalAccessGuard(props.authTokenSha256(), props.production(),
-                props.value("STUDIO_EVAL_TRUSTED_INGRESS_ADDRESSES", ""));
+                props.trustedIngressAddresses());
     }
 
     @Bean
@@ -87,8 +94,8 @@ public class EvalModuleConfiguration {
     }
 
     @Bean
-    public RunnerEngine evalRunnerEngine(TelemetryEmitter telemetry) {
-        return new RunnerEngine(telemetry);
+    public RunnerEngine evalRunnerEngine(TelemetryEmitter telemetry, EvalProperties props) {
+        return new RunnerEngine(telemetry, props.clients());
     }
 
     @Bean
@@ -134,6 +141,6 @@ public class EvalModuleConfiguration {
     @Bean(destroyMethod = "close")
     @ConditionalOnMissingBean(EvalServer.class)
     public EvalServer evalServer(EvalProperties props, EvalHttpHandler handler) throws IOException {
-        return new EvalServer(props.bindAddress(), props.port(), handler);
+        return new EvalServer(props, handler);
     }
 }

@@ -1,0 +1,20 @@
+{
+  "update": {
+    "valid":[{"enabled":true,"revision":0},{"enabled":false,"revision":8}],
+    "invalid":[{},{"enabled":true},{"enabled":null,"revision":0},{"enabled":"false","revision":0},{"enabled":true,"revision":-1},{"enabled":true,"revision":1.5},{"enabled":true,"revision":9007199254740992},{"enabled":false,"revision":0,"workspaceId":"other"}]
+  },
+  "result": {
+    "valid":[
+      {"enabled":true,"revision":0,"records":[]},
+      {"enabled":false,"revision":1,"records":[
+        {"id":"2","runtime":"agentscope","sessionId":"session-2","runId":"run-2","status":"running","triggeredAt":"2026-12-22T08:04:00Z","finishedAt":null},
+        {"id":"1","runtime":"google-adk","sessionId":"session-1","runId":"run-1","status":"succeeded","triggeredAt":"2026-12-22T08:02:00Z","finishedAt":"2026-12-22T08:02:01.500Z"}
+      ]}
+    ],
+    "invalid":[
+      {"enabled":true,"revision":1},
+      {"enabled":true,"revision":0,"records":[{"id":"1","runtime":"pi","sessionId":"session-1","runId":"run-1","status":"succeeded","triggeredAt":"2026-12-22T08:02:00Z","finishedAt":null}]},
+      {"enabled":true,"revision":0,"records":[{"id":"2","runtime":"pi","sessionId":"session-2","runId":"run-2","status":"running","triggeredAt":"2026-12-22T08:04:00Z","finishedAt":null,"summary":"extra field"}]}
+    ]
+  }
+}

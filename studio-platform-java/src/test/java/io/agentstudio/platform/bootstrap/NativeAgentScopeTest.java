@@ -63,7 +63,9 @@ class NativeAgentScopeTest {
     }
 
     private NativeAgentScope load() throws Exception {
-        return new PlatformApplication().platformInputs(new PlatformConfiguration(env)).managed;
+        var config = new PlatformConfiguration(env);
+        var inputs = new PlatformApplication().platformInputs(config);
+        return NativeAgentScope.load(config, inputs.integration, inputs.principals.keySet());
     }
 
     private void writePrivateFile(ObjectNode doc) throws Exception {

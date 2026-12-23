@@ -2,9 +2,11 @@
 
 ## 个人调试
 
-`GET /api/agent-applications/{applicationId}/sessions?page=1&pageSize=10` 按会话创建时间倒序分页，同一时间按会话 ID 倒序。每页 1 到 20 条。访问范围限当前租户、当前空间、本人和当前应用，必须有服务端记录的个人调试来源。发布渠道和无法确认来源的旧记录不参与分页。
+应用详情和保存结果可返回 `draft.versionId`。例如 `{"revision":2,"versionId":"ffffffff-ffff-4fff-8fff-ffffffffffff"}` 是草稿中的部分字段。调试时仅在应用 ID 和已保存修订均匹配时复用它作为 `applicationVersionId`，不额外调用 `/compile`。旧响应缺少该值时按预期修订编译。服务端仍核对版本、访问范围和会话归属。广场仅使用部署指定的正式版。
 
-`GET /api/agent-debug/sessions?page=1&pageSize=10` 沿用相同的分页及个人调试范围，覆盖当前空间内本人发起的会话。列表项另外返回 `agentId`。工作台可在当前页按会话标题或标识筛选，按 Trace ID 或 Session ID 直接定位时使用[观测与 Debug 定位接口](observability-access.md)。
+`GET /api/agent-applications/{applicationId}/sessions?page=1&pageSize=12` 按会话创建时间倒序分页，同一时间按会话 ID 倒序。每页默认 12 条，工作台可选 12、24、48，接口接受 1 到 100。访问范围限当前租户、当前空间、本人和当前应用，必须有服务端记录的个人调试来源。发布渠道和无法确认来源的旧记录不参与分页。
+
+`GET /api/agent-debug/sessions?page=1&pageSize=12` 沿用相同的分页及个人调试范围，覆盖当前空间内本人发起的会话。列表项另外返回 `agentId`。工作台可在当前页按会话标题或标识筛选，按 Trace ID 或 Session ID 直接定位时使用[观测与 Debug 定位接口](observability-access.md)。
 
 ## Agent 广场
 
@@ -12,15 +14,15 @@
 
 | 操作 | 请求 |
 |---|---|
-| 分页 | `GET /api/agent-applications/{applicationId}/sessions?page=1&pageSize=10&deploymentId={deploymentId}` |
+| 分页 | `GET /api/agent-applications/{applicationId}/sessions?page=1&pageSize=12&deploymentId={deploymentId}` |
 | 详情 | `GET /api/agent-applications/{applicationId}/runs?sessionId={sessionId}&deploymentId={deploymentId}` |
 | 删除 | `DELETE /api/agent-applications/{applicationId}/sessions/{sessionId}?deploymentId={deploymentId}` |
 | 当前正式版文件能力 | `GET /api/agent-deployments/{deploymentId}/agent-session-files` |
 | 发送 | `POST /api/agent-deployments/{deploymentId}/runs` |
 
-发布渠道按当前用户、租户、空间、应用、部署对应的正式版本及配置修订校验。切换版本后该部署只显示新版本的会话，旧会话保留。H5、开放接口、个人调试和没有明确广场来源的历史会话不进入该列表。广场发送需要工作台登录、写请求的来源校验和 `Idempotency-Key`。请求体包含 `input`，可选 `sessionId`、`attachments`、`fileAccess`，不接受 `scriptMode`。
+发布渠道按当前用户、租户、空间、应用、部署对应的正式版本及配置修订校验。启用三类模型的新版发布后，同一用户在同一部署的历史会话可继续使用，服务端核对历史发布记录与应用修订。未启用模型分工时保留按当前版本筛选的逻辑。H5、开放接口、个人调试和没有明确广场来源的历史会话不进入该列表。广场发送需要工作台登录、写请求的来源校验和 `Idempotency-Key`。请求体包含 `input`，可选 `sessionId`、`attachments`、`fileAccess`，不接受 `scriptMode`。
 
-文件能力接口按实际正式版配置判断，返回 `{"enabled":true,"scriptFiles":false}` 等结果。只有 `enabled` 为真才可发送附件，`scriptFiles` 表示文件通道是否支持脚本格式。未登录返回 401，部署不存在或不可见返回 404。当前部署走仅限个人调试授权文件的原生服务时，两项均为假。此时带非空附件的请求在创建会话前返回 422 `AGENTSCOPE_NATIVE_FILES_UNSUPPORTED`，没有文件的普通文本请求仍可用。工作台的全局文件能力无法代替本接口。
+文件能力接口按实际正式版配置判断，返回 `{"enabled":true,"scriptFiles":false}` 等结果。只有 `enabled` 为真才可发送附件，`scriptFiles` 表示文件通道是否支持脚本格式。未登录返回 401，部署不存在或不可见返回 404。在 `execution` 模式下，三种底座的单成员、团队和计划任务均通过执行网关使用附件。文件服务未启用时，携带附件返回 409 `SESSION_FILES_DISABLED`。工作台的全局文件能力无法代替本接口。
 
 ## 通用返回与删除
 
@@ -48,7 +50,11 @@
 
 在浏览器的 Timing 面板可以看到 `Server-Timing`。各阶段按顺序统计，单位为毫秒。AUTH 包括请求身份校验，VALIDATE 为应用或部署校验，CREATE 或 RESUME 为新建或续用会话，CLAIM 为幂等登记，CURSOR 为读取游标，CONTEXT 为准备上下文，SAVE 为派发前必要的写入，DISPATCH 为向底座提交，ACK 为确认并保存回执。同步匹配客户端另有 MATCH。数据库计时包含在这些阶段中。
 
-## 广场复用已发布的原生智能体
+## 广场使用已发布的版本
+
+在 `execution` 模式下，调试、广场和外部请求统一走执行网关。旧服务的会话标识不能用于网关派发。若无法沿用会话，请新建会话，不能把历史消息作为新请求自动重发。
+
+### 旧版控制面协议（仅供历史排查）
 
 发布时注册智能体并记录回执。广场第一次发送使用同一租户、空间、用户和发布版本的注册信息。平台把原生智能体 ID、注册键和定义版本交给控制面 `POST /api/v1/chats/registered`，与创建会话一起校验。控制面确认目录归属、访问权限、启用状态、托管绑定及定义版本，用同一行的版本创建独立会话，在响应顶层返回 `definitionVersion`。会话后续消息直接发到已有 Chat。前端不得指定底座 ID 或版本。
 
@@ -60,6 +66,8 @@
 调试和广场发送可使用 `Prefer: respond-async, wait=0`。平台持久登记会话归属和本次投递摘要后返回 202，例如 `{"state":"submitting","sessionId":"…","requestKey":"…","applicationVersionId":"…","run":null}`。这只表示提交中。消息正文和附件授权不会额外写入队列表。底座确认入站后才返回 `accepted:true` 和原有输入事件回执。普通 `respond-async` 和同步客户端保持原约定。
 
 按 `GET /api/agent-sessions/{sessionId}/submission?requestKey={原幂等键}` 查询本次结果。广场必须追加原 `deploymentId`。只允许同一用户、租户、空间和来源读取，删除、跨渠道、非当前部署不可读。查询可返回提交中或已确认的回执。派发前明确拒绝时返回失败原因。超时、断线或进程退出无法确认时仅允许查证，禁止自动重发。没有真实入站序号时不显示已接收或伪造运行 ID。
+
+Web 调试与广场拿到回执但仍未匹配到运行时，可在轮询结束或用户核对时追加 `checkStart=true`。只有此时才会额外读取托管 AgentScope 的持久事件。平台用回执中的输入序号和事件 ID 核对同一会话连续的入站、运行中、错误、停止四条根事件。仅当没有运行标识且终态与错误相符时，返回 [failedBeforeStart](../schemas/agent-debug-sessions.v1.schema.json#/$defs/failedBeforeStart)。此时 `accepted:true` 表示消息已被接收，`state:failed_before_start` 表示本轮在创建运行前失败，`run` 仍为 null。客户端校验会话、应用版本、请求键和原回执匹配后结束等待，沿用统一错误提示，不自动重发。证据缺失或冲突时保留普通回执，禁止根据消息内容或时间推断归属。
 
 历史列表使用数据库分页和已存摘要，不逐条查询底座。旧记录 `summaryPending:true` 表示尚无可确认的完整摘要。需要复制或删除时可按需读取 `GET /api/agent-applications/{app}/sessions/{sessionId}`，广场同样追加 deploymentId，返回单条会话摘要。运行的 `hasActions` 表示有可展开的工具、委派或确认记录。普通对话无需加载动作详情，回看历史不播放打字动画。
 

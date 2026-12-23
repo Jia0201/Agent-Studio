@@ -2,14 +2,14 @@ import {useEffect, useRef, useState} from 'react';
 import {useQuery, useQueryClient} from '@tanstack/react-query';
 import type {
   SkillBuilderReply, SkillBuilderRequest, SkillDocument, SkillDraftSaved,
-  SkillMaterial, SkillPreviewValidation, SkillPublication, SkillSandboxReceipt, SkillValidation, SkillWorkspaceDetail,
+  SkillMaterial, SkillPublication, SkillValidation, SkillWorkspaceDetail,
 } from '@agent-studio/contracts/skill-workspace';
 import {api, ApiError, type Actor} from '@/shared/api/client';
 import {clientUuid} from '@/shared/lib/uuid';
 import {sessionsPath, type SessionIndex} from '@/features/studio/builder/session';
 import {draftDocument} from '../lib/skillFiles';
-import {soleDraftPolicy} from '../lib/skillExecution';
-import {getSkill, publishSkill, saveSkill, scriptPolicies, validateSkill} from '../api/skillApi';
+import {useSkillTrial} from './useSkillTrial';
+import {getSkill, publishSkill, saveSkill, validateSkill} from '../api/skillApi';
 import type {LiveUpdate} from './skillStream';
 import * as service from './service';
 
@@ -20,12 +20,11 @@ export type CreationTurn = Omit<SkillBuilderReply,'document'> & {
   changedFiles: {path:string; created:boolean}[];
 };
 type InFlight = LiveUpdate & {failed?:boolean; input:string; materials:string[]; key:string};
-type Action = 'generate'|'save'|'publish'|'run'|'validate'|'read';
+type Action = 'generate'|'save'|'publish'|'validate'|'read';
 type Operation = {
   action: Action;
   key: string;
   submit: (signal: AbortSignal) => Promise<void>;
-  submitted?: () => boolean;
   lookup?: (signal: AbortSignal) => Promise<void>;
 };
 
@@ -48,9 +47,6 @@ export function useSkillBuilder() {
   const [base, setBase] = useState<SkillWorkspaceDetail>();
   const [proposal, propose] = useState<SkillDocument>();
   const [validation, setValidation] = useState<SkillValidation>();
-  const checkedPreview = useRef<{doc: SkillDocument; result: SkillPreviewValidation} | null>(null);
-  const [sample, setSample] = useState('{}');
-  const [receipt, setReceipt] = useState<SkillSandboxReceipt>();
   const [busy, setBusy] = useState<Action>();
   const active = useRef<AbortController | null>(null);
   const [pending, setPending] = useState<Operation>();
@@ -62,35 +58,12 @@ export function useSkillBuilder() {
   const [reading, setReading] = useState(false);
   const [mobileView, setMobileView] = useState<'chat'|'preview'>('chat');
   const doc = proposal ?? base;
-  const script = doc?.skillType === 'script';
-  const policies = useQuery({
-    queryKey: ['skill-script-policies', actor?.userId, actor?.workspaceId],
-    queryFn: ({signal}) => scriptPolicies(signal), enabled: script, retry: false,
-  });
-  const policyItems = !policies.isError && policies.data?.status === 'configured' ? policies.data.items : [];
-  const policy = policyItems.find(item => item.id === doc?.policyVersionId);
-  const locked = !!(busy || pending || reading || reload);
-  const dirty = !!proposal || !!pending || !!busy || reading || !!input.trim() || !!materials.length || (!base && !!turns.length);
+  const trial = useSkillTrial(doc, testing);
+  const locked = !!(busy || pending || reading || reload || trial.busy || trial.pending);
+  const dirty = !!proposal || !!pending || !!busy || !!trial.pending || trial.busy || reading ||
+    !!input.trim() || !!materials.length || (!base && !!turns.length);
   const saved = !!base && !proposal && base.draftRevision !== '0' && !reload;
-  const canPublish = saved && base.status !== 'published' && (!script || !!policy)
-    && validation?.valid !== false;
-  const previewRun = policy?.draftExecution === true;
-  const staticBlocked = validation?.issues.some(i => i.severity === 'error' &&
-    !['SKILL_SCRIPT_NOT_APPROVED','SANDBOX_RUNTIME_NOT_AVAILABLE'].includes(i.rule));
-  const fixedRun = saved && !!base.capabilities.scriptExecution && !!base.packageHash && validation?.valid !== false;
-  const canRun = script && !!policy && !!doc.entrypoint && !staticBlocked && (previewRun || fixedRun);
-
-  const initialPolicy = soleDraftPolicy(policyItems);
-  const hadPolicy = useRef(false);
-  useEffect(() => {
-    if (base || !script || !proposal) return;
-    if (proposal.policyVersionId) hadPolicy.current = true;
-    if (hadPolicy.current || locked || policies.isFetching || !initialPolicy) return;
-    hadPolicy.current = true;
-    propose({...proposal, policyVersionId: initialPolicy});
-    setReceipt(undefined);
-    setValidation(undefined);
-  }, [base, script, proposal, locked, policies.isFetching, initialPolicy]);
+  const canPublish = saved && base.status !== 'published' && validation?.valid !== false;
 
   useEffect(() => () => active.current?.abort(), []);
 
@@ -107,7 +80,7 @@ export function useSkillBuilder() {
       if (!controller.signal.aborted) setPending(undefined);
     } catch (cause) {
       if (controller.signal.aborted) return;
-      const unknown = op.lookup && (op.submitted?.() ?? true) && (service.uncertain(cause) || (checking &&
+      const unknown = op.lookup && (service.uncertain(cause) || (checking &&
         (!(cause instanceof ApiError) || [401, 403, 404].includes(cause.status))));
       setError(service.messageFor(cause));
       setPending(unknown ? op : undefined);
@@ -129,10 +102,7 @@ export function useSkillBuilder() {
     setBase(detail);
     propose(undefined);
     setValidation(undefined);
-    setReceipt(undefined);
     setReload('');
-    setTesting(false);
-    setSample('{}');
   }
 
   function open(id: string) {
@@ -141,6 +111,7 @@ export function useSkillBuilder() {
       if (signal.aborted) return;
       if (!detail.canEdit || detail.id !== id) throw new Error('当前 Skill 不可编辑。');
       loadDetail(detail);
+      setTesting(false);
     }});
   }
 
@@ -172,14 +143,11 @@ export function useSkillBuilder() {
         const candidate = result.document;
         if (candidate.name !== doc?.name) changedFields.push('名称 → ' + candidate.name);
         if (candidate.description !== doc?.description) changedFields.push('更新摘要');
-        if (candidate.skillType !== doc?.skillType) changedFields.push('类型 → ' + (candidate.skillType==='script'?'脚本型':'指令型'));
-        if (candidate.entrypoint && candidate.entrypoint !== doc?.entrypoint) changedFields.push('入口 → ' + candidate.entrypoint);
         const next = draftDocument(result.document);
         const changed = !base || JSON.stringify(next) !== JSON.stringify(draftDocument(base));
         propose(changed ? next : undefined);
         setTesting(false);
         setMobileView('preview');
-        setReceipt(undefined);
         setValidation(undefined);
       }
       const {document: _document, ...receipt} = result;
@@ -200,17 +168,6 @@ export function useSkillBuilder() {
     if (signal.aborted) return;
     if (result.contentDigest !== current.contentDigest) throw new Error('检查结果已过期。');
     setValidation(result);
-  }
-
-  async function previewCheck(document: SkillDocument, signal: AbortSignal) {
-    checkedPreview.current = null;
-    const result = await service.checkPreview(draftDocument(document), signal);
-    if (!/^[a-f0-9]{64}$/.test(result.contentDigest) || !/^[a-f0-9]{64}$/.test(result.packageHash)
-        || typeof result.valid !== 'boolean' || !Array.isArray(result.issues)) throw new Error('文件检查结果不完整。');
-    if (result.valid && !signal.aborted) checkedPreview.current = {doc: document, result};
-    // A successful scratch check must not clear a separate publication denial.
-    if (!signal.aborted && (!saved || !result.valid || !validation)) setValidation(result);
-    return result;
   }
 
   async function sync(result: SkillDraftSaved | SkillPublication, signal: AbortSignal) {
@@ -235,10 +192,8 @@ export function useSkillBuilder() {
       if (detail.id !== result.id || detail.draftRevision !== result.draftRevision
         || detail.contentDigest !== result.contentDigest) throw new Error('工作区出现更新，请重新读取。');
       loadDetail(detail);
-      if (!published) {
-        setTesting(script);
-        await check(detail, signal);
-      }
+      if (published) setTesting(false);
+      else await check(detail, signal);
     } catch (cause) {
       if (!signal.aborted) setError('操作已完成，后续读取或检查失败。' + service.messageFor(cause));
     }
@@ -263,66 +218,20 @@ export function useSkillBuilder() {
       lookup: async signal => sync(await service.workspaceResult<SkillPublication>(key, 'publish', base.id, signal), signal),
     });
   }
-  function run() {
-    if (!doc || !canRun || locked) return;
-    let input: Record<string, unknown>;
-    try {
-      input = JSON.parse(sample);
-      if (!input || Array.isArray(input) || typeof input !== 'object' ||
-        new TextEncoder().encode(JSON.stringify(input)).length > 65536) throw new Error();
-    } catch { setError('请输入有效的 JSON 对象，上限 64 KiB。'); return; }
-    const key = clientUuid();
-    const document = draftDocument(doc);
-    let expected = {contentDigest:base?.contentDigest, packageHash:base?.packageHash};
-    const accept = (result: SkillSandboxReceipt, signal: AbortSignal) => {
-      if (signal.aborted) return;
-      if (result.status !== 'succeeded' || result.operationId !== key || result.contentDigest !== expected.contentDigest ||
-          result.packageHash !== expected.packageHash || typeof result.output !== 'string') throw new Error('沙箱回执不匹配。');
-      setReceipt(result);
-    };
-    setReceipt(undefined);
-    if (previewRun) {
-      // Before dispatch this POST is a read-only check. A failed check cannot lock the editor.
-      let dispatched = false;
-      void execute({action:'run', key, submit: async signal => {
-        // Only reuse the digest for this exact immutable preview. The server still checks every dispatch.
-        const cached = checkedPreview.current;
-        const checked = cached?.doc === doc ? cached.result : await previewCheck(doc, signal);
-        if (signal.aborted || !checked.valid) return;
-        expected = checked;
-        dispatched = true;
-        accept(await service.previewRun(key, {document,input}, signal), signal);
-      }, lookup: async signal => accept(await service.previewResult(key,signal),signal),
-      submitted: () => dispatched});
-    } else if (base) {
-      const body = {expectedRevision: base.draftRevision, contentDigest: base.contentDigest, input};
-      void execute({action: 'run', key,
-        submit: async signal => accept(await service.sandboxRun(base.id, key, body, signal), signal),
-        lookup: async signal => accept(await service.sandboxResult(base.id, key, signal), signal),
-      });
-    }
-  }
-  function selectPolicy(id: string) {
-    if (locked || !doc) return;
-    hadPolicy.current = true;
-    const next = {...draftDocument(doc), policyVersionId: id};
-    propose(base && JSON.stringify(next) === JSON.stringify(draftDocument(base)) ? undefined : next);
-    setNotice('');
-    setError('');
-    setReceipt(undefined);
-    setValidation(undefined);
-  }
-
   return {
-    started, live, base, proposal, doc, script, saved, canPublish, canRun, locked, dirty, busy, pending, error, notice, reload,
+    started, live, base, proposal, doc, trial, saved, canPublish, locked, dirty, busy, pending, error, notice, reload,
     index, models, modelId, selectModel, input, setInput, turns, materials, setMaterials, reading, setReading,
-    testing, setTesting, previewRun, validation, receipt, sample, setSample: (value: string) => {setReceipt(undefined); setSample(value);},
-    policies, policyItems, policy, selectPolicy, open, send, save, publish, run, publishOpen, setPublishOpen,
+    testing, setTesting, validation, open, send, save, publish, publishOpen, setPublishOpen,
     mobileView, setMobileView,
     reconcile: () => pending && void execute(pending, true),
     validate: () => doc && void execute({action: 'validate', key: '', submit: async signal => {
       if (saved) await check(base, signal);
-      else if (script) await previewCheck(doc, signal);
+      else {
+        const result = await service.checkPreview(draftDocument(doc), signal);
+        if (signal.aborted) return;
+        if (typeof result.valid !== 'boolean' || !Array.isArray(result.issues)) throw new Error('文件检查结果不完整。');
+        setValidation(result);
+      }
     }}),
   };
 }

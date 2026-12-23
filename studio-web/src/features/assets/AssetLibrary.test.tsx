@@ -28,8 +28,8 @@ const sent = (index: number) => JSON.parse(String(request.mock.calls[index][1]?.
 function deployment(name: string, available: boolean, vision: boolean, operations: string[]) {
   return { id: name, name, available, config: { capabilities: { vision, operations } } } as Deployment;
 }
-async function mount(items = [image]) {
-  reply({ items, nextCursor: null });
+async function mount(items = [image], nextCursor: string | null = null) {
+  reply({ items, nextCursor });
   await act(async () => root.render(<AssetLibrary onClose={() => {}} deployments={[
     deployment('可用模型', true, true, ['chat']), deployment('未启用', false, true, ['chat']),
     deployment('纯文本', true, false, ['chat']), deployment('生成图片', true, true, ['image']),
@@ -47,6 +47,23 @@ afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
   vi.unstubAllGlobals();
+});
+
+it('附件游标分页按所选数量请求，切换数量后从第一页读取', async () => {
+  await mount([image], 'next+/=');
+  expect(request.mock.calls[0][0]).toBe(base + '?limit=12');
+  expect(button('附件上一页').disabled).toBe(true);
+  reply({ items: [audio], nextCursor: null });
+  await click('附件下一页');
+  expect(request.mock.calls[1][0]).toBe(base + '?limit=12&cursor=next%2B%2F%3D');
+  expect(button('附件下一页').disabled).toBe(true);
+  expect(document.querySelector('.directory-pagination')?.textContent).toContain('第 2 页');
+  await click('附件每页数量');
+  reply({ items: [image, audio], nextCursor: null });
+  await click('每页 48 项');
+  expect(request.mock.calls[2][0]).toBe(base + '?limit=48');
+  expect(button('附件上一页').disabled).toBe(true);
+  expect(document.querySelectorAll('.asset-row')).toHaveLength(2);
 });
 
 it('仅按需预览图片与音频，超限附件不提供识别，确认后按固定版本删除', async () => {

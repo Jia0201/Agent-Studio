@@ -1,0 +1,32 @@
+{
+  "query": {
+    "valid": [
+      {"page": 1, "pageSize": 12, "search": "", "capability": ""},
+      {"pageSize": 20}, {"pageSize": 50}, {"pageSize": 100},
+      {"pageSize": 10},
+      {"page": 100000, "pageSize": 24, "search": "模型_100%!"},
+      {"pageSize": 48, "capability": "tts"},
+      {"capability": "image-edit"}
+    ],
+    "invalid": [
+      {}, {"page": 0}, {"page": 100001}, {"pageSize": 13}, {"pageSize": 101}, {"page": "1"},
+      {"capability": "all"}, {"capability": "asr"}, {"ownerId": "other"}
+    ]
+  },
+  "directory": {
+    "valid": [
+      {"page": 2, "pageSize": 24, "total": 1, "items": []},
+      {"page": 1, "pageSize": 12, "total": 1, "items": [{
+        "id": "deployment-1", "name": "语音", "providerId": "provider-1", "credentialId": "credential-1",
+        "version": 2, "sourceName": "测试厂商", "baseUrl": "https://model.example.invalid/v1",
+        "apiKeyConfigured": true, "apiKeyMask": "••••", "available": true,
+        "config": {"model": "transcribe", "capabilities": {"operations": ["asr"]}}
+      }]}
+    ],
+    "invalid": [
+      [], {"page": 1, "pageSize": 12, "total": -1, "items": []},
+      {"page": 1, "pageSize": 12, "items": []},
+      {"page": 1, "pageSize": 12, "total": 1, "items": [{}]}
+    ]
+  }
+}

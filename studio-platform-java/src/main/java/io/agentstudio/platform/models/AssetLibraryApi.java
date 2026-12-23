@@ -9,6 +9,7 @@ import io.agentstudio.platform.config.PlatformConfiguration;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 import io.agentstudio.platform.transport.HttpApi;
+import io.agentstudio.platform.validation.DirectoryPageSize;
 import io.agentstudio.platform.validation.RequestFields;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -43,8 +44,8 @@ public final class AssetLibraryApi {
         }
         if (!"GET".equals(x.getRequestMethod())) throw fail(405, "METHOD_NOT_ALLOWED");
         if (route.isEmpty()) {
-            String limit = query.getOrDefault("limit", "20");
-            if (!Set.of("cursor", "limit").containsAll(query.keySet()) || !limit.matches("[1-9][0-9]?"))
+            String limit = query.getOrDefault("limit", DirectoryPageSize.DEFAULT_TEXT);
+            if (!Set.of("cursor", "limit").containsAll(query.keySet()) || !limit.matches("[1-9][0-9]?|100"))
                 throw fail(400, "INVALID_ASSET_QUERY");
             return ok(service.library.list(actor, Integer.parseInt(limit), query.get("cursor")));
         }

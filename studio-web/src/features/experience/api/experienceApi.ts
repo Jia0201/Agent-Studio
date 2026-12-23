@@ -1,6 +1,7 @@
 import {experienceDraftSchema} from '@agent-studio/contracts/experience-applications';
 import {api,ApiError} from '@/shared/api/client';
 import type {ExperienceCapabilities,ExperienceDetail,ExperienceDraft,ExperiencePublication,ExperienceSummary,PublishSettings} from '@/features/experience/types';
+import {readDirectory, type DirectoryParams} from './directory';
 
 const base='/studio/experiences';
 export class ExperienceValidationError extends Error{}
@@ -14,7 +15,9 @@ export function toExperienceDetail(input:unknown):ExperienceDetail{
  if(value.publication){revision(value.publication.version);const url=value.publication.url?publicUrl(value.publication.url):undefined;publication={...value.publication,url,...(url?{iframeCode:`<iframe src="${attribute(url)}" title="智能助手" style="width:100%;height:720px;border:0"></iframe>`}:{})};}
  return {...value,publication};
 }
-export function listExperiences(search:string,page:number){return api<ExperiencePageResult>(`${base}?${new URLSearchParams({search,page:String(page),pageSize:'12'})}`);}
+export function listExperiences(params: DirectoryParams, signal: AbortSignal) {
+  return readDirectory<ExperiencePageResult>(base, params, signal);
+}
 export async function getExperience(id:string){return toExperienceDetail(await api<unknown>(`${base}/${encodeURIComponent(id)}`));}
 export async function createExperience(input:Omit<ExperienceDraft,'revision'>,key:string){return toExperienceDetail(await api<unknown>(base,{method:'POST',headers:{'Idempotency-Key':key},body:JSON.stringify(input)}));}
 export async function saveExperience(id:string,input:ExperienceDraft,key:string){const {revision:expected,...body}=input;return toExperienceDetail(await api<unknown>(`${base}/${encodeURIComponent(id)}/draft`,{method:'PATCH',headers:{'If-Match':revision(expected),'Idempotency-Key':key},body:JSON.stringify(body)}));}

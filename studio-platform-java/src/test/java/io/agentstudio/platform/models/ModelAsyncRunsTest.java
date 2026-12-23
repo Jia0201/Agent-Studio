@@ -231,6 +231,75 @@ class ModelAsyncRunsTest {
         return f.done(run);
     }
 
+    private ObjectNode mediaInput(String operation, String... references) {
+        var body = input().put("operation", operation);
+        ((ObjectNode) body.at("/variants/0")).remove("parameters");
+        body.set("attachments", node(Arrays.asList(references)));
+        return body;
+    }
+
+    private JsonNode snapshot(ObjectNode body) throws Exception {
+        return f.db.read(c -> f.models.snapshot(c, f.actor, body.at("/variants/0"), body, null));
+    }
+
+    private void expectRejected(String code, ObjectNode body) {
+        var failure = assertThrows(ConfigurationStore.Failure.class, () -> snapshot(body));
+        assertEquals(400, failure.status);
+        assertEquals(code, failure.getMessage());
+    }
+
+    private void legacyWan(String modelId) throws Exception {
+        f.db.tx(c -> {
+            var model = (ObjectNode) f.resources.get(c, f.actor, "deployment", f.deployment, null, true);
+            String providerId = model.path("providerId").asText();
+            var provider = (ObjectNode) f.resources.get(c, f.actor, "provider", providerId, null, true);
+            provider.put("catalogProviderId", "qwen");
+            f.resources.save(c, f.actor, "provider", providerId, provider, provider.path("revision").asLong());
+            model.put("catalogModelId", modelId)
+                    .put("publicModelVersionId", Passwords.digest(modelId))
+                    .put("catalogRevision", "2026-09-27.1")
+                    .putObject("parameterContracts");
+            ((ObjectNode) model.path("config")).put("model", modelId);
+            var caps = (ObjectNode) model.at("/config/capabilities");
+            caps.put("vision", false).putArray("operations").add("video");
+            caps.putArray("parameters");
+            return f.resources.save(c, f.actor, "deployment", f.deployment, model, model.path("revision").asLong());
+        });
+    }
+
+    @Test
+    void wanRequiresOneImageForI2vAndNoneForT2v() throws Exception {
+        String first = assets.put(f.actor, session, null, "frame.png", "image/png", png).path("id").asText();
+        String second = assets.put(f.actor, session, null, "other.png", "image/png", png).path("id").asText();
+        String audio = assets.put(f.actor, session, null, "speech.wav", "audio/wav",
+                ModelSpeechProviderTest.wav()).path("id").asText();
+        legacyWan("wan2.6-t2v");
+        assertTrue(snapshot(mediaInput("video")).path("assetPins").isEmpty());
+        expectRejected("VIDEO_REFERENCE_UNSUPPORTED", mediaInput("video", first));
+        legacyWan("wan2.6-i2v-flash");
+        expectRejected("IMAGE_INPUT_REQUIRED", mediaInput("video"));
+        expectRejected("IMAGE_INPUT_REQUIRED", mediaInput("video", audio));
+        expectRejected("VIDEO_REFERENCE_LIMIT", mediaInput("video", first, second));
+        var accepted = snapshot(mediaInput("video", first));
+        assertTrue(accepted.at("/capabilities/vision").asBoolean());
+        assertEquals(first, accepted.at("/assetPins/0/id").asText());
+        assertEquals(0, submissions.get());
+    }
+
+    @Test
+    void manualVideoHonorsVisionFlagAndImageEditRequiresSourceImages() throws Exception {
+        String frame = assets.put(f.actor, session, null, "frame.png", "image/png", png).path("id").asText();
+        expectRejected("IMAGE_GENERATION_ATTACHMENTS_UNSUPPORTED", mediaInput("image", frame));
+        expectRejected("IMAGE_INPUT_REQUIRED", mediaInput("image-edit"));
+        assertEquals(frame, snapshot(mediaInput("image-edit", frame)).at("/assetPins/0/id").asText());
+        expectRejected("VIDEO_REFERENCE_UNSUPPORTED", mediaInput("video", frame));
+        var config = (ObjectNode) f.resources.get(f.actor, "deployment", f.deployment).path("config").deepCopy();
+        ((ObjectNode) config.path("capabilities")).put("vision", true);
+        f.resources.deployment(f.actor, f.deployment, config);
+        assertTrue(snapshot(mediaInput("video")).path("assetPins").isEmpty());
+        assertEquals(frame, snapshot(mediaInput("video", frame)).at("/assetPins/0/id").asText());
+    }
+
     @Test
     void actualJobPollArchiveFixedZeroAndIdempotency() throws Exception {
         state = "SUCCEEDED";

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, ChevronLeft, ChevronRight, Copy, Trash2, X } from 'lucide-react';
+import { Check, Copy, Trash2, X } from 'lucide-react';
+import { defaultPageSize, DirectoryPagination } from '@/shared/ui/DirectoryPagination';
 import { ApiError, formatDate, type Actor } from '@/shared/api/client';
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from '@/shared/ui';
 import { deleteDebugSession, listDebugSessions, readDebugSession, type DebugSession, type SessionPage } from '../lib/debugSessions';
@@ -148,12 +149,13 @@ function HistoryPanel({ applicationId, deploymentId, sessionId, disabled, onSele
   HistoryProps & { scope: string }) {
   const client = useQueryClient();
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(defaultPageSize);
   const [target, setTarget] = useState<DebugSession>();
   const scopeKey = ['agent-debug-sessions', applicationId, scope];
-  const pageKey = [...scopeKey, page];
+  const pageKey = [...scopeKey, page, pageSize];
   const history = useQuery({
     queryKey: pageKey,
-    queryFn: ({signal}) => listDebugSessions(applicationId, page, signal, deploymentId),
+    queryFn: ({signal}) => listDebugSessions(applicationId, page, signal, deploymentId, pageSize),
     retry: false,
   });
   async function resolveSummary(item: DebugSession, signal: AbortSignal) {
@@ -207,7 +209,7 @@ function HistoryPanel({ applicationId, deploymentId, sessionId, disabled, onSele
     </div> : !data || page > pages! ? <div className="as-history-note" role="status">正在读取历史会话…</div>
       : !data.items.length ? <div className="as-history-note" role="status">暂无历史会话</div>
       : <>
-        <ul key={page}>
+        <ul key={page + ':' + pageSize}>
           {data.items.map(item => {
             const title = sessionTitle(item);
             return <li key={item.sessionId}>
@@ -222,14 +224,9 @@ function HistoryPanel({ applicationId, deploymentId, sessionId, disabled, onSele
             </li>;
           })}
         </ul>
-        <footer>
-          <span>共 {data.total} 条</span>
-          <button type="button" className="as-icon-button" aria-label="上一页" disabled={page <= 1 || deletion.isPending}
-            onClick={() => setPage(page - 1)}><ChevronLeft aria-hidden="true"/></button>
-          <span aria-live="polite">{page} / {pages}</span>
-          <button type="button" className="as-icon-button" aria-label="下一页" disabled={page >= pages! || deletion.isPending}
-            onClick={() => setPage(page + 1)}><ChevronRight aria-hidden="true"/></button>
-        </footer>
+        <DirectoryPagination label="" total={data.total} page={page} pageSize={pageSize}
+          loading={deletion.isPending || history.isFetching} onPage={setPage}
+          onPageSize={size => { setPageSize(size); setPage(1); }} />
       </>}
     <Dialog open={!!target} onOpenChange={open => { if (!open && !deletion.isPending) setTarget(undefined); }}>
       <DialogContent>

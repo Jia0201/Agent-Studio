@@ -13,6 +13,7 @@ import io.agentstudio.platform.applications.AgentPublicationsTest;
 import io.agentstudio.platform.applications.AgentTestingApi;
 import io.agentstudio.platform.applications.EvaluationAgent;
 import io.agentstudio.platform.compilation.DefinitionCompiler;
+import io.agentstudio.platform.config.EvaluationConfiguration;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 import io.agentstudio.platform.resources.ExecutionResources;
 
@@ -27,6 +28,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 /** Actual model pinning, private AgentScope definitions, published target and receipt matching.
  * Only the official runtime HTTP peer is a synthetic fixture. */
 class EvaluationAgentIntegrationTest {
+    private final EvaluationConfiguration evaluation = EvaluationConfiguration.from(Map.of(
+            "STUDIO_EVAL_SEED_PROMPT", "seed override", "STUDIO_EVAL_JUDGE_PROMPT", "judge override"));
     private final Map<String,JsonNode> registered = new ConcurrentHashMap<>();
     private final Map<String,JsonNode> history = new ConcurrentHashMap<>();
     private final Map<String,String> systems = new ConcurrentHashMap<>();
@@ -68,7 +71,7 @@ class EvaluationAgentIntegrationTest {
             var official = new OfficialServiceClient(base, id()).dynamicScopes("default").runtime(base, id());
             var links = new ExecutionLinks(f.source(), store, new DefinitionCompiler(JSON.createObjectNode(), f.resources()), official);
             try (var testing = new AgentTestingApi(f.resources(), store, links)) {
-                var agent = new EvaluationAgent(testing, false);
+                var agent = new EvaluationAgent(testing, false, evaluation);
                 var request = JSON.createObjectNode().put("deployment_id", f.deployment()).put("count",1)
                         .put("stage","seed").put("scenario","订单查询").put("criteria","引用接口状态");
                 request.putArray("materials").addObject().put("name","PRD.md").put("content","缺失订单返回 404");
@@ -86,6 +89,17 @@ class EvaluationAgentIntegrationTest {
                 assertEquals("预期 404",JSON.readTree(messages.get(2)).get("expected_text").asText());
                 assertEquals("返回 404",JSON.readTree(messages.get(2)).get("output_text").asText());
                 assertEquals(3, registered.size());
+
+                // An already compiled release must not start a chat after its deployment is removed.
+                try (var c = f.source().getConnection();
+                     var p = c.prepareStatement("UPDATE studio_res_item_view SET deleted=TRUE WHERE id=?")) {
+                    p.setString(1, f.deployment());
+                    assertEquals(1, p.executeUpdate());
+                }
+                var unavailable = assertThrows(ConfigurationStore.Failure.class, () -> agent.prepare(actor, suite, job));
+                assertEquals("EVALUATION_TARGET_MODEL_UNAVAILABLE", unavailable.getMessage());
+                assertEquals(422, unavailable.status);
+                assertEquals(3, messages.size());
             }
         } finally {
             server.stop(0);
@@ -112,10 +126,10 @@ class EvaluationAgentIntegrationTest {
             String session = path.split("/")[4];
             String system = systems.get(session), message = input.get("message").asText(), run = id();
             messages.add(message);
-            String output = system.equals(EvaluationAgent.SEED_PROMPT.strip())
+            String output = system.equals(evaluation.seedPrompt())
                     ? """
                     {"items":[{"input":"查询缺失订单","expected_text":"预期 404","rubrics":[]}]}
-                    """ : system.equals(EvaluationAgent.PROMPT.strip())
+                    """ : system.equals(evaluation.judgePrompt())
                     ? """
                     {"meaningful":true,"needs_review":false,"score":0.8,"explanation":"符合接口定义"}
                     """ : "返回 404";

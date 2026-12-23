@@ -21,7 +21,7 @@ final class AssetOcr {
     private final long timeoutMs;
 
     AssetOcr(PlatformConfiguration config) {
-        this(config.value("STUDIO_ASSET_OCR_NODE"), config.value("STUDIO_ASSET_OCR_MODULES"), 55000);
+        this(config.value("STUDIO_ASSET_OCR_NODE"), config.value("STUDIO_ASSET_OCR_MODULES"), config.ocrTimeoutMillis());
     }
 
     AssetOcr(String node, String modules, long timeoutMs) {

@@ -1,3 +1,4 @@
+import { serviceUnavailable } from '@/shared/api/errorMessage';
 import type { QueryClient } from '@tanstack/react-query';
 import { clientUuid } from '@/shared/lib/uuid';
 import { api, ApiError, type Actor } from './client';
@@ -70,6 +71,8 @@ function failureMessage(name: string, error: unknown) {
       return '检测到疑似凭据，请在移除敏感内容后再提交。';
     case 'EVALUATION_MODEL_UNAVAILABLE':
       return '所选模型当前不可用，请选择已授权的 AgentScope 模型。';
+    case 'EVALUATION_TARGET_MODEL_UNAVAILABLE':
+      return '被测版本绑定的模型已删除或不可用。请切换到可用的发布版本，或在 Agent 操场重新配置模型并发布。';
     case 'EVALUATION_RUNTIME_UNAVAILABLE':
     case 'EVALUATION_AGENT_FAILED':
       return '内置助手未能完成本次运行，请检查模型和执行服务。';
@@ -87,7 +90,7 @@ function failureMessage(name: string, error: unknown) {
     case 413: return '提交内容过大，请减少内容后重试。';
     case 429: return '请求过于频繁，请稍后重试。';
     case 504: return `${name}请求超时，请稍后重试。`;
-    default: return error.status >= 500 ? `${name}服务暂不可用，请稍后重试。` : `${name}请求未成功，请核对请求内容。`;
+    default: return error.status >= 500 ? serviceUnavailable : `${name}请求未成功，请核对请求内容。`;
   }
 }
 

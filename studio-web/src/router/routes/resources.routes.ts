@@ -20,6 +20,13 @@ export const resourceNavPages: StudioPage[] = [
     navigation: true,
   },
   {
+    id: 'tools',
+    label: '工具',
+    group: '资源',
+    href: '/tools',
+    navigation: true,
+  },
+  {
     id: 'prompts',
     label: '提示词模板',
     group: '资源',

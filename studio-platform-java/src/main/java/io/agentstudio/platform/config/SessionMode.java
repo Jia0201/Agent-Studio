@@ -19,7 +19,8 @@ public enum SessionMode {
     }
 
     static SessionMode configured(Map<String, String> environment) {
-        String value = environment.getOrDefault("STUDIO_SESSION_SANDBOX_MODE", "execution");
+        String value = environment.get("STUDIO_SESSION_SANDBOX_MODE");
+        if (value == null) value = PackagedDefaults.value("STUDIO_SESSION_SANDBOX_MODE");
         for (var mode : values()) if (mode.setting.equals(value)) return mode;
         throw new IllegalArgumentException("Invalid STUDIO_SESSION_SANDBOX_MODE");
     }

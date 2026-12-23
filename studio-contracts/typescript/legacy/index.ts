@@ -29,6 +29,9 @@ export const parameterDefinitionSchema=z.object({
   key:parameterKeySchema,label:z.string().min(1).max(80),support:z.enum(['supported','unsupported','unverified']),type:z.enum(['string','number','integer','boolean','enum','json']),
   min:z.number().optional(),max:z.number().optional(),exclusiveMin:z.boolean().optional(),exclusiveMax:z.boolean().optional(),step:z.number().positive().optional(),maxLength:z.number().int().positive().optional(),options:z.array(z.string()).optional(),
   platformDefaultMode:z.enum(['provider-default','custom']).default('provider-default'),platformDefaultValue:z.union([z.string(),z.number(),z.boolean(),z.array(z.unknown()),z.record(z.string(),z.unknown())]).optional(),
+  // Display only. Omitting the parameter delegates its actual value to the provider.
+  providerDefaultValue:z.union([z.number(),z.string()]).optional(),
+  providerDefaultsByThinkingMode:z.object({enabled:z.number(),disabled:z.number()}).strict().optional(),
   advanced:z.boolean().default(false),description:z.string().max(500).optional(),disabledReason:z.string().max(200).optional(),definitionVersion:z.number().int().positive(),
   disabledWhen:z.array(z.object({key:z.enum(['thinking_mode','reasoning_effort']),equals:z.string(),reason:z.string().max(200)}).strict()).optional(),
   sourceUrl:z.url().max(1000).optional(),sourceNote:z.string().max(500).optional(),
@@ -51,6 +54,7 @@ export const deploymentSchema = z.object({ name: z.string().trim().min(1).max(80
 export type DeploymentInput = z.infer<typeof deploymentSchema>;
 export type Message = { role: 'user' | 'assistant' | 'system'; content: string; attachments?: string[] };
 export const submitSchema = z.object({
+  parameterBase: z.literal('provider-default').optional(),
   idempotencyKey: idSchema, conversationId: idSchema.optional(), experimentId: idSchema.optional(), assetSessionId:idSchema.optional(),
   mode: z.enum(['conversation', 'experiment']).default('conversation'), operation: operationSchema.default('chat'),
   input: z.string().trim().min(1).max(64000), attachments: z.array(idSchema).max(8).default([]),

@@ -23,7 +23,8 @@
 .creation-bear:focus-visible { outline: 2px solid #5892da; outline-offset: 1px; }
 .cub-lift { transform: translateY(var(--lift)); }
 .cub-foot-near { transform: translate(var(--near-x, 31px), var(--near-y, 108px)); }
-.cub-foot-far { transform: translate(var(--far-x, 57px), var(--far-y, 108px)); fill: #c27a48; }
+.cub-foot-far { transform: translate(var(--far-x, 57px), var(--far-y, 108px)); }
+.creation-bear:not([data-home]) .cub-foot-far { fill: #c27a48; }
 .cub-bob { transform: translateY(var(--bob, 0px)); }
 .cub-belly { transform: translateX(calc(var(--rise) * 9px)); }
 .cub-tail, .cub-scarf { opacity: var(--rise); }

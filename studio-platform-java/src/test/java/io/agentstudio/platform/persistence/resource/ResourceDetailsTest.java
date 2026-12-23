@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.agentstudio.platform.persistence.PlatformSchema;
 import io.agentstudio.platform.persistence.ResourceDetails;
 import io.agentstudio.platform.persistence.resource.ResourceRows.*;
 import java.nio.charset.StandardCharsets;
@@ -43,7 +44,7 @@ class ResourceDetailsTest {
     }
 
     private List<Row> project(String id, String kind, JsonNode body) throws Exception {
-        ResourceDetails.write(db, id, kind, body);
+        ResourceDetails.write(db, PlatformSchema.CURRENT, id, kind, body);
         ResourceDetails.verify(db, id, kind, body);
         var rows = ResourceDetails.read(db, id, kind);
         assertEquals(rows.size(), rows.stream().map(r -> r.id).distinct().count());
@@ -53,7 +54,7 @@ class ResourceDetailsTest {
     @Test
     void skillIndexIsOrderedVersionedAndRolledBackWithParent() throws Exception {
         var draft = JSON.createObjectNode().put("skillId", "s").put("name", "指南")
-                .put("skillType", "instruction").put("contentDigest", "after")
+                .put("contentDigest", "after")
                 .put("publishedRevision", 1).put("lastPublishedDigest", "before");
         var files = draft.putArray("files");
         for (int i = 0; i < 128; i++)
@@ -81,6 +82,45 @@ class ResourceDetailsTest {
         db.rollback();
         assertTrue(ResourceDetails.read(db, "draft1", "skill-workspace").isEmpty());
         assertTrue(ResourceDetails.read(db, "p1", "agent-resource").isEmpty());
+    }
+
+    @Test
+    void oldSnapshotsAreProjectedWithoutRewritingTheirFields() throws Exception {
+        for (String type : List.of("script", "instruction")) {
+            var body = JSON.createObjectNode().put("skillId", "s").put("skillType", type)
+                    .put("name", "旧草稿").put("contentDigest", "fixed");
+            var original = body.toString();
+            var detail = (SkillDetail) project(type, "skill-workspace", body).get(0);
+            assertEquals(original, body.toString());
+            assertEquals("fixed", detail.contentDigest);
+            assertEquals("draft", detail.publishState);
+        }
+    }
+
+    @Test
+    void onlyTheRequiredLegacyColumnReceivesAStorageMarker() throws Exception {
+        var body = JSON.readTree("""
+                {"type":"skill","name":"示例","manifest":{"executionMode":"sandbox",
+                 "entrypoint":"scripts/main.py","pythonTarget":"py312","policyVersionId":"policy",
+                 "packageHash":"archive","workspaceContentDigest":"digest"}}
+                """);
+        try (var sql = db.createStatement()) {
+            sql.execute("ALTER TABLE studio_skill_detail ADD COLUMN skill_type VARCHAR(24) NOT NULL");
+            ResourceDetails.write(db, PlatformSchema.LEGACY_SKILL_COLUMN, "old", "agent-resource", body);
+            ResourceDetails.verify(db, "old", "agent-resource", body);
+            sql.execute("ALTER TABLE studio_skill_detail ALTER COLUMN skill_type DROP NOT NULL");
+            var detail = (SkillDetail) project("expanded", "agent-resource", body).get(0);
+            assertEquals("archive", detail.packageHash);
+            assertEquals("scripts/main.py", detail.entrypoint);
+            try (var rows = sql.executeQuery(
+                    "SELECT skill_type FROM studio_skill_detail ORDER BY version_id")) {
+                assertTrue(rows.next());
+                assertNull(rows.getString(1));
+                assertTrue(rows.next());
+                assertEquals("skill", rows.getString(1));
+                assertFalse(rows.next());
+            }
+        }
     }
 
     @Test
@@ -178,7 +218,7 @@ class ResourceDetailsTest {
                 {"homeId":"h","versionIdPinned":"h1","revisionPinned":2}
                 """);
         assertThrows(IllegalStateException.class,
-                () -> ResourceDetails.write(db, "new", "mobile-publication", pointer));
+                () -> ResourceDetails.write(db, PlatformSchema.CURRENT, "new", "mobile-publication", pointer));
         db.setAutoCommit(false);
         assertTrue(ResourceDetails.read(db, "new", "mobile-publication").isEmpty());
     }

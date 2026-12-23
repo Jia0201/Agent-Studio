@@ -129,6 +129,11 @@ describe('智能体验列表与工作台交互', () => {
           items={summaryItems}
           total={2}
           page={1}
+          pageSize={12}
+          status="all"
+          onPageSize={() => {}}
+          onStatus={() => {}}
+          onClear={() => {}}
           search=""
           homes={homes}
           agents={agents}
@@ -138,6 +143,7 @@ describe('智能体验列表与工作台交互', () => {
           onOpen={onOpen}
           onCreate={() => {}}
           onRefresh={() => {}}
+          onManageHomes={() => {}}
           createAllowed
         />
       );
@@ -145,6 +151,9 @@ describe('智能体验列表与工作台交互', () => {
 
     const cards = host.querySelectorAll('article.ex-experience-card');
     expect(cards).toHaveLength(2);
+    const toolbar = host.querySelector('.ex-toolbar')!;
+    expect(toolbar.textContent).not.toContain('AI 对话首页');
+    expect(toolbar.textContent).toContain('新建体验');
     expect(host.querySelector('button button')).toBeNull();
     expect(host.textContent).toContain('Gemini 风格');
     expect(host.textContent).toContain('已发布 v3');

@@ -54,7 +54,14 @@ export default defineConfig(({ command }) => {
       host: '127.0.0.1',
       port: 5180,
       strictPort: true,
-      fs: { allow: [rootDir, contractsDir] },
+      fs: {
+        allow: [rootDir, contractsDir],
+        // Vite replaces its default list when deny is supplied. Keep those protections.
+        deny: [
+          '.env', '.env.*', '*.{crt,pem,key,p12,pfx,cer,der}', '.npmrc', '.yarnrc.yml', '**/.git/**',
+          '**/output/**', '**/.local/**',
+        ],
+      },
       watch: {
         ignored: ['**/output/**', '**/.playwright-cli/**', '**/dist/**'],
       },

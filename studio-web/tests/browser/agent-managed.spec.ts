@@ -16,7 +16,7 @@ async function setup(page: Page, mode: 'execution' | 'required', team: boolean) 
   if (!team) {
     await page.route('**/api/agent-applications/'+appId, route => route.fulfill({json:{
       application:{id:appId,name:'业务数据分析助手',kind:'multi',memberCount:1,currentDraftRevision:1},
-      draft:{revision:1,definition:{kind:'multi',templateKey:'supervisor',members:[{
+      draft:{revision:1,versionId,definition:{kind:'multi',templateKey:'supervisor',members:[{
         key:'main',name:'分析助手',role:'main',systemPrompt:'分析数据',deploymentId:modelId,
         skillVersionIds:[],mcpConnectionIds:[],executionPolicy:{maxTurns:8,timeoutSeconds:120},
       }]}},
@@ -28,23 +28,23 @@ async function setup(page: Page, mode: 'execution' | 'required', team: boolean) 
   await page.route('**/api/agent-python?*', route => route.fulfill({json:{enabled:true}}));
 }
 
-test('未开启工具的固定团队首发不带文件和脚本授权，明确拒绝只显示一次并保留重试输入', async ({page}) => {
+test('固定团队首发使用网关附件，明确拒绝只显示一次并保留重试输入', async ({page}) => {
   await setup(page,'execution',true);
   await page.route('**/api/agent-python?*', route=>route.fulfill({json:{enabled:false}}));
   await page.route('**/api/agent-runs', route => route.fulfill({
     status:503,json:{code:'AGENTSCOPE_NATIVE_UNAVAILABLE'},
   }));
   await page.goto(path);
-  await expect(page.locator('.as-debug-panel')).toContainText('AgentScope 原生服务');
-  await expect(page.getByLabel('选择本轮附件')).toHaveCount(0);
+  await expect(page.getByLabel('添加附件')).toBeVisible();
+  await expect(page.getByText(/仅本轮可读写文件/)).toHaveCount(0);
   await expect(page.getByLabel('权限策略')).toHaveCount(0);
   const input = page.getByLabel('给 Agent 发送消息');
   await input.fill(text);
   const sent = page.waitForRequest('**/api/agent-runs');
   const send = page.getByRole('button',{name:'发送消息',exact:true});
   await send.click();
-  expect((await sent).postDataJSON()).toEqual({applicationVersionId:versionId,input:text});
-  await expect(page.getByText(/当前配置需要 AgentScope 原生服务/)).toHaveCount(1);
+  expect((await sent).postDataJSON()).toEqual({applicationVersionId:versionId,input:text,fileAccess:true});
+  await expect(page.getByText(/旧版会话服务已停用/)).toHaveCount(1);
   await expect(page.getByText('核对本次提交')).toHaveCount(0);
   await expect(page.locator('.submission-notice')).toContainText('发送失败');
   await expect(input).toHaveValue(text);
@@ -55,12 +55,18 @@ test('未开启工具的固定团队首发不带文件和脚本授权，明确�
   }
 });
 
-test('旧主从模板单成员首发可用沙箱工具，历史会话服从平台的原生标记', async ({page}) => {
+test('旧会话带附件发送时使用网关新会话并复用草稿版本', async ({page}) => {
   await setup(page,'execution',false);
+  let compileCount = 0;
+  await page.route('**/api/agent-applications/'+appId+'/compile', route => {
+    compileCount++;
+    return route.abort();
+  });
+  await page.route('**/api/agent-runs', route => route.fulfill({status:422,json:{code:'SESSION_CONFIGURATION_CHANGED'}}));
   await page.goto(path);
   await expect(page.getByLabel('添加附件')).toBeVisible();
   await expect(page.getByLabel('权限策略',{exact:true})).toBeVisible();
-  await expect(page.locator('.as-debug-panel')).toContainText('仅执行时隔离');
+  await expect(page.locator('.as-debug-panel')).toContainText('AgentScope Harness');
   const run = {id:runId,sessionId,applicationVersionId:versionId,engine:'agentscope-service-java-2.0.5',
     createdAt:'2026-12-16T08:00:00Z',status:'succeeded',input:text,result:{text:'已收到'},lastSequence:'2'};
   await page.route('**/api/agent-applications/'+appId+'/runs*', route => route.fulfill({json:{items:[run]}}));
@@ -70,10 +76,21 @@ test('旧主从模板单成员首发可用沙箱工具，历史会话服从平�
     id:sessionId,runner:'managed',officialSessionId:'official',officialRuntimeSessionId:'runtime',
   }}));
   await page.goto(path+'&session='+sessionId);
-  await expect(page.locator('.as-debug-panel')).toContainText('AgentScope 原生服务');
-  await expect(page.getByLabel('选择本轮附件')).toHaveCount(0);
+  await expect(page.getByLabel('添加附件')).toBeVisible();
+  await expect(page.getByText(/仅本轮可读写文件/)).toHaveCount(0);
   await expect(page.getByLabel('权限策略')).toBeVisible();
   await expect(page.getByText('关闭网关会话')).toHaveCount(0);
+  await page.getByLabel('选择本轮附件').setInputFiles({name:'sales.csv',mimeType:'text/csv',buffer:Buffer.from('abc')});
+  await expect(page.getByLabel('移除附件 sales.csv')).toBeVisible();
+  await expect(page.getByText(/仅本轮可读写文件/)).toHaveCount(0);
+  await page.getByLabel('给 Agent 发送消息').fill(text);
+  const sent = page.waitForRequest('**/api/agent-runs');
+  await page.getByRole('button',{name:'发送消息',exact:true}).click();
+  const body = (await sent).postDataJSON();
+  expect(body.applicationVersionId).toBe(versionId);
+  expect(body.sessionId).toBeUndefined();
+  expect(body.attachments[0]).toMatchObject({name:'sales.csv',contentBase64:'YWJj'});
+  expect(compileCount).toBe(0);
 });
 
 test('整会话隔离保留平台拒绝，不会改走原生服务', async ({page}) => {
@@ -265,7 +282,8 @@ test('调试页按原顺序显示原生临时正文、工具与正式回复，�
   await expect(message).toContainText(/我先核对订单。.*准备调用工具.*已调用工具.*金额已核对/s);
   await expect(message.getByText('我先核对订单。')).toHaveCount(1);
   await captureDebug(page,'debug-steps');
-  await page.setViewportSize({width:1440,height:436});
+  // Execution isolation no longer adds a separate row. Use a short viewport to force overflow.
+  await page.setViewportSize({width:1440,height:360});
   const summary=page.locator('.as-debug-panel__scroll');
   await expect(page.locator('.as-debug-panel')).not.toContainText('实时事件流');
   await expect(page.locator('.as-debug-panel select, .as-debug-panel [role=combobox]')).toHaveCount(0);
@@ -292,8 +310,8 @@ test('侧栏分页、复制最后一轮真实 Trace ID、回读旧会话、确�
   const trace='784511a0feed42478d08636cedbade01';
   const run={id:runId,sessionId,applicationVersionId:versionId,traceId:trace,engine:'agentscope-service-java-2.0.5',
     createdAt:stamp,status:'succeeded',input:'上周销售额是多少？',result:{text:'上周销售额为 600 元。'},lastSequence:'2'};
-  const list=Array.from({length:11},(_,i)=>({sessionId:i===10?sessionId:'session-'+i,title:i===10?'销售数据核对':'订单统计 '+(i+1),
-    lastRunId:runId,traceId:i===10?trace:null,createdAt:stamp,updatedAt:stamp,canDelete:i!==0}));
+  const list=Array.from({length:13},(_,i)=>({sessionId:i===12?sessionId:'session-'+i,title:i===12?'销售数据核对':'订单统计 '+(i+1),
+    lastRunId:runId,traceId:i===12?trace:null,createdAt:stamp,updatedAt:stamp,canDelete:i!==0}));
   let deletes=0;
   await page.route('**/api/agent-applications/'+appId+'/sessions?*', route=>{
     const params=new URL(route.request().url()).searchParams;
@@ -316,7 +334,7 @@ test('侧栏分页、复制最后一轮真实 Trace ID、回读旧会话、确�
   const toggle=page.getByRole('button',{name:'历史会话',exact:true});
   await toggle.click();
   const side=page.locator('.as-debug-session-history');
-  await expect(side.locator('li')).toHaveCount(10);
+  await expect(side.locator('li')).toHaveCount(12);
   await expect(side.getByLabel('删除会话').first()).toBeDisabled();
   await expect(side.getByLabel('复制 Trace ID').first()).toBeDisabled();
   await side.getByLabel('下一页').click();
@@ -330,7 +348,7 @@ test('侧栏分页、复制最后一轮真实 Trace ID、回读旧会话、确�
   expect(deletes).toBe(0);
   await side.getByLabel('删除会话').click();
   await page.getByRole('button',{name:'确认删除'}).click();
-  await expect(side.locator('li')).toHaveCount(10);
+  await expect(side.locator('li')).toHaveCount(12);
   await expect(page.locator('.as-message--assistant')).toHaveCount(0);
   await expect(page).toHaveURL(/session=new/);
   expect(deletes).toBe(1);
@@ -438,9 +456,9 @@ test('广场新对话不读取旧运行，按发布范围选择及删除会话�
   });
   await page.route(base+'/sessions?*',route=>{
     const query=new URL(route.request().url()).searchParams;
-    expect(Object.fromEntries(query)).toEqual({page:'1',pageSize:'10',deploymentId:versionId});
+    expect(Object.fromEntries(query)).toEqual({page:'1',pageSize:'12',deploymentId:versionId});
     const records=deleted?[]:[{sessionId:'expired',title:'过期会话',createdAt,updatedAt:createdAt,lastRunId:null,traceId:null,canDelete:true}];
-    return route.fulfill({json:{items:records,total:records.length,page:1,pageSize:10}});
+    return route.fulfill({json:{items:records,total:records.length,page:1,pageSize:12}});
   });
   await page.route(base+'/sessions/expired?*',route=>{
     expect(new URL(route.request().url()).searchParams.get('deploymentId')).toBe(versionId);
@@ -465,7 +483,9 @@ test('广场新对话不读取旧运行，按发布范围选择及删除会话�
   const input=page.getByLabel('给 Agent 发送消息');
   await expect(page.getByLabel('返回 Agent 广场')).toBeVisible();
   await expect(input).toBeEnabled();
-  await expect(page.locator('.as-chat-v2__bar')).not.toContainText('AgentScope');
+  await expect(page.locator('.as-chat-v2__bar')).toHaveCount(0);
+  await expect(page.locator('.as-header').getByLabel('历史会话')).toBeVisible();
+  await expect(page.locator('.as-header').getByLabel('新会话')).toBeVisible();
   await page.getByRole('button',{name:'历史会话',exact:true}).click();
   const side=page.locator('.as-debug-session-history');
   await side.getByLabel('打开会话 过期会话').click();
@@ -478,6 +498,7 @@ test('广场新对话不读取旧运行，按发布范围选择及删除会话�
   await expect(side.locator('li')).toHaveCount(0);
   await side.getByLabel('收起历史会话').click();
   await expect(page.getByLabel('添加附件')).toBeVisible();
+  await expect(page.getByText(/仅本轮可读写文件/)).toHaveCount(0);
   await input.fill(run.input);
   await page.getByRole('button',{name:'发送消息',exact:true}).click();
   const message=page.locator('.as-message--assistant');
@@ -491,6 +512,51 @@ test('广场新对话不读取旧运行，按发布范围选择及删除会话�
   expect(unrestricted).toBe(0);
   expect(submitted).toBe(1);
   expect(deleted).toBe(true);
+});
+
+test('广场会话工具合并为单行，发布状态独立于失败轮次，保留具体错误和会话操作', async ({page}) => {
+  await setup(page,'execution',true);
+  const run={id:runId,sessionId,applicationVersionId:modelId,engine:'agentscope-service-java-2.0.5',
+    createdAt:'2026-12-16T08:00:00Z',status:'failed',input:text,lastSequence:'1',errorCode:'MODEL_RESPONSE_UNAVAILABLE_HTTP_429'};
+  await page.route('**/api/agent-applications/'+appId+'/runs?*',route=>route.fulfill({json:{items:[run]}}));
+  await page.route('**/api/agent-runs/'+runId+'?*',route=>route.fulfill({json:{run}}));
+  await page.route('**/api/agent-runs/'+runId+'/events?*',route=>route.fulfill({json:{run,items:[],nextCursor:null}}));
+  await page.goto('/explore/agents/chat?application='+appId+'&deployment='+versionId+'&release='+modelId+'&session='+sessionId);
+  const header=page.locator('.as-header');
+  await expect(page.locator('.as-messages')).toContainText('模型服务限制了本次请求');
+  await expect(header.locator('.as-header-pill')).toHaveText('已发布');
+  await expect(page.locator('.as-chat-v2__bar')).toHaveCount(0);
+  const controls=['返回 Agent 广场','历史会话','复制会话 ID','新会话','执行详情'];
+  for(const [width,height] of [[1920,1080],[1440,900],[390,844]]) {
+    await page.setViewportSize({width,height});
+    const boxes=[];
+    for(const name of controls) {
+      const button=header.getByRole('button',{name,exact:true});
+      await expect(button).toBeInViewport();
+      boxes.push((await button.boundingBox())!);
+    }
+    expect(boxes.every((box,i)=>!i||box.x>=boxes[i-1].x+boxes[i-1].width)).toBe(true);
+    const centers=boxes.map(box=>box.y+box.height/2);
+    expect(Math.max(...centers)-Math.min(...centers)).toBeLessThan(2);
+    expect(await header.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+    await captureDebug(page,'gallery-header-'+width);
+  }
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {writeText: async (text: string) => { document.body.dataset.copiedSession = text; }},
+    });
+  });
+  await header.getByRole('button',{name:'复制会话 ID'}).click();
+  await expect(page.locator('body')).toHaveAttribute('data-copied-session',sessionId);
+  await header.getByRole('button',{name:'执行详情'}).click();
+  await expect(page.getByRole('complementary',{name:'执行详情'})).toBeVisible();
+  await header.getByRole('button',{name:'历史会话'}).click();
+  await expect(page.locator('.as-debug-session-history')).toBeVisible();
+  await expect(page.locator('.as-debug-panel')).toHaveCount(0);
+  await header.getByRole('button',{name:'新会话'}).click();
+  await expect(page).toHaveURL(/session=new/);
+  await expect(header.getByLabel('复制会话 ID')).toHaveCount(0);
 });
 
 test('广场缺少部署信息时不会读取调试会话或发送草稿',async({page})=>{

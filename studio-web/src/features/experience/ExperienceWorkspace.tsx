@@ -31,6 +31,7 @@ import {
   DialogDescription,
   DialogTitle,
   Input,
+  StudioQueryError,
   Tooltip,
 } from '@/shared/ui';
 import { formatDate } from '@/shared/api/client';
@@ -376,12 +377,7 @@ export function ExperienceWorkspace({
                 <span>正在读取会话…</span>
               </div>
             ) : sessionsError ? (
-              <div className="ex-history-empty" role="alert">
-                <span>{sessionsError}</span>
-                <Button size="sm" onClick={onRefresh}>
-                  重新读取
-                </Button>
-              </div>
+              <StudioQueryError error={sessionsError} retry={onRefresh} label="重新读取" />
             ) : sessions.length ? (
               sessions.map((item) => (
                 <button
@@ -462,7 +458,7 @@ export function ExperienceWorkspace({
               <span>
                 <Info />
                 <span>
-                  首页或智能体已调整，当前会话保持原版本，新建对话后生效。
+                  同一应用的下一轮对话将使用最新配置。更换应用或首页后，请新建对话。
                 </span>
               </span>
               <Button
@@ -776,7 +772,7 @@ export function ExperienceWorkspace({
             </Button>
           </header>
           <DialogDescription className="ex-agent-picker-intro">
-            更换后将更新体验草稿。已有会话仍保持原智能体版本，新组合将在新建对话后生效。
+            更换后将更新体验草稿。新建对话后即可使用新的首页和应用组合。
           </DialogDescription>
 
           <div className="ex-picker-tools">

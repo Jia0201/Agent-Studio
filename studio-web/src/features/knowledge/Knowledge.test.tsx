@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { apiResponse } from '@/shared/api/client';
 import { CitedAnswer } from './CitedAnswer';
+import KnowledgePage from './KnowledgePage';
 import { KnowledgeBinding } from './KnowledgeBinding';
 import { fileProblem } from './Manage';
 import { useRequest, type Citation } from './api';
@@ -43,6 +44,52 @@ async function flush(action?:()=>void) {
 const render = (children:ReactNode) => flush(() => root.render(
   <QueryClientProvider client={client}>{children}</QueryClientProvider>));
 const click = (selector:string) => flush(() => document.querySelector<HTMLButtonElement>(selector)!.click());
+
+it.each([12, 24, 48])('知识库每页 %i 项，切换到列表视图保留第二页', async size => {
+  const initial = location.href;
+  const items = Array.from({length:size + 1}, (_, i) => ({
+    id:String(i), name:'资料' + i, canManage:true, documentCount:1,
+    description:'资料', updatedAt:1, revision:'1', visibility:'tenant',
+  }));
+  vi.stubGlobal('fetch', async () => Response.json({items, scripts:[], sandboxEnabled:false}));
+  try {
+    history.replaceState(null, '', size === 12 ? '/knowledge' : '/knowledge?pageSize=' + size);
+    await render(<KnowledgePage/>);
+    expect(host.querySelectorAll('.studio-app-card')).toHaveLength(size);
+    expect(host.querySelector('.studio-directory-scroll + .directory-pagination')?.textContent).toContain('1 / 2');
+    await click('[aria-label="知识库下一页"]');
+    await click('[aria-label="知识库列表视图"]');
+    expect(host.querySelectorAll('.kb-list tbody tr')).toHaveLength(1);
+    expect(host.querySelector('.kb-list-name')?.textContent).toContain('资料' + size);
+    expect(host.querySelector('.directory-pagination')?.textContent).toContain('2 / 2');
+  } finally {
+    history.replaceState(null, '', initial);
+  }
+});
+
+it('切换工作空间后保留新目录和只读权限，丢弃旧空间迟到的响应', async () => {
+  const catalog = (name:string, canManage:boolean) => Response.json({items:[{
+    id:baseId, name, canManage, documentCount:1, description:'资料', updatedAt:1, revision:'1', visibility:'tenant',
+  }], scripts:[], sandboxEnabled:false});
+  let resolveOld!: (response:Response)=>void;
+  const old = new Promise<Response>(resolve => {resolveOld = resolve;});
+  const fetch = vi.fn().mockReturnValueOnce(old).mockResolvedValueOnce(catalog('新空间资料', false));
+  vi.stubGlobal('fetch',fetch);
+  client.setQueryData(['actor'], {userId:'user', workspaceId:'first'});
+  await render(<KnowledgePage key="first"/>);
+  expect(host.querySelector('[aria-label="正在读取知识库"]')).not.toBeNull();
+  client.setQueryData(['actor'], {userId:'user', workspaceId:'second'});
+  await render(<KnowledgePage key="second"/>);
+  expect(host.querySelector('.studio-app-card')?.textContent).toContain('新空间资料');
+  await flush(() => resolveOld(catalog('旧空间资料', true)));
+  await click('[aria-label="知识库列表视图"]');
+  const list = host.querySelector('.kb-list')?.textContent;
+  expect(list).toContain('新空间资料');
+  expect(list).toContain('只读');
+  expect(list).not.toContain('旧空间资料');
+  expect(list).not.toContain('可管理');
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
 
 it('仅手动打开引用时获取原文，定位到对应片段，版本失效不回显已读内容', async () => {
   const fetch = vi.fn()

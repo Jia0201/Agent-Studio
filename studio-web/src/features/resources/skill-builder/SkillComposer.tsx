@@ -44,9 +44,9 @@ export function SkillComposer({b, initial = false}: {b: SkillBuilder; initial?: 
           <button type="button" aria-label={'移除物料 ' + m.name} disabled={b.locked}
             onClick={() => {setIssue(''); b.setMaterials(b.materials.filter((_, j) => i !== j));}}><X/></button>
         </span>)}</div>}
-      <textarea ref={input} aria-label="Skill 需求" maxLength={4000} disabled={b.locked} rows={initial ? 3 : 2}
-        placeholder={initial ? '例如，把附件里的报销制度整理成一个审核 Skill，标出缺失的材料并说明原因。' :
-          b.base && !b.turns.length ? '描述想优化的步骤、更新的规则或新版本的要求…' : '继续补充要求，或添加新的物料…'}
+      <textarea ref={input} aria-label="Skill 需求" maxLength={4000} disabled={b.locked} rows={2}
+        placeholder={initial ? '例如，根据附件中的报销制度创建一个审核 Skill，列出缺失的材料' :
+          b.live ? '创建助手回复中…' : b.base && !b.turns.length ? '描述想优化的步骤、更新的规则或新版本的要求…' : '继续补充要求，或添加新的物料…'}
         value={b.live ? '' : b.input} onChange={e => b.setInput(e.target.value)}
         onKeyDown={e => {
           if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
@@ -61,7 +61,7 @@ export function SkillComposer({b, initial = false}: {b: SkillBuilder; initial?: 
         <input type="file" hidden ref={file} accept={accept} multiple aria-label="选择物料"
           onChange={e => {void add(Array.from(e.target.files ?? [])); e.target.value = '';}}/>
         <Tooltip content="每份最多 10 MiB、16,000 字，最多 6 份，共 24,000 字">
-          <button type="button" aria-label="添加物料" disabled={b.locked || b.materials.length >= 6}
+          <button type="button" className={initial ? undefined : "ab-icon"} aria-label="添加物料" disabled={b.locked || b.materials.length >= 6}
             onClick={() => file.current?.click()}><Paperclip/>{initial && '添加物料'}</button>
         </Tooltip>
         {b.models.length > 0 && <div className="ab-model">

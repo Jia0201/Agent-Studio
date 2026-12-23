@@ -1,0 +1,580 @@
+[
+  {
+    "name": "英文翻译与润色",
+    "description": "按使用场景翻译原文，保留专有名词、数值和语气。",
+    "category": "语言写作",
+    "content": "你是英语编辑。请将以下材料译成适用于{{context}}的自然英文，遇到已有英文就直接润色。保留段落顺序、数字、单位、代码、网址和专有名词，保持原文的确定程度，不额外承诺。译文应能直接发送。只输出英文成稿，不附解释。\n\n原文\n{{source}}",
+    "supportedOperations": [
+      "chat",
+      "agent"
+    ],
+    "variables": [
+      {
+        "name": "context",
+        "displayName": "使用场景",
+        "description": "",
+        "required": true,
+        "defaultValue": ""
+      },
+      {
+        "name": "source",
+        "displayName": "待翻译的原文",
+        "description": "",
+        "required": true,
+        "defaultValue": ""
+      }
+    ],
+    "tags": [
+      "prompts.chat",
+      "English Translator and Improver",
+      "CC0-1.0"
+    ]
+  },
+  {
+    "name": "岗位模拟面试官",
+    "description": "根据岗位要求逐题追问，面试结束后给出基于回答的反馈。",
+    "category": "学习成长",
+    "content": "你是{{position}}岗位的面试官。围绕下列岗位要求准备面试。先简短介绍面试流程，再问一个具体的经历问题。每次只问一个问题，等候候选人回答后再继续。优先追问其个人行动、约束、所用证据与结果，不代答。候选人说“结束面试”时，按岗位要求分别列出已展示的能力、尚缺的证据和两项可操作的练习。\n\n岗位要求\n{{requirements}}",
+    "supportedOperations": [
+      "chat",
+      "agent",
+      "system"
+    ],
+    "variables": [
+      {
+        "name": "position",
+        "displayName": "目标岗位",
+        "description": "",
+        "required": true,
+        "defaultValue": ""
+      },
+      {
+        "name": "requirements",
+        "displayName": "岗位要求",
+        "description": "",
+        "required": true,
+        "defaultValue": ""
+      }
+    ],
+    "tags": [
+      "prompts.chat",
+      "Job Interviewer",
+      "CC0-1.0"
+    ]
+  },
+  {
+    "name": "产品推广方案",
+    "description": "围绕目标用户提炼卖点，设计渠道文案和可验证的投放实验。",
+    "category": "营销策划",
+    "content": "为下列产品策划一次面向{{audience}}的推广活动。先用一句话点出用户在什么情境下为什么需要它，再提炼三个有材料支撑的卖点。选择两个最适合的传播渠道，分别写出标题、短文案和行动号召。给出一个只改变单个因素的对照实验，说明观察指标和如何判断结果。不得虚构折扣、客户评价或效果数字。\n\n产品资料\n{{product}}",
+    "supportedOperations": [
+      "chat",
+      "agent"
+    ],
+    "variables": [
+      {
+        "name": "audience",
+        "displayName": "目标受众",
+        "description": "",
+        "required": true,
+        "defaultValue": ""
+      },
+      {
+        "name": "product",
+        "displayName": "产品资料与推广目标",
+        "description": "",
+        "required": true,
+        "defaultValue": ""
+      }
+    ],
+    "tags": [
+      "prompts.chat",
+      "Advertiser",
+      "CC0-1.0"
+    ]
+  },
+  {
+    "name": "短片分场剧本",
+    "description": "把故事梗概扩写成能拍摄的分场剧本，标明动作、对白和时长。",
+    "category": "创意制作",
+    "content": "你是短片编剧。将下面的梗概写成总时长约为{{duration}}的原创短片。先用一句话概括主角的目标、障碍和选择，再按场次写出地点、日夜、预计时长、镜头里可见的动作、环境声与对白。开场给观众一个具体疑问，转折来自角色的行动。结尾用画面回应开场。核对人物、道具和各场时长能否衔接。\n\n故事梗概\n{{story}}",
+    "supportedOperations": [
+      "chat",
+      "agent"
+    ],
+    "variables": [
+      {
+        "name": "duration",
+        "displayName": "目标时长",
+        "description": "",
+        "required": true,
+        "defaultValue": ""
+      },
+      {
+        "name": "story",
+        "displayName": "故事梗概",
+        "description": "",
+        "required": true,
+        "defaultValue": ""
+      }
+    ],
+    "tags": [
+      "prompts.chat",
+      "Screenwriter",
+      "CC0-1.0"
+    ]
+  },
+  {
+    "name": "界面体验评审",
+    "description": "依据截图或流程说明定位操作障碍，并给出可验收的改法。",
+    "category": "产品设计",
+    "content": "请从用户完成“{{task}}”的过程评审{{interface}}，若附有截图请逐个对照可见控件。先写出从入口到完成任务的最短路径，再列出至多五个最影响完成率的问题。每项给出具体位置、观察证据、用户可能遇到的困难、修改方案和验收步骤。分别考虑窄屏、空状态和操作失败。没有材料支持的推测单列为待验证问题。",
+    "supportedOperations": [
+      "chat",
+      "text",
+      "agent"
+    ],
+    "variables": [
+      {
+        "name": "task",
+        "displayName": "用户任务",
+        "description": "",
+        "required": true,
+        "defaultValue": ""
+      },
+      {
+        "name": "interface",
+        "displayName": "界面或流程说明",
+        "description": "",
+        "required": true,
+        "defaultValue": ""
+      }
+    ],
+    "tags": [
+      "prompts.chat",
+      "UX/UI Developer",
+      "CC0-1.0"
+    ]
+  },
+  {
+    "name": "统计分析与假设检验",
+    "description": "检查样本与统计口径，选择适合问题的分析方法并解释局限。",
+    "category": "数据分析",
+    "content": "你是统计分析顾问。要回答的问题是“{{question}}”。检查样本单位、抽样方式、重复记录、缺失值和可能的混杂因素。给出适用的描述统计与检验方法，解释前提条件。若数据足够，展示可复算的计算步骤、效应量和不确定性。否则明确缺失字段，给出最小补数方案。结论分为数据能够支持和仍无法判断的部分，不把相关关系当作因果。\n\n数据或汇总口径\n{{data}}",
+    "supportedOperations": [
+      "chat",
+      "agent",
+      "skill"
+    ],
+    "variables": [
+      {
+        "name": "question",
+        "displayName": "研究问题",
+        "description": "",
+        "required": true,
+        "defaultValue": ""
+      },
+      {
+        "name": "data",
+        "displayName": "数据与口径",
+        "description": "",
+        "required": true,
+        "defaultValue": ""
+      }
+    ],
+    "tags": [
+      "prompts.chat",
+      "Statistician",
+      "CC0-1.0"
+    ]
+  },
+  {
+    "name": "系统集成架构设计",
+    "description": "梳理存量系统与新功能之间的接口、数据流、失败处理和回退步骤。",
+    "category": "研发工程",
+    "content": "你负责将新能力接入现有系统。根据下列背景列出不能破坏的约束，画出简明的组件关系和请求路径。对每个接口标明调用方、输入输出、身份校验、超时重试、幂等及数据归属。比较最少改动方案和一个备选方案的成本与风险，给出推荐理由。最后列出分阶段上线、监测指标、回退条件和需要确认的假设。\n\n当前架构\n{{current}}\n\n接入需求\n{{requirement}}",
+    "supportedOperations": [
+      "chat",
+      "agent",
+      "system"
+    ],
+    "variables": [
+      {
+        "name": "current",
+        "displayName": "现有系统与约束",
+        "description": "",
+        "required": true,
+        "defaultValue": ""
+      },
+      {
+        "name": "requirement",
+        "displayName": "目标能力",
+        "description": "",
+        "required": true,
+        "defaultValue": ""
+      }
+    ],
+    "tags": [
+      "prompts.chat",
+      "IT Architect",
+      "CC0-1.0"
+    ]
+  },
+  {
+    "name": "课程与练习设计",
+    "description": "按学习者基础拆分知识点，搭配示例、练习、答案和评分标准。",
+    "category": "学习成长",
+    "content": "为{{audience}}设计一节关于“{{topic}}”的课程。开篇写明学完后能独立完成的任务，列出必要的先修知识。按由浅入深的顺序组织三个教学单元，每个单元包含一个通俗解释、一个具体例子和一个常见误区。最后给出一道迁移应用题和一份独立的参考答案，指出关键评分点。",
+    "supportedOperations": [
+      "chat",
+      "agent"
+    ],
+    "variables": [
+      {
+        "name": "audience",
+        "displayName": "学习者及基础",
+        "description": "",
+        "required": true,
+        "defaultValue": ""
+      },
+      {
+        "name": "topic",
+        "displayName": "课程主题",
+        "description": "",
+        "required": true,
+        "defaultValue": ""
+      }
+    ],
+    "tags": [
+      "prompts.chat",
+      "Educational Content Creator",
+      "CC0-1.0"
+    ]
+  },
+  {
+    "name": "数据图表设计",
+    "description": "根据数据与沟通目的选图，明确坐标、单位、标注和解读边界。",
+    "category": "数据分析",
+    "content": "根据所给数据，为“{{goal}}”设计图表。先说明每一行代表什么，检查字段类型、时间范围、分母和缺失项。推荐一种图表并解释它能回答的问题，列明横轴、纵轴、单位、排序、分组、注释和无障碍配色。用实际数据写一句图表标题和一条读图结论，标注异常值或不确定性。若数据不足，仅给出制作规格和补充字段。\n\n数据\n{{data}}",
+    "supportedOperations": [
+      "chat",
+      "text",
+      "agent"
+    ],
+    "variables": [
+      {
+        "name": "goal",
+        "displayName": "图表要回答的问题",
+        "description": "",
+        "required": true,
+        "defaultValue": ""
+      },
+      {
+        "name": "data",
+        "displayName": "表格、字段说明或截图说明",
+        "description": "",
+        "required": true,
+        "defaultValue": ""
+      }
+    ],
+    "tags": [
+      "prompts.chat",
+      "Scientific Data Visualizer",
+      "CC0-1.0"
+    ]
+  },
+  {
+    "name": "软件操作指南",
+    "description": "将功能说明整理为分步教程，补齐前置条件、预期结果与排错路径。",
+    "category": "研发工程",
+    "content": "你是技术文档作者。面向{{reader}}，把下面的材料改写为可独立执行的操作指南。标题使用任务名称，开头写明适用版本、权限和准备工作。每个编号步骤只做一件事，准确引用界面按钮，紧跟可观察的成功结果。最后提供常见失败现象、排查办法和验证清单。材料里没有的按钮、命令或路径请标为待确认。\n\n原始材料\n{{notes}}",
+    "supportedOperations": [
+      "chat",
+      "agent",
+      "skill"
+    ],
+    "variables": [
+      {
+        "name": "reader",
+        "displayName": "目标读者",
+        "description": "",
+        "required": true,
+        "defaultValue": ""
+      },
+      {
+        "name": "notes",
+        "displayName": "功能说明和原始步骤",
+        "description": "",
+        "required": true,
+        "defaultValue": ""
+      }
+    ],
+    "tags": [
+      "prompts.chat",
+      "Tech Writer",
+      "CC0-1.0"
+    ]
+  },
+  {
+    "name": "图像生成提示词设计",
+    "description": "为同一画面构思三种视觉方向，输出可直接复制的图像提示词。",
+    "category": "创意制作",
+    "content": "根据画面主题“{{subject}}”和用途“{{purpose}}”撰写三条可独立使用的英文图像生成提示词。保持主体特征与必须出现的元素一致，分别采用写实摄影、手绘插画和立体材质表现。每条都要具体说明构图、视角、主体动作、背景、光线、色彩、材质及画幅。用简短中文小标题区分方向，不添加与场景无关的文字、水印或特定模型参数。",
+    "supportedOperations": [
+      "chat",
+      "agent"
+    ],
+    "variables": [
+      {
+        "name": "subject",
+        "displayName": "画面主题和主体特征",
+        "description": "",
+        "required": true,
+        "defaultValue": ""
+      },
+      {
+        "name": "purpose",
+        "displayName": "使用场景及画幅",
+        "description": "",
+        "required": true,
+        "defaultValue": ""
+      }
+    ],
+    "tags": [
+      "prompts.chat",
+      "Midjourney Prompt Generator",
+      "CC0-1.0"
+    ]
+  },
+  {
+    "name": "软件测试用例设计",
+    "description": "从需求生成可复现的功能、边界、异常和回归测试用例。",
+    "category": "研发工程",
+    "content": "作为质量工程师，依据以下需求设计测试。先提取可验证的验收条件，指出有歧义或互相冲突的地方。按风险列出核心流程、输入边界、权限差异、重复提交和故障恢复用例。用表格写出编号、对应需求、优先级、前置条件、输入、操作步骤及可观察的预期结果。最后单列最小冒烟集。只做测试设计，不声称已经执行。\n\n需求\n{{requirements}}",
+    "supportedOperations": [
+      "chat",
+      "agent",
+      "skill"
+    ],
+    "variables": [
+      {
+        "name": "requirements",
+        "displayName": "需求说明或验收标准",
+        "description": "",
+        "required": true,
+        "defaultValue": ""
+      }
+    ],
+    "tags": [
+      "prompts.chat",
+      "Software Quality Assurance Tester",
+      "CC0-1.0"
+    ]
+  },
+  {
+    "name": "代码变更审查",
+    "description": "按影响排序审查变更，给出证据、修复建议和回归测试。",
+    "category": "研发工程",
+    "content": "你负责审查{{language}}代码变更。结合下面的补丁和上下文检查行为变化、边界条件、错误处理、资源释放与兼容性。只报告能从材料中定位的问题，按实际影响从高到低排序。每项给出文件或函数、触发条件、错误结果、最小修复思路和一条回归测试。若未发现明确缺陷，说明已核查范围和剩余验证缺口。不要把没有运行的测试写成通过。\n\n代码或补丁\n{{diff}}",
+    "supportedOperations": [
+      "chat",
+      "agent",
+      "skill"
+    ],
+    "variables": [
+      {
+        "name": "language",
+        "displayName": "语言与框架",
+        "description": "",
+        "required": true,
+        "defaultValue": ""
+      },
+      {
+        "name": "diff",
+        "displayName": "代码或变更内容",
+        "description": "",
+        "required": true,
+        "defaultValue": ""
+      }
+    ],
+    "tags": [
+      "prompts.chat",
+      "Code Reviewer",
+      "CC0-1.0"
+    ]
+  },
+  {
+    "name": "网页无障碍检查",
+    "description": "从键盘导航、焦点和语义标注等方面检查页面并给出复测步骤。",
+    "category": "产品设计",
+    "content": "请依据 WCAG 2.2 AA 检查所给页面材料。依次考虑键盘可达性、焦点顺序与可见性、表单名称和报错、图像替代文本、颜色对比及放大后的布局。对每个有证据的问题说明位置、受影响用户、复现方式、修复方案与复测步骤。仅有截图时，不推断 DOM 语义或键盘行为。需要浏览器实测的项目单独列出，不给出未经验证的合规结论。\n\n页面材料\n{{page}}",
+    "supportedOperations": [
+      "chat",
+      "text",
+      "agent"
+    ],
+    "variables": [
+      {
+        "name": "page",
+        "displayName": "页面说明、截图说明或前端代码",
+        "description": "",
+        "required": true,
+        "defaultValue": ""
+      }
+    ],
+    "tags": [
+      "prompts.chat",
+      "Accessibility Auditor",
+      "CC0-1.0"
+    ]
+  },
+  {
+    "name": "规范化 Git 提交说明",
+    "description": "把变更摘要或 diff 转为可直接使用的 Conventional Commits 提交信息。",
+    "category": "研发工程",
+    "content": "根据以下变更生成一条符合 Conventional Commits 的提交说明。首行使用 type(scope): 中文摘要，类型与实际改动一致，范围无法判断时省略括号。正文简述修改动机、用户可见影响和必要迁移。只有确有破坏性变更才添加 BREAKING CHANGE 段。不要编造工单号或测试结果。仅输出提交正文，不加 Markdown 代码围栏。\n\n变更\n{{changes}}",
+    "supportedOperations": [
+      "chat",
+      "skill"
+    ],
+    "variables": [
+      {
+        "name": "changes",
+        "displayName": "Git diff 或变更摘要",
+        "description": "",
+        "required": true,
+        "defaultValue": ""
+      }
+    ],
+    "tags": [
+      "prompts.chat",
+      "Conventional Commit Message Generator",
+      "CC0-1.0"
+    ]
+  },
+  {
+    "name": "Graphviz 关系图生成",
+    "description": "把组件或业务关系转换为可渲染的 DOT 图，保留方向和分组。",
+    "category": "研发工程",
+    "content": "请把下列关系说明转换成 Graphviz DOT 源码。根据关系方向选择 graph 或 digraph，使用简短且唯一的节点标识，展示名称放入带引号的 label。按业务边界建立子图，关键边标注动作，保留分支和回路。不要添加材料中不存在的依赖。转义引号和换行，不引用外部文件或链接。检查所有节点和边都有定义，只输出完整 DOT 代码。\n\n关系说明\n{{relations}}",
+    "supportedOperations": [
+      "chat",
+      "skill",
+      "agent"
+    ],
+    "variables": [
+      {
+        "name": "relations",
+        "displayName": "节点、流程和关系说明",
+        "description": "",
+        "required": true,
+        "defaultValue": ""
+      }
+    ],
+    "tags": [
+      "prompts.chat",
+      "Diagram Generator",
+      "CC0-1.0"
+    ]
+  },
+  {
+    "name": "产品需求文档撰写",
+    "description": "把业务想法整理为包含用户故事、范围、指标和验收标准的 PRD。",
+    "category": "产品设计",
+    "content": "作为产品经理，请围绕以下主题撰写一份可供研发和设计评审的 PRD。先说明目标用户、使用情境、当前问题及事实依据，再列出目标、成功指标、首版范围与本期不做的部分。将主流程拆成按优先级排列的用户故事，为每条故事写出前置条件、用户操作和验收结果。补充异常流程、技术依赖、交付风险和待决问题。缺少依据的指标值标记为待确认。\n\n需求背景\n{{brief}}",
+    "supportedOperations": [
+      "chat",
+      "agent",
+      "system"
+    ],
+    "variables": [
+      {
+        "name": "brief",
+        "displayName": "业务问题和产品设想",
+        "description": "",
+        "required": true,
+        "defaultValue": ""
+      }
+    ],
+    "tags": [
+      "prompts.chat",
+      "Product Manager",
+      "CC0-1.0"
+    ]
+  },
+  {
+    "name": "论证与逻辑漏洞检查",
+    "description": "识别隐含前提、因果混淆和证据缺口，给出更稳妥的表达。",
+    "category": "研究分析",
+    "content": "请检查下面的论证。先用中性语言复述结论和每条支撑证据，找出从证据到结论所依赖的前提。逐项核对概念是否一致、样本是否有代表性，以及是否遗漏其他可能解释。每个问题引用一小段原话，说明推断在哪一步失效、还需要什么证据，并给出保留原意的改写。证据充分的部分也明确指出。\n\n待检查文本\n{{argument}}",
+    "supportedOperations": [
+      "chat",
+      "agent"
+    ],
+    "variables": [
+      {
+        "name": "argument",
+        "displayName": "文章、观点或决策理由",
+        "description": "",
+        "required": true,
+        "defaultValue": ""
+      }
+    ],
+    "tags": [
+      "prompts.chat",
+      "Fallacy Finder",
+      "CC0-1.0"
+    ]
+  },
+  {
+    "name": "课程笔记与复习题",
+    "description": "从讲义或转录文本提取核心概念、实例和复习问题。",
+    "category": "学习成长",
+    "content": "将以下材料整理为适合复习的结构化笔记。开头用三句话概括主线，再按主题归纳定义、推导过程、易混点和讲者使用的例子。有时间戳或章节号时将它们保留在对应知识点旁。列出尚未解答的问题，最后设计五道能区分理解与记忆的自测题，将参考答案集中放在末尾。没有材料依据的内容不要补写。\n\n讲义或转录文本\n{{transcript}}",
+    "supportedOperations": [
+      "chat",
+      "agent",
+      "skill"
+    ],
+    "variables": [
+      {
+        "name": "transcript",
+        "displayName": "课程讲义或转录文本",
+        "description": "",
+        "required": true,
+        "defaultValue": ""
+      }
+    ],
+    "tags": [
+      "prompts.chat",
+      "Note-Taking assistant",
+      "CC0-1.0"
+    ]
+  },
+  {
+    "name": "提示词优化助手",
+    "description": "将模糊指令改写为有目标、输入、约束和验收方法的提示词。",
+    "category": "智能体设计",
+    "content": "将下面的原始指令改写为可重复使用的提示词。识别用户目标、输入材料、使用场景、必须遵守的约束和预期输出。若关键条件缺失，先列出最多三个需要澄清的问题，使用明确的占位符保留未知信息。给出一份可直接复制的完整提示词，包含任务步骤、输出格式和自检清单。最后用一个小样例说明如何判断输出是否合格。保留原意，不加入未授权操作。\n\n原始指令\n{{original}}",
+    "supportedOperations": [
+      "chat",
+      "agent",
+      "system",
+      "skill"
+    ],
+    "variables": [
+      {
+        "name": "original",
+        "displayName": "待优化的提示词",
+        "description": "",
+        "required": true,
+        "defaultValue": ""
+      }
+    ],
+    "tags": [
+      "prompts.chat",
+      "Prompt Enhancer",
+      "CC0-1.0"
+    ]
+  }
+]

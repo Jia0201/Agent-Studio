@@ -6,7 +6,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import io.agentstudio.eval.config.EvalProperties;
-import io.agentstudio.eval.persistence.EvalScope;
+import io.agentstudio.eval.context.EvalScope;
 import io.agentstudio.eval.security.EndpointGuard;
 import io.agentstudio.eval.security.SecretScrubber;
 
@@ -24,7 +24,7 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Bidirectional OTLP / Observability bridge with studio-observability (port 18116):
+ * Bidirectional OTLP / Observability bridge with studio-observability:
  * 1. Emits OpenTelemetry GenAI semantic evaluation events (gen_ai.evaluation.result) via OTLP/HTTP JSON.
  * 2. Fetches production traces to mine regression cases (Trace-to-Dataset flywheel).
  * Defensive rule: all exported attributes are scrubbed via SecretScrubber; network errors never
@@ -41,7 +41,8 @@ public class TelemetryEmitter {
     public TelemetryEmitter(EvalProperties properties) {
         this.properties = properties;
         this.http = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY)
-                .followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(3)).build();
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .connectTimeout(Duration.ofMillis(properties.clients().observabilityConnectTimeoutMs())).build();
         this.traceReader = new ObservationTraceReader(properties, http);
     }
 
@@ -138,7 +139,7 @@ public class TelemetryEmitter {
         byte[] body = JSON.writeValueAsBytes(payload);
         HttpRequest.Builder req =
                 HttpRequest.newBuilder(URI.create(url))
-                        .timeout(Duration.ofSeconds(4))
+                        .timeout(Duration.ofMillis(properties.clients().telemetryTimeoutMs()))
                         .header("X-Studio-Expected-Tenant", scope.tenantId())
                         .header("X-Studio-Expected-Workspace", scope.spaceId())
                         .header("Content-Type", "application/json")

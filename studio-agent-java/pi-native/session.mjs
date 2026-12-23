@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { randomUUID } from 'node:crypto';
-import { lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { lstatSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const version = '1.10.0';
@@ -36,7 +37,7 @@ const [{
   AssistantMessageEventStream, getCurrentSystemPrompt, InMemoryCredentialStore, InMemoryModelsStore,
 }] = await Promise.all([import(codingEntry()), import(installedEntry('@earendil-works/pi-ai'))]);
 assert.equal(VERSION, version);
-assert([createAgentSession, createExtensionRuntime, ModelRuntime?.create, SessionManager?.inMemory,
+assert([createAgentSession, createExtensionRuntime, ModelRuntime?.create, SessionManager?.create, SessionManager?.open,
   SettingsManager?.inMemory, AssistantMessageEventStream, getCurrentSystemPrompt, InMemoryCredentialStore,
   InMemoryModelsStore].every(api => typeof api === 'function'));
 
@@ -71,10 +72,35 @@ function validate(request) {
 }
 
 function load(checkpoint) {
-  if (checkpoint === undefined) return SessionManager.inMemory(virtualCwd);
-  assert(keys(checkpoint, ['engine', 'sessionId', 'entries', 'leafId']) && checkpoint.engine === engine);
+  // This directory is private to one invocation. It is never accepted over RPC.
+  const dir = process.cwd();
+  if (checkpoint === undefined) return SessionManager.create(virtualCwd, dir);
+  if (keys(checkpoint, ['engine', 'textTurns']) && checkpoint.engine === engine && Array.isArray(checkpoint.textTurns)) {
+    // A cross-engine rebind imports pairs of committed public texts. Let Pi assign
+    // all tree and branch identifiers. Never restore instructions, calls or tools.
+    const texts = checkpoint.textTurns;
+    assert(texts.length > 0 && texts.length <= 4096 && texts.length % 2 === 0 && texts.every(nonempty));
+    assert(Buffer.byteLength(JSON.stringify(checkpoint)) <= 4 << 20);
+    const tree = SessionManager.create(virtualCwd, dir);
+    for (let i = 0; i < texts.length; i += 2) {
+      tree.appendMessage({ role: 'user', content: [{ type: 'text', text: texts[i] }], timestamp: Date.now() });
+      tree.appendMessage({ ...assistant('studio-stdio', 'pinned', 'studio'), content: [{ type: 'text', text: texts[i + 1] }] });
+    }
+    return tree;
+  }
+  assert(keys(checkpoint, ['engine', 'sessionId', 'entries', 'leafId', 'jsonl']) && checkpoint.engine === engine);
   assert(Buffer.byteLength(JSON.stringify(checkpoint)) <= 4 << 20);
-  const { sessionId, entries, leafId } = checkpoint;
+  const { sessionId, leafId } = checkpoint;
+  let { jsonl, entries } = checkpoint;
+  if (jsonl !== undefined) {
+    assert(entries === undefined && nonempty(jsonl) && jsonl.endsWith('\n'));
+    const lines = jsonl.slice(0, -1).split('\n');
+    assert(lines.length <= 4097);
+    const header = JSON.parse(lines.shift());
+    assert(keys(header, ['type', 'version', 'id', 'timestamp', 'cwd']) && header.type === 'session'
+      && header.version === 3 && header.id === sessionId && header.cwd === virtualCwd && nonempty(header.timestamp));
+    entries = lines.map(line => JSON.parse(line));
+  }
   assert(/^[0-9a-f-]{36}$/.test(sessionId) && Array.isArray(entries) && entries.length <= 4096);
   const ids = new Set();
   for (const entry of entries) {
@@ -87,7 +113,15 @@ function load(checkpoint) {
     ids.add(entry.id);
   }
   assert(ids.has(leafId));
-  const tree = SessionManager.inMemory(virtualCwd, { id: sessionId }, entries);
+  if (jsonl === undefined) {
+    // One-time import of the former entry array. The SDK supplies the file header.
+    const header = SessionManager.create(virtualCwd, dir, { id: sessionId }).getHeader();
+    jsonl = [header, ...entries].map(entry => JSON.stringify(entry)).join('\n') + '\n';
+  }
+  const path = join(dir, 'resume.jsonl');
+  writeFileSync(path, jsonl, { flag: 'wx', mode: 0o600 });
+  const tree = SessionManager.open(path, dir, virtualCwd);
+  assert(tree.getSessionId() === sessionId && tree.getEntries().length === entries.length);
   // Pi uses the last entry by default. Honor the selected branch instead.
   tree.branch(leafId);
   return tree;
@@ -133,6 +167,15 @@ function messagesForGateway(messages, system) {
   return result;
 }
 
+function assistant(api, model, provider) {
+  return {
+    role: 'assistant', api, model, provider, timestamp: Date.now(), stopReason: 'stop', content: [],
+    // Gateway RPC carries no provider usage. All zeros invoke Pi's native token estimator.
+    usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+  };
+}
+
 // Pi invokes this provider for both agent requests and its own compaction prompts.
 function gateway(init, names, exchange) {
   let failed = false, complete = false, calls = 0, summaries = 0, compacting = false;
@@ -142,7 +185,7 @@ function gateway(init, names, exchange) {
     assert(!failed && pending.size === 0);
     failed = true;
     const summary = compacting;
-    if (summary) assert(++summaries <= init.maxIters);
+    if (summary) assert(init.nativeCompaction !== false && ++summaries <= init.maxIters);
     else assert(!complete && ++calls <= init.maxIters);
     const system = summary ? getCurrentSystemPrompt(context.messages) : init.systemPrompt;
     const messages = messagesForGateway(context.messages, system);
@@ -170,13 +213,7 @@ function gateway(init, names, exchange) {
 
   function streamSimple(model, context) {
     const stream = new AssistantMessageEventStream();
-    const partial = {
-      role: 'assistant', api: model.api, model: model.id, provider: model.provider,
-      timestamp: Date.now(), stopReason: 'stop', content: [],
-      // Gateway RPC carries no provider usage. All zeros invoke Pi's native token estimator.
-      usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
-    };
+    const partial = assistant(model.api, model.id, model.provider);
     stream.push({ type: 'start', partial });
     generate(context).then(content => {
       const reason = pending.size ? 'toolUse' : 'stop';
@@ -256,8 +293,11 @@ export async function run(request, exchange) {
     assert(last?.message.stopReason === 'stop');
     const output = last.message.content.map(part => part.text).join('');
     assert(nonempty(output));
-    const checkpoint = { engine, sessionId: tree.getSessionId(), entries: tree.getEntries(), leafId: tree.getLeafId() };
-    assert(checkpoint.entries.length <= 4096 && Buffer.byteLength(JSON.stringify(checkpoint)) <= 4 << 20);
+    assert(tree.isPersisted() && tree.getEntries().length <= 4096);
+    const file = tree.getSessionFile();
+    assert(lstatSync(file).size <= 4 << 20);
+    const checkpoint = { engine, sessionId: tree.getSessionId(), jsonl: readFileSync(file, 'utf8'), leafId: tree.getLeafId() };
+    assert(Buffer.byteLength(JSON.stringify(checkpoint)) <= 4 << 20);
     return { output, checkpoint };
   } finally {
     session.dispose();

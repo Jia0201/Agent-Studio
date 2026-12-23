@@ -4,6 +4,7 @@ import static io.agentstudio.platform.persistence.Jdbc.fail;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import io.agentstudio.platform.config.SessionMode;
+import java.util.Set;
 
 /** Keep the saved configuration consistent with the execution features the engines implement. */
 public final class RuntimePolicy {
@@ -24,8 +25,31 @@ public final class RuntimePolicy {
                 && ("single".equals(collaboration) || "supervisor".equals(collaboration));
     }
 
-    // These choices add studioExecution to the frozen model pin. The independent Pi and ADK
-    // runners only implement a single-agent loop and cannot interpret that extension.
+    /** Explicit roles and definitions that acquire role pins when saved. */
+    public static boolean gatewayRoles(JsonNode definition) {
+        var execution = definition.path("execution");
+        return execution.has("modelRoles") || !agentScope(definition) && (
+                definition.path("members").size() > 1
+                || "multi".equals(definition.at("/presentation/kind").asText())
+                || !"single".equals(execution.path("collaboration").asText("single"))
+                || "plan".equals(execution.path("mode").asText()));
+    }
+
+    public static void requireRoleGateway(JsonNode definition, SessionMode mode) {
+        if (!gatewayRoles(definition) || mode == SessionMode.EXECUTION) return;
+        if (definition.at("/execution/modelRoles").isObject())
+            throw fail(422, "MODEL_ROLES_REQUIRE_EXECUTION");
+        if ("plan".equals(definition.at("/execution/mode").asText()))
+            throw fail(422, "EXECUTION_STRATEGY_REQUIRES_AGENTSCOPE");
+        throw fail(422, "FIXED_TEAM_REQUIRES_AGENTSCOPE");
+    }
+
+    /** Existing revisions must reuse their pinned entry model, never today's personal default. */
+    public static boolean usesEntryModelRoles(JsonNode definition, SessionMode mode) {
+        return mode == SessionMode.EXECUTION && agentScope(definition) && !gatewayRoles(definition)
+                && (!singleExecution(definition, mode) || needsStrategy(definition));
+    }
+
     public static boolean needsStrategy(JsonNode definition) {
         var policy = definition.path("execution");
         return "plan".equals(policy.path("mode").asText())
@@ -67,27 +91,31 @@ public final class RuntimePolicy {
 
     public static void validate(JsonNode definition) {
         compactionField(definition);
-        if (agentScope(definition)) return;
-        if (definition.path("members").size() > 1
-                || "multi".equals(definition.at("/presentation/kind").asText())
-                || !"single".equals(definition.at("/execution/collaboration").asText("single")))
-            throw fail(422, "FIXED_TEAM_REQUIRES_AGENTSCOPE");
-        if (needsStrategy(definition)) throw fail(422, "EXECUTION_STRATEGY_REQUIRES_AGENTSCOPE");
+        boolean roles = gatewayRoles(definition);
+        if (!roles && agentScope(definition)) return;
+        if (roles) {
+            if (!definition.path("execution").isObject()) throw fail(422, "INVALID_EXECUTION_SETTINGS");
+            if (!definition.at("/execution/leader").asText("").isEmpty())
+                throw fail(422, "MODEL_ROLES_LEADER_UNSUPPORTED");
+            if (definition.at("/execution/maxTokens").asLong() > 0 || definition.at("/limits/maxTokens").asLong() > 0)
+                throw fail(422, "MODEL_ROLES_TOKEN_BUDGET_UNSUPPORTED");
+        } else if (needsStrategy(definition)) throw fail(422, "EXECUTION_STRATEGY_REQUIRES_AGENTSCOPE");
         for (var member : definition.path("members")) {
             var ui = definition.at("/presentation/members").path(member.path("key").asText());
             if (!ui.path("memoryResourceIds").isEmpty()
                     || !member.path("memoryBindings").isEmpty()
                     || !"off".equals(ui.path("memoryWrite").asText("off")))
-                throw fail(422, "MEMORY_REQUIRES_AGENTSCOPE");
+                throw fail(422, roles ? "MODEL_ROLES_MEMORY_UNSUPPORTED" : "MEMORY_REQUIRES_AGENTSCOPE");
         }
     }
 
     public static boolean supportsProtocol(JsonNode definition, String protocol, SessionMode mode) {
         if (agentScope(definition) || protocol == null
                 || "openai-chat".equals(protocol) || "openai".equals(protocol)) return true;
-        // Only the scoped model proxy has a Responses codec. Direct runners speak Chat only.
+        // The session proxy handles both exact chat endpoints and the Responses codec.
+        // Direct runners still append /chat/completions to a base address.
         String runtime = definition.path("runtime").textValue();
-        return mode.scoped() && "openai-responses".equals(protocol)
+        return mode.scoped() && Set.of("openai-responses", "openai-chat-full").contains(protocol)
                 && ("pi".equals(runtime) || "google-adk".equals(runtime));
     }
 

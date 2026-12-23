@@ -14,11 +14,46 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 class GatewayTest {
     private static final ObjectMapper JSON = new ObjectMapper();
     @org.junit.jupiter.api.io.TempDir java.nio.file.Path journal;
+
+    @Test
+    void exactRouteIsRequiredAndASilentUpstreamCannotWaitIndefinitely() throws Exception {
+        var upstream = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var release = new CountDownLatch(1);
+        var calls = new AtomicInteger();
+        upstream.createContext("/mcp", exchange -> {
+            calls.incrementAndGet();
+            try {
+                release.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            } finally {
+                exchange.close();
+            }
+        });
+        upstream.start();
+        try {
+            URI endpoint = URI.create("http://127.0.0.1:" + upstream.getAddress().getPort() + "/mcp");
+            var gateway = new Gateway(Set.of(endpoint), Duration.ofMillis(500), journal);
+            assertEquals("ENDPOINT_NOT_ALLOWED", assertThrows(McpFailure.class,
+                    () -> gateway.discover(endpoint.resolve("/mcp/other"), null)).code);
+            assertEquals(0, calls.get());
+            assertTimeoutPreemptively(Duration.ofSeconds(6), () -> {
+                var failure = assertThrows(McpFailure.class, () -> gateway.discover(endpoint, null));
+                assertEquals("MCP_CONNECT_FAILED", failure.code);
+            });
+            assertTrue(calls.get() > 0);
+        } finally {
+            release.countDown();
+            upstream.stop(0);
+        }
+    }
 
     @Test
     void discoversAuthorizesAndCallsARealControlledMcpEndpoint() throws Exception {

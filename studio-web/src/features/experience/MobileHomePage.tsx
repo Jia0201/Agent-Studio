@@ -1,6 +1,5 @@
 import { AgentAvatar } from '@/features/agents/components/AgentIconPicker';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useInRouterContext, useLocation } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
@@ -32,6 +31,7 @@ import {
   Textarea,
   Tooltip,
 } from '@/shared/ui';
+import { DirectoryPagination } from '@/shared/ui/DirectoryPagination';
 import { mobileHomeSchema } from '@agent-studio/contracts/legacy/agent/design-documents';
 import { type MobileHome } from '@agent-studio/contracts/legacy/agent/mobile-home';
 import type { AgentApplicationList } from '@agent-studio/contracts/legacy/agent/applications';
@@ -40,18 +40,18 @@ import { api, errorText, formatDate } from '@/shared/api/client';
 import { clientUuid } from '@/shared/lib/uuid';
 import {
   studioHref,
-  subscribeLocationChange,
   type StudioPageId,
 } from '@/router';
 import type { AgentMessageView } from '@/features/agents/types';
-import { StudioQueryError } from '@/features/studio/StudioDirectory';
+import { StudioQueryError } from '@/shared/ui';
 import { useNavigationGuard } from '@/features/studio/useNavigationGuard';
 import {
+  customHomeList,
   homeDetail,
   homeList,
-  loadHomeList,
   rememberHome,
 } from './api/mobileHomeQueries';
+import { useDirectoryLocation, usePageBounds } from './hooks/useDirectoryLocation';
 import { H5Experience } from './H5Experience';
 import './styles/mobile-home.css';
 
@@ -66,7 +66,6 @@ export type MobileHomeRecord = {
 };
 
 type HomeVersion = MobileHomeRecord & { resourceId: string };
-type HomeStatusFilter = 'all' | 'published' | 'draft';
 
 const listKey = ['studio-design-documents', 'mobile_home'];
 
@@ -95,24 +94,6 @@ const blankHome = (
   showVoice: false,
   cardVersionIds: [],
 });
-
-function useMobileHomeSearchParams() {
-  const inRouter = useInRouterContext();
-  const routerSearch = inRouter ? useLocation().search : null;
-  const [fallbackSearch, setFallbackSearch] = useState(() =>
-    typeof window === 'undefined' ? '' : window.location.search
-  );
-
-  useEffect(() => {
-    const sync = () =>
-      setFallbackSearch(
-        typeof window === 'undefined' ? '' : window.location.search
-      );
-    return subscribeLocationChange(sync);
-  }, []);
-
-  return new URLSearchParams(routerSearch ?? fallbackSearch);
-}
 
 function MobileStyleMark({ style }: { style: MobileHome['style'] }) {
   if (style === 'chatgpt')
@@ -642,7 +623,7 @@ function HomeEditor({
               ) : versions.error ? (
                 <StudioQueryError
                   error={versions.error}
-                  retry={() => void versions.refetch()}
+                  retry={() => versions.refetch()}
                 />
               ) : (
                 versions.data?.items.map((version) => (
@@ -730,7 +711,7 @@ function HomeEditor({
                     {applications.error && (
                       <StudioQueryError
                         error={applications.error}
-                        retry={() => void applications.refetch()}
+                        retry={() => applications.refetch()}
                       />
                     )}
                     <div className="mh-field-pair">
@@ -891,7 +872,7 @@ function HomeEditor({
               ，仅供后续新会话使用。
             </p>
             <p className="studio-muted">
-              已有会话固定的首页和智能体版本不会更改。此操作不发起模型调用。
+              已有会话仍使用原首页，同一应用的下一轮对话使用最新发布的智能体版本。此操作不发起模型调用。
             </p>
             <ErrorMessage message={error} />
           </>
@@ -946,15 +927,14 @@ export function MobileHomePage({
   onHref: (href: string) => void;
 }) {
   const client = useQueryClient();
-  const query = useMobileHomeSearchParams();
+  const directory = useDirectoryLocation(mode === 'configure' ? 'P18' : 'P17', onHref);
+  const { query, navigate, search, status, page, pageSize } = directory;
   const selected = query.get('home') ?? '';
   const viewingTemplates =
     mode === 'configure' && !selected && query.get('tab') === 'templates';
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<HomeStatusFilter>('all');
   const [deleteTarget, setDeleteTarget] = useState<MobileHomeRecord | null>(
     null
   );
@@ -962,12 +942,21 @@ export function MobileHomePage({
 
   const creationKey = useRef<{ body: string; key: string } | null>(null);
 
+  const showingCustom = mode === 'configure' && !selected && !viewingTemplates;
   const library = homeList(client);
-  const homes = useQuery({ ...library, enabled: !selected });
-  const needsTemplates =
-    !selected &&
-    homes.isSuccess &&
-    !homes.data.items.some((item) => item.builtinTemplateKey);
+  const homes = useQuery({ ...library, enabled: !selected && !showingCustom });
+  const custom = useQuery({
+    ...customHomeList(client, { search, status, page, pageSize }),
+    enabled: showingCustom,
+  });
+  usePageBounds(directory, showingCustom ? custom.data?.total : undefined);
+
+  const allItems = homes.data?.items ?? [];
+  const builtinTemplates = allItems.filter(item => item.builtinTemplateKey);
+  const experienceItems = allItems.filter(item => item.publishedVersionId);
+  const customItems = custom.data?.items ?? [];
+  const templateCount = showingCustom ? custom.data?.templateCount : builtinTemplates.length;
+  const needsTemplates = !selected && templateCount === 0 && (showingCustom ? custom : homes).isSuccess;
 
   const initialization = useQuery({
     queryKey: ['initialize-mobile-home', ...library.queryKey.slice(2)],
@@ -980,8 +969,7 @@ export function MobileHomePage({
         body: '{}',
         signal,
       });
-      const result = await loadHomeList(signal);
-      client.setQueryData(library.queryKey, result);
+      await client.invalidateQueries({ queryKey: library.queryKey });
       return true;
     },
   });
@@ -989,42 +977,20 @@ export function MobileHomePage({
   const detail = useQuery({
     ...homeDetail(client, selected),
     enabled: !!selected,
-    initialData: () => homes.data?.items.find((item) => item.id === selected),
-    initialDataUpdatedAt: () =>
-      client.getQueryState(library.queryKey)?.dataUpdatedAt,
-  });
-
-  const allItems = homes.data?.items ?? [];
-  const builtinTemplates = allItems.filter((item) =>
-    Boolean(item.builtinTemplateKey)
-  );
-  const customHomes = allItems.filter((item) => !item.builtinTemplateKey);
-  const experienceItems = allItems.filter((item) => item.publishedVersionId);
-
-  const filteredCustomHomes = customHomes.filter((item) => {
-    const matchesStatus =
-      statusFilter === 'all' ||
-      (statusFilter === 'published'
-        ? Boolean(item.publishedVersionId)
-        : !item.publishedVersionId);
-    const matchesSearch =
-      !search.trim() ||
-      `${item.document.name} ${item.document.title} ${mobileStyles[item.document.style]}`
-        .toLowerCase()
-        .includes(search.trim().toLowerCase());
-    return matchesStatus && matchesSearch;
+    initialData: () => customItems.find(item => item.id === selected)
+      ?? allItems.find(item => item.id === selected),
+    initialDataUpdatedAt: () => customItems.some(item => item.id === selected)
+      ? custom.dataUpdatedAt : homes.dataUpdatedAt,
   });
 
   const record =
     selected && (mode === 'configure' || detail.data?.publishedVersionId)
       ? detail.data
       : undefined;
-  const current = selected ? detail : needsTemplates ? initialization : homes;
+  const current = selected ? detail : needsTemplates ? initialization : showingCustom ? custom : homes;
 
-  const choose = (id: string) =>
-    onHref(studioHref(mode === 'configure' ? 'P18' : 'P17', id ? { home: id } : {}));
-
-  const openTemplates = () => onHref(studioHref('P18', { tab: 'templates' }));
+  const choose = (id: string) => navigate({ home: id, tab: null });
+  const openTemplates = () => navigate({ tab: 'templates' });
 
   const create = async (source?: MobileHomeRecord) => {
     if (busy) return;
@@ -1081,10 +1047,7 @@ export function MobileHomePage({
       if (selected === target.id) {
         choose('');
       }
-      await Promise.all([
-        client.invalidateQueries({ queryKey: listKey }),
-        client.invalidateQueries({ queryKey: library.queryKey }),
-      ]);
+      await client.invalidateQueries({ queryKey: library.queryKey });
     } catch (cause) {
       setError(errorText(cause));
     } finally {
@@ -1095,7 +1058,7 @@ export function MobileHomePage({
   const editingCustom = Boolean(
     record && mode === 'configure' && !record.builtinTemplateKey
   );
-  const hasFilter = Boolean(search.trim()) || statusFilter !== 'all';
+  const hasFilter = Boolean(search) || status !== 'all';
 
   return (
     <section className="mh-page">
@@ -1124,7 +1087,7 @@ export function MobileHomePage({
               <strong className="mh-toolbar-heading">首页模板</strong>
               <span className="mh-count-badge">{builtinTemplates.length}</span>
               <span className="studio-muted mh-toolbar-note">
-                内置风格模板，使用后将复制为你的自定义首页
+                使用模板会创建一份可编辑的副本
               </span>
               <span className="studio-toolbar-spacer" />
               <Button
@@ -1143,16 +1106,15 @@ export function MobileHomePage({
                 <Input
                   aria-label="搜索我的首页"
                   placeholder="搜索我的首页名称…"
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
+                  maxLength={120}
+                  value={directory.input}
+                  onChange={(event) => directory.setInput(event.target.value)}
                 />
               </label>
               <Select
                 aria-label="首页发布状态"
-                value={statusFilter}
-                onValueChange={(value) =>
-                  setStatusFilter(value as HomeStatusFilter)
-                }
+                value={status}
+                onValueChange={directory.onStatus}
               >
                 <option value="all">全部状态</option>
                 <option value="published">已发布</option>
@@ -1162,11 +1124,7 @@ export function MobileHomePage({
               <Button disabled={busy} onClick={openTemplates}>
                 <LayoutTemplate />
                 首页模板
-                {builtinTemplates.length > 0 && (
-                  <span className="mh-count-badge">
-                    {builtinTemplates.length}
-                  </span>
-                )}
+                {!!templateCount && <span className="mh-count-badge">{templateCount}</span>}
               </Button>
               <Button
                 variant="default"
@@ -1193,12 +1151,12 @@ export function MobileHomePage({
 
       {current.isPending ? (
         <div className="mh-state-box" role="status">
-          正在读取首页模板…
+          {showingCustom && !needsTemplates ? '正在读取我的首页…' : '正在读取首页模板…'}
         </div>
       ) : current.error ? (
         <StudioQueryError
           error={current.error}
-          retry={() => void current.refetch()}
+          retry={() => current.refetch()}
         />
       ) : record ? (
         mode === 'experience' ? (
@@ -1258,9 +1216,6 @@ export function MobileHomePage({
                     <span className="mh-style-pill">
                       {mobileStyles[item.document.style]} 风格
                     </span>
-                    <span className="studio-status studio-status--succeeded">
-                      内置模板
-                    </span>
                   </div>
                   <MobilePhone document={item.document} preview />
                 </div>
@@ -1300,10 +1255,10 @@ export function MobileHomePage({
           )}
         </div>
       ) : mode === 'configure' ? (
-        <div className="mh-library">
-          {filteredCustomHomes.length ? (
+        <div className="mh-library" key={JSON.stringify([page, pageSize, status, search])}>
+          {customItems.length ? (
             <div className="mh-library-grid">
-              {filteredCustomHomes.map((item) => (
+              {customItems.map((item) => (
                 <article className="mh-card" key={item.id}>
                   <div
                     className="mh-library-preview mh-library-preview--clickable"
@@ -1386,12 +1341,7 @@ export function MobileHomePage({
               </p>
               <div className="mh-empty-actions">
                 {hasFilter ? (
-                  <Button
-                    onClick={() => {
-                      setSearch('');
-                      setStatusFilter('all');
-                    }}
-                  >
+                  <Button onClick={directory.clearFilters}>
                     清除筛选
                   </Button>
                 ) : (
@@ -1455,6 +1405,18 @@ export function MobileHomePage({
             <p>暂无已发布首页，请先配置并发布。</p>
           )}
         </div>
+      )}
+
+      {showingCustom && current.isSuccess && (
+        <DirectoryPagination
+          label="首页"
+          total={custom.data?.total ?? 0}
+          page={page}
+          pageSize={pageSize}
+          onPage={directory.onPage}
+          onPageSize={directory.onPageSize}
+          loading={deleting}
+        />
       )}
 
       {/* 删除自定义首页二次确认弹窗 */}

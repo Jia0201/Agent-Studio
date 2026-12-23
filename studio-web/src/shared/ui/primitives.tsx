@@ -1,5 +1,6 @@
 import { Children, forwardRef, isValidElement, useRef, useState, type ButtonHTMLAttributes, type ComponentPropsWithoutRef, type ElementRef, type InputHTMLAttributes, type TextareaHTMLAttributes, type ReactNode } from 'react';
-import { Check, ChevronDown, LoaderCircle } from 'lucide-react';
+import { displayError, serviceUnavailable } from '@/shared/api/errorMessage';
+import { Check, ChevronDown, CircleAlert, LoaderCircle } from 'lucide-react';
 import { Slot } from '@radix-ui/react-slot';
 import * as PopoverPrimitive from '@radix-ui/react-popover';
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
@@ -46,6 +47,12 @@ export const Slider = forwardRef<ElementRef<typeof SliderPrimitive.Root>, Compon
 Slider.displayName='Slider';
 export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) { return <label className="field"><span>{label}</span>{children}{hint && <small className="hint">{hint}</small>}</label>; }
 export function Empty({ title, children }: { title: string; children?: ReactNode }) { return <div className="empty-state"><div className="empty-mark">∴</div><h2>{title}</h2><div className="hint">{children}</div></div>; }
-export function ErrorMessage({ message }: { message?: string | null }) { return message ? <p className="form-error" role="alert">{message}</p> : null; }
+export function ErrorMessage({ message }: { message?: string | null }) {
+  if (!message) return null;
+  const text = displayError(message);
+  return <p className={cn('form-error', text === serviceUnavailable && 'form-error--service')} role="alert">
+    <CircleAlert aria-hidden="true" /><span>{text}</span>
+  </p>;
+}
 
 export function ActionStatus({active,label}:{active:boolean;label:string}){return active?<span className="action-status" role="status"><LoaderCircle aria-hidden="true"/>{label}</span>:null;}

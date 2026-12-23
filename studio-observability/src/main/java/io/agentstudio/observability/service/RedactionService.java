@@ -33,9 +33,25 @@ public class RedactionService {
     private static final Pattern INLINE_CREDENTIAL = Pattern.compile(
             "(?i)((?:\\b|_)(?:api[-_. ]?key|access[-_. ]?token|password|passwd|secret|token)|[?&]key)([\"']?\\s*[:=]\\s*[\"']?)([^\\s\"',;&{}\\[\\]]+)");
 
+    // Free text may contain whole headers, multiline keys or quoted configuration values.
+    // A partial substitution is not safe for these forms. Drop the entire affected field.
+    private static final Pattern PRIVATE_TURN = Pattern.compile(
+            "(?i)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----|\\b(?:bearer|basic)\\s+\\S+|(?<![a-z0-9])(?:asv2_|github_pat_|AKIA|xox[baprs]-)[a-z0-9_-]{8,}"
+            + "|(?:authorization|cookie|(?:api|access|private)[-_. ]?key|passwd|password|secret|token|密码|口令|密钥|令牌|验证码|[?&]key)"
+            + "[\\s\"']*(?:[:=：]|为|是|is\\b)|\\b[a-z][a-z0-9+.-]{0,31}://[^\\s/@:]*:[^\\s/@]+@");
+
+    public String turnPreview(String text, int maxChars) {
+        if (text == null || text.isBlank() || maxChars < 1) return null;
+        String value = PRIVATE_TURN.matcher(text).find() ? REDACTED : redactString(text, true).value();
+        if (value.length() <= maxChars) return value;
+        int end = maxChars - 1;
+        if (end > 0 && Character.isHighSurrogate(value.charAt(end - 1))) end--;
+        return value.substring(0, end) + "…";
+    }
+
     private static final List<NamedPattern> PII_PATTERNS = List.of(
-            new NamedPattern("email", Pattern.compile("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}")),
-            new NamedPattern("cn_mobile", Pattern.compile("(?<!\\d)1[3-9]\\d{9}(?!\\d)")),
+            new NamedPattern("email", Pattern.compile("(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}")),
+            new NamedPattern("cn_mobile", Pattern.compile("(?<!\\d)(?:\\+?86[ -]?)?1[3-9]\\d[ -]?\\d{4}[ -]?\\d{4}(?!\\d)")),
             new NamedPattern("cn_id", Pattern.compile("(?<!\\d)[1-9]\\d{5}(?:19|20)\\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\\d|3[01])\\d{3}[0-9Xx](?!\\d)")),
             new NamedPattern("card", Pattern.compile("(?<!\\d)(?:\\d[ -]*?){13,19}(?!\\d)")));
 
@@ -86,6 +102,7 @@ public class RedactionService {
 
         if (redactPii) {
             for (NamedPattern np : PII_PATTERNS) {
+                if ("email".equals(np.name) && current.indexOf('@') < 0) continue;
                 Matcher m = np.pattern.matcher(current);
                 StringBuffer sb = new StringBuffer();
                 while (m.find()) {

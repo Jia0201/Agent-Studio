@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import io.agentstudio.contracts.ContractValidator;
+import io.agentstudio.platform.validation.RuntimePolicy;
 
 import java.util.*;
 
@@ -142,11 +143,11 @@ final class CreationExecution {
                             .put("name", required(spec, "name", 80))
                             .put("role", "worker")
                             .put("systemPrompt", spec.get("role").asText());
-            member.set(
-                    "deploymentId",
-                    spec.get("deploymentId").asText().isEmpty()
-                            ? main.get("deploymentId")
-                            : spec.get("deploymentId"));
+            if (!spec.get("deploymentId").asText().isEmpty())
+                member.set("deploymentId", spec.get("deploymentId"));
+            else if (RuntimePolicy.gatewayRoles(definition))
+                member.putNull("deploymentId"); // resolved from the owner's preference on save
+            else member.set("deploymentId", main.get("deploymentId"));
             for (String field : MEMBER_BINDINGS)
                 member.set(field, spec.has(field) ? spec.get(field) : JSON.createArrayNode());
             if (id.equals(leader)) {
@@ -179,6 +180,29 @@ final class CreationExecution {
         for (var target : proposed)
             if (!existing.contains(target.asText()) || granted.contains(target.asText()))
                 targets.add(target);
+    }
+
+    // Copy deployment choices into editable documents, never provider/credential revision pins.
+    static ObjectNode editablePolicy(JsonNode policy) {
+        ObjectNode copy = policy.deepCopy();
+        if (copy.get("modelRoles") instanceof ObjectNode roles)
+            roles.remove(List.of("decisionPin", "orchestrationPin"));
+        return copy;
+    }
+
+    static void applySavedModels(JsonNode frozen, JsonNode legacy, JsonNode draft) {
+        if (!frozen.at("/execution/modelRoles").isObject()) return;
+        var policy = editablePolicy(frozen.get("execution"));
+        ((ObjectNode) legacy).set("execution", policy);
+        ((ObjectNode) draft.path("execution")).set("modelRoles", policy.get("modelRoles").deepCopy());
+        var ids = new HashMap<String, String>();
+        for (var member : frozen.path("members"))
+            ids.put(member.get("key").asText(), member.at("/model/id").asText());
+        for (var member : legacy.path("members"))
+            ((ObjectNode) member).put("deploymentId", ids.get(member.get("key").asText()));
+        ((ObjectNode) draft).put("deploymentId", ids.get("main"));
+        for (var member : draft.at("/execution/members"))
+            ((ObjectNode) member).put("deploymentId", ids.get("member_" + member.get("id").asText()));
     }
 
     static void project(ObjectNode output, JsonNode legacy) {

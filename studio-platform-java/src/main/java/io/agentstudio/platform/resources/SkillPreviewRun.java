@@ -4,6 +4,7 @@ import static io.agentstudio.platform.persistence.ConfigurationStore.JSON;
 import static io.agentstudio.platform.persistence.Jdbc.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import io.agentstudio.contracts.ContractValidator;
 import io.agentstudio.platform.identity.Accounts;
@@ -70,8 +71,15 @@ final class SkillPreviewRun {
 
     JsonNode run(Accounts.Actor owner, String key, JsonNode request) throws Exception {
         SkillSandboxRun.operation(key);
-        if ("instruction".equals(request.at("/document/skillType").textValue()))
+        if (request.at("/document/entrypoint").asText().isBlank())
             throw fail(422, "SKILL_SCRIPT_REQUIRED");
+        if (request.at("/document").has("skillType")) {
+            ObjectNode clean = request.deepCopy();
+            var old = ((ObjectNode) clean.get("document")).remove("skillType");
+            if (!java.util.Set.of("instruction", "script").contains(old.asText()))
+                throw fail(400, "INVALID_SKILL_SANDBOX_REQUEST");
+            request = clean;
+        }
         if (!REQUEST.valid(request)) throw fail(400, "INVALID_SKILL_SANDBOX_REQUEST");
         var input = request.get("input");
         SkillExecution.validateInput(input);

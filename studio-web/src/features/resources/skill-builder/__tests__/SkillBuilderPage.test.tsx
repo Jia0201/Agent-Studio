@@ -14,7 +14,7 @@ const fixture: {stream:SkillBuilderReply; previewPatches:SkillPreviewPatch[]; in
   JSON.parse(readFileSync('../studio-contracts/fixtures/skill-builder.json','utf8'));
 const id = '10000000-0000-4000-9000-000000000002';
 const model = '10000000-0000-4000-9000-000000000001';
-const doc: SkillDocument = {name:'订单检查', skillType:'instruction', description:'检查金额', files:[textFile('SKILL.md', '# 校验\n检查金额')]};
+const doc: SkillDocument = {name:'订单检查', description:'检查金额', files:[textFile('SKILL.md', '# 校验\n检查金额')]};
 const source: SkillWorkspaceDetail = {...doc, id, draftRevision:'0', publishedRevision:'2', basePublishedRevision:'2',
   contentDigest:'a'.repeat(64), status:'published', canEdit:true, files:[textFile('SKILL.md', '# 校验\n读取金额')],
   limits:{maxFiles:128, maxFileBytes:1048576,maxTotalBytes:2097152,maxImportBytes:3200000},
@@ -34,6 +34,7 @@ const json = (value:unknown) => Response.json(value);
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
   vi.stubGlobal('File', NodeFile);
+  vi.stubGlobal('ResizeObserver', class {observe() {} unobserve() {} disconnect() {}});
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -80,7 +81,7 @@ beforeEach(() => {
     else if (url.endsWith('/publish')) {
       current = {...current, draftRevision:'2',publishedRevision:'3',status:'published'};
       result = {...current, version:'3',versionId:'v3'};
-    } else if (url.endsWith('/sandbox-run')) result = {status:'succeeded',operationId:key,packageHash:current.packageHash,contentDigest:current.contentDigest,output:'已校验 1 条'};
+    }
     else throw Error('unexpected test request');
     receipts.set(key,result);
     if (url === interrupt) throw new TypeError('network failed');
@@ -136,10 +137,39 @@ function pushUntilReply() {
   }
 }
 function scriptDoc() {
-  candidate = {...doc,skillType:'script',entrypoint:'main.py',policyVersionId:'policy',pythonTarget:'py312',
+  candidate = {...doc,
     files:[...doc.files,textFile('main.py','print(STUDIO_INPUT.get("total"))')]};
 }
+async function chooseTrial() {
+  await flush();
+  for (const [label,choice] of [['试跑脚本','main.py'],['执行环境','隔离环境']]) {
+    expect(button('在沙箱运行').disabled).toBe(true);
+    expect(button(label).disabled).toBe(false);
+    await act(async()=>button(label).click());
+    const options = document.querySelectorAll<HTMLElement>('[role="listbox"][aria-label="'+label+'选项"] [role="option"]');
+    const option = [...options].find(node=>node.textContent?.includes(choice));
+    expect(option, '未找到选项 ' + choice).toBeDefined();
+    await act(async()=>option!.click());
+    await flush();
+  }
+  expect(button('在沙箱运行').disabled).toBe(false);
+}
 describe('Skill assistant', () => {
+  it('优化已有 Skill 请求默认首页，短列表也保留独立的底部分页栏', async () => {
+    await mount();
+    await click('优化已有 Skill');
+    await flush();
+    const request = reads.find(url => url.startsWith(skills + '?'));
+    expect(request).toBeDefined();
+    const params = new URL(request!, 'https://fixture.test').searchParams;
+    expect(params.has('type')).toBe(false);
+    expect(params.get('page')).toBe('1');
+    expect(params.get('pageSize')).toBe('12');
+    const pager = host.querySelector('.sb-picker-results + .directory-pagination');
+    expect(pager?.textContent).toContain('共 1 项');
+    expect(button('已有 Skill下一页').disabled).toBe(true);
+  });
+
   it('keeps observed steps after a confirmed failure but drops partial files and text',async () => {
     await mount();streaming = true;await create();
     await flush(() => {
@@ -251,8 +281,8 @@ describe('Skill assistant', () => {
     await mount(); await create(); scriptDoc();
     await fill('增加校验脚本'); await click('发送要求');
     const latest = () => [...host.querySelectorAll('.sb-summary')].at(-1)!;
-    expect(latest().textContent).toContain('类型 → 脚本型');
-    expect(latest().textContent).toContain('入口 → main.py');
+    expect(latest().textContent).not.toContain('类型 →');
+    expect(latest().textContent).not.toContain('入口 →');
     expect(latest().textContent).not.toContain('名称 →');
     expect(latest().querySelector('.sb-produced')?.textContent).toBe('新增 main.py');
     candidate={...candidate,description:'检查订单金额'};
@@ -276,10 +306,11 @@ describe('Skill assistant', () => {
     expect(button('发送要求').disabled).toBe(true);
     expect(host.querySelector('.skill-preview')).toBeTruthy();
   });
-  it('uses the only environment explicitly enabled for draft runs on a new suggestion',async () => {
-    scratch=true;scriptDoc();delete candidate.policyVersionId;
+  it('requires explicit choices even with only one environment and one file',async () => {
+    scratch=true;scriptDoc();
     await mount();await create();await flush();await click('沙箱验证');
     expect(writes.map(w=>w.url)).toEqual([generate]);
+    await chooseTrial();
     await click('在沙箱运行');
     expect(writes.map(w=>w.url)).toEqual([generate,skills+'/sandbox-preview/validate',skills+'/sandbox-preview']);
     expect(writes[1].body.document.policyVersionId).toBe('policy');
@@ -288,25 +319,27 @@ describe('Skill assistant', () => {
   it('does not switch an existing script to a new environment when the saved one was removed',async () => {
     scratch=true;scriptDoc();current={...current,...candidate,policyVersionId:'old-policy',draftRevision:'4'};
     await mount();await existing();await flush();await click('沙箱验证');
-    expect(host.textContent).toContain('原执行环境已不可用');
-    expect(host.textContent).not.toContain('在沙箱运行');
+    expect(host.textContent).not.toContain('old-policy');
+    expect(button('在沙箱运行').disabled).toBe(true);
     expect(writes).toHaveLength(0);
   });
   it('allows repeated scratch runs before saving and reconciles a missing response without a second run',async () => {
     scratch=true;scriptDoc();await mount();await create();await flush();
     await click('沙箱验证');
+    await chooseTrial();
     await fill('{"total":2}','沙箱输入');await click('在沙箱运行');
     expect(host.textContent).toContain('当前结果 2');
     await fill('{"total":3}','沙箱输入');interrupt=skills+'/sandbox-preview';
     await click('在沙箱运行');await click('核对结果');
     expect(host.textContent).toContain('当前结果 3');
     expect(writes.map(w=>w.url)).toEqual([generate,interrupt+'/validate',interrupt,interrupt]);
-    expect(writes[2].body.document).toEqual(candidate);
+    expect(writes[2].body.document).toEqual({...candidate,policyVersionId:'policy',entrypoint:'main.py'});
     expect(writes[2].key).not.toBe(writes[3].key);
     expect(button('确认保存草稿').disabled).toBe(false);
   });
   it('allows editing and a new explicit attempt after a confirmed script failure',async () => {
     scratch=true;scriptDoc();await mount();await create();await flush();await click('沙箱验证');
+    await chooseTrial();
     fail=skills+'/sandbox-preview';await click('在沙箱运行');
     expect(host.textContent).toContain('脚本运行失败');
     expect(host.textContent).not.toContain('核对结果');
@@ -316,20 +349,35 @@ describe('Skill assistant', () => {
   });
   it('checks the new script after an edit without saving or asking for a new approval',async () => {
     scratch=true;scriptDoc();await mount();await create();await flush();
-    await click('沙箱验证');await click('在沙箱运行');
+    await click('沙箱验证');await chooseTrial();await click('在沙箱运行');
     candidate={...candidate,files:[doc.files[0],textFile('main.py','print(STUDIO_INPUT.get("total",0) * 2)')]};
     await fill('金额乘二');await click('发送要求');
-    await click('沙箱验证');await click('在沙箱运行');
+    await click('沙箱验证');await flush();
+    expect(button('在沙箱运行').disabled).toBe(false);
+    await click('在沙箱运行');
     const preview=skills+'/sandbox-preview';
     expect(writes.map(w=>w.url)).toEqual([generate,preview+'/validate',preview,generate,preview+'/validate',preview]);
-    expect(writes[5].body.document).toEqual(candidate);
+    expect(writes[5].body.document).toEqual({...candidate,policyVersionId:'policy',entrypoint:'main.py'});
     expect(writes[5].body.document.files).not.toEqual(writes[2].body.document.files);
+  });
+  it('checks, saves and publishes documents with scripts even if there is no sandbox', async () => {
+    configured=false;scriptDoc();await mount();await create();
+    expect(reads.some(url=>url.endsWith('/policies'))).toBe(false);
+    await click('沙箱验证');await flush();await click('检查文件');
+    expect(writes[1]).toMatchObject({url:skills+'/sandbox-preview/validate',body:{document:candidate}});
+    expect(host.textContent).toContain('静态检查通过');
+    await click('确认保存草稿');
+    expect(writes[2].body).toEqual(candidate);
+    expect(button('发布新版本').disabled).toBe(false);
+    await click('发布新版本');await click('确认发布');
+    expect(writes.map(w=>w.url)).toEqual([generate,skills+'/sandbox-preview/validate',skills,skills+'/'+id+'/validate',skills+'/'+id+'/publish']);
   });
   it('blocks dispatch on invalid files and explains an unconfigured sandbox',async () => {
     configured=false;scriptDoc();await mount();await create();await flush();await click('沙箱验证');
+    await flush();
     expect(host.textContent).toContain('当前空间没有可用的执行环境');
-    expect(host.textContent).not.toContain('在沙箱运行');
-    configured=true;scratch=true;invalid=true;await click('刷新环境');await flush();
+    expect(button('在沙箱运行').disabled).toBe(true);
+    configured=true;scratch=true;invalid=true;await click('刷新环境');await chooseTrial();
     await click('在沙箱运行');
     expect(host.textContent).toContain('未定义变量');
     expect(writes.map(w=>w.url)).toEqual([generate,skills+'/sandbox-preview/validate']);
@@ -395,25 +443,27 @@ describe('Skill assistant', () => {
     expect(reads).toContain(skills + '/requests/' + writes.at(-1)?.key + '?action=publish&id=' + id);
     expect(host.textContent).toContain('已发布 v3');
   });
-  it('validates JSON then reconciles an approved script receipt without redispatch',async () => {
-    current = {...current,skillType:'script',policyVersionId:'policy',entrypoint:'main.py',
+  it('validates JSON and reconciles a manual preview for a saved Skill without redispatch',async () => {
+    scratch = true;
+    current = {...current,
       files:[textFile('SKILL.md','例子\n```json\n{"total":0}\n```'),textFile('main.py','print(1)')],packageHash:'e'.repeat(64),draftRevision:'4'};
     await mount(); await existing(); await flush(); await click('沙箱验证');
+    await chooseTrial();
     await fill('[]','沙箱输入');await click('在沙箱运行');
     expect(writes).toHaveLength(0);
     await click('填入文档示例');
     expect(writes).toHaveLength(0);
-    interrupt = skills + '/' + id + '/sandbox-run';
+    interrupt = skills + '/sandbox-preview';
     await click('在沙箱运行');
-    expect(writes[0].body).toEqual({expectedRevision:'4',contentDigest:source.contentDigest,input:{total:0}});
+    expect(writes[1].body).toMatchObject({document:{entrypoint:'main.py',policyVersionId:'policy'},input:{total:0}});
     expect(button('在沙箱运行').disabled).toBe(true);
     await click('核对结果');
-    expect(reads).toContain(interrupt + '/' + writes[0].key);
-    expect(writes).toHaveLength(1);
-    expect(host.textContent).toContain('已校验 1 条');
+    expect(reads).toContain(interrupt + '/' + writes[1].key);
+    expect(writes).toHaveLength(2);
+    expect(host.textContent).toContain('当前结果 0');
     await click('将结果填入对话');
-    expect(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Skill 需求"]')!.value).toContain('已校验 1 条');
-    expect(writes).toHaveLength(1);
+    expect(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Skill 需求"]')!.value).toContain('当前结果 0');
+    expect(writes).toHaveLength(2);
     await fill('{}','沙箱输入');
     expect(host.textContent).not.toContain('沙箱运行成功');
   });

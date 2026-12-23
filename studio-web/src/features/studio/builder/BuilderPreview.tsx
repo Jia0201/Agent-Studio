@@ -2,6 +2,7 @@ import { BookOpenText, Bot, Brain, Eye, FileCode2, Plug, UserRound, X } from 'lu
 import type { Deployment } from '@/shared/api/client';
 import { Button, Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/shared/ui';
 import type { useAgentResources } from '@/features/agents/components/ResourceBinding';
+import { roleChoices, roleSummary } from '@/features/agents/creation/modelRoles';
 import { initialExecution, type ExecutionDraft } from '@/features/agents/creation/execution';
 import { contextSummary } from '@/features/agents/creation/nativeContext';
 import { runtimeNames } from './BuilderRuntimeField';
@@ -40,13 +41,14 @@ function PreviewContent({ draft, pending, delegationNotice, models, modelsPendin
   const execution = draft.execution ?? initialExecution();
   const { mode, collaboration: kind } = execution;
   const children = kind === 'single' ? [] : execution.members;
-  const modelLabel = (id: string | null) => !id ? '待选择模型' :
+  const roles = execution.modelRoles && roleSummary(execution.modelRoles, roleChoices(models));
+  const modelLabel = (id: string | null) => !id ? '使用默认模型' :
     models.find(model => model.id === id)?.config.model || (modelsPending ? '正在读取模型…' : '模型暂不可用');
   const mainName = draft.name.trim() || '未命名智能体';
   const main = { key:'main', main:true, name:mainName, resources:draft, role:'', model:modelLabel(draft.deploymentId), leader:false };
   const members = children.map((member, i) => ({
     key:'member_' + member.id, main:false, resources:member, name:member.name.trim() || '未命名成员 ' + (i + 1), role:member.role,
-    model:modelLabel(member.deploymentId || draft.deploymentId),
+    model:modelLabel(member.deploymentId || (roles ? null : draft.deploymentId)),
     leader:kind === 'teams' && member.id === execution.leader,
   }));
   const lead = members.find(member => member.leader) ?? main;
@@ -65,6 +67,10 @@ function PreviewContent({ draft, pending, delegationNotice, models, modelsPendin
     </header>
     <div className="ab-preview-body">
       {pending && <p className="ab-preview-note">预览仅包含当前草稿，待确认的修改尚未应用。</p>}
+      {roles && <dl className="ab-role-summary">
+        <div><dt>决策模型</dt><dd>{roles.decision}</dd></div>
+        <div><dt>编排模型</dt><dd>{roles.orchestration}</dd></div>
+      </dl>}
       <section aria-label="智能体分工">
         <ol className="ab-roster">
           {[lead, ...others].map(member => <li key={member.key}>
@@ -74,7 +80,7 @@ function PreviewContent({ draft, pending, delegationNotice, models, modelsPendin
               {member.role && <p>{member.role}</p>}
               {member === lead && !!others.length && <p>负责分派任务并汇总结果</p>}
             </div>
-            <small>{member.model}</small>
+            <small>执行模型 · {member.model}</small>
             <dl className="ab-bindings" aria-label={member.name+' 的挂载资源'}>
               {bindings.map(({kind, name, Icon}) => (kind !== 'memory' || (member.main && draft.memoryResourceIds.length > 0)) && <div key={kind}>
                 <dt><Icon/>{name}</dt>
@@ -94,8 +100,8 @@ function PreviewContent({ draft, pending, delegationNotice, models, modelsPendin
       {!!others.length && !!draft.memoryResourceIds.length &&
         <p className="ab-preview-note">草稿中已选记忆，当前多智能体运行暂不支持使用记忆。</p>}
       <details className="ab-preview-more">
-        <summary>系统提示词与执行设置</summary>
-        <p>{draft.systemPrompt || '尚未填写系统提示词'}</p>
+        <summary>主智能体描述与执行设置</summary>
+        <p>{draft.systemPrompt || '尚未填写主智能体描述'}</p>
         <ExecutionInfo value={execution}/>
       </details>
     </div>
@@ -127,7 +133,8 @@ function ExecutionInfo({ value: v }: { value: ExecutionDraft }) {
   return <>
     <p>最大轮次 {v.maxIterations || '默认'} · 超时 {v.timeoutSeconds === '' ? '默认' : v.timeoutSeconds + ' 秒'} · Token 上限 {v.maxTokens === '' ? '默认' : v.maxTokens}</p>
     {contextSummary(v) && <p>上下文压缩 · {contextSummary(v)}</p>}
-    {v.mode === 'plan' && <p>最多 {v.steps || 20} 步 · {v.replan ? '最多重新规划 ' + (v.replans === '' ? 3 : v.replans) + ' 次' : '不调整计划'} · {v.showProgress ? '展示进度' : '隐藏进度'}</p>}
-    {v.collaboration === 'teams' && <p>{['最多并行 ' + (v.parallelism || 4) + ' 项任务', ...rules].join(' · ')}</p>}
+    {v.modelRoles && v.mode === 'plan' && <p>最多 {Math.min(16,v.steps || 16)} 步</p>}
+    {!v.modelRoles && v.mode === 'plan' && <p>最多 {v.steps || 20} 步 · {v.replan ? '最多重新规划 ' + (v.replans === '' ? 3 : v.replans) + ' 次' : '不调整计划'} · {v.showProgress ? '展示进度' : '隐藏进度'}</p>}
+    {!v.modelRoles && v.collaboration === 'teams' && <p>{['最多并行 ' + (v.parallelism || 4) + ' 项任务', ...rules].join(' · ')}</p>}
   </>;
 }

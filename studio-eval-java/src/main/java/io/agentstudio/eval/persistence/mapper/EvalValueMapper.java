@@ -1,6 +1,6 @@
 package io.agentstudio.eval.persistence.mapper;
 
-import io.agentstudio.eval.persistence.EvalScope;
+import io.agentstudio.eval.context.EvalScope;
 
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Param;

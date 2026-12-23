@@ -4,10 +4,12 @@ import static io.agentstudio.platform.persistence.Jdbc.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import io.agentstudio.platform.fixtures.ProjectionFixture;
 import io.agentstudio.platform.identity.Accounts;
+import io.agentstudio.platform.identity.WorkspaceScope;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 import io.agentstudio.platform.persistence.Jdbc;
 
@@ -67,13 +69,99 @@ class RuntimeResourcesApiTest {
     }
 
     ObjectNode manifest(String content) {
+        return plainManifest(content)
+                .put("executionMode", "instruction_only")
+                .put("scriptsDeclared", false);
+    }
+
+    ObjectNode plainManifest(String content) {
         return ConfigurationStore.JSON
                 .createObjectNode()
                 .put("name", "controlled_instruction")
                 .put("description", "")
-                .put("instructions", content)
-                .put("executionMode", "instruction_only")
-                .put("scriptsDeclared", false);
+                .put("instructions", content);
+    }
+
+    private static void assertUnified(JsonNode skill) {
+        assertEquals("skill", skill.path("type").asText());
+        for (String key : List.of("skillType", "executionMode", "scriptsDeclared", "legacyDigestLabel")) {
+            assertFalse(skill.has(key));
+            assertFalse(skill.path("manifest").has(key));
+        }
+    }
+
+    @Test
+    void plainAndLegacyInputsSaveOnlyTheUnifiedManifest() throws Exception {
+        var created = resources.agentResource(actor, node(Map.of(
+                "type", "skill", "name", "示例", "manifest", plainManifest("One"))));
+        assertUnified(created);
+        var updated = api.update(actor, id, node(Map.of(
+                "expectedRevision", 1, "manifest", plainManifest("Two"))));
+        assertUnified(updated);
+        for (long revision : List.of(1L, 2L)) {
+            var raw = db.read(c -> resources.get(c, actor, "agent-resource", id, revision, false));
+            assertUnified(raw);
+        }
+    }
+
+    @Test
+    void renamingAnOlderInlineSkillPreservesItsContentAndOriginalRevision() throws Exception {
+        var body = node(Map.of("type", "skill", "name", "旧名称", "manifest", manifest("Keep"),
+                "executionMode", "instruction_only", "scriptsDeclared", false));
+        var saved = db.tx(c -> resources.save(c, actor, "agent-resource", null, body, null));
+        String legacy = saved.path("id").asText();
+        var renamed = api.update(actor, legacy, node(Map.of("name", "新名称", "expectedRevision", 1)));
+        assertUnified(renamed);
+        assertEquals(plainManifest("Keep"), renamed.path("manifest"));
+        var raw = db.read(c -> resources.get(c, actor, "agent-resource", legacy, 1L, false));
+        assertEquals(saved.path("contentHash"), raw.path("contentHash"));
+        assertEquals(manifest("Keep"), raw.path("manifest"));
+    }
+
+    @Test
+    void historicalMarkersRemainInStorageOnlyAndCannotDetachAnArchive() throws Exception {
+        var old = manifest("Historic").put("legacyDigestLabel", "instruction")
+                .put("workspaceArchiveHash", "fixed");
+        var body = node(Map.of("type", "skill", "name", "包", "manifest", old,
+                "executionMode", "instruction_only", "scriptsDeclared", false));
+        var stored = db.tx(c -> resources.save(c, actor, "agent-resource", null, body, null));
+        String archive = stored.path("id").asText();
+        assertUnified(api.detail(actor, archive, null));
+        assertUnified(api.detail(actor, archive, 1L));
+        assertUnified(node(resources.versions(actor, "agent-resource", archive)).at("/items/0"));
+        var items = resources.privateLists(WorkspaceScope.member(actor), "agent-resource");
+        assertEquals(2, items.get("agent-resource").size());
+        items.get("agent-resource").forEach(RuntimeResourcesApiTest::assertUnified);
+        var edit = node(Map.of("expectedRevision", 1, "manifest", plainManifest("Replacement")));
+        assertEquals(409, assertThrows(ConfigurationStore.Failure.class,
+                () -> api.update(actor, archive, edit)).status);
+        var fixed = db.read(c -> resources.get(c, actor, "agent-resource", archive, null, false));
+        assertEquals(stored.path("contentHash"), fixed.path("contentHash"));
+        assertEquals(old, fixed.path("manifest"));
+    }
+
+    @Test
+    void malformedLegacyFlagsAndRuntimeFieldsNeverCreateOrReplaceResources() throws Exception {
+        for (var bad : List.of(
+                plainManifest("Bad").put("executionMode", "unknown"),
+                plainManifest("Bad").putNull("executionMode"),
+                plainManifest("Bad").put("scriptsDeclared", true),
+                plainManifest("Bad").put("scriptsDeclared", "false"),
+                plainManifest("Bad").putNull("scriptsDeclared"),
+                plainManifest("Bad").put("entrypoint", "main.py"),
+                plainManifest("Bad").put("policyVersionId", "other"),
+                plainManifest("Bad").put("packageHash", "untrusted"),
+                plainManifest("Bad").put("legacyDigestLabel", "script"),
+                plainManifest("Bad").put("extra", true))) {
+            var create = node(Map.of("type", "skill", "name", "无效", "manifest", bad));
+            var replace = node(Map.of("expectedRevision", 1, "manifest", bad));
+            assertEquals(400, assertThrows(ConfigurationStore.Failure.class,
+                    () -> resources.agentResource(actor, create)).status);
+            assertEquals(400, assertThrows(ConfigurationStore.Failure.class,
+                    () -> api.update(actor, id, replace)).status);
+        }
+        assertEquals(1, resources.list(actor, "agent-resource").size());
+        assertEquals(1, api.detail(actor, id, null).path("revision").asInt());
     }
 
     @Test

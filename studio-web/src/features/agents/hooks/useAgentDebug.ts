@@ -9,6 +9,7 @@ import type { AgentCompileResult, AgentRunView } from '@agent-studio/contracts/l
 import type { SessionFileInput } from '@agent-studio/contracts/legacy/agent/sandbox';
 import { closeAgentSandboxSession, usesPlatformPollingEngine } from '@/shared/api/runtimeApi';
 import { api, ApiError } from '@/shared/api/client';
+import { serviceUnavailable } from '@/shared/api/errorMessage';
 import { clientUuid } from '@/shared/lib/uuid';
 import { agentHref, commitStudioLocation, currentPathname, currentSearchParams, readStudioLocation, subscribeLocationChange } from '@/router';
 import type { AgentMessageView } from '@/features/agents/types';
@@ -170,8 +171,25 @@ type PendingSubmission={
   ticket?:RunSubmission;
   onConfirmed?:(id:string)=>void;
 };
+// The revision chooses this run's configuration. Only an unknown prior result forces a fresh conversation.
+export function nextAgentSubmission({applicationId,key,input,sessionId,newSession,deploymentId,applicationVersionId,scriptMode}: {
+  applicationId:string; key:string; input:string; sessionId?:string; newSession:boolean;
+  deploymentId?:string|null; applicationVersionId?:string; scriptMode?:ScriptMode;
+}): PendingSubmission {
+  if (!deploymentId && !applicationVersionId) throw new Error('请先保存并编译当前配置。');
+  return {
+    applicationId,deploymentId,key,
+    url:deploymentId ? `/agent-deployments/${deploymentId}/runs` : undefined,
+    body:{
+      ...(!deploymentId ? {applicationVersionId} : {}),
+      ...(!deploymentId && scriptMode ? {scriptMode} : {}),
+      ...(sessionId && !newSession ? {sessionId} : {}),
+      input,
+    },
+  };
+}
 type RunSubmission={
-  state?:'submitting'|'rejected';requestKey?:string;code?:string;
+  state?:'submitting'|'rejected'|'failed_before_start';requestKey?:string;code?:string;
   run:AgentRunView|null;accepted?:boolean;sessionId?:string;applicationVersionId?:string;
   receipt?:{studio?:{requestKey?:string};inputEventSeq?:string;inputEventId?:string};
 };
@@ -180,16 +198,20 @@ type RunSubmission={
 // An HTTP error while looking up the run (including 422) is not a rejection.
 class AdmissionRejected extends ApiError {}
 
+function submissionPath(request:PendingSubmission,sessionId:string,checkStart=false) {
+  const query=new URLSearchParams({requestKey:request.key});
+  if(request.deploymentId)query.set('deploymentId',request.deploymentId);
+  if(checkStart)query.set('checkStart','true');
+  return '/agent-sessions/'+encodeURIComponent(sessionId)+'/submission?'+query;
+}
+
 // The short POST acknowledges only a durable claim. A status read never submits input.
 export async function awaitAdmission(request:PendingSubmission, ticket:RunSubmission, signal:AbortSignal) {
   const {sessionId,applicationVersionId}=ticket;
-  if(!sessionId || !applicationVersionId || ticket.requestKey!==request.key ||
-    (request.body.sessionId && request.body.sessionId!==sessionId) ||
-    (request.body.applicationVersionId && request.body.applicationVersionId!==applicationVersionId))
+  if(!sessionId || typeof applicationVersionId!=='string' || !applicationVersionId.trim() || ticket.requestKey!==request.key ||
+    (request.body.sessionId && request.body.sessionId!==sessionId))
     throw new Error('提交信息与当前会话不符，请核对历史会话。');
-  const query=new URLSearchParams({requestKey:request.key});
-  if(request.deploymentId)query.set('deploymentId',request.deploymentId);
-  const path='/agent-sessions/'+encodeURIComponent(sessionId)+'/submission?'+query;
+  const path=submissionPath(request,sessionId);
   for(let i=0;i<30&&!signal.aborted;i++){
     const start=Date.now();
     const result=await api<RunSubmission>(path,{signal}).catch(()=>{
@@ -199,6 +221,7 @@ export async function awaitAdmission(request:PendingSubmission, ticket:RunSubmis
     if(result.requestKey!==request.key || result.sessionId!==sessionId)break;
     if(result.state==='rejected')
       throw new AdmissionRejected('消息未发送，请检查智能体配置后重试。',422,result.code);
+    if(result.applicationVersionId !== undefined && result.applicationVersionId !== applicationVersionId) break;
     if(result.accepted===true)return {...result,applicationVersionId};
     if(result.state!=='submitting')break;
     // A different server may have handled the POST. Bound the read rate on fast responses.
@@ -209,10 +232,14 @@ export async function awaitAdmission(request:PendingSubmission, ticket:RunSubmis
 
 export function confirmedInput(request:PendingSubmission, response:RunSubmission):InputReceipt|undefined {
   const {sessionId,receipt}=response;
-  const applicationVersionId=request.body.applicationVersionId ??
-    (request.url?.startsWith('/agent-deployments/') && typeof response.applicationVersionId === 'string'
-      ? response.applicationVersionId : undefined);
-  if(response.accepted!==true || !applicationVersionId || typeof sessionId!=='string' || !sessionId.trim()
+  // A stale tab may have submitted an older revision. Bind the input event to the actual
+  // version accepted by the server. Legacy debug responses omitted this field.
+  if (!request.body.applicationVersionId && !request.url?.startsWith('/agent-deployments/')) return;
+  const applicationVersionId=response.applicationVersionId ?? request.body.applicationVersionId;
+  if(response.accepted!==true || typeof applicationVersionId!=='string' || !applicationVersionId.trim()
+    || (request.ticket && request.ticket.applicationVersionId!==applicationVersionId)
+    || (response.requestKey!==undefined && response.requestKey!==request.key)
+    || typeof sessionId!=='string' || !sessionId.trim()
     || (request.body.sessionId && request.body.sessionId!==sessionId) || receipt?.studio?.requestKey!==request.key
     || typeof receipt.inputEventSeq!=='string' || !/^[1-9]\d{0,18}$/.test(receipt.inputEventSeq)
     || (receipt.inputEventId!==undefined && (typeof receipt.inputEventId!=='string' || !receipt.inputEventId.trim()))) return;
@@ -220,7 +247,7 @@ export function confirmedInput(request:PendingSubmission, response:RunSubmission
 }
 
 // A session may be shared by clients submitting identical input. Only the persisted
-// input event inside the submitted version can establish ownership.
+// input event inside the accepted version can establish ownership.
 export function matchInputRun(receipt:InputReceipt,runs:AgentRunView[]) {
   const matches=runs.filter(item=>item.sessionId===receipt.sessionId &&
     item.applicationVersionId===receipt.applicationVersionId && item.inputEventSeq===receipt.inputEventSeq);
@@ -255,18 +282,31 @@ async function readDebugRunLink(applicationId:string,runId:string,signal:AbortSi
   return items;
 }
 
-async function lookupInputRun(request:PendingSubmission,signal?:AbortSignal) {
-  if(!request.receipt)return;
-  const items=await readSessionRuns(request.applicationId,request.receipt.sessionId,request.deploymentId,signal);
-  const next=matchInputRun(request.receipt,items);
+async function lookupInputRun(request:PendingSubmission,signal:AbortSignal,checkStart:boolean) {
+  const receipt=request.receipt;
+  if(!receipt)return;
+  const items=await readSessionRuns(request.applicationId,receipt.sessionId,request.deploymentId,signal);
+  signal.throwIfAborted();
+  const next=matchInputRun(receipt,items);
   if(next) return {next,items};
+  // Only check a missing start. Conflicting run evidence remains unresolved.
+  if(!checkStart || !receipt.inputEventId || items.some(item=>
+    item.inputEventSeq===receipt.inputEventSeq || item.inputEventId===receipt.inputEventId))return;
+  const result=await api<RunSubmission>(submissionPath(request,receipt.sessionId,true),{signal,cache:'no-store'});
+  signal.throwIfAborted();
+  if(result.state==='failed_before_start' && result.run===null && result.requestKey===request.key &&
+    result.sessionId===receipt.sessionId && result.applicationVersionId===receipt.applicationVersionId &&
+    result.accepted===true && result.receipt?.studio?.requestKey===request.key &&
+    result.receipt.inputEventSeq===receipt.inputEventSeq && result.receipt.inputEventId===receipt.inputEventId)
+    return {failedBeforeStart:receipt};
 }
-type LocalAgentSubmission=LocalSubmission&{scope:string;displaySessionId?:string;createdAt:string;knownRunIds:string[]};
+type LocalAgentSubmission=Omit<LocalSubmission,'phase'>&{phase:LocalSubmission['phase']|'failed_before_start';scope:string;displaySessionId?:string;createdAt:string;knownRunIds:string[]};
+const acceptedWithoutRun = '请求已接收，暂未查到对应的运行记录。';
 type Selection={deploymentId?:string|null;applicationId:string|null;sessionId:string|null|undefined;runId:string|null};
 export const selectedAgentSession=(params:URLSearchParams)=>params.get('session')==='new'?null:params.get('session')??undefined;
 const selectionFromUrl=(applicationId:string|null):Selection=>{const params=currentSearchParams();return {applicationId,deploymentId:params.get('deployment'),sessionId:selectedAgentSession(params),runId:params.get('run')};};
 
-export function useAgentDebug(applicationId:string|null,revision:number,deploymentId?:string|null,options:{enabled?:boolean; scopedSessions?:boolean;releaseId?:string|null;inspectEvents?:boolean}={}) {
+export function useAgentDebug(applicationId:string|null,revision:number,deploymentId?:string|null,options:{draftVersionId?:string;enabled?:boolean; scopedSessions?:boolean;releaseId?:string|null;inspectEvents?:boolean}={}) {
   const client=useQueryClient(),observed=options.enabled!==false;
   // A deployment can point at a different release after publication or rollback.
   const scope=JSON.stringify([applicationId,deploymentId,options.releaseId]);
@@ -276,6 +316,8 @@ export function useAgentDebug(applicationId:string|null,revision:number,deployme
   const selected=selection.applicationId===applicationId&&(selection.deploymentId??null)===(deploymentId??null)?selection:{applicationId,deploymentId,sessionId:undefined,runId:null};
   const [submitting,setSubmitting]=useState(false),[cancelPending,setCancelPending]=useState(false),[closingSandbox,setClosingSandbox]=useState(false),[error,setError]=useState(''),[disconnectedRunId,setDisconnectedRunId]=useState<string|null>(null);
   const pendingByScope=useRef(new Map<string,PendingSubmission>());
+  const reconciliation=useRef<AbortController|null>(null);
+  useEffect(()=>()=>reconciliation.current?.abort(),[scope,observed,selected.sessionId,selected.runId]);
   const pending=pendingByScope.current.get(scope);
   const submittingRef=useRef(false),compiled=useRef(new Map<string,AgentCompileResult>());
   const [localSubmissions,setLocalSubmissions]=useState<LocalAgentSubmission[]>([]);
@@ -449,6 +491,17 @@ export function useAgentDebug(applicationId:string|null,revision:number,deployme
       if(isCurrent()) setError('');
     }
   };
+  const resolveLookup=(request:PendingSubmission,match:NonNullable<Awaited<ReturnType<typeof lookupInputRun>>>)=>{
+    if(match.next){acceptRun(match.next,request,match.items);return true;}
+    // The user message was delivered. Keep it visible, with one standard service alert.
+    const {sessionId}=match.failedBeforeStart;
+    pendingByScope.current.delete(scope);
+    confirmSubmission(request,sessionId);
+    updateLocal(request.key,{phase:'failed_before_start',displaySessionId:sessionId,error:undefined});
+    setSelection({applicationId:request.applicationId,deploymentId,sessionId,runId:null});
+    setError(serviceUnavailable);
+    return false;
+  };
   useEffect(()=>{
     if(!polling)return;
     const controller=new AbortController();
@@ -457,15 +510,14 @@ export function useAgentDebug(applicationId:string|null,revision:number,deployme
     let timer:ReturnType<typeof setTimeout>|undefined;
     const poll=async(attempt:number)=>{
       if(controller.signal.aborted || pendingByScope.current.get(scope)!==polling)return;
-      const match=await lookupInputRun(polling,signal).catch(()=>undefined);
-      if(controller.signal.aborted || pendingByScope.current.get(scope)!==polling)return;
-      if(match){acceptRun(match.next,polling,match.items);return;}
+      const match=await lookupInputRun(polling,signal,attempt===waits.length).catch(()=>undefined);
+      if(controller.signal.aborted || !isCurrent() || pendingByScope.current.get(scope)!==polling)return;
+      if(match){resolveLookup(polling,match);return;}
       if(!signal.aborted && attempt<waits.length){
         timer=setTimeout(()=>void poll(attempt+1),waits[attempt]);
         return;
       }
-      updateLocal(polling.key,{phase:'unknown',error:`请求编号 ${polling.key}`});
-      setError('请求已接收，暂未找到唯一匹配的运行。可稍后核对本次提交，不会重新派发。');
+      updateLocal(polling.key,{phase:'unknown',error:acceptedWithoutRun});
     };
     void poll(0);
     return()=>{controller.abort();clearTimeout(timer);};
@@ -488,22 +540,22 @@ export function useAgentDebug(applicationId:string|null,revision:number,deployme
         if(matched){acceptRun(matched,request);return true;}
         const displaySessionId=request.body.sessionId ?? response.sessionId;
         const verified=!!request.receipt;
-        updateLocal(request.key,{phase:verified?'accepted':'unknown',displaySessionId,error:verified?undefined:`请求已接收，运行归属尚未确认。请求编号 ${request.key}`});
+        updateLocal(request.key,{phase:verified?'accepted':'unknown',displaySessionId,error:verified?undefined:acceptedWithoutRun});
         if(isCurrent()){
           setSelection({applicationId:request.applicationId,deploymentId,sessionId:displaySessionId,runId:null});
-          if(!verified){setError('请求已接收，本次运行尚未确认。请保留请求编号并核对运行记录，不会重新派发。');refresh();}
+          if(!verified)refresh();
         }
       }else throw new Error('执行服务未返回接收确认');
       return true;
     }catch(cause){
       const unknown=isAgentSubmissionUnknown(cause),message=executionErrorText(cause);
-      updateLocal(request.key,{phase:unknown?'unknown':'failed',error:unknown?`请求编号 ${request.key}`:message});
-      if(isCurrent()){setError(`${message}${unknown?' 提交结果尚未确认，请核对本次提交。':''}`);}
+      updateLocal(request.key,{phase:unknown?'unknown':'failed',error:unknown?undefined:message});
+      if(isCurrent()&&!unknown)setError(message);
       if(!unknown&&pendingByScope.current.get(scope)===request)pendingByScope.current.delete(scope);
       return unknown ? undefined : false;
     }
   };
-  const send=async(input:string,files:SessionFileInput={},scriptMode?:ScriptMode,bindFirstSession?:(id:string)=>void,clearSubmittedFiles?:()=>void)=>{
+  const send=async(input:string,files:SessionFileInput={},scriptMode?:ScriptMode,bindFirstSession?:(id:string)=>void,clearSubmittedFiles?:()=>void,forceNewSession=false)=>{
     if(!observed||!applicationId||submittingRef.current||sessionBusy||!input.trim())return false;
     if(pendingByScope.current.has(scope)){setError('仍有未确认的提交，请先核对本次提交。');return false;}
     const key=clientUuid(),cacheKey=`${applicationId}:${revision}`;
@@ -511,15 +563,23 @@ export function useAgentDebug(applicationId:string|null,revision:number,deployme
     submittingRef.current=true;setSubmitting(true);setError('');
     // A rejected attempt belongs to the composer, not the persisted conversation.
     // Dismiss that feedback when sending again in the same session.
-    setLocalSubmissions(items=>[...items.filter(item=>!(item.phase==='failed' && item.scope===scope && item.displaySessionId===sessionId)),
+    setLocalSubmissions(items=>[...items.filter(item=>!((item.phase==='failed'||item.phase==='failed_before_start') && item.scope===scope && item.displaySessionId===sessionId)),
       {id:key,text:input,phase:deploymentId?'sending':'preparing',scope,displaySessionId:sessionId,createdAt:new Date().toISOString(),knownRunIds:orderedRuns.map(item=>item.id)}]);
     try{
-      let version=deploymentId?undefined:compiled.current.get(cacheKey);
-      if(!deploymentId&&!version){version=await api<AgentCompileResult>(`/agent-applications/${applicationId}/compile`,{method:'POST',body:JSON.stringify({expectedRevision:revision})});if(version.sourceDraftRevision!==revision)throw new Error('编译结果与当前已保存配置不一致，请重新读取配置');compiled.current.set(cacheKey,version);}
-      const sameVersion = !version || run?.applicationVersionId === version.versionId;
-      if (scriptMode === 'full' && sessionId && !continuation.newSession && !sameVersion)
-        throw new Error('当前会话与编译版本不一致，请新建会话并重新选择权限策略。');
-      const request:PendingSubmission={applicationId,deploymentId,key,url:deploymentId?`/agent-deployments/${deploymentId}/runs`:undefined,body:{...(version?{applicationVersionId:version.versionId}:{}),...(!deploymentId&&scriptMode?{scriptMode}:{}),...(sessionId&&!continuation.newSession&&sameVersion?{sessionId}:{}),input}};
+      let versionId = deploymentId ? undefined : options.draftVersionId ?? compiled.current.get(cacheKey)?.versionId;
+      if (!deploymentId && !versionId) {
+        // Earlier draft responses have no version ID.
+        const version = await api<AgentCompileResult>(`/agent-applications/${applicationId}/compile`, {
+          method:'POST', body:JSON.stringify({expectedRevision:revision}),
+        });
+        if (version.sourceDraftRevision !== revision) throw new Error('编译结果与当前已保存配置不一致，请重新读取配置');
+        compiled.current.set(cacheKey, version);
+        versionId = version.versionId;
+      }
+      const request=nextAgentSubmission({
+        applicationId,deploymentId,key,input,sessionId,scriptMode,
+        applicationVersionId:versionId,newSession:forceNewSession||continuation.newSession,
+      });
       request.onConfirmed=id=>{
         clearSubmittedFiles?.();
         if(request.body.scriptMode && !request.body.sessionId)bindFirstSession?.(id);
@@ -529,17 +589,21 @@ export function useAgentDebug(applicationId:string|null,revision:number,deployme
     finally{submittingRef.current=false;setSubmitting(false);}
   };
   const reconcileSubmission=async()=>{
-    const request=pendingByScope.current.get(scope);if(!request||!isCurrent()||submittingRef.current)return false;
+    const request=pendingByScope.current.get(scope);if(!request||!observed||!isCurrent()||submittingRef.current||polling)return false;
+    const controller=new AbortController();
+    reconciliation.current=controller;
+    const stale=()=>controller.signal.aborted||!isCurrent()||pendingByScope.current.get(scope)!==request;
     submittingRef.current=true;setSubmitting(true);setError('');
     try{
       if(request.ticket&&!request.receipt){
-        const result=await awaitAdmission(request,request.ticket,AbortSignal.timeout(8000));
+        const result=await awaitAdmission(request,request.ticket,AbortSignal.any([controller.signal,AbortSignal.timeout(8000)]));
+        if(stale())return false;
         request.receipt=confirmedInput(request,result);
       }
       if(request.receipt){
-        const match=await lookupInputRun(request);
-        if(!isCurrent()||pendingByScope.current.get(scope)!==request)return false;
-        if(match){acceptRun(match.next,request,match.items);return true;}
+        const match=await lookupInputRun(request,controller.signal,true);
+        if(stale())return false;
+        if(match)return resolveLookup(request,match);
       }else if(options.scopedSessions){
         await client.invalidateQueries({queryKey:['agent-debug-sessions',request.applicationId]});
         if(request.body.sessionId) await client.invalidateQueries({
@@ -547,23 +611,27 @@ export function useAgentDebug(applicationId:string|null,revision:number,deployme
         });
       }else{
         // Without a persisted receipt history is only for inspection.
-        const response=await api<{items:AgentRunView[]}>(`/agent-applications/${request.applicationId}/runs`);
+        const response=await api<{items:AgentRunView[]}>(`/agent-applications/${request.applicationId}/runs`,{signal:controller.signal});
+        if(stale())return false;
         client.setQueryData(['agent-runs',request.applicationId],response.items);
       }
-      if(isCurrent())setError('尚无法确认原提交。请核对历史会话或联系管理员查看运行记录。系统不会自动重发。');return false;
+      if(stale())return false;
+      updateLocal(request.key,{phase:'unknown',error:request.receipt ? acceptedWithoutRun : '尚无法确认原提交，请稍后再核对。'});
+      return false;
     }catch(cause){
-      if(cause instanceof AdmissionRejected && pendingByScope.current.get(scope)===request){
+      if(stale())return false;
+      if(cause instanceof AdmissionRejected){
         pendingByScope.current.delete(scope);
         const message=executionErrorText(cause);
         updateLocal(request.key,{phase:'failed',error:message});
         if(isCurrent())setError(message);
-      }else if(isCurrent())setError('暂时无法核对结果。请稍后再查，系统不会重发原请求。');
+      }else updateLocal(request.key,{phase:'unknown',error:'暂时无法核对提交结果，请稍后再查。'});
       return false;
     }
-    finally{submittingRef.current=false;setSubmitting(false);}
+    finally{reconciliation.current=null;submittingRef.current=false;setSubmitting(false);}
   };
   const cancel=async()=>{if(!run||cancelPending||!isAgentRunActive(run.status)||run.status==='cancel_requested')return;setCancelPending(true);setError('');try{await api(`/agent-runs/${run.id}/cancel?sessionId=${encodeURIComponent(run.sessionId)}`,{method:'POST',body:'{}'});refresh();}catch(cause){setError('取消结果尚未确认。请刷新执行详情，核对运行状态。');}finally{setCancelPending(false);}};
-  const newSession=()=>{if(submittingRef.current)return;setLocalSubmissions(items=>items.filter(item=>item.scope!==scope));const abandoned=pendingByScope.current.get(scope)?.key;pendingByScope.current.delete(scope);setSelection({applicationId,deploymentId,sessionId:null,runId:null});setError(abandoned?`原提交 ${abandoned} 的结果仍需在运行记录核对。新会话不会重新执行该请求。`:'');setDisconnectedRunId(null);const params=currentSearchParams();params.delete('run');params.set('session','new');const currentLoc=readStudioLocation(currentPathname(),window.location.search);commitStudioLocation(agentHref(currentLoc.agentView,params,currentLoc.navigationPage),true);};
+  const newSession=()=>{if(submittingRef.current)return;setLocalSubmissions(items=>items.filter(item=>item.scope!==scope));const abandoned=pendingByScope.current.get(scope)?.key;pendingByScope.current.delete(scope);setSelection({applicationId,deploymentId,sessionId:null,runId:null});setError(abandoned?'请在运行记录中核对上次提交。':'');setDisconnectedRunId(null);const params=currentSearchParams();params.delete('run');params.set('session','new');const currentLoc=readStudioLocation(currentPathname(),window.location.search);commitStudioLocation(agentHref(currentLoc.agentView,params,currentLoc.navigationPage),true);};
   const forgetSession=(id:string)=>{
     setLocalSubmissions(items=>items.filter(item=>item.displaySessionId!==id));
     const prefix=['agent-runs',applicationId];
@@ -582,7 +650,7 @@ export function useAgentDebug(applicationId:string|null,revision:number,deployme
   const continuationNotice=continuation.newSession?'上一轮结果未知，本次发送将开启新会话，不会重试上一轮。涉及写入操作请先核对原操作。':undefined;
   const outsideApplication=selected.runId&&runsQuery.isSuccess&&!requestedRun?new Error('当前应用的会话中不存在此 Run，请重新选择运行记录。'):null;
   const messageRuns=pendingForSession&&(!selected.runId||pendingForSession.knownRunIds.includes(selected.runId))?sessionRuns.filter(item=>pendingForSession.knownRunIds.includes(item.id)):sessionRuns;
-  const localMessages:AgentMessageView[]=localSubmissions.filter(item=>item.scope===scope&&item.displaySessionId===sessionId).map(item=>({id:item.id,sequence:'0',role:'user',content:item.text,createdAt:item.createdAt,deliveryState:item.phase,deliveryMessage:item.error}));
+  const localMessages:AgentMessageView[]=localSubmissions.filter(item=>item.scope===scope&&item.displaySessionId===sessionId).map(item=>({id:item.id,sequence:'0',role:'user',content:item.text,createdAt:item.createdAt,deliveryState:item.phase==='failed_before_start'?undefined:item.phase,deliveryMessage:item.error}));
   const closeSandboxSession=async()=>{if(!sessionId||closingSandbox||submittingRef.current||sessionBusy)return false;setClosingSandbox(true);setError('');try{await closeAgentSandboxSession(sessionId);newSession();return true;}catch(cause){setError(executionErrorText(cause));return false;}finally{setClosingSandbox(false);}};
   return {run,runs:orderedRuns,sessionId,events,toolReview,progress:run?.id===selectedRunId&&!pendingForSession?latestPlanProgress(run,sessionId,events):undefined,messages:[...agentRunMessages(messageRuns,run?.id,events,options.scopedSessions ? {preview:preview && preview.sessionId===sessionId ? preview.value : undefined} : undefined),...localMessages],submitting:submitting||!!polling,cancelPending,closingSandbox,submissionUnknown:!!pending&&localSubmissions.some(item=>item.id===pending.key&&(item.phase==='unknown'||(item.phase==='accepted'&&!polling))),sessionBusy,continuationNotice,error,loadError:emptySession?null:runsQuery.error||runQuery.error||outsideApplication,eventsError:eventsQuery.error,loading:!emptySession&&!polling&&runsQuery.isPending,eventsLoading:needEvents&&eventsQuery.isPending&&!!selectedRunId,reconnecting:active&&disconnectedRunId===selectedRunId,send,cancel,closeSandboxSession,refresh,newSession,selectSession,forgetSession,selectRun:setRunSelection,reconcileSubmission};
 }

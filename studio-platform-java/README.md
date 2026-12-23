@@ -26,26 +26,33 @@ Spring Boot 4.0.4 平台服务，管理平台配置、账户、租户/空间、�
 
 访问日志中 `dbScope=handler` 统计当前处理线程的 JDBC 借用、连接等待与持有时间、执行次数、失败、提交和回滚尝试。批量执行一次记为一次，后台任务单独运行。池状态是采样时的全池值，缺少指标时显示 `dbPool=not_collected`。这些字段不记录 SQL 原文、参数或登录内容。
 
-## 最近运行摘要缓存
+## 最近运行和 MCP 目录摘要缓存
 
 工作台对每次请求先校验成员身份，再按租户、空间和用户查最近运行。默认不保存跨请求摘要。启用后，平台从 Redis 读取 AES-256-GCM 加密的摘要。正常结果最多缓存 5 秒，来源部分失败或不可用时最多 2 秒。超过 256 KiB 的摘要不缓存。过期、认证失败、Redis 连接或写入异常均不会阻断来源读取。进程内只合并同时进行的相同范围读取，完成即释放。运行真相仍由执行服务提供。
+
+MCP 列表和工作台首屏先校验 MySQL 中的当前身份和资源版本，再批量读取加密摘要。每条最多 8 KiB，按不可变版本隔离，最长保留 24 小时。未命中的版本统一回库校验，Redis 故障不会阻止读取。遇到 `mcp_summary_cache_unavailable` 时检查受保护连接与专用键权限。连接、编辑和调试始终使用实际配置。
 
 仅给平台设置 `STUDIO_PLATFORM_REDIS_FILE`，指向服务用户持有的普通 JSON 文件，权限 `0600`，最大 16 KiB。配置错误会阻止启动。字段如下。
 
 | 字段 | 要求 |
 |---|---|
-| `host`、`port`、`tls` | 主机名或 IP、整数端口、布尔值。仅 `127.0.0.1` 和 `::1` 可关闭 TLS。远端证书须受 JVM 信任且主机名匹配 |
-| `username`、`password` | ACL 用户名可省略，密码必填。按环境限制到 `<prefix>:platform:recent:v1:*`，授权 `GETRANGE`、`SET`、`DEL` 和连接检查所需的 `PING` |
+| `host`、`port`、`tls` | 主机名或 IP、整数端口、布尔值。回环地址可关闭 TLS。远端默认要求 TLS，证书须受 JVM 信任且主机名匹配 |
+| `allowPlaintextForTest` | 默认关闭。仅在 `STUDIO_ENV=test`、`tls=false` 且指定非 `default` 的 ACL 用户时，设为 `true` 才允许远端明文连接。认证信息会明文传输 |
+| `username`、`password` | ACL 用户名可省略，密码必填。最近运行限制在 `<prefix>:platform:recent:v1:*`，MCP 列表限制在 `<prefix>:platform:mcp-summary:1:*`。最近运行需要 `GETRANGE`、`SET`、`DEL`，MCP 摘要需要 `GETRANGE`、`SET`，连接检查需要 `PING` |
 | `prefix` | 每个环境独立的前缀，以字母或数字开头，允许字母、数字、下划线和短横线，最长 48 字符 |
 | `keyBase64` | 平台缓存专用的随机 32 字节密钥，经标准 Base64 编码。同一环境的平台副本共享，独立于其他服务和登录凭据 |
 
 通过私密文件更换密码或密钥并重启平台。轮换加密密钥时同步更换前缀，旧摘要自然过期。取消变量并重启即可关闭缓存，无需清库。
 
-合成联调可给专用测试实例配置 `STUDIO_PLATFORM_TEST_REDIS_FILE`，格式与上表相同。由仓库根目录运行 `./mvnw -pl studio-platform-java -am -Dsurefire.failIfNoSpecifiedTests=false -Dtest=RedisConfigurationTest,SingleFlightTest,StudioDirectoryApiTest,RecentRunsCacheTest,RecentRunsUnavailableTest test`。未设置测试文件时跳过真实 Redis 案例。
+合成联调可给专用测试实例配置 `STUDIO_PLATFORM_TEST_REDIS_FILE`，格式与上表相同。由仓库根目录运行 `./mvnw -pl studio-platform-java -am -Dsurefire.failIfNoSpecifiedTests=false -Dtest=RedisConfigurationTest,SingleFlightTest,StudioDirectoryApiTest,RecentRunsCacheTest,RecentRunsUnavailableTest,McpDirectoryCacheTest test`。未设置测试文件时跳过真实 Redis 案例。
 
 ## 评测工作台代理
 
-默认关闭。测试预览需同时设置 `STUDIO_EVAL_PROXY_ENABLED=true`、`STUDIO_EVAL_URL=http://127.0.0.1:18117` 和私密的 `STUDIO_EVAL_SERVICE_TOKEN`。生成至少 32 字符的随机令牌，评测端只配置对应 SHA-256 摘要。浏览器不接触令牌。停用时关闭开关并重启平台。
+默认关闭。启用时设置 `STUDIO_EVAL_PROXY_ENABLED=true` 和独立的 `STUDIO_EVAL_SERVICE_TOKEN`，评测端只配置对应 SHA-256 摘要。浏览器不接触令牌。停用时关闭开关并重启平台。
+
+同机默认通过回环访问[共享端口](../studio-deploy/application.yaml)。跨机时在平台受信部署配置里指定 `STUDIO_EVAL_URL`，如 `https://evaluation.example.org`，只接受 HTTPS 源站，禁止路径、账号、查询参数和重定向。评测端的 TLS 入口、对端地址限制及密钥轮换见[部署说明](../studio-deploy/README.md#评测链路的容器配置)。
+
+[application.yaml](src/main/resources/application.yaml) 管理平台代理、连接池、生成和评测预算。内置智能体详情与执行共用 `STUDIO_EVAL_SEED_PROMPT`、`STUDIO_EVAL_JUDGE_PROMPT`。可通过 `SPRING_CONFIG_ADDITIONAL_LOCATION` 提供外部 YAML，重启生效，无需重新打包。输出须符合[机评契约](../studio-contracts/schemas/evaluation-agent.v1.schema.json)。
 
 工作台登录后，当前租户及空间的所有有效成员均可经 `/api/eval/v1/` 访问本空间的评测集、实验、审核、模板和 Skills 评测。写入沿用来源和 `X-Studio-Request: 1` 检查。平台按会话重建用户、租户和空间，审核人取当前用户。导出只允许 `GET /api/eval/v1/suites/{id}/export?format=promptfoo_yaml`。不转发浏览器 Cookie、授权头或自报身份。
 
@@ -138,6 +145,7 @@ STUDIO_MODEL_PIN_DIRECTORY="$VERIFIED" java -jar "$JAR" model-snapshots apply-fr
 | 空间 | `/api/me/contexts`、`context` | 切换空间轮换 Cookie，检查新空间成员资格 |
 | 管理 | `/api/platform/tenants`、`/api/tenants/:id/workspaces`、`members`、空间成员与候选人 | 平台/租户/空间管理员分离；最后管理员保护 |
 | 账号管理 | `/api/admin/members`、`/api/admin/sessions/revoke` | 只在授权租户/空间内生效 |
+| Agent 网关 | `GET /api/settings/agent-gateway` | 仅当前空间有效成员中的平台管理员可读。实时读取主运行网关的[访问、白名单和限流策略](../studio-contracts/schemas/agent-gateway-policy.v1.schema.json)，模型端点仅展示脱敏源站。网关未配置、读取失败或响应异常时返回 `503 AGENT_GATEWAY_UNAVAILABLE` |
 | 模型资源 | `/api/providers`、`credentials`、`deployments`、`provider-connections/custom` | 按用户及空间私有；凭据加密；固定历史版本 |
 | 公共目录 | `/api/provider-catalog`、`:id/preview`、`:id/import` | 目录版本固定；幂等原子导入；不会自动调用厂商 |
 | 参数 | `/api/deployments/:id/parameter-settings`、`parameter-defaults`、`/api/agent-model-options` | 保留 0 值；结构/范围/版本校验；普通模型配置不被工具核实状态阻断 |

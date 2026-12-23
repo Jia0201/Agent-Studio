@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.identity.Passwords;
 import io.agentstudio.platform.persistence.ConfigurationStore;
+import io.agentstudio.platform.validation.DirectoryPageSize;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -38,11 +39,11 @@ public final class PromptListing {
                         .contains(operation)) throw fail(400, "INVALID_PROMPT_FILTER");
         int limit;
         try {
-            limit = Integer.parseInt(query.getOrDefault("limit", "24"));
+            limit = Integer.parseInt(query.getOrDefault("limit", DirectoryPageSize.DEFAULT_TEXT));
         } catch (Exception e) {
             throw fail(400, "INVALID_PAGE_LIMIT");
         }
-        if (limit < 1 || limit > 100) throw fail(400, "INVALID_PAGE_LIMIT");
+        if (limit < 1 || limit > DirectoryPageSize.MAX) throw fail(400, "INVALID_PAGE_LIMIT");
         String expr =
                 switch (sort) {
                     case "name" -> "LOWER(JSON_VALUE(v.body_json,'$.name'))";

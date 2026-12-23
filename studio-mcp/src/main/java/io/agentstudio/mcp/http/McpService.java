@@ -13,6 +13,7 @@ import io.modelcontextprotocol.spec.McpSchema;
 import jakarta.servlet.http.*;
 
 import org.apache.catalina.startup.Tomcat;
+import org.apache.coyote.AbstractProtocol;
 
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -104,6 +105,22 @@ public final class McpService extends HttpServlet implements AutoCloseable {
         return tomcat.getConnector().getLocalPort();
     }
 
+    private Map<String, Object> managementPolicy() {
+        if (!(tomcat.getConnector().getProtocolHandler() instanceof AbstractProtocol<?> protocol))
+            throw new McpFailure("MCP_POLICY_UNAVAILABLE");
+        var address = protocol.getAddress();
+        String scope = address == null || address.isAnyLocalAddress()
+                ? "any" : address.isLoopbackAddress() ? "loopback" : "specific";
+        var policy = new LinkedHashMap<>(gateway.managementPolicy(approvedPolicies));
+        policy.put("listener", Map.of(
+                "port", port(),
+                "bindScope", scope,
+                "maxThreads", protocol.getMaxThreads(),
+                "maxConnections", protocol.getMaxConnections(),
+                "connectionTimeoutMs", protocol.getConnectionTimeout()));
+        return policy;
+    }
+
     @Override
     protected void service(HttpServletRequest request, HttpServletResponse response)
             throws java.io.IOException {
@@ -142,6 +159,19 @@ public final class McpService extends HttpServlet implements AutoCloseable {
                 if (capabilities == null
                         || !capabilities.service(request.getHeader("Authorization"))) {
                     reply(response, 401, Map.of("error", "UNAUTHENTICATED"));
+                    return;
+                }
+                if (path.equals("/internal/v1/management/policy")) {
+                    if (!request.getMethod().equals("GET")) {
+                        response.setHeader("Allow", "GET");
+                        reply(response, 405, Map.of("error", "METHOD_NOT_ALLOWED"));
+                        return;
+                    }
+                    if (request.getQueryString() != null
+                            || request.getContentLengthLong() > 0
+                            || request.getHeader("Transfer-Encoding") != null)
+                        throw new McpFailure("INVALID_MANAGEMENT_REQUEST");
+                    reply(response, 200, managementPolicy());
                     return;
                 }
                 if (!request.getMethod().equals("POST")) {
@@ -310,6 +340,7 @@ public final class McpService extends HttpServlet implements AutoCloseable {
                                 "IDEMPOTENCY_CONFLICT",
                                 "TOOL_RESULT_UNKNOWN" ->
                                 409;
+                        case "MCP_POLICY_UNAVAILABLE" -> 503;
                         default -> 400;
                     };
             reply(response, status, Map.of("error", e.code));

@@ -8,6 +8,7 @@ import { hashKey } from '@tanstack/react-query';
 import type { AgentRuntimeId } from '@/shared/api/runtimeApi';
 import { executionError, initialExecution, type ExecutionDraft } from '@/features/agents/creation/execution';
 import { runtimeSettingError } from '@/features/agents/creation/nativeContext';
+import { modelRoleError } from '@/features/agents/creation/modelRoles';
 import type { SessionFileInput, SessionFileResult, SessionIsolationMode } from '@agent-studio/contracts/legacy/agent/sandbox';
 
 export const modes = {
@@ -37,9 +38,14 @@ export function builderContextScope(draft: Draft, isolation?: SessionIsolationMo
     managed:!!(draft.memoryResourceIds.length || draft.execution?.members.length),
   };
 }
-export function builderExecutionError(draft: Draft, isolation?: SessionIsolationMode) {
+export function builderExecutionError(draft: Draft, isolation?: SessionIsolationMode, models?: ModelOptions['models']) {
+  const runtime = draft.runtime ?? 'agentscope';
+  const available = models?.filter(m => !m.runtimes || m.runtimes.includes(runtime));
   return executionError(draft.execution)
-    || runtimeSettingError(draft.execution ?? initialExecution(), builderContextScope(draft, isolation));
+    || runtimeSettingError(draft.execution ?? initialExecution(), builderContextScope(draft, isolation))
+    || modelRoleError(draft.execution?.modelRoles,available)
+    || (available && draft.execution?.members.some(m => m.deploymentId && !available.some(a=>a.id===m.deploymentId))
+      ? '请重新选择成员的执行模型。' : '');
 }
 export type { BuilderRecord };
 export type Turn = SessionFileResult & {
@@ -95,7 +101,7 @@ export const draftChanged = ({ draft, saved }: Session) => !saved || changedFiel
 
 const errors: Record<string, string> = {
   ...chatModelErrors,
-  BUILDER_CONTEXT_TOO_LARGE: '当前需求和草稿较长，请精简消息或系统提示词后再发送。',
+  BUILDER_CONTEXT_TOO_LARGE: '当前需求和草稿较长，请精简消息或主智能体描述后再发送。',
   BUILDER_NO_CHANGES: '此配置已保存，没有新的修改。',
   BUILDER_NOTHING_TO_UNDO: '当前没有可以撤销的修改，请核对最新会话。',
   BUILDER_NOT_PENDING: '当前没有待确认的修改，请核对最新会话。',

@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Workbench } from '@/features/playground/Workbench';
+import { instantiateScenario, SCENARIOS, validateQuestions } from '../decisionDraft';
 import type { Credential, Deployment, Provider } from '@/shared/api/client';
 
 vi.mock('@/features/playground/DebugPanel', () => ({ DebugPanel: () => null }));
@@ -162,6 +163,29 @@ function renderWorkbench(route: 'chat' | 'image' | 'audio' | 'video' | 'decision
 }
 
 describe('Session Assets removal, Media Studio UI, and JEV Decision Testbench', () => {
+  it('rejects incomplete and overlapping advanced rules before object keys can overwrite each other', () => {
+    const {questions} = instantiateScenario(SCENARIOS[0]);
+    const [route, score] = questions;
+    expect(validateQuestions(questions)).toBe('');
+    expect(validateQuestions([route, {...score, id:' route '}])).toContain('重复');
+    expect(validateQuestions([{...route, id:'__proto__'}])).toContain('保留名称');
+    expect(validateQuestions([{...route, options:[route.options[0], route.options[0]]}])).toContain('重名');
+    expect(validateQuestions([{...score, levels:['低', ' ']}])).toContain('第 2 个评分等级');
+    expect(validateQuestions([{...score, levels:Array(11).fill('高')}])).toContain('2 至 10');
+  });
+
+  it('retains the input when a vendor returns an unrecognized choice', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json({
+      deploymentId:jevDeployment.id, answers:{decision:{choice:'missing'}},
+    })));
+    await renderWorkbench('decision');
+    await flush(() => [...host.querySelectorAll('button')].find(b => b.textContent === '填入示例')!.click());
+    await flush(() => host.querySelector<HTMLButtonElement>('.decision-run-btn')!.click());
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('没有返回有效的候选项');
+    expect(host.querySelector('.decision-winner')).toBeNull();
+    expect(host.querySelectorAll('.decision-option')).toHaveLength(3);
+  });
+
   it('removes Session Assets UI from chat and media workbenches', async () => {
     for (const route of ['chat', 'image', 'audio', 'video'] as const) {
       await renderWorkbench(route);
@@ -180,6 +204,41 @@ describe('Session Assets removal, Media Studio UI, and JEV Decision Testbench', 
     expect(host.querySelector('.media-section-card')).not.toBeNull();
     expect(host.querySelector('.media-ratio-grid')).not.toBeNull();
     expect(host.querySelector('.topbar-mode-label')).toBeNull();
+  });
+
+  it('opens a blank choice form, keeps it when switching modes, and submits the selected text', async () => {
+    const request = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      expect(String(url)).toBe('/api/decision/run');
+      const body = JSON.parse(String(init?.body));
+      expect(body).toEqual({
+        deploymentId: jevDeployment.id,
+        state: host.querySelector('textarea')!.value,
+        questions: {decision: {type: 'choice', instructions:host.querySelectorAll('textarea')[1].value,
+          criteria: {option_1:'售前咨询', option_2:'物流查询', option_3:'退换货服务'}}},
+      });
+      return json({deploymentId:jevDeployment.id, model:'jev', usage:{input_tokens:0},
+        latencyMs:10, answers:{decision:{choice:'option_2', probabilities:{option_2:1,option_3:0}}}});
+    });
+    vi.stubGlobal('fetch', request);
+    await renderWorkbench('decision');
+    const click = (text: string) => flush(() =>
+      [...host.querySelectorAll('button')].find(button => button.textContent?.trim() === text)!.click());
+    expect(host.querySelectorAll('.decision-option')).toHaveLength(2);
+    expect(host.querySelector('[aria-label="问题标识"]')).toBeNull();
+    await click('运行决策');
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('用户 Query');
+    expect(request).not.toHaveBeenCalled();
+    await click('填入示例');
+    await click('高级模式');
+    await click('单选决策');
+    expect(host.querySelectorAll('.decision-option')).toHaveLength(3);
+    await click('运行决策');
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(host.querySelector('.decision-winner')?.textContent).toBe('物流查询');
+    expect(host.querySelector('.decision-bars')?.textContent).toContain('0.0%');
+    await click('清空输入');
+    expect(host.querySelector('.decision-winner')).toBeNull();
+    expect(host.querySelector('textarea')?.value).toBe('');
   });
 
   it('submits JEV decision request without temperature and renders calibrated answers faithfully', async () => {
@@ -222,12 +281,13 @@ describe('Session Assets removal, Media Studio UI, and JEV Decision Testbench', 
     vi.stubGlobal('fetch', fetchMock);
 
     await renderWorkbench('decision');
-    expect(host.textContent).toContain('JEV 模型连接');
+    expect(host.querySelector('.model-picker-name')?.textContent).toBe(jevDeployment.name);
+    await flush(() => [...host.querySelectorAll('button')].find(b => b.textContent === '高级模式')!.click());
     expect(host.querySelector('.topbar-mode-label')).toBeNull();
     expect(host.textContent).not.toContain('会话资产');
 
     const runButton = [...host.querySelectorAll('button')].find((b) =>
-      b.textContent?.includes('运行决策测试')
+      b.textContent?.includes('运行决策')
     );
     expect(runButton).toBeDefined();
     await flush(() => runButton!.click());
@@ -246,7 +306,7 @@ describe('Session Assets removal, Media Studio UI, and JEV Decision Testbench', 
     expect(host.textContent).toContain('92.0%');
     expect(host.textContent).toContain('1.85');
     expect(host.textContent).toContain('94.0%');
-    expect(host.textContent).toContain('为真概率（无独立 confidence 字段）');
+    expect(host.textContent).toContain('为真概率');
 
     const noulCard = [...host.querySelectorAll('.decision-answer-card')].find((card) =>
       card.textContent?.includes('mentions_refund')

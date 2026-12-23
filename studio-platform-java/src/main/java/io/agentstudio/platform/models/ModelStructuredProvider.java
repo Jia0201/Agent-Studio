@@ -6,7 +6,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.*;
 
 import io.agentstudio.platform.identity.Accounts;
-import io.agentstudio.platform.parameters.ModelParameters;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 import io.agentstudio.platform.resources.Resources;
 
@@ -66,31 +65,8 @@ final class ModelStructuredProvider {
                 || credential.path("revoked").asBoolean()
                 || !credential.path("providerId").asText().equals(providerId))
             throw fail(400, "CREDENTIAL_UNAVAILABLE");
-        if (variant.has("parameters") && !ModelParameters.valid(variant.path("parameters")))
-            throw fail(400, "INVALID_PARAMETERS");
-        if (variant.has("parameterSettings"))
-            models.resources.validate("parameter-settings", variant.get("parameterSettings"));
-        var settings = ModelConversations.object();
-        var defaults = model.at("/personalDefaults/" + op);
-        if (defaults.isObject())
-            defaults.fields().forEachRemaining(e -> settings.set(e.getKey(), e.getValue()));
-        variant.path("parameters")
-                .fields()
-                .forEachRemaining(
-                        e ->
-                                settings.set(
-                                        e.getKey(),
-                                        ModelConversations.object()
-                                                .put("mode", "custom")
-                                                .set("value", e.getValue())));
-        variant.path("parameterSettings")
-                .fields()
-                .forEachRemaining(
-                        e -> {
-                            if (!e.getValue().path("mode").asText().equals("inherit"))
-                                settings.set(e.getKey(), e.getValue());
-                        });
-        var resolved = ModelParameters.resolve(ModelParameters.definitions(model, op), settings);
+        var parameters = models.runParameters(model, variant, input, null);
+        var resolved = parameters.resolved();
         if (op.equals("rerank") && resolved.parameters().path("top_n").asInt(1) > documents.size())
             throw fail(400, "RERANK_TOP_N_EXCEEDED");
         if (op.equals("embedding")
@@ -134,7 +110,7 @@ final class ModelStructuredProvider {
         out.set("documents", documents);
         out.set("capabilities", config.path("capabilities"));
         out.set("parameters", resolved.parameters());
-        out.set("parameterSettings", settings);
+        out.set("parameterSettings", parameters.settings());
         out.set("omittedParameters", resolved.omitted());
         out.set("endpoint", endpoint);
         out.putArray("attachments");

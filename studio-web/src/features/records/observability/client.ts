@@ -42,8 +42,6 @@ export interface OtelSpanRecord {
   input_preview?: string | null;
   output_preview?: string | null;
   reasoning_preview?: string | null;
-  attributes: Record<string, unknown>;
-  openinference_attributes: Record<string, unknown>;
   redacted_fields: number;
   source_standard: string;
 }
@@ -149,17 +147,6 @@ export interface OtelOverviewMetrics {
   }>;
 }
 
-export interface OtlpSnippets {
-  otlp_http_endpoint: string;
-  ingestion_mode?: string;
-  java_otel_agent?: string;
-  claude_code: string;
-  google_adk: string;
-  openai_agents_sdk: string;
-  direct_structured_push?: string;
-  studio_native_sync: string;
-}
-
 export function fetchOtelOverview() {
   return obsFetch<OtelOverviewMetrics>('/v1/metrics/overview');
 }
@@ -181,10 +168,6 @@ export function fetchOtelTraces(params: {
 
 export function fetchOtelTraceDetail(traceId: string) {
   return obsFetch<OtelTraceDetail>(`/v1/traces/${serviceId(traceId)}`);
-}
-
-export function fetchOtlpSnippets() {
-  return obsFetch<OtlpSnippets>('/v1/config/otlp-snippets');
 }
 
 export async function promoteTraceToEvalSuite(params: {

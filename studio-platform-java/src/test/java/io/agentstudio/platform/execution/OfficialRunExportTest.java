@@ -10,6 +10,7 @@ import com.sun.net.httpserver.HttpServer;
 import io.agentstudio.platform.commons.concurrent.StudioExecutors;
 import io.agentstudio.platform.config.PlatformConfiguration;
 import io.agentstudio.platform.context.WorkspacePrincipal;
+import io.agentstudio.platform.observability.TurnAccess;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 
 import org.junit.jupiter.api.Test;
@@ -32,6 +33,11 @@ class OfficialRunExportTest {
 
     static PlatformConfiguration config(Path dir, int port, WorkspacePrincipal principal)
             throws Exception {
+        return config(dir, port, principal, false);
+    }
+
+    private static PlatformConfiguration config(Path dir, int port, WorkspacePrincipal principal, boolean turns)
+            throws Exception {
         var key =
                 Map.of(
                         "tenantId",
@@ -42,14 +48,12 @@ class OfficialRunExportTest {
                         TOKEN);
         Path file = dir.resolve("test-bindings.json");
         ConfigurationStore.JSON.writeValue(file.toFile(), List.of(key));
-        return new PlatformConfiguration(
-                Map.of(
-                        "STUDIO_OBS_URL",
-                        "http://127.0.0.1:" + port,
-                        "STUDIO_OBS_INGEST_FILE",
-                        file.toString(),
-                        "STUDIO_POOL_OBSERVABILITY_THREADS",
-                        "1"));
+        var env = new java.util.HashMap<String, String>();
+        env.put("STUDIO_OBS_URL", "http://127.0.0.1:" + port);
+        env.put("STUDIO_OBS_INGEST_FILE", file.toString());
+        env.put("STUDIO_POOL_OBSERVABILITY_THREADS", "1");
+        if (turns) env.put("STUDIO_OBS_TURN_SECRET", UUID.randomUUID().toString());
+        return new PlatformConfiguration(env);
     }
 
     private static ArrayNode events(String run, String terminal) {
@@ -200,6 +204,188 @@ class OfficialRunExportTest {
         } finally {
             server.stop(0);
         }
+    }
+
+    private static ObjectNode gatewayLink() {
+        String gateway = "exec_" + UUID.randomUUID().toString().replace("-", "");
+        return ConfigurationStore.JSON.createObjectNode()
+                .put("id", UUID.randomUUID().toString())
+                .put("officialSessionId", gateway).put("officialRuntimeSessionId", gateway)
+                .put("engine", ApplicationRuntime.AGENTSCOPE.engine)
+                .put("agentId", "controlled").put("configurationRevision", "6");
+    }
+
+    private static ArrayNode turn(String question, String answer, String outcome) {
+        String run = UUID.randomUUID().toString();
+        var raw = gatewayEvents(run, ApplicationRuntime.AGENTSCOPE);
+        var questionEvent = (ObjectNode) raw.get(0).deepCopy();
+        questionEvent.put("type", "user.message");
+        ((ObjectNode) questionEvent.path("payload")).put("text", question).put("turn_id", run);
+        ((ObjectNode) raw.at("/0/payload")).put("turn_id", run);
+        ((ObjectNode) raw.at("/2/payload")).put("text", answer).put("reasoning", "private reasoning");
+        ((ObjectNode) raw.get(3)).put("type", outcome);
+        ((ObjectNode) raw.at("/3/payload")).put("status", "interrupted").put("error", "private error");
+        raw.insert(0, questionEvent);
+        for (int i = 0; i < raw.size(); i++) ((ObjectNode) raw.get(i)).put("seq", i + 1);
+        return raw;
+    }
+
+    private record Received(byte[] bytes, List<String> signatures) {
+        JsonNode span() throws Exception {
+            var spans = ConfigurationStore.JSON.readTree(bytes).path("spans");
+            assertEquals(1, spans.size());
+            return spans.get(0);
+        }
+    }
+
+    @Test
+    void signsOnlyRedactedDebugTurnsFromTheSameGatewayWindow() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var requests = new LinkedBlockingQueue<Received>();
+        server.createContext("/v1/spans", exchange -> {
+            try (exchange) {
+                var signatures = exchange.getRequestHeaders().get("X-Studio-Turn-Signature");
+                requests.add(new Received(exchange.getRequestBody().readAllBytes(),
+                        signatures == null ? List.of() : List.copyOf(signatures)));
+                exchange.sendResponseHeaders(200, -1);
+            }
+        });
+        server.start();
+        try {
+            int port = server.getAddress().getPort();
+            var cfg = config(dir, port, OWNER, true);
+            var access = TurnAccess.from(cfg);
+            var link = gatewayLink();
+            try (var exporter = new OfficialRunExport(cfg, StudioExecutors.from(cfg))) {
+                var full = turn("第一轮 13812345678", "第一轮回复", "session.status_idle");
+                full.addAll(turn("第二轮", "第二轮回复 test@example.com", "session.status_idle"));
+                full.addAll(turn("第三轮", "private failure", "session.error"));
+                full.addAll(turn("第四轮", "private cancellation", "session.interrupted"));
+                var transcript = ConfigurationStore.JSON.createArrayNode();
+                for (int i = 0; i < full.size(); i++) {
+                    var event = (ObjectNode) full.get(i);
+                    event.put("seq", i + 1);
+                    if (!"agent.output.delta".equals(event.path("type").asText())) transcript.add(event);
+                }
+                var cursors = new LinkedBlockingQueue<String>();
+                OfficialRunExport.History history = after -> {
+                    cursors.add(after);
+                    var result = ConfigurationStore.JSON.createArrayNode();
+                    for (int i = Integer.parseInt(after); i < full.size(); i++) result.add(full.get(i));
+                    return result;
+                };
+                exporter.observeGateway(OWNER, link, transcript, true, history);
+                exporter.observeGateway(OWNER, link, transcript, true, history);
+                var expected = List.of("第一轮 [REDACTED]", "第二轮", "第三轮", "第四轮");
+                for (int i = 0; i < expected.size(); i++) {
+                    var received = requests.poll(5, TimeUnit.SECONDS);
+                    assertNotNull(received);
+                    assertEquals(List.of(access.signIngest("tenant", "space", received.bytes())), received.signatures());
+                    var span = received.span();
+                    assertEquals(full.get(i * 6).path("runId"), span.path("run_id"));
+                    assertEquals(link.path("id"), span.path("session_id"));
+                    var preview = span.path("turn_preview");
+                    assertEquals(expected.get(i), preview.path("query").textValue());
+                    if (i < 2) assertEquals(i == 0 ? "第一轮回复" : "第二轮回复 [REDACTED]",
+                            preview.path("reply").textValue());
+                    else assertFalse(preview.has("reply"));
+                    assertFalse(span.toString().contains("private"));
+                }
+                assertEquals(List.of("0", "6", "12", "18"), List.copyOf(cursors));
+                // Non-debug channels may not opt in through an event, link or the presence of a key.
+                exporter.observe(OWNER, link.deepCopy().put("debug", true),
+                        turn("private question", "private answer", "session.status_idle"), false);
+                var metadata = requests.poll(5, TimeUnit.SECONDS);
+                assertNotNull(metadata);
+                assertTrue(metadata.signatures().isEmpty());
+                assertFalse(metadata.span().has("turn_preview"));
+            }
+            var off = config(dir, port, OWNER);
+            try (var exporter = new OfficialRunExport(off, StudioExecutors.from(off))) {
+                exporter.observe(OWNER, link, turn("private question", "private answer", "session.status_idle"), true);
+                var metadata = requests.poll(5, TimeUnit.SECONDS);
+                assertNotNull(metadata);
+                assertTrue(metadata.signatures().isEmpty());
+                assertFalse(metadata.span().has("turn_preview"));
+            }
+            assertTrue(requests.isEmpty());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    private static JsonNode preview(ArrayNode events) {
+        return ObservedTurn.preview(gatewayLink(), LegacyExecutionProjection.ordered(events),
+                events.get(1), events.get(4), true, true);
+    }
+
+    @Test
+    void combinesOnlyUnambiguousPublicDeltasAndMasksBeforeTruncation() {
+        var events = turn("test", "unused", "session.status_idle");
+        for (int i = 2; i <= 3; i++) {
+            var event = ((ObjectNode) events.get(i)).put("type", "agent.output.delta").put("reply_id", "reply");
+            var payload = (ObjectNode) event.get("payload");
+            payload.remove(List.of("text", "reasoning"));
+            payload.put("reply_id", "reply")
+                    .put("delta", i == 2 ? "开头 13812" : "345678 结尾");
+        }
+        assertEquals("开头 [REDACTED] 结尾", preview(events).path("reply").textValue());
+        var reasoning = events.deepCopy();
+        ((ObjectNode) reasoning.at("/2/payload")).put("type", "reasoning");
+        assertFalse(preview(reasoning).has("reply"));
+        ((ObjectNode) events.at("/2/payload")).put("delta", "pass");
+        ((ObjectNode) events.at("/3/payload")).put("delta", "word=private");
+        assertEquals("[REDACTED]", preview(events).path("reply").textValue());
+        ((ObjectNode) events.get(3)).put("reply_id", "other");
+        assertFalse(preview(events).has("reply"));
+        var bounded = turn("前".repeat(15_997) + "13812345678", "答".repeat(15_998) + "🌲后缀", "session.status_idle");
+        var result = preview(bounded);
+        assertFalse(result.path("query").asText().contains("138"));
+        assertTrue(result.path("query").asText().endsWith("…"));
+        assertEquals("答".repeat(15_998) + "…", result.path("reply").textValue());
+    }
+
+    @Test
+    void dropsUnboundAndPrivateEvidence() {
+        for (String field : List.of("runId", "sessionId", "source", "member_key", "parentSessionId")) {
+            var raw = turn("private", "private", "session.status_idle");
+            ((ObjectNode) raw.get(0)).put(field, "other");
+            ((ObjectNode) raw.get(3)).put(field, "other");
+            assertTrue(preview(raw).isEmpty(), field);
+        }
+        var ambiguous = turn("private", "public", "session.status_idle");
+        ambiguous.add((JsonNode) ambiguous.get(0).deepCopy());
+        assertFalse(preview(ambiguous).has("query"));
+        var tools = turn("Authorization: Bearer example", "private", "session.status_idle");
+        ((ObjectNode) tools.get(3)).put("type", "tool.result");
+        assertEquals("[REDACTED]", preview(tools).path("query").textValue());
+        assertFalse(preview(tools).has("reply"));
+        var hidden = turn("-----BEGIN " + "PRIVATE KEY-----\nprivate", "<think>private</think>", "session.status_idle");
+        assertEquals("[REDACTED]", preview(hidden).path("query").textValue());
+        assertFalse(preview(hidden).has("reply"));
+        var credentials = preview(turn("我的密码是 private", "验证码为 123456", "session.status_idle"));
+        assertEquals("[REDACTED]", credentials.path("query").textValue());
+        assertEquals("[REDACTED]", credentials.path("reply").textValue());
+    }
+
+    @Test
+    void nativeInputRequiresTheCompleteAdmissionAndAReplyCannotBleedIntoTheNextTurn() {
+        var link = ConfigurationStore.JSON.createObjectNode().put("officialRuntimeSessionId", "managed");
+        var raw = events(UUID.randomUUID().toString(), "session.status_idle");
+        var input = raw.insertObject(0).put("type", "user.message");
+        input.putObject("payload").put("text", "native input");
+        raw.insertObject(1).put("type", "session.status_running").putObject("payload").put("status", "running");
+        ((ObjectNode) raw.at("/3/payload")).put("text", "first reply");
+        raw.addAll(events(UUID.randomUUID().toString(), "session.status_idle"));
+        ((ObjectNode) raw.get(6)).put("type", "agent.child_message");
+        for (int i = 0; i < raw.size(); i++) ((ObjectNode) raw.get(i)).put("seq", i + 1).put("sessionId", "managed");
+        var ordered = LegacyExecutionProjection.ordered(raw);
+        var first = ObservedTurn.preview(link, ordered, raw.get(2), raw.get(4), false, true);
+        assertEquals("native input", first.path("query").textValue());
+        assertEquals("first reply", first.path("reply").textValue());
+        assertTrue(ObservedTurn.preview(link, ordered, raw.get(5), raw.get(7), false, true).isEmpty());
+        ((ObjectNode) raw.get(1)).put("type", "other");
+        assertFalse(ObservedTurn.preview(link, ordered, raw.get(2), raw.get(4), false, true).has("query"));
     }
 
     @Test

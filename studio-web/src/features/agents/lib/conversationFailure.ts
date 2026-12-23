@@ -1,4 +1,5 @@
 import { ApiError } from '@/shared/api/client';
+import { serviceUnavailable } from '@/shared/api/errorMessage';
 import type { AgentRunView } from '../types';
 import { nativeServiceErrors } from '../creation/executionErrors';
 
@@ -9,11 +10,12 @@ export function conversationLoadError(cause: unknown) {
     if (cause.status === 404 || cause.code === 'OFFICIAL_RUNTIME_HTTP_404' || cause.code === 'SESSION_NOT_FOUND')
       return '运行服务找不到这段会话。请从历史会话选择其他记录，或点击「新会话」继续。';
   }
-  return '暂时无法读取会话。请重新读取，或点击「新会话」继续。';
+  return serviceUnavailable;
 }
 
 type Failure = { title: string; action: string };
 const failure = (title: string, action: string): Failure => ({title, action});
+export const failureMessage = ({title,action}: Failure) => action ? `${title}。${action}` : title;
 
 // PinnedEndpointTransport returns a bounded category. A provider status is not
 // the user's Studio login status, and carries no proof of a particular cause.
@@ -49,7 +51,7 @@ function modelFailure(category?: string): Failure {
     case 'PROTOCOL':
       return failure('无法读取完整的模型响应', '请检查模型连接的接口协议，并核对模型服务返回的数据格式。');
     default:
-      return failure('未能获取模型响应', '请检查模型连接和服务状态，并核对本轮执行记录。');
+      return failure(serviceUnavailable, '');
   }
 }
 
@@ -63,8 +65,8 @@ export function conversationFailure(run?: AgentRunView | null): Failure | undefi
   if (/\b(?:NATIVE_)?TOOL_RESULT_UNKNOWN\b/.test(codes))
     return failure('工具执行结果未知', '工具可能已经执行。请先核对工具调用记录和实际业务结果，确认前不要重复提交。');
   if (run.status === 'unknown' || /\b(?:SUBMIT_UNKNOWN|DELIVERY_RESULT_UNKNOWN)\b/.test(codes)) {
-    const reason = values.includes('连接中断，结果尚未确认') ? '连接中断，结果尚未确认。' : '';
-    return failure('执行结果未知，请先核对运行记录', reason + '请刷新状态，确认操作结果前不要重复提交。');
+    const title = values.includes('连接中断，结果尚未确认') ? '连接中断，结果尚未确认' : '执行结果未知，请先核对运行记录';
+    return failure(title, '确认操作结果前请勿重复提交。');
   }
   const model = /\bMODEL_RESPONSE_UNAVAILABLE(?:_([A-Z0-9_]+))?\b/.exec(codes);
   if (model) return modelFailure(model[1]);
@@ -75,10 +77,17 @@ export function conversationFailure(run?: AgentRunView | null): Failure | undefi
     return failure('本轮工具授权未通过', '请在编排中检查入口成员和工具权限，并核对当前会话的授权范围。');
   if (values.includes('SANDBOX_CLEANUP_UNCONFIRMED'))
     return failure('无法确认沙箱已关闭', '请联系管理员核对沙箱状态和本轮执行记录。');
-  if (values.includes('SANDBOX_EXECUTION_FAILED'))
-    return failure('沙箱内执行失败', '请先核对已执行的步骤，再检查沙箱和工具服务的状态。');
+  if (values.includes('ROUTE_DECISION_FAILED'))
+    return failure('决策模型未能完成选择', '请查看本轮执行记录，核对成员或工具选择步骤和决策模型配置。');
+  if (values.includes('ORCHESTRATION_FAILED'))
+    return failure('任务编排失败', '请查看编排模型在生成计划或汇总结果时的执行记录。');
+  if (values.includes('TEAM_EXECUTION_TIMEOUT'))
+    return failure('团队执行超时', '请先核对已执行的步骤，再检查团队的超时设置。');
+  if (values.includes('RUNTIME_CONTEXT_LIMIT'))
+    return failure('当前会话已超出上下文限制', '请新建会话，补充必要的背景信息后继续。');
   for (const [code, action] of Object.entries(nativeServiceErrors)) {
     if (values.includes(code) || values.includes(action)) return failure('本轮运行未完成', action);
   }
-  return failure('本轮运行未完成', '暂时无法确定原因。请查看本轮执行记录，核对最后一个步骤，或联系管理员排查。');
+  // SANDBOX_EXECUTION_FAILED also wraps failures outside the sandbox.
+  return failure(serviceUnavailable, '');
 }

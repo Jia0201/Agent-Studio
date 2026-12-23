@@ -289,7 +289,8 @@ public final class LegacyDefinitions {
                                                 definition.path("members").size() == 1
                                                         ? "single"
                                                         : "supervisor"));
-        if (definition.has("execution")) out.set("execution", definition.get("execution"));
+        if (definition.has("execution"))
+            out.set("execution", CreationExecution.editablePolicy(definition.get("execution")));
         if (definition.has("runtime")) out.set("runtime", definition.get("runtime"));
         if (p.has("icon")) out.set("icon", p.get("icon"));
         var members = out.putArray("members");

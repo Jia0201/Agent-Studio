@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { FileCode2, Plug } from 'lucide-react';
-import { api, errorText } from '@/shared/api/client';
+import { api } from '@/shared/api/client';
+import { StudioQueryError } from '@/shared/ui/QueryFeedback';
 import { BindingPicker } from '@/shared/ui/BindingPicker';
 import { AgentDataState, AgentSkeleton } from './AgentState';
 
@@ -52,8 +53,7 @@ export function ResourceBindingPanel({
     };
   });
   const state = resources.isPending ? <AgentSkeleton rows={3}/> : resources.isError ?
-    <AgentDataState state="error" title="资源读取失败" description={errorText(resources.error)}
-      action={{label: '重新读取', onClick: () => void resources.refetch()}}/> : null;
+    <StudioQueryError error={resources.error} label="重新读取" retry={() => resources.refetch()} /> : null;
   const missing = selected.filter(id => !choices.some(item => item.key === id));
   const warning = resources.isSuccess && missing.length > 0 && (
     <div role="alert" className={editor ? 'binding-picker__warning' : 'as-inline-note'}>

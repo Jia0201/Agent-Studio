@@ -188,7 +188,7 @@ final class EvaluationWorkflow {
                     }
                 }
             }
-            if (!JUDGED.valid(payload) || JSON.writeValueAsBytes(payload).length > 2 * 1024 * 1024)
+            if (!JUDGED.valid(payload) || JSON.writeValueAsBytes(payload).length > client.maxRequestBytes())
                 throw fail(422, "EVALUATION_INVALID_ANSWER");
             var response = client.forward("POST", URI.create("/v1/experiments/judged"),
                     request.actor().memberPrincipal(), payload, request.key(), null);

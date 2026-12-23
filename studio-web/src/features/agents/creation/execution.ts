@@ -1,5 +1,7 @@
 import type { CreateAgentApplication } from '@agent-studio/contracts/legacy/agent/applications';
 import type { AgentDraftDefinition } from '../types';
+import type { SessionIsolationMode } from '@agent-studio/contracts/legacy/agent/sandbox';
+import { editableRoles } from './modelRoles';
 
 export type ExecutionDraft = NonNullable<CreateAgentApplication['execution']>;
 export type TeamMember = ExecutionDraft['members'][number];
@@ -25,6 +27,12 @@ export function initialExecution(): ExecutionDraft {
   };
 }
 
+export function newApplicationExecution(value: ExecutionDraft, isolation?: SessionIsolationMode): ExecutionDraft {
+  return isolation === 'execution' && !value.modelRoles
+    ? {...value,modelRoles:{decisionType:'llm'}}
+    : value;
+}
+
 export const executionLimits = {
   steps: [1, 100, '最大计划步骤'],
   replans: [0, 20, '最大重新规划次数'],
@@ -35,7 +43,7 @@ export const executionLimits = {
   maxTokens: [0, 2147483647, 'Token 上限'],
 } as const;
 
-// The playground's supervisor templates don't expose a roster. Never submit hidden members.
+// Legacy supervisor templates don't expose a roster. Never submit hidden members.
 export function creationExecution(value: ExecutionDraft, options?: {allowSupervisorMembers?: boolean}): ExecutionDraft {
   if (value.collaboration === 'teams') return value;
   const keepMembers = value.collaboration === 'supervisor' && options?.allowSupervisorMembers;
@@ -80,7 +88,7 @@ export function executionFromDefinition(definition: AgentDraftDefinition): Execu
   const members = definition.members.filter(m => m.key !== 'main').map(m => ({
     id: m.key.replace(/^member_/, ''), name: m.name, role: m.systemPrompt, deploymentId: m.deploymentId ?? '',
   }));
-  return {...policy, members};
+  return {...policy, members, ...(policy.modelRoles ? {modelRoles:editableRoles(policy.modelRoles)} : {})};
 }
 
 export function withExecution(definition: AgentDraftDefinition, value: ExecutionDraft): AgentDraftDefinition {

@@ -48,7 +48,7 @@ class SkillBuilderRuntimeTest {
         var completed = new CountDownLatch(1);
         String first = "{\"reply\":\"检查";
         String partial = "订单\",\"changes\":{\"name\":\"金额校验\",\"description\":\"校验金额\","
-                + "\"skillType\":\"instruction\",\"files\":[{\"path\":\"SKILL.md\",\"content\":\"# 金额";
+                + "\"files\":[{\"path\":\"SKILL.md\",\"content\":\"# 金额";
         String last = "大于零\"}]}}";
         var polls = new AtomicInteger();
         var definition = new AtomicReference<JsonNode>();
@@ -223,9 +223,9 @@ class SkillBuilderRuntimeTest {
             assertEquals(0L, completed.getCount());
             assertNotNull(answer);
             assertEquals("金额校验", answer.at("/document/name").asText());
-            ObjectNode expected = answer.get("document").deepCopy();
-            expected.remove("files");
-            assertEquals(expected, metadata);
+            assertEquals(JSON.createObjectNode().put("name", "金额校验").put("description", "校验金额"), metadata);
+            assertFalse(answer.path("document").has("skillType"));
+            assertFalse(answer.path("document").has("entrypoint"));
             assertEquals("SKILL.md", answer.at("/document/files/0/path").asText());
             assertEquals(file.toString(), new String(Base64.getDecoder().decode(
                     answer.at("/document/files/0/contentBase64").textValue()), StandardCharsets.UTF_8));

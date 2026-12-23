@@ -10,6 +10,7 @@ import io.agentstudio.platform.config.PlatformConfiguration;
 import io.agentstudio.platform.config.SessionMode;
 import io.agentstudio.platform.context.WorkspacePrincipal;
 import io.agentstudio.platform.identity.Passwords;
+import io.agentstudio.platform.persistence.ConfigurationStore;
 import io.agentstudio.platform.validation.RequestFields;
 import io.agentstudio.platform.validation.RuntimePolicy;
 
@@ -224,14 +225,20 @@ public final class SkillScripts {
         return digest(approvedPolicy(owner, source, hash));
     }
 
+    /** Archives created via the fixed-entry approval API retain their existing restrictions. */
+    public static boolean fixedEntry(JsonNode manifest) {
+        return manifest.has("packageHash") && !manifest.has("workspaceArchiveHash")
+                && (!manifest.has("executionMode") && !manifest.has("scriptsDeclared")
+                    || "sandbox".equals(manifest.path("executionMode").textValue())
+                        && manifest.path("scriptsDeclared").booleanValue());
+    }
+
     public boolean bindable(WorkspacePrincipal owner, JsonNode skill) throws Exception {
         var manifest = skill.path("manifest");
         var policy = approved(owner, manifest, manifest.path("packageHash").asText());
         return policy != null && digest(policy).equals(manifest.path("policyDigest").textValue())
                 && "skill".equals(skill.path("type").textValue())
-                && "sandbox".equals(manifest.path("executionMode").textValue())
-                && manifest.path("scriptsDeclared").isBoolean()
-                && manifest.path("scriptsDeclared").booleanValue()
+                && fixedEntry(manifest)
                 && manifest.path("name").asText().matches("[A-Za-z][A-Za-z0-9_-]{0,63}");
     }
 
@@ -244,7 +251,103 @@ public final class SkillScripts {
         return approvedPolicy(owner, skill.path("manifest"), skill.at("/manifest/packageHash").asText());
     }
 
-    /** Only these five fields may cross into the runtime definition. */
+    // Only the environment already authorized by deployment or a fixed package approval
+    // can be used. Neither a draft grant nor a generated Python grant is a publication grant.
+    void freezeEnvironment(WorkspacePrincipal owner, ObjectNode manifest) throws Exception {
+        if (manifest.path("files").size() <= 1) return;
+        var shared = sandbox(owner);
+        if (shared != null) {
+            manifest.put("sandboxPolicyId", shared.path("id").asText());
+            manifest.put("sandboxPolicyDigest", digest(shared));
+            return;
+        }
+        String hash = SkillPackagesApi.packageHash(manifest.path("files"));
+        var approvedPaths = JSON.createObjectNode();
+        for (var approval : approvals.stream().sorted(Comparator.comparing(Approval::policyId)).toList()) {
+            var policy = policies.get(approval.policyId());
+            if (matches(owner, policy) && approval.userId().equals(owner.userId())
+                    && approval.packageHash().equals(hash) && !approvedPaths.has(approval.entrypoint()))
+                approvedPaths.putObject(approval.entrypoint()).put("id", approval.policyId())
+                        .put("digest", digest(policy));
+        }
+        if (!approvedPaths.isEmpty()) manifest.set("approvedPaths", approvedPaths);
+    }
+
+    public static boolean readable(JsonNode manifest) {
+        if (manifest.has("packageHash") || manifest.path("scriptsDeclared").asBoolean()) return false;
+        return !manifest.has("executionMode")
+                || "instruction_only".equals(manifest.path("executionMode").textValue());
+    }
+
+    private JsonNode environment(WorkspacePrincipal owner, JsonNode manifest, String path) throws Exception {
+        var shared = sharedPolicy(owner, manifest.path("sandboxPolicyId").asText());
+        if (shared != null && digest(shared).equals(manifest.path("sandboxPolicyDigest").textValue()))
+            return shared;
+        var fixed = manifest.path("approvedPaths").path(path);
+        if (!fixed.isObject()) return null;
+        String id = fixed.path("id").asText();
+        var policy = policies.get(id);
+        String hash = SkillPackagesApi.packageHash(manifest.path("files"));
+        return matches(owner, policy) && digest(policy).equals(fixed.path("digest").textValue())
+                && approvals.contains(new Approval(id, owner.userId(), hash, path)) ? policy : null;
+    }
+
+    private static boolean selectable(JsonNode skill) {
+        var m = skill.path("manifest");
+        return "skill".equals(skill.path("type").textValue()) && readable(m)
+                && !m.has("executionMode") && m.has("workspaceArchiveHash")
+                && (m.has("sandboxPolicyDigest") || m.has("approvedPaths"));
+    }
+
+    JsonNode selectedPolicy(WorkspacePrincipal owner, JsonNode skill, JsonNode args) throws Exception {
+        if (!selectable(skill)) throw fail(403, "SKILL_SCRIPT_NOT_APPROVED");
+        fields(args, "path", "input");
+        String path = required(args, "path", 240);
+        SkillPackagesApi.path(path);
+        if (!path.equals(args.path("path").textValue()) || !path.endsWith(".py")
+                || !args.path("input").isObject()) throw fail(400, "INVALID_SKILL_EXECUTION");
+        var manifest = skill.path("manifest");
+        var body = (ObjectNode) skill.deepCopy();
+        Resources.strip(body);
+        if (!Passwords.digest(json(body)).equals(skill.path("contentHash").textValue()))
+            throw fail(409, "SKILL_RESOURCE_HASH_MISMATCH");
+        for (var file : manifest.path("files")) {
+            if (!path.equals(file.path("path").textValue())) continue;
+            var policy = environment(owner, manifest, path);
+            if (policy != null) return policy;
+        }
+        throw fail(403, "SKILL_SCRIPT_NOT_APPROVED");
+    }
+
+    /** A binding grants a request path only. The model has to explicitly select a file on each call. */
+    public static ObjectNode tool(SkillScripts scripts, WorkspacePrincipal owner, JsonNode skill,
+            JsonNode definition, JsonNode member) throws Exception {
+        String key = member.path("key").asText();
+        var manifest = skill.path("manifest");
+        if (fixedEntry(manifest))
+            return require(scripts, definition, member).binding(owner, skill, key);
+        if (scripts == null || !selectable(skill)) return null;
+        if (definition.path("members").size() < 2
+                ? !RuntimePolicy.singleExecution(definition, scripts.mode)
+                : scripts.mode != SessionMode.EXECUTION || !RuntimePolicy.agentScope(definition)
+                        || !key.equals(definition.path("entryMemberKey").asText())) return null;
+        require(scripts, definition, member);
+        boolean available = scripts.environment(owner, manifest, "") != null;
+        var paths = manifest.path("approvedPaths").fieldNames();
+        while (!available && paths.hasNext())
+            available = scripts.environment(owner, manifest, paths.next()) != null;
+        if (!available) return null;
+        String id = skill.path("versionId").asText();
+        return JSON.createObjectNode().put("memberKey", key)
+                .put("name", "studio_skill_" + ConfigurationStore.hash(id).substring(0, 24))
+                .put("resourceVersionId", id).put("packageHash", SkillPackagesApi.packageHash(manifest.path("files")))
+                .put("selectPath", true)
+                .put("description", "先阅读 skills/" + manifest.path("name").asText()
+                        + "/SKILL.md 和文件清单。仅按需在禁网沙箱运行包内 Python 文件，传入相对路径 path 与对象 input。"
+                        + manifest.path("description").asText());
+    }
+
+    /** Compatibility for an immutable, previously approved single-entry package. */
     public ObjectNode binding(WorkspacePrincipal owner, JsonNode skill, String member) throws Exception {
         policy(owner, skill);
         var manifest = skill.path("manifest");

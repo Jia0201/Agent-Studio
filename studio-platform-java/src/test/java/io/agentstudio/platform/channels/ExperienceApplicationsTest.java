@@ -1,6 +1,7 @@
 package io.agentstudio.platform.channels;
 
 import static io.agentstudio.platform.persistence.Jdbc.*;
+import static io.agentstudio.platform.channels.ExperienceDirectoryQuery.experiences;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -272,7 +273,7 @@ public class ExperienceApplicationsTest {
             assertThrows(ConfigurationStore.Failure.class, () -> experiences.owned(outsider, id));
             assertThrows(ConfigurationStore.Failure.class, () -> experiences.preview(outsider, id));
             assertThrows(
-                    ConfigurationStore.Failure.class, () -> experiences.list(outsider, "", 1, 12));
+                    ConfigurationStore.Failure.class, () -> experiences.list(outsider, experiences(Map.of())));
         }
         db.tx(
                 c -> {
@@ -294,17 +295,17 @@ public class ExperienceApplicationsTest {
     void paginationFiltersAndMissingBaseNeverFabricatePublicUrl() throws Exception {
         experiences.create(actor, draft("A 100%"), "a");
         experiences.create(actor, draft("B"), "b");
-        var page = experiences.list(actor, "", 1, 1);
+        var page = experiences.list(actor, experiences(Map.of("pageSize", "1")));
         assertEquals(2, page.path("total").asInt());
         assertEquals(1, page.path("items").size());
-        assertEquals(1, experiences.list(actor, "%", 1, 12).path("total").asInt());
-        assertThrows(ConfigurationStore.Failure.class, () -> experiences.list(actor, "", 0, 12));
+        assertEquals(1, experiences.list(actor, experiences(Map.of("search", "%"))).path("total").asInt());
+        assertThrows(ConfigurationStore.Failure.class, () -> experiences(Map.of("page", "0")));
         var disabled = new ExperienceApplications(resources, configurations, null);
         String id =
                 disabled.create(actor, draft("No public host"), "disabled")
                         .at("/experience/id")
                         .asText();
-        assertFalse(disabled.list(actor, "", 1, 12).at("/capabilities/publish").asBoolean());
+        assertFalse(disabled.list(actor, experiences(Map.of())).at("/capabilities/publish").asBoolean());
         assertEquals(
                 "EXPERIENCE_PUBLIC_BASE_UNCONFIGURED",
                 assertThrows(
@@ -465,10 +466,10 @@ public class ExperienceApplicationsTest {
         assertTrue(detail.valid(created));
         String id = created.at("/experience/id").asText();
         assertTrue(detail.valid(publish(id, 1, "customer", "pub")));
-        assertTrue(page.valid(experiences.list(actor, "", 1, 12)));
+        assertTrue(page.valid(experiences.list(actor, experiences(Map.of()))));
         var unready =
                 new ExperienceApplications(resources, configurations, "http://127.0.0.1:5181");
-        var capabilities = unready.list(actor, "", 1, 12).path("capabilities");
+        var capabilities = unready.list(actor, experiences(Map.of())).path("capabilities");
         for (String field :
                 List.of("preview", "publish", "publicVisitor", "customerIdentity", "floating"))
             assertFalse(capabilities.path(field).asBoolean());

@@ -75,12 +75,15 @@ public final class ResourceDetails {
             String... order) {
         private static final int BATCH = 64;
 
-        void append(SqlSession session, List<Row> rows) {
+        void append(SqlSession session, List<Row> rows, PlatformSchema schema) {
             var records = rows.stream().filter(type::isInstance).map(type::cast).toList();
             if (records.isEmpty()) return;
             var target = session.getMapper(mapper);
             int inserted = 0;
-            if (target instanceof ChildMapper<?>) {
+            if (schema == PlatformSchema.LEGACY_SKILL_COLUMN
+                    && records.get(0) instanceof SkillDetail skill) {
+                inserted = session.getMapper(SkillDetailMapper.class).insertLegacy(skill);
+            } else if (target instanceof ChildMapper<?>) {
                 @SuppressWarnings("unchecked")
                 var child = (ChildMapper<T>) target;
                 for (int i = 0; i < records.size(); i += BATCH) {
@@ -101,7 +104,8 @@ public final class ResourceDetails {
         }
     }
 
-    public static void write(Connection c, String versionId, String kind, JsonNode body)
+    public static void write(
+            Connection c, PlatformSchema schema, String versionId, String kind, JsonNode body)
             throws Exception {
         var rows = ResourceProjection.extract(kind, body);
         if (rows.isEmpty()) return;
@@ -115,7 +119,7 @@ public final class ResourceDetails {
                 c,
                 session -> {
                     for (var table : TABLES) {
-                        if (table.kinds.contains(kind)) table.append(session, rows);
+                        if (table.kinds.contains(kind)) table.append(session, rows, schema);
                     }
                     return null;
                 });

@@ -1,8 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
   Check,
-  ChevronLeft,
-  ChevronRight,
   LayoutTemplate,
   RefreshCw,
   Search,
@@ -17,6 +15,7 @@ import {
   ErrorMessage,
   Input,
 } from '@/shared/ui';
+import { defaultPageSize, DirectoryPagination } from '@/shared/ui/DirectoryPagination';
 import { HomeThumbnail, homeStyleLabels } from './HomeThumbnail';
 import type { HomeChoice } from './types';
 
@@ -43,20 +42,21 @@ export function HomePicker({
 }) {
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState(selectedId);
-  const [page, setPage] = useState(0);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(defaultPageSize);
 
   useEffect(() => {
     if (open) {
       setSelected(selectedId);
       setSearch('');
-      setPage(0);
+      setPage(1);
     }
   }, [open, selectedId]);
 
   const items = homes.filter((home) =>
     home.document.name.toLowerCase().includes(search.trim().toLowerCase())
   );
-  const last = Math.max(0, Math.ceil(items.length / 6) - 1);
+  const last = Math.max(1, Math.ceil(items.length / pageSize));
   const current = Math.min(page, last);
   const choice = homes.find((home) => home.id === selected);
 
@@ -92,7 +92,7 @@ export function HomePicker({
               value={search}
               onChange={(event) => {
                 setSearch(event.target.value);
-                setPage(0);
+                setPage(1);
               }}
             />
           </label>
@@ -103,7 +103,7 @@ export function HomePicker({
           </Button>
         </div>
 
-        <div className="ex-home-grid">
+        <div className="ex-home-grid" key={`${current}:${pageSize}:${search}`}>
           {loading ? (
             <div className="ex-state" role="status">
               <span>正在读取首页模板…</span>
@@ -119,7 +119,7 @@ export function HomePicker({
               </div>
             </div>
           ) : items.length ? (
-            items.slice(current * 6, current * 6 + 6).map((home) => (
+            items.slice((current - 1) * pageSize, current * pageSize).map((home) => (
               <button
                 key={home.id}
                 className="ex-home-choice"
@@ -163,28 +163,14 @@ export function HomePicker({
         </div>
 
         <footer>
-          <div className="ex-pagination">
-            <span>共 {items.length} 项</span>
-            <Button
-              size="icon"
-              aria-label="首页上一页"
-              disabled={current === 0}
-              onClick={() => setPage(current - 1)}
-            >
-              <ChevronLeft />
-            </Button>
-            <span>
-              {current + 1} / {last + 1}
-            </span>
-            <Button
-              size="icon"
-              aria-label="首页下一页"
-              disabled={current >= last}
-              onClick={() => setPage(current + 1)}
-            >
-              <ChevronRight />
-            </Button>
-          </div>
+          {!loading && !error && <DirectoryPagination
+            label="首页"
+            total={items.length}
+            page={current}
+            pageSize={pageSize}
+            onPage={setPage}
+            onPageSize={size => { setPageSize(size); setPage(1); }}
+          />}
           <span className="studio-toolbar-spacer" />
           <Button onClick={onClose}>取消</Button>
           <Button

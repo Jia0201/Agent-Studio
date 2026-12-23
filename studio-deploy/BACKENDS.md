@@ -7,6 +7,7 @@
 ```sh
 ./mvnw clean verify
 ./mvnw -pl studio-platform-java -am clean verify
+./mvnw -pl studio-eval-java -am clean verify
 ./mvnw -pl studio-agent-java -am clean verify
 ./mvnw -pl studio-mcp -am clean verify
 ```
@@ -20,6 +21,7 @@
 | studio-mcp | `config` 加载策略，`http` 提供管理及消费入口，`gateway` 实现工具发现与调用，`identity` 绑定范围，`audit` 保存幂等调用记录。账本目录需持久化，单个账本由一个服务实例写入。 |
 | studio-sandbox | Python broker 按需承载一次性脚本或整会话容器。默认普通对话无需部署该节点。参见[节点运维说明](../studio-sandbox/OPERATIONS.md)。 |
 | studio-observability | [独立 MySQL 观测库](../studio-observability/README.md)，仅在空库显式建表。采集、只读评测和告警管理使用独立凭据。平台通过签名 HTTP 查询，禁止将观测 DDL 加入平台迁移。 |
+| studio-eval-java | [评测](../studio-eval-java/README.md) 依赖 studio-contracts，使用独立数据源、MyBatis-Plus Mapper 和 Spring JDBC 事务。 |
 | studio-contracts | 发布 Java JAR 和语言无关合同，通过 Reactor 作为依赖构建。 |
 
 ### Java 平台
@@ -47,7 +49,7 @@ python3 studio-deploy/check_source_secrets.py --include-dist
 
 单独构建时可指定相同的模块范围。例如 `./mvnw -pl studio-platform-java -am clean verify` 后运行 `python3 studio-deploy/check_backend_layout.py --module studio-contracts --module studio-platform-java`。未指定模块时仍检查全部 Java 工程。局部检查结果只适用于选中的模块。
 
-发布前在最终工作副本重新构建 Web 和 H5 再执行检查。`--include-dist` 只检查已存在的产物。业务数据的离线校验、授权和回退见[凭据与迁移操作记录](../docs/changes/2026-12-14-credential-storage.md)。评测与观测均在仓库根目录指定各自的 Dockerfile 构建，镜像只复制父 POM、本模块 POM 和主代码，凭据在部署时注入。
+发布前在最终工作副本重新构建 Web 和 H5 再执行检查。`--include-dist` 只检查已存在的产物。业务数据的离线校验、授权和回退见[凭据与迁移操作记录](../docs/changes/2026-12-14-credential-storage.md)。评测镜像从仓库根目录构建，复制根构建所需的 POM、合同、共享 YAML 和本模块主代码。凭据在部署时注入。
 
 ### 平台装配
 
@@ -58,9 +60,11 @@ python3 studio-deploy/check_source_secrets.py --include-dist
 
 ## 环境选择
 
-每个服务的 `config/` 提供 `development.env`、`test.env`、`production.env`。官方组件按角色在 `studio-agent-java/config/<role>/` 分开配置。环境文件使用 UTF-8 的 `KEY=value`，值按字面读取，允许包含等号。私密配置存放在仓库外，通过环境或只读文件挂载注入。账户、资产、官方集成和 MCP 仍支持原有的服务专属 JSON 契约。
+平台与评测的 Spring Boot 入口使用 `src/main/resources/application.yaml`，共同导入[评测共享配置](application.yaml)。执行网关使用模块内的 [runtime/application.yaml](../studio-agent-java/src/main/resources/runtime/application.yaml)，避免影响上游 SPI。三个角色的部署参数和私密文件见[统一编排](README.md#评测链路的容器配置)。
 
-本地启动器优先级为进程环境、指定的私密 env 文件、版本化环境配置。可用 `STUDIO_ENV` 或 `--profile` 选择配置，缺省为 development。
+仍使用旧环境文件的角色在 `config/` 提供 `development.env`、`test.env`、`production.env`。官方组件按角色在 `studio-agent-java/config/<role>/` 分开配置。环境文件使用 UTF-8 的 `KEY=value`，值按字面读取，允许包含等号。私密配置存放在仓库外，通过环境或只读文件挂载注入。账户、资产、官方集成和 MCP 仍支持原有的服务专属 JSON 契约。
+
+旧角色启动器的优先级为进程环境、指定的私密 env 文件、版本化环境配置。评测直接由 Spring 处理 YAML 的加载与覆盖。可用 `STUDIO_ENV` 或 `--profile` 选择配置，缺省为 development。
 
 ```sh
 python3 studio-deploy/run_backend.py platform --profile development --env-file /run/secrets/platform.env -- java -Djava.awt.headless=true -jar studio-platform-java/target/studio-platform-java-0.1.0.jar
@@ -87,6 +91,8 @@ python3 studio-deploy/run_backend.py mcp --profile test --env-file /run/secrets/
 ### 三底座会话隔离
 
 `execution` 先按[存储说明](../docs/changes/2026-12-16-runtime-storage.md)配置独立 MySQL 8.0 和 Redis。通过私密文件路径注入 `STUDIO_RUNTIME_STORAGE_FILE` 和 `STUDIO_RUNTIME_REDIS_FILE`。平台只接收自己的 `STUDIO_PLATFORM_REDIS_FILE`。新平台使用网关的 `/cursor` 接口，排空旧实例后先升级网关再升级平台。回退先回平台，保留能识别已创建会话的执行服务。
+
+测试环境直连云端时，私密文件填实际主机和端口，无需本机转发。仅在 `STUDIO_ENV=test` 下，网关可对 `studio_runtime_test` 使用 `sslMode=REQUIRED`，连接加密但不验证服务器身份。生产远程连接仍要求 `VERIFY_IDENTITY`。测试 Redis 端口无 TLS 时，平台和网关须分别指定非 `default` 的 ACL 账号，显式配置 `"tls": false` 和 `"allowPlaintextForTest": true`。此时 Redis 认证信息和命令明文传输，不能用于生产。
 
 Pi 执行需要 [Pi SDK 安装步骤](../studio-agent-java/pi-native/README.md)。本机预览从 PATH 解析 Node，并检查模块内安装目录。其他部署仅向 runtime 设置绝对路径 `STUDIO_PI_NODE` 和 `STUDIO_PI_SDK_DIR`。未安装时目录标记不可用，不转交旧 Java Pi 实现。
 

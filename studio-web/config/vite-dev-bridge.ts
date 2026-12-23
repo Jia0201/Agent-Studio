@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { posix } from 'node:path';
 import type { Plugin, ProxyOptions } from 'vite';
 
 interface LocalIdentity {
@@ -12,6 +13,17 @@ export interface DevBridgeConfig {
 }
 
 const LOOPBACK_ORIGIN = 'http://127.0.0.1:5180';
+
+// Reject local artifacts before Vite serves a cached module or falls back to index.html.
+export function isLocalArtifact(url: string): boolean {
+  try {
+    const path = posix.normalize(decodeURIComponent(url.split('?', 1)[0]).replaceAll('\\', '/'));
+    return /^\/(?:output|\.local)(?:\/|$)/i.test(path)
+      || (/^\/@fs\//i.test(path) && /\/(?:output|\.local)(?:\/|$)/i.test(path));
+  } catch {
+    return true;
+  }
+}
 
 export function resolveDevBridge(command: 'serve' | 'build'): DevBridgeConfig {
   const compatibilityApi = process.env.STUDIO_COMPAT_API_URL;
@@ -63,6 +75,12 @@ export function createSameOriginGuardPlugin(
     name: 'local-same-origin-guard',
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
+        if (isLocalArtifact(req.url ?? '')) {
+          res.statusCode = 404;
+          res.setHeader('Cache-Control', 'no-store');
+          res.end();
+          return;
+        }
         if (
           !compatibilityApi &&
           (req.url?.startsWith('/api/') ||

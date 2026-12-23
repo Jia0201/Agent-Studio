@@ -25,11 +25,35 @@ final class SessionPermissions {
         this.node = node;
     }
 
-    void validate(RuntimeAgentSpec spec) {
+    PinnedModelResolver resolver() { return resolver; }
+    Set<String> approved() { return approved; }
+
+    TeamBinding validate(RuntimeAgentSpec spec) {
+        boolean roles = spec.definitionFiles().containsKey(TeamBinding.FILE);
+        if (roles && !node.executionOnly())
+            throw new IsolatedRuntimeEngine.Unavailable("SANDBOX_UNSUPPORTED_TEAM");
+        var team = roles ? TeamBinding.from(spec) : null;
+        validate(spec, team);
+        return team;
+    }
+
+    // Registration owns the immutable policy. Recheck the frozen grants on admission
+    // without fetching a newer definition, or reparsing a team's member set.
+    void validate(RuntimeAgentSpec spec, TeamBinding team) {
+        validateMember(spec, team != null);
+        if (team == null) return;
+        if (!node.executionOnly() || !resolver.supports(team.decisionModel())
+                || !resolver.supports(team.orchestrationModel()))
+            throw new IsolatedRuntimeEngine.Unavailable("SANDBOX_UNSUPPORTED_MODEL_OR_BUDGET");
+        for (var member : team.members().values()) validateMember(member, false);
+    }
+
+    private void validateMember(RuntimeAgentSpec spec, boolean rootWithRoles) {
         if (!resolver.supports(spec.modelId()) || spec.maxIters() < 1 || spec.maxIters() > 32)
             throw new IsolatedRuntimeEngine.Unavailable("SANDBOX_UNSUPPORTED_MODEL_OR_BUDGET");
         var files = spec.definitionFiles();
-        if (files.containsKey("studio/fixed-team.json") || files.containsKey("studio/fixed-memory.json")
+        if ((!rootWithRoles && (files.containsKey("studio/fixed-team.json")
+                    || files.containsKey(TeamBinding.FILE))) || files.containsKey("studio/fixed-memory.json")
                 || spec.rawDefinition() != null && (!spec.rawDefinition().path("defaultMemoryStoreIds").isEmpty()
                     || spec.rawDefinition().has("_studioMemorySnapshot")))
             throw new IsolatedRuntimeEngine.Unavailable("SANDBOX_UNSUPPORTED_TEAM_OR_MEMORY");
@@ -75,9 +99,17 @@ final class SessionPermissions {
     }
 
     record Catalog(List<ToolDefinition> tools, Map<String,RuntimeAgentSpec.McpServerSpec> servers,
-                   Map<String,JsonNode> scripts) {}
+                   Map<String,JsonNode> scripts) {
+        private boolean visible(ToolDefinition tool, TurnFiles files, TurnPython python) {
+            return (files.enabled() || !TurnFiles.reserved(tool.name())) && TurnPython.visible(tool.name(), python);
+        }
+    }
 
     Catalog catalog(RuntimeAgentSpec spec) throws Exception {
+        return catalog(spec, true);
+    }
+
+    Catalog catalog(RuntimeAgentSpec spec, boolean entryAgent) throws Exception {
         List<ToolDefinition> tools = new ArrayList<>();
         Map<String,RuntimeAgentSpec.McpServerSpec> servers = new HashMap<>();
         Map<String,JsonNode> scripts = new HashMap<>();
@@ -90,7 +122,8 @@ final class SessionPermissions {
             JsonNode bindings = JSON.readTree(spec.definitionFiles().get(SCRIPT_FILE));
             if (!bindings.isArray() || bindings.isEmpty()) throw new SecurityException();
             for (var script : bindings) {
-                if (!script.isObject() || script.size() != 5) throw new SecurityException();
+                boolean selectPath = script.path("selectPath").booleanValue();
+                if (!script.isObject() || script.size() != (selectPath ? 6 : 5)) throw new SecurityException();
                 for (String field : List.of("memberKey","name","description","resourceVersionId","packageHash"))
                     if (!script.path(field).isTextual() || script.get(field).asText().isBlank())
                         throw new SecurityException();
@@ -98,16 +131,17 @@ final class SessionPermissions {
                 if (name.equals(SkillCatalogSupport.LOAD_SKILL_TOOL_NAME)
                         || !script.get("packageHash").asText().matches("[0-9a-f]{64}"))
                     throw new SecurityException();
-                tools.add(new ToolDefinition(name, script.get("description").asText(),
-                        JSON.createObjectNode().put("type","object").set("properties", JSON.createObjectNode())));
+                JsonNode schema = selectPath ? JSON.valueToTree(SkillCatalogSupport.pathParameters())
+                        : JSON.createObjectNode().put("type","object").set("properties", JSON.createObjectNode());
+                tools.add(new ToolDefinition(name, script.get("description").asText(), schema));
                 scripts.put(name, script);
             }
         }
         if (tools.stream().anyMatch(t -> TurnFiles.reserved(t.name()) || TurnPython.NAME.equals(t.name())))
             throw new SecurityException();
         // Worker registrations are immutable. The model and invocation gates are turn-specific.
-        if (node.filesEnabled()) TurnFiles.register(tools);
-        if (TurnPython.eligible(spec, node)) tools.add(TurnPython.definition());
+        if (entryAgent && node.filesEnabled()) TurnFiles.register(tools);
+        if (entryAgent && TurnPython.eligible(spec, node)) tools.add(TurnPython.definition());
         Set<String> names = new HashSet<>();
         for (var tool : tools)
             if (!tool.name().matches("[a-zA-Z0-9_-]{1,64}") || !names.add(tool.name())
@@ -142,8 +176,7 @@ final class SessionPermissions {
             if (!Set.of("assistant","user","system","tool").contains(msg.role())
                     || msg.toolCalls() == null) throw new SecurityException();
         var pin = resolver.resolveForSession(spec.modelId(), runtime);
-        var visible = catalog.tools().stream().filter(t -> files.enabled() || !TurnFiles.reserved(t.name()))
-                .filter(t -> TurnPython.visible(t.name(), python)).toList();
+        var visible = catalog.tools().stream().filter(t -> catalog.visible(t, files, python)).toList();
         CompletionResult result = SessionModelProxy.complete(
                 pin, approved, messages, visible, cancelled, listener, files.media(node, cancelled));
         if (result.toolCalls().size() > 32) throw new SecurityException();
@@ -170,6 +203,9 @@ final class SessionPermissions {
         }
         var script = catalog.scripts().get(name);
         if (script == null) throw new SecurityException();
+        if (script.path("selectPath").booleanValue() && (arguments.size() != 2
+                || !SkillCatalogSupport.validSelectionPath(arguments.path("path").textValue())
+                || !arguments.path("input").isObject())) throw new SecurityException();
         String[] actor = owner.split("/");
         var request = JSON.createObjectNode().put("tenantId",actor[0]).put("workspaceId",actor[1])
                 .put("userId",actor[2]).put("officialRuntimeSessionId",session)

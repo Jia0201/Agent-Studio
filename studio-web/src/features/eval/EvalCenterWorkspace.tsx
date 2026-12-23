@@ -1,7 +1,8 @@
 import { useState, useSyncExternalStore } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Activity, Download, FlaskConical, Plus, RefreshCw, Sparkles, Upload } from 'lucide-react';
-import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Select } from '@/shared/ui';
+import { ChartNoAxesColumn, ChevronRight, Download, FlaskConical, Layers, Pencil } from 'lucide-react';
+import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, RefreshButton, Select, StudioQueryError } from '@/shared/ui';
+import { EvaluationActions, type Authoring } from './EvaluationActions';
 import { api, errorText, formatDate } from '@/shared/api/client';
 import { workbenchScope } from '@/shared/api/workbenchServices';
 import { currentFullPath, currentSearchParams, subscribeLocationChange } from '@/router';
@@ -17,6 +18,7 @@ import { AgentSuiteEditor } from './AgentSuiteEditor';
 import { ExperimentReport, runnerLabel } from './ExperimentReport';
 import { AgentEvaluationRun } from './AgentEvaluationRun';
 import { SeedWorkflow } from './SeedWorkflow';
+import { displayCaseName } from './caseName';
 import './eval-center.css';
 
 type Props = {
@@ -25,7 +27,6 @@ type Props = {
   onHref: (href: string) => void;
 };
 type Application = { id: string; name: string };
-type Authoring = 'new' | 'generate' | 'import' | 'mine';
 type Action = { mode: Authoring | 'edit' | 'approve'; app: Application; suite?: EvalSuiteRecord };
 type Mode = 'agents' | 'skills' | 'templates';
 
@@ -112,8 +113,9 @@ function EvalCenter({ applicationId, onHref, onRun }: Props) {
     const keys = mode === 'skills' ? ['studio-skill-eval-suites', 'studio-skill-eval-runs', 'skill-eval-platform-skills'] :
       mode === 'templates' ? ['studio-eval-templates','studio-eval-graders','eval-center-applications'] :
         ['studio-eval-suites','studio-eval-experiments','studio-eval-reviews','studio-eval-approval','studio-eval-versions','eval-center-applications'];
-    for (const key of keys) void client.invalidateQueries({queryKey: [key, ...scope]});
-    if (mode === 'agents') void client.invalidateQueries({queryKey:['model-default',scope[1],scope[0]]});
+    const updates = keys.map(key => client.invalidateQueries({queryKey: [key, ...scope]}));
+    if (mode === 'agents') updates.push(client.invalidateQueries({queryKey:['model-default',scope[1],scope[0]]}));
+    return Promise.all(updates);
   }
 
   function begin(kind: Authoring) {
@@ -140,7 +142,7 @@ function EvalCenter({ applicationId, onHref, onRun }: Props) {
   const canCreate = !!apps.length && (!filter || !!selectedApp);
   return <section className="evalc-shell" aria-label={applicationId ? '智能体评测工作台' : '评测中心'}>
     <header className="evalc-header">
-      <div className="evalc-header__title"><FlaskConical aria-hidden="true"/><h1>{applicationId ? '测试对比' : '评测中心'}</h1></div>
+      {applicationId && <div className="evalc-header__title"><FlaskConical aria-hidden="true"/><h1>测试对比</h1></div>}
       {!applicationId && <nav className="obs-segmented" role="tablist" aria-label="评测类型切换">
         {([['agents','智能体评测'],['skills','Skills 评测'],['templates','模板与评分器']] as const).map(([id,label]) =>
           <button key={id} type="button" role="tab" aria-selected={mode === id} onClick={() => {
@@ -155,8 +157,7 @@ function EvalCenter({ applicationId, onHref, onRun }: Props) {
           <option value="">全部智能体</option>
           {apps.map(app => <option key={app.id} value={app.id}>{app.name}</option>)}
         </Select>}
-      <Button variant="ghost" className="evalc-observation" aria-label="观测中心" onClick={() => onHref('/observability')}><Activity/><span>观测中心</span></Button>
-      <Button size="icon" variant="ghost" aria-label="刷新评测中心" onClick={refresh}><RefreshCw/></Button>
+      <RefreshButton iconOnly aria-label="刷新评测中心" onRefresh={refresh} />
     </header>
     {!applicationId && mode !== 'skills' && applications.isError &&
       <p className="obs-alert-card obs-alert-card--critical" role="alert">智能体列表读取失败，请刷新后重试。</p>}
@@ -175,7 +176,8 @@ function EvalCenter({ applicationId, onHref, onRun }: Props) {
         }
         setNotice('已通过模板创建「' + name + '」');
       }}/> :
-    <div className="evalc-body">
+    <div className="evalc-body evalc-body--agents">
+      <EvaluationActions disabled={!canCreate} onBegin={begin}/>
       <aside className="evalc-panel" aria-label="评测集与历史实验">
         <div className="evalc-panel__head">
           <nav className="obs-segmented" role="tablist" aria-label="评测目录切换">
@@ -192,7 +194,8 @@ function EvalCenter({ applicationId, onHref, onRun }: Props) {
             <p className="obs-empty-state" role="status">{directory.isError ? '目录读取失败，请刷新重试。' : '正在读取目录…'}</p> :
           rail === 'suites' ? suiteList.length ? suiteList.map(s =>
             <button key={s.id} type="button" className={'evalc-list-row' + (activeSuite?.id === s.id ? ' is-selected' : '')}
-              onClick={() => selectSuite(s.id)}>
+              title={s.name} aria-pressed={activeSuite?.id === s.id} onClick={() => selectSuite(s.id)}>
+              <span className="evalc-icon"><Layers aria-hidden="true"/></span>
               <div className="evalc-list-row__top"><strong>{s.name}</strong><span className="obs-pill">v{s.revision}</span></div>
               <div className="evalc-list-row__meta"><span>{s.cases.length} 条用例</span>
                 <span>{apps.find(a => a.id === s.application_id)?.name ?? '所属智能体不可用'}</span>
@@ -200,7 +203,8 @@ function EvalCenter({ applicationId, onHref, onRun }: Props) {
             </button>) : <p className="obs-empty-state">暂无评测集</p> :
           expList.length ? expList.map(exp =>
             <button key={exp.id} type="button" className={'evalc-list-row' + (activeExperiment?.id === exp.id ? ' is-selected' : '')}
-              onClick={() => selectExperiment(exp)}>
+              title={exp.name} aria-pressed={activeExperiment?.id === exp.id} onClick={() => selectExperiment(exp)}>
+              <span className="evalc-icon evalc-icon--teal"><ChartNoAxesColumn aria-hidden="true"/></span>
               <div className="evalc-list-row__top"><strong>{exp.name}</strong>
                 <span className="obs-pill">{Math.round(exp.summary.candidate_pass_rate * 100)}%</span>
               </div>
@@ -210,21 +214,15 @@ function EvalCenter({ applicationId, onHref, onRun }: Props) {
       </aside>
       <main className="evalc-panel">
         <div className="evalc-stage">
-          <div className="evalc-row evalc-author">
-            <Button variant="default" disabled={!canCreate} onClick={() => begin('generate')}><Sparkles/>生成评测集</Button>
-            <Button disabled={!canCreate} onClick={() => begin('new')}><Plus/>新建评测集</Button>
-            <Button disabled={!canCreate} onClick={() => begin('import')}><Upload/>导入 YAML/ADK</Button>
-            <Button disabled={!canCreate} onClick={() => begin('mine')}>从 Trace 挖掘</Button>
-          </div>
           {!canCreate && applications.isSuccess && <p className="obs-alert-card">请先创建智能体，或选择一个可用的智能体。</p>}
-          {loadError && <p className="obs-alert-card obs-alert-card--critical" role="alert">{errorText(loadError)}</p>}
+          {loadError && <StudioQueryError error={loadError} retry={refresh} busy={suites.isFetching || experiments.isFetching}/>}
           {notice && <p className="obs-alert-card obs-alert-card--ok" role="status">{notice}</p>}
           {activeSuite && !historical && <>
             <div className="evalc-row evalc-suite-title">
-              <div className="evalc-row"><h2>{activeSuite.name}</h2><span className="evalc-note">v{activeSuite.revision} · {activeSuite.cases.length} 条用例</span></div>
-              <span className="evalc-spacer"/>
+              <div className="evalc-row"><h2>{activeSuite.name}</h2><span className="obs-pill">v{activeSuite.revision}</span>
+                <span className="evalc-note">{activeSuite.cases.length} 条用例</span></div>
               <a className="btn" href={evalSuiteExportUrl(activeSuite.id)} download={activeSuite.name + '.yaml'}><Download/>导出 YAML</a>
-              <Button onClick={() => setAction({mode:'edit',app:owner ?? {id:activeSuite.application_id,name:'当前评测集'},suite:activeSuite})}>编辑用例</Button>
+              <Button onClick={() => setAction({mode:'edit',app:owner ?? {id:activeSuite.application_id,name:'当前评测集'},suite:activeSuite})}><Pencil/>编辑用例</Button>
             </div>
             <AgentEvaluationRun key={activeSuite.version_id} suite={activeSuite} applicationName={owner?.name}
               onComplete={completed} onConfirm={() => owner && setAction({mode:'approve',app:owner,suite:activeSuite})}/>
@@ -237,7 +235,7 @@ function EvalCenter({ applicationId, onHref, onRun }: Props) {
               <h2>用例预览</h2>
               {!activeSuite.cases.length && <p className="evalc-note">请添加用例后再运行。</p>}
               {activeSuite.cases.map(c => <details key={c.id}>
-                <summary>{c.name}</summary>
+                <summary><ChevronRight aria-hidden="true"/><span className="evalc-case-title">{displayCaseName(c.name, c.input)}</span></summary>
                 <p>用户输入　{c.input}</p><p>参考回复　{c.expected_text || '未填写'}</p>
                 {!!c.rubrics.length && <p>机评标准　{c.rubrics.join('、')}</p>}
               </details>)}

@@ -138,15 +138,12 @@ async function flow() {
     check(index.models?.length===1 && index.models[0].id,'builder-single-controlled-model');
     const model=index.models[0];
     await page.goto('/home');
-    const picker=button('创建助手模型');
-    await picker.click();
-    await page.getByRole('option',{name:'助手 · '+model.name+' · '+model.model,exact:true}).click();
-    check((await picker.textContent()).includes(model.name),'builder-model-not-selected');
     await page.getByRole('button',{name:/^草稿修改方式，/}).click();
     await page.locator('.ab-mode-list').getByRole('button',{name:/逐步确认/}).click();
     await button('草稿修改方式，逐步确认').waitFor();
     const input='创建计划团队';
     await page.getByLabel('描述 Agent 创建需求',{exact:true}).fill(input);
+    check(await button('创建助手模型').count()===0,'builder-model-picker-present');
     step='builder-proposal';
     const {result:proposed,submitted}=await command('创建 Agent','start');
     check(submitted.input===input && submitted.mode==='step' && submitted.builderDeploymentId===model.id &&

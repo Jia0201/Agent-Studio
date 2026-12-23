@@ -58,6 +58,21 @@ class RedisConfigurationTest {
     }
 
     @Test
+    void directRedisRequiresScopedTestAccountAndExplicitOptIn() throws Exception {
+        var remote = settings().put("host", "redis.test.invalid").put("username", "test_role");
+        var implicit = write(remote.toString()).toString();
+        assertThrows(IllegalArgumentException.class, () -> RedisConfiguration.read(implicit, "test"));
+        var explicit = write(remote.put("allowPlaintextForTest", true).toString()).toString();
+        try (var client = RedisConfiguration.read(explicit, "test").open()) {
+            assertNotNull(client);
+        }
+        assertThrows(IllegalArgumentException.class, () -> RedisConfiguration.read(explicit, "production"));
+        assertThrows(IllegalArgumentException.class, () -> RedisConfiguration.read(explicit, null));
+        var admin = write(remote.put("username", "default").toString()).toString();
+        assertThrows(IllegalArgumentException.class, () -> RedisConfiguration.read(admin, "test"));
+    }
+
+    @Test
     void requiresScopedKeysCredentialsAndTlsForRemote() throws Exception {
         var remote = settings().put("host", "redis.test.invalid");
         reject(write(remote.toString()));

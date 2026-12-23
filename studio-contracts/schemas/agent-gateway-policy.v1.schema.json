@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-studio.local/schemas/agent-gateway-policy.v1.schema.json",
+  "title": "Agent runtime gateway effective policy",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "port", "bindScope", "sessionIsolation", "controlAuth", "dataAuth", "rejectBrowserHeaders",
+    "publicGetPaths", "enabledRuntimes", "ipAllowlist", "modelEndpointAllowlistCount", "modelEndpointOrigins",
+    "requestRateLimit", "httpMaxThreads", "httpBacklog", "scopedJsonMaxBytes"
+  ],
+  "properties": {
+    "port": {"type":"integer", "minimum":1, "maximum":65535},
+    "bindScope": {"enum":["loopback","any","specific"]},
+    "sessionIsolation": {"enum":["execution","required","off"]},
+    "controlAuth": {"const":"bearer"},
+    "dataAuth": {"const":"internalTokenAndNamespace"},
+    "rejectBrowserHeaders": {"const":true},
+    "publicGetPaths": {
+      "type":"array", "minItems":2, "maxItems":3, "uniqueItems":true,
+      "items":{"enum":["/healthz","/api/v1/runtimes","/internal/isolated/api/v1/runtimes"]}
+    },
+    "enabledRuntimes": {
+      "type":"array", "minItems":1, "maxItems":3, "uniqueItems":true,
+      "items":{"enum":["agentscope","pi","google-adk"]}
+    },
+    "ipAllowlist": {"const":false},
+    "modelEndpointAllowlistCount": {"type":"integer","minimum":0,"maximum":2147483647},
+    "modelEndpointOrigins": {
+      "type":"array", "maxItems":100, "uniqueItems":true,
+      "items":{
+        "type":"string","maxLength":300,
+        "pattern":"^https?://(?:[a-z0-9.-]+|\\[[0-9a-f:.]+\\])(?::(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?$"
+      }
+    },
+    "requestRateLimit": {"const":false},
+    "httpMaxThreads": {"const":64},
+    "httpBacklog": {"const":128},
+    "scopedJsonMaxBytes": {"enum":[8388608,null]}
+  },
+  "if": {"properties":{"sessionIsolation":{"const":"off"}}},
+  "then": {"properties":{
+    "publicGetPaths":{"const":["/healthz","/api/v1/runtimes"]},
+    "scopedJsonMaxBytes":{"type":"null"}
+  }},
+  "else": {"properties":{
+    "publicGetPaths":{"const":["/healthz","/api/v1/runtimes","/internal/isolated/api/v1/runtimes"]},
+    "scopedJsonMaxBytes":{"const":8388608}
+  }}
+}

@@ -29,16 +29,17 @@ public record RuntimeConfig(
     }
 
     public static RuntimeConfig load(String[] args, Map<String, String> env) {
-        String host = env.getOrDefault("STUDIO_AGENT_RUNTIME_HOST", "127.0.0.1");
-        int port = parseInt(env.getOrDefault("STUDIO_AGENT_RUNTIME_PORT", "18108"), 18108);
-        String defaultRaw = env.getOrDefault("STUDIO_AGENT_RUNTIME", "agentscope");
-        String enabledRaw =
-                env.getOrDefault("STUDIO_AGENT_ENABLED_RUNTIMES", "agentscope,pi,google-adk");
-        String asGateway =
-                env.getOrDefault("STUDIO_AGENT_AGENTSCOPE_GATEWAY_URL", "http://127.0.0.1:18104");
-        String asDataplane =
-                env.getOrDefault(
-                        "STUDIO_AGENT_AGENTSCOPE_DATAPLANE_URL", "http://127.0.0.1:18102");
+        return from(args, GatewayConfiguration.load(env));
+    }
+
+    static RuntimeConfig from(String[] args, GatewayConfiguration settings) {
+        Map<String, String> env = settings.environment;
+        String host = env.get("STUDIO_AGENT_RUNTIME_HOST");
+        String port = env.get("STUDIO_AGENT_RUNTIME_PORT");
+        String defaultRaw = env.get("STUDIO_AGENT_RUNTIME");
+        String enabledRaw = env.get("STUDIO_AGENT_ENABLED_RUNTIMES");
+        String asGateway = env.get("STUDIO_AGENT_AGENTSCOPE_GATEWAY_URL");
+        String asDataplane = env.get("STUDIO_AGENT_AGENTSCOPE_DATAPLANE_URL");
         String asGatewayToken = env.getOrDefault("STUDIO_AGENT_AGENTSCOPE_TOKEN", "");
         String asInternalToken = env.getOrDefault("BUILDER_INTERNAL_TOKEN", "");
         String allowed = env.getOrDefault("STUDIO_MODEL_ALLOWED_ENDPOINTS", "");
@@ -60,7 +61,7 @@ public record RuntimeConfig(
                 }
                 switch (arg) {
                     case "--host" -> host = value;
-                    case "--port" -> port = parseInt(value, port);
+                    case "--port" -> port = value;
                     case "--runtime" -> defaultRaw = value;
                     case "--enabled-runtimes" -> enabledRaw = value;
                     case "--agentscope-gateway-url" -> asGateway = value;
@@ -74,6 +75,7 @@ public record RuntimeConfig(
             }
         }
 
+        if (host == null || host.isBlank()) throw new IllegalArgumentException("Invalid STUDIO_AGENT_RUNTIME_HOST");
         RuntimeKind defaultKind = RuntimeKind.parse(defaultRaw);
         Set<RuntimeKind> enabled = EnumSet.noneOf(RuntimeKind.class);
         for (String token : enabledRaw.split(",")) {
@@ -86,7 +88,7 @@ public record RuntimeConfig(
 
         return new RuntimeConfig(
                 host,
-                port,
+                parsePort(port),
                 defaultKind,
                 Set.copyOf(new LinkedHashSet<>(enabled)),
                 asGateway.isBlank() ? null : URI.create(asGateway),
@@ -97,11 +99,12 @@ public record RuntimeConfig(
                 piDir.isBlank() ? null : Path.of(piDir));
     }
 
-    private static int parseInt(String raw, int fallback) {
-        try {
-            return Integer.parseInt(raw.trim());
-        } catch (Exception ignored) {
-            return fallback;
+    private static int parsePort(String raw) {
+        if (raw != null && raw.trim().matches("[0-9]{1,5}")) {
+            int port = Integer.parseInt(raw.trim());
+            // A zero port explicitly requests an ephemeral listener.
+            if (port <= 65535) return port;
         }
+        throw new IllegalArgumentException("Invalid STUDIO_AGENT_RUNTIME_PORT");
     }
 }

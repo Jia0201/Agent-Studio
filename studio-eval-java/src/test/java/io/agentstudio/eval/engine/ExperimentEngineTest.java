@@ -7,11 +7,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import io.agentstudio.eval.config.EvalProperties;
-import io.agentstudio.eval.http.EvalApiException;
+import io.agentstudio.eval.context.EvalScope;
+import io.agentstudio.eval.error.EvalApiException;
 import io.agentstudio.eval.persistence.EvalOrm;
 import io.agentstudio.eval.persistence.EvalRepository;
 import io.agentstudio.eval.persistence.EvalSchemaInitializer;
-import io.agentstudio.eval.persistence.EvalScope;
 
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,7 +39,7 @@ class ExperimentEngineTest {
         var db = new JdbcDataSource();
         db.setURL("jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1");
         EvalSchemaInitializer.applyScript(db, "db/eval-h2.sql");
-        repository = new EvalRepository(db, new EvalOrm(db));
+        repository = new EvalRepository(db, EvalOrm.standalone(db, new EvalProperties(java.util.Map.of()).database()));
         var config = new EvalProperties(Map.of());
         var telemetry = new TelemetryEmitter(config) {
             @Override
@@ -51,7 +51,7 @@ class ExperimentEngineTest {
             }
         };
         experiments = new ExperimentEngine(
-                repository, new RunnerEngine(telemetry), new GraderEngine(config), telemetry);
+                repository, new RunnerEngine(telemetry, config.clients()), new GraderEngine(config), telemetry);
         var suite = JSON.createObjectNode().put("name", "Safety").put("application_id", "app");
         suite.putArray("cases").addObject().put("id", "case1").put("input", "hello")
                 .put("source_trace_id", "trace-id");

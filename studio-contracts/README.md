@@ -1,5 +1,13 @@
 # studio-contracts
 
+工作台列表默认每页 12 条，可选 12、24、48。调整每页数量时回到首屏并清除旧游标。页码列表用 `page` 和 `pageSize`，提示词模板与[附件库](docs/asset-analysis-v1.md)用 `limit`（默认 12，范围 1 到 100）和上一页返回的 `nextCursor` 作为 `cursor`。
+
+`/api/studio/resource-entry` 预取 Skills、MCP 各自的第一页，返回的 `items` 最多 12 条，`total` 为各自可见总数。[Skills](typescript/skill-workspace.ts) 与[模型管理](docs/deployment-directory.md)兼容显式传入的 10、20、50、100 条参数。无参全量目录及后台批量读取不受页面条数限制。
+
+[Agent 操场列表](docs/agent-directory.md)支持分页、按名称或业务目标搜索、按名称或更新时间排序。应用列表还可按来源和发布状态筛选。
+
+2026-12-22 [AI 对话首页与智能体验列表](docs/experience-directory.md)支持按名称和发布状态筛选后分页。
+
 2026-12-20 新增[卡片库、草稿和空间发布](docs/a2ui-card-library.md)，覆盖名称搜索、分类和状态筛选、分页与可用版本。
 
 2026-12-19 新增[卡片设计助手与单卡视觉扩展](docs/a2ui-card-generation.md)，包含生成、修改、只读核对和跨端图表数据。
@@ -10,7 +18,7 @@ Agent 操场和 Agent 广场的[历史会话](docs/agent-debug-sessions.md)支�
 
 2026-12-16 增加工作台私有外部 Agent 连接草稿。[配置与回执](schemas/external-agent-connection.v1.schema.json)、[TypeScript 类型](typescript/external-agent-connections.ts)和[共享正反例](fixtures/external-agent-connections.json)描述的是接入外部服务时保存的配置。已发布应用对外提供的对话 API 另见下文。
 
-工作台登录后使用 `/api/studio/external-agent-connections`，作用域来自当前会话，不接受查询参数。写操作沿用工作台的来源和 CSRF 检查。
+工作台登录后使用 `/api/studio/external-agent-connections`，作用域来自当前会话。仅根路径 GET 支持[分页查询参数](docs/agent-directory.md)。写操作沿用工作台的来源和 CSRF 检查。
 
 | 方法及相对路径 | 结果 |
 |---|---|

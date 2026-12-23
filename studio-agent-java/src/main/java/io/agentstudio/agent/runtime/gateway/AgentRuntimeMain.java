@@ -24,8 +24,9 @@ public final class AgentRuntimeMain {
     private AgentRuntimeMain() {}
 
     public static void main(String[] args) throws Exception {
-        RuntimeConfig config = RuntimeConfig.load(args, System.getenv());
-        MultiRuntimeHttpServer server = createServer(config, System.getenv());
+        var settings = GatewayConfiguration.load(System.getenv());
+        RuntimeConfig config = RuntimeConfig.from(args, settings);
+        MultiRuntimeHttpServer server = createServer(config, settings, ProcessBuilder::start);
         try {
             server.start();
             Runtime.getRuntime().addShutdownHook(new Thread(server::close, "studio-runtime-shutdown"));
@@ -51,11 +52,16 @@ public final class AgentRuntimeMain {
 
     static MultiRuntimeHttpServer createServer(
             RuntimeConfig config, Map<String, String> env, PiNativeWorker.Launcher launcher) throws Exception {
+        return createServer(config, GatewayConfiguration.load(env), launcher);
+    }
+
+    private static MultiRuntimeHttpServer createServer(
+            RuntimeConfig config, GatewayConfiguration settings, PiNativeWorker.Launcher launcher) throws Exception {
+        Map<String, String> env = settings.environment;
         RuntimeAccess access = RuntimeAccess.load(config.host(), env);
         PinnedModelResolver modelResolver =
                 new PinnedModelResolver(config.allowedEndpoints(), env::get);
-        StudioMcpToolClient mcp = new StudioMcpToolClient(
-                env.getOrDefault("STUDIO_TRUSTED_MCP_ORIGIN", "http://127.0.0.1:18105"));
+        StudioMcpToolClient mcp = new StudioMcpToolClient(env.get("STUDIO_TRUSTED_MCP_ORIGIN"));
         var engines = new ArrayList<AgentRuntimeEngine>();
         String mode = SessionNode.mode(env);
         // Engines can own a live worker before storage, the registry or the HTTP socket is ready.
@@ -92,12 +98,13 @@ public final class AgentRuntimeMain {
             } else {
                 throw new IllegalArgumentException("Invalid STUDIO_SESSION_SANDBOX_MODE");
             }
-            var storage = "execution".equals(mode) ? GatewayPersistence.open(env) : null;
+            var storage = "execution".equals(mode) ? GatewayPersistence.open(settings) : null;
             if (storage != null) pending.push(storage);
             var registry = new RuntimeRegistry(config.defaultRuntime(), config.enabledRuntimes(), engines, storage);
             pending.clear();
             pending.push(registry);
-            return new MultiRuntimeHttpServer(config.host(), config.port(), registry, access);
+            return new MultiRuntimeHttpServer(config.host(), config.port(), registry, access,
+                    new GatewayPolicy(config.allowedEndpoints()));
         } catch (Exception | Error failed) {
             for (var resource : pending) closeAfterFailure(resource, failed);
             throw failed;

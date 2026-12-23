@@ -22,6 +22,14 @@
     "execution":{
       "type":"object","additionalProperties":false,"minProperties":1,
       "properties":{
+        "modelRoles": {
+          "type":"object","additionalProperties":false,"required":["decisionType"],
+          "properties":{
+            "decisionType":{"const":"llm"},
+            "decisionDeploymentId":{"type":"string","pattern":"^model[0-9]+$"},
+            "orchestrationDeploymentId":{"type":"string","pattern":"^model[0-9]+$"}
+          }
+        },
         "mode": {"enum":["react","plan"]},
         "collaboration": {"enum":["single","supervisor","teams"]},
         "leader": {"type":"string","pattern":"^[A-Za-z0-9_-]{0,57}$"},

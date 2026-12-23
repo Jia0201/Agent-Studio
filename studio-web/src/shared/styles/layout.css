@@ -1,6 +1,5 @@
 /* 2026-11 UI structure: fixed shell, local scrolling; reference viewport 1920x1080. */
 .studio-shell {font-size:14px;}
-.studio-nav a {font-size:14px;}
 .studio-topbar {position:relative;z-index:20;flex:none;}
 .studio-breadcrumb {font-size:13px;}
 .studio-page-viewport .agent-studio-feature {grid-template-rows:auto minmax(0,1fr);font-size:14px;}

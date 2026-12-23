@@ -20,7 +20,7 @@ public final class EndpointGuard {
             String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
             if (!scheme.equals("http") && !scheme.equals("https")) return false;
             String host = uri.getHost();
-            if (host == null || host.isBlank()) return false;
+            if (host == null || host.isBlank() || uri.getPort() == 0 || uri.getPort() > 65535) return false;
             if (uri.getRawUserInfo() != null) return false;
             if (uri.getRawQuery() != null || uri.getRawFragment() != null) return false;
             if (carriesCredential && scheme.equals("http") && !LOOPBACK.contains(host.toLowerCase(Locale.ROOT))) {

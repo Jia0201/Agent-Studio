@@ -529,6 +529,23 @@ public class AccountsApiTest {
     }
 
     @Test
+    void providerCardsDoNotDistributeOldModelsAndOnlyAcceptScopedDiscovery() throws Exception {
+        var catalog = ok(call("GET", "/provider-catalog", null));
+        assertEquals(10, catalog.path("providers").size());
+        for (var provider : catalog.path("providers")) {
+            assertFalse(provider.path("routes").isEmpty());
+            assertTrue(provider.path("models").isEmpty());
+        }
+        String path = "/provider-catalog/openai/models";
+        var noKey = call("POST", path, Map.of());
+        assertEquals(400, noKey.statusCode());
+        assertEquals("no-store", noKey.headers().firstValue("Cache-Control").orElse(""));
+        assertEquals(400, call("POST", path, Map.of("url", "https://example.org")).statusCode());
+        assertEquals(403, call("POST", path, Map.of(), false, null).statusCode());
+        assertEquals(404, call("POST", "/provider-catalog/unknown/models", Map.of()).statusCode());
+    }
+
+    @Test
     void catalogImportIsAtomicIdempotentAndParametersKeepZero() throws Exception {
         var body =
                 Map.of(
@@ -700,6 +717,18 @@ public class AccountsApiTest {
         assertEquals(
                 400,
                 call("GET", "/prompt-templates?sort=name&cursor=" + cursor, null).statusCode());
+        var owner = accounts.authenticate(session());
+        for (int i = 0; i < 98; i++) {
+            resources.prompt(owner, null, Jdbc.node(Map.of(
+                    "name", "page-extra-" + i, "content", "示例", "supportedOperations", List.of("agent"))));
+        }
+        String templates = "/prompt-templates?search=page-&sort=name";
+        assertEquals(12, ok(call("GET", templates, null)).path("items").size());
+        var full = ok(call("GET", templates + "&limit=100", null));
+        assertEquals(100, full.path("items").size());
+        var last = ok(call("GET", templates + "&limit=100&cursor=" + full.get("nextCursor").asText(), null));
+        assertEquals(1, last.path("items").size());
+        assertTrue(last.path("nextCursor").isNull());
         assertEquals(400, call("GET", "/prompt-templates?limit=101", null).statusCode());
         assertTrue(ok(call("GET", "/prompt-templates?search=%25", null)).path("items").isEmpty());
     }

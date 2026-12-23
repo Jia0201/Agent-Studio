@@ -4,12 +4,14 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import { homeListKey } from '@/features/experience/api/mobileHomeQueries';
+import { mcpKey, skillsKey } from '@/features/resources/api/directoryQueries';
 import { HomeOverview } from '../HomeOverview';
 import type { StudioActivity } from '../contracts';
 
-it('首页四个插画入口保留各自的统计和跳转目标', async () => {
+it('保留四个统计入口，Skills 和 MCP 各自展示前三条目录记录并跳转到正确的资源', async () => {
   const client = new QueryClient();
   const onNavigate = vi.fn();
+  const onHref = vi.fn();
   const host = document.createElement('div');
   const root = createRoot(host);
   client.setQueryData(homeListKey(), { items: [{ publishedVersionId: 'v1' }, { publishedVersionId: null }] });
@@ -18,9 +20,15 @@ it('首页四个插画入口保留各自的统计和跳转目标', async () => {
     applications: { total: 8, published: 6, draft: 2 },
   });
   client.setQueryData(['studio-overview', 'activity'], { recentRuns: [{ status: 'failed' }] });
+  client.setQueryData(skillsKey(), {items: [1,2,3,4].map(n => ({
+    id: 'skill '+n, name: '知识检索'+n, status: 'published', publishedRevision: '2',
+  }))});
+  client.setQueryData(mcpKey(), {items: [
+    {id: 'mcp&1', name: '物流查询', sourceType: 'http', toolsEnabled: 0, status: 'draft'},
+  ]});
   function Dashboard() {
     const overview = useQuery<StudioActivity>({ queryKey: ['studio-overview', 'activity'], queryFn: skipToken });
-    return <HomeOverview active={false} overview={overview} onNavigate={onNavigate} onHref={vi.fn()}/>;
+    return <HomeOverview active={false} overview={overview} onNavigate={onNavigate} onHref={onHref}/>;
   }
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   try {
@@ -31,6 +39,15 @@ it('首页四个插画入口保留各自的统计和跳转目标', async () => {
     expect(entries.map(entry => entry.querySelector('b')?.textContent)).toEqual(['2', '5', '8', '1']);
     for (const entry of entries) entry.querySelector('button')!.click();
     expect(onNavigate.mock.calls).toEqual([['P18'], ['P25'], ['P04'], ['P20']]);
+    const rows = host.querySelectorAll<HTMLButtonElement>('.studio-resource-row');
+    expect(Array.from(rows, row => row.querySelector('strong')?.textContent))
+      .toEqual(['知识检索1','知识检索2','知识检索3','物流查询']);
+    expect(rows[3].textContent).toContain('已启用 0 个工具');
+    rows[0].click();
+    rows[3].click();
+    expect(onHref.mock.calls).toEqual([['/skills?resource=skill+1'], ['/mcp?resource=mcp%261']]);
+    host.querySelectorAll<HTMLButtonElement>('.studio-home-directories header button').forEach(button => button.click());
+    expect(onNavigate.mock.calls.slice(4)).toEqual([['P13'],['P15']]);
   } finally {
     await act(async () => root.unmount());
     client.clear();

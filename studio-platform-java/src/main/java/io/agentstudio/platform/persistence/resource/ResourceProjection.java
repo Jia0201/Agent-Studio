@@ -77,7 +77,6 @@ public final class ResourceProjection {
         detail.skillName = text(body, "name");
         detail.skillId = text(body, "skillId");
         detail.summaryText = text(data, "description");
-        detail.executionMode = text(data, "executionMode");
         detail.entrypoint = text(data, "entrypoint");
         detail.pythonTarget = text(data, "pythonTarget");
         detail.policyVersionId = text(data, "policyVersionId");
@@ -86,10 +85,8 @@ public final class ResourceProjection {
         detail.contentDigest = text(data, release ? "workspaceContentDigest" : "contentDigest");
         detail.archiveHash = text(data, release ? "workspaceArchiveHash" : "archiveHash");
         if (release) {
-            detail.skillType = "sandbox".equals(detail.executionMode) ? "script" : "instruction";
             detail.publishState = "published";
         } else {
-            detail.skillType = text(data, "skillType");
             detail.baseRevision = number(body, "basePublishedRevision");
             detail.publishedRevision = number(body, "publishedRevision");
             detail.publishState =

@@ -256,7 +256,7 @@ class EvaluationApiTest {
     @Test
     void failsClosedForUntrustedOriginsOversizedOrAmbiguousReplies() throws Exception {
         for (String origin : List.of("http://127.0.0.1:18118", "http://localhost:18117",
-                "http://127.0.0.1:18117/path", "https://example.org"))
+                "http://127.0.0.1:18117/path", "http://example.org"))
             assertThrows(IllegalArgumentException.class, () -> new EvaluationApi(new PlatformConfiguration(Map.of(
                     "STUDIO_EVAL_PROXY_ENABLED", "true", "STUDIO_EVAL_URL", origin,
                     "STUDIO_EVAL_SERVICE_TOKEN", token))));

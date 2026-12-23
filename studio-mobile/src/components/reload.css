@@ -1,0 +1,20 @@
+button.mobile-reload {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 12px;
+  background: #f2f4f7;
+  border: 0;
+  border-radius: 10px;
+  color: #374151;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.mobile-reload:hover:not(:disabled) { background: #e9edf3; }
+.mobile-reload:disabled { opacity: .7; }
+@media (prefers-reduced-motion: no-preference) {
+  .mobile-reload[aria-busy="true"] svg { animation: mobile-reload-spin .8s linear infinite; }
+}
+@keyframes mobile-reload-spin { to { transform: rotate(360deg); } }

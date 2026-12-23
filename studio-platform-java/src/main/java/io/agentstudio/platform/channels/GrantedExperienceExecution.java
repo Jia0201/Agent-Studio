@@ -62,8 +62,12 @@ public final class GrantedExperienceExecution {
         var fixed = configuration(grant, consumer);
         RequestFields.uuid(sessionId);
         var link = execution.session(consumer, sessionId);
+        // An experience grant pins an owner's specific release for a separate consumer.
+        // It cannot follow the owner's new release or take over their plaza/debug sessions.
         if (!link.path("agentId").asText().equals(grant.applicationId())
-                || link.path("configurationRevision").asLong() != grant.revision())
+                || link.path("configurationRevision").asLong() != grant.revision()
+                || execution.debugSession(consumer, sessionId)
+                || execution.plazaRelease(consumer, sessionId) != null)
             throw failure(404, "SESSION_NOT_FOUND");
         PublishedExecution.requireSessionEngine(fixed.path("definition"), grant.engine(), link.path("engine").asText());
         return link;

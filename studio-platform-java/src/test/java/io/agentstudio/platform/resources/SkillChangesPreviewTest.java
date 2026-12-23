@@ -31,7 +31,7 @@ class SkillChangesPreviewTest {
     void everySplitInsideEscapesUnicodeOrStructureReconstructsTheSameTwoFiles() throws Exception {
         var proposal = proposal();
         String tail = " , \n \"changes\" : {\"name\":\"校验\",\"description\":\"金额检查\","
-                + "\"skillType\":\"script\",\"entrypoint\":\"scripts/main.py\",\"files\":["
+                + "\"files\":["
                 + "{\"path\":\"SKILL.md\",\"content\":\"请检查\\uD83D\\uDE00\\n\\\"金额\\\"\\\\SK\"},"
                 + "{\"path\":\"scripts/main.py\",\"content\":\"print(\\\"金额\\\")\\n\"}]}}";
         var files = proposal.answer("{\"reply\":\"完成\"" + tail, "request").at("/document/files");
@@ -40,11 +40,9 @@ class SkillChangesPreviewTest {
             var patches = preview(proposal, tail.substring(0, split), tail.substring(split));
             assertEquals("校验", patches.at("/0/value").textValue());
             assertEquals("金额检查", patches.at("/1/value").textValue());
-            assertEquals("script", patches.at("/2/value").textValue());
-            assertEquals("scripts/main.py", patches.at("/3/value").textValue());
             var paths = new ArrayList<String>();
             var content = new StringBuilder();
-            for (int i = 4; i < patches.size(); i++) {
+            for (int i = 2; i < patches.size(); i++) {
                 JsonNode patch = patches.get(i);
                 String path = patch.path("path").textValue();
                 assertEquals(3, patch.size());
@@ -58,6 +56,23 @@ class SkillChangesPreviewTest {
                 }
             }
             assertEquals(List.of("SKILL.md", "scripts/main.py"), paths);
+        }
+    }
+
+    @Test
+    void legacyCategoryIsIgnoredInPreviewsAndCompletedDocuments() throws Exception {
+        var proposal = proposal();
+        for (String value : List.of("instruction", "script")) {
+            String tail = ",\"changes\":{\"name\":\"订单\",\"skillType\":\"" + value + "\","
+                    + "\"description\":\"核对金额\",\"files\":[{\"path\":\"SKILL.md\",\"content\":\"# 金额\"}]}}";
+            var patches = preview(proposal, tail);
+            assertEquals("name", patches.at("/0/field").asText());
+            assertEquals("description", patches.at("/1/field").asText());
+            assertEquals("SKILL.md", patches.at("/2/path").asText());
+            assertTrue(patches.get(patches.size() - 1).path("complete").asBoolean());
+            var doc = proposal.answer("{\"reply\":\"完成\"" + tail, "request").path("document");
+            assertFalse(doc.has("skillType"));
+            assertFalse(doc.has("entrypoint"));
         }
     }
 
@@ -107,6 +122,7 @@ class SkillChangesPreviewTest {
                 ",\"changes\":{\"name\":\"" + "名".repeat(121) + "\"}}",
                 ",\"changes\":{\"description\":\"密码：" + "x".repeat(12) + "\"}",
                 ",\"changes\":{\"skillType\":\"other\"}",
+                ",\"changes\":{\"entrypoint\":\"scripts/main.py\"}",
                 ",\"changes\":{\"entrypoint\":\"../hidden.py\"}",
                 ",\"changes\":{\"files\":{\"path\":\"SKILL.md\"}}",
                 FILES + "{\"content\":\"private\",\"path\":\"SKILL.md\"}]}",

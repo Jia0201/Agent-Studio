@@ -1,8 +1,8 @@
 import { workbenchScope } from '@/shared/api/workbenchServices';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, BookOpenCheck, Sparkles } from 'lucide-react';
-import { Button } from '@/shared/ui';
+import { ArrowRight, BookOpenCheck, Bot, FileCode2, Sparkles } from 'lucide-react';
+import { Button, StudioQueryError } from '@/shared/ui';
 import { errorText } from '@/shared/api/client';
 import {
   instantiateEvalTemplate,
@@ -48,13 +48,15 @@ export function EvalTemplatesPanel({
     }
   };
 
+  if (templates.isLoadingError && graders.isLoadingError) {
+    return <div className="evalc-templates-stage">
+      <StudioQueryError error={templates.error} busy={templates.isFetching || graders.isFetching}
+        retry={() => Promise.all([templates.refetch(), graders.refetch()])} />
+    </div>;
+  }
+
   return (
     <div className="evalc-templates-stage">
-      {(templates.error || graders.error) && (
-        <div className="obs-alert-card obs-alert-card--critical" role="alert">
-          {errorText(templates.error ?? graders.error)}
-        </div>
-      )}
       {error && (
         <div className="obs-alert-card obs-alert-card--critical" role="alert">
           {error}
@@ -64,43 +66,48 @@ export function EvalTemplatesPanel({
       <section>
         <div className="evalc-section-head">
           <h2>
-            <Sparkles style={{ width: 16, height: 16, display: 'inline', marginRight: 6 }} />
+            <Sparkles aria-hidden="true" />
             内置黄金评测模板库
           </h2>
-          <span style={{ fontSize: 12, color: '#6b7280' }}>
+          <span className="evalc-note">
             {applicationId ? '模板会生成一套可编辑的评测数据。智能体机评需先人工确认。' :
-              '使用智能体模板前，请在右上角选择所属智能体。Skills 模板可直接使用。'}
+              '使用智能体模板前，请先在顶部选择所属智能体。Skills 模板可直接使用。'}
           </span>
         </div>
 
+        {templates.isError && <StudioQueryError error={templates.error} busy={templates.isFetching}
+          retry={() => templates.refetch()}/>}
         {templates.isPending && <p role="status">正在读取模板…</p>}
-        {templates.isSuccess && !templates.data.items.length && <p>当前暂无模板。</p>}
+        {templates.isSuccess && !templates.data.items.length && <p className="evalc-catalog-empty">当前暂无模板。</p>}
         <div className="evalc-template-grid">
           {(templates.data?.items ?? []).map((tpl) => (
             <article key={tpl.id} className="evalc-template-card">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                <span className={`obs-pill ${tpl.kind === 'skill' ? 'obs-pill--tool' : 'obs-pill--llm'}`}>
-                  {tpl.kind === 'skill' ? 'Skills 评测模板' : '智能体评测模板'}
-                </span>
-                <span style={{ fontSize: 11, color: '#6b7280' }}>{tpl.source}</span>
-              </div>
-              <h3>{tpl.name}</h3>
+              <header>
+                {tpl.kind === 'skill' ?
+                  <span className="evalc-icon evalc-icon--teal"><FileCode2 aria-hidden="true"/></span> :
+                  <span className="evalc-icon"><Bot aria-hidden="true"/></span>}
+                <div>
+                  <h3>{tpl.name}</h3>
+                  <span className="evalc-note">{tpl.kind === 'skill' ? 'Skills 评测模板' : '智能体评测模板'}</span>
+                </div>
+              </header>
               <p>{tpl.description}</p>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              <div className="evalc-row">
                 {tpl.tags.map((tag) => (
                   <span key={tag} className="obs-pill">
                     {tag}
                   </span>
                 ))}
               </div>
-              <div style={{ marginTop: 'auto', paddingTop: 6 }}>
-                <Button
+              <footer>
+                <span className="evalc-note">{tpl.source}</span>
+                <Button size="sm" variant="ghost"
                   disabled={!!busyId || (tpl.kind === 'agent' && !applicationId)}
                   onClick={() => void handleInstantiate(tpl)}
                 >
                   {busyId === tpl.id ? '生成中…' : '一键生成并打开'} <ArrowRight />
                 </Button>
-              </div>
+              </footer>
             </article>
           ))}
         </div>
@@ -109,18 +116,20 @@ export function EvalTemplatesPanel({
       <section>
         <div className="evalc-section-head">
           <h2>
-            <BookOpenCheck style={{ width: 16, height: 16, display: 'inline', marginRight: 6 }} />
+            <BookOpenCheck aria-hidden="true" />
             内置评分器目录 ({graders.data?.items.length ?? '—'})
           </h2>
-          <span style={{ fontSize: 12, color: '#6b7280' }}>
+          <span className="evalc-note">
             覆盖确定性代码断言（Code）、大模型裁判（Model）与 Skills 专属评分器（Skill）
           </span>
         </div>
 
+        {graders.isError && <StudioQueryError error={graders.error} busy={graders.isFetching}
+          retry={() => graders.refetch()}/>}
         {graders.isPending && <p role="status">正在读取评分器…</p>}
-        {graders.isSuccess && !graders.data.items.length && <p>当前暂无评分器。</p>}
-        <div className="evalc-scroll-table">
-          <table className="evalc-table">
+        {graders.isSuccess && !graders.data.items.length && <p className="evalc-catalog-empty">当前暂无评分器。</p>}
+        {!!graders.data?.items.length && <div className="evalc-scroll-table">
+          <table className="evalc-table evalc-cases">
             <thead>
               <tr>
                 <th>评分器类型</th>
@@ -133,7 +142,7 @@ export function EvalTemplatesPanel({
               {(graders.data?.items ?? []).map((g) => (
                 <tr key={g.type}>
                   <td><code>{g.type}</code></td>
-                  <td>
+                  <td data-label="分层">
                     <span
                       className={`obs-pill ${
                         g.tier === 'skill'
@@ -146,13 +155,13 @@ export function EvalTemplatesPanel({
                       {g.tier}
                     </span>
                   </td>
-                  <td style={{ fontSize: 12, color: '#4b5563' }}>{g.source}</td>
-                  <td>{g.name}</td>
+                  <td className="evalc-note" data-label="行业标准来源">{g.source}</td>
+                  <td data-label="能力说明">{g.name}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-        </div>
+        </div>}
       </section>
     </div>
   );

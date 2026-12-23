@@ -5,9 +5,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
-import io.agentstudio.eval.http.EvalApiException;
+import io.agentstudio.eval.context.EvalScope;
+import io.agentstudio.eval.error.EvalApiException;
 import io.agentstudio.eval.persistence.EvalRepository;
-import io.agentstudio.eval.persistence.EvalScope;
 import io.agentstudio.eval.security.SecretScrubber;
 
 import java.time.Instant;
@@ -24,7 +24,7 @@ import java.util.regex.Pattern;
 /**
  * Skills Evaluation Engine inspired by Anthropic skill-creator & Claude Code Skills best practices:
  * 1. Static Spec & Security Audit (6 checks: frontmatter, trigger clarity, progressive disclosure,
- *    sandbox path hygiene, static secret & dangerous shell scan, script/example readiness)
+ *    sandbox path hygiene, static secret & dangerous shell scan, instructions and file completeness)
  * 2. Trigger Accuracy Matrix (Should-Trigger vs Should-Not-Trigger -> TP/FP/FN/TN, Precision, Recall, F1, FPR)
  * 3. With-Skill vs Without-Skill A/B Uplift Benchmark (pass@k, pass^k, score delta, token/latency overhead)
  */
@@ -49,7 +49,6 @@ public class SkillEvalEngine {
     public ObjectNode auditSkill(JsonNode skill) {
         String name = skill.path("name").asText("unnamed-skill").trim();
         String description = skill.path("description").asText("").trim();
-        String skillType = skill.path("skill_type").asText("instruction").trim().toLowerCase(Locale.ROOT);
         String markdown = skill.path("skill_markdown").asText("");
         JsonNode files = skill.path("files");
 
@@ -108,11 +107,14 @@ public class SkillEvalEngine {
         // Check 4: Sandbox path & file size hygiene
         List<String> pathIssues = new ArrayList<>();
         int totalFiles = 0;
+        boolean incompleteFile = false;
         if (files.isArray()) {
             for (JsonNode f : files) {
                 totalFiles++;
                 String p = f.path("path").asText("");
                 String c = f.path("content").asText("");
+                if (!f.path("path").isTextual() || p.isBlank() || !f.path("content").isTextual() || c.isBlank())
+                    incompleteFile = true;
                 if (p.contains("..") || p.startsWith("/") || p.startsWith("~") || p.contains("\\")) {
                     pathIssues.add("unsafe_path:" + p);
                 }
@@ -157,33 +159,20 @@ public class SkillEvalEngine {
             checks.add(check("security_scan", "静态密钥与危险命令扫描", "fail", 0.0, "安全审计拦截：" + String.join("；", secHits), "移除所有硬编码凭证并改为环境变量注入，禁止危险 Shell 管道执行。"));
         }
 
-        // Check 6: Script / Structure readiness
-        boolean hasHeadings = markdown.contains("## ") || markdown.contains("# ");
-        boolean hasScriptFile = false;
-        if (files.isArray()) {
-            for (JsonNode f : files) {
-                String p = f.path("path").asText("").toLowerCase(Locale.ROOT);
-                if (p.startsWith("scripts/") || p.endsWith(".py") || p.endsWith(".sh") || p.endsWith(".js") || p.endsWith(".ts")) {
-                    hasScriptFile = true;
-                }
-            }
-        }
-        if ("script".equals(skillType)) {
-            if (hasScriptFile && hasHeadings) {
-                checks.add(check("script_readiness", "脚本与操作指引完备度", "pass", 1.0, "脚本型 Skill 已附带可执行脚本且包含分节说明。", null));
-                scoreSum += 1.0;
-            } else {
-                checks.add(check("script_readiness", "脚本与操作指引完备度", "warning", 0.55, "脚本型 Skill 缺少 scripts/ 文件或结构化说明章节。", "补充 scripts/ 可执行脚本并在 SKILL.md 写明调用参数与预期输出。"));
-                scoreSum += 0.55;
-            }
+        // Keep the historical check ID for reports. This audit never selects or executes a file.
+        String readiness = "操作说明与附件完整性";
+        if (incompleteFile) {
+            checks.add(check("script_readiness", readiness, "warning", 0.55,
+                    "提交的附件中存在路径或内容为空的文件。", "补齐对应文件的路径与内容，或移除无需评测的空文件。"));
+            scoreSum += 0.55;
+        } else if (lineCount >= 5 && !extractHeadings(markdown).isBlank()) {
+            checks.add(check("script_readiness", readiness, "pass", 1.0,
+                    "SKILL.md 包含分节说明，已提交的附件均有路径和内容。", null));
+            scoreSum += 1.0;
         } else {
-            if (hasHeadings && lineCount >= 5) {
-                checks.add(check("script_readiness", "指令结构与示例完备度", "pass", 1.0, "指令型 Skill 具备清晰分节结构。", null));
-                scoreSum += 1.0;
-            } else {
-                checks.add(check("script_readiness", "指令结构与示例完备度", "warning", 0.6, "SKILL.md 缺少清晰 Markdown 标题或操作步骤示例。", "增加 ## 使用步骤 与 ## 输出规范 章节。"));
-                scoreSum += 0.6;
-            }
+            checks.add(check("script_readiness", readiness, "warning", 0.6,
+                    "SKILL.md 缺少清晰的分节说明或内容过短。", "补充使用步骤、示例和输出要求。"));
+            scoreSum += 0.6;
         }
 
         double overall = hardFail ? Math.min(0.45, EvalMetrics.round4(scoreSum / 6.0)) : EvalMetrics.round4(scoreSum / 6.0);

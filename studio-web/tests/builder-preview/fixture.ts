@@ -31,7 +31,7 @@ export function propose(session: Session, input: string, resources: RuntimeResou
     : executionRequest(input.trim(), session.draft.execution);
   const first = !session.turns.length || (!session.draft.name && !session.draft.systemPrompt && !session.turns.some(t => t.state === 'applied'));
   const patch: Partial<Draft> = first ? initialFields(text) : {};
-  const summary = first ? ['填写 Agent 名称', '整理业务目标和系统提示词'] : [];
+  const summary = first ? ['填写 Agent 名称', '整理业务目标和主智能体描述'] : [];
   if (execution) patch.execution = execution;
   const rename = text.match(/(?:命名为|名称改为|改名为|名字改成)[「“"]?([^，。\n」”"]{1,80})/);
   if (rename) {
@@ -56,7 +56,7 @@ export function propose(session: Session, input: string, resources: RuntimeResou
   }
   if (!first && text && !summary.length) {
     patch.systemPrompt = [session.draft.systemPrompt, '## 补充要求\n' + text].filter(Boolean).join('\n\n');
-    summary.push('把本轮要求追加到系统提示词');
+    summary.push('把本轮要求追加到主智能体描述');
   }
   summary.push(...strategy);
   const ask = (patch.systemPrompt?.length ?? 0) > 32000 || session.mode === 'step' || (session.mode === 'smart' && sensitive);

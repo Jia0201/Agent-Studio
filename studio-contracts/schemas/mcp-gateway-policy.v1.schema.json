@@ -1,0 +1,153 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-studio.local/schemas/mcp-gateway-policy.v1.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "rateLimit",
+    "limits",
+    "access",
+    "endpoints",
+    "approvedHttpToolCount",
+    "listener"
+  ],
+  "properties": {
+    "rateLimit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled"
+      ],
+      "properties": {
+        "enabled": {
+          "const": false
+        }
+      }
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "timeoutMs",
+        "maxResponseBytes",
+        "maxCatalogTools"
+      ],
+      "properties": {
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30000
+        },
+        "maxResponseBytes": {
+          "const": 1048576
+        },
+        "maxCatalogTools": {
+          "const": 128
+        }
+      }
+    },
+    "access": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "exactEndpointMatch",
+        "httpsOnlyWithLoopbackException",
+        "followRedirects",
+        "platformAuthentication",
+        "readOnlyApprovalRequired",
+        "scopedBindings"
+      ],
+      "properties": {
+        "exactEndpointMatch": {
+          "const": true
+        },
+        "httpsOnlyWithLoopbackException": {
+          "const": true
+        },
+        "followRedirects": {
+          "const": false
+        },
+        "platformAuthentication": {
+          "const": true
+        },
+        "readOnlyApprovalRequired": {
+          "const": true
+        },
+        "scopedBindings": {
+          "const": true
+        }
+      }
+    },
+    "endpoints": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "endpoint",
+          "tools"
+        ],
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "maxLength": 2048,
+            "pattern": "^(?:https://(?:[a-zA-Z0-9.-]+|\\[[0-9a-fA-F:]+\\])|http://127\\.0\\.0\\.1)(?::[0-9]{1,5})?(?:/|/mcp/?|/\\*\\*\\*)?$"
+          },
+          "tools": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,79}$"
+            }
+          }
+        }
+      }
+    },
+    "approvedHttpToolCount": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2147483647
+    },
+    "listener": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "port",
+        "bindScope",
+        "maxThreads",
+        "maxConnections",
+        "connectionTimeoutMs"
+      ],
+      "properties": {
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "bindScope": {
+          "enum": [
+            "loopback",
+            "specific",
+            "any"
+          ]
+        },
+        "maxThreads": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "maxConnections": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "connectionTimeoutMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        }
+      }
+    }
+  }
+}

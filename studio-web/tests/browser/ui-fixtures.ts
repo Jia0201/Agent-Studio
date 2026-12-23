@@ -18,7 +18,12 @@ export async function uiFixture(page:Page){
   if(p==='/deployments')return json([model,{...model,id:'model-b',name:'受控第二模型'}]);
   if(p.endsWith('/parameter-settings'))return json({definitions:[{key:'temperature',label:'温度',support:'supported',type:'number',min:0,max:2,step:.1,definitionVersion:1,platformDefaultMode:'provider-default'}],personalDefaults:{},resolvedParameters:{},omittedParameters:['temperature'],parameterDefinitionVersion:1});
   if(p==='/agent-resources')return json({items:[]});
-  if(p==='/agent-applications')return method==='POST'?json(detail(),201):json({items:[detail().application],nextCursor:null});
+  if(p==='/agent-applications'){
+   if(method==='POST')return json(detail(),201);
+   if(!url.searchParams.has('page'))return json({items:[detail().application],nextCursor:null});
+   const page=Number(url.searchParams.get('page')), pageSize=Number(url.searchParams.get('pageSize'));
+   return json({items:page===1?[detail().application]:[],nextCursor:null,page,pageSize,total:1});
+  }
   if(p===`/agent-applications/${appId}`)return json(detail());
   if(p===`/agent-applications/${appId}/draft`){const input=req.postDataJSON();control.savedBodies.push(input);if(control.failSave)return json({code:'REVISION_CONFLICT',message:'配置保存失败，请保留当前输入。'},409);definition=input.definition;revision++;return json(detail());}
   if(p===`/agent-applications/${appId}/compile`)return json({versionId:'ffffffff-ffff-4fff-8fff-ffffffffffff',warnings:[]});

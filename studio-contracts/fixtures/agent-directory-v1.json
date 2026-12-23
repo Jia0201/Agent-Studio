@@ -1,0 +1,113 @@
+{
+  "applicationQuery": {
+    "valid": [
+      {"page": 1},
+      {"pageSize": 50, "source": "imported", "status": "archived"},
+      {"page": 2, "pageSize": 12, "search": "订单", "source": "native", "status": "published", "sort": "name"},
+      {"page": 100000, "pageSize": 100, "source": "external", "status": "pending_publish", "sort": "updated"}
+    ],
+    "invalid": [
+      {}, {"page": 0}, {"page": 100001}, {"page": 1.5}, {"pageSize": 101},
+      {"page": 1, "cursor": "cursor"}, {"page": 1, "limit": 12},
+      {"page": 1, "sort": "unknown"}, {"page": 1, "source": "platform"},
+      {"page": 1, "status": "invalid"}, {"page": 1, "workspaceId": "other"}
+    ]
+  },
+  "applicationPage": {
+    "valid": [
+      {"page": 3, "pageSize": 12, "total": 24, "nextCursor": null, "items": []},
+      {"page": 2, "pageSize": 12, "total": 13, "nextCursor": null, "items": [
+        {
+          "id": "10000000-0000-4000-8000-000000000001",
+          "name": "订单助手",
+          "goal": "查看订单",
+          "source": "native",
+          "kind": "single",
+          "templateKey": "single",
+          "memberCount": 1,
+          "currentDraftRevision": 1,
+          "latestVersion": null,
+          "publishedVersion": null,
+          "createdAt": "2026-12-22T10:00:00Z",
+          "updatedAt": "2026-12-22T10:00:00Z",
+          "status": "pending_publish"
+        }
+      ]},
+      {"page": 1, "pageSize": 12, "total": 1, "nextCursor": null, "items": [
+        {
+          "id": "10000000-0000-4000-8000-000000000001",
+          "name": "订单助手",
+          "goal": "查看订单",
+          "source": "native",
+          "kind": "single",
+          "templateKey": "single",
+          "memberCount": 1,
+          "currentDraftRevision": 1,
+          "latestVersion": 1,
+          "publishedVersion": 1,
+          "createdAt": "2026-12-22T10:00:00Z",
+          "updatedAt": "2026-12-22T10:00:00Z",
+          "status": "published",
+          "deploymentId": "20000000-0000-4000-8000-000000000001",
+          "publication": {
+            "id": "20000000-0000-4000-8000-000000000001",
+            "revision": 1,
+            "releaseId": "30000000-0000-4000-8000-000000000001",
+            "configurationRevision": 1,
+            "previousReleaseId": null
+          }
+        }
+      ]}
+    ],
+    "invalid": [
+      {"page": 1, "pageSize": 12, "total": 0, "nextCursor": "next", "items": []},
+      {"page": 1, "pageSize": 12, "total": -1, "nextCursor": null, "items": []},
+      {"page": 1, "pageSize": 12, "nextCursor": null, "items": []},
+      {"page": 1, "pageSize": 12, "total": 1, "nextCursor": null, "items": [{"configurationStatus": "draft"}]}
+    ]
+  },
+  "connectionQuery": {
+    "valid": [
+      {"page": 1}, {"pageSize": 50}, {"page": 2, "pageSize": 12, "search": "订单", "sort": "name"}
+    ],
+    "invalid": [
+      {}, {"page": 0}, {"page": 100001}, {"pageSize": 0}, {"pageSize": 101},
+      {"page": 1, "sort": "time"}, {"page": 1, "source": "external"},
+      {"page": 1, "status": "draft"}, {"page": 1, "userId": "other"}
+    ]
+  },
+  "connectionPage": {
+    "valid": [
+      {"page": 2, "pageSize": 12, "total": 10, "items": []},
+      {"page": 1, "pageSize": 12, "total": 1, "items": [
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "versionId": "00000000-0000-4000-8000-000000000002",
+          "revision": 1,
+          "configuration": {
+            "name": "Orders",
+            "url": "https://orders.example.invalid/agent",
+            "observationMode": "basic",
+            "credentialAlias": "orders-service",
+            "timeoutSeconds": 30,
+            "goal": "Look up an order"
+          },
+          "configurationStatus": "draft",
+          "configurationValidation": "valid",
+          "connectionStatus": "not_tested",
+          "authenticationStatus": "not_tested",
+          "capabilitiesStatus": "not_tested",
+          "executionEnabled": false,
+          "contentSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "createdAt": "2026-11-07T00:00:00Z",
+          "updatedAt": "2026-11-07T00:00:00Z"
+        }
+      ]}
+    ],
+    "invalid": [
+      {"items": []},
+      {"page": 1, "pageSize": 12, "total": -1, "items": []},
+      {"page": 1, "pageSize": 12, "total": 1, "items": [{"executionEnabled": true}]}
+    ]
+  }
+}

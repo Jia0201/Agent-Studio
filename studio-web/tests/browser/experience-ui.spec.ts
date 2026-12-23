@@ -153,7 +153,43 @@ const mockDetail = {
   },
 };
 
-async function installMocks(page: Page) {
+// The first item on page 2 at size 24 has a corresponding detail fixture.
+const directory = Array.from({ length: 27 }, (_, index) => {
+  const serial = String(index + 1).padStart(2, '0');
+  const published = index < 25;
+  const home = mockHomes[index % mockHomes.length];
+  return {
+    home: index === 24 ? mockHomes[0] : {
+      ...home,
+      id: `11111111-1111-4111-8111-2222222222${serial}`,
+      publishedVersionId: published ? home.versionId : null,
+      document: { ...home.document, name: `${home.document.name} ${serial}` },
+    },
+    experience: index === 24 ? mockExperiences[0] : {
+      ...mockExperiences[published ? 0 : 1],
+      id: `aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa${serial}`,
+      name: `${mockExperiences[index % mockExperiences.length].name} ${serial}`,
+      homeId: home.id,
+    },
+  };
+});
+
+function directoryPage(params: URLSearchParams, homes: boolean) {
+  const page = Number(params.get('page') ?? 1);
+  const pageSize = Number(params.get('pageSize') ?? 12);
+  const search = params.get('search') ?? '';
+  const status = params.get('status') ?? 'all';
+  const matches = directory.filter(({ home, experience }) => {
+    const name = homes ? home.document.name : experience.name;
+    const state = homes ? (home.publishedVersionId ? 'published' : 'draft') : experience.status;
+    return name.includes(search) && (status === 'all' || status === state);
+  });
+  const items = matches.slice((page - 1) * pageSize, page * pageSize)
+    .map(row => homes ? row.home : row.experience);
+  return { items, total: matches.length, page, pageSize };
+}
+
+async function installMocks(page: Page, paginated = false) {
   await page.route(/^http:\/\/127\.0\.0\.1:5199\//, async (route) => {
     const html = `<!doctype html>
 <html lang="zh-CN">
@@ -243,8 +279,8 @@ async function installMocks(page: Page) {
     if (path === '/api/studio/resource-entry') {
       return json({
         actor,
-        skills: { items: [], total: 0, page: 1, pageSize: 20 },
-        mcp: { items: [], total: 0, page: 1, pageSize: 20 },
+        skills: { items: [], total: 0, page: 1, pageSize: 12 },
+        mcp: { items: [], total: 0, page: 1, pageSize: 12 },
         homes: { items: mockHomes },
       });
     }
@@ -253,10 +289,9 @@ async function installMocks(page: Page) {
     }
     if (path === '/api/studio/experiences') {
       return json({
-        items: mockExperiences,
-        total: mockExperiences.length,
-        page: 1,
-        pageSize: 12,
+        ...(paginated ? directoryPage(url.searchParams, false) : {
+          items: mockExperiences, total: mockExperiences.length, page: 1, pageSize: 12,
+        }),
         capabilities: {
           create: true,
           preview: true,
@@ -316,8 +351,13 @@ async function installMocks(page: Page) {
       });
     }
     if (path === '/api/studio/design-documents') {
+      if (url.searchParams.get('scope') === 'custom' && url.searchParams.get('kind') === 'mobile_home') {
+        return json({ ...directoryPage(url.searchParams, true), templateCount: 5 });
+      }
       return json({ items: mockHomes });
     }
+    if (path === `/api/studio/mobile-homes/${homeId1}`) return json(mockHomes[0]);
+    if (path === '/api/agent-applications') return json({ items: mockAgents });
     if (path === '/api/studio/gallery') {
       return json({ items: mockAgents, nextCursor: null });
     }
@@ -343,6 +383,69 @@ for (const viewport of [
   { width: 1280, height: 720, tag: '1280' },
   { width: 390, height: 844, tag: '390' },
 ]) {
+  for (const [path, label, field, card, action] of [
+    ['/mobile-home', '首页', '搜索我的首页', '.mh-card', '编辑首页'],
+    ['/experience', '体验', '搜索体验', '.ex-experience-card', '进入体验'],
+  ]) {
+    test(`${label}分页、筛选和详情返回 (${viewport.width}x${viewport.height})`, async ({ page }) => {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await installMocks(page, true);
+      await page.goto(path);
+      const cards = page.locator(card);
+      const pager = page.getByRole('navigation', { name: `${label}分页` });
+      const previous = pager.getByRole('button', { name: `${label}上一页` });
+      const next = pager.getByRole('button', { name: `${label}下一页` });
+      const size = pager.getByRole('button', { name: `${label}每页数量` });
+      const total = pager.getByText('共 27 项', { exact: true });
+      await expect(size).toHaveText('每页 12 项', { timeout: 15_000 });
+      await expect(cards).toHaveCount(12);
+      await expect(previous).toBeDisabled();
+      for (const control of [total, size, previous, next]) {
+        await expect(control).toBeInViewport({ ratio: 0.99 });
+      }
+      await expectNoHorizontalOverflow(page);
+      if (SHOT_DIR) await page.screenshot({ path: `${SHOT_DIR}${path}-paging-${viewport.tag}.png` });
+
+      await cards.last().scrollIntoViewIfNeeded();
+      await expect(next).toBeInViewport({ ratio: 0.99 });
+      await next.click();
+      await expect(pager).toContainText('2 / 3');
+      await expect(page).toHaveURL(url => url.searchParams.get('page') === '2');
+      await expect(cards.first().getByRole('heading', { name: / 13$/ })).toBeVisible();
+      await expect(cards.first()).toBeInViewport();
+      await size.click();
+      await expect(page.getByRole('option', { name: '每页 48 项' })).toBeVisible();
+      await page.getByRole('option', { name: '每页 24 项' }).click();
+      await expect(previous).toBeDisabled();
+      await expect(cards).toHaveCount(24);
+      await next.click();
+      await expect(cards).toHaveCount(3);
+      await expect(next).toBeDisabled();
+      await cards.first().getByRole('button', { name: action }).click();
+      await page.getByRole('button', { name: '返回', exact: true }).click();
+      await expect(pager).toContainText('2 / 2');
+      await expect(size).toHaveText('每页 24 项');
+      await expect(page).toHaveURL(url => url.pathname === path
+        && url.searchParams.get('page') === '2' && url.searchParams.get('pageSize') === '24');
+
+      await page.getByRole('button', { name: `${label}发布状态` }).click();
+      await page.getByRole('option', { name: '已发布' }).click();
+      await expect(pager).toContainText('共 25 项');
+      await expect(previous).toBeDisabled();
+      await expect(cards).toHaveCount(24);
+      await next.click();
+      await expect(cards).toHaveCount(1);
+      await page.getByLabel(field).fill('01');
+      await expect(pager).toContainText('1 / 1');
+      await expect(page).toHaveURL(({ searchParams }) =>
+        searchParams.get('search') === '01' && searchParams.get('status') === 'published'
+        && (searchParams.get('page') ?? '1') === '1');
+      await expect(cards.getByRole('heading', { name: / 01$/ })).toBeVisible();
+      await expect(previous).toBeDisabled();
+      await expect(next).toBeDisabled();
+    });
+  }
+
   test(`智能体验列表与工作台布局验收 (${viewport.width}x${viewport.height})`, async ({
     page,
   }) => {

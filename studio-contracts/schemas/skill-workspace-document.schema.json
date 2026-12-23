@@ -6,7 +6,6 @@
   "required": [
     "name",
     "description",
-    "skillType",
     "files"
   ],
   "properties": {
@@ -18,12 +17,6 @@
     "description": {
       "type": "string",
       "maxLength": 500
-    },
-    "skillType": {
-      "enum": [
-        "instruction",
-        "script"
-      ]
     },
     "expectedRevision": {
       "type": "string",

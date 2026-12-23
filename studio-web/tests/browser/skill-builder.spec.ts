@@ -33,7 +33,7 @@ test('智能创建在浏览器提取 PDF 与图片，校对后只生成预览', 
       materials = req.postDataJSON().materials;
       return route.fulfill({json:{
         requestKey:req.headers()['idempotency-key'], reply:'已整理订单检查步骤。',
-        document:{name:'订单检查', description:'检查金额', skillType:'instruction',
+        document:{name:'订单检查', description:'检查金额',
           files:[{path:'SKILL.md',contentBase64:Buffer.from('# 检查金额').toString('base64')}]},
       }});
     }
@@ -74,10 +74,10 @@ test('发送即进入对话，流式生成后反复调试预览，保存并独�
   const markdown = '# 订单金额检查\n\n读取订单的 total 字段，金额为负时拒绝该订单。\n\n## 输入示例\n\n```json\n{"total":12}\n```';
   const script = 'print("金额不能为负" if STUDIO_INPUT["total"] < 0 else "金额有效")';
   const file = (path:string, content:string) => ({path, contentBase64:Buffer.from(content).toString('base64')});
-  const proposal = {name:'订单金额检查', description:'检查订单金额，拒绝负值。', skillType:'script',
-    entrypoint:'main.py', pythonTarget:'py312',
+  const proposal = {name:'订单金额检查', description:'检查订单金额，拒绝负值。',
     files:[file('SKILL.md',markdown),file('main.py',script)]};
-  const doc = {...proposal,policyVersionId:policy};
+  const doc = proposal;
+  const trial = {...doc,entrypoint:'main.py',policyVersionId:policy};
   const digest = 'a'.repeat(64), packageHash = 'b'.repeat(64);
   const draft = {...doc,id,status:'draft',draftRevision:'1',publishedRevision:'0',contentDigest:digest,
     canEdit:true,packageHash,capabilities:{scriptExecution:true}};
@@ -85,7 +85,7 @@ test('发送即进入对话，流式生成后反复调试预览，保存并独�
   const generated = Buffer.from('用例 1：订单金额为负时应拒绝。');
   const attachment = {id:modelId, name:'验收用例.md', size:generated.length,
     sha256:createHash('sha256').update(generated).digest('hex')};
-  const prompt = '创建一个 Python 脚本型 Skill，检查订单金额是否为负，提供输入示例和验收用例。';
+  const prompt = '创建一个含 Python 脚本的 Skill，检查订单金额是否为负，提供输入示例和验收用例。';
 
   // Hold each stream stage until the browser has rendered the preceding stage.
   await page.addInitScript(({doc, attachment, runId, markdown, script}) => {
@@ -109,7 +109,7 @@ test('发送即进入对话，流式生成后反复调试预览，保存并独�
         window.addEventListener('fixture:progress', () => {
           records.slice(2,6).forEach(record => push({type:'progress',record}));
           push({type:'delta',text});
-          for (const field of ['name','description','skillType','entrypoint'] as const) {
+          for (const field of ['name','description'] as const) {
             push({type:'preview',patch:{field,value:doc[field]}});
           }
           push({type:'preview',patch:{path:'SKILL.md',text:markdown.slice(0,split),complete:false}});
@@ -145,7 +145,11 @@ test('发送即进入对话，流式生成后反复调试预览，保存并独�
       return json({models:[{id:modelId,name:'测试模型',model:'chat'}],defaultDeploymentId:modelId});
     }
     if (path === '/api/agent-sandbox/policies') {
-      return json({status:'configured',items:[{id:policy,name:'隔离环境',timeoutSeconds:20,draftExecution:true}]});
+      // 手动选择支持草稿试跑的环境。
+      return json({status:'configured',items:[
+        {id:'10000000-0000-4000-9000-000000000004',name:'仅发布运行',timeoutSeconds:20,draftExecution:false},
+        {id:policy,name:'隔离环境',timeoutSeconds:20,draftExecution:true},
+      ]});
     }
     if (path.startsWith('/api/agent-session-files/') && path.endsWith('/'+runId+'/'+attachment.id)) {
       return route.fulfill({body:generated,headers:{'Content-Disposition':'attachment'}});
@@ -161,13 +165,13 @@ test('发送即进入对话，流式生成后反复调试预览，保存并独�
     writes.push(path);
     const body = req.postDataJSON();
     if (path === preview+'/validate') {
-      expect(body).toEqual({document:doc});
+      expect(body).toEqual({document:trial});
       return json(validation);
     }
     if (path === preview) {
       const key = req.headers()['idempotency-key'];
       operations.push(key);
-      expect(body.document).toEqual(doc);
+      expect(body.document).toEqual(trial);
       return json({status:'succeeded',operationId:key,contentDigest:digest,packageHash,
         output:body.input.total < 0 ? '金额不能为负' : '金额有效'});
     }
@@ -242,13 +246,14 @@ test('发送即进入对话，流式生成后反复调试预览，保存并独�
   await expect(page.getByRole('button',{name:/下载|沙箱验证|保存草稿/})).toHaveCount(0);
   await inspect('stream');
   await page.evaluate(()=>window.dispatchEvent(new Event('fixture:files')));
-  const currentFile = candidate.getByRole('combobox',{name:'查看生成中的文件'});
-  await expect(currentFile).toHaveValue('main.py');
+  const currentFile = candidate.getByRole('button',{name:'查看生成中的文件',exact:true});
+  await expect(currentFile).toHaveText('main.py');
   await expect(candidate.locator('pre')).toHaveText(script);
-  await currentFile.selectOption('SKILL.md');
+  await currentFile.click();
+  await page.getByRole('option',{name:'SKILL.md',exact:true}).click();
   await expect(candidate.locator('pre')).toHaveText(markdown);
   await button('跟随生成').click();
-  await expect(currentFile).toHaveValue('main.py');
+  await expect(currentFile).toHaveText('main.py');
   await expect(page.getByRole('button',{name:/下载|沙箱验证|保存草稿/})).toHaveCount(0);
   expect(writes).toEqual([]);
   await page.evaluate(()=>window.dispatchEvent(new Event('fixture:finish')));
@@ -266,15 +271,21 @@ test('发送即进入对话，流式生成后反复调试预览，保存并独�
   await verifyDownload('下载生成文件 验收用例.md',attachment.name,generated);
   await expect(page.getByLabel('Skill 文件预览')).toContainText(markdown);
   await inspect('preview');
-  await page.getByRole('combobox',{name:'预览文件',exact:true}).selectOption('main.py');
+  await button('预览文件').click();
+  await page.getByRole('option',{name:/main\.py$/}).click();
   await expect(page.getByLabel('Skill 文件预览')).toContainText(script);
   await verifyDownload('下载预览文件 main.py','main.py',Buffer.from(script));
   expect(writes).toEqual([]);
 
   await button('沙箱验证').click();
-  await expect(button('在沙箱运行')).toHaveCount(0);
-  await page.getByLabel('执行策略',{exact:true}).click();
+  await expect(button('在沙箱运行')).toBeDisabled();
+  await button('试跑脚本').click();
+  await page.getByRole('option',{name:'main.py'}).click();
+  await expect(button('在沙箱运行')).toBeDisabled();
+  await button('执行环境').click();
   await page.getByRole('option',{name:/隔离环境.*可调试草稿/}).click();
+  await expect(button('在沙箱运行')).toBeEnabled();
+  expect(writes).toEqual([]);
   await button('填入文档示例').click();
   await button('在沙箱运行').click();
   await expect(page.getByText('金额有效',{exact:true})).toBeVisible();

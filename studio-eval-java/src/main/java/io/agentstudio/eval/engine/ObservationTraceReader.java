@@ -7,8 +7,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import io.agentstudio.eval.config.EvalProperties;
-import io.agentstudio.eval.http.EvalApiException;
-import io.agentstudio.eval.persistence.EvalScope;
+import io.agentstudio.eval.context.EvalScope;
+import io.agentstudio.eval.error.EvalApiException;
 import io.agentstudio.eval.security.EndpointGuard;
 
 import java.io.ByteArrayOutputStream;
@@ -35,13 +35,15 @@ final class ObservationTraceReader {
     private static final ObjectMapper JSON = new ObjectMapper()
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
             .enable(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY);
-    private static final int MAX_BYTES = 8 * 1024 * 1024;
-    private static final Duration TIMEOUT = Duration.ofSeconds(5);
+    private final int maxBytes;
+    private final Duration readTimeout;
     private final HttpClient http;
     private final URI origin;
     private final SecretKeySpec key;
 
     ObservationTraceReader(EvalProperties properties, HttpClient http) {
+        this.maxBytes = properties.clients().traceMaxBytes();
+        this.readTimeout = Duration.ofMillis(properties.clients().traceTimeoutMs());
         this.http = http;
         String secret = properties.observationReadSecret();
         if (secret.isEmpty()) {
@@ -71,7 +73,7 @@ final class ObservationTraceReader {
         try {
             Mac mac = Mac.getInstance(key.getAlgorithm());
             mac.init(key);
-            return HttpRequest.newBuilder(target).GET().timeout(TIMEOUT)
+            return HttpRequest.newBuilder(target).GET().timeout(readTimeout)
                     .header("Accept", "application/json")
                     .header("X-Studio-Tenant", scope.tenantId())
                     .header("X-Studio-Workspace", scope.spaceId())
@@ -89,11 +91,11 @@ final class ObservationTraceReader {
         var bytes = new ByteArrayOutputStream();
         var pending = http.sendAsync(request(scope, traceId), HttpResponse.BodyHandlers.ofByteArrayConsumer(
                 part -> part.ifPresent(chunk -> {
-                    if (chunk.length > MAX_BYTES - bytes.size()) throw new IllegalStateException("Response too large");
+                    if (chunk.length > maxBytes - bytes.size()) throw new IllegalStateException("Response too large");
                     bytes.writeBytes(chunk);
                 })));
         try {
-            var response = pending.get(TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
+            var response = pending.get(readTimeout.toMillis(), TimeUnit.MILLISECONDS);
             if (response.statusCode() == 404) throw new EvalApiException(404, "Trace not found");
             var headers = response.headers();
             var types = headers.allValues("Content-Type");

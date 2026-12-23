@@ -8,7 +8,6 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.agentstudio.platform.commons.concurrent.StudioExecutors;
 import io.agentstudio.platform.commons.concurrent.StudioExecutors.Lane;
 import io.agentstudio.platform.identity.Accounts;
-import io.agentstudio.platform.parameters.ModelParameters;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 import io.agentstudio.platform.persistence.Jdbc;
 import io.agentstudio.platform.resources.Resources;
@@ -170,31 +169,8 @@ final class ModelAsyncRuns implements AutoCloseable {
                 || credential.path("revoked").asBoolean()
                 || !credential.path("providerId").asText().equals(providerId))
             throw fail(400, "CREDENTIAL_UNAVAILABLE");
-        if (variant.has("parameters") && !ModelParameters.valid(variant.path("parameters")))
-            throw fail(400, "INVALID_PARAMETERS");
-        if (variant.has("parameterSettings"))
-            resources.validate("parameter-settings", variant.get("parameterSettings"));
-        var settings = ModelConversations.object();
-        var defaults = model.at("/personalDefaults/" + op);
-        if (defaults.isObject())
-            defaults.fields().forEachRemaining(e -> settings.set(e.getKey(), e.getValue()));
-        variant.path("parameters")
-                .fields()
-                .forEachRemaining(
-                        e ->
-                                settings.set(
-                                        e.getKey(),
-                                        ModelConversations.object()
-                                                .put("mode", "custom")
-                                                .set("value", e.getValue())));
-        variant.path("parameterSettings")
-                .fields()
-                .forEachRemaining(
-                        e -> {
-                            if (!e.getValue().path("mode").asText().equals("inherit"))
-                                settings.set(e.getKey(), e.getValue());
-                        });
-        var resolved = ModelParameters.resolve(ModelParameters.definitions(model, op), settings);
+        var parameters = models.runParameters(model, variant, input, null);
+        var resolved = parameters.resolved();
         var endpoint =
                 config.path("endpointConfig").path(op).isObject()
                         ? (ObjectNode) config.path("endpointConfig").path(op).deepCopy()
@@ -232,11 +208,8 @@ final class ModelAsyncRuns implements AutoCloseable {
                 throw fail(400, "INVALID_TASK_URL_TEMPLATE");
         }
         var pins = models.getModelAssets().pin(c, actor, input.path("attachments"), session);
-        for (var pin : pins)
-            if (!Set.of("image/png", "image/jpeg").contains(pin.path("mime").asText()))
-                throw fail(400, "IMAGE_INPUT_REQUIRED");
-        if (op.equals("image-edit") && pins.isEmpty()) throw fail(400, "IMAGE_INPUT_REQUIRED");
-        if (op.equals("video") && pins.size() > 1) throw fail(400, "VIDEO_REFERENCE_LIMIT");
+        var capabilities = CatalogVision.capabilities(model, provider);
+        validateReferences(op, adapter, config.path("model").asText(), capabilities, pins);
         var out =
                 ModelConversations.object()
                         .put("operation", op)
@@ -252,9 +225,9 @@ final class ModelAsyncRuns implements AutoCloseable {
                         .put("input", input.path("input").asText())
                         .put("assetSessionId", session)
                         .put("parameterDefinitionVersion", resolved.version());
-        out.set("capabilities", config.path("capabilities"));
+        out.set("capabilities", capabilities);
         out.set("parameters", resolved.parameters());
-        out.set("parameterSettings", settings);
+        out.set("parameterSettings", parameters.settings());
         out.set("omittedParameters", resolved.omitted());
         out.set("endpoint", endpoint);
         out.set("assetPins", pins);
@@ -271,6 +244,25 @@ final class ModelAsyncRuns implements AutoCloseable {
             out.setAll(rendered);
         }
         return out;
+    }
+
+    private static void validateReferences(
+            String operation, String adapter, String modelId, JsonNode capabilities, JsonNode pins) {
+        if (operation.equals("image") && !pins.isEmpty())
+            throw fail(400, "IMAGE_GENERATION_ATTACHMENTS_UNSUPPORTED");
+        if (operation.equals("image-edit") && pins.isEmpty()) throw fail(400, "IMAGE_INPUT_REQUIRED");
+        if (operation.equals("video")) {
+            if (pins.size() > 1) throw fail(400, "VIDEO_REFERENCE_LIMIT");
+            String wan = adapter.equals("dashscope-video") ? modelId.toLowerCase(Locale.ROOT) : "";
+            if (pins.isEmpty() && wan.matches("wan[0-9.]*-i2v(-.*)?"))
+                throw fail(400, "IMAGE_INPUT_REQUIRED");
+            if (!pins.isEmpty()
+                    && (!capabilities.path("vision").asBoolean() || wan.matches("wan[0-9.]*-t2v(-.*)?")))
+                throw fail(400, "VIDEO_REFERENCE_UNSUPPORTED");
+        }
+        for (var pin : pins)
+            if (!Set.of("image/png", "image/jpeg").contains(pin.path("mime").asText()))
+                throw fail(400, "IMAGE_INPUT_REQUIRED");
     }
 
     void submit(

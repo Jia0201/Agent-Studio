@@ -1,0 +1,57 @@
+spring:
+  config:
+    import: classpath:/studio-deploy/application.yaml
+  profiles:
+    active: "${STUDIO_ENV:default}"
+
+# Database URL, account, password, node, tokens and signing secrets are provided
+# externally. They are read verbatim and never passed through placeholder resolution.
+studio:
+  eval:
+    bind: "${STUDIO_EVAL_BIND:127.0.0.1}"
+    port: "${STUDIO_EVAL_PORT}"
+    max-request-bytes: "${STUDIO_EVAL_MAX_REQUEST_BYTES}"
+    http:
+      backlog: "${STUDIO_EVAL_HTTP_BACKLOG:128}"
+      threads: "${STUDIO_EVAL_HTTP_THREADS:8}"
+      queue-capacity: "${STUDIO_EVAL_HTTP_QUEUE_CAPACITY:128}"
+      stop-seconds: "${STUDIO_EVAL_HTTP_STOP_SECONDS:1}"
+      shutdown-seconds: "${STUDIO_EVAL_HTTP_SHUTDOWN_SECONDS:3}"
+    db:
+      auto-init: "${STUDIO_EVAL_DB_AUTO_INIT:false}"
+      pool-size: "${STUDIO_EVAL_DB_POOL_SIZE:8}"
+      min-idle: "${STUDIO_EVAL_DB_MIN_IDLE:1}"
+      connection-timeout-ms: "${STUDIO_EVAL_DB_CONNECTION_TIMEOUT_MS:10000}"
+      idle-timeout-ms: "${STUDIO_EVAL_DB_IDLE_TIMEOUT_MS:300000}"
+      statement-timeout-seconds: "${STUDIO_EVAL_DB_STATEMENT_TIMEOUT_SECONDS:15}"
+      max-page-size: "${STUDIO_EVAL_DB_MAX_PAGE_SIZE:500}"
+      insert-batch: "${STUDIO_EVAL_DB_INSERT_BATCH:128}"
+      read-batch: "${STUDIO_EVAL_DB_READ_BATCH:32}"
+      migration-batch: "${STUDIO_EVAL_MIGRATION_BATCH:32}"
+    emit-telemetry: "${STUDIO_EVAL_EMIT_TELEMETRY:false}"
+    clients:
+      platform-url: "${STUDIO_PLATFORM_URL:http://127.0.0.1:18100}"
+      observability-url: "${STUDIO_OBSERVABILITY_URL:http://127.0.0.1:18116}"
+      observability-connect-timeout-ms: "${STUDIO_EVAL_OBSERVABILITY_CONNECT_TIMEOUT_MS:3000}"
+      telemetry-timeout-ms: "${STUDIO_EVAL_TELEMETRY_TIMEOUT_MS:4000}"
+      trace-timeout-ms: "${STUDIO_EVAL_TRACE_TIMEOUT_MS:5000}"
+      trace-max-bytes: "${STUDIO_EVAL_TRACE_MAX_BYTES:8388608}"
+      # Standalone OpenAI-compatible clients. Platform judgments use the space model.
+      model-connect-timeout-ms: "${STUDIO_EVAL_MODEL_CONNECT_TIMEOUT_MS:5000}"
+      runner-timeout-ms: "${STUDIO_EVAL_RUNNER_TIMEOUT_MS:25000}"
+      judge-timeout-ms: "${STUDIO_EVAL_JUDGE_TIMEOUT_MS:12000}"
+      runner-model: "${STUDIO_EVAL_RUNNER_MODEL:gpt-4.1-mini}"
+      rubric-prompt: >-
+        You are an objective AI evaluation judge. Return strictly JSON:
+        {"score": 0.0-1.0, "label": "pass|fail", "explanation": "concise reason"}.
+      judge-model: "${STUDIO_EVAL_JUDGE_MODEL:gpt-4.1-mini}"
+
+---
+# Test and an unspecified STUDIO_ENV keep telemetry disabled.
+spring:
+  config:
+    activate:
+      on-profile: "development | production"
+studio:
+  eval:
+    emit-telemetry: "${STUDIO_EVAL_EMIT_TELEMETRY:true}"

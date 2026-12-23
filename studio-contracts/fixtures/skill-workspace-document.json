@@ -1,7 +1,6 @@
 {
   "name": "controlled_policy",
   "description": "受控静态文件工作区",
-  "skillType": "instruction",
   "files": [
     {
       "path": "SKILL.md",

@@ -25,6 +25,8 @@
 | 发起机评 | `POST /jobs` 传两个评测集标识、`candidate_version_id`、可选的不同版本 `baseline_version_id`、`judge_deployment_id`、`trials` 和 `confirmed_run_count`。首次受理返回 202 和 `request_id`、`status=running` |
 | 查询任务 | `GET /jobs/{request_id}` 返回 `running`、`completed`、`failed` 或 `unknown`。完成时附 `experiment`，失败或结果未知时附 `code`。原请求号即提交时的幂等键 |
 
+受理新任务前，平台按当前用户和空间核对候选、基线发布版本固定的模型部署。部署及其指定修订仍可用时，沿用该修订。若部署已删除或修订不可见，`POST /jobs` 返回 HTTP 422 和 `EVALUATION_TARGET_MODEL_UNAVAILABLE`，不创建执行会话、不调用模型，也不改用默认模型。已经受理的请求仍按原请求编号查回执。
+
 原文件在浏览器内提取文本。生成和扩写均将文档名与校对后的正文发给所选模型。最多 6 份，单份正文最多 16,000 字，合计最多 24,000 字，连同种子问题、预期和评分要点最多 48,000 字。每次生成 1 至 20 条。生成结果回执加密存储。用户应先移除凭据及其他敏感内容。
 
 评测集的 `evaluation_plan` 固定 `scenario`、`criteria`、`threshold` 和 `seeds`。实际执行的 `cases` 包含种子和扩写用例，问题不重复，每条至少有参考答案或一项评分要点。通过工作台新建带方案的评测集时，种子之外需要至少一条独立测试用例。已有评测集可以就地选取种子并确认。

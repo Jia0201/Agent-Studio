@@ -107,7 +107,7 @@ public final class PinnedModelResolver {
             if (Set.of("openai-responses", "openai-chat-full", "anthropic").contains(protocol)) {
                 boolean supported = scopedRuntime == RuntimeKind.AGENTSCOPE
                         || (scopedRuntime == RuntimeKind.PI || scopedRuntime == RuntimeKind.GOOGLE_ADK)
-                                && "openai-responses".equals(protocol);
+                                && Set.of("openai-responses", "openai-chat-full").contains(protocol);
                 if (!supported || !"platform-version".equals(reference)
                         || URI.create(endpoint).getRawPath().length() <= 1)
                     throw new IllegalArgumentException("MODEL_PROTOCOL_REQUIRES_AGENTSCOPE");

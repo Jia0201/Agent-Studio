@@ -9,7 +9,6 @@ import { SkillPreview } from '../SkillPreview';
 const original: SkillDocument = {
   name: '订单说明',
   description: '订单规则',
-  skillType: 'instruction',
   files: [textFile('examples/example.json', '{}'), textFile('SKILL.md', '校验\n查询\n总结')],
 };
 
@@ -19,41 +18,47 @@ describe('SkillPreview', () => {
 
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
     host = document.createElement('div');
+    document.body.append(host);
     root = createRoot(host);
   });
 
   afterEach(() => {
     act(() => root.unmount());
+    host.remove();
     vi.unstubAllGlobals();
   });
 
-  function choose(path: string) {
-    const select = host.querySelector('select')!;
-    act(() => {
-      select.value = path;
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-    });
+  function filePicker() {
+    return host.querySelector<HTMLButtonElement>('button[aria-label="预览文件"]')!;
   }
 
-  it('opens SKILL.md first, lets users inspect other files and renders model input as text', () => {
+  async function choose(label: string) {
+    await act(async () => filePicker().click());
+    const options = document.querySelectorAll<HTMLButtonElement>('[role="option"]');
+    await act(async () => [...options].find(item => item.textContent === label)!.click());
+    expect(filePicker().textContent).toBe(label);
+  }
+
+  it('opens SKILL.md first, lets users inspect other files and renders model input as text', async () => {
     const file = textFile('example.html', '<img src="x">');
     act(() => root.render(<SkillPreview document={{ ...original, files: [...original.files, file] }} />));
-    expect(host.querySelector('select')?.value).toBe('SKILL.md');
+    expect(filePicker().textContent).toBe('SKILL.md');
     expect(host.querySelector('pre')?.textContent).toContain('校验');
-    choose('example.html');
+    await choose('example.html');
     expect(host.querySelector('pre')?.textContent).toBe('<img src="x">');
     expect(host.querySelector('img')).toBeNull();
   });
 
-  it('compares metadata, aligns changed lines, and allows reading the final file', () => {
+  it('compares metadata, aligns changed lines, and allows reading the final file', async () => {
     const candidate: SkillDocument = {
-      ...original, skillType: 'script', entrypoint: 'scripts/main.py', name: '订单核对', description: '核对订单',
+      ...original, name: '订单核对', description: '核对订单',
       files: [original.files[0], textFile('SKILL.md', '校验\n核对\n总结'), textFile('scripts/main.py', 'pass')],
     };
     act(() => root.render(<SkillPreview document={candidate} baseline={original} />));
-    expect(host.querySelector('select')?.value).toBe('SKILL.md');
-    expect(host.querySelector('dl')?.textContent).toContain('scripts/main.py');
+    expect(filePicker().textContent).toBe('修改 · SKILL.md');
+    expect(host.querySelector('dl')?.textContent).not.toContain('scripts/main.py');
     expect(host.querySelector('dl del')?.textContent).toBe('订单说明');
     expect(host.querySelector('dl ins')?.textContent).toBe('订单核对');
     expect(host.querySelector('pre del')?.textContent).toBe('查询');
@@ -62,21 +67,20 @@ describe('SkillPreview', () => {
     const result = [...host.querySelectorAll('button')].find(button => button.textContent === '结果')!;
     act(() => result.click());
     expect(host.querySelector('pre')?.textContent).toBe('校验\n核对\n总结');
-    choose('scripts/main.py');
+    await choose('新增 · scripts/main.py');
     expect(host.querySelector('pre')?.textContent).toBe('pass');
   });
 
-  it('retains removed files for review and never renders binary or undecodable bytes', () => {
+  it('retains removed files for review and never renders binary or undecodable bytes', async () => {
     const candidate: SkillDocument = {
       ...original, files: [original.files[1], { path: 'logo.png', contentBase64: 'YWJj' },
         { path: 'bad.txt', contentBase64: '/w==' }],
     };
     act(() => root.render(<SkillPreview document={candidate} baseline={original} />));
-    choose('examples/example.json');
-    expect(host.querySelector('option:checked')?.textContent).toContain('删除');
+    await choose('删除 · examples/example.json');
     expect(host.querySelector('pre')?.textContent).toBe('{}');
     for (const file of ['logo.png', 'bad.txt']) {
-      choose(file);
+      await choose('新增 · ' + file);
       expect(host.textContent).toContain('无法以文本预览');
       expect(host.querySelector('pre')).toBeNull();
       expect(host.textContent).not.toContain('YWJj');

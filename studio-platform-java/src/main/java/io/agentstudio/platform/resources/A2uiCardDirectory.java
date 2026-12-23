@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import io.agentstudio.platform.identity.Accounts;
+import io.agentstudio.platform.validation.DirectoryPageSize;
 
 import java.sql.Connection;
 import java.util.*;
@@ -84,7 +85,7 @@ public final class A2uiCardDirectory {
         boolean publishedOnly = query.containsKey("publishedOnly");
         boolean paged = !query.isEmpty() && !(publishedOnly && query.size() == 1);
         int page = positive(query.getOrDefault("page", "1"), Integer.MAX_VALUE);
-        int size = positive(query.getOrDefault("pageSize", "6"), 48);
+        int size = positive(query.getOrDefault("pageSize", DirectoryPageSize.DEFAULT_TEXT), DirectoryPageSize.MAX);
         var args = new ArrayList<Object>();
         StringBuilder from = new StringBuilder(visible(actor, publishedOnly, args));
         String search = query.getOrDefault("search", "").strip();

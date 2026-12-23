@@ -1,3 +1,4 @@
+import { serviceUnavailable } from '@/shared/api/errorMessage';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, type Actor } from '@/shared/api/client';
@@ -78,9 +79,8 @@ export const message = (e: unknown) => {
     if (e.status === 415) return '暂不支持此文件格式。';
     if (e.status === 422) return '内容无法处理，请检查文档是否包含可读取的文字，或核对脚本配置。';
     if (e.status === 400) return '请检查输入格式和长度。';
-    if (e.status === 503) return '当前服务未就绪，请检查服务配置。';
   }
-  return '请求未完成，请检查网络和服务状态。';
+  return serviceUnavailable;
 };
 
 // Keep text and script payloads out of query keys, logs and persisted mutation caches.

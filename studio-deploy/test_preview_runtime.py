@@ -47,6 +47,24 @@ class RuntimePreviewTest(unittest.TestCase):
             java_home="/jdk",
         )
 
+    def test_deepseek_chat_requires_exact_private_runtime_approval(self):
+        key = "STUDIO_MODEL_ALLOWED_ENDPOINTS"
+        prior = self.environment()[key]
+        chat = "https://api.deepseek.com/chat/completions"
+        self.assertNotIn(chat, prior)
+        approval = self.state / "deepseek-chat.endpoint"
+        approval.write_text(chat + "\n")
+        approval.chmod(0o600)
+        self.assertEqual(self.environment()[key], prior + "," + chat)
+        for invalid in (chat + "/other", chat + ",http://localhost", "https://example.com/chat/completions"):
+            approval.write_text(invalid)
+            with self.assertRaises(ValueError):
+                self.environment()
+        approval.unlink()
+        approval.symlink_to(self.file)
+        with self.assertRaises(ValueError):
+            self.environment()
+
     def test_gateway_persistence_config_is_role_and_mode_scoped(self):
         env = self.environment(STUDIO_PLATFORM_REDIS_FILE="/ignored", STUDIO_RUNTIME_STORAGE_FILE="/ignored")
         self.assertNotIn("STUDIO_PLATFORM_REDIS_FILE", env)
@@ -84,6 +102,13 @@ class RuntimePreviewTest(unittest.TestCase):
         self.assertEqual(env["JAVA_HOME"], "/jdk")
         self.assertEqual(env["PATH"], "/bin")
 
+    def test_gateway_port_is_pinned_across_both_platform_routes(self):
+        runtime = self.environment(STUDIO_AGENT_RUNTIME_PORT="28108")
+        self.assertEqual(runtime["STUDIO_AGENT_RUNTIME_PORT"], "28108")
+        for port in ("0", "65536", "1:2"):
+            with self.assertRaisesRegex(ValueError, "STUDIO_AGENT_RUNTIME_PORT"):
+                self.environment(STUDIO_AGENT_RUNTIME_PORT=port)
+
     def test_isolated_preview_pins_both_routes_and_keeps_the_old_integration(self):
         old = self.state / "official-integration.json"
         old.write_text("must not be loaded")
@@ -114,6 +139,8 @@ class RuntimePreviewTest(unittest.TestCase):
             "platform", {}, root=self.state, state=self.state, identity=self.identity, db=db, java_home="/jdk"
         )
         check_runtime_settings(platform, runtime)
+        with self.assertRaisesRegex(ValueError, "gateway ports"):
+            check_runtime_settings(platform, runtime | {"STUDIO_AGENT_RUNTIME_PORT": "28108"})
         with self.assertRaises(ValueError):
             check_runtime_settings(platform, runtime | {"STUDIO_SKILL_EXECUTION_TOKEN": secrets.token_urlsafe(48)})
         self.assertNotIn("BUILDER_INTERNAL_TOKEN", runtime)
@@ -178,7 +205,7 @@ class RuntimePreviewTest(unittest.TestCase):
             name, inherited, root=self.state, state=self.state, identity=self.identity, db=db, java_home="/jdk"
         )
 
-    def test_explicit_execution_native_preview_delegates_only_model_access_to_data(self):
+    def test_execution_preview_ignores_retired_service_file(self):
         old = self.state / "official-integration.json"
         old.write_text("never consult an admin integration")
         self.identity.update(runtimeAgentScopeToken=secrets.token_urlsafe(48), nativeResourceToken=secrets.token_urlsafe(48))
@@ -190,25 +217,11 @@ class RuntimePreviewTest(unittest.TestCase):
         data = self.native_component("data")
         self.assertFalse(target.exists())
         platform = self.native_component("platform")
-        self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o600)
-        self.assertEqual(platform[NATIVE_FILE], str(target))
-        document = json.loads(target.read_text())
-        self.assertEqual(document, {"baseUrl": "http://127.0.0.1:18104", "runtimeBaseUrl": "http://127.0.0.1:18102",
-                                    "token": self.identity["runtimeAgentScopeToken"], "internalToken": self.identity["internal"]})
-        for field, pin in NATIVE_ORIGINS.items():
-            self.assertEqual(platform[pin], document[field])
-        self.assertEqual(platform[NATIVE_RESOURCE], data["STUDIO_PLATFORM_RESOURCE_TOKEN"])
-        self.assertEqual(platform[NATIVE_RESOURCE], self.identity["nativeResourceToken"])
-        self.assertEqual(platform["STUDIO_PLATFORM_RESOURCE_TOKEN"], runtime["STUDIO_PLATFORM_RESOURCE_TOKEN"])
-        self.assertNotEqual(platform[NATIVE_RESOURCE], runtime["STUDIO_PLATFORM_RESOURCE_TOKEN"])
-        for env in (data, runtime):
+        self.assertFalse(target.exists())
+        self.assertNotIn("STUDIO_PLATFORM_RESOURCE_TOKEN", data)
+        for env in (platform, data, runtime):
             self.assertTrue(NATIVE_KEYS.isdisjoint(env))
-            self.assertNotIn(document["token"], env.values())
-        self.assertNotIn("STUDIO_FIXED_TEAM_ENABLED", platform)
-        self.assertEqual(old.read_text(), "never consult an admin integration")
-        self.assertEqual(self.native_component("platform", STUDIO_SESSION_SANDBOX_MODE="off")[
-            "STUDIO_OFFICIAL_INTEGRATION_FILE"], str(old))
-        self.assertNotIn(NATIVE_FILE, self.native_component("platform", STUDIO_SESSION_SANDBOX_MODE="required"))
+            self.assertNotIn(self.identity["nativeResourceToken"], env.values())
 
     def test_idle_data_never_receives_runtime_model_or_file_credentials_in_execution(self):
         self.identity.update(runtimeAgentScopeToken=secrets.token_urlsafe(48), nativeResourceToken=secrets.token_urlsafe(48))
@@ -220,22 +233,11 @@ class RuntimePreviewTest(unittest.TestCase):
             data = self.native_component("data", STUDIO_SESSION_SANDBOX_MODE=mode)
             self.assertEqual(data["STUDIO_PLATFORM_RESOURCE_TOKEN"], self.identity["modelResourceToken"])
 
-    def test_preview_refuses_missing_reused_and_redirected_native_credentials(self):
-        target = self.state / "preview-native-integration.json"
+    def test_preview_never_overwrites_a_retired_integration(self):
         old = self.state / "official-integration.json"
         old.write_text("never consult an admin integration")
-        for name in ("platform", "data"):
-            for key in ("runtimeAgentScopeToken", "nativeResourceToken", "internal"):
-                self.identity.update(runtimeAgentScopeToken=secrets.token_urlsafe(48),
-                                     nativeResourceToken=secrets.token_urlsafe(48), internal=secrets.token_urlsafe(48))
-                for value in (None, "", self.identity["modelResourceToken"]):
-                    self.identity[key] = value
-                    with self.subTest(name=name, field=key), self.assertRaises(ValueError):
-                        self.native_component(name, **{NATIVE_FILE: str(target)})
-        self.identity["internal"] = secrets.token_urlsafe(48)
-        with self.assertRaises(ValueError):
-            self.native_component("platform", **{NATIVE_FILE: str(old)})
-        self.assertFalse(target.exists())
+        platform = self.native_component("platform", **{NATIVE_FILE: str(old)})
+        self.assertTrue(NATIVE_KEYS.isdisjoint(platform))
         self.assertEqual(old.read_text(), "never consult an admin integration")
 
     def test_sandbox_settings_reject_unknown_settings(self):

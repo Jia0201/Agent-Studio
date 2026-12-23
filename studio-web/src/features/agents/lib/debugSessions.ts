@@ -1,4 +1,5 @@
 import { api } from '@/shared/api/client';
+import { defaultPageSize } from '@/shared/lib/pagination';
 
 export type DebugSession = {
   agentId?: string;
@@ -14,7 +15,6 @@ export type DebugSession = {
 };
 
 export type SessionPage = { items: DebugSession[]; page: number; pageSize: number; total: number };
-const PAGE_SIZE = 10;
 const path = (applicationId: string) => '/agent-applications/' + encodeURIComponent(applicationId) + '/sessions';
 const sessionPath = (applicationId: string, sessionId: string, deploymentId?: string | null) =>
   path(applicationId) + '/' + encodeURIComponent(sessionId)
@@ -30,14 +30,17 @@ function validateSession(item: DebugSession) {
   }
 }
 
-export async function listDebugSessions(applicationId: string | undefined, page: number, signal: AbortSignal, deploymentId?: string | null) {
+export async function listDebugSessions(
+  applicationId: string | undefined, page: number, signal: AbortSignal, deploymentId?: string | null,
+  pageSize: number = defaultPageSize,
+) {
   const endpoint = applicationId === undefined ? '/agent-debug/sessions' : path(applicationId);
-  const params = new URLSearchParams({ page: String(page), pageSize: String(PAGE_SIZE) });
+  const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
   if (deploymentId) params.set('deploymentId', deploymentId);
   const result = await api<SessionPage>(endpoint + '?' + params,
     { signal, cache: 'no-store' });
-  if (result?.page !== page || result.pageSize !== PAGE_SIZE || !Number.isSafeInteger(result.total)
-    || result.total < 0 || !Array.isArray(result.items) || result.items.length > PAGE_SIZE) {
+  if (result?.page !== page || result.pageSize !== pageSize || !Number.isSafeInteger(result.total)
+    || result.total < 0 || !Array.isArray(result.items) || result.items.length > pageSize) {
     throw new Error('会话分页信息无效');
   }
   const ids = new Set<string>();

@@ -63,6 +63,9 @@ public final class ObsDomainModels {
         public double costUsd;
         public String inputPreview;
         public String outputPreview;
+        // Verified platform input for the dedicated row only. Never serialize these fields.
+        public transient String turnQuery;
+        public transient String turnReply;
         public String reasoningPreview;
         public Map<String, Object> attributes = new LinkedHashMap<>();
         public Map<String, Object> openinferenceAttributes = new LinkedHashMap<>();

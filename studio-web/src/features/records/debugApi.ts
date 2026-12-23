@@ -6,7 +6,7 @@ import {runEvents} from '@/entries/java/evidence';
 import {api,ApiError,errorText} from '@/shared/api/client';
 
 export type DebugLocator={traceId?:string;runId:string;attemptId:string;sessionId:string;experienceId?:string};
-export type DebugData={run:AgentRunView;sessionRuns?:AgentRunView[];events:Event[];evidence:Evidence|null;issues:string[]};
+export type DebugData={run:AgentRunView;sessionRuns?:AgentRunView[];events:Event[];evidence:Evidence|null;issues:string[];pending?:'steps'|'evidence'};
 const id=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const trace=/^[0-9a-f]{32}$/;
 export function debugLocatorPath(locator:DebugLocator,events=false){
@@ -25,6 +25,8 @@ export function assertLocatedRun(run:AgentRunView,locator:DebugLocator){
 export function debugError(cause:unknown){
  if(cause instanceof ApiError&&cause.code==='RUN_LOCATOR_NOT_CAPTURED')return '该运行尚未采集定位索引，请补充 Session ID 后查看。';
  if(cause instanceof ApiError&&cause.code==='RUN_LOCATOR_AMBIGUOUS')return '定位结果不唯一，请同时填写 Trace ID 和 Session ID。';
+ if(cause instanceof ApiError&&[502,503,504].includes(cause.status))return '执行记录暂时无法读取，请重试。';
+ if(cause instanceof Error&&cause.name==='TimeoutError')return '读取执行记录超时，请重试。';
  return errorText(cause);
 }
 export function projectedDebugEvents(items:AgentEvent[],runId:string):Event[]{
@@ -36,7 +38,7 @@ export async function readDebugSessionRuns(sessionId:string,signal?:AbortSignal)
  const {items}=await api<{items:AgentRunView[]}>(debugLocatorPath(locator),{signal,cache:'no-store'});
  return items.map(item=>assertLocatedRun(item,locator));
 }
-export async function readDebugData(locator:DebugLocator,signal?:AbortSignal):Promise<DebugData>{
+export async function readDebugData(locator:DebugLocator,signal?:AbortSignal,onProgress?:(data:DebugData)=>void):Promise<DebugData>{
  if(locator.experienceId){
   if(!id.test(locator.experienceId)||!locator.sessionId||!id.test(locator.sessionId))throw new Error('体验预览定位需要有效的体验标识和 Session ID');
   debugLocatorPath(locator);const path='/studio/experiences/'+encodeURIComponent(locator.experienceId)+'/preview/sessions/'+encodeURIComponent(locator.sessionId);
@@ -45,7 +47,9 @@ export async function readDebugData(locator:DebugLocator,signal?:AbortSignal):Pr
   const explicit=locator.traceId||locator.runId||locator.attemptId;
   const matches=explicit?sessionRuns.filter(run=>(!locator.traceId||run.traceId===locator.traceId)&&(!locator.runId||run.id===locator.runId)&&(!locator.attemptId||run.attemptId===locator.attemptId)):sessionRuns.slice(-1);
   if(matches.length!==1)throw new Error(matches.length?'体验运行定位结果不唯一':'当前体验会话没有匹配的执行记录');
-  const run=matches[0],evidence=await api<Evidence>(path+'/evidence',{signal});if(evidence.session.id!==run.sessionId)throw new Error('体验证据与已定位运行不一致');
+  const run=matches[0];
+  if(!signal?.aborted)onProgress?.({run,sessionRuns,events:[],evidence:null,issues:[],pending:'steps'});
+  const evidence=await api<Evidence>(path+'/evidence',{signal});if(evidence.session.id!==run.sessionId)throw new Error('体验证据与已定位运行不一致');
   return {run,sessionRuns,evidence,events:runEvents(evidence.runtimeEvents,run.id),issues:[]};
  }
  const path=debugLocatorPath(locator);
@@ -59,8 +63,16 @@ export async function readDebugData(locator:DebugLocator,signal?:AbortSignal):Pr
   const resolved=await api<AgentRunDetailResponse>(path,{signal});run=assertLocatedRun(resolved.run,locator);
  }
  const selected={...locator,runId:run.id,sessionId:run.sessionId};
+ // Never hold the validated turn or its steps behind a slower session-wide evidence request.
+ const turn={run,sessionRuns,evidence:null,issues:[]};
+ if(!signal?.aborted)onProgress?.({...turn,events:[],pending:'steps'});
  const [projection,evidence]=await Promise.allSettled([
-  api<AgentRunEventsResponse>(debugLocatorPath(selected,true),{signal}).then(value=>{assertLocatedRun(value.run,selected);return projectedDebugEvents(value.items,run.id);}),
+  api<AgentRunEventsResponse>(debugLocatorPath(selected,true),{signal}).then(value=>{
+   assertLocatedRun(value.run,selected);
+   const events=projectedDebugEvents(value.items,run.id);
+   if(!signal?.aborted)onProgress?.({...turn,events,pending:'evidence'});
+   return events;
+  }),
   evidenceApi<Evidence>('/sessions/'+encodeURIComponent(run.sessionId)+'/evidence','GET',undefined,undefined,signal).then(value=>{if(value.session.id!==run.sessionId)throw new Error('证据会话与已定位运行不一致');return value;}),
  ]);
  const issues:string[]=[];if(projection.status==='rejected')issues.push('事件读取失败：'+debugError(projection.reason));if(evidence.status==='rejected')issues.push('配置和原始证据读取失败：'+debugError(evidence.reason));

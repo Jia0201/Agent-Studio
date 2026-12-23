@@ -774,20 +774,7 @@ public final class ModelAssets {
                 String key = pin.path("id").asText() + ":" + pin.path("revision").asLong();
                 var image = loaded.get(key);
                 if (image == null) {
-                    var fixed =
-                            resources.db.read(
-                                    c ->
-                                            record(
-                                                    c,
-                                                    a,
-                                                    pin.path("id").asText(),
-                                                    pin.path("revision").asLong(),
-                                                    true));
-                    if (!fixed.path("versionId").equals(pin.path("versionId"))
-                            || !fixed.path("sha256").equals(pin.path("sha256"))
-                            || !fixed.path("status").asText().equals("ready"))
-                        throw fail(409, "ASSET_PIN_MISMATCH");
-                    image = new Opened(publicView(fixed), bytes(a, fixed));
+                    image = openPin(a, pin);
                     loaded.put(key, image);
                     total += image.bytes().length;
                     if (total > 32 * 1024 * 1024) throw fail(413, "MODEL_INPUT_ASSET_LIMIT");

@@ -1,5 +1,5 @@
 import { memo, useEffect, useId, useRef, useState } from 'react';
-import { CubFace, WavingPaw } from './HomeCub';
+import { CubFace, CubPalette, CubPaw, CubScarf } from './HomeCub';
 import { cubPose } from './cubMotion';
 import './CreationBear.css';
 
@@ -122,38 +122,47 @@ export const CreationBear = memo(function CreationBear({ home = false }: { home?
 
   const fur = 'url(#' + id + '-fur)';
   const farPaw = <g className="cub-paw cub-paw-far">
-    <ellipse cx="67" cy="65" rx="10" ry="8.3"/>
-    <path d="M64 69.5v3m6-3v3" stroke="#ab653d" strokeWidth="1.4" strokeLinecap="round"/>
+    {home ? <CubPaw /> : <>
+      <ellipse cx="67" cy="65" rx="10" ry="8.3"/>
+      <path d="M64 69.5v3m6-3v3" stroke="#ab653d" strokeWidth="1.4" strokeLinecap="round"/>
+    </>}
   </g>;
   return <button type="button" className="creation-bear" data-home={home || undefined}
     data-happy={home && pat ? true : undefined} ref={ref} aria-label="摸摸小熊"
     onMouseDown={event => event.preventDefault()} onClick={() => setPat(n => n + 1)}>
-    <svg viewBox="0 0 88 66" aria-hidden="true" fill={fur} stroke={home ? '#824226' : '#8d5234'} strokeWidth={home ? 2.1 : 1.8} strokeLinejoin="round">
+    <svg viewBox="0 0 88 66" aria-hidden="true" fill={fur} stroke={home ? 'none' : '#8d5234'} strokeWidth={1.8} strokeLinejoin="round">
       <defs>
-        <radialGradient id={id + '-fur'} cx="43%" cy="32%" r="68%">
-          <stop stopColor={home ? "#fff1bf" : "#ffe0aa"}/><stop offset=".65" stopColor="#edac70"/><stop offset="1" stopColor="#c77a4b"/>
-        </radialGradient>
-        <linearGradient id={id + '-ear'} x2="0" y2="1">
-          <stop stopColor="#c97554"/><stop offset="1" stopColor="#ffbd9a"/>
-        </linearGradient>
+        {home ? <CubPalette id={id} /> : <>
+          <radialGradient id={id + '-fur'} cx=".43" cy=".32" r=".68">
+            <stop stopColor="#ffe0aa" />
+            <stop offset=".65" stopColor="#edac70" />
+            <stop offset="1" stopColor="#c77a4b" />
+          </radialGradient>
+          <linearGradient id={id + '-ear'} x2="0" y2="1">
+            <stop stopColor="#c97554" /><stop offset="1" stopColor="#ffbd9a" />
+          </linearGradient>
+        </>}
         <clipPath id={id + '-ledge'}><rect x="-8" y="-88" width="104" height="154"/></clipPath>
       </defs>
       <ellipse cx="44" cy="66" rx="33" ry="2.2" fill="#784320" opacity=".13" stroke="none"/>
       {farPaw}
       <g clipPath={'url(#' + id + '-ledge)'}>
         <g className="cub-lift">
-          {['far', 'near'].map(side => <g className={'cub-foot cub-foot-' + side} key={side}>
+          {['far', 'near'].map(side => <g className={'cub-foot cub-foot-' + side} key={side}
+            fill={home && side === 'far' ? 'url(#' + id + '-far-foot)' : undefined}>
             <path d="M-8 -14Q0 -18 7 -14L8 -6C14 -5 15 3 9 5Q0 8 -7 5Q-12 3 -8 -14Z"/>
-            <path d="M5 2v3m4-4v3" stroke="#af693d" strokeWidth="1.2" strokeLinecap="round"/>
+            {!home && <path d="M5 2v3m4-4v3" stroke="#af693d" strokeWidth="1.2" strokeLinecap="round"/>}
           </g>)}
           <g className="cub-bob">
             <circle className="cub-tail" cx="18" cy="92" r="7.5"/>
             <path d="M21 87Q23 63 44 63Q65 63 67 87Q69 105 44 105T21 87Z"/>
             <ellipse className="cub-belly" cx="44" cy="91" rx="13" ry="11" fill="#fff0cb" stroke="none"/>
-            <path className="cub-scarf" d="M24 72L9 76L16 80L9 85Q22 87 30 76Z" fill="#55abef" stroke="#346da4"/>
-            <path d="M21 69Q44 78 67 69L63 78L55 80L60 89L50 88L46 81Q29 81 22 77Z"
-              fill="#55abef" stroke="#346da4"/>
-            <path d="M51 76l1.4 3 3 1.3-3 1.3-1.4 3-1.4-3-3-1.3 3-1.3Z" stroke="none" fill="white"/>
+            {home ? <CubScarf id={id} /> : <>
+              <path className="cub-scarf" d="M24 72L9 76L16 80L9 85Q22 87 30 76Z" fill="#55abef" stroke="#346da4"/>
+              <path d="M21 69Q44 78 67 69L63 78L55 80L60 89L50 88L46 81Q29 81 22 77Z"
+                fill="#55abef" stroke="#346da4"/>
+              <path d="M51 76l1.4 3 3 1.3-3 1.3-1.4 3-1.4-3-3-1.3 3-1.3Z" stroke="none" fill="white"/>
+            </>}
             <g className="cub-head" ref={headRef}>
               {home ? <CubFace id={id}/> : <ClassicFace id={id}/>}
             </g>
@@ -165,7 +174,7 @@ export const CreationBear = memo(function CreationBear({ home = false }: { home?
       {/* When peeking, the far paw grips the front of the rim too. */}
       {home && <g opacity="calc(1 - var(--rise))">{farPaw}</g>}
       <g className="cub-paw cub-paw-near">
-        {home ? <WavingPaw/> : <>
+        {home ? <CubPaw wave /> : <>
           <ellipse cx="21" cy="65" rx="10" ry="8.3"/>
           <path d="M18 69.5v3m6-3v3" stroke="#ab653d" strokeWidth="1.4" strokeLinecap="round"/>
         </>}

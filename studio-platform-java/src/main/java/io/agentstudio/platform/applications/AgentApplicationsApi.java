@@ -13,6 +13,7 @@ import io.agentstudio.platform.execution.LegacyExecutionProjection;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.identity.WorkspaceScope;
 import io.agentstudio.platform.commons.logging.JdbcTiming;
+import io.agentstudio.platform.commons.logging.JdbcTiming.SavePhase;
 import io.agentstudio.platform.commons.logging.JdbcTiming.TurnPhase;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 import io.agentstudio.platform.resources.Resources;
@@ -91,8 +92,13 @@ public final class AgentApplicationsApi {
                 return HttpApi.ok(Map.of("deleted", true, "id", id));
             }
             if (p.length == 4 && p[3].equals("draft") && method.equals("PATCH")) {
-                long revision = RequestFields.revision(x.getRequestHeaders().getFirst("If-Match"));
-                return HttpApi.ok(save(actor, id, revision, HttpApi.body(x)));
+                JdbcTiming.beginAgentSave();
+                try {
+                    long revision = RequestFields.revision(x.getRequestHeaders().getFirst("If-Match"));
+                    return HttpApi.ok(save(actor, id, revision, HttpApi.body(x)));
+                } finally {
+                    JdbcTiming.finishAgentSave();
+                }
             }
             if (p.length == 4 && p[3].equals("compile") && method.equals("POST")) {
                 var body = HttpApi.body(x);
@@ -147,7 +153,7 @@ public final class AgentApplicationsApi {
             String key = x.getRequestHeaders().getFirst("Idempotency-Key");
             if (key == null || !key.matches("[A-Za-z0-9_-]{1,64}"))
                 throw fail(400, "IDEMPOTENCY_KEY_REQUIRED");
-            var revision = store.byVersion(actor.principal(), RequestFields.uuid(required(body, "applicationVersionId", 64)));
+            var revision = store.forDebug(actor.principal(), RequestFields.uuid(required(body, "applicationVersionId", 64)));
             var saved = revision.saved();
             execution.checkAttachments(saved, files);
             var python = execution.pythonTurn(actor.principal(), saved, body.get("scriptMode"));
@@ -171,6 +177,7 @@ public final class AgentApplicationsApi {
                     ConfigurationStore.JSON
                             .createObjectNode()
                             .put("accepted", true)
+                            .put("applicationVersionId", versionId(saved))
                             .put("sessionId", sessionId);
             response.set("receipt", receipt);
             response.putNull("run");
@@ -224,7 +231,7 @@ public final class AgentApplicationsApi {
             runtime();
             x.getResponseHeaders().set("Cache-Control", "private, no-store");
             return HttpApi.ok(execution.submissionStatus(actor.principal(), p[2],
-                    query.get("requestKey"), query.get("deploymentId")));
+                    query.get("requestKey"), query.get("deploymentId"), "true".equals(query.get("checkStart"))));
         }
         if (p.length == 4 && p[1].equals("agent-sessions") && p[3].equals("runs") && method.equals("GET")) {
             runtime();
@@ -274,7 +281,15 @@ public final class AgentApplicationsApi {
             throw fail(400, "IDEMPOTENCY_KEY_REQUIRED");
         var existing = replay(actor, key, body);
         if (existing != null) return detail(actor, existing);
-        var legacy = definitions.initial(body);
+        JsonNode legacy;
+        if (body.has("definition")) {
+            fields(body, "name", "goal", "definition");
+            legacy = body.get("definition");
+            if (!legacy.isObject() || body.has("goal") && !body.get("goal").isTextual())
+                throw fail(400, "INVALID_APPLICATION_DEFINITION");
+        } else {
+            legacy = definitions.initial(body);
+        }
         String name = required(body, "name", 80);
         String goal = body.path("goal").asText("");
         var canonical =
@@ -286,10 +301,16 @@ public final class AgentApplicationsApi {
     JsonNode save(Accounts.Actor actor, String id, long revision, JsonNode body) throws Exception {
         fields(body, "definition", "applicationName");
         String key = ConfigurationStore.hash(id + ":" + revision + ":" + body.toString());
+        JdbcTiming.savePhase(SavePhase.API_REPLAY);
         var existing = replay(actor, key, body);
-        if (existing != null) return detail(actor, existing);
+        if (existing != null) {
+            JdbcTiming.savePhase(SavePhase.RESPONSE);
+            return detail(actor, existing);
+        }
+        JdbcTiming.savePhase(SavePhase.CURRENT);
         var current = store.get(actor.principal(), id, null);
         if (current.path("revision").asLong() != revision) throw fail(409, "REVISION_CONFLICT");
+        JdbcTiming.savePhase(SavePhase.CANONICAL);
         String name =
                 body.has("applicationName")
                         ? required(body, "applicationName", 80)
@@ -308,7 +329,9 @@ public final class AgentApplicationsApi {
                         current.at("/definition/presentation/goal").asText(""),
                         draft,
                         RequestFields.versionId(actor, key, body));
-        return detail(actor, store.save(actor.principal(), id, revision, key, canonical));
+        var saved = store.save(actor.principal(), id, revision, key, canonical);
+        JdbcTiming.savePhase(SavePhase.RESPONSE);
+        return detail(actor, saved);
     }
 
     public Object list(Accounts.Actor actor, Map<String, String> query) throws Exception {
@@ -318,6 +341,8 @@ public final class AgentApplicationsApi {
     public Object list(
             WorkspaceScope directory, Map<String, String> query, boolean includePublication)
             throws Exception {
+        if (query.containsKey("page") || query.containsKey("pageSize"))
+            return AgentApplicationDirectory.list(resources.db, directory, query);
         int limit;
         try {
             limit = Integer.parseInt(query.getOrDefault("limit", "30"));
@@ -365,31 +390,14 @@ public final class AgentApplicationsApi {
                 "SELECT sc.last_seen,sc.tenant_id AS principal_tenant,sc.space_id AS"
                     + " principal_space,sc.user_id AS"
                     + " principal_user,r.tenant_id,r.workspace_id,r.agent_id,r.revision,r.definition_json,r.content_sha256,r.created_at,r.created_by";
-        String joins = "";
-        if (includePublication) {
-            select +=
-                    ", (SELECT MAX(pub.version_number) FROM studio_agent_release_view pub WHERE"
-                        + " pub.tenant_id=a.tenant_id AND pub.space_id=a.workspace_id AND"
-                        + " pub.user_id=a.created_by AND pub.agent_id=a.agent_id) AS"
-                        + " latest_version,d.id AS deployment_id,d.revision AS"
-                        + " pointer_revision,d.release_id,d.previous_release_id,p.version_number AS"
-                        + " published_version,p.configuration_revision";
-            joins =
-                    " LEFT JOIN studio_agent_deployment_view d ON d.tenant_id=a.tenant_id AND"
-                        + " d.space_id=a.workspace_id AND d.user_id=a.created_by AND"
-                        + " d.agent_id=a.agent_id LEFT JOIN studio_agent_release_view p ON"
-                        + " p.id=d.release_id AND p.tenant_id=d.tenant_id AND p.space_id=d.space_id"
-                        + " AND p.user_id=d.user_id AND p.agent_id=d.agent_id";
-        }
+        if (includePublication) select += AgentApplicationDirectory.PUBLICATION_COLUMNS;
         String sql =
                 select
                         + " FROM ("
                         + authority
-                        + ") sc LEFT JOIN (studio_agent_app_view a JOIN studio_agent_config_view r ON"
-                        + " a.agent_id=r.agent_id AND a.tenant_id=r.tenant_id AND"
-                        + " a.workspace_id=r.workspace_id AND a.current_revision=r.revision)"
+                        + ") sc LEFT JOIN (" + AgentApplicationDirectory.CURRENT_DRAFT + ")"
                         + where
-                        + joins
+                        + (includePublication ? AgentApplicationDirectory.PUBLICATION_JOINS : "")
                         + " ORDER BY r.created_at DESC,r.agent_id DESC LIMIT ?";
         args.add(limit + 1);
         var records =
@@ -469,6 +477,8 @@ public final class AgentApplicationsApi {
                         .put("schemaVersion", "agent-contract/0.1.0")
                         .put("definitionHash", saved.path("contentSha256").asText())
                         .put("updatedAt", saved.path("createdAt").asText());
+        var version = saved.at("/definition/presentation/versionId");
+        if (version.isTextual()) draft.set("versionId", version);
         draft.set("definition", definitions.workbench(actor, saved.path("definition")));
         return result;
     }

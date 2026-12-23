@@ -4,6 +4,7 @@ import { ArrowUpRight } from 'lucide-react';
 import { Button } from '@/shared/ui';
 import { errorText, formatDate } from '@/shared/api/client';
 import { workbenchScope } from '@/shared/api/workbenchServices';
+import { displayCaseName } from './caseName';
 import {
   listHumanReviews, submitHumanReview, type EvalSuiteRecord, type ExperimentRecord,
   type GraderResultItem, type TrialResultItem,
@@ -20,25 +21,36 @@ export function runnerLabel(runner: ExperimentRecord['runner']) {
   }
 }
 
-const labels: Record<string,string> = {
-  good_case: '优质回答', bad_case: '不合格回答', review_required: '待人工复核', not_meaningful: '无评测意义',
-};
-
 function isAssistant(grader: GraderResultItem) {
   return grader.grader_type === 'llm_rubric' && grader.judge_mode === 'evaluation_agent';
 }
 
-function GraderResult({ grader }: { grader: GraderResultItem }) {
+const labels = {
+  good_case: '优质回答', bad_case: '不合格回答', review_required: '建议人工复核', not_meaningful: '无评测意义',
+};
+
+function verdict(grader: GraderResultItem) {
+  if (grader.meaningful === false || grader.label === 'not_meaningful') return 'not_meaningful';
+  if (grader.label === 'review_required') return 'review_required';
+  if (grader.label === 'good_case' || grader.label === 'bad_case') return grader.label;
+}
+
+function decisionText(grader: GraderResultItem, reviewed: boolean) {
+  const kind = verdict(grader);
+  if (kind === 'review_required' && !reviewed) return '待人工复核';
+  const label = kind ? labels[kind] : '暂无判定';
+  return !reviewed && grader.needs_review ? label + ' · 待复核' : label;
+}
+
+function GraderResult({ grader, reviewed = false }: { grader: GraderResultItem; reviewed?: boolean }) {
   const machine = isAssistant(grader);
-  const outcome = machine && labels[grader.label] || (grader.passed ? '通过' : '未通过');
+  const outcome = machine ? decisionText(grader, reviewed) : grader.passed ? '通过' : '未通过';
   const warning = grader.needs_review || grader.meaningful === false;
   return <li className="evalc-grader">
     <div className="evalc-row">
       <strong>{machine ? '评测助手' : grader.grader_name}</strong>
       <span className={'obs-pill obs-pill--' + (warning ? 'warn' : grader.passed ? 'ok' : 'err')}>{outcome}</span>
       <span className="evalc-note">得分 {percent(grader.score)} · 阈值 {percent(grader.threshold)}</span>
-      {machine && grader.needs_review && grader.label !== 'review_required' && <span>需人工复核</span>}
-      {machine && grader.meaningful === false && grader.label !== 'not_meaningful' && <span>无评测意义</span>}
     </div>
     {grader.explanation && <p>{grader.explanation}</p>}
   </li>;
@@ -100,10 +112,13 @@ export function ExperimentReport({ experiment, suite, onHref, onRun }: {
 
   const stats = experiment.case_stats.filter(s => s.version_label === 'candidate');
   const decisions = new Map<string, Map<number, GraderResultItem>>();
+  const counts = {good_case:0, bad_case:0, review_required:0, not_meaningful:0};
   for (const result of experiment.trial_results) {
     if (result.version_label !== 'candidate') continue;
     const grader = result.grader_results.find(isAssistant);
     if (!grader) continue;
+    const kind = verdict(grader);
+    if (kind) counts[kind]++;
     const rounds = decisions.get(result.case_id) ?? new Map<number, GraderResultItem>();
     rounds.set(result.trial_index, grader);
     decisions.set(result.case_id, rounds);
@@ -116,7 +131,8 @@ export function ExperimentReport({ experiment, suite, onHref, onRun }: {
   const trial = candidates.find(t => t.trial_index === trialIndex) ?? candidates[0];
   const baseline = results.find(t => t.version_label === 'baseline' && t.trial_index === trial?.trial_index);
   const current = suite?.version_id === experiment.suite_version_id;
-  const item = current && suite?.cases.find(c => c.id === chosenId);
+  const cases = new Map(current ? suite?.cases.map(c => [c.id, c] as const) : []);
+  const item = cases.get(chosenId);
   const calibration = reviews.data?.calibration;
   const trialReviews = reviews.data?.items.filter(r => r.case_id === chosenId && r.trial_index === trial?.trial_index) ?? [];
   return <>
@@ -149,6 +165,8 @@ export function ExperimentReport({ experiment, suite, onHref, onRun }: {
         <span className="evalc-metric-card__label">人机一致率</span>
         <strong className="evalc-metric-card__value">{percent(calibration?.exact_agreement)}</strong>
         <span>Cohen’s κ {calibration?.cohens_kappa ?? '—'} · {calibration?.count ?? '—'} 条</span>
+        {calibration && calibration.count > 0 && calibration.cohens_kappa === null &&
+          <span>判定只有一类，无法计算 κ</span>}
       </div>
     </section>
     <details className="evalc-meta">
@@ -160,6 +178,13 @@ export function ExperimentReport({ experiment, suite, onHref, onRun }: {
       <p>平均耗时 {Math.round(summary.avg_latency_ms)} ms · 估算成本 {experiment.trial_results.some(t => t.transcript.cost_usd == null)
         ? '未采集' : '$' + summary.total_cost_usd.toFixed(5)}</p>
     </details>
+    {decisions.size > 0 && <section className="evalc-row evalc-note" aria-label="候选机评判定分布">
+      <strong>机评判定（按轮次）</strong>
+      {(Object.keys(labels) as Array<keyof typeof labels>).map(kind =>
+        <span key={kind} className="obs-pill">{labels[kind]} {counts[kind]}</span>)}
+      {(counts.review_required > 0 || counts.not_meaningful > 0) &&
+        <span>建议复核和无评测意义的轮次均未计为通过。复核记录单独保存。</span>}
+    </section>}
     <div className="evalc-scroll-table">
       <table className="evalc-table evalc-cases">
         <thead><tr>
@@ -169,9 +194,10 @@ export function ExperimentReport({ experiment, suite, onHref, onRun }: {
         <tbody>{stats.map(stat => {
           const consistency = stat.pass_power_k[String(stat.trials)] ?? stat.pass_power_k['pass^' + stat.trials];
           const rounds = decisions.get(stat.case_id);
+          const title = displayCaseName(stat.case_name, cases.get(stat.case_id)?.input);
           const select = () => { setCaseId(stat.case_id); setTrialIndex(0); };
           return <tr key={stat.case_id} className={stat.case_id === chosenId ? 'is-selected' : ''} onClick={select}>
-            <td><button type="button" onClick={select}>{stat.case_name}</button></td>
+            <td><button type="button" className="evalc-case-title" title={title} onClick={select}>{title}</button></td>
             {showAssistant && <td className="evalc-verdicts" data-label="评测助手判定">
               <div>{Array.from({length: stat.trials}, (_, index) => {
                 const grader = rounds?.get(index);
@@ -179,12 +205,11 @@ export function ExperimentReport({ experiment, suite, onHref, onRun }: {
                 if (!grader) return <span key={index} className="evalc-note">{prefix}暂无判定</span>;
                 const review = grader.needs_review || grader.label === 'review_required';
                 const invalid = grader.meaningful === false || grader.label === 'not_meaningful';
-                const label = invalid ? labels.not_meaningful : labels[grader.label] ?? '暂无判定';
-                const text = prefix + label + (review && label !== labels.review_required ? ' · 待复核' : '');
                 const tone = review || invalid ? 'warn' : grader.passed ? 'ok' : 'err';
-                const reviewed = reviews.data?.items.some(r => r.case_id === stat.case_id && r.trial_index === index);
+                const reviewed = reviews.data?.items.some(r => r.case_id === stat.case_id && r.trial_index === index) ?? false;
+                const text = prefix + decisionText(grader, reviewed);
                 return <button key={index} type="button" className={'obs-pill obs-pill--' + tone}
-                  aria-label={stat.case_name + ' · ' + text} aria-pressed={stat.case_id === chosenId && trial?.trial_index === index}
+                  aria-label={title + ' · ' + text + (reviewed ? ' · 已复核' : '')} aria-pressed={stat.case_id === chosenId && trial?.trial_index === index}
                   title={grader.explanation} onClick={e => {
                     e.stopPropagation();
                     setCaseId(stat.case_id);
@@ -209,7 +234,7 @@ export function ExperimentReport({ experiment, suite, onHref, onRun }: {
       </table>
     </div>
     {trial && <section className="evalc-detail-card" aria-label="评分器明细与人工校准">
-      <div className="evalc-row"><h2>{trial.case_name}</h2>
+      <div className="evalc-row"><h2 className="evalc-case-title">{displayCaseName(trial.case_name, item?.input)}</h2>
         {candidates.map(t => <Button key={t.trial_index} size="sm" aria-pressed={trial === t}
           variant={trial === t ? 'default' : 'outline'} onClick={() => setTrialIndex(t.trial_index)}>
           第 {t.trial_index + 1} 轮 · {t.passed ? '通过' : '失败'}
@@ -225,7 +250,7 @@ export function ExperimentReport({ experiment, suite, onHref, onRun }: {
       </div>
       <p className="evalc-note">工具轨迹　{trial.transcript.tool_calls.map(t => t.name).join(' → ') || '无工具调用'}</p>
       {trial.judge_run_id && <p className="evalc-note">机评运行编号　{trial.judge_run_id}</p>}
-      <ul>{trial.grader_results.map((g,index) => <GraderResult key={index} grader={g}/>)}</ul>
+      <ul>{trial.grader_results.map((g,index) => <GraderResult key={index} grader={g} reviewed={trialReviews.length > 0}/>)}</ul>
       {baseline && <details><summary>基线评分明细</summary>
         <ul>{baseline.grader_results.map((g,index) => <GraderResult key={index} grader={g}/>)}</ul>
       </details>}

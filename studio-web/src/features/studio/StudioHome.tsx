@@ -1,9 +1,8 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ChartNoAxesCombined, Headphones, Layers, Network, NotebookPen } from 'lucide-react';
-import { Button, Select } from '@/shared/ui';
+import { Button, RefreshButton } from '@/shared/ui';
 import { api, formatDate, type Deployment } from '@/shared/api/client';
-import { chatModelLabel } from '@/shared/api/modelDefault';
 import { useNavigationGuard } from './useNavigationGuard';
 import { HomeOverview } from './HomeOverview';
 import { NameText } from '@/shared/ui/NameText';
@@ -50,20 +49,14 @@ export function StudioHome({ onNavigate, onHref, deployments, active, initialSes
         <div className="creation-stage">
           {active && <div className="creation-scene"><CreationOrbit home /><CreationBear home /></div>}
           <Composer initial value={builder.input} onValue={setInput} focusToken={focus} onSend={builder.start} files={builder.files}
-            mode={builder.preference} onMode={builder.onMode} disabled={locked} blocked={loadingDefault || !modelId || index.isError}>
-            {models.length > 0 && <div className="ab-model">
-              <Select aria-label="创建助手模型" disabled={locked} value={modelId} onValueChange={builder.selectModel}>
-                <option value="" disabled>选择创建助手模型</option>
-                {models.map(m => <option key={m.id} value={m.id}>助手 · {chatModelLabel(m.name, m.model)}</option>)}
-              </Select>
-            </div>}
-          </Composer>
+            mode={builder.preference} onMode={builder.onMode} disabled={locked} blocked={loadingDefault || !modelId || index.isError}/>
         </div>
         <BuilderNotice builder={builder}/>
-        {index.isPending || loadingDefault ? <div role="status" className="ab-hint">正在读取创建助手模型…</div> :
-          !index.isError && !modelId && <div role="status" className="ab-hint">{models.length ?
-            '请先选择创建助手使用的模型，目标 Agent 的模型可在配置中单独指定。' :
-            <>当前空间没有可供创建助手使用的对话模型。<Button variant="ghost" onClick={() => void index.refetch()}>刷新模型</Button></>}</div>}
+        {index.isSuccess && !loadingDefault && !modelId && <div role="status" className="ab-hint">
+          {models.length ? '请先在「模型管理」中设置可用的默认模型。' :
+            '当前空间没有可用的对话模型，请在「模型管理」中添加模型并设为默认。'}
+          <RefreshButton label="刷新模型" onRefresh={() => index.refetch()}/>
+        </div>}
         <div className="studio-home-suggestions">
           {([['创建一个客服 Agent', Headphones], ['生成营销内容工作流', NotebookPen], ['分析我的业务数据', ChartNoAxesCombined]] as const).map(([text, Icon]) =>
             <button type="button" disabled={locked} key={text} onClick={() => { setInput(text); setFocus(n => n+1); }}><Icon/>{text}</button>)}

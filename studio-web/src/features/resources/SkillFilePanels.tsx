@@ -27,8 +27,8 @@ export function SkillLimits({limits}: {limits?: SkillWorkspaceLimits}) {
 const reasons: Record<string, [string,string]> = {
   F401: ['导入的模块未使用', '移除未使用的导入，或确认代码中是否漏掉了相关调用。'],
   F821: ['变量未定义', '检查变量名拼写、定义位置和导入语句。'],
-  PYTHON_ENTRY_REQUIRED: ['缺少 Python 入口', '在运行设置里选择当前包中的 .py 文件。'],
-  PYTHON_TARGET_REQUIRED: ['未选择 Python 版本', '在 Skill 配置里选择目标版本。'],
+  PYTHON_ENTRY_REQUIRED: ['未选择试跑脚本', '在运行设置里选择本次试跑的 Python 文件。'],
+  PYTHON_TARGET_REQUIRED: ['未选择 Python 版本', '在运行设置里选择试跑版本。'],
   PYTHON_CHECK_UNAVAILABLE: ['Python 检查服务不可用', '可先保存草稿，待 Python 检查服务恢复后再校验。'],
   SKILL_REQUIRED: ['缺少 SKILL.md', '请在根目录创建 SKILL.md 并填写使用说明。'],
   SKILL_INSTRUCTIONS_REQUIRED: ['Skill 说明不完整', '请补充 SKILL.md 的正文，并检查内容长度。'],

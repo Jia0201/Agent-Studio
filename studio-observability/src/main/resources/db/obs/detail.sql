@@ -1,6 +1,6 @@
 CREATE TABLE {table} (
     {base},
-    row_kind VARCHAR(16) NOT NULL COMMENT 'span、metric、log 或 field',
+    row_kind VARCHAR(16) NOT NULL COMMENT 'span、studio_io、metric、log 或 field',
     trace_id VARCHAR(128) NOT NULL COMMENT '无链路的采集事件为空串',
     record_key VARCHAR(128) DEFAULT NULL COMMENT 'Span 标识或日志指标指纹',
     span_id VARCHAR(128),

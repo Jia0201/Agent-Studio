@@ -509,7 +509,7 @@ class SkillRuntimeFilesTest {
                         saved.path("id").asText(),
                         node(Map.of("contentDigest", state.path("contentDigest").asText())));
         assertFalse(validation.path("valid").asBoolean());
-        assertTrue(validation.toString().contains("SANDBOX_RUNTIME_NOT_AVAILABLE"));
+        assertTrue(validation.toString().contains("PYTHON_CHECK_UNAVAILABLE"));
         assertEquals(
                 "SKILL_VALIDATION_FAILED",
                 assertThrows(

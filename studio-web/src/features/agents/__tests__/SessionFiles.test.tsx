@@ -153,7 +153,7 @@ describe('session file interactions', () => {
     expect(host.querySelector('output')!.textContent).toBe('{}');
   });
 
-  it('原生文字调试不铺设禁用或文件说明，选中附件后仍显示数据发送提示', async () => {
+  it('对话输入框只显示已选附件，移除说明文字', async () => {
     vi.stubGlobal('fetch',vi.fn(async () => Response.json({...access,managed:true})));
     function Chat() {
       const files = useSessionFiles('debug',false,true);
@@ -167,7 +167,8 @@ describe('session file interactions', () => {
     const input = host.querySelector('[aria-label="选择本轮附件"]')!;
     Object.defineProperty(input,'files',{value:[sample('report.csv')]});
     await act(async () => input.dispatchEvent(new Event('change',{bubbles:true})));
-    expect(host.textContent).toContain('图片、PDF 和读取的文本会发送给当前模型');
+    expect(host.textContent).not.toContain('会发送给当前模型');
+    expect(host.querySelector('[aria-label="移除附件 report.csv"]')).not.toBeNull();
   });
 
   it('stages locally, removes, and never carries a previous session file across navigation', async () => {

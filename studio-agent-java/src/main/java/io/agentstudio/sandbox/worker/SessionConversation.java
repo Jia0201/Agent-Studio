@@ -65,6 +65,7 @@ public final class SessionConversation implements AutoCloseable {
     private String id;
     private int calls;
     private boolean nativeCompaction;
+    private boolean compactionPaused;
     private Integer harnessTriggerMessages;
     private int adkCompactionInterval = 8;
     private int adkOverlapSize;
@@ -78,9 +79,22 @@ public final class SessionConversation implements AutoCloseable {
         this.root = root;
     }
 
+    /**
+     * Import only complete, committed user/assistant text pairs when changing engines.
+     * Credentials, system messages, grants and executable tool frames never cross engines.
+     */
+    public static byte[] textCheckpoint(RuntimeKind target, String engineId, List<String> history) {
+        try {
+            return ConversationCheckpoint.fromText(target, engineId, history);
+        } catch (IOException invalid) {
+            throw new IllegalArgumentException("Invalid text history");
+        }
+    }
+
     String prompt() { return prompt; }
     int maxIters() { return maxIters; }
     public boolean nativeCompaction() { return nativeCompaction; }
+    boolean compactionPaused() { return compactionPaused; }
     Integer harnessTriggerMessages() { return harnessTriggerMessages; }
     public int adkCompactionInterval() { return adkCompactionInterval; }
     public int adkOverlapSize() { return adkOverlapSize; }
@@ -102,7 +116,7 @@ public final class SessionConversation implements AutoCloseable {
     public byte[] checkpoint() {
         require(!closed && !failed && complete && pending.isEmpty() && callback == null && engine != null);
         try {
-            return new ConversationCheckpoint(kind.engineId(), engine.checkpoint()).encode();
+            return engine.checkpoint().encode();
         } catch (ContextLimitException limit) {
             throw limit;
         } catch (Exception invalid) {
@@ -121,6 +135,15 @@ public final class SessionConversation implements AutoCloseable {
             require(restored == null || restored.engine().equals(kind.engineId()));
             configure(request.get("init"));
             String slot = UUID.randomUUID().toString();
+            if (restored != null && restored.nativeState() != null) {
+                var state = restored.nativeState();
+                slot = switch (kind) {
+                    case AGENTSCOPE -> state.path("session_id").asText();
+                    case GOOGLE_ADK -> state.path("userId").asText().replaceFirst("^isolated:", "");
+                    default -> throw new IllegalArgumentException("Unexpected native state");
+                };
+                require(UUID.fromString(slot).toString().equals(slot));
+            }
             engine = switch (kind) {
                 case AGENTSCOPE -> {
                     workspace = Files.createTempDirectory(root, "session-");
@@ -130,7 +153,7 @@ public final class SessionConversation implements AutoCloseable {
             };
             if (restored != null) {
                 try {
-                    engine.restore(restored.history());
+                    engine.restore(restored);
                     restored = null;
                 } catch (Exception invalid) {
                     throw new IllegalArgumentException("Invalid native conversation history");
@@ -190,6 +213,11 @@ public final class SessionConversation implements AutoCloseable {
                 && init.path("maxIters").isInt() && init.path("tools").isArray());
         nativeCompaction = init.path("nativeCompaction").asBoolean(false);
         int fields = init.has("nativeCompaction") ? 4 : 3;
+        if (init.has("compactionPaused")) {
+            require(nativeCompaction && kind != RuntimeKind.PI && init.get("compactionPaused").isBoolean());
+            compactionPaused = init.get("compactionPaused").booleanValue();
+            fields++;
+        }
         if (init.has("harnessCompaction")) {
             var config = init.get("harnessCompaction");
             require(nativeCompaction && kind == RuntimeKind.AGENTSCOPE && config.isObject()
@@ -238,7 +266,7 @@ public final class SessionConversation implements AutoCloseable {
     // The native engine may request a summary before reasoning or after the final answer.
     // It cannot schedule tools, mark the turn complete or replace the user-visible answer.
     public synchronized CompletionResult summarize(List<ChatMessage> messages) {
-        require(nativeCompaction && !failed && callback != null && pending.isEmpty());
+        require(nativeCompaction && !compactionPaused && !failed && callback != null && pending.isEmpty());
         failed = true;
         require(++summaries <= maxIters);
         JsonNode value = completion("summarize", messages);

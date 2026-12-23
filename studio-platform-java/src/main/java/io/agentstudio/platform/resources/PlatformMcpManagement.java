@@ -1,5 +1,6 @@
 package io.agentstudio.platform.resources;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
@@ -110,6 +111,29 @@ public final class PlatformMcpManagement {
         return request(path, token, body, false);
     }
 
+    /** Read only from the configured management origin, without forwarding browser headers. */
+    JsonNode policy() {
+        try {
+            var request = HttpRequest.newBuilder(base.resolve("/internal/v1/management/policy"))
+                    .timeout(timeout.compareTo(Duration.ofSeconds(5)) < 0 ? timeout : Duration.ofSeconds(5))
+                    .header("Accept", "application/json")
+                    .header("Authorization", "Bearer " + token)
+                    .GET()
+                    .build();
+            var response = send(request, false);
+            if (response.statusCode() == 200) {
+                JsonNode value = ConfigurationStore.JSON.readerFor(JsonNode.class)
+                        .with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY)
+                        .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                        .readValue(response.body());
+                if (value.isObject() && !value.toString().contains(token)) return value;
+            }
+        } catch (Exception unavailable) {
+            // Never expose a gateway error body, parser diagnostics, or request headers.
+        }
+        throw new ConfigurationStore.Failure(503, "MCP_GATEWAY_UNAVAILABLE");
+    }
+
     private static final class BoundedBody implements HttpResponse.BodySubscriber<byte[]> {
         private final java.util.concurrent.CompletableFuture<byte[]> complete =
                 new java.util.concurrent.CompletableFuture<>();
@@ -150,20 +174,11 @@ public final class PlatformMcpManagement {
         }
     }
 
-    JsonNode request(String path, String credential, JsonNode body, boolean executes)
-            throws Exception {
-        HttpResponse<byte[]> response;
-        var pending =
-                http.sendAsync(
-                        HttpRequest.newBuilder(base.resolve(path))
-                                .timeout(timeout)
-                                .header("Content-Type", "application/json")
-                                .header("Authorization", "Bearer " + credential)
-                                .POST(HttpRequest.BodyPublishers.ofString(body.toString()))
-                                .build(),
-                        ignored -> new BoundedBody());
+    private HttpResponse<byte[]> send(HttpRequest request, boolean executes) {
+        var pending = http.sendAsync(request, ignored -> new BoundedBody());
         try {
-            response = pending.get(timeout.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS);
+            return pending.get(request.timeout().orElse(timeout).toMillis(),
+                    java.util.concurrent.TimeUnit.MILLISECONDS);
         } catch (java.util.concurrent.ExecutionException
                 | java.util.concurrent.TimeoutException
                 | InterruptedException e) {
@@ -173,6 +188,16 @@ public final class PlatformMcpManagement {
                     executes ? 409 : 503,
                     executes ? "TOOL_RESULT_UNKNOWN" : "MCP_GATEWAY_UNAVAILABLE");
         }
+    }
+
+    JsonNode request(String path, String credential, JsonNode body, boolean executes)
+            throws Exception {
+        var response = send(HttpRequest.newBuilder(base.resolve(path))
+                .timeout(timeout)
+                .header("Content-Type", "application/json")
+                .header("Authorization", "Bearer " + credential)
+                .POST(HttpRequest.BodyPublishers.ofString(body.toString()))
+                .build(), executes);
         JsonNode result;
         try {
             result = ConfigurationStore.JSON.readTree(response.body());

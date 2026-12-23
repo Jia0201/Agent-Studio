@@ -140,6 +140,20 @@ class AdkCompactionTest {
         assertFalse(requests.get(0).get("messages").toString().contains("request-2"));
     }
 
+    @Test void pausedWorkspaceCanReadItsExistingSummaryButDoesNotGenerateANewOne() throws Exception {
+        var requests = new ArrayList<ObjectNode>();
+        var saved = turn(null, input(1, true, 1, 0), requests);
+        var paused = input(2, true, 1, 0);
+        paused.withObject("/init").put("compactionPaused", true);
+        saved = turn(saved, paused, requests);
+        assertEquals(3, requests.size());
+        assertEquals("model", requests.get(2).get("op").asText());
+        assertTrue(requests.get(2).get("messages").toString().contains("brief-1"));
+        turn(saved, input(3, true, 1, 0), requests);
+        assertEquals(5, requests.size());
+        assertEquals("summarize", requests.get(4).get("op").asText());
+    }
+
     @Test void disabledOrMalformedCompactionNeverReachesTheModel() throws Exception {
         byte[] saved = turn(null, input(1, true, 1, 0), new ArrayList<>());
         for (var request : List.of(input(2, false, 0, 0), input(2, false, 2, 0),

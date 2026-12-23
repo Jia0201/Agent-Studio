@@ -1,8 +1,9 @@
+import { serviceUnavailable } from '@/shared/api/errorMessage';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Star } from 'lucide-react';
 import { ApiError, errorText, type Actor } from '@/shared/api/client';
 import { chatModelErrors, chatModelLabel, modelDefaultQuery, selectedModel, setModelDefault } from '@/shared/api/modelDefault';
-import { Button, ErrorMessage, Select } from '@/shared/ui';
+import { Button, ErrorMessage, RefreshButton, Select } from '@/shared/ui';
 import './model-default.css';
 
 export function useModelDefault(actor: Actor, notify: (message: string) => void) {
@@ -58,7 +59,7 @@ export function preferenceError(error: unknown) {
     if (error.code === 'MODEL_DEFAULT_SCHEMA_REQUIRED')
       return '当前环境尚未支持个人默认模型，请联系管理员完成数据库升级。';
     if (error.status === 503)
-      return '默认模型服务暂时不可用，请稍后重试。';
+      return serviceUnavailable;
   }
   return errorText(error);
 }
@@ -69,14 +70,14 @@ export function ModelDefaultControls({ preference }: { preference: ReturnType<ty
     <section className="model-default" aria-label="个人默认模型">
       <div className="model-default-info">
         <strong><Star aria-hidden="true" />我的默认模型</strong>
-        <span className="hint">用于当前空间的创建助手新会话和新建 Agent，手动选择优先。</span>
+        <span className="hint">当前空间的首页创建助手新会话自动使用此模型。新建 Agent 时可在配置中单独调整。</span>
       </div>
       {query.isPending ? (
         <span className="hint" role="status">正在读取默认模型…</span>
       ) : query.isError ? (
         <div className="row-actions">
           <ErrorMessage message={preferenceError(query.error)} />
-          <Button onClick={() => void query.refetch()}>重试</Button>
+          <RefreshButton label="重试" busy={query.isFetching} onRefresh={() => query.refetch()} />
         </div>
       ) : data?.models.length ? (
         <div className="model-default-actions">

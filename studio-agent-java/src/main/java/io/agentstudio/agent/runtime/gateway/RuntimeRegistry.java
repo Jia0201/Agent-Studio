@@ -199,6 +199,15 @@ public final class RuntimeRegistry implements AutoCloseable {
         return runtimesPayload(false);
     }
 
+    // Listing the configured allowlist must not probe engines or expose agent bindings.
+    ArrayNode enabledRuntimeIds() {
+        var ids = JSON.createArrayNode();
+        for (RuntimeKind kind : RuntimeKind.values()) {
+            if (enabledRuntimes.contains(kind)) ids.add(kind.id());
+        }
+        return ids;
+    }
+
     private ObjectNode runtimesPayload(boolean publicView) {
         ObjectNode root = JSON.createObjectNode();
         RuntimeKind active = activeRuntime.get();
@@ -209,12 +218,7 @@ public final class RuntimeRegistry implements AutoCloseable {
         if (scopedSessions() && !enabledRuntimes.isEmpty() && enabledRuntimes.stream().allMatch(
                 kind -> engines.get(kind) instanceof IsolatedRuntimeEngine sandbox && sandbox.pythonEnabled()))
             root.put("pythonAnalysis", true);
-        ArrayNode enabledArr = root.putArray("enabledRuntimes");
-        for (RuntimeKind kind : RuntimeKind.values()) {
-            if (enabledRuntimes.contains(kind)) {
-                enabledArr.add(kind.id());
-            }
-        }
+        root.set("enabledRuntimes", enabledRuntimeIds());
         ArrayNode list = root.putArray("runtimes");
         for (RuntimeKind kind : RuntimeKind.values()) {
             boolean enabled = enabledRuntimes.contains(kind);
@@ -489,6 +493,45 @@ public final class RuntimeRegistry implements AutoCloseable {
             }
         }
         return remember(session);
+    }
+
+    // The platform chooses the current saved or published revision. Never mutate a registered spec.
+    RuntimeChatSession rebind(String chatId, String owner, String previousAgentId, String agentId) throws Exception {
+        if (!durable() || owner == null || previousAgentId == null || agentId == null)
+            throw new IllegalArgumentException();
+        var chat = resolve(chatId, owner, true);
+        if (chat == null) throw new IllegalArgumentException();
+        var source = (IsolatedRuntimeEngine) engine(chat.runtimeKind());
+        var target = frozen.get(agentScopeKey(chat.tenant(), chat.namespace(), agentId));
+        if (!source.owns(chat, owner) || target == null || !target.owner().equals(owner)
+                || TeamBinding.from(target.spec()) == null)
+            throw new IllegalArgumentException();
+        var next = (IsolatedRuntimeEngine) engine(target.runtime());
+        synchronized (chat) {
+            var binding = persistence.journal.rebind(chat.sessionId(), owner, previousAgentId,
+                    target.spec(), target.runtime(), next.engineId());
+            if (!chat.equals(binding.chat())) {
+                if (source.owns(chat, owner)) source.destroy(chat, owner);
+                forgetSession(chat);
+                next.attach(binding);
+            }
+            return remember(binding.chat());
+        }
+    }
+
+    // Refresh only on an authenticated version mismatch, never on every turn.
+    RuntimeChatSession refresh(RuntimeChatSession cached, String owner) throws Exception {
+        if (!durable()) return cached;
+        synchronized (cached) {
+            var current = persistence.journal.find(cached.sessionId(), owner);
+            if (current == null || !current.chat().chatId().equals(cached.chatId())) throw new IllegalArgumentException();
+            if (current.chat().equals(cached)) return cached;
+            var source = (IsolatedRuntimeEngine) engine(cached.runtimeKind());
+            if (source.owns(cached, owner)) source.destroy(cached, owner);
+            forgetSession(cached);
+            ((IsolatedRuntimeEngine) engine(current.chat().runtimeKind())).attach(current);
+            return remember(current.chat());
+        }
     }
 
     private RuntimeChatSession remember(RuntimeChatSession session) {

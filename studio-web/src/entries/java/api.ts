@@ -1,3 +1,4 @@
+import { serviceUnavailable } from '@/shared/api/errorMessage';
 import { nativeServiceErrors } from '@/features/agents/creation/executionErrors';
 export type Pin={id:string;revision:string};
 export type Definition={schemaVersion:'agent-definition/1';name:string;entryMemberKey:string;members:{key:string;name:string;model:Pin|null;systemPrompt:string;parameters:Record<string,number>;skills:Pin[];mcpBindings:Pin[];allowTargets:string[]}[];limits:{maxIterations:number;timeoutMs:number}};
@@ -10,6 +11,11 @@ const errors:Record<string,string>={...nativeServiceErrors,MODEL_REQUIRED:'请�
 export async function api<T>(path:string,method='GET',body?:unknown,key?:string,signal?:AbortSignal):Promise<T>{
  const timeout=AbortSignal.timeout(90000);
  const response=await fetch('/v2'+path,{method,headers:{'Content-Type':'application/json','X-Studio-Request':'1','X-Studio-Controlled-Entry':'1',...(key?{'Idempotency-Key':key}:{})},body:body===undefined?undefined:JSON.stringify(body),signal:signal?AbortSignal.any([signal,timeout]):timeout});
- const result=await response.json();if(!response.ok)throw new Error(errors[result.error]??`请求失败：${result.error??response.status}`);return result as T;
+ if (!response.ok) {
+   const result = await response.json().catch(() => null);
+   const code = result?.error ?? result?.code;
+   throw new Error(typeof code === 'string' && Object.hasOwn(errors, code) ? errors[code] : serviceUnavailable);
+ }
+ return response.json() as Promise<T>;
 }
 export const key=()=>crypto.randomUUID();

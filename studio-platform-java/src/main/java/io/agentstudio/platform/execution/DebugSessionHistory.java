@@ -9,6 +9,7 @@ import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 import io.agentstudio.platform.persistence.Jdbc;
 import io.agentstudio.platform.resources.Resources;
+import io.agentstudio.platform.validation.DirectoryPageSize;
 import io.agentstudio.platform.validation.RequestFields;
 
 import java.sql.Connection;
@@ -38,18 +39,42 @@ public final class DebugSessionHistory {
                AND s.official_session_id IS NOT NULL
                AND NOT EXISTS (SELECT 1 FROM studio_agent_delivery_view d WHERE
             """ + SAME_SESSION + " AND " + ORIGIN_MARKER + " AND d.request_key<>o.request_key)";
-    private static final String FILTER = OWNER + " AND o.request_key IN (?,?)"
-            + " AND (?=0 OR s.configuration_revision=?)";
+    // A new role-aware release may continue a conversation from this same deployment.
+    // An unrelated release, a debug marker or an unmarked channel session is never a grant.
+    private static String plazaFilter(boolean pinDeployment) {
+        return """
+                AND o.request_key LIKE 'origin:plaza:%' AND EXISTS (
+                  SELECT 1 FROM studio_agent_deployment_view p
+                  JOIN studio_agent_release_view active_release
+                    ON active_release.tenant_id=p.tenant_id AND active_release.space_id=p.space_id
+                   AND active_release.user_id=p.user_id AND active_release.agent_id=p.agent_id
+                   AND active_release.id=p.release_id
+                  JOIN studio_agent_release_view original_release
+                    ON original_release.tenant_id=p.tenant_id AND original_release.space_id=p.space_id
+                   AND original_release.user_id=p.user_id AND original_release.agent_id=p.agent_id
+                 WHERE p.tenant_id=s.tenant_id AND p.space_id=s.workspace_id AND p.user_id=s.user_id
+                   AND p.agent_id=s.agent_id AND original_release.configuration_revision=s.configuration_revision
+                   AND o.request_key=CONCAT('origin:plaza:',original_release.id)
+                   AND (original_release.id=p.release_id OR (
+                       EXISTS (SELECT 1 FROM studio_agent_binding b
+                                WHERE b.tenant_id=p.tenant_id AND b.space_id=p.space_id AND b.agent_id=p.agent_id
+                                  AND b.revision=active_release.configuration_revision AND b.binding_type='decision_model')
+                       AND EXISTS (SELECT 1 FROM studio_agent_deploy_log h
+                                    WHERE h.tenant_id=p.tenant_id AND h.space_id=p.space_id AND h.user_id=p.user_id
+                                      AND h.agent_id=p.agent_id AND h.deployment_id=p.id
+                                      AND h.release_id=original_release.id AND h.revision<p.revision)))
+                """ + (pinDeployment ? " AND p.id=? AND p.release_id=?" : "") + ")";
+    }
     private static final String COLUMNS = "SELECT s.session_id,s.agent_id,s.created_at,s.configuration_revision,"
             + " s.official_session_id,s.official_runtime_session_id,s.engine,o.request_key AS origin,"
             + " (SELECT COUNT(*) FROM studio_agent_delivery_view d WHERE " + SAME_SESSION
             + " AND d.request_key NOT LIKE '%:%' AND d.delivery_status='acknowledged') AS admitted,"
             + " (SELECT COUNT(*) FROM studio_agent_delivery_view d WHERE " + SAME_SESSION
             + " AND d.delivery_status NOT IN ('acknowledged','not_dispatched')) AS unresolved ";
-    private static final String SELECT = COLUMNS + SESSIONS + FILTER;
+    private static final String SELECT = COLUMNS + SESSIONS + OWNER;
     // The index is a projection, never an authorization source or a deletion precondition.
     private static final String PAGE = COLUMNS + ",v.value_text AS sealed_summary,h.digest AS summary_digest "
-            + SESSIONS + SessionSummaryIndex.JOIN + FILTER;
+            + SESSIONS + SessionSummaryIndex.JOIN + OWNER;
     private static final String UNKNOWN = "SESSION_STATE_UNKNOWN";
     private static final String ACTIVE = "SESSION_ACTIVE";
     private final Jdbc db;
@@ -64,20 +89,8 @@ public final class DebugSessionHistory {
     }
 
     static boolean activePlaza(Connection c, WorkspacePrincipal p, String id) throws SQLException {
-        return one(c, """
-                SELECT s.session_id FROM studio_agent_session_view s
-                  JOIN studio_agent_deployment_view p
-                    ON p.tenant_id=s.tenant_id AND p.space_id=s.workspace_id AND p.user_id=s.user_id
-                   AND p.agent_id=s.agent_id
-                  JOIN studio_agent_release_view r
-                    ON r.tenant_id=s.tenant_id AND r.space_id=s.workspace_id AND r.user_id=s.user_id
-                   AND r.agent_id=s.agent_id AND r.id=p.release_id AND r.configuration_revision=s.configuration_revision
-                  JOIN studio_agent_delivery_view d
-                    ON d.tenant_id=s.tenant_id AND d.workspace_id=s.workspace_id AND d.user_id=s.user_id
-                   AND d.session_id=s.session_id AND d.request_key=CONCAT('origin:plaza:',r.id)
-                   AND d.delivery_status='acknowledged'
-                 WHERE s.tenant_id=? AND s.workspace_id=? AND s.user_id=? AND s.session_id=?
-                """, p.tenantId(), p.workspaceId(), p.userId(), id) != null;
+        return one(c, "SELECT s.session_id " + SESSIONS + OWNER + " AND s.session_id=? " + plazaFilter(false),
+                p.tenantId(), p.workspaceId(), p.userId(), id) != null;
     }
 
     static String plazaRelease(Connection c, WorkspacePrincipal p, String id) throws SQLException {
@@ -90,11 +103,13 @@ public final class DebugSessionHistory {
     }
 
     private record Scope(Accounts.Actor actor, String app, String deployment, String release, long revision) {
+        String filter() {
+            return deployment == null ? " AND o.request_key IN " + ORIGINS : " " + plazaFilter(true);
+        }
+
         Object[] args(Object... tail) {
-            var values = new ArrayList<Object>(List.of(actor.tenantId(), actor.spaceId(), actor.userId(),
-                    release == null ? "origin:debug" : "origin:plaza:" + release,
-                    release == null ? "origin:python_debug" : "origin:plaza:" + release,
-                    revision, revision));
+            var values = new ArrayList<Object>(List.of(actor.tenantId(), actor.spaceId(), actor.userId()));
+            if (deployment != null) Collections.addAll(values, deployment, release);
             if (app != null) values.add(app);
             Collections.addAll(values, tail);
             return values.toArray();
@@ -146,13 +161,13 @@ public final class DebugSessionHistory {
         if (!Set.of("page", "pageSize", "deploymentId").containsAll(query.keySet()))
             throw fail(400, "INVALID_PAGINATION");
         int page = positive(query.getOrDefault("page", "1"), 1_000_000);
-        int size = positive(query.getOrDefault("pageSize", "10"), 20);
+        int size = positive(query.getOrDefault("pageSize", DirectoryPageSize.DEFAULT_TEXT), DirectoryPageSize.MAX);
         var result = ConfigurationStore.JSON.createObjectNode().put("page", page).put("pageSize", size);
         var items = result.putArray("items");
-        String filter = app == null ? "" : " AND s.agent_id=?";
         var sessions = db.tx(c -> {
             var scope = scope(c, actor, app, query.get("deploymentId"), false);
-            var count = one(c, "SELECT COUNT(*) AS n " + SESSIONS + FILTER + filter, scope.args());
+            String filter = scope.filter() + (app == null ? "" : " AND s.agent_id=?");
+            var count = one(c, "SELECT COUNT(*) AS n " + SESSIONS + OWNER + filter, scope.args());
             result.put("total", number(count, "n"));
             var args = new ArrayList<Object>();
             args.add(SessionSummaryIndex.scope(actor.principal()));
@@ -176,7 +191,7 @@ public final class DebugSessionHistory {
             var args = new ArrayList<Object>();
             args.add(SessionSummaryIndex.scope(actor.principal()));
             Collections.addAll(args, scope.args(id));
-            return one(c, PAGE + " AND s.agent_id=? AND s.session_id=?", args.toArray());
+            return one(c, PAGE + scope.filter() + " AND s.agent_id=? AND s.session_id=?", args.toArray());
         });
         if (row == null) throw fail(404, "SESSION_NOT_FOUND");
         var stored = index.read(actor.principal(), row);
@@ -282,7 +297,7 @@ public final class DebugSessionHistory {
     }
 
     private static Map<String, Object> scoped(Connection c, Scope scope, String id) throws SQLException {
-        var row = one(c, SELECT + " AND s.agent_id=? AND s.session_id=?", scope.args(id));
+        var row = one(c, SELECT + scope.filter() + " AND s.agent_id=? AND s.session_id=?", scope.args(id));
         if (row == null) throw fail(404, "SESSION_NOT_FOUND");
         return row;
     }

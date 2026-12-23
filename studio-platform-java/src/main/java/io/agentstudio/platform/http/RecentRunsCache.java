@@ -5,6 +5,7 @@ import static java.nio.charset.StandardCharsets.US_ASCII;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import io.agentstudio.platform.commons.cache.SnapshotCipher;
+import io.agentstudio.platform.config.PlatformConfiguration;
 import io.agentstudio.platform.config.RedisConfiguration;
 import io.agentstudio.platform.context.WorkspacePrincipal;
 import io.agentstudio.platform.persistence.ConfigurationStore;
@@ -32,7 +33,19 @@ final class RecentRunsCache implements AutoCloseable {
     private final AtomicBoolean unavailable = new AtomicBoolean();
 
     RecentRunsCache(String path) {
-        var config = path == null ? null : RedisConfiguration.read(path);
+        this(path == null ? null : RedisConfiguration.read(path));
+    }
+
+    RecentRunsCache(PlatformConfiguration platformConfig) {
+        this(redisConfig(platformConfig));
+    }
+
+    private static RedisConfiguration redisConfig(PlatformConfiguration platformConfig) {
+        String path = platformConfig == null ? null : platformConfig.value("STUDIO_PLATFORM_REDIS_FILE");
+        return path == null ? null : RedisConfiguration.from(path, platformConfig);
+    }
+
+    private RecentRunsCache(RedisConfiguration config) {
         prefix = config == null ? null : config.prefix() + ":platform:recent:v1:";
         cipher = config == null ? null : config.cipher();
         redis = config == null ? null : config.open();

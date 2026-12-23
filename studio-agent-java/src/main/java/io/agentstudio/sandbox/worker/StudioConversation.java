@@ -3,7 +3,7 @@ package io.agentstudio.sandbox.worker;
 import static io.agentstudio.sandbox.worker.SessionConversation.JSON;
 
 import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.adk.events.Event;
 import io.agentstudio.agent.runtime.adk.GoogleAdkRuntimeEngine;
 import io.agentstudio.agent.runtime.pi.PiRuntimeEngine;
@@ -32,6 +32,7 @@ import java.util.function.Function;
 
 /** One Pi or ADK native chat per session. Model and tool transports never use HTTP here. */
 final class StudioConversation implements Conversation {
+    static final String AGENT_NAME = "Studio";
     private final AgentRuntimeEngine engine;
     private final RuntimeAgentSpec spec;
     private final RuntimeChatSession session;
@@ -55,7 +56,7 @@ final class StudioConversation implements Conversation {
                             (pin, messages, tools, stream, cancel, listener) -> {
                                 if (!tools.isEmpty() || cancel.get()) throw new SecurityException();
                                 return rpc.summarize(messages);
-                            })
+                            }, rpc.compactionPaused())
                         : null);
     }
 
@@ -65,7 +66,7 @@ final class StudioConversation implements Conversation {
         this.timeoutSeconds = timeoutSeconds;
         String modelId = "studio:" + (UUID.randomUUID().toString() + UUID.randomUUID()).replace("-", "");
         var resolver = PinnedModelResolver.isolated(modelId);
-        spec = new RuntimeAgentSpec("isolated", "isolated", slot, "isolated", "Studio",
+        spec = new RuntimeAgentSpec("isolated", "isolated", slot, "isolated", AGENT_NAME,
                 modelId, prompt, maxIters, "", List.of(), List.of(), Map.of(), null);
         engine = switch (kind) {
             case PI -> new PiRuntimeEngine(resolver,
@@ -115,27 +116,32 @@ final class StudioConversation implements Conversation {
     }
 
     @Override
-    public ArrayNode checkpoint() throws IOException {
+    public ConversationCheckpoint checkpoint() throws IOException {
         if (engine instanceof PiRuntimeEngine pi) {
-            return JSON.valueToTree(pi.sessionTree(session.sessionId()).activeBranchEntries());
+            return new ConversationCheckpoint(RuntimeKind.PI.engineId(),
+                    JSON.valueToTree(pi.sessionTree(session.sessionId()).activeBranchEntries()));
         }
-        var history = JSON.createArrayNode();
-        for (Event event : ((GoogleAdkRuntimeEngine) engine).checkpointEvents(session)) {
-            history.add(JSON.readTree(event.toJson()));
-        }
-        return history;
+        var nativeSession = ((GoogleAdkRuntimeEngine) engine).checkpointSession(session);
+        return ConversationCheckpoint.nativeState(RuntimeKind.GOOGLE_ADK,
+                (ObjectNode) JSON.readTree(nativeSession.toJson()));
     }
 
     @Override
-    public void restore(ArrayNode history) {
+    public void restore(ConversationCheckpoint checkpoint) {
+        var history = checkpoint.history();
         if (engine instanceof PiRuntimeEngine pi) {
             List<PiSessionTree.Entry> chain = JSON.convertValue(history, new TypeReference<>() {});
             pi.sessionTree(session.sessionId()).restoreActiveBranch(chain);
             return;
         }
+        var adk = (GoogleAdkRuntimeEngine) engine;
+        if (checkpoint.nativeState() != null) {
+            adk.restoreSession(session, spec, com.google.adk.sessions.Session.fromJson(checkpoint.nativeState().toString()));
+            return;
+        }
         List<Event> events = new ArrayList<>(history.size());
         history.forEach(record -> events.add(Event.fromJson(record.toString())));
-        ((GoogleAdkRuntimeEngine) engine).restoreEvents(session, spec, events);
+        adk.restoreEvents(session, spec, events);
     }
 
     @Override

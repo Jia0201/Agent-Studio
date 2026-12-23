@@ -1,6 +1,6 @@
 # Agent Studio Evaluation (`studio-eval-java`)
 
-独立部署的 **Java 21+ / Spring Boot 4 + MyBatis-Plus 3.5 ORM** 智能体与 Skills 评测服务（默认端口 `18117`）。评测持有独立 MySQL 连接池，回溯观测数据走观测服务接口。
+智能体与 Skills 评测服务使用 Spring Boot 4 和 MyBatis-Plus 3.5，随根 Maven 工程构建，独立部署。评测持有独立 MySQL 连接池，回溯观测数据走观测服务接口。
 
 ---
 
@@ -15,7 +15,7 @@
    - **生态互通 & 生产回流**：支持 Promptfoo YAML 安全导入/导出、Google ADK `.evalset.json` 导入，以及从 `studio-observability`（`18116`）生产 Trace 挖掘回归数据集，评测结果通过 OTLP/HTTP JSON 写入 `gen_ai.evaluation.result` 事件。
 
 2. **Skills 评测（Skills Evals）**
-   - **静态规范与安全审计（6 项）**：YAML Frontmatter、触发描述清晰度、渐进披露上下文体积、沙箱路径与体积校验、静态密钥/高危 Shell 扫描、脚本/章节完备度。
+   - **静态规范与安全审计（6 项）** 检查 YAML Frontmatter、触发描述清晰度、渐进披露上下文体积、沙箱路径与体积、静态密钥与高危 Shell 命令、操作说明与附件完整性。所有 Skill 使用同一套检查。评测只检查提交的正文和附件，不执行文件。旧评测集的 `skill_type` 字段不影响得分，新版本不再写入此字段。
    - **触发准确度矩阵**：计算 Should-Trigger / Should-Not-Trigger 混淆矩阵（TP/FP/FN/TN、Precision、Recall、F1、FPR）并输出描述优化建议。
    - **启用前后 A/B 增益对比**：With-Skill vs Without-Skill 多轮对比得分增量、通过率增量、Token 与延迟开销。
 
@@ -70,6 +70,10 @@
 
 ## 构建和运行
 
+[评测 application.yaml](src/main/resources/application.yaml) 管理 HTTP、线程池、Hikari、SQL 超时、批量读写、观测和独立评分器。平台和评测导入同一份[端口和请求大小配置](../studio-deploy/application.yaml)。平台负责的种子生成、机评提示词和各轮预算在[平台 application.yaml](../studio-platform-java/src/main/resources/application.yaml)。独立评分器的 `studio.eval.clients.rubric-prompt` 只用于兼容接口。
+
+运行时可用 `SPRING_CONFIG_ADDITIONAL_LOCATION=file:/run/secrets/application.yaml` 指定只读文件，保留原有环境变量覆盖。修改外部配置后重启对应进程即可。普通启动、显式建表和离线迁移使用相同的配置加载规则。容器与网关依赖见[评测链路部署](../studio-deploy/README.md#评测链路的容器配置)。
+
 开发、测试预览和生产都必须显式配置 MySQL 8。缺少配置、连接失败、旧版表结构或缺表时服务拒绝启动。普通启动只校验已有表，`STUDIO_EVAL_DB_AUTO_INIT` 仅接受关闭状态。需通过受保护的服务环境提供以下配置。
 
 | 配置 | 要求 |
@@ -80,11 +84,11 @@
 | `STUDIO_EVAL_AUTH_TOKEN_SHA256` | 生产及启用观测读取时必填，评测服务 Bearer 令牌的 64 位十六进制摘要 |
 | `STUDIO_OBSERVABILITY_URL` | 受信观测源站，默认 `http://127.0.0.1:18116`，非回环地址必须用 HTTPS |
 | `STUDIO_OBS_PROXY_SECRET` | 只读 HMAC 签名密钥，至少 32 字节，与观测服务对应，仅经私有配置传入 |
-| `STUDIO_EVAL_EMIT_TELEMETRY` 与 `STUDIO_OBSERVABILITY_TOKEN` | 默认关闭发射。显式启用时须提供独立采集令牌，并校验该令牌预期的租户和空间 |
+| `STUDIO_EVAL_EMIT_TELEMETRY` 与 `STUDIO_OBSERVABILITY_TOKEN` | 未指定环境和 test 默认关闭，development、production 默认开启。实际发送需要独立采集令牌，并校验该令牌预期的租户和空间 |
 
 ```bash
 cd project
-./mvnw -f studio-eval-java/pom.xml clean package
+./mvnw -pl studio-eval-java -am clean package
 JAR=studio-eval-java/target/studio-eval-java-0.1.0.jar
 
 # 已初始化的测试专库，使用受限的运行账号
@@ -94,7 +98,7 @@ STUDIO_ENV=test java -jar "$JAR"
 python3 -B studio-deploy/local_stack.py start --components eval
 ```
 
-以上两种启动方式选一种。预览启动器从私有配置 `.local/v2-runtime/preview-eval.env` 或环境变量加载专库地址、账号、密码和节点号。生产使用 `STUDIO_ENV=production`，由运维预先审核并执行建表脚本。
+以上两种启动方式选一种。预览启动器从环境变量加载专库地址、账号、密码和节点号，兼容既有的私有 `.local/v2-runtime/preview-eval.env`。生产使用 `STUDIO_ENV=production`，由运维预先审核并执行建表脚本。
 
 ### 首次初始化独立空库
 

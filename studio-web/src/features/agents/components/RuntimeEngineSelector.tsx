@@ -1,3 +1,4 @@
+import { errorText } from '@/shared/api/client';
 import { useEffect, useState } from 'react';
 import { Cpu, ShieldCheck } from 'lucide-react';
 import { Select, Tooltip } from '@/shared/ui';
@@ -11,6 +12,7 @@ import {
   isolationLabels,
   isolationPolicy,
   selectActiveAgentRuntime,
+  type AgentRuntimeCatalog,
   type AgentRuntimeId,
   type AgentRuntimesPayload,
 } from '@/shared/api/runtimeApi';
@@ -28,6 +30,7 @@ const RUNNER_LABELS: Record<string, string> = {
 };
 
 export function RuntimeEngineSelector({
+  catalog,
   agentId,
   value,
   onChange,
@@ -40,6 +43,7 @@ export function RuntimeEngineSelector({
   runner,
   managedAccess,
 }: {
+  catalog?: AgentRuntimeCatalog;
   agentId?: string | null;
   value?: AgentRuntimeId;
   onChange?: (runtimeId: AgentRuntimeId) => void;
@@ -52,22 +56,24 @@ export function RuntimeEngineSelector({
   runner?: SessionRunner;
   managedAccess?: {files: boolean; python: boolean};
 }) {
-  const [state, setState] = useState<AgentRuntimesPayload>(FALLBACK_RUNTIMES);
-  const [connected, setConnected] = useState(false);
+  const [local, setLocal] = useState<AgentRuntimeCatalog>({payload:FALLBACK_RUNTIMES, connected:false});
+  const {payload:state, connected} = catalog ?? local;
   const [switching, setSwitching] = useState(false);
   const [error, setError] = useState('');
 
+  // The workbench supplies its query even while loading. Standalone selectors load their own.
+  const standalone = catalog === undefined;
   useEffect(() => {
+    if (!standalone) return;
     const controller = new AbortController();
-    void fetchAgentRuntimes(controller.signal).then(({ payload, connected: ok }) => {
+    void fetchAgentRuntimes(controller.signal).then(result => {
       if (!controller.signal.aborted) {
-        setState(payload);
-        setConnected(ok);
-        onStatusLoaded?.(payload, ok);
+        setLocal(result);
+        onStatusLoaded?.(result.payload, result.connected);
       }
     });
     return () => controller.abort();
-  }, []);
+  }, [standalone]);
 
   const mode = connected ? isolationPolicy(state) : undefined;
   const controlled = controlledSessionMode(mode);
@@ -114,10 +120,10 @@ export function RuntimeEngineSelector({
       const updated = agentId
         ? await bindAgentRuntime(agentId, next)
         : await selectActiveAgentRuntime(next);
-      setState(updated);
+      setLocal({payload:updated, connected:true});
       onEngineChanged?.(next);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorText(cause));
     } finally {
       setSwitching(false);
     }
@@ -188,7 +194,7 @@ export function RuntimeEngineSelector({
         <p className="as-muted" style={{ fontSize: 12 }}>
           当前选择 <strong>{managed ? 'AgentScope 原生服务' : controlled ? runnerLabel : current.displayName}</strong>（{current.license}）。
           {description}
-          底座随配置版本保存并作用于新会话。
+          执行底座随应用配置一起保存。
         </p>
       )}
       {error && <span role="alert">{error}</span>}

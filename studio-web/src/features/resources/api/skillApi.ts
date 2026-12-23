@@ -2,7 +2,7 @@ import type {SkillDocument,SkillWorkspaceDetail,SkillWorkspacePage,SkillDraftSav
 import {api} from '@/shared/api/client';
 const base='/skill-workspaces',at=(id:string)=>`${base}/${encodeURIComponent(id)}`;
 const write=(body:unknown,key:string):RequestInit=>({method:'POST',headers:{'Idempotency-Key':key},body:JSON.stringify(body)});
-export const listSkills=(search:string,type:string,page:number,pageSize:number,signal?:AbortSignal)=>api<SkillWorkspacePage>(base+'?'+new URLSearchParams({search,type,page:String(page),pageSize:String(pageSize)}),{signal});
+export const listSkills=(search:string,page:number,pageSize:number,signal?:AbortSignal)=>api<SkillWorkspacePage>(base+'?'+new URLSearchParams({search,page:String(page),pageSize:String(pageSize)}),{signal});
 export const getSkill=(id:string,signal?:AbortSignal)=>api<SkillWorkspaceDetail>(at(id),{signal});
 export type ScriptPolicy = {id:string;name:string;timeoutSeconds:number;draftExecution?:boolean};
 export const scriptPolicies=(signal:AbortSignal)=>api<{
@@ -16,6 +16,14 @@ export const formatSkill=(id:string,digest:string,path:string)=>api<SkillFormatC
 export const previewImport=(id:string,source:SkillImportSource)=>api<SkillImportPreview>(at(id)+'/import-preview',{method:'POST',body:JSON.stringify(source)});
 export const applyImport=(id:string,body:SkillImportApply,key:string)=>api<SkillDraftSaved>(at(id)+'/import-apply',write(body,key));
 export const publishSkill=(id:string,revision:string,digest:string,key:string)=>api<SkillPublication>(at(id)+'/publish',write({expectedRevision:revision,contentDigest:digest},key));
+export function workspaceResult<T extends SkillDraftSaved | SkillPublication>(
+  key: string, action: 'create'|'save'|'publish', id: string, signal?: AbortSignal,
+) {
+  const query = new URLSearchParams({action});
+  if (id) query.set('id', id);
+  return api<T>('/skill-workspaces/requests/' + key + '?' + query, {signal});
+}
+
 export type SkillHistory={id:string;version:string|number;versionId:string;createdAt:string};
 export type HistoricalSkill=SkillDocument&{id:string;version:string;versionId:string;readOnly:true;contentDigest:string};
 export const skillHistory=(id:string)=>api<{items:SkillHistory[]}>(at(id)+'/versions');

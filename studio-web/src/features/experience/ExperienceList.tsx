@@ -2,15 +2,13 @@ import { useState } from 'react';
 import {
   ArrowRight,
   Bot,
-  ChevronLeft,
-  ChevronRight,
   LayoutTemplate,
   Plus,
-  RefreshCw,
   Search,
   Smartphone,
 } from 'lucide-react';
-import { Button, ErrorMessage, Input, Select } from '@/shared/ui';
+import { Button, Input, RefreshButton, Select, StudioQueryError } from '@/shared/ui';
+import { DirectoryPagination } from '@/shared/ui/DirectoryPagination';
 import { formatDate } from '@/shared/api/client';
 import { HomeThumbnail, homeStyleLabels } from './HomeThumbnail';
 import {
@@ -26,13 +24,19 @@ export function ExperienceList({
   items,
   total,
   page,
+  pageSize,
+  status,
   search,
   homes,
   agents,
   loading,
+  refreshing,
   error,
   onSearch,
   onPage,
+  onPageSize,
+  onStatus,
+  onClear,
   onOpen,
   onCreate,
   onRefresh,
@@ -42,26 +46,37 @@ export function ExperienceList({
   items: ExperienceSummary[];
   total: number;
   page: number;
+  pageSize: number;
+  status: StatusFilter;
   search: string;
   homes: HomeChoice[];
   agents: AgentChoice[];
   loading: boolean;
+  refreshing?: boolean;
   error?: string;
   onSearch: (value: string) => void;
   onPage: (value: number) => void;
+  onPageSize: (size: number) => void;
+  onStatus: (value: string) => void;
+  onClear: () => void;
   onOpen: (id: string) => void;
   onCreate: () => void;
-  onRefresh: () => void;
+  onRefresh: () => void | Promise<unknown>;
   onManageHomes?: () => void;
   createAllowed: boolean;
 }) {
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
-  const last = Math.max(1, Math.ceil(total / 12));
-  const filteredItems =
-    statusFilter === 'all'
-      ? items
-      : items.filter((item) => item.status === statusFilter);
-  const hasFilter = Boolean(search.trim()) || statusFilter !== 'all';
+  // Keep the retry control in place while React Query clears the previous error.
+  const [retryMessage, setRetryMessage] = useState<string>();
+  const failure = error || (loading ? retryMessage : undefined);
+  async function retry() {
+    setRetryMessage(error);
+    try {
+      await onRefresh();
+    } finally {
+      setRetryMessage(undefined);
+    }
+  }
+  const hasFilter = Boolean(search.trim()) || status !== 'all';
 
   return (
     <section className="ex-list" aria-label="智能体验列表">
@@ -70,6 +85,7 @@ export function ExperienceList({
           <Search />
           <Input
             aria-label="搜索体验"
+            maxLength={120}
             placeholder="搜索体验名称…"
             value={search}
             onChange={(event) => onSearch(event.target.value)}
@@ -77,8 +93,8 @@ export function ExperienceList({
         </label>
         <Select
           aria-label="体验发布状态"
-          value={statusFilter}
-          onValueChange={(value) => setStatusFilter(value as StatusFilter)}
+          value={status}
+          onValueChange={onStatus}
         >
           <option value="all">全部状态</option>
           <option value="published">已发布</option>
@@ -86,16 +102,7 @@ export function ExperienceList({
           <option value="offline">已下线</option>
         </Select>
         <span className="studio-toolbar-spacer" />
-        {onManageHomes && (
-          <Button variant="ghost" onClick={onManageHomes}>
-            <LayoutTemplate />
-            AI 对话首页
-          </Button>
-        )}
-        <Button aria-label="刷新体验列表" onClick={onRefresh}>
-          <RefreshCw />
-          刷新
-        </Button>
+        {!failure && <RefreshButton aria-label="刷新体验列表" busy={refreshing || loading} onRefresh={onRefresh} />}
         <Button
           variant="default"
           disabled={!createAllowed}
@@ -106,8 +113,10 @@ export function ExperienceList({
         </Button>
       </header>
 
-      <div className="ex-list-scroll">
-        {loading ? (
+      <div className="ex-list-scroll" key={`${page}-${pageSize}-${status}`}>
+        {failure ? (
+          <StudioQueryError error={failure} busy={refreshing || loading} retry={retry} />
+        ) : loading ? (
           <div
             className="ex-skeleton-grid"
             role="status"
@@ -117,19 +126,9 @@ export function ExperienceList({
               <div className="ex-skeleton-card" key={index} />
             ))}
           </div>
-        ) : error ? (
-          <div role="alert" className="ex-state">
-            <ErrorMessage message={error} />
-            <div className="ex-state-actions">
-              <Button onClick={onRefresh}>
-                <RefreshCw />
-                重新读取
-              </Button>
-            </div>
-          </div>
-        ) : filteredItems.length ? (
+        ) : items.length ? (
           <div className="ex-experience-grid">
-            {filteredItems.map((item) => {
+            {items.map((item) => {
               const home = homes.find((candidate) => candidate.id === item.homeId);
               const agent = agents.find(
                 (candidate) => candidate.id === item.applicationId
@@ -229,12 +228,7 @@ export function ExperienceList({
             </p>
             <div className="ex-state-actions">
               {hasFilter ? (
-                <Button
-                  onClick={() => {
-                    onSearch('');
-                    setStatusFilter('all');
-                  }}
-                >
+                <Button onClick={onClear}>
                   清除筛选
                 </Button>
               ) : (
@@ -260,36 +254,15 @@ export function ExperienceList({
         )}
       </div>
 
-      {total > 0 && (
-        <footer className="ex-list-footer">
-          <span>
-            {statusFilter === 'all'
-              ? `共 ${total} 项体验`
-              : `本页筛选 ${filteredItems.length} 项（共 ${total} 项）`}
-          </span>
-          <div className="ex-pagination">
-            <Button
-              size="icon"
-              aria-label="体验上一页"
-              disabled={page <= 1}
-              onClick={() => onPage(page - 1)}
-            >
-              <ChevronLeft />
-            </Button>
-            <span>
-              {page} / {last}
-            </span>
-            <Button
-              size="icon"
-              aria-label="体验下一页"
-              disabled={page >= last}
-              onClick={() => onPage(page + 1)}
-            >
-              <ChevronRight />
-            </Button>
-          </div>
-        </footer>
-      )}
+      <DirectoryPagination
+        label="体验"
+        total={total}
+        page={page}
+        pageSize={pageSize}
+        onPage={onPage}
+        onPageSize={onPageSize}
+        loading={loading}
+      />
     </section>
   );
 }

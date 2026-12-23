@@ -6,6 +6,7 @@ import io.agentstudio.observability.model.ObsDomainModels.LogSignalData;
 import io.agentstudio.observability.model.ObsDomainModels.MetricSignalData;
 import io.agentstudio.observability.model.ObsDomainModels.SpanData;
 import io.agentstudio.observability.model.ObsDomainModels.SpanEvent;
+import io.agentstudio.observability.security.RequestScope;
 import io.agentstudio.observability.security.ScopeSecurityFilter;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -19,6 +20,7 @@ import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -288,6 +290,65 @@ public class OtlpNormalizer {
             }
         }
         return points;
+    }
+
+    public List<SpanData> parseDirectBatch(byte[] bytes, ObservabilityProperties cfg, boolean signedTurn) {
+        Map<String, Object> body;
+        try {
+            var tree = objectMapper.reader()
+                    .with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY)
+                    .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                    .readTree(bytes);
+            if (tree == null || !tree.isObject()) throw new IllegalArgumentException();
+            body = objectMapper.convertValue(tree, new TypeReference<>() {});
+        } catch (RuntimeException invalid) {
+            throw new IllegalArgumentException("INVALID_SPAN_BATCH");
+        }
+        List<SpanData> records = parseDirectSpans(body, cfg);
+        List<Map<String, Object>> items = asMapList(body.get("spans"));
+        if (!signedTurn) {
+            if (items.stream().anyMatch(item -> item.containsKey("turn_preview")))
+                throw new IllegalArgumentException("UNVERIFIED_TURN_PREVIEW");
+            return records;
+        }
+        if (!(body.get("spans") instanceof List<?> raw) || raw.size() != 1 || records.size() != 1)
+            throw new IllegalArgumentException("INVALID_TURN_BATCH");
+        readTurn(records.get(0), items.get(0), cfg);
+        return records;
+    }
+
+    private static final String TURN_UUID = "[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}";
+
+    private void readTurn(SpanData span, Map<String, Object> raw, ObservabilityProperties cfg) {
+        Map<String, Object> preview = asMap(raw.get("turn_preview"));
+        Map<String, Object> evidence = ObservabilityIngestService.extractSafeWindowEvidence(span);
+        boolean success = "succeeded".equals(evidence.get("studio.run_status"));
+        String expectedStatus = success ? "ok" : "failed".equals(evidence.get("studio.run_status")) ? "error" : "unset";
+        if (preview.isEmpty() || !Set.of("query", "reply").containsAll(preview.keySet())
+                || !success && preview.containsKey("reply")
+                || !"invoke_agent".equals(span.name) || !"invoke_agent".equals(span.operationName)
+                || !"studio-agent-java".equals(raw.get("service_name"))
+                || evidence.isEmpty() || span.agentId == null || span.sessionId == null || span.runId == null
+                || !span.sessionId.matches(TURN_UUID) || !span.runId.matches(TURN_UUID)
+                || !(evidence.get("studio.start_sequence") instanceof Number start)
+                || !(evidence.get("studio.end_sequence") instanceof Number end) || start.longValue() >= end.longValue()
+                || !expectedStatus.equals(raw.get("status"))) {
+            throw new IllegalArgumentException("INVALID_TURN_PREVIEW");
+        }
+        RequestScope scope = RequestScope.current();
+        String hash = ScopeSecurityFilter.sha256Hex(String.join("\n", "studio:observed:v1", scope.tenantId(),
+                scope.workspaceId(), span.sessionId, span.runId));
+        if (!span.traceId.equals(hash.substring(0, 32)) || !span.spanId.equals(hash.substring(32, 48)))
+            throw new IllegalArgumentException("INVALID_TURN_BINDING");
+        span.turnQuery = turnText(preview, "query", cfg);
+        span.turnReply = turnText(preview, "reply", cfg);
+    }
+
+    private String turnText(Map<String, Object> preview, String field, ObservabilityProperties cfg) {
+        if (!preview.containsKey(field)) return null;
+        if (!(preview.get(field) instanceof String text) || text.isBlank())
+            throw new IllegalArgumentException("INVALID_TURN_TEXT");
+        return redactionService.turnPreview(text, cfg.getMaxPayloadChars());
     }
 
     public List<SpanData> parseDirectSpans(Map<String, Object> body, ObservabilityProperties cfg) {

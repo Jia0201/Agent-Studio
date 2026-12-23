@@ -76,7 +76,7 @@ export interface McpWorkspaceApplyOutputRequest extends McpWorkspaceRevisionRequ
 export interface McpWorkspaceTestPage { items: McpWorkspaceTestReceipt[]; nextCursor: string }
 /** Remote schema supplements are private platform metadata and never overwrite upstream catalog schemas. */
 export interface McpWorkspaceDetail { platformOutputSchemas?: Record<string, McpSchema> }
-/** GET collection query: search/sourceType/status/page/pageSize (no implicit polling). */
+/** GET collection query: search/sourceType/status/page/pageSize (default 12, maximum 100, no implicit polling). */
 export interface McpWorkspaceListQuery { search?: string; sourceType?: McpSourceType; status?: McpConfigurationStatus; page?: number; pageSize?: number }
 /** GET /:id/test-calls?requestKey=<original-key> returns a single receipt, never a page.
  * A 404 is not proof that upstream execution did not happen; never auto-replay the write. */

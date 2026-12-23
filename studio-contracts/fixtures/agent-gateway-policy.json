@@ -1,0 +1,278 @@
+{
+  "valid": [
+    {
+      "port": 18108,
+      "bindScope": "loopback",
+      "sessionIsolation": "execution",
+      "controlAuth": "bearer",
+      "dataAuth": "internalTokenAndNamespace",
+      "rejectBrowserHeaders": true,
+      "publicGetPaths": [
+        "/healthz",
+        "/api/v1/runtimes",
+        "/internal/isolated/api/v1/runtimes"
+      ],
+      "enabledRuntimes": [
+        "agentscope",
+        "pi",
+        "google-adk"
+      ],
+      "ipAllowlist": false,
+      "modelEndpointAllowlistCount": 2,
+      "modelEndpointOrigins": [
+        "http://127.0.0.1:18107",
+        "https://api.example.com"
+      ],
+      "requestRateLimit": false,
+      "httpMaxThreads": 64,
+      "httpBacklog": 128,
+      "scopedJsonMaxBytes": 8388608
+    },
+    {
+      "port": 18108,
+      "bindScope": "loopback",
+      "sessionIsolation": "off",
+      "controlAuth": "bearer",
+      "dataAuth": "internalTokenAndNamespace",
+      "rejectBrowserHeaders": true,
+      "publicGetPaths": [
+        "/healthz",
+        "/api/v1/runtimes"
+      ],
+      "enabledRuntimes": [
+        "agentscope",
+        "pi",
+        "google-adk"
+      ],
+      "ipAllowlist": false,
+      "modelEndpointAllowlistCount": 0,
+      "modelEndpointOrigins": [],
+      "requestRateLimit": false,
+      "httpMaxThreads": 64,
+      "httpBacklog": 128,
+      "scopedJsonMaxBytes": null
+    },
+    {
+      "port": 18108,
+      "bindScope": "loopback",
+      "sessionIsolation": "required",
+      "controlAuth": "bearer",
+      "dataAuth": "internalTokenAndNamespace",
+      "rejectBrowserHeaders": true,
+      "publicGetPaths": [
+        "/healthz",
+        "/api/v1/runtimes",
+        "/internal/isolated/api/v1/runtimes"
+      ],
+      "enabledRuntimes": [
+        "pi"
+      ],
+      "ipAllowlist": false,
+      "modelEndpointAllowlistCount": 2,
+      "modelEndpointOrigins": [
+        "http://127.0.0.1:18107",
+        "https://api.example.com"
+      ],
+      "requestRateLimit": false,
+      "httpMaxThreads": 64,
+      "httpBacklog": 128,
+      "scopedJsonMaxBytes": 8388608
+    }
+  ],
+  "invalid": [
+    {
+      "port": 0,
+      "bindScope": "loopback",
+      "sessionIsolation": "execution",
+      "controlAuth": "bearer",
+      "dataAuth": "internalTokenAndNamespace",
+      "rejectBrowserHeaders": true,
+      "publicGetPaths": [
+        "/healthz",
+        "/api/v1/runtimes",
+        "/internal/isolated/api/v1/runtimes"
+      ],
+      "enabledRuntimes": [
+        "agentscope",
+        "pi",
+        "google-adk"
+      ],
+      "ipAllowlist": false,
+      "modelEndpointAllowlistCount": 2,
+      "modelEndpointOrigins": [
+        "http://127.0.0.1:18107",
+        "https://api.example.com"
+      ],
+      "requestRateLimit": false,
+      "httpMaxThreads": 64,
+      "httpBacklog": 128,
+      "scopedJsonMaxBytes": 8388608
+    },
+    {
+      "port": 18108,
+      "bindScope": "loopback",
+      "sessionIsolation": "execution",
+      "controlAuth": "bearer",
+      "dataAuth": "internalTokenAndNamespace",
+      "rejectBrowserHeaders": true,
+      "publicGetPaths": [
+        "/healthz",
+        "/api/v1/runtimes",
+        "/internal/isolated/api/v1/runtimes"
+      ],
+      "enabledRuntimes": [
+        "agentscope",
+        "pi",
+        "google-adk"
+      ],
+      "ipAllowlist": false,
+      "modelEndpointAllowlistCount": 2,
+      "modelEndpointOrigins": [
+        "https://foo.invalid/private"
+      ],
+      "requestRateLimit": false,
+      "httpMaxThreads": 64,
+      "httpBacklog": 128,
+      "scopedJsonMaxBytes": 8388608
+    },
+    {
+      "port": 18108,
+      "bindScope": "loopback",
+      "sessionIsolation": "execution",
+      "controlAuth": "bearer",
+      "dataAuth": "internalTokenAndNamespace",
+      "rejectBrowserHeaders": true,
+      "publicGetPaths": [
+        "/healthz",
+        "/api/v1/runtimes",
+        "/internal/isolated/api/v1/runtimes"
+      ],
+      "enabledRuntimes": [
+        "agentscope",
+        "pi",
+        "google-adk"
+      ],
+      "ipAllowlist": false,
+      "modelEndpointAllowlistCount": 2,
+      "modelEndpointOrigins": [
+        "http://127.0.0.1:9090?key=test"
+      ],
+      "requestRateLimit": false,
+      "httpMaxThreads": 64,
+      "httpBacklog": 128,
+      "scopedJsonMaxBytes": 8388608
+    },
+    {
+      "port": 18108,
+      "bindScope": "loopback",
+      "sessionIsolation": "execution",
+      "controlAuth": "bearer",
+      "dataAuth": "internalTokenAndNamespace",
+      "rejectBrowserHeaders": true,
+      "publicGetPaths": [
+        "/healthz",
+        "/api/v1/runtimes",
+        "/internal/isolated/api/v1/runtimes"
+      ],
+      "enabledRuntimes": [
+        "pi",
+        "pi"
+      ],
+      "ipAllowlist": false,
+      "modelEndpointAllowlistCount": 2,
+      "modelEndpointOrigins": [
+        "http://127.0.0.1:18107",
+        "https://api.example.com"
+      ],
+      "requestRateLimit": false,
+      "httpMaxThreads": 64,
+      "httpBacklog": 128,
+      "scopedJsonMaxBytes": 8388608
+    },
+    {
+      "port": 18108,
+      "bindScope": "loopback",
+      "sessionIsolation": "execution",
+      "controlAuth": "bearer",
+      "dataAuth": "internalTokenAndNamespace",
+      "rejectBrowserHeaders": true,
+      "publicGetPaths": [
+        "/healthz",
+        "/api/v1/runtimes",
+        "/internal/isolated/api/v1/runtimes"
+      ],
+      "enabledRuntimes": [
+        "agentscope",
+        "pi",
+        "google-adk"
+      ],
+      "ipAllowlist": false,
+      "modelEndpointAllowlistCount": 2,
+      "modelEndpointOrigins": [
+        "http://127.0.0.1:18107",
+        "https://api.example.com"
+      ],
+      "requestRateLimit": false,
+      "httpMaxThreads": 64,
+      "httpBacklog": 128,
+      "scopedJsonMaxBytes": null
+    },
+    {
+      "port": 18108,
+      "bindScope": "loopback",
+      "sessionIsolation": "off",
+      "controlAuth": "bearer",
+      "dataAuth": "internalTokenAndNamespace",
+      "rejectBrowserHeaders": true,
+      "publicGetPaths": [
+        "/healthz",
+        "/api/v1/runtimes",
+        "/internal/isolated/api/v1/runtimes"
+      ],
+      "enabledRuntimes": [
+        "agentscope",
+        "pi",
+        "google-adk"
+      ],
+      "ipAllowlist": false,
+      "modelEndpointAllowlistCount": 2,
+      "modelEndpointOrigins": [
+        "http://127.0.0.1:18107",
+        "https://api.example.com"
+      ],
+      "requestRateLimit": false,
+      "httpMaxThreads": 64,
+      "httpBacklog": 128,
+      "scopedJsonMaxBytes": 8388608
+    },
+    {
+      "port": 18108,
+      "bindScope": "loopback",
+      "sessionIsolation": "execution",
+      "controlAuth": "bearer",
+      "dataAuth": "internalTokenAndNamespace",
+      "rejectBrowserHeaders": true,
+      "publicGetPaths": [
+        "/healthz",
+        "/api/v1/runtimes",
+        "/internal/isolated/api/v1/runtimes"
+      ],
+      "enabledRuntimes": [
+        "agentscope",
+        "pi",
+        "google-adk"
+      ],
+      "ipAllowlist": false,
+      "modelEndpointAllowlistCount": 2,
+      "modelEndpointOrigins": [
+        "http://127.0.0.1:18107",
+        "https://api.example.com"
+      ],
+      "requestRateLimit": false,
+      "httpMaxThreads": 64,
+      "httpBacklog": 128,
+      "scopedJsonMaxBytes": 8388608,
+      "extra": true
+    }
+  ]
+}

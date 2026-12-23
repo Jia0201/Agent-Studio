@@ -11,10 +11,8 @@ import io.agentstudio.platform.persistence.ConfigurationStore;
 import io.agentstudio.platform.transport.HttpApi;
 import io.agentstudio.platform.validation.RequestFields;
 
-import java.util.*;
-
 /**
- * Versioned instruction resources; changing the current revision never rewrites an existing pin.
+ * Versioned resources. Changing the current revision never rewrites an existing pin.
  */
 public final class RuntimeResourcesApi {
     final Resources resources;
@@ -71,12 +69,18 @@ public final class RuntimeResourcesApi {
                                         body,
                                         input.path("expectedRevision").asLong()));
                     }
-                    if (!old.path("type").asText().equals("skill")
-                            || !old.path("manifest")
-                                    .path("executionMode")
-                                    .asText()
-                                    .equals("instruction_only"))
+                    if (!old.path("type").asText().equals("skill") || old.path("readOnly").asBoolean()
+                            || !Resources.legacySkillFlagsAllowed(old))
                         throw fail(409, "RESOURCE_UPDATE_UNSUPPORTED");
+                    ObjectNode manifest;
+                    try {
+                        // A replacement manifest must never detach an archived Skill from its files.
+                        manifest = Resources.inlineSkillManifest(old.path("manifest"));
+                    } catch (ConfigurationStore.Failure unsupported) {
+                        throw fail(409, "RESOURCE_UPDATE_UNSUPPORTED");
+                    }
+                    if (input.has("manifest"))
+                        manifest = Resources.inlineSkillManifest(input.get("manifest"));
                     ObjectNode body =
                             ConfigurationStore.JSON
                                     .createObjectNode()
@@ -86,13 +90,8 @@ public final class RuntimeResourcesApi {
                                             input.has("name")
                                                     ? required(input, "name", 120)
                                                     : old.path("name").asText())
-                                    .put("executionMode", "instruction_only")
-                                    .put("scriptsDeclared", false)
                                     .put("readOnly", false);
-                    JsonNode manifest =
-                            input.has("manifest") ? input.get("manifest") : old.path("manifest");
-                    instruction(manifest);
-                    body.set("manifest", manifest.deepCopy());
+                    body.set("manifest", manifest);
                     return Resources.publicView(
                             "agent-resource",
                             resources.save(
@@ -103,22 +102,6 @@ public final class RuntimeResourcesApi {
                                     body,
                                     input.path("expectedRevision").asLong()));
                 });
-    }
-
-    static void instruction(JsonNode m) {
-        fields(m, "name", "description", "instructions", "executionMode", "scriptsDeclared");
-        if (!required(m, "name", 80).matches("[a-zA-Z][a-zA-Z0-9_-]{0,79}")
-                || !m.path("executionMode").asText().equals("instruction_only")
-                || !m.path("scriptsDeclared").isBoolean()
-                || m.path("scriptsDeclared").asBoolean()) throw fail(400, "INVALID_SKILL");
-        if (m.has("description")
-                && (!m.path("description").isTextual()
-                        || m.path("description").asText().length() > 500))
-            throw fail(400, "INVALID_SKILL_DESCRIPTION");
-        if (!m.path("instructions").isTextual()
-                || m.path("instructions").asText().isBlank()
-                || m.path("instructions").asText().length() > 50000)
-            throw fail(400, "INVALID_SKILL_INSTRUCTIONS");
     }
 
     public HttpApi.Result handle(HttpExchange x, Accounts.Actor actor) throws Exception {

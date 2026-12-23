@@ -13,6 +13,7 @@ import io.agentstudio.platform.identity.WorkspaceScope;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 import io.agentstudio.platform.persistence.Jdbc;
 import io.agentstudio.platform.transport.HttpApi;
+import io.agentstudio.platform.validation.DirectoryPageSize;
 import io.agentstudio.platform.validation.RequestFields;
 
 import java.nio.charset.StandardCharsets;
@@ -63,12 +64,17 @@ public final class SkillWorkspaceApi {
     }
 
     static ObjectNode document(JsonNode input) throws Exception {
+        // Accept old clients during rollout. The former label is never a grant or a file selector.
+        if (input.has("skillType")) {
+            if (!Set.of("instruction", "script").contains(input.path("skillType").asText()))
+                throw fail(400, "INVALID_SKILL_DOCUMENT");
+            input = ((ObjectNode) input.deepCopy()).without("skillType");
+        }
         if (!DOCUMENT.valid(input)) throw fail(400, "INVALID_SKILL_DOCUMENT");
         fields(
                 input,
                 "name",
                 "description",
-                "skillType",
                 "entrypoint",
                 "pythonTarget",
                 "policyVersionId",
@@ -80,10 +86,6 @@ public final class SkillWorkspaceApi {
                         .createObjectNode()
                         .put("name", required(input, "name", 120))
                         .put("description", input.path("description").asText(""));
-        if (!input.path("skillType").isTextual()
-                || !Set.of("instruction", "script").contains(input.path("skillType").asText()))
-            throw fail(400, "INVALID_SKILL_TYPE");
-        doc.put("skillType", input.path("skillType").asText());
         if (doc.path("description").asText().length() > 500)
             throw fail(400, "INVALID_SKILL_DESCRIPTION");
         for (String key : List.of("entrypoint", "pythonTarget", "policyVersionId"))
@@ -124,17 +126,12 @@ public final class SkillWorkspaceApi {
                 ConfigurationStore.JSON
                         .createObjectNode()
                         .put("name", pub.path("name").asText())
-                        .put("description", m.path("description").asText())
-                        .put(
-                                "skillType",
-                                m.path("executionMode").asText().equals("sandbox")
-                                        ? "script"
-                                        : "instruction");
+                        .put("description", m.path("description").asText());
         for (String k : List.of("entrypoint", "pythonTarget", "policyVersionId"))
             if (m.has(k)) doc.set(k, m.get(k));
         if (m.has("workspaceArchiveHash"))
             doc.set("files", SkillArchives.WORKSPACE.read(resources.db, blobs, a.principal(), pub));
-        else if (doc.path("skillType").asText().equals("script")) {
+        else if (SkillScripts.fixedEntry(m)) {
             var legacy =
                     new SkillPackagesApi(resources, blobs, List.of())
                             .get(a, pub.path("versionId").asText());
@@ -147,6 +144,12 @@ public final class SkillWorkspaceApi {
                             m.path("instructions").asText().getBytes(StandardCharsets.UTF_8)));
         }
         return doc;
+    }
+
+    // A historical revision may have included fields which are no longer editable.
+    private static String publishedDigest(JsonNode fixed, JsonNode document) throws Exception {
+        String original = fixed.at("/manifest/workspaceContentDigest").asText();
+        return original.matches("[a-f0-9]{64}") ? original : digest(document);
     }
 
     JsonNode detail(Accounts.Actor a, String id) throws Exception {
@@ -183,7 +186,7 @@ public final class SkillWorkspaceApi {
                                     : "modified");
         } else {
             out = (ObjectNode) publishedDocument(a, existing);
-            String contentDigest = digest(out);
+            String contentDigest = publishedDigest(existing, out);
             out.put("draftRevision", "0")
                     .put("publishedRevision", existing.path("revision").asText())
                     .put("basePublishedRevision", existing.path("revision").asText())
@@ -195,8 +198,7 @@ public final class SkillWorkspaceApi {
         if (out.has("basePublishedRevision"))
             out.put("basePublishedRevision", out.path("basePublishedRevision").asText());
         out.put("id", id);
-        if ("script".equals(out.path("skillType").textValue()))
-            out.put("packageHash", SkillPackagesApi.packageHash(out.path("files")));
+        out.remove("skillType");
         out.remove(
                 List.of(
                         "archiveHash",
@@ -206,6 +208,7 @@ public final class SkillWorkspaceApi {
                         "revision",
                         "createdByUserId"));
         out.set("limits", ConfigurationStore.JSON.valueToTree(SkillWorkspaceFiles.LIMITS));
+        out.put("packageHash", SkillPackagesApi.packageHash(out.path("files")));
         out.put("canEdit", true);
         out.set("capabilities", checks.capabilities(sandbox != null));
         return out;
@@ -274,7 +277,7 @@ public final class SkillWorkspaceApi {
             for (String field : List.of("id", "draftRevision", "contentDigest", "status"))
                 out.set(field, saved.get(field));
             if (publish) {
-                for (String field : List.of("versionId", "version", "executionMode"))
+                for (String field : List.of("versionId", "version"))
                     out.set(field, saved.get(field));
             } else out.set("publishedRevision", saved.get("publishedRevision"));
             return out;
@@ -302,6 +305,8 @@ public final class SkillWorkspaceApi {
             throws Exception {
         RequestFields.requestKey(key);
         var doc = document(input);
+        // The saved-revision run endpoint supports explicitly supplied trial settings.
+        // New clients send these only with preview requests. Never use them for a release.
         var old =
                 resources.db.read(
                         c -> {
@@ -452,28 +457,13 @@ public final class SkillWorkspaceApi {
     }
 
     private JsonNode validateSnapshot(Accounts.Actor a, JsonNode state) throws Exception {
-        var result = checks.validate(extract(state), state.path("contentDigest").asText());
-        if (state.path("skillType").asText().equals("script")) {
-            if (scripts != null) {
-                try {
-                    scripts.publication(a.principal(), state, SkillPackagesApi.packageHash(state.path("files")));
-                    return result;
-                } catch (ConfigurationStore.Failure denied) {
-                    if (!"SKILL_SCRIPT_NOT_APPROVED".equals(denied.getMessage())) throw denied;
-                }
-            }
-            SkillWorkspaceChecks.issue(
-                    (ArrayNode) result.path("issues"),
-                    state.path("entrypoint").asText(),
-                    1,
-                    1,
-                    scripts == null ? "SANDBOX_RUNTIME_NOT_AVAILABLE" : "SKILL_SCRIPT_NOT_APPROVED",
-                    "error",
-                    scripts == null ? "脚本执行尚未开放；可以保存草稿，不能发布为可执行版本"
-                            : "请在运行设置中选择当前空间可用的沙箱，确认 Python 入口后重新校验。");
-            result.put("valid", false);
-        }
-        return result;
+        return checks.validate(releaseDocument(state), state.path("contentDigest").asText());
+    }
+
+    private static ObjectNode releaseDocument(JsonNode state) {
+        var doc = extract(state);
+        doc.remove(List.of("skillType", "entrypoint", "pythonTarget", "policyVersionId"));
+        return doc;
     }
 
     static void expectDigest(JsonNode current, JsonNode input) {
@@ -512,12 +502,6 @@ public final class SkillWorkspaceApi {
         // digest.
         var validation = validateSnapshot(a, state);
         if (!validation.path("valid").asBoolean()) throw fail(422, "SKILL_VALIDATION_FAILED");
-        boolean script = state.path("skillType").asText().equals("script");
-        String mode = script ? "sandbox" : "instruction_only";
-        // Reuse the package archive and index so script bytes never become definition files.
-        String packageHash = script
-                ? SkillArchives.PACKAGE.write(blobs, a.principal(), (ArrayNode) state.path("files"))
-                : null;
         return resources.db.tx(
                 c -> {
                     resources.writeContext(c, a);
@@ -539,6 +523,7 @@ public final class SkillWorkspaceApi {
                     }
                     if ((current == null ? 0 : current.path("revision").asLong()) != base)
                         throw fail(409, "SKILL_PUBLISHED_VERSION_CHANGED");
+                    String releaseDigest = digest(releaseDocument(state));
                     String instructions = "";
                     for (var file : state.path("files"))
                         if (file.path("path").asText().equals("SKILL.md"))
@@ -550,34 +535,21 @@ public final class SkillWorkspaceApi {
                                     .createObjectNode()
                                     .put(
                                             "name",
-                                            name.matches(script ? "[A-Za-z][A-Za-z0-9_-]{0,63}"
-                                                    : "[A-Za-z][A-Za-z0-9_-]{0,79}")
+                                            name.matches("[A-Za-z][A-Za-z0-9_-]{0,79}")
                                                     ? name
                                                     : "skill_" + id.replace("-", ""))
                                     .put("description", state.path("description").asText())
                                     .put("instructions", instructions)
-                                    .put("executionMode", mode)
-                                    .put("scriptsDeclared", script)
-                                    .put(
-                                            "workspaceContentDigest",
-                                            state.path("contentDigest").asText());
-                    if (script) {
-                        manifest.put("packageHash", packageHash)
-                                .put("policyDigest", scripts.publication(a.principal(), state, packageHash));
-                        for (var field : List.of("policyVersionId", "entrypoint", "pythonTarget"))
-                            manifest.set(field, state.get(field));
-                    } else {
-                        manifest.put("workspaceArchiveHash", draft.path("archiveHash").asText());
-                    }
+                                    .put("workspaceContentDigest", releaseDigest);
+                    manifest.put("workspaceArchiveHash", draft.path("archiveHash").asText());
                     manifest.put("storageFormat", SkillArchives.RAW);
                     manifest.set("files", draft.path("files"));
+                    if (scripts != null) scripts.freezeEnvironment(a.principal(), manifest);
                     var body =
                             ConfigurationStore.JSON
                                     .createObjectNode()
                                     .put("type", "skill")
                                     .put("name", name)
-                                    .put("executionMode", mode)
-                                    .put("scriptsDeclared", script)
                                     .put("readOnly", false);
                     body.set("manifest", manifest);
                     var released =
@@ -586,10 +558,12 @@ public final class SkillWorkspaceApi {
                                     : resources.save(c, a, "agent-resource", id, body, base);
                     var updated = (ObjectNode) draft.deepCopy();
                     Resources.strip(updated);
+                    updated.remove(List.of("skillType", "entrypoint", "pythonTarget", "policyVersionId"));
+                    updated.put("contentDigest", releaseDigest);
                     updated.put("storageFormat", SkillArchives.RAW);
                     updated.put("basePublishedRevision", released.path("revision").asLong())
                             .put("publishedRevision", released.path("revision").asLong())
-                            .put("lastPublishedDigest", state.path("contentDigest").asText());
+                            .put("lastPublishedDigest", releaseDigest);
                     var saved =
                             resources.save(
                                     c,
@@ -605,9 +579,8 @@ public final class SkillWorkspaceApi {
                                     .put("versionId", released.path("versionId").asText())
                                     .put("version", released.path("revision").asText())
                                     .put("draftRevision", saved.path("revision").asText())
-                                    .put("contentDigest", state.path("contentDigest").asText())
-                                    .put("status", "published")
-                                    .put("executionMode", mode);
+                                    .put("contentDigest", releaseDigest)
+                                    .put("status", "published");
                     update(
                             c,
                             "INSERT INTO studio_biz_request_view"
@@ -653,7 +626,8 @@ public final class SkillWorkspaceApi {
             return result;
         }
         var out = (ObjectNode) publishedDocument(a, data);
-        String contentDigest = digest(out);
+        String contentDigest = publishedDigest(data, out);
+        out.remove("skillType");
         out.put("id", id)
                 .put("version", Long.toString(revision))
                 .put("versionId", data.path("versionId").asText())
@@ -788,7 +762,7 @@ public final class SkillWorkspaceApi {
             throws Exception {
         if (page < 1
                 || page > 100000
-                || !Set.of(12, 24, 48).contains(pageSize)
+                || !Set.of(12, 24, 48, 10, 20, 50, DirectoryPageSize.MAX).contains(pageSize)
                 || search.length() > 120
                 || !Set.of("all", "instruction", "script").contains(type))
             throw fail(400, "INVALID_SKILL_LIST_QUERY");
@@ -800,9 +774,7 @@ public final class SkillWorkspaceApi {
                                 .replace("_", "!_")
                         + "%";
         String filter = ELIGIBLE + " AND LOWER(sk.skill_name) LIKE ? ESCAPE '!'";
-        if (!type.equals("all")) filter += " AND sk.skill_type=?";
         var args = new ArrayList<Object>(List.of(pattern));
-        if (!type.equals("all")) args.add(type);
         String predicate = filter;
         return resources.db.read(
                 c -> {
@@ -832,7 +804,6 @@ public final class SkillWorkspaceApi {
                     .put("id", text(row, draft ? "skill_id" : "id"))
                     .put("name", text(row, "skill_name"))
                     .put("description", text(row, "summary_text"))
-                    .put("skillType", text(row, "skill_type"))
                     .put("status", text(row, "skill_status"))
                     .put("draftRevision", Long.toString(draft ? number(row, "revision") : 0))
                     .put("publishedRevision", Long.toString(published))
@@ -854,7 +825,7 @@ public final class SkillWorkspaceApi {
                     list(
                             scope,
                             Integer.parseInt(query.getOrDefault("page", "1")),
-                            Integer.parseInt(query.getOrDefault("pageSize", "12")),
+                            Integer.parseInt(query.getOrDefault("pageSize", DirectoryPageSize.DEFAULT_TEXT)),
                             query.getOrDefault("search", ""),
                             query.getOrDefault("type", "all")));
         } catch (NumberFormatException e) {

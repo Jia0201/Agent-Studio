@@ -1,5 +1,6 @@
 import type {
   ExternalAgentConnectionConfiguration as Configuration,
+  ExternalAgentConnectionPage,
   ExternalAgentConnectionRecord as Connection,
 } from '@agent-studio/contracts/external-agent-connections';
 import { api, type Actor } from '@/shared/api/client';
@@ -36,9 +37,9 @@ function checked(item: Connection) {
   return item;
 }
 
-export async function listConnections(signal: AbortSignal) {
-  const response = await api<{items:Connection[]}>(path, {signal});
-  return response.items.map(checked);
+export async function listConnections(params: URLSearchParams, signal: AbortSignal) {
+  const response = await api<ExternalAgentConnectionPage>(path + '?' + params, {signal});
+  return {...response, items:response.items.map(connection => ({connection:checked(connection)}))};
 }
 
 export async function saveConnection(

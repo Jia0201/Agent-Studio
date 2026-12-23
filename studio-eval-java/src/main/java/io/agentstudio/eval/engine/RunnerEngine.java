@@ -5,8 +5,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
-import io.agentstudio.eval.http.EvalApiException;
-import io.agentstudio.eval.persistence.EvalScope;
+import io.agentstudio.eval.config.EvalSettings;
+import io.agentstudio.eval.context.EvalScope;
+import io.agentstudio.eval.error.EvalApiException;
 import io.agentstudio.eval.security.EndpointGuard;
 import io.agentstudio.eval.security.SecretScrubber;
 
@@ -30,10 +31,13 @@ public class RunnerEngine {
 
     private final TelemetryEmitter telemetry;
     private final HttpClient http;
+    private final EvalSettings.Clients clients;
 
-    public RunnerEngine(TelemetryEmitter telemetry) {
+    public RunnerEngine(TelemetryEmitter telemetry, EvalSettings.Clients clients) {
+        this.clients = clients;
         this.telemetry = telemetry;
-        this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+        this.http = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofMillis(clients.modelConnectTimeoutMs())).build();
     }
 
     enum Runner { LOCAL_SIMULATOR, OPENAI_COMPATIBLE, TRACE_REPLAY }
@@ -165,8 +169,8 @@ public class RunnerEngine {
     private ObjectNode runOpenAiCompatible(JsonNode evalCase, JsonNode targetConfig) {
         String baseUrl = targetConfig.path("base_url").asText("").trim();
         String apiKey = targetConfig.path("api_key").asText("");
-        String model = targetConfig.path("model").asText("gpt-4.1-mini");
-        if (!EndpointGuard.isValidEndpoint(baseUrl, !apiKey.isEmpty())) {
+        String model = targetConfig.path("model").asText(clients.runnerModel());
+        if (!EndpointGuard.isValidEndpoint(baseUrl, true)) {
             return errorTranscript("Rejected invalid or insecure openai_compatible endpoint.");
         }
         long start = System.currentTimeMillis();
@@ -190,7 +194,7 @@ public class RunnerEngine {
 
             HttpRequest.Builder req =
                     HttpRequest.newBuilder(URI.create(baseUrl + "/chat/completions"))
-                            .timeout(Duration.ofSeconds(25))
+                            .timeout(Duration.ofMillis(clients.runnerTimeoutMs()))
                             .header("Content-Type", "application/json")
                             .POST(HttpRequest.BodyPublishers.ofByteArray(JSON.writeValueAsBytes(reqBody)));
             if (!apiKey.isEmpty()) {

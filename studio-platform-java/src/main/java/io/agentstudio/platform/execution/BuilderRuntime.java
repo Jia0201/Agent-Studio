@@ -6,6 +6,7 @@ import static io.agentstudio.platform.persistence.Jdbc.fail;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
+import io.agentstudio.platform.config.EvaluationConfiguration;
 import io.agentstudio.platform.context.WorkspacePrincipal;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.persistence.ConfigurationStore;
@@ -52,7 +53,8 @@ public final class BuilderRuntime {
     }
 
     static final String NO_MEMORY_FILE = ".studio-builder-no-memory-v1";
-    private static final long TIMEOUT = Duration.ofSeconds(90).toNanos();
+    private static final long BUILDER_TIMEOUT = Duration.ofSeconds(90).toNanos();
+    private static final int BUILDER_MODEL_TIMEOUT_MS = 80_000;
     private final ExecutionResources resources;
     private final ExecutionLinks links;
     private final OfficialServiceClient official;
@@ -122,12 +124,15 @@ public final class BuilderRuntime {
         Result run(String context, String key) throws Exception;
     }
 
-    public EvaluationTurn evaluation(Accounts.Actor actor, String deployment, String prompt, boolean seed)
+    public EvaluationTurn evaluation(Accounts.Actor actor, String deployment, EvaluationConfiguration settings, boolean seed)
             throws Exception {
         Identity identity = seed ? Identity.SEED : Identity.JUDGE;
-        var fixed = definition(identity, actor.memberPrincipal(), RequestFields.uuid(deployment), prompt, false);
+        String prompt = seed ? settings.seedPrompt() : settings.judgePrompt();
+        var fixed = definition(identity, actor.memberPrincipal(), RequestFields.uuid(deployment), prompt, false,
+                settings.modelTimeoutMs());
+        long timeout = Duration.ofMillis(settings.roleTimeoutMs()).toNanos();
         return (context, key) -> generate(identity, actor, deployment, prompt, context, key, null,
-                new BuilderRunRecords(null), fixed);
+                new BuilderRunRecords(null), fixed, timeout);
     }
 
     private Result generate(
@@ -140,21 +145,22 @@ public final class BuilderRuntime {
             Consumer<String> delta,
             BuilderRunRecords records)
             throws Exception {
-        return generate(identity, actor, deploymentId, systemPrompt, context, key, delta, records, null);
+        return generate(identity, actor, deploymentId, systemPrompt, context, key, delta, records, null, BUILDER_TIMEOUT);
     }
 
     private Result generate(Identity identity, Accounts.Actor actor, String deploymentId,
             String systemPrompt, String context, String key, Consumer<String> delta, BuilderRunRecords records,
-            JsonNode fixed) throws Exception {
+            JsonNode fixed, long timeout) throws Exception {
         RequestFields.requestKey(key);
-        long deadline = System.nanoTime() + TIMEOUT;
+        long deadline = System.nanoTime() + timeout;
         var owner = actor.principal();
         var scope = official.scope(owner);
         if (!scope.path("dynamic").asBoolean()
                 && !owner.userId().equals(scope.path("userId").asText()))
             throw fail(503, "BUILDER_RUNTIME_REQUIRES_ISOLATED_SCOPE");
         var saved = fixed != null ? fixed
-                : definition(identity, owner, RequestFields.uuid(deploymentId), systemPrompt, records.fileAccess());
+                : definition(identity, owner, RequestFields.uuid(deploymentId), systemPrompt, records.fileAccess(),
+                        BUILDER_MODEL_TIMEOUT_MS);
         JsonNode prepared;
         try {
             prepared = links.registerBuilder(owner, saved);
@@ -295,7 +301,7 @@ public final class BuilderRuntime {
     }
 
     private JsonNode definition(Identity identity, WorkspacePrincipal owner, String deploymentId,
-            String systemPrompt, boolean files)
+            String systemPrompt, boolean files, int modelTimeoutMs)
             throws Exception {
         var deployment = resources.currentResource(owner, "deployment", deploymentId);
         var definition =
@@ -303,7 +309,7 @@ public final class BuilderRuntime {
                         .put("schemaVersion", "agent-definition/1")
                         .put("name", identity.name)
                         .put("entryMemberKey", "main");
-        definition.putObject("limits").put("maxIterations", files ? 8 : 1).put("timeoutMs", 80000);
+        definition.putObject("limits").put("maxIterations", files ? 8 : 1).put("timeoutMs", modelTimeoutMs);
         var member =
                 definition
                         .putArray("members")

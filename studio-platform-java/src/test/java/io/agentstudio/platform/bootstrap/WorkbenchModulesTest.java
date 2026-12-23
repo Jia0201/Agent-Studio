@@ -77,6 +77,8 @@ class WorkbenchModulesTest {
                 assertEquals(401, get(client, observations).statusCode());
                 var evaluation = api.resolve("eval/v1/suites");
                 assertEquals(401, get(client, evaluation).statusCode());
+                var policy = api.resolve("studio/mcp-gateway/policy");
+                assertEquals(401, get(client, policy).statusCode());
                 var captcha =
                         ConfigurationStore.JSON.readTree(
                                 get(client, api.resolve("auth/captcha")).body());
@@ -105,6 +107,15 @@ class WorkbenchModulesTest {
                 for (String path : paths)
                     assertEquals(200, get(client, api.resolve(path)).statusCode(), path);
                 verifyConnectionDraft(client, api.resolve("studio/external-agent-connections"));
+                var unavailable = get(client, policy);
+                assertEquals(503, unavailable.statusCode());
+                assertEquals("MCP_GATEWAY_UNAVAILABLE",
+                        ConfigurationStore.JSON.readTree(unavailable.body()).path("code").asText());
+                assertEquals(400, get(client, URI.create(policy + "?url=other")).statusCode());
+                assertEquals(405, client.send(write(policy).POST(HttpRequest.BodyPublishers.noBody())
+                        .build(), HttpResponse.BodyHandlers.discarding()).statusCode());
+                assertEquals(400, client.send(write(policy).method("GET", HttpRequest.BodyPublishers.ofString("{}"))
+                        .build(), HttpResponse.BodyHandlers.discarding()).statusCode());
                 assertEquals(503, get(client, observations).statusCode());
                 assertEquals(503, get(client, evaluation).statusCode());
                 assertEquals(403, client.send(HttpRequest.newBuilder(evaluation)
@@ -121,6 +132,7 @@ class WorkbenchModulesTest {
                 // The same session must reach both proxies after losing admin rights.
                 // The test has no configured upstream, so 503 means the membership check passed.
                 statement.executeUpdate("UPDATE studio_iam_user_view SET platform_admin=FALSE");
+                assertEquals(403, get(client, policy).statusCode());
                 statement.executeUpdate("UPDATE studio_org_tenant_member_view SET role='member'");
                 statement.executeUpdate("UPDATE studio_org_space_member_view SET role='member'");
                 assertEquals("member", ConfigurationStore.JSON.readTree(
@@ -159,8 +171,19 @@ class WorkbenchModulesTest {
         assertEquals(config, saved.get("configuration"));
         assertEquals(saved, ConfigurationStore.JSON.readTree(
                 client.send(create, HttpResponse.BodyHandlers.ofString()).body()));
-        assertEquals(saved, ConfigurationStore.JSON.readTree(get(client, url).body()).at("/items/0"));
+        var legacy = ConfigurationStore.JSON.readTree(get(client, url).body());
+        assertEquals(1, legacy.size());
+        assertEquals(saved, legacy.at("/items/0"));
+        var paged = get(client, URI.create(url + "?page=1&pageSize=12&search=read+orders&sort=updated"));
+        assertEquals(200, paged.statusCode());
+        assertEquals(Jdbc.node(Map.of("items", List.of(saved), "total", 1, "page", 1, "pageSize", 12)),
+                ConfigurationStore.JSON.readTree(paged.body()));
+        assertEquals(400, get(client, URI.create(url + "?page=0")).statusCode());
+        assertEquals(400, get(client, URI.create(url + "?page=1&spaceId=other")).statusCode());
+        assertEquals(400, client.send(write(URI.create(url + "?page=1")).header("Idempotency-Key", "other")
+                .POST(data).build(), HttpResponse.BodyHandlers.discarding()).statusCode());
         URI detail = URI.create(url + "/" + saved.get("id").asText());
+        assertEquals(400, get(client, URI.create(detail + "?page=1")).statusCode());
         var patch = write(detail).header("Idempotency-Key", "edit-key");
         assertEquals(400, client.send(patch.method("PATCH", data).build(),
                 HttpResponse.BodyHandlers.discarding()).statusCode());

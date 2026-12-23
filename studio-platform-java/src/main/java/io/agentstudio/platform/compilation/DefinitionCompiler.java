@@ -236,7 +236,7 @@ public final class DefinitionCompiler {
             var skills = result.putArray("skills");
             for (var resource : database.list(principal, "agent-resource")) {
                 if (resource.path("type").asText().equals("skill")
-                        && (!"sandbox".equals(resource.at("/manifest/executionMode").textValue())
+                        && (!SkillScripts.fixedEntry(resource.path("manifest"))
                             || scripts != null && scripts.bindable(principal, resource)))
                     skills.addObject()
                             .put("id", resource.path("id").asText())
@@ -275,8 +275,22 @@ public final class DefinitionCompiler {
                                 + saved.path("contentSha256").asText());
     }
 
+    public void requireModelConnections(WorkspacePrincipal principal, JsonNode saved) throws Exception {
+        if (database != null) database.requireModelConnections(principal, saved.path("definition"));
+    }
+
     public JsonNode compile(WorkspacePrincipal principal, JsonNode saved) throws Exception {
+        return compile(principal, saved, database == null ? SessionMode.OFF : database.sessionMode());
+    }
+
+    public JsonNode compile(WorkspacePrincipal principal, JsonNode saved, SessionMode sessionMode) throws Exception {
         RuntimePolicy.validate(saved.path("definition"));
+        boolean entryRoles = RuntimePolicy.usesEntryModelRoles(saved.path("definition"), sessionMode);
+        boolean gateway = entryRoles || RuntimePolicy.gatewayRoles(saved.path("definition"));
+        RuntimePolicy.requireRoleGateway(saved.path("definition"), sessionMode);
+        if (gateway && confirmTeamDelegation
+                && "teams".equals(saved.at("/definition/execution/collaboration").asText()))
+            throw new ConfigurationStore.Failure(422, "TEAM_DELEGATION_CONFIRMATION_UNSUPPORTED");
         var knowledgePins = ConfigurationStore.knowledgeBindings(saved.path("definition"));
         if (!knowledgePins.isEmpty()) {
             if (knowledge == null) throw new ConfigurationStore.Failure(503, "KNOWLEDGE_UNAVAILABLE");
@@ -305,6 +319,8 @@ public final class DefinitionCompiler {
         if (saved.at("/definition/members").size() > 1 && !fixedTeamsEnabled)
             throw new ConfigurationStore.Failure(422, "FIXED_TEAM_RUNTIME_NOT_ENABLED");
         String compilationKey = compilationKey(principal, saved);
+        // A previously compiled native snapshot has neither gateway roles nor gateway tool bindings.
+        if (entryRoles) compilationKey = ConfigurationStore.hash("entry-roles-v1/" + compilationKey);
         var fixed = snapshots.find(principal, saved, compilationKey);
         if (fixed != null) {
             // A draft compiled through the session proxy may outlive a switch to direct mode.
@@ -327,8 +343,8 @@ public final class DefinitionCompiler {
                 var entries = ConfigurationStore.JSON.createArrayNode();
                 for (var pin : member.path("skills")) {
                     var skill = database.resource(principal, "agent-resource", pin);
-                    if ("sandbox".equals(skill.at("/manifest/executionMode").textValue()))
-                        entries.add(scripts.binding(principal, skill, member.path("key").asText()));
+                    var binding = SkillScripts.tool(scripts, principal, skill, definition, member);
+                    if (binding != null) entries.add(binding);
                 }
                 if (entries.isEmpty() || !entries.equals(ConfigurationStore.JSON.readTree(stored.asText())))
                     throw new ConfigurationStore.Failure(409, "SKILL_RESOURCE_SNAPSHOT_MISMATCH");
@@ -344,7 +360,7 @@ public final class DefinitionCompiler {
         var compiledMembers = new LinkedHashMap<String, ObjectNode>();
         long fileBudget = 0;
         for (var member : members) {
-            var compiledMember = compileMember(principal, saved, member, pendingPins);
+            var compiledMember = compileMember(principal, saved, member, pendingPins, gateway);
             fileBudget +=
                     ConfigurationStore.JSON.writeValueAsBytes(
                                     compiledMember.path("definitionFiles"))
@@ -385,31 +401,76 @@ public final class DefinitionCompiler {
                     .put(
                             CompiledTeamDefinition.FILE,
                             ConfigurationStore.JSON.writeValueAsString(team));
-            var configs =
-                    (com.fasterxml.jackson.databind.node.ArrayNode) result.at("/tools/0/configs");
-            boolean ask = confirmTeamDelegation
-                    && "teams".equals(definition.at("/execution/collaboration").asText());
-            for (var config : configs)
-                if (config.path("name").asText().equals("agent_spawn")) {
-                    ((ObjectNode) config)
-                            .put("enabled", true)
-                            .set(
-                                    "permissionPolicy",
-                                    ConfigurationStore.JSON.valueToTree(
-                                            Map.of("type", ask ? "always_ask" : "always_allow")));
-                }
+            if (!gateway) {
+                var configs = result.at("/tools/0/configs");
+                boolean ask = confirmTeamDelegation
+                        && "teams".equals(definition.at("/execution/collaboration").asText());
+                for (var config : configs)
+                    if (config.path("name").asText().equals("agent_spawn")) {
+                        ((ObjectNode) config).put("enabled", true).putObject("permissionPolicy")
+                                .put("type", ask ? "always_ask" : "always_allow");
+                    }
+            }
         }
+        if (gateway) ((ObjectNode) result.path("definitionFiles")).put(
+                CompiledTeamDefinition.MODEL_ROLES, compileRoles(principal, definition, pendingPins,
+                        entryRoles ? result.path("model").asText() : null));
         SkillRuntimeFiles.definitionBudget(result);
         String compiled = ConfigurationStore.JSON.writeValueAsString(result);
         snapshots.save(principal, saved, compilationKey, compiled, pendingPins);
         return result;
     }
 
+    private String compileRoles(WorkspacePrincipal principal, JsonNode definition,
+            Map<String, String> pendingPins, String entryModel)
+            throws Exception {
+        var policy = definition.path("execution");
+        var roles = policy.path("modelRoles");
+        int timeout = definition.at("/limits/timeoutMs").asInt(120000);
+        String collaboration = policy.path("collaboration").asText("single");
+        if (entryModel != null && !"teams".equals(collaboration))
+            collaboration = definition.path("members").size() > 1 ? "supervisor" : "single";
+        var document = ConfigurationStore.JSON.createObjectNode()
+                .put("version", 1)
+                .put("decisionType", entryModel == null ? roles.path("decisionType").asText() : "llm")
+                .put("entryMemberKey", definition.path("entryMemberKey").asText())
+                .put("collaboration", collaboration)
+                .put("mode", policy.path("mode").asText("react"))
+                .put("timeoutMs", timeout)
+                .put("steps", Math.min(16, policy.path("steps").asInt(16)));
+        for (String role : List.of("decision", "orchestration")) {
+            if (entryModel != null) {
+                document.put(role + "Model", entryModel);
+                continue;
+            }
+            var frozen = roles.path(role + "Pin");
+            if (!frozen.has("dependencies") || !frozen.path("id").equals(roles.path(role + "DeploymentId")))
+                throw new ConfigurationStore.Failure(409, "MODEL_PIN_SCOPE_MISMATCH");
+            var pin = database.model(principal, frozen);
+            RuntimePolicy.validateProtocol(definition, pin.path("protocol").textValue(), database.sessionMode());
+            pin.put("requestTimeoutMs", timeout);
+            document.put(role + "Model", registerModel(pin, pendingPins));
+        }
+        if (!new io.agentstudio.contracts.ContractValidator("model-roles.v1.schema.json").valid(document))
+            throw new ConfigurationStore.Failure(422, "INVALID_COMPILED_MODEL_ROLES");
+        return ConfigurationStore.JSON.writeValueAsString(document);
+    }
+
+    private static String registerModel(ObjectNode modelPin, Map<String, String> pendingPins) throws Exception {
+        String encoded = ConfigurationStore.JSON.writeValueAsString(
+                ConfigurationStore.JSON.convertValue(modelPin, Object.class));
+        io.agentstudio.platform.persistence.ConfigurationSecrets.check(modelPin);
+        String fingerprint = ConfigurationStore.hash(encoded);
+        pendingPins.put(fingerprint, encoded);
+        return "studio:" + fingerprint;
+    }
+
     private ObjectNode compileMember(
             WorkspacePrincipal principal,
             JsonNode saved,
             JsonNode member,
-            Map<String, String> pendingPins)
+            Map<String, String> pendingPins,
+            boolean gateway)
             throws Exception {
         JsonNode definition = saved.path("definition");
         if (member.path("model").isNull() || member.path("model").isMissingNode())
@@ -421,8 +482,8 @@ public final class DefinitionCompiler {
         if (!extra.path("toolIds").isEmpty())
             throw new ConfigurationStore.Failure(422, "HOST_TOOL_INTEGRATION_NOT_AUTHORIZED");
         ObjectNode modelPin;
-        var model =
-                findOptional("models", member.path("model"), principal, saved.path("id").asText());
+        var model = RuntimePolicy.gatewayRoles(definition) ? null
+                : findOptional("models", member.path("model"), principal, saved.path("id").asText());
         if (model != null) modelPin = model.path("configuration").deepCopy();
         else if (database != null) modelPin = database.model(principal, member.path("model"));
         else throw new ConfigurationStore.Failure(403, "RESOURCE_VERSION_NOT_AUTHORIZED");
@@ -443,18 +504,14 @@ public final class DefinitionCompiler {
         modelPin.remove("studioKnowledge");
         if (!member.path("knowledgeBindings").isEmpty())
             modelPin.put("studioKnowledge", knowledgeScope(principal, saved));
-        if (needsStrategy(definition) && member.path("key").equals(definition.path("entryMemberKey"))) {
+        if (!gateway && needsStrategy(definition)
+                && member.path("key").equals(definition.path("entryMemberKey"))) {
             ObjectNode execution = definition.get("execution").deepCopy();
             execution.set("entryMemberKey", definition.get("entryMemberKey"));
             execution.set("allowTargets", member.path("allowTargets"));
             modelPin.set("studioExecution", execution);
         }
-        String encoded =
-                ConfigurationStore.JSON.writeValueAsString(
-                        ConfigurationStore.JSON.convertValue(modelPin, Object.class));
-        io.agentstudio.platform.persistence.ConfigurationSecrets.check(modelPin);
-        String fingerprint = ConfigurationStore.hash(encoded);
-        pendingPins.put(fingerprint, encoded);
+        String registeredModel = registerModel(modelPin, pendingPins);
         String compiledSystemPrompt = member.path("systemPrompt").asText();
         if (extra.path("a2uiEnabled").asBoolean(false)) {
             compiledSystemPrompt = compiledSystemPrompt + "\n\n" + buildA2uiPrompt(principal, extra);
@@ -464,7 +521,7 @@ public final class DefinitionCompiler {
                         .createObjectNode()
                         .put("name", member.path("name").asText(definition.path("name").asText()))
                         .put("system", compiledSystemPrompt)
-                        .put("model", "studio:" + fingerprint)
+                        .put("model", registeredModel)
                         .put("maxIters", definition.at("/limits/maxIterations").asInt());
         result.put("defaultEnvironmentId", resources.path("environmentId").asText());
         result.set("defaultVaultIds", resources.path("vaultIds"));
@@ -486,22 +543,18 @@ public final class DefinitionCompiler {
                 throw new ConfigurationStore.Failure(422, "SKILL_RESOURCE_NOT_CONFIGURED");
             var skill = database.resource(principal, "agent-resource", pin);
             var manifest = skill.path("manifest");
-            if ("sandbox".equals(manifest.path("executionMode").textValue())) {
-                var binding = SkillScripts.require(scripts, definition, member)
-                        .binding(principal, skill, member.path("key").asText());
-                String name = binding.path("name").asText();
-                if (!skillNames.add(name) || PLATFORM_TOOLS.contains(name)
-                        || Set.of("studio_plan", "load_skill_through_path", "memory_store_list",
-                                "memory_store_read").contains(name))
-                    throw new ConfigurationStore.Failure(422, "SKILL_NAME_CONFLICT");
-                scriptNames.add(name);
-                scriptBindings.add(binding);
-                continue;
-            }
-            if (!skill.path("type").asText().equals("skill")
-                    || !manifest.path("executionMode").asText().equals("instruction_only")
-                    || manifest.path("scriptsDeclared").asBoolean())
+            boolean fixedEntry = SkillScripts.fixedEntry(manifest);
+            if (!"skill".equals(skill.path("type").textValue()) || !fixedEntry && !SkillScripts.readable(manifest))
                 throw new ConfigurationStore.Failure(422, "SKILL_EXECUTION_MODE_NOT_AUTHORIZED");
+            var binding = SkillScripts.tool(scripts, principal, skill, definition, member);
+            if (binding != null) {
+                String toolName = binding.path("name").asText();
+                if (!scriptNames.add(toolName) || PLATFORM_TOOLS.contains(toolName)
+                        || Set.of("studio_plan", "load_skill_through_path", "memory_store_list",
+                                "memory_store_read").contains(toolName))
+                    throw new ConfigurationStore.Failure(422, "SKILL_NAME_CONFLICT");
+                scriptBindings.add(binding);
+            }
             String name = manifest.path("name").asText();
             if (!name.matches("[A-Za-z][A-Za-z0-9_-]{0,79}") || !skillNames.add(name))
                 throw new ConfigurationStore.Failure(422, "SKILL_NAME_CONFLICT");
@@ -511,6 +564,16 @@ public final class DefinitionCompiler {
                     .put("name", name)
                     .put("id", pin.path("id").asText())
                     .put("version", pin.path("revision").asText());
+            var inventory = ConfigurationStore.JSON.createArrayNode();
+            boolean references = false;
+            for (var file : manifest.path("files")) {
+                String path = file.path("path").asText();
+                if (path.equals("SKILL.md")) continue;
+                SkillRuntimeFiles.path(path);
+                inventory.add(path);
+                if (!path.endsWith(".py")) references = true;
+            }
+            String listing = inventory.isEmpty() ? "" : "\n\n包内文件（相对路径）\n" + inventory;
             // JSON quoted strings are valid YAML scalar values; instructions are kept in the body.
             fileBytes =
                     SkillRuntimeFiles.putFile(
@@ -523,11 +586,9 @@ public final class DefinitionCompiler {
                                             manifest.path("description")
                                                     .asText(skill.path("name").asText()))
                                     + "\n---\n\n"
-                                    + manifest.path("instructions").asText(),
+                                    + manifest.path("instructions").asText() + listing,
                             fileBytes);
-            boolean references = false;
-            for (var file : manifest.path("files"))
-                if (!file.path("path").asText().equals("SKILL.md")) references = true;
+            if (fixedEntry) continue;
             if (references && skillFilesResolver == null)
                 throw new ConfigurationStore.Failure(422, "SKILL_RUNTIME_FILES_UNAVAILABLE");
             if (skillFilesResolver != null) {
@@ -582,10 +643,7 @@ public final class DefinitionCompiler {
                     .putObject("permissionPolicy").put("type", "always_allow");
         }
         if (!skills.isEmpty()) {
-            // The official loader sees only the filtered DefinitionStore SkillBox. These
-            // instruction-only
-            // definitions contain fixed archived resources, no originDir or arbitrary host
-            // filesystem access.
+            // The loader sees only pinned Skill files in the definition, never the host filesystem.
             ((com.fasterxml.jackson.databind.node.ArrayNode) tools.get(0).path("configs"))
                     .add(
                             ConfigurationStore.JSON.valueToTree(

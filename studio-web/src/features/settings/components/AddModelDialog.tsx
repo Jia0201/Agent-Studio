@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   ArrowLeft,
   Check,
-  Plus,
   Search,
   SlidersHorizontal,
   Sparkles,
@@ -28,7 +27,6 @@ import {
   supportedOperations,
   type Actor,
 } from '@/shared/api/client';
-import { clientUuid } from '@/shared/lib/uuid';
 import {
   Button,
   Dialog,
@@ -42,11 +40,12 @@ import {
 } from '@/shared/ui';
 import {
   PROTOCOLS,
-  catalogSelectableModels,
+  catalogOperations,
   type Catalog,
   type CatalogProvider,
 } from '../types';
 import { EndpointFields } from './EndpointFields';
+import { LiveProviderModels } from './LiveProviderModels';
 
 type AddMode = 'preset' | 'custom';
 
@@ -69,13 +68,6 @@ export function AddModelDialog({
   const [search, setSearch] = useState('');
   const [capability, setCapability] = useState('');
   const [selectedPreset, setSelectedPreset] = useState<CatalogProvider>();
-
-  // Preset quick-setup state
-  const [profileId, setProfileId] = useState('default');
-  const [workspaceId, setWorkspaceId] = useState('');
-  const [presetApiKey, setPresetApiKey] = useState('');
-  const [selectedModelIds, setSelectedModelIds] = useState<string[]>([]);
-  const [idempotencyKey, setIdempotencyKey] = useState(clientUuid);
 
   // Custom model form state
   const [name, setName] = useState('');
@@ -100,13 +92,11 @@ export function AddModelDialog({
   const requestLock = useRef(false);
 
   useEffect(() => {
-    if (!open) return;
+    if (open) return;
     setMode('preset');
     setSearch('');
     setCapability('');
     setSelectedPreset(undefined);
-    setPresetApiKey('');
-    setWorkspaceId('');
     setName('');
     setModelId('');
     setProtocol('openai');
@@ -120,49 +110,15 @@ export function AddModelDialog({
     setEndpointConfig({});
     setEndpointOperation('chat');
     setError('');
-    setIdempotencyKey(clientUuid());
   }, [open]);
-
-  const openPreset = (provider: CatalogProvider) => {
-    const models = catalogSelectableModels(provider);
-    setSelectedPreset(provider);
-    setProfileId(provider.connectionProfiles?.[0]?.id ?? 'default');
-    setWorkspaceId('');
-    setPresetApiKey('');
-    setSelectedModelIds(models.map((item) => item.id));
-    setIdempotencyKey(clientUuid());
-    setError('');
-  };
 
   const presetCards = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return (
-      catalog?.providers.filter((provider) => {
-        const selectable = catalogSelectableModels(provider);
-        const matchesQuery =
-          !q ||
-          `${provider.name} ${provider.id} ${selectable.map((m) => `${m.displayName} ${m.id}`).join(' ')}`
-            .toLowerCase()
-            .includes(q);
-        const matchesCap =
-          !capability ||
-          selectable.some((model) => model.operations.includes(capability));
-        return matchesQuery && matchesCap;
-      }) ?? []
-    );
+    return catalog?.providers.filter((provider) =>
+      `${provider.name} ${provider.id}`.toLowerCase().includes(q) &&
+      (!capability || catalogOperations(provider).includes(capability))
+    ) ?? [];
   }, [catalog, search, capability]);
-
-  const activePresetModels = useMemo(
-    () => (selectedPreset ? catalogSelectableModels(selectedPreset) : []),
-    [selectedPreset]
-  );
-
-  const selectedProfile = selectedPreset?.connectionProfiles?.find(
-    (profile) => profile.id === profileId
-  );
-  const needsWorkspaceId = Boolean(
-    selectedProfile?.requiredInputs.includes('workspaceId')
-  );
 
   const possibleOperations = supportedOperations[protocol];
 
@@ -176,39 +132,6 @@ export function AddModelDialog({
       }
       return [...prev, op];
     });
-  };
-
-  const submitPreset = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!selectedPreset || requestLock.current) return;
-    if (selectedModelIds.length === 0) {
-      setError('请至少选择一个要添加的模型');
-      return;
-    }
-    requestLock.current = true;
-    setBusy(true);
-    setError('');
-    try {
-      const result = await post<{ deploymentIds: string[] }>(
-        `/provider-catalog/${selectedPreset.id}/import`,
-        {
-          profileId,
-          workspaceId: workspaceId.trim() || undefined,
-          apiKey: presetApiKey.trim(),
-          modelIds: selectedModelIds,
-          idempotencyKey,
-        }
-      );
-      await onSaved(
-        `已添加 ${result.deploymentIds.length} 个 ${selectedPreset.name} 模型`
-      );
-      onOpenChange(false);
-    } catch (cause) {
-      setError(errorText(cause));
-    } finally {
-      requestLock.current = false;
-      setBusy(false);
-    }
   };
 
   const submitCustom = async (event: FormEvent) => {
@@ -323,8 +246,8 @@ export function AddModelDialog({
               <div className="search-field">
                 <Search />
                 <Input
-                  aria-label="搜索常用模型"
-                  placeholder="搜索模型名称或服务，如 DeepSeek、Qwen、Claude…"
+                  aria-label="搜索厂商"
+                  placeholder="搜索厂商，如 DeepSeek、Qwen、Claude…"
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
                 />
@@ -344,7 +267,7 @@ export function AddModelDialog({
             <ErrorMessage message={catalogError} />
             {!catalog && !catalogError ? (
               <p className="hint" role="status">
-                正在加载常用模型列表…
+                正在加载厂商列表…
               </p>
             ) : (
               <div className="preset-grid">
@@ -376,21 +299,13 @@ export function AddModelDialog({
                   </button>
                 )}
                 {presetCards.map((provider) => {
-                  const selectable = catalogSelectableModels(provider);
-                  const ops = [
-                    ...new Set(selectable.flatMap((model) => model.operations)),
-                  ];
-                  const sampleNames = selectable
-                    .slice(0, 2)
-                    .map((item) => item.displayName)
-                    .join('、');
+                  const ops = catalogOperations(provider);
                   return (
                     <button
                       type="button"
                       key={provider.id}
                       className="preset-card"
-                      disabled={selectable.length === 0}
-                      onClick={() => openPreset(provider)}
+                      onClick={() => setSelectedPreset(provider)}
                     >
                       <div className="preset-card-top">
                         <span className="preset-card-title">
@@ -402,9 +317,7 @@ export function AddModelDialog({
                         </span>
                       </div>
                       <p className="preset-card-desc">
-                        {selectable.length > 0
-                          ? `含 ${selectable.length} 个推荐模型：${sampleNames}${selectable.length > 2 ? ' 等' : ''}`
-                          : '暂未提供可直接启用的模型'}
+                        填写 API Key 后自动获取最新模型
                       </p>
                       <div className="preset-card-caps">
                         {ops.length > 0 ? (
@@ -423,7 +336,7 @@ export function AddModelDialog({
               </div>
             )}
             {catalog && presetCards.length === 0 && (
-              <Empty title="没有找到匹配的模型">
+              <Empty title="没有找到匹配的厂商">
                 <Button
                   variant="default"
                   onClick={() => {
@@ -438,114 +351,16 @@ export function AddModelDialog({
           </div>
         )}
 
-        {mode === 'preset' && selectedPreset && (
-          <form
-            id="preset-model-form"
-            className="model-dialog-body"
-            onSubmit={(event) => void submitPreset(event)}
-          >
-            <fieldset className="preset-config-stack interaction-fieldset" disabled={busy}>
-              {selectedPreset.connectionProfiles &&
-                selectedPreset.connectionProfiles.length > 1 && (
-                  <Field label="接入线路">
-                    <Select
-                      aria-label="接入线路"
-                      value={profileId}
-                      onValueChange={setProfileId}
-                    >
-                      {selectedPreset.connectionProfiles.map((profile) => (
-                        <option key={profile.id} value={profile.id}>
-                          {profile.name}
-                        </option>
-                      ))}
-                    </Select>
-                  </Field>
-                )}
-              {needsWorkspaceId && (
-                <Field label="业务空间 ID">
-                  <Input
-                    aria-label="业务空间 ID"
-                    required
-                    maxLength={100}
-                    placeholder="填写对应云服务业务空间 ID"
-                    value={workspaceId}
-                    onChange={(event) => setWorkspaceId(event.target.value)}
-                  />
-                </Field>
-              )}
-              <Field
-                label="API Key"
-                hint="仅在保存时加密存储，保存后不回显明文；不会在保存时发起计费请求。"
-              >
-                <Input
-                  aria-label="API Key"
-                  type="password"
-                  autoComplete="new-password"
-                  required
-                  minLength={4}
-                  maxLength={8192}
-                  placeholder="粘贴你的 API Key"
-                  value={presetApiKey}
-                  onChange={(event) => setPresetApiKey(event.target.value)}
-                />
-              </Field>
-
-              <div className="preset-model-picker">
-                <div className="preset-model-picker-header">
-                  <span>
-                    选择要添加的模型（已选 {selectedModelIds.length}/
-                    {activePresetModels.length}）
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setSelectedModelIds(
-                        selectedModelIds.length === activePresetModels.length
-                          ? []
-                          : activePresetModels.map((item) => item.id)
-                      )
-                    }
-                  >
-                    {selectedModelIds.length === activePresetModels.length
-                      ? '取消全选'
-                      : '全选'}
-                  </button>
-                </div>
-                <div className="preset-model-list">
-                  {activePresetModels.map((model) => {
-                    const checked = selectedModelIds.includes(model.id);
-                    return (
-                      <label key={model.id} className="preset-model-row">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={(event) =>
-                            setSelectedModelIds((prev) =>
-                              event.target.checked
-                                ? [...prev, model.id]
-                                : prev.filter((item) => item !== model.id)
-                            )
-                          }
-                        />
-                        <span className="preset-model-row-info">
-                          <strong>{model.displayName}</strong>
-                          <small>{model.id}</small>
-                        </span>
-                        <span className="preset-model-row-ops">
-                          {model.operations.map((op) => (
-                            <span key={op}>
-                              {operationLabels[op as Operation] ?? op}
-                            </span>
-                          ))}
-                        </span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-              <ErrorMessage message={error} />
-            </fieldset>
-          </form>
+        {open && mode === 'preset' && selectedPreset && (
+          <LiveProviderModels
+            key={`${actor.userId}:${actor.workspaceId}:${selectedPreset.id}`}
+            provider={selectedPreset}
+            busy={busy}
+            setBusy={setBusy}
+            onBack={() => setSelectedPreset(undefined)}
+            onCancel={() => onOpenChange(false)}
+            onSaved={onSaved}
+          />
         )}
 
         {mode === 'custom' && (
@@ -765,58 +580,27 @@ export function AddModelDialog({
           </form>
         )}
 
-        {(selectedPreset || mode === 'custom') && (
+        {mode === 'custom' && (
           <footer className="model-dialog-footer">
-            {mode === 'preset' && selectedPreset && (
-              <Button
-                disabled={busy}
-                onClick={() => {
-                  setSelectedPreset(undefined);
-                  setError('');
-                }}
-              >
-                返回选择
-              </Button>
-            )}
-            <span className="spacer" />
             <Button disabled={busy} onClick={() => onOpenChange(false)}>
               取消
             </Button>
-            {mode === 'preset' && selectedPreset ? (
-              <Button
-                type="submit"
-                form="preset-model-form"
-                variant="default"
-                loading={busy}
-                loadingLabel="添加中…"
-                disabled={
-                  busy ||
-                  !presetApiKey.trim() ||
-                  selectedModelIds.length === 0 ||
-                  (needsWorkspaceId && !workspaceId.trim())
-                }
-              >
-                <Plus />
-                添加 {selectedModelIds.length} 个模型
-              </Button>
-            ) : (
-              <Button
-                type="submit"
-                form="custom-model-form"
-                variant="default"
-                loading={busy}
-                loadingLabel="保存中…"
-                disabled={
-                  busy ||
-                  !name.trim() ||
-                  !modelId.trim() ||
-                  !baseUrl.trim() ||
-                  !apiKey.trim()
-                }
-              >
-                保存模型
-              </Button>
-            )}
+            <Button
+              type="submit"
+              form="custom-model-form"
+              variant="default"
+              loading={busy}
+              loadingLabel="保存中…"
+              disabled={
+                busy ||
+                !name.trim() ||
+                !modelId.trim() ||
+                !baseUrl.trim() ||
+                !apiKey.trim()
+              }
+            >
+              保存模型
+            </Button>
           </footer>
         )}
       </DialogContent>

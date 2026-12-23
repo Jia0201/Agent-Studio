@@ -11,8 +11,8 @@ import {
 import { StudioBrandMark } from '@/layout/AgentSidebar';
 import { StudioLayout } from '@/layout/StudioLayout';
 import { HOME_HREF } from '@/router';
-import { ApiError, errorText, type Actor } from '@/shared/api/client';
-import { Button, ErrorMessage } from '@/shared/ui';
+import { ApiError, type Actor } from '@/shared/api/client';
+import { StudioQueryError } from '@/shared/ui';
 
 export function App() {
   const client = useQueryClient();
@@ -145,14 +145,7 @@ export function App() {
   ) {
     return (
       <main className="boot-state auth-error">
-        <ErrorMessage message={`登录状态验证失败：${errorText(actor.error)}`} />
-        <Button
-          loading={actor.isFetching}
-          loadingLabel="验证中…"
-          onClick={() => void actor.refetch()}
-        >
-          重新验证
-        </Button>
+        <StudioQueryError error={actor.error} retry={() => actor.refetch()} label="重新验证" />
       </main>
     );
   }

@@ -17,6 +17,7 @@ public class ObservabilityProperties implements org.springframework.beans.factor
     private int maxRequestBytes = readInt("STUDIO_OBS_MAX_REQUEST_BYTES", 4 * 1024 * 1024);
     private String principalsFile = readEnv("STUDIO_OBS_PRINCIPALS_FILE", "");
     private String proxySecret = readEnv("STUDIO_OBS_PROXY_SECRET", "");
+    private String turnSecret = readEnv("STUDIO_OBS_TURN_SECRET", "");
     private String ingestTokenSha256 = readEnv("STUDIO_OBS_INGEST_TOKEN_SHA256", "");
     private double latencyThresholdMs = readDouble("STUDIO_OBS_LATENCY_THRESHOLD_MS", 15000.0);
     private int tokenSpikeThreshold = readInt("STUDIO_OBS_TOKEN_SPIKE_THRESHOLD", 25000);
@@ -149,6 +150,8 @@ public class ObservabilityProperties implements org.springframework.beans.factor
     public void setPrincipalsFile(String principalsFile) { this.principalsFile = principalsFile; }
     public String getProxySecret() { return proxySecret; }
     public void setProxySecret(String proxySecret) { this.proxySecret = proxySecret; }
+    public String getTurnSecret() { return turnSecret; }
+    public void setTurnSecret(String turnSecret) { this.turnSecret = turnSecret == null ? "" : turnSecret.strip(); }
     public String getIngestTokenSha256() { return ingestTokenSha256; }
     public void setIngestTokenSha256(String ingestTokenSha256) { this.ingestTokenSha256 = ingestTokenSha256; }
     public double getLatencyThresholdMs() { return latencyThresholdMs; }

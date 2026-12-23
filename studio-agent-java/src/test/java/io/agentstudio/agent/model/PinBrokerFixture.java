@@ -15,6 +15,7 @@ import org.junit.jupiter.api.extension.ExtensionContext;
 public final class PinBrokerFixture implements AfterEachCallback {
     private static final String TOKEN = "controlled-model-resolver-test-only";
     private final Map<String, byte[]> replies = new ConcurrentHashMap<>();
+    private final Map<String, byte[]> credentials = new ConcurrentHashMap<>();
     private HttpServer server;
 
     public String register(byte[] data) throws Exception {
@@ -25,6 +26,15 @@ public final class PinBrokerFixture implements AfterEachCallback {
 
     public void corrupt(String hash) {
         replies.put(hash, new byte[]{'{', '}'});
+    }
+
+    /** A platform-version pin uses a separate credential endpoint, just like the live broker. */
+    public String registerWithCredential(byte[] data, String fixtureKey) throws Exception {
+        String pin = register(data);
+        String fingerprint = pin.substring("studio:".length());
+        credentials.put(fingerprint, new com.fasterxml.jackson.databind.ObjectMapper()
+                .writeValueAsBytes(Map.of("fingerprint", fingerprint, "apiKey", fixtureKey)));
+        return pin;
     }
 
     public Function<String, String> environment(Function<String, String> base) throws IOException {
@@ -39,6 +49,8 @@ public final class PinBrokerFixture implements AfterEachCallback {
                     String path = exchange.getRequestURI().getPath();
                     byte[] response = path.matches("/internal/agent-models/[a-f0-9]{64}/pin")
                             ? replies.get(path.split("/")[3]) : null;
+                    if (path.matches("/internal/agent-models/[a-f0-9]{64}"))
+                        response = credentials.get(path.split("/")[3]);
                     if (response == null) {
                         exchange.sendResponseHeaders(404, -1);
                         return;

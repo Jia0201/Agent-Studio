@@ -2,7 +2,7 @@
 
 所有现有及后续软件项目统一放在本目录，以 `project/` 为唯一 Git 仓库根目录。
 沿用原 `studio` 的 Git 历史和远程配置，当前改造分支为 `studio-v2`。
-各项目仍独立构建和部署，但不再创建嵌套 Git 仓库；依赖和运行数据不纳入版本管理。
+Java 后端由根 Maven 工程统一构建，服务可独立部署。依赖和运行数据不纳入版本管理。
 
 ```text
 project/
@@ -51,6 +51,7 @@ project/
 
 | 项目 | 在 Agent Studio 中的用途 |
 |---|---|
+| [Lobe Icons](https://github.com/lobehub/lobe-icons) | 模型管理卡片使用 `@lobehub/icons-static-svg` 1.107.0 的 10 个本地图标，OpenAI 和小米 MiMo 使用自定义配色。[MIT 许可](studio-web/public/licenses/lobe-icons.txt)。 |
 | [PDF.js](https://github.com/mozilla/pdf.js) | Skills 物料的 PDF 文字提取和扫描页渲染，Apache-2.0。 |
 | [Apache PDFBox](https://github.com/apache/pdfbox) | Java 平台按页提取知识库 PDF 中的文字并保留页码，Apache-2.0。 |
 | [zip.js](https://github.com/gildas-lormeau/zip.js) | 浏览器内解包 ZIP、DOCX 和 XLSX，BSD-3-Clause。 |
@@ -60,10 +61,12 @@ project/
 | [Model Context Protocol Java SDK](https://github.com/modelcontextprotocol/java-sdk) | MCP 客户端、服务传输和工具协议实现。 |
 | [Apache Maven](https://github.com/apache/maven) 与 [Maven Wrapper](https://github.com/apache/maven-wrapper) | 多模块构建及固定工具版本。参考 [贡献指南](https://github.com/apache/maven/blob/master/CONTRIBUTING.md) 组织分模块测试和完整回归。 |
 | [Spring Boot](https://github.com/spring-projects/spring-boot) | Java 平台启动、配置、Bean 生命周期和可执行包，另参考其贡献指南。 |
-| [MyBatis-Plus](https://github.com/baomidou/mybatis-plus) | Java 平台资源明细映射、条件构造与 MySQL 分页。 |
+| [MyBatis-Plus](https://github.com/baomidou/mybatis-plus) | Java 平台与评测的数据映射、条件构造和 MySQL 分页。 |
+| [MyBatis-Spring](https://github.com/mybatis/spring) | 评测通过 SqlSessionTemplate 参与 Spring JDBC 事务，沿用 Apache-2.0 许可。 |
 | [Logback](https://github.com/qos-ch/logback) 与 [SLF4J](https://github.com/qos-ch/slf4j) | 请求关联、分级记录、文件滚动和异步访问日志。 |
 | [MADR](https://github.com/adr/madr/blob/develop/template/adr-template-minimal.md) | 参考其决策记录结构，补充验证与回退。 |
 | [google-java-format](https://github.com/google/google-java-format) | 用 AOSP 风格统一 Java 源码格式。 |
+| [f/prompts.chat](https://github.com/f/prompts.chat/blob/main/prompts.csv) | 从提示词集选取 20 个场景，改写为带变量的中文模板。提示词数据采用 [CC0 1.0](https://github.com/f/prompts.chat/blob/main/LICENSE)。 |
 | [Ruff](https://github.com/astral-sh/ruff) | Skills 的 Python 静态检查与格式化。 |
 | [OWASP Cheat Sheet Series](https://github.com/OWASP/CheatSheetSeries) | 感谢 OWASP 社区提供凭据保管、授权与接口保护指南，供安全检查与部署设计参考。 |
 | [Pi Coding Agent](https://github.com/earendil-works/pi) | 感谢 Pi 维护者提供会话树、分支与上下文压缩。执行网关使用 1.10.0 官方 SDK，见 [Pi 原生进程](studio-agent-java/pi-native/README.md)。 |

@@ -55,6 +55,38 @@ class JdbcTimingTest {
     }
 
     @Test
+    void savePhasesSeparateDriverMethodsFromTransactionsAndNeverCollectParameters() throws Exception {
+        try (var timing = JdbcTiming.begin();
+                var connection = JdbcTiming.borrow(source());
+                var statement = connection.createStatement()) {
+            JdbcTiming.savePhase(JdbcTiming.SavePhase.WRITE);
+            assertFalse(timing.fields().contains("agentSave"));
+            statement.executeQuery("SELECT 'private'").close();
+            JdbcTiming.beginAgentSave();
+            statement.execute("CREATE TABLE fixture (n INT)");
+            JdbcTiming.savePhase(JdbcTiming.SavePhase.WRITE);
+            connection.setAutoCommit(false);
+            statement.executeUpdate("INSERT INTO fixture VALUES (1)");
+            statement.executeLargeUpdate("INSERT INTO fixture VALUES (2)");
+            statement.addBatch("INSERT INTO fixture VALUES (3)");
+            statement.addBatch("INSERT INTO fixture VALUES (4)");
+            statement.executeBatch();
+            statement.addBatch("INSERT INTO fixture VALUES (5)");
+            statement.executeLargeBatch();
+            JdbcTiming.savePhase(JdbcTiming.SavePhase.COMMIT);
+            connection.commit();
+            JdbcTiming.finishAgentSave();
+            var fields = timing.fields();
+            assertTrue(fields.matches(".*agentSavePhasesUsQWBO=AUTH:[0-9]+/1/0/0/0,REQUEST:[0-9]+/0/0/0/1,"
+                    + "WRITE:[0-9]+/0/2/2/0,COMMIT:[0-9]+/0/0/0/0"));
+            assertTrue(fields.contains("dbCommitAttempts=1 dbRollbackAttempts=0 "));
+            assertEquals(6, timing.statements());
+            assertFalse(fields.contains("private"));
+            assertFalse(fields.contains("fixture"));
+        }
+    }
+
+    @Test
     void returnsTheSamePhysicalConnectionToThePoolAfterAnAbortedTransaction() throws Exception {
         var source = source();
         var config = new HikariConfig();

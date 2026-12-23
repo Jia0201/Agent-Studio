@@ -4,6 +4,7 @@ import io.agentstudio.observability.config.ObservabilityProperties;
 import io.agentstudio.observability.model.ObsDomainModels.EvaluationData;
 import io.agentstudio.observability.model.ObsDomainModels.SpanData;
 import io.agentstudio.observability.security.ScopeSecurityFilter;
+import io.agentstudio.observability.security.TurnAccess;
 import io.agentstudio.observability.service.ObservabilityIngestService;
 import io.agentstudio.observability.service.ObservabilityQueryService;
 import io.agentstudio.observability.service.OtlpNormalizer;
@@ -97,8 +98,12 @@ public class TelemetryController {
     }
 
     @PostMapping("/v1/spans")
-    public Map<String, Object> ingestDirectSpans(@RequestBody Map<String, Object> body) {
-        List<SpanData> spans = normalizer.parseDirectSpans(body, properties);
+    public Map<String, Object> ingestDirectSpans(HttpServletRequest request, @RequestBody byte[] body) {
+        if (body.length > properties.getMaxRequestBytes()) {
+            throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "REQUEST_TOO_LARGE");
+        }
+        boolean signedTurn = TurnAccess.verifyIngest(properties, request, body);
+        List<SpanData> spans = normalizer.parseDirectBatch(body, properties, signedTurn);
         int anomalies = ingestService.ingest(spans, List.of(), List.of(), List.of());
         return Map.of("ingested", Map.of("spans", spans.size(), "anomalies", anomalies));
     }

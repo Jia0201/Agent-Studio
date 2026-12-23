@@ -19,6 +19,12 @@
   - 完整兼容 `studio-platform-java` `ObservabilityClient` 的 HMAC-SHA256 签名只读校验（±60s 防重放窗口、有界 Nonce 缓存、`X-Studio-Tenant` / `X-Studio-Workspace` / `X-Studio-Read-Only: 1` 响应头）。
   - 生产环境强制开启凭据与 MySQL 校验（Fail-Closed），未授权或跨空间请求一律拒绝。
 
+## 调试对话正文
+
+工作台平台与观测服务配置相同的独立 `STUDIO_OBS_TURN_SECRET`，并沿用空间采集绑定和只读代理签名。当前空间有效成员可检索本空间调试轮次的脱敏提问和最终回复。未配置专用密钥时不采集、不检索、不展示此类正文。评测回溯、普通采集凭据和外部读取凭据没有正文权限。
+
+每轮使用所在链路的明细分表和既有预览列。列表每个字段最多返回 512 字符，详情和检索使用 `STUDIO_OBS_MAX_PAYLOAD_CHARS` 限制内的脱敏内容，默认每个字段 16,000 字符。通用采集开关保持关闭。详见[签名和读写契约](../studio-contracts/docs/observability-access.md#工作台调试对话正文)。
+
 ## 构建与运行
 
 开发、共享预览和生产的可执行包都要求独立的 MySQL 8.0 观测库。H2 仅由 Maven 测试在隔离的 Spring 测试上下文中使用，未打入运行包。缺少 MySQL 配置、数据库连接失败或结构不完整都会阻止启动。

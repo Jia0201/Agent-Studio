@@ -87,15 +87,16 @@ class SkillExecutionTest {
         assertThrows(ConfigurationStore.Failure.class, () -> enabled.freezeDefinition(owner, team));
         var compiler = runtime.compiler().skillScripts(scripts);
         var compiled = compiler.compile(owner, saved);
-        assertEquals(1, compiled.path("definitionFiles").size());
+        assertTrue(compiled.path("definitionFiles").has("skills/order_policy/SKILL.md"));
         var bindings = JSON.readTree(compiled.path("definitionFiles").path(SkillScripts.FILE).asText());
         assertEquals(1, bindings.size());
         assertEquals(5, bindings.get(0).size());
         assertEquals(request.path("resourceVersionId"), bindings.at("/0/resourceVersionId"));
         assertEquals(input.path("packageHash"), bindings.at("/0/packageHash"));
         assertEquals("order_policy", bindings.at("/0/name").asText());
-        assertTrue(compiled.path("skills").isEmpty());
-        for (var tool : compiled.at("/tools/0/configs")) assertFalse(tool.path("enabled").asBoolean());
+        assertEquals(1, compiled.path("skills").size());
+        for (var tool : compiled.at("/tools/0/configs"))
+            assertEquals("load_skill_through_path".equals(tool.path("name").asText()), tool.path("enabled").asBoolean());
         assertEquals(compiled, compiler.compile(owner, saved));
         assertThrows(ConfigurationStore.Failure.class, () -> runtime.compiler().compile(owner, saved));
         fixture.policy.put("timeoutSeconds", 20);
@@ -202,14 +203,14 @@ class SkillExecutionTest {
     }
 
     @Test
-    void workspacePublishesOnlyReviewedBytesAndReadsBackTheSamePackage() throws Exception {
+    void agentChoosesPathAtExecutionAndOnlyApprovedBytesReachSandbox() throws Exception {
         String tool = System.getProperty("studio.test.ruff", "");
         Assumptions.assumeFalse(tool.isBlank(), "Pinned Ruff path required for workspace publication");
         var checks = new SkillWorkspaceChecks(Path.of(tool), Set.of("STUDIO_INPUT"), true);
         var workspace = new SkillWorkspaceApi(fixture.resources, runtime.storage, checks, scripts);
         var doc = input.deepCopy();
         doc.remove(List.of("instructions", "packageHash", "idempotencyKey"));
-        doc.put("skillType", "script").put("pythonTarget", "py311");
+        doc.remove(List.of("entrypoint", "policyVersionId"));
         var draft = workspace.save(fixture.actor, null, doc, "draft");
         String skill = draft.path("id").asText();
         var state = workspace.detail(fixture.actor, skill);
@@ -217,17 +218,81 @@ class SkillExecutionTest {
         var publish = JSON.createObjectNode().put("expectedRevision", "1")
                 .put("contentDigest", state.path("contentDigest").asText());
         var result = workspace.publish(fixture.actor, skill, publish, "publish");
-        assertEquals("sandbox", result.path("executionMode").asText());
+        assertFalse(result.has("executionMode"));
         assertEquals(result, workspace.publish(fixture.actor, skill, publish, "publish"));
-        var archive = packages.get(fixture.actor, result.path("versionId").asText());
-        assertEquals(input.path("files"), archive.path("files"));
-        assertEquals(input.path("packageHash"), archive.path("packageHash"));
-        assertEquals("py311", workspace.history(fixture.actor, skill, 1L).path("pythonTarget").asText());
-        doc.withArray("files").set(1, fixture.file("scripts/main.py", "print(1)\n"));
-        var changed = workspace.save(fixture.actor, null, doc, "changed");
-        publish.set("contentDigest", changed.path("contentDigest"));
-        assertEquals("SKILL_VALIDATION_FAILED", assertThrows(ConfigurationStore.Failure.class, () ->
-                workspace.publish(fixture.actor, changed.path("id").asText(), publish, "reject")).getMessage());
+        var version = workspace.history(fixture.actor, skill, 1L);
+        assertFalse(version.has("skillType"));
+        assertFalse(version.has("entrypoint"));
+        assertEquals(state.path("files"), version.path("files"));
+        var owner = fixture.actor.principal();
+        var config = runtime.configuration(result, "workspace");
+        var compiled = runtime.compiler().skillScripts(scripts).compile(owner, config);
+        var files = compiled.path("definitionFiles");
+        var bindings = JSON.readTree(files.path(SkillScripts.FILE).asText());
+        assertTrue(bindings.at("/0/selectPath").booleanValue());
+        assertEquals(input.path("packageHash"), bindings.at("/0/packageHash"));
+        assertTrue(files.path("skills/order_policy/SKILL.md").asText().contains("scripts/main.py"));
+        assertFalse(files.toString().contains("not executed"));
+        assertEquals(compiled, runtime.compiler().skillScripts(scripts).compile(owner, config));
+        fixture.db.tx(c -> update(c, """
+                UPDATE studio_agent_session_view SET agent_id=?
+                 WHERE official_runtime_session_id=?
+                """, config.path("id").asText(), request.path("officialRuntimeSessionId").asText()));
+        request.set("resourceVersionId", result.get("versionId"));
+        var execution = new SkillExecution(packages, scripts, spec -> {
+            calls.incrementAndGet();
+            assertEquals("scripts/main.py", spec.path("entrypoint").asText());
+            assertEquals(input.path("files"), spec.path("files"));
+            assertEquals("test", spec.at("/input/sample").asText());
+            return "ok";
+        });
+        var args = request.putObject("input");
+        args.putObject("input").put("sample", "test");
+        for (String invalid : List.of("../outside.py", "SKILL.md", "missing.py")) {
+            args.put("path", invalid);
+            assertThrows(ConfigurationStore.Failure.class, () -> execution.execute(request));
+        }
+        assertEquals(0, calls.get());
+        args.put("path", "scripts/main.py");
+        assertEquals("ok", execution.execute(request));
+        assertEquals("ok", execution.execute(request));
+        assertEquals(1, calls.get());
+        policyFile.withArray("approvals").removeAll();
+        var revoked = new SkillScripts(policyFile);
+        assertThrows(ConfigurationStore.Failure.class, () -> new SkillExecution(packages, revoked,
+                spec -> fail("revoked")).execute(request));
+        assertThrows(ConfigurationStore.Failure.class, () -> runtime.compiler().skillScripts(revoked)
+                .compile(owner, config));
+    }
+
+    @Test
+    void workspaceWithTwoScriptsHasNoDefaultPathAndAcceptsEitherOnlyWhenGranted() throws Exception {
+        var policy = policyFile.deepCopy();
+        policy.remove("approvals");
+        policy.put("defaultSandboxPolicyId", fixture.policy.path("id").asText());
+        var shared = new SkillScripts(policy);
+        var owner = fixture.actor.principal();
+        var skill = JSON.createObjectNode().put("type", "skill").put("name", "numbers");
+        var manifest = skill.putObject("manifest").put("name", "numbers")
+                .put("description", "Example").put("workspaceArchiveHash", "a".repeat(64));
+        var files = input.withArray("files").deepCopy();
+        files.add(fixture.file("scripts/second.py", "print(2)\n"));
+        manifest.set("files", SkillWorkspaceFiles.index(SkillWorkspaceFiles.normalize(files)));
+        shared.freezeEnvironment(owner, manifest);
+        assertFalse(manifest.has("entrypoint"));
+        assertFalse(manifest.has("executionMode"));
+        String digest = io.agentstudio.platform.identity.Passwords.digest(json(skill));
+        skill.put("contentHash", digest).put("versionId", id());
+        var args = JSON.createObjectNode();
+        args.putObject("input");
+        assertThrows(ConfigurationStore.Failure.class, () -> shared.selectedPolicy(owner, skill, args));
+        for (String path : List.of("scripts/main.py", "scripts/second.py")) {
+            args.put("path", path);
+            assertEquals(fixture.policy, shared.selectedPolicy(owner, skill, args));
+            assertThrows(ConfigurationStore.Failure.class, () -> scripts.selectedPolicy(owner, skill, args));
+        }
+        args.put("path", "scripts/missing.py");
+        assertThrows(ConfigurationStore.Failure.class, () -> shared.selectedPolicy(owner, skill, args));
     }
 
     @Test

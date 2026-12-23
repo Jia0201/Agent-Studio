@@ -10,6 +10,7 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 
 import io.agentstudio.eval.config.EvalProperties;
+import io.agentstudio.eval.context.EvalScope;
 import io.agentstudio.eval.engine.EvalMetrics;
 import io.agentstudio.eval.engine.ExperimentEngine;
 import io.agentstudio.eval.engine.GraderEngine;
@@ -17,8 +18,8 @@ import io.agentstudio.eval.engine.SkillEvalEngine;
 import io.agentstudio.eval.engine.SuiteImporter;
 import io.agentstudio.eval.engine.TelemetryEmitter;
 import io.agentstudio.eval.engine.TemplateCatalog;
+import io.agentstudio.eval.error.EvalApiException;
 import io.agentstudio.eval.persistence.EvalRepository;
-import io.agentstudio.eval.persistence.EvalScope;
 import io.agentstudio.eval.persistence.entity.EvalHumanReviewEntity;
 import io.agentstudio.eval.security.EvalAccessGuard;
 import io.agentstudio.eval.security.SecretScrubber;
@@ -137,7 +138,7 @@ public class EvalHttpHandler implements HttpHandler {
         }
 
         EvalScope scope = extractScope(exchange);
-        List<String> runtimeSecrets = runtimeSecrets();
+        List<String> runtimeSecrets = properties.redactionSecrets();
 
         // --- Graders & Templates ---
         if ("GET".equals(method) && "/v1/graders".equals(path)) {
@@ -501,20 +502,6 @@ public class EvalHttpHandler implements HttpHandler {
                 header(exchange, "X-Studio-User-Id"));
     }
 
-    private List<String> runtimeSecrets() {
-        List<String> list = new ArrayList<>();
-        for (String s :
-                List.of(
-                        properties.judgeApiKey(),
-                        properties.platformToken(),
-                        properties.observabilityToken(),
-                        properties.observationReadSecret(),
-                        properties.secret("STUDIO_EVAL_DB_PASSWORD"))) {
-            if (s != null && !s.isEmpty()) list.add(s);
-        }
-        return list;
-    }
-
     private ObjectNode readJsonObject(HttpExchange exchange) throws IOException {
         int maxBytes = properties.maxRequestBytes();
         byte[] bytes;
@@ -550,6 +537,11 @@ public class EvalHttpHandler implements HttpHandler {
 
     private void applyBaseHeaders(HttpExchange exchange) {
         Headers resp = exchange.getResponseHeaders();
+        // The platform deliberately never retries a submitted evaluation. Tell its
+        // loopback client to retire this socket before HttpServer's shorter idle timeout.
+        if (exchange.getRemoteAddress().getAddress().isLoopbackAddress()) {
+            resp.set("Connection", "close");
+        }
         resp.set("Cache-Control", "private, no-store");
         resp.set("X-Content-Type-Options", "nosniff");
         String origin = header(exchange, "Origin");

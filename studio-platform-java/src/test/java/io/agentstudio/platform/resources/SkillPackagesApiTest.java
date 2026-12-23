@@ -127,7 +127,7 @@ public class SkillPackagesApiTest {
         var read = api.get(actor, saved.path("versionId").asText());
         assertEquals(input.path("files"), read.path("files"));
         assertEquals(input.path("packageHash"), read.path("packageHash"));
-        assertEquals("sandbox", read.path("executionMode").asText());
+        assertFalse(read.has("executionMode"));
         assertTrue(
                 objects.keySet()
                         .iterator()

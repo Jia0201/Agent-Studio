@@ -1,3 +1,4 @@
+import { serviceUnavailable } from './errorMessage';
 import { api } from './client';
 import { controlledSessionMode, type SessionIsolationMode } from '@agent-studio/contracts/legacy/agent/sandbox';
 
@@ -117,17 +118,16 @@ export const FALLBACK_RUNTIMES: AgentRuntimesPayload = {
 const RUNTIME_BASE = '/agent-runtime/api/v1/runtimes';
 
 async function parseJson<T>(response: Response): Promise<T> {
-  const data = (await response.json()) as T & { error?: string };
-  if (!response.ok) {
-    throw new Error(data.error ?? `底座服务请求失败 (${response.status})`);
-  }
-  return data;
+  if (!response.ok) throw new Error(serviceUnavailable);
+  return response.json() as Promise<T>;
 }
 
-export async function fetchAgentRuntimes(signal?: AbortSignal): Promise<{
+export type AgentRuntimeCatalog = {
   payload: AgentRuntimesPayload;
   connected: boolean;
-}> {
+};
+
+export async function fetchAgentRuntimes(signal?: AbortSignal): Promise<AgentRuntimeCatalog> {
   try {
     const response = await fetch(RUNTIME_BASE, {
       method: 'GET',

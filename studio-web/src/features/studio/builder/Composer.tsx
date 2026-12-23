@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { ArrowUp, FileInput, Hand, Paperclip, ShieldCheck, Zap } from 'lucide-react';
 import { SessionFileNotice, SessionFilePicker, type SessionFileDraft } from '@/shared/ui/SessionFiles';
 import { Tooltip } from '@/shared/ui';
@@ -11,10 +11,10 @@ const draftModes = {
   step: { ...modes.step, icon: Hand },
 };
 
-export function Composer({ initial, value, onValue, mode, onMode, onSend, disabled, focusToken, saving, generating, blocked, children, files }: {
+export function Composer({ initial, value, onValue, mode, onMode, onSend, disabled, focusToken, saving, generating, blocked, files }: {
   files?: SessionFileDraft;
   generating?: boolean;
-  children?: ReactNode; blocked?: boolean; initial?: boolean; value: string; onValue: (value: string) => void; mode: Mode;
+  blocked?: boolean; initial?: boolean; value: string; onValue: (value: string) => void; mode: Mode;
   onMode: (value: Mode) => void; onSend: (value: string) => void; disabled?: boolean; focusToken?: number; saving?: boolean;
 }) {
   const input = useRef<HTMLTextAreaElement>(null);
@@ -68,7 +68,6 @@ export function Composer({ initial, value, onValue, mode, onMode, onSend, disabl
       </Tooltip>
       <ModePicker disabled={disabled || saving} mode={mode} onChange={onMode} choices={draftModes}
         prefix="草稿" title="草稿修改方式" footer="仅控制助手怎样修改草稿，不影响 Agent 运行。新会话沿用上次选择。"/>
-      {children}
       <button className="ab-send" type="submit" aria-label={initial ? '创建 Agent' : '发送补充要求'} disabled={disabled || blocked || reading || files?.reading || !value.trim()}><ArrowUp/></button>
     </div>
   </form>;

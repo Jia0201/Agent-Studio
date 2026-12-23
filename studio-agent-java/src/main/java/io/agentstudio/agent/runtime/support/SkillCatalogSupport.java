@@ -6,10 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import io.agentstudio.agent.runtime.spi.RuntimeAgentSpec;
 
+import java.util.List;
 import java.util.Map;
 
 /**
- * Read-only, in-memory instruction skill loader matching AgentScope's load_skill_through_path
+ * Read-only, in-memory Skill loader matching AgentScope's load_skill_through_path
  * semantics without any host filesystem access.
  */
 public final class SkillCatalogSupport {
@@ -34,7 +35,10 @@ public final class SkillCatalogSupport {
                 .put("description", "Relative file path inside the skill (defaults to SKILL.md).");
         schema.putArray("required").add("skill_name");
 
-        StringBuilder desc = new StringBuilder("Load read-only instruction files for published skills: ");
+        StringBuilder desc = new StringBuilder(
+                "Read SKILL.md first (omit path), then load only needed files by relative path. "
+                        + "Reading does not execute anything. Use a separately authorized sandbox tool "
+                        + "only when the task requires a script. Available Skills: ");
         for (int i = 0; i < spec.skills().size(); i++) {
             if (i > 0) {
                 desc.append(", ");
@@ -43,6 +47,24 @@ public final class SkillCatalogSupport {
         }
         return new OpenAiCompatibleClient.ToolDefinition(
                 LOAD_SKILL_TOOL_NAME, desc.toString(), schema);
+    }
+
+    public static Map<String, Object> pathParameters() {
+        return Map.of("type", "object", "additionalProperties", false, "required", List.of("path", "input"),
+                "properties", Map.of(
+                        "path", Map.of("type", "string", "minLength", 1, "maxLength", 240,
+                                "description", "Exact relative path from this Skill's SKILL.md file list."),
+                        "input", Map.of("type", "object", "description", "JSON input for the chosen script.")));
+    }
+
+    /** Syntax only. The platform must still authorize the file in the pinned package. */
+    public static boolean validSelectionPath(String path) {
+        if (path == null || path.isBlank() || path.length() > 240 || !path.equals(path.strip())
+                || path.contains("\\") || path.contains(":") || path.chars().anyMatch(c -> c < 32 || c == 127))
+            return false;
+        for (String part : path.split("/", -1))
+            if (part.isEmpty() || part.startsWith(".")) return false;
+        return true;
     }
 
     public static String loadSkill(RuntimeAgentSpec spec, JsonNode arguments) {

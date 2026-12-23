@@ -33,6 +33,44 @@ public final class JdbcTiming implements AutoCloseable {
     private StringBuilder phases, serverTiming;
     private int previewChars = -1, deltaCount;
 
+    // PATCH only. AUTH includes admission and dispatch up to the authenticated handler.
+    // The four counts are JDBC execute calls, not row counts or packets. Transactions stay separate.
+    public enum SavePhase {
+        AUTH, REQUEST, API_REPLAY, CURRENT, CANONICAL, VALIDATE, STORE_REPLAY, FREEZE,
+        TX_REPLAY, WRITE, LINKS, RECEIPT, COMMIT, PRELOAD, RESPONSE
+    }
+    private long saveSince = previousMark;
+    private int queries, writes, batches, other;
+    private SavePhase activeSave;
+    private StringBuilder savePhases;
+
+    /** Request log only. Do not include save metrics in the turn Server-Timing header. */
+    public static void beginAgentSave() {
+        var scope = CURRENT.get();
+        if (scope == null) return;
+        scope.savePhases = new StringBuilder(" agentSavePhasesUsQWBO=");
+        scope.activeSave = SavePhase.AUTH;
+        savePhase(SavePhase.REQUEST);
+    }
+
+    public static void savePhase(SavePhase next) {
+        var scope = CURRENT.get();
+        if (scope == null || scope.activeSave == null) return;
+        long now = System.nanoTime();
+        if (scope.activeSave != SavePhase.AUTH) scope.savePhases.append(',');
+        scope.savePhases.append(scope.activeSave).append(':')
+                .append(TimeUnit.NANOSECONDS.toMicros(now - scope.saveSince))
+                .append('/').append(scope.queries).append('/').append(scope.writes)
+                .append('/').append(scope.batches).append('/').append(scope.other);
+        scope.queries = scope.writes = scope.batches = scope.other = 0;
+        scope.saveSince = now;
+        scope.activeSave = next;
+    }
+
+    public static void finishAgentSave() {
+        savePhase(null);
+    }
+
     /** Numeric counts only, scoped to an authorised workbench response. */
     public static void recordReplyCounts(int previewChars, int deltaCount) {
         var scope = CURRENT.get();
@@ -176,6 +214,12 @@ public final class JdbcTiming implements AutoCloseable {
                         return call(statement, proxy, method, args);
                     // Count driver calls, including an entire executeBatch as one call.
                     statements++;
+                    switch (method.getName()) {
+                        case "executeQuery" -> queries++;
+                        case "executeUpdate", "executeLargeUpdate" -> writes++;
+                        case "executeBatch", "executeLargeBatch" -> batches++;
+                        default -> other++;
+                    }
                     long start = System.nanoTime();
                     try {
                         return call(statement, proxy, method, args);
@@ -235,6 +279,7 @@ public final class JdbcTiming implements AutoCloseable {
                 + " dbTransactionMs="
                 + TimeUnit.NANOSECONDS.toMillis(transactionNs)
                 + poolFields()
+                + (savePhases == null ? "" : savePhases.toString())
                 + (phases == null ? "" : phases.toString())
                 + (previewChars < 0 ? "" : " replyPreviewChars=" + previewChars + " deltaCount=" + deltaCount);
     }

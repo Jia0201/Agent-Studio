@@ -124,7 +124,9 @@ final class SkillExecution {
                 RequestFields.revision(text(link, "resource_revision")), lock);
         if (!skill.path("versionId").equals(request.path("resourceVersionId")))
             throw fail(403, "SKILL_VERSION_FORBIDDEN");
-        return new Grant(owner, skill, scripts.policy(owner.principal(), skill));
+        return new Grant(owner, skill, skill.at("/manifest/workspaceArchiveHash").isTextual()
+                ? scripts.selectedPolicy(owner.principal(), skill, request.path("input"))
+                : scripts.policy(owner.principal(), skill));
     }
 
     record Receipt(String actor, String scope, String operation, String digest) {
@@ -220,12 +222,25 @@ final class SkillExecution {
         var receipt = Receipt.of(grant.owner(), request);
         String prior = resources.db.read(c -> replay(c, receipt, false));
         if (prior != null) return prior;
-        var archive = packages.get(grant.owner(), request.path("resourceVersionId").asText());
-        if (!archive.path("contentHash").equals(grant.skill().path("contentHash")))
-            throw fail(409, "SKILL_RESOURCE_HASH_MISMATCH");
+        JsonNode archive;
+        ObjectNode command = request.deepCopy();
+        if (grant.skill().at("/manifest/workspaceArchiveHash").isTextual()) {
+            var files = SkillArchives.WORKSPACE.read(resources.db, packages.blobs,
+                    grant.owner().principal(), grant.skill());
+            if (!SkillWorkspaceFiles.index(files).equals(grant.skill().at("/manifest/files")))
+                throw fail(409, "SKILL_FILE_INDEX_MISMATCH");
+            archive = JSON.createObjectNode().put("entrypoint", request.at("/input/path").asText())
+                    .put("packageHash", SkillPackagesApi.packageHash(files))
+                    .set("files", SkillArchives.PACKAGE.portable(files));
+            command.set("input", request.at("/input/input"));
+        } else {
+            archive = packages.get(grant.owner(), request.path("resourceVersionId").asText());
+            if (!archive.path("contentHash").equals(grant.skill().path("contentHash")))
+                throw fail(409, "SKILL_RESOURCE_HASH_MISMATCH");
+        }
         var pending = JSON.createObjectNode();
         pending.set("officialRuntimeSessionId", request.get("officialRuntimeSessionId"));
-        return dispatch(request, grant, archive, receipt, pending, false,
+        return dispatch(command, grant, archive, receipt, pending, false,
                 c -> authorize(c, request, true, nativeKey), nativeKey);
     }
 

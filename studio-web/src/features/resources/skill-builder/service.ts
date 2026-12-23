@@ -1,6 +1,6 @@
 import type {
-  SkillBuilderReply, SkillBuilderRequest, SkillDraftSaved, SkillPublication,
-  SkillSandboxReceipt, SkillSandboxRequest, SkillSandboxPreviewRequest, SkillDocument, SkillPreviewValidation,
+  SkillBuilderReply, SkillBuilderRequest,
+  SkillSandboxReceipt, SkillSandboxPreviewRequest, SkillDocument, SkillPreviewValidation,
 } from '@agent-studio/contracts/skill-workspace';
 import {api, apiResponse, ApiError} from '@/shared/api/client';
 import {skillErrorText} from '../lib/skillExecution';
@@ -35,19 +35,7 @@ export function previewRun(key: string, body: SkillSandboxPreviewRequest, signal
 export const previewResult = (key: string, signal: AbortSignal) =>
   api<SkillSandboxReceipt>(previewPath + '/' + key, {signal});
 
-const runPath = (id: string) => '/skill-workspaces/' + encodeURIComponent(id) + '/sandbox-run';
-export function sandboxRun(id: string, key: string, body: SkillSandboxRequest, signal: AbortSignal) {
-  return api<SkillSandboxReceipt>(runPath(id), post(key, body, signal));
-}
-export const sandboxResult = (id: string, key: string, signal: AbortSignal) =>
-  api<SkillSandboxReceipt>(runPath(id) + '/' + key, {signal});
-export function workspaceResult<T extends SkillDraftSaved | SkillPublication>(
-  key: string, action: 'create'|'save'|'publish', id: string, signal: AbortSignal,
-) {
-  const query = new URLSearchParams({action});
-  if (id) query.set('id', id);
-  return api<T>('/skill-workspaces/requests/' + key + '?' + query, {signal});
-}
+export {workspaceResult} from '../api/skillApi';
 
 const errors: Record<string, string> = {
   INVALID_SKILL_BUILDER_REQUEST: '请检查输入内容和物料格式。',
@@ -63,7 +51,7 @@ const errors: Record<string, string> = {
   PYTHON_CHECK_NOT_CONFIGURED: 'Python 检查服务尚未配置。可先保存草稿，服务可用后重新校验。',
   PYTHON_CHECK_VERSION_MISMATCH: 'Python 检查工具版本不兼容。请在服务端使用 Ruff 0.14.3 后重新校验。',
   PYTHON_CHECK_FAILED: '服务端 Python 检查未完成，请重新检查。',
-  SKILL_PREVIEW_SCRIPT_FAILED: '脚本运行失败。请检查入口和输入字段，修改后可再次运行。',
+  SKILL_PREVIEW_SCRIPT_FAILED: '脚本运行失败。请检查所选脚本和输入字段，修改后可再次运行。',
   SKILL_PREVIEW_TIMEOUT: '脚本执行超时。请减少输入或优化脚本后重试。',
   SKILL_EXECUTION_BUSY: '沙箱正在处理其他任务，本次未派发，请稍后再试。',
   SKILL_INPUT_TOO_LARGE: '沙箱输入超过 64 KiB，请精简后重试。',

@@ -1,5 +1,4 @@
 import { gatewaySessionMatches, type SessionIsolationMode } from '@agent-studio/contracts/legacy/agent/sandbox';
-import type { AgentDraftDefinition } from '../types';
 
 export type SessionRunner = 'managed' | 'gateway' | 'unconfirmed' | 'mismatch';
 export type SessionIdentity = {
@@ -10,22 +9,10 @@ export type SessionIdentity = {
 
 // This only allows a capability check. Files and Python each require their own server grant.
 export function canRequestSessionTools(
-  mode: SessionIsolationMode | undefined, runner: SessionRunner | undefined, personalDebug: boolean,
+  mode: SessionIsolationMode | undefined, runner: SessionRunner | undefined,
 ): boolean {
-  if (runner === 'managed') return mode === 'execution' && personalDebug;
+  if (runner === 'managed') return mode === 'execution'; // Next message opens a new gateway session.
   return (mode === 'execution' || mode === 'required') && (!runner || runner === 'gateway');
-}
-
-// This only controls the new draft's UI. The platform selects the runner from the frozen version.
-export function needsManagedService(draft: AgentDraftDefinition): boolean {
-  if (draft.runtime && draft.runtime !== 'agentscope') return false;
-  const {members, execution} = draft;
-  const staleDelegation = (draft.kind === 'multi' || execution?.collaboration === 'supervisor')
-    && !!members[0]?.allowTargets?.length;
-  return members.length > 1 || staleDelegation || members.some(member =>
-    !!member.memoryResourceIds?.length || (member.memoryWrite ?? 'off') !== 'off'
-  ) || execution?.mode === 'plan' || execution?.collaboration === 'teams'
-    || typeof execution?.timeoutSeconds === 'number' || typeof execution?.maxTokens === 'number';
 }
 
 export function sessionRunner(mode: SessionIsolationMode, session: SessionIdentity): SessionRunner {

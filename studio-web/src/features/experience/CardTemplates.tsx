@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { ArrowUpRight, ChevronLeft, ChevronRight, Download, Search, X } from 'lucide-react';
+import { ArrowUpRight, ChevronLeft, Download, Search, X } from 'lucide-react';
+import { defaultPageSize, DirectoryPagination } from '@/shared/ui/DirectoryPagination';
 import {
   A2UI_CARD_CATEGORIES, A2UI_CARD_CATEGORY_LABELS, A2UI_DEMO_PRESETS, parseA2uiMessages,
   type A2uiCardGuide, type A2uiDemoPreset, type A2uiWorkspaceSettings,
@@ -19,27 +20,6 @@ export function CardThumbnail({ guide, theme, onOpen }: {
       <div inert><A2uiSurfaceBlock messages={messages} themeSettings={theme} /></div>
       <button type="button" aria-label={`查看 ${guide.name}`} onClick={onOpen} />
     </div>
-  );
-}
-
-export function CardPager({ page, count, size, onChange, onSize }: {
-  page: number;
-  count: number;
-  size: number;
-  onChange: (page: number) => void;
-  onSize?: (size: number) => void;
-}) {
-  const pages = Math.max(1, Math.ceil(count / size));
-  return (
-    <nav aria-label="分页" className="card-pager">
-      <span>共 {count} {onSize ? '张卡片' : '个模板'}</span>
-      {onSize && <Select aria-label="每页数量" value={size} onValueChange={value => onSize(Number(value))}>
-        {[6, 12, 24].map(n => <option key={n} value={n}>每页 {n} 张</option>)}
-      </Select>}
-      <Button size="icon" aria-label="上一页" disabled={page <= 1} onClick={() => onChange(page - 1)}><ChevronLeft /></Button>
-      <span aria-live="polite">{page} / {pages}</span>
-      <Button size="icon" aria-label="下一页" disabled={page >= pages} onClick={() => onChange(page + 1)}><ChevronRight /></Button>
-    </nav>
   );
 }
 
@@ -63,11 +43,11 @@ export function CardTemplates({ theme, onClose, onSelect, onImport, replacing }:
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('all');
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(defaultPageSize);
   const [selected, setSelected] = useState<A2uiDemoPreset>();
   const templates = A2UI_DEMO_PRESETS.filter(item =>
     (category === 'all' || category === item.category) &&
     (item.title + item.description).toLowerCase().includes(search.trim().toLowerCase()));
-  const size = 6;
   return (
     <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
       <DialogContent className="card-modal card-template-modal">
@@ -108,9 +88,9 @@ export function CardTemplates({ theme, onClose, onSelect, onImport, replacing }:
               <Download />批量导入
             </Button>}
           </div>
-          <div key={page + ':' + category + ':' + search} className="card-modal-scroll">
+          <div key={page + ':' + pageSize + ':' + category + ':' + search} className="card-modal-scroll">
             {templates.length ? <div className="a2ui-guide-grid">
-              {templates.slice((page - 1) * size, page * size).map(preset => (
+              {templates.slice((page - 1) * pageSize, page * pageSize).map(preset => (
                 <article className="a2ui-guide-card" key={preset.id}>
                   <CardThumbnail guide={initialCard(preset)} theme={theme} onOpen={() => setSelected(preset)} />
                   <footer className="card-template-caption">
@@ -123,7 +103,8 @@ export function CardTemplates({ theme, onClose, onSelect, onImport, replacing }:
               ))}
             </div> : <p className="studio-empty-inline">没有符合条件的模板</p>}
           </div>
-          <CardPager count={templates.length} size={size} page={page} onChange={setPage} />
+          <DirectoryPagination label="" total={templates.length} pageSize={pageSize} page={page}
+            onPage={setPage} onPageSize={size => { setPageSize(size); setPage(1); }} />
         </>}
       </DialogContent>
     </Dialog>

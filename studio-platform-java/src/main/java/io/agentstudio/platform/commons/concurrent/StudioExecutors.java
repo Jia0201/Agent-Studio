@@ -14,23 +14,22 @@ import java.util.concurrent.atomic.LongAdder;
 /** Immutable pool policy. Each component owns the workers it requests and stops them on close. */
 public final class StudioExecutors {
     public enum Lane {
-        TRANSPORT(2, 64),
-        HTTP(16, 64),
-        CHAT_DISPATCH(12, 24),
-        STREAM(12, 8),
-        MODEL(4, 32),
-        TEST_SUBMIT(2, 8),
-        TEST_READ(4, 80),
-        DIRECTORY(4, 24),
-        CHALLENGE_CLEANUP(1, 1),
-        OBSERVABILITY(2, 128),
-        MODEL_POLL(2, 0),
-        STREAM_AUTH(1, 0);
-        final int threads, queue;
+        TRANSPORT(false),
+        HTTP(false),
+        CHAT_DISPATCH(false),
+        STREAM(false),
+        MODEL(false),
+        TEST_SUBMIT(false),
+        TEST_READ(false),
+        DIRECTORY(false),
+        CHALLENGE_CLEANUP(false),
+        OBSERVABILITY(false),
+        MODEL_POLL(true),
+        STREAM_AUTH(true);
+        final boolean scheduled;
 
-        Lane(int threads, int queue) {
-            this.threads = threads;
-            this.queue = queue;
+        Lane(boolean scheduled) {
+            this.scheduled = scheduled;
         }
     }
 
@@ -41,17 +40,21 @@ public final class StudioExecutors {
     private final EnumMap<Lane, LongAdder> rejections = new EnumMap<>(Lane.class);
     private final EnumMap<Lane, LongAdder> failures = new EnumMap<>(Lane.class);
     private final int pollLimit;
+    private final int keepAliveSeconds;
+    private final int shutdownTimeoutSeconds;
 
     private StudioExecutors(PlatformConfiguration config) {
         for (Lane lane : Lane.values()) {
             String key = "STUDIO_POOL_" + lane.name();
-            int threads = positive(config, key + "_THREADS", lane.threads, 128);
-            int queue = lane.queue == 0 ? 0 : positive(config, key + "_QUEUE", lane.queue, 4096);
+            int threads = positive(config, key + "_THREADS", 128);
+            int queue = lane.scheduled ? 0 : positive(config, key + "_QUEUE", 4096);
             sizes.put(lane, new Size(threads, queue));
             rejections.put(lane, new LongAdder());
             failures.put(lane, new LongAdder());
         }
-        pollLimit = positive(config, "STUDIO_POOL_MODEL_POLL_LIMIT", 128, 4096);
+        pollLimit = positive(config, "STUDIO_POOL_MODEL_POLL_LIMIT", 4096);
+        keepAliveSeconds = config.settings().poolKeepAliveSeconds();
+        shutdownTimeoutSeconds = config.settings().poolShutdownTimeoutSeconds();
     }
 
     public static StudioExecutors from(PlatformConfiguration config) {
@@ -62,9 +65,8 @@ public final class StudioExecutors {
         return from(new PlatformConfiguration(Map.of()));
     }
 
-    private static int positive(PlatformConfiguration config, String key, int fallback, int max) {
-        String value = config.value(key);
-        if (value == null) return fallback;
+    private static int positive(PlatformConfiguration config, String key, int max) {
+        String value = config.configured(key);
         try {
             int number = Integer.parseInt(value);
             if (number >= 1 && number <= max) return number;
@@ -188,7 +190,7 @@ public final class StudioExecutors {
                 new ThreadPoolExecutor(
                         size.threads,
                         size.threads,
-                        30,
+                        keepAliveSeconds,
                         TimeUnit.SECONDS,
                         new ArrayBlockingQueue<>(size.queue),
                         factory(lane),
@@ -247,14 +249,22 @@ public final class StudioExecutors {
         return pool;
     }
 
+    public void close(ExecutorService... pools) {
+        stop(shutdownTimeoutSeconds, pools);
+    }
+
     public static void stop(ExecutorService... pools) {
+        stop(2, pools);
+    }
+
+    private static void stop(int timeoutSeconds, ExecutorService... pools) {
         for (var pool : pools) {
             for (var task : pool.shutdownNow()) {
                 Runnable original = task instanceof ObservedTask wrapped ? wrapped.original : task;
                 if (original instanceof Future<?> pending) pending.cancel(false);
             }
         }
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds);
         for (var pool : pools) {
             try {
                 if (!pool.awaitTermination(

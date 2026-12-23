@@ -4,9 +4,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
-import io.agentstudio.eval.http.EvalApiException;
+import io.agentstudio.eval.context.EvalScope;
+import io.agentstudio.eval.error.EvalApiException;
 import io.agentstudio.eval.persistence.EvalRepository;
-import io.agentstudio.eval.persistence.EvalScope;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -232,7 +232,6 @@ public class TemplateCatalog {
         skill.put(
                 "description",
                 "Use when diagnosing MySQL slow queries, EXPLAIN execution plans, or missing composite indexes. Do not use for CSS styling or frontend React layout.");
-        skill.put("skill_type", "instruction");
         skill.put(
                 "skill_markdown",
                 "---\n"
