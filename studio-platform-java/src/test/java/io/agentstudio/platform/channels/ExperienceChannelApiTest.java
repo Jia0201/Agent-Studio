@@ -13,6 +13,9 @@ import io.agentstudio.platform.applications.AgentPublications;
 import io.agentstudio.platform.applications.AgentPublicationsTest;
 import io.agentstudio.platform.applications.DesignDocumentsApi;
 import io.agentstudio.platform.compilation.CompilerFixture;
+import io.agentstudio.platform.compilation.DefinitionCompiler;
+import io.agentstudio.platform.context.KnowledgeAccess;
+import io.agentstudio.platform.context.WorkspacePrincipal;
 import io.agentstudio.platform.execution.ExecutionLinks;
 import io.agentstudio.platform.execution.OfficialServiceClient;
 import io.agentstudio.platform.fixtures.ProjectionFixture;
@@ -53,6 +56,7 @@ class ExperienceChannelApiTest {
     Accounts.Actor owner;
     Resources resources;
     ConfigurationStore configurations;
+    DefinitionCompiler compiler;
     MobileHomes homes;
     AgentPublications publications;
     ExperienceApplications experiences;
@@ -179,11 +183,12 @@ class ExperienceChannelApiTest {
                                 "mcpBindings",
                                 List.of()));
         var uri = URI.create("http://127.0.0.1:" + official.getAddress().getPort());
+        compiler = CompilerFixture.create(catalog, pins);
         links =
                 new ExecutionLinks(
                         ds,
                         configurations,
-                        CompilerFixture.create(catalog, pins),
+                        compiler,
                         new OfficialServiceClient(uri, "controlled")
                                 .dynamicScopes("test")
                                 .runtime(uri, "controlled-internal-token-at-least-32-characters"));
@@ -650,6 +655,53 @@ class ExperienceChannelApiTest {
     void complete(String access, String sid, String output) throws Exception {
         add(raw(access, sid), "agent.message", Map.of("text", output));
         add(raw(access, sid), "session.status_idle", Map.of());
+    }
+
+    @Test
+    void knowledgePreviewUsesLoggedInMemberButKeepsItsOwnSession() throws Exception {
+        var searches = new ArrayList<WorkspacePrincipal>();
+        var knowledge = new KnowledgeAccess() {
+            public ArrayNode catalog(WorkspacePrincipal p) { return ConfigurationStore.JSON.createArrayNode(); }
+            public void require(WorkspacePrincipal p, JsonNode pins) { assertEquals(owner.principal(), p); }
+            public boolean visible(WorkspacePrincipal p, JsonNode pin, String id, String revision) { return false; }
+            public ArrayNode search(WorkspacePrincipal p, JsonNode pins, String query) {
+                searches.add(p);
+                return ConfigurationStore.JSON.createArrayNode();
+            }
+        };
+        configurations.knowledge(knowledge);
+        compiler.knowledge(knowledge);
+        var definition = configurations.get(owner.principal(), applicationId, null).path("definition");
+        ((ObjectNode) definition.at("/members/0")).putArray("knowledgeBindings").addObject()
+                .put("id", UUID.randomUUID().toString()).put("revision", "1");
+        configurations.save(owner.principal(), applicationId, 1L, "bind-base", definition);
+        publications.publish(owner, applicationId,
+                node(Map.of("expectedRevision", 2, "expectedDeploymentRevision", 1)), "release-base");
+        publish("public", "experience-base");
+        var external = token(guest());
+        var denied = expect(403, sendResponse(external, "hello", null, "guest-turn"));
+        assertEquals("KNOWLEDGE_VERIFIED_MEMBER_REQUIRED", denied.path("code").asText());
+        assertTrue(searches.isEmpty());
+        var access = token(preview());
+        get(access, "/agent-session-files");
+        var sid = send(access, "hello", null, "inside").path("sessionId").asText();
+        assertEquals(List.of(owner.principal()), searches);
+        assertEquals(404, assertThrows(ConfigurationStore.Failure.class,
+                () -> links.session(owner.principal(), sid)).status);
+        assertEquals(sid, get(access, "/sessions/" + sid).path("sessionId").asText());
+        assertEquals(404, request(anonymous, "GET", CHANNEL + "/sessions/" + sid,
+                null, external, null, null).statusCode());
+        complete(access, sid, "done");
+        send(access, "continue", sid, "next");
+        publish("customer", "customer-base");
+        var integration = expect(201, request(manager, "POST",
+                "/api/studio/experiences/" + experienceId + "/integration-keys",
+                Map.of("name", "Controlled backend"), null, PARENT, "integration-base"));
+        var customerAccess = token(customer(integration.path("integrationKey").asText(), "alice", "alice-base"));
+        expect(403, sendResponse(customerAccess, "hello", null, "customer-turn"));
+        management("POST", "/api/auth/logout", Map.of(), null);
+        expect(401, sendResponse(access, "hello", sid, "expired"));
+        assertEquals(List.of(owner.principal(), owner.principal()), searches);
     }
 
     @Test

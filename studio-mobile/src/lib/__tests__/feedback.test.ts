@@ -27,6 +27,19 @@ describe('手机对话错误提示', () => {
     expect(transport).toHaveBeenCalledTimes(3);
   });
 
+  it.each([
+    ['KNOWLEDGE_VERIFIED_MEMBER_REQUIRED', '知识库'],
+    ['EXPERIENCE_ACCESS_MODE_CHANGED', '配置或授权已变更'],
+    ['EXPERIENCE_AUDIENCE_DENIED', '打开方式'],
+    ['UNKNOWN', '当前操作未获授权'],
+  ])('403 根据业务原因提示，保留内部诊断信息 %s', (code, hint) => {
+    const cause = new ChannelError(403, code, diagnostic);
+    expect(message(cause)).toContain(hint);
+    expect(message(cause)).not.toContain(code);
+    expect(message(cause)).not.toContain(diagnostic);
+    expect(cause.code).toBe(code);
+  });
+
   it('权限、表单与附件校验使用面向用户的具体提示', () => {
     expect(message(new ChannelError(403, 'WORKSPACE_FORBIDDEN', diagnostic))).toContain('无权访问');
     expect(message(new ChannelError(401, 'CHANNEL_EXPIRED', diagnostic))).toContain('重新授权');

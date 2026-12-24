@@ -186,7 +186,8 @@ export function McpDirectory({ route }: DirectoryProps) {
           </div>
         ) : list.error instanceof ApiError && list.error.status === 403 ? (
           <div className="studio-empty-inline" role="alert">
-            <h2>无权查看 MCP</h2><p>请切换到有访问权限的工作空间。</p>
+            <h2>无权查看 MCP</h2>
+            {list.error.code === 'WORKSPACE_FORBIDDEN' && <p>请切换到有访问权限的工作空间。</p>}
           </div>
         ) : list.isError ? (
           <StudioQueryError error={list.error} retry={() => list.refetch()} busy={list.isFetching} />

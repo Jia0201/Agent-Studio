@@ -25,6 +25,8 @@
 
 保存草稿只要求引用属于当前用户作用域，不要求发布完成。发布/预览要求首页和 Agent 均已有发布版本。旧首页若固定绑定 Agent A，选择 Agent B 返回 `HOME_APPLICATION_MISMATCH`，不会覆盖首页原绑定。新体验引用未绑定首页时只把 Agent id 放入 presentation，不修改原首页模板。
 
+工作台预览使用原登录成员的知识库权限，服务端逐次核验预览凭据和当前空间。绑定知识库的 Agent 可在本人有效预览中发送消息，成功受理返回 202。会话和回执仍归独立的预览身份。登录失效返回 401。访客和外部客户不能借用发布者身份检索，绑定知识库时返回 403 和 `KNOWLEDGE_VERIFIED_MEMBER_REQUIRED`。
+
 发布固定：homeVersionId、applicationVersionId、configurationRevision、configurationSha256、releaseId、presentation、accessMode、embedOrigins。新发布仅影响新会话；消费者模块保留旧会话快照并在每次访问时校验体验仍启用。
 
 服务端在发布快照中保留正式版的引擎标识。体验渠道支持 AgentScope、Google ADK 和 Pi，会在创建会话前核对引擎与配置摘要，续聊时核对会话归属和引擎。旧版 AgentScope 快照可以缺少引擎字段。管理端和消费端请求均不接受调用方指定的引擎。

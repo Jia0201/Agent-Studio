@@ -6,15 +6,34 @@ export const connectionExpired = '连接已过期，请重新授权。';
 export function channelMessage(status: number, code: string) {
   if (status >= 500) return serviceUnavailable;
   if (status === 401) return connectionExpired;
-  if (status === 403) return '当前账号无权访问此体验，请联系管理员。';
   if (status === 429) return '操作过于频繁，请稍后再试。';
   if (status === 413) return '提交内容过大，请减少文字或附件。';
   switch (code) {
+    case 'KNOWLEDGE_VERIFIED_MEMBER_REQUIRED':
+      return '此智能体需要访问知识库，请登录工作台后从智能体验中预览。';
+    case 'KNOWLEDGE_SCOPE_DENIED':
+    case 'KNOWLEDGE_VERSION_CONFLICT':
+      return '知识库或访问权限已变更，请检查智能体绑定的知识库。';
+    case 'WORKSPACE_FORBIDDEN':
+      return '当前账号无权访问此工作空间，请确认所选空间。';
+    case 'EXPERIENCE_CUSTOMER_IDENTITY_REQUIRED':
+      return '此体验需要客户身份，请从已登录的应用中打开。';
+    case 'EXPERIENCE_AUDIENCE_DENIED':
+    case 'EXPERIENCE_ORIGIN_REQUIRED':
+    case 'EXPERIENCE_BROWSER_REQUEST_REQUIRED':
+    case 'MOBILE_AUDIENCE_DENIED':
+    case 'MOBILE_ORIGIN_DENIED':
+      return '当前打开方式不受支持，请从原应用重新进入。';
     case 'EXPERIENCE_ID_INVALID':
     case 'EXPERIENCE_NOT_FOUND':
     case 'EXPERIENCE_UNPUBLISHED':
       return experienceNotFound;
     case 'MOBILE_PRESENTATION_CHANGED':
+    case 'MOBILE_APPLICATION_MISMATCH':
+    case 'MOBILE_TICKET_BINDING_MISMATCH':
+    case 'EXPERIENCE_SCOPE_CHANGED':
+    case 'EXPERIENCE_TICKET_BINDING_MISMATCH':
+    case 'EXPERIENCE_ACCESS_MODE_MISMATCH':
     case 'EXPERIENCE_ACCESS_MODE_CHANGED':
     case 'MOBILE_TICKET_CONSUMED':
       return '体验配置或授权已变更，请重新连接。';
@@ -30,7 +49,7 @@ export function channelMessage(status: number, code: string) {
     case 'IDEMPOTENCY_CONFLICT':
       return '本次提交与原消息不一致，请先核对会话记录。';
     default:
-      return serviceUnavailable;
+      return status === 403 ? '当前操作未获授权，请重新连接后再试。' : serviceUnavailable;
   }
 }
 

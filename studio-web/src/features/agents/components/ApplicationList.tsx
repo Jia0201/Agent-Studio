@@ -119,7 +119,8 @@ export function AgentApplicationList({
       </div>
       <div className="as-page__scroll" key={JSON.stringify([page, pageSize, source, status, sort, directory.search])}>
         {loading ? <AgentSkeleton rows={3} /> : forbidden ? (
-          <AgentDataState state="error" title="无权查看此列表" description="请切换到有访问权限的工作空间。" />
+          <AgentDataState state="error" title="无权查看此列表"
+            description={error.code === 'WORKSPACE_FORBIDDEN' ? '请切换到有访问权限的工作空间。' : '当前请求未获授权。'} />
         ) : error ? (
           <StudioQueryError error={source === 'external' ? '连接草稿加载失败' : error}
             retry={() => directory.retry()} />

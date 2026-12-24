@@ -4,6 +4,7 @@
 
 | 内容 | 入口 |
 |---|---|
+| 智能体验 | [2026-12-24 登录预览的知识库权限和会话隔离](changes/2026-12-24-experience-preview.md) |
 | 智能体执行 | [2026-12-23 统一执行网关、流式回复和附件](changes/2026-12-23-agent-gateway.md) |
 | 底座会话 | [2026-12-23 AgentScope、Pi、ADK 的上下文存储与恢复](changes/2026-12-23-native-session-storage.md) |
 | 评测后端 | [2026-12-23 评测配置、Spring 事务、统一构建与部署](changes/2026-12-23-evaluation-configuration.md) |

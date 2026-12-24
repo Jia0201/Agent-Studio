@@ -44,11 +44,12 @@ function checked(data: Settings) {
 }
 
 function forbidden(error: unknown) {
-  return error instanceof ApiError && (error.status === 403 || error.code === 'PLATFORM_ADMIN_REQUIRED');
+  return error instanceof ApiError && error.code === 'PLATFORM_ADMIN_REQUIRED';
 }
 
 function hookError(error: unknown, writing: boolean) {
   if (error instanceof ApiError) {
+    if (error.status === 403) return '当前请求未获授权，请刷新后重试。';
     switch (error.code) {
       case 'HOOK_REVISION_CONFLICT': return '设置已被其他管理员修改，请重新加载后确认最新状态。';
       case 'HOOK_CONFIG_INVALID': return '对话压缩配置无效，请重新加载后再试。';

@@ -134,6 +134,14 @@ it('按响应显示启用的底座和豁免配置总数，保留显式端口与 
   expect(host.textContent).toContain('https://models.example.test:443');
 });
 
+it('其他 403 不误报平台管理员限制', async () => {
+  request.mockResolvedValueOnce(Response.json({ code: 'WORKSPACE_FORBIDDEN' }, { status: 403 }));
+  await mount();
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain('当前请求未获授权');
+  expect(host.textContent).not.toContain('只有平台管理员');
+  expect(host.querySelector('code')).toBeNull();
+});
+
 it.each([
   ...invalid,
   { ...policy, modelEndpointAllowlistCount: 1 },

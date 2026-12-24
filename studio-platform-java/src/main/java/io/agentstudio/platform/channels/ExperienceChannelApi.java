@@ -40,6 +40,14 @@ public final class ExperienceChannelApi {
     }
 
     static GrantedExperienceExecution.Grant grant(ExperienceApplications.Snapshot snapshot) {
+        return grant(snapshot, null);
+    }
+
+    private static GrantedExperienceExecution.Grant grant(
+            ExperienceApplications.Snapshot snapshot, ExperienceConsumers.Consumer consumer) {
+        if (consumer != null && (!consumer.snapshot().owner().equals(snapshot.owner())
+                || !consumer.snapshot().experienceId().equals(snapshot.experienceId())))
+            throw fail(403, "EXPERIENCE_SCOPE_CHANGED");
         var p = snapshot.publication();
         return new GrantedExperienceExecution.Grant(
                 snapshot.owner().principal(),
@@ -47,7 +55,8 @@ public final class ExperienceChannelApi {
                 p.path("configurationRevision").asLong(),
                 p.path("configurationSha256").asText(),
                 p.path("releaseId").asText(),
-                p.path("engine").textValue());
+                p.path("engine").textValue(),
+                consumer == null ? null : consumer.verifiedPreviewConsumer());
     }
 
     void runtime() {
@@ -215,7 +224,7 @@ public final class ExperienceChannelApi {
             session =
                     execution
                             .createSession(
-                                    grant(snapshot),
+                                    grant(snapshot, consumer),
                                     consumer.runtimePrincipal(),
                                     ConfigurationStore.hash(
                                             "experience-session:"
@@ -268,7 +277,7 @@ public final class ExperienceChannelApi {
         var result =
                 (ObjectNode)
                         execution.send(
-                                grant(snapshot),
+                                grant(snapshot, consumer),
                                 consumer.runtimePrincipal(),
                                 session,
                                 text,
@@ -283,7 +292,7 @@ public final class ExperienceChannelApi {
         var fixed = fixed(consumer, b);
         var out = ConfigurationStore.JSON.createObjectNode().put("sessionId", id);
         out.set("presentation", fixed.publication().path("presentation"));
-        out.set("runs", node(execution.runs(grant(fixed), consumer.runtimePrincipal(), id)));
+        out.set("runs", node(execution.runs(grant(fixed, consumer), consumer.runtimePrincipal(), id)));
         return out;
     }
 
@@ -293,7 +302,7 @@ public final class ExperienceChannelApi {
         var fixed = fixed(consumer, b);
         var out = ConfigurationStore.JSON.createObjectNode().put("sessionId", id);
         out.set("presentation", fixed.publication().path("presentation"));
-        out.set("runs", execution.managementRuns(grant(fixed), consumer.runtimePrincipal(), id));
+        out.set("runs", execution.managementRuns(grant(fixed, consumer), consumer.runtimePrincipal(), id));
         return out;
     }
 
@@ -309,12 +318,12 @@ public final class ExperienceChannelApi {
         var files = ChannelFiles.handle(
                 x, "/api/mobile/experience-channel",
                 execution == null ? null : execution.sessionFiles(),
-                () -> execution.currentFiles(grant(c.snapshot()), c.runtimePrincipal()),
+                () -> execution.currentFiles(grant(c.snapshot(), c), c.runtimePrincipal()),
                 c.runtimePrincipal(),
                 session -> {
                     var snapshot = fixed(c, binding(c, session));
                     runtime();
-                    execution.session(grant(snapshot), c.runtimePrincipal(), session);
+                    execution.session(grant(snapshot, c), c.runtimePrincipal(), session);
                 });
         if (files != null) return files;
         var query = HttpApi.query(x.getRequestURI().getRawQuery());
@@ -349,7 +358,7 @@ public final class ExperienceChannelApi {
                 if (p[6].equals("events") && method.equals("GET"))
                     return HttpApi.ok(
                             execution.publicEvents(
-                                    grant(fixed),
+                                    grant(fixed, c),
                                     c.runtimePrincipal(),
                                     sid,
                                     query.getOrDefault("after", "0"),
@@ -358,7 +367,7 @@ public final class ExperienceChannelApi {
                 if (p[6].equals("cancel") && method.equals("POST")) {
                     fields(HttpApi.body(x));
                     return HttpApi.ok(
-                            execution.cancel(grant(fixed), c.runtimePrincipal(), sid, run));
+                            execution.cancel(grant(fixed, c), c.runtimePrincipal(), sid, run));
                 }
             }
         }
@@ -393,6 +402,6 @@ public final class ExperienceChannelApi {
         runtime();
         return HttpApi.ok(
                 execution.evidence(
-                        grant(fixed(consumer, bound)), consumer.runtimePrincipal(), sid));
+                        grant(fixed(consumer, bound), consumer), consumer.runtimePrincipal(), sid));
     }
 }

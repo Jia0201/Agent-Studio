@@ -23,7 +23,17 @@ public final class GrantedExperienceExecution {
             long revision,
             String contentSha256,
             String publicationId,
-            String engine) {}
+            String engine,
+            WorkspacePrincipal previewConsumer) {
+        Grant(WorkspacePrincipal owner, String applicationId, long revision, String contentSha256,
+                String publicationId, String engine) {
+            this(owner, applicationId, revision, contentSha256, publicationId, engine, null);
+        }
+
+        WorkspacePrincipal knowledgeMember(WorkspacePrincipal consumer) {
+            return consumer.equals(previewConsumer) ? owner : null;
+        }
+    }
 
     private final ConfigurationStore configurations;
     private final ExecutionLinks execution;
@@ -50,8 +60,11 @@ public final class GrantedExperienceExecution {
                 || !grant.contentSha256().matches("[a-f0-9]{64}"))
             throw failure(409, "INVALID_PUBLICATION_GRANT");
         var saved = configurations.get(grant.owner(), grant.applicationId(), grant.revision());
-        if (!ConfigurationStore.knowledgeBindings(saved.path("definition")).isEmpty())
-            throw failure(403, "KNOWLEDGE_VERIFIED_MEMBER_REQUIRED");
+        if (!ConfigurationStore.knowledgeBindings(saved.path("definition")).isEmpty()) {
+            if (grant.knowledgeMember(consumer) == null)
+                throw failure(403, "KNOWLEDGE_VERIFIED_MEMBER_REQUIRED");
+            if (configurations.knowledge() == null) throw failure(503, "KNOWLEDGE_UNAVAILABLE");
+        }
         if (!saved.path("contentSha256").asText().equals(grant.contentSha256()))
             throw failure(409, "PUBLICATION_CONFIGURATION_MISMATCH");
         return saved;
@@ -140,7 +153,8 @@ public final class GrantedExperienceExecution {
         } else link(grant, consumer, sessionId);
         var receipt =
                 execution.sendGranted(grant.owner(),
-                        consumer, sessionId, ConfigurationStore.hash("granted-turn:" + key), input, files);
+                        consumer, sessionId, ConfigurationStore.hash("granted-turn:" + key), input, files,
+                        grant.knowledgeMember(consumer));
         var response =
                 ConfigurationStore.JSON
                         .createObjectNode()

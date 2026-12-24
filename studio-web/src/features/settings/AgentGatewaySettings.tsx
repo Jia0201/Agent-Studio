@@ -49,6 +49,7 @@ function GatewayRules({ data }: { data: AgentGatewayPolicy }) {
 
 function gatewayError(error: unknown) {
   if (error instanceof ApiError) {
+    if (error.status === 403) return '当前请求未获授权，请刷新后重试。';
     if (error.status === 404) return '当前平台尚未提供 Agent 网关策略查询接口。';
     if (error.code === 'AGENT_GATEWAY_UNAVAILABLE' || error.status === 503) return 'Agent 网关暂时不可用。';
   }
@@ -62,7 +63,7 @@ export function AgentGatewaySettings({ workspaceId }: { workspaceId?: string }) 
     queryFn: async ({ signal }) => checkedPolicy(await api<AgentGatewayPolicy>('/settings/agent-gateway', { signal, cache: 'no-store' })),
     retry: false, gcTime: 0, staleTime: 0,
   });
-  const denied = query.error instanceof ApiError && (query.error.status === 403 || query.error.code === 'PLATFORM_ADMIN_REQUIRED');
+  const denied = query.error instanceof ApiError && query.error.code === 'PLATFORM_ADMIN_REQUIRED';
   const refresh = () => query.refetch();
   return <section className="agent-gateway-settings" aria-label="Agent 网关">
     <header>

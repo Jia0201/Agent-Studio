@@ -63,6 +63,18 @@ public final class ExperienceConsumers {
             return new WorkspacePrincipal(
                     snapshot.owner().tenantId(), snapshot.owner().spaceId(), id);
         }
+
+        // valid() has rechecked the original login and workspace. Never infer membership
+        // from the publication owner or from an access mode supplied by the client.
+        WorkspacePrincipal verifiedPreviewConsumer() {
+            if (!"preview".equals(identityKind)) return null;
+            var actor = snapshot.owner();
+            if (previewSessionHash == null || previewSessionHash.isBlank()
+                    || !previewSessionHash.equals(actor.sessionHash())
+                    || !previewConsumerId(actor, snapshot.experienceId()).equals(id))
+                throw fail(401, "EXPERIENCE_PREVIEW_LOGIN_EXPIRED");
+            return runtimePrincipal();
+        }
     }
 
     static String identifier(String kind, String hash) {

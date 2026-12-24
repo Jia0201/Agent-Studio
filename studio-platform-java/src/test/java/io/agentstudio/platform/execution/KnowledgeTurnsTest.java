@@ -61,6 +61,46 @@ class KnowledgeTurnsTest implements KnowledgeAccess {
     }
 
     @Test
+    void previewResolvesAsMemberAgainstIsolatedConsumerReceipt() throws Exception {
+        var source = new JdbcDataSource();
+        source.setURL("jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL;DB_CLOSE_DELAY=-1");
+        try (var connection = source.getConnection()) { ProjectionFixture.install(connection); }
+        var db = new Jdbc(source);
+        var turns = new KnowledgeTurns(db, new ConfigurationStore(source).knowledge(this));
+        var consumer = new WorkspacePrincipal(owner.tenantId(), owner.workspaceId(), UUID.randomUUID().toString());
+        String session = UUID.randomUUID().toString();
+        var link = JSON.createObjectNode().put("id", session);
+        var saved = JSON.createObjectNode().put("id", UUID.randomUUID().toString())
+                .put("revision", 1).put("contentSha256", "a".repeat(64));
+        saved.putObject("definition").putArray("members").addObject().putArray("knowledgeBindings")
+                .addObject().put("id", base).put("revision", "1");
+        var metadata = JSON.createObjectNode();
+        assertEquals(403, assertThrows(ConfigurationStore.Failure.class,
+                () -> turns.prepare(null, consumer, link, "first", "保修", metadata, saved)).status);
+        assertEquals(0, searches.get());
+        turns.prepare(owner, consumer, link, "first", "保修", metadata, saved);
+        var request = JSON.createObjectNode().put("turnId", metadata.path("knowledgeTurn").asText())
+                .put("questionSha256", ConfigurationStore.hash("保修"));
+        var model = JSON.createObjectNode().put("studioKnowledge", DefinitionCompiler.knowledgeScope(owner, saved));
+        model.set("source", JSON.valueToTree(owner));
+        assertEquals(403, assertThrows(ConfigurationStore.Failure.class, () -> turns.resolve(model, request)).status);
+        var receipt = JSON.createObjectNode();
+        receipt.set("studio", metadata);
+        db.tx(c -> Jdbc.update(c, """
+                INSERT INTO studio_agent_delivery_view
+                    (tenant_id,workspace_id,user_id,session_id,request_key,request_sha256,delivery_status,receipt_json)
+                VALUES (?,?,?,?,?,?,'dispatching',?)
+                """, consumer.tenantId(), consumer.workspaceId(), consumer.userId(), session,
+                "first", "a".repeat(64), Jdbc.document(c, receipt.toString())));
+        assertTrue(turns.resolve(model, request).contains("保修期限为两年"));
+        var stored = db.tx(c -> KnowledgeTurns.delivery(c, consumer, session, "first", request.path("turnId").asText()));
+        assertEquals(doc, stored.at("/studio/knowledgeSources/0/documentId").asText());
+        assertFalse(stored.toString().contains("保修期限"));
+        visible = false;
+        assertEquals(403, assertThrows(ConfigurationStore.Failure.class, () -> turns.resolve(model, request)).status);
+    }
+
+    @Test
     void onlyAcknowledgedScopedTurnsResolveAndCiteWithRevocation() throws Exception {
         var source = new JdbcDataSource();
         source.setURL("jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL;DB_CLOSE_DELAY=-1");

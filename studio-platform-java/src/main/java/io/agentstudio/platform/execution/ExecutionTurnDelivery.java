@@ -133,7 +133,7 @@ final class ExecutionTurnDelivery {
                 throw error;
             }
             JdbcTiming.mark(first ? TurnPhase.CREATE : TurnPhase.RESUME);
-            var receipt = dispatch(owner, owner, id, turnKey, text, attachments, python, true, target, saved, hash);
+            var receipt = dispatch(owner, owner, id, turnKey, text, attachments, python, true, target, saved, hash, owner);
             if (first && links.sessionHistory != null) links.sessionHistory.firstAccepted(owner, target.link(), text);
             return receipt;
         });
@@ -150,7 +150,7 @@ final class ExecutionTurnDelivery {
             PythonAnalysis.Turn python,
             boolean workbench)
             throws Exception {
-        return dispatch(owner, principal, id, key, text, files, python, workbench, null, null, null);
+        return dispatch(owner, principal, id, key, text, files, python, workbench, null, null, null, principal);
     }
 
     JsonNode dispatch(
@@ -164,8 +164,11 @@ final class ExecutionTurnDelivery {
             boolean workbench,
             ExecutionLinks.SessionSnapshot verified,
             JsonNode revision,
-            String claimedHash)
+            String claimedHash,
+            WorkspacePrincipal verifiedMember)
             throws Exception {
+        if (verifiedMember != null && !owner.equals(verifiedMember))
+            throw Jdbc.fail(403, "KNOWLEDGE_SCOPE_DENIED");
         if (claimedHash == null) {
             ExecutionSessions.requireKey(key);
             requireMessage(text);
@@ -217,7 +220,7 @@ final class ExecutionTurnDelivery {
                             saved.at("/definition/presentation/versionId").textValue()));
                 }
             }
-            turn.put("message", knowledge.prepare(owner, principal, link, key, text, metadata, saved));
+            turn.put("message", knowledge.prepare(verifiedMember, principal, link, key, text, metadata, saved));
             if (files != null) {
                 String runId = UUID.nameUUIDFromBytes(("studio-files/" + id + "/" + key + "/" + hash)
                         .getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();

@@ -533,8 +533,15 @@ public final class ExecutionLinks {
     public JsonNode sendGranted(
             WorkspacePrincipal owner, WorkspacePrincipal consumer, String id, String key, String text, ArrayNode files)
             throws Exception {
+        return sendGranted(owner, consumer, id, key, text, files, null);
+    }
+
+    public JsonNode sendGranted(
+            WorkspacePrincipal owner, WorkspacePrincipal consumer, String id, String key, String text,
+            ArrayNode files, WorkspacePrincipal verifiedMember) throws Exception {
         sessions.requireGrantedScope(owner, consumer);
-        return delivery.dispatch(owner, consumer, id, key, text, files, null, false);
+        return delivery.dispatch(owner, consumer, id, key, text, files, null, false,
+                null, null, null, verifiedMember);
     }
 
     public Submission submitWorkbench(
@@ -559,7 +566,7 @@ public final class ExecutionLinks {
         JdbcTiming.mark(sessionId == null ? TurnPhase.CREATE : TurnPhase.RESUME);
         String id = snapshot.link().get("id").asText();
         var receipt = delivery.dispatch(principal, principal, id, turnKey, text, files, python, async, snapshot,
-                saved, null);
+                saved, null, principal);
         return new Submission(id, receipt);
     }
 

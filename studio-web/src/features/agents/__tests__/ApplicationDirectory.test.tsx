@@ -126,6 +126,7 @@ it('未授权时不重试、不显示旧卡片', async () => {
   request.mockResolvedValueOnce(Response.json({}, {status:403}));
   await render();
   await visible('无权查看');
+  expect(host.textContent).not.toContain('请切换');
   expect(host.querySelector('.as-app-card')).toBeNull();
   expect(request).toHaveBeenCalledTimes(1);
 });

@@ -128,6 +128,7 @@ function GatewayRules({ data }: { data: GatewayPolicy }) {
 
 function gatewayError(error: unknown) {
   if (error instanceof ApiError) {
+    if (error.status === 403) return '当前请求未获授权，请刷新后重试。';
     if ([404, 405, 501].includes(error.status) || error.code === 'API_NOT_MIGRATED')
       return '当前平台尚未提供 MCP 网关规则查询接口。平台和 MCP 网关更新后，可在此查看生效的规则。';
     if (error.code === 'MCP_GATEWAY_UNAVAILABLE' || error.status === 503)
@@ -143,7 +144,7 @@ export function McpGatewaySettings({ workspaceId }: { workspaceId?: string }) {
     queryFn: async ({ signal }) => checked(await api<GatewayPolicy>('/studio/mcp-gateway/policy', { signal, cache: 'no-store' })),
     retry: false, gcTime: 0, staleTime: 0,
   });
-  const denied = query.error instanceof ApiError && (query.error.status === 403 || query.error.code === 'PLATFORM_ADMIN_REQUIRED');
+  const denied = query.error instanceof ApiError && query.error.code === 'PLATFORM_ADMIN_REQUIRED';
   const refresh = () => query.refetch();
   return <section className="mcp-gateway-settings" aria-label="MCP 网关">
     <header>
