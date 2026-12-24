@@ -23,26 +23,8 @@ import java.util.Map;
 public final class AgentRuntimeMain {
     private AgentRuntimeMain() {}
 
-    public static void main(String[] args) throws Exception {
-        var settings = GatewayConfiguration.load(System.getenv());
-        RuntimeConfig config = RuntimeConfig.from(args, settings);
-        MultiRuntimeHttpServer server = createServer(config, settings, ProcessBuilder::start);
-        try {
-            server.start();
-            Runtime.getRuntime().addShutdownHook(new Thread(server::close, "studio-runtime-shutdown"));
-        } catch (RuntimeException | Error failure) {
-            closeAfterFailure(server, failure);
-            throw failure;
-        }
-        System.out.println(
-                "studio-agent-java multi-runtime gateway listening on "
-                        + config.host()
-                        + ":"
-                        + server.port()
-                        + " defaultRuntime="
-                        + config.defaultRuntime().id()
-                        + " enabledRuntimes="
-                        + config.enabledRuntimes().stream().map(r -> r.id()).toList());
+    public static void main(String[] args) {
+        AgentRuntimeApplication.start(args);
     }
 
     public static MultiRuntimeHttpServer createServer(
@@ -55,7 +37,7 @@ public final class AgentRuntimeMain {
         return createServer(config, GatewayConfiguration.load(env), launcher);
     }
 
-    private static MultiRuntimeHttpServer createServer(
+    static MultiRuntimeHttpServer createServer(
             RuntimeConfig config, GatewayConfiguration settings, PiNativeWorker.Launcher launcher) throws Exception {
         Map<String, String> env = settings.environment;
         RuntimeAccess access = RuntimeAccess.load(config.host(), env);

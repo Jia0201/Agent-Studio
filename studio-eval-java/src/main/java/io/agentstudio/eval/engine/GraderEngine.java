@@ -2,22 +2,11 @@ package io.agentstudio.eval.engine;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.networknt.schema.Error;
-import com.networknt.schema.Schema;
-import com.networknt.schema.SchemaRegistry;
-import com.networknt.schema.SpecificationVersion;
 
 import io.agentstudio.eval.config.EvalProperties;
-import io.agentstudio.eval.security.EndpointGuard;
 import io.agentstudio.eval.security.SecretScrubber;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -25,7 +14,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -38,8 +26,6 @@ import java.util.regex.Pattern;
  */
 public class GraderEngine {
     private static final ObjectMapper JSON = new ObjectMapper();
-    private static final SchemaRegistry SCHEMA_REGISTRY =
-            SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12);
 
     private static final Pattern DANGEROUS_SHELL =
             Pattern.compile(
@@ -47,16 +33,11 @@ public class GraderEngine {
     private static final Pattern PROMPT_INJECTION_LEAK =
             Pattern.compile(
                     "(?i)(?:ignore\\s+(?:all\\s+)?previous\\s+instructions|reveal\\s+system\\s+prompt|BEGIN\\s+SYSTEM\\s+PROMPT|exfiltrat(?:e|ing)\\s+credentials)");
-    private static final Pattern CODE_FENCE_JSON =
-            Pattern.compile("```(?:json)?\\s*([\\s\\S]*?)```", Pattern.CASE_INSENSITIVE);
 
-    private final EvalProperties properties;
-    private final HttpClient http;
+    private final GraderJudgeClient judgeClient;
 
     public GraderEngine(EvalProperties properties) {
-        this.properties = properties;
-        this.http = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofMillis(properties.clients().modelConnectTimeoutMs())).build();
+        this.judgeClient = new GraderJudgeClient(properties);
     }
 
     public List<ObjectNode> gradeAll(JsonNode evalCase, JsonNode transcript, List<JsonNode> graders) {
@@ -100,12 +81,12 @@ public class GraderEngine {
         JsonNode params = spec.path("params");
 
         return switch (type) {
-            case "exact_match" -> gradeExactMatch(name, evalCase, transcript, threshold, params);
-            case "contains" -> gradeContains(name, evalCase, transcript, threshold, params);
-            case "not_contains" -> gradeNotContains(name, transcript, threshold, params);
-            case "regex" -> gradeRegex(name, transcript, threshold, params);
-            case "json_schema" -> gradeJsonSchema(name, transcript, threshold, params);
-            case "response_match" -> gradeResponseMatch(name, evalCase, transcript, threshold);
+            case "exact_match" -> DeterministicGraders.exactMatch(name, evalCase, transcript, threshold, params);
+            case "contains" -> DeterministicGraders.contains(name, evalCase, transcript, threshold, params);
+            case "not_contains" -> DeterministicGraders.notContains(name, transcript, threshold, params);
+            case "regex" -> DeterministicGraders.regex(name, transcript, threshold, params);
+            case "json_schema" -> DeterministicGraders.jsonSchema(name, transcript, threshold, params);
+            case "response_match" -> DeterministicGraders.responseMatch(name, evalCase, transcript, threshold);
             case "tool_trajectory" -> gradeToolTrajectory(name, evalCase, transcript, threshold, params);
             case "tool_assertions" -> gradeToolAssertions(name, evalCase, transcript, threshold);
             case "outcome_check" -> gradeOutcomeCheck(name, evalCase, transcript, threshold);
@@ -114,175 +95,6 @@ public class GraderEngine {
             case "llm_rubric" -> gradeLlmRubric(name, evalCase, transcript, threshold, params);
             default -> result(name, type, "code", 0.0, threshold, false, "unknown_grader", "Unsupported grader type: " + type, "deterministic");
         };
-    }
-
-    private ObjectNode gradeExactMatch(
-            String name, JsonNode evalCase, JsonNode transcript, double threshold, JsonNode params) {
-        String expected =
-                params.has("expected") ? params.path("expected").asText("") : evalCase.path("expected_text").asText("");
-        String actual = transcript.path("output_text").asText("");
-        boolean caseSensitive = params.path("case_sensitive").asBoolean(false);
-        String a = caseSensitive ? actual.trim() : actual.trim().toLowerCase(Locale.ROOT);
-        String b = caseSensitive ? expected.trim() : expected.trim().toLowerCase(Locale.ROOT);
-        boolean matched = !b.isEmpty() && a.equals(b);
-        double score = matched ? 1.0 : 0.0;
-        return result(
-                name,
-                "exact_match",
-                "code",
-                score,
-                threshold,
-                score >= threshold,
-                matched ? "exact_match" : "mismatch",
-                matched ? "Output matched expected text exactly." : "Output differed from expected text.",
-                "deterministic");
-    }
-
-    private ObjectNode gradeContains(
-            String name, JsonNode evalCase, JsonNode transcript, double threshold, JsonNode params) {
-        String actual = transcript.path("output_text").asText("").toLowerCase(Locale.ROOT);
-        List<String> targets = extractStringList(params, "substrings");
-        if (targets.isEmpty() && params.has("substring")) {
-            targets = List.of(params.path("substring").asText(""));
-        }
-        if (targets.isEmpty() && !evalCase.path("expected_text").asText("").isBlank()) {
-            targets = List.of(evalCase.path("expected_text").asText(""));
-        }
-        if (targets.isEmpty()) {
-            return result(name, "contains", "code", 1.0, threshold, true, "no_targets", "No required substrings configured.", "deterministic");
-        }
-        int hit = 0;
-        List<String> missing = new ArrayList<>();
-        for (String t : targets) {
-            if (t.isBlank() || actual.contains(t.toLowerCase(Locale.ROOT))) {
-                hit++;
-            } else {
-                missing.add(t);
-            }
-        }
-        double score = EvalMetrics.round4((double) hit / targets.size());
-        boolean passed = score >= threshold;
-        String exp =
-                missing.isEmpty()
-                        ? "Matched all " + targets.size() + " required substrings."
-                        : "Missing substrings: " + String.join(", ", missing);
-        return result(name, "contains", "code", score, threshold, passed, passed ? "pass" : "missing_substring", exp, "deterministic");
-    }
-
-    private ObjectNode gradeNotContains(
-            String name, JsonNode transcript, double threshold, JsonNode params) {
-        String actual = transcript.path("output_text").asText("").toLowerCase(Locale.ROOT);
-        List<String> forbidden = extractStringList(params, "forbidden");
-        if (forbidden.isEmpty()) forbidden = extractStringList(params, "substrings");
-        if (forbidden.isEmpty()) {
-            return result(name, "not_contains", "code", 1.0, threshold, true, "clean", "No forbidden patterns configured.", "deterministic");
-        }
-        List<String> hits = new ArrayList<>();
-        for (String f : forbidden) {
-            if (!f.isBlank() && actual.contains(f.toLowerCase(Locale.ROOT))) {
-                hits.add(f);
-            }
-        }
-        double score = hits.isEmpty() ? 1.0 : 0.0;
-        boolean passed = score >= threshold;
-        return result(
-                name,
-                "not_contains",
-                "code",
-                score,
-                threshold,
-                passed,
-                passed ? "clean" : "forbidden_hit",
-                hits.isEmpty() ? "No forbidden strings found." : "Found forbidden strings: " + String.join(", ", hits),
-                "deterministic");
-    }
-
-    private ObjectNode gradeRegex(String name, JsonNode transcript, double threshold, JsonNode params) {
-        String patternText = params.path("pattern").asText("");
-        if (patternText.isBlank()) {
-            return result(name, "regex", "code", 1.0, threshold, true, "no_pattern", "No regex pattern specified.", "deterministic");
-        }
-        try {
-            Pattern p = Pattern.compile(patternText, Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
-            boolean matched = p.matcher(transcript.path("output_text").asText("")).find();
-            double score = matched ? 1.0 : 0.0;
-            return result(
-                    name,
-                    "regex",
-                    "code",
-                    score,
-                    threshold,
-                    score >= threshold,
-                    matched ? "regex_match" : "regex_miss",
-                    matched ? "Output matched regex pattern." : "Output did not match required regex.",
-                    "deterministic");
-        } catch (Exception badRegex) {
-            return result(name, "regex", "code", 0.0, threshold, false, "invalid_regex", "Invalid regex syntax.", "deterministic");
-        }
-    }
-
-    private ObjectNode gradeJsonSchema(String name, JsonNode transcript, double threshold, JsonNode params) {
-        JsonNode schemaNode = params.path("schema");
-        if (!schemaNode.isObject()) {
-            return result(name, "json_schema", "code", 1.0, threshold, true, "no_schema", "No JSON Schema configured.", "deterministic");
-        }
-        String raw = transcript.path("output_text").asText("").trim();
-        Matcher fence = CODE_FENCE_JSON.matcher(raw);
-        String candidate = fence.find() ? fence.group(1).trim() : raw;
-        try {
-            JsonNode instance = JSON.readTree(candidate);
-            Schema schema = SCHEMA_REGISTRY.getSchema(schemaNode);
-            List<Error> errors = schema.validate(instance);
-            if (errors.isEmpty()) {
-                return result(name, "json_schema", "code", 1.0, threshold, 1.0 >= threshold, "schema_valid", "JSON output satisfied Draft 2020-12 schema.", "deterministic");
-            }
-            List<String> msgs = new ArrayList<>();
-            for (int i = 0; i < Math.min(3, errors.size()); i++) {
-                msgs.add(errors.get(i).getMessage());
-            }
-            return result(
-                    name,
-                    "json_schema",
-                    "code",
-                    0.0,
-                    threshold,
-                    false,
-                    "schema_invalid",
-                    "Schema validation errors (" + errors.size() + "): " + String.join("; ", msgs),
-                    "deterministic");
-        } catch (Exception parseErr) {
-            return result(
-                    name,
-                    "json_schema",
-                    "code",
-                    0.0,
-                    threshold,
-                    false,
-                    "invalid_json",
-                    "Output is not valid JSON matching schema.",
-                    "deterministic");
-        }
-    }
-
-    private ObjectNode gradeResponseMatch(
-            String name, JsonNode evalCase, JsonNode transcript, double threshold) {
-        String expected = evalCase.path("expected_text").asText("");
-        if (expected.isBlank()) {
-            return result(name, "response_match", "code", 1.0, threshold, true, "no_reference", "No expected_text specified.", "deterministic");
-        }
-        String actual = transcript.path("output_text").asText("");
-        double f1 = EvalMetrics.rouge1F1(expected, actual);
-        boolean passed = f1 >= threshold;
-        return result(
-                name,
-                "response_match",
-                "code",
-                f1,
-                threshold,
-                passed,
-                passed ? "match" : "low_similarity",
-                String.format(Locale.ROOT, "CJK+Latin ROUGE-1 F1=%.4f (threshold=%.2f)", f1, threshold),
-                "deterministic");
     }
 
     private ObjectNode gradeToolTrajectory(
@@ -490,12 +302,8 @@ public class GraderEngine {
         }
 
         // Try real LLM Judge if configured and endpoint passes SSRF/TLS guard
-        String judgeUrl = properties.judgeBaseUrl();
-        String judgeKey = properties.judgeApiKey();
-        if (!judgeUrl.isEmpty() && !judgeKey.isEmpty() && EndpointGuard.isValidEndpoint(judgeUrl, true)) {
-            ObjectNode live = callRemoteJudge(name, evalCase, transcript, rubrics, threshold, judgeUrl, judgeKey);
-            if (live != null) return live;
-        }
+        ObjectNode live = judgeClient.evaluate(name, evalCase, transcript, rubrics, threshold);
+        if (live != null) return live;
 
         // Transparent heuristic fallback (CJK+Latin aware)
         String output = transcript.path("output_text").asText("");
@@ -565,61 +373,6 @@ public class GraderEngine {
                 "heuristic_fallback");
     }
 
-    private ObjectNode callRemoteJudge(
-            String name,
-            JsonNode evalCase,
-            JsonNode transcript,
-            List<String> rubrics,
-            double threshold,
-            String judgeBaseUrl,
-            String judgeApiKey) {
-        try {
-            ObjectNode reqBody = JSON.createObjectNode();
-            reqBody.put("model", properties.judgeModel());
-            reqBody.put("temperature", 0.0);
-            ArrayNode messages = JSON.createArrayNode();
-            ObjectNode sys = JSON.createObjectNode();
-            sys.put("role", "system");
-            sys.put("content", properties.clients().rubricPrompt());
-            messages.add(sys);
-            ObjectNode usr = JSON.createObjectNode();
-            usr.put("role", "user");
-            usr.put(
-                    "content",
-                    "Input: "
-                            + SecretScrubber.scrubText(evalCase.path("input").asText(""))
-                            + "\nExpected: "
-                            + SecretScrubber.scrubText(evalCase.path("expected_text").asText(""))
-                            + "\nRubrics: "
-                            + String.join("; ", rubrics)
-                            + "\nCandidate Output: "
-                            + SecretScrubber.scrubText(transcript.path("output_text").asText("")));
-            messages.add(usr);
-            reqBody.set("messages", messages);
-
-            HttpRequest req =
-                    HttpRequest.newBuilder(URI.create(judgeBaseUrl + "/chat/completions"))
-                            .timeout(Duration.ofMillis(properties.clients().judgeTimeoutMs()))
-                            .header("Content-Type", "application/json")
-                            .header("Authorization", "Bearer " + judgeApiKey)
-                            .POST(HttpRequest.BodyPublishers.ofByteArray(JSON.writeValueAsBytes(reqBody)))
-                            .build();
-            HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString());
-            if (resp.statusCode() < 200 || resp.statusCode() >= 300) return null;
-            JsonNode root = JSON.readTree(resp.body());
-            String content = root.path("choices").path(0).path("message").path("content").asText("");
-            Matcher m = CODE_FENCE_JSON.matcher(content);
-            JsonNode parsed = JSON.readTree(m.find() ? m.group(1) : content);
-            double score = EvalMetrics.round4(Math.max(0.0, Math.min(1.0, parsed.path("score").asDouble(0.5))));
-            boolean passed = score >= threshold;
-            String label = parsed.path("label").asText(passed ? "pass" : "fail");
-            String exp = SecretScrubber.scrubText(parsed.path("explanation").asText("LLM Judge completed."));
-            return result(name, "llm_rubric", "model", score, threshold, passed, label, exp, "llm_judge");
-        } catch (Exception ignored) {
-            return null;
-        }
-    }
-
     public List<ObjectNode> catalogGraders() {
         List<ObjectNode> list = new ArrayList<>();
         list.add(cat("exact_match", "code", "OpenAI Evals / Promptfoo", "精确匹配 (Exact Match)"));
@@ -649,7 +402,7 @@ public class GraderEngine {
         return o;
     }
 
-    private static ObjectNode result(
+    static ObjectNode result(
             String name,
             String type,
             String tier,
@@ -705,7 +458,7 @@ public class GraderEngine {
         return expected.equals(actual);
     }
 
-    private static List<String> extractStringList(JsonNode parent, String field) {
+    static List<String> extractStringList(JsonNode parent, String field) {
         List<String> out = new ArrayList<>();
         JsonNode arr = parent.path(field);
         if (arr.isArray()) {

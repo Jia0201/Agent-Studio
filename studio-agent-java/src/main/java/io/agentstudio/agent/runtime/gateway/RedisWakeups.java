@@ -2,6 +2,8 @@ package io.agentstudio.agent.runtime.gateway;
 
 import io.agentstudio.agent.runtime.gateway.storage.RuntimeJournal;
 import org.apache.commons.pool2.impl.GenericObjectPoolConfig;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import redis.clients.jedis.Connection;
 import redis.clients.jedis.ConnectionFactory;
 import redis.clients.jedis.RedisClient;
@@ -35,6 +37,9 @@ import static io.agentstudio.agent.runtime.gateway.GatewayPersistence.required;
 
 /** Redis transports opaque notifications and sealed SDK state. MySQL authorizes every resume. */
 final class RedisWakeups implements AutoCloseable, RuntimeJournal.ContextCache {
+    private static final Logger LOG = LoggerFactory.getLogger(RedisWakeups.class);
+    private final long initialBackoffMs;
+    private final long maxBackoffMs;
     private final String statePrefix;
     private final RedisClient contexts;
     private volatile long retryAfter;
@@ -58,10 +63,16 @@ final class RedisWakeups implements AutoCloseable, RuntimeJournal.ContextCache {
     private volatile boolean subscribed;
 
     RedisWakeups(String file) {
-        this(file, System.getenv("STUDIO_ENV"));
+        this(file, System.getenv("STUDIO_ENV"), 1000L, 30_000L);
     }
 
     RedisWakeups(String file, String profile) {
+        this(file, profile, 1000L, 30_000L);
+    }
+
+    RedisWakeups(String file, String profile, long initialBackoffMs, long maxBackoffMs) {
+        this.initialBackoffMs = Math.max(100L, initialBackoffMs);
+        this.maxBackoffMs = Math.max(this.initialBackoffMs, maxBackoffMs);
         var cfg = GatewayPersistence.config(file,
                 Set.of("host", "port", "username", "password", "prefix", "tls", "keyBase64", "allowPlaintextForTest"));
         String host = required(cfg, "host");
@@ -110,7 +121,7 @@ final class RedisWakeups implements AutoCloseable, RuntimeJournal.ContextCache {
     }
 
     private void unavailable() {
-        if (!coolingDown()) System.err.println("RUNTIME_CONTEXT_CACHE_UNAVAILABLE");
+        if (!coolingDown()) LOG.warn("RUNTIME_CONTEXT_CACHE_UNAVAILABLE");
         retryAfter = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
     }
 
@@ -169,19 +180,30 @@ final class RedisWakeups implements AutoCloseable, RuntimeJournal.ContextCache {
 
     void start(Consumer<String> wake) {
         workers.execute(() -> {
+            long delayMs = initialBackoffMs;
             while (!workers.isShutdown()) {
                 try (var client = new Jedis(sockets, config)) {
                     subscriber = client;
                     if (workers.isShutdown()) return;
+                    long[] resetDelay = {delayMs};
                     client.subscribe(new JedisPubSub() {
-                        @Override public void onSubscribe(String name, int count) { subscribed = true; }
+                        @Override public void onSubscribe(String name, int count) {
+                            subscribed = true;
+                            resetDelay[0] = initialBackoffMs;
+                        }
                         @Override public void onMessage(String name, String token) {
                             if (name.equals(channel) && token.length() == 64) wake.accept(token);
                         }
                     }, channel);
+                    delayMs = resetDelay[0];
                 } catch (RuntimeException lost) {
                     subscribed = false;
-                    pause();
+                    if (!workers.isShutdown()) {
+                        LOG.warn("runtime_redis_subscribe_retry type={} backoffMs={}",
+                                lost.getClass().getSimpleName(), delayMs);
+                        pause(delayMs);
+                        delayMs = Math.min(maxBackoffMs, delayMs * 2);
+                    }
                 } finally {
                     subscribed = false;
                     subscriber = null;
@@ -189,22 +211,32 @@ final class RedisWakeups implements AutoCloseable, RuntimeJournal.ContextCache {
             }
         });
         workers.execute(() -> {
+            long delayMs = initialBackoffMs;
             while (!workers.isShutdown()) {
                 try (var client = new Jedis(sockets, config)) {
-                    while (!workers.isShutdown()) client.publish(channel, pending.take());
+                    while (!workers.isShutdown()) {
+                        String token = pending.take();
+                        client.publish(channel, token);
+                        delayMs = initialBackoffMs;
+                    }
                 } catch (InterruptedException closed) {
                     Thread.currentThread().interrupt();
                     return;
                 } catch (RuntimeException lost) {
-                    pause();
+                    if (!workers.isShutdown()) {
+                        LOG.warn("runtime_redis_publish_retry type={} backoffMs={}",
+                                lost.getClass().getSimpleName(), delayMs);
+                        pause(delayMs);
+                        delayMs = Math.min(maxBackoffMs, delayMs * 2);
+                    }
                 }
             }
         });
     }
 
-    private void pause() {
+    private void pause(long delayMs) {
         if (workers.isShutdown()) return;
-        try { Thread.sleep(3000); }
+        try { Thread.sleep(delayMs); }
         catch (InterruptedException closed) { Thread.currentThread().interrupt(); }
     }
 

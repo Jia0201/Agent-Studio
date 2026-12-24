@@ -47,5 +47,6 @@ CREATE TABLE {table} (
     field_value MEDIUMTEXT,
     UNIQUE KEY uk_record (tenant_id, workspace_id, trace_id, row_kind, record_key),
     KEY idx_fields (tenant_id, workspace_id, owner_id, parent_id, ordinal_no),
-    KEY idx_signal (tenant_id, workspace_id, row_kind, timestamp_ms, id)
+    KEY idx_signal (tenant_id, workspace_id, row_kind, timestamp_ms, id),
+    KEY idx_trace_kind_id (tenant_id, workspace_id, trace_id, row_kind, id)
 ) {engine} COMMENT='观测采集明细及结构化属性';

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.agentstudio.agent.runtime.spi.RuntimeModelConfig;
+import io.agentstudio.agent.runtime.support.KnowledgeMessages;
 import io.agentstudio.agent.runtime.support.OpenAiCompatibleClient;
 import io.agentstudio.agent.runtime.support.OpenAiCompatibleClient.*;
 import java.io.*;
@@ -28,7 +29,8 @@ public final class SessionModelProxy {
             List<ChatMessage> messages, List<ToolDefinition> tools, SessionCall transport,
             StreamListener listener, JsonNode media) throws Exception {
         var codec = "openai-responses".equals(model.protocol())
-                ? new ResponsesCodec(model.apiKey(), transport.responses())
+                ? new ResponsesCodec(model.apiKey(),
+                        transport.attachment(ResponsesTurn.class, ResponsesTurn::new, ResponsesTurn::clear))
                 : ModelWireCodec.forProtocol(model.protocol(), model.apiKey());
         boolean responses = codec instanceof ResponsesCodec;
         // Responses previews are useful for any live turn. Internal summaries have no listener.

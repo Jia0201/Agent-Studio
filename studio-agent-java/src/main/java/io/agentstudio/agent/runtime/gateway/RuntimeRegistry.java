@@ -599,13 +599,16 @@ public final class RuntimeRegistry implements AutoCloseable {
         forgetSession(session);
     }
 
+    private static final org.slf4j.Logger LOG =
+            org.slf4j.LoggerFactory.getLogger(RuntimeRegistry.class);
+
     void expireIdle(long now) {
         for (RuntimeChatSession session : sessionsBySessionId.values()) {
             try {
                 if (engine(session.runtimeKind()) instanceof IsolatedRuntimeEngine scoped && scoped.expire(session, now))
                     forgetSession(session);
             } catch (IsolatedRuntimeEngine.Unavailable failed) {
-                System.err.println("SESSION_CLEANUP_UNCONFIRMED");
+                LOG.warn("SESSION_CLEANUP_UNCONFIRMED");
             }
         }
     }

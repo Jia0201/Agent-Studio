@@ -72,7 +72,15 @@ public class ScopeSecurityFilter extends OncePerRequestFilter {
             if (!DIGEST_PATTERN.matcher(digest).matches()) {
                 throw new IllegalArgumentException("Invalid STUDIO_OBS_INGEST_TOKEN_SHA256 format");
             }
-            loaded.putIfAbsent(digest, new RequestScope("local", "local", "ingest-service", Set.of("ingest", "read"), false));
+            String tenant = properties.getIngestTokenTenant();
+            String workspace = properties.getIngestTokenWorkspace();
+            Set<String> perms = properties.parsedIngestTokenPermissions();
+            if (!ID_PATTERN.matcher(tenant).matches()
+                    || !ID_PATTERN.matcher(workspace).matches()
+                    || !VALID_PERMISSIONS.containsAll(perms)) {
+                throw new IllegalArgumentException("Invalid STUDIO_OBS_INGEST_TOKEN scope or permissions");
+            }
+            loaded.putIfAbsent(digest, new RequestScope(tenant, workspace, "ingest-service", perms, false));
         }
         this.principals = Collections.unmodifiableMap(loaded);
 
@@ -159,7 +167,7 @@ public class ScopeSecurityFilter extends OncePerRequestFilter {
             return;
         }
 
-        RequestScope identity = identify(request);
+        RequestScope identity = identify(request, path);
         if (identity == null) {
             writeError(response, 401, "UNAUTHORIZED", true);
             return;
@@ -196,7 +204,7 @@ public class ScopeSecurityFilter extends OncePerRequestFilter {
         }
     }
 
-    private RequestScope identify(HttpServletRequest request) {
+    private RequestScope identify(HttpServletRequest request, String normalizedPath) {
         boolean turnSigned = hasHeader(request, TurnAccess.HEADER);
         if (!authEnforced) {
             if (turnSigned) return null;
@@ -226,7 +234,7 @@ public class ScopeSecurityFilter extends OncePerRequestFilter {
 
         // Only direct span ingestion may carry a turn signature on a Bearer request.
         // The controller verifies its body digest before accepting any preview.
-        if (turnSigned && !("POST".equals(request.getMethod()) && "/v1/spans".equals(request.getRequestURI()))) {
+        if (turnSigned && !("POST".equals(request.getMethod()) && "/v1/spans".equals(normalizedPath))) {
             return null;
         }
         if (authHeaders.size() != 1) {

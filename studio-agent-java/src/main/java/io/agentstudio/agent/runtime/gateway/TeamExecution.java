@@ -94,7 +94,7 @@ final class TeamExecution {
             sink.emit(session, "span.agent.start", run, reply, member, event);
             boolean completed = false;
             try {
-                transport.responses().clear();
+                transport.clearAttachments();
                 String answer = worker.execute(member, instruction, instance);
                 check();
                 if (asking) return reply(roles.clarification());
@@ -104,7 +104,7 @@ final class TeamExecution {
                 answers.add(answer);
                 completed = true;
             } finally {
-                transport.responses().clear();
+                transport.clearAttachments();
                 sink.emit(session, "span.agent.end", run, reply, member, event.deepCopy()
                         .put("status", asking ? "clarify" : completed ? "succeeded" : "failed"));
             }

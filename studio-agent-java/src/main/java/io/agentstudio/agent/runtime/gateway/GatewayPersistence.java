@@ -4,9 +4,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.zaxxer.hikari.HikariDataSource;
 import io.agentstudio.agent.runtime.gateway.storage.DirectMysqlSocketFactory;
 import io.agentstudio.agent.runtime.gateway.storage.RuntimeJournal;
+import io.agentstudio.agent.runtime.gateway.storage.RuntimeOrm;
 import io.agentstudio.agent.runtime.spi.RuntimeEvent;
 import io.agentstudio.agent.runtime.spi.RuntimeEventSink;
 import io.agentstudio.agent.runtime.spi.RuntimeKind;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -24,6 +27,7 @@ import java.util.function.Consumer;
 
 /** MySQL owns session order and recovery. Redis caches sealed state and wakes cursor readers. */
 final class GatewayPersistence implements RuntimeEventSink, AutoCloseable {
+    private static final Logger LOG = LoggerFactory.getLogger(GatewayPersistence.class);
     final RuntimeJournal journal;
     private final HikariDataSource pool;
     private final RedisWakeups redis;
@@ -82,9 +86,11 @@ final class GatewayPersistence implements RuntimeEventSink, AutoCloseable {
                 stmt.executeQuery("SELECT id,session_key,event_seq,message_type FROM runtime_message LIMIT 0").close();
                 stmt.executeQuery("SELECT id,session_key,checkpoint_seq,checkpoint_cipher FROM runtime_checkpoint LIMIT 0").close();
             }
-            var shared = new RedisWakeups(env.get("STUDIO_RUNTIME_REDIS_FILE"), env.get("STUDIO_ENV"));
+            var shared = new RedisWakeups(env.get("STUDIO_RUNTIME_REDIS_FILE"), env.get("STUDIO_ENV"),
+                    settings.redisInitialBackoffMs(), settings.redisMaxBackoffMs());
             try {
-                var journal = new RuntimeJournal(pool, key, cfg.get("workerId").intValue(), shared);
+                var orm = new RuntimeOrm(pool, settings.statementTimeoutSeconds());
+                var journal = new RuntimeJournal(orm, key, cfg.get("workerId").intValue(), shared);
                 return new GatewayPersistence(journal, pool, shared);
             } catch (RuntimeException failed) {
                 shared.close();
@@ -229,7 +235,7 @@ final class GatewayPersistence implements RuntimeEventSink, AutoCloseable {
             } catch (InterruptedException cancelled) {
                 Thread.currentThread().interrupt();
             } catch (RuntimeException failed) {
-                System.err.println("RUNTIME_EVENT_STREAM_INTERRUPTED");
+                LOG.warn("runtime_event_stream_interrupted type={}", failed.getClass().getSimpleName());
             } finally { close(); }
         }
 

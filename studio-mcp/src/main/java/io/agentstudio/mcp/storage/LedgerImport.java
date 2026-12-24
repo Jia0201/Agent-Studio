@@ -1,12 +1,22 @@
 package io.agentstudio.mcp.storage;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.agentstudio.mcp.storage.McpEntities.McpBindingRow;
+import io.agentstudio.mcp.storage.McpEntities.McpCutoverRow;
+import io.agentstudio.mcp.storage.McpEntities.McpReceiptRow;
+import io.agentstudio.mcp.storage.McpEntities.McpValueRow;
+import io.agentstudio.mcp.storage.McpMappers.McpBindingMapper;
+import io.agentstudio.mcp.storage.McpMappers.McpCutoverMapper;
+import io.agentstudio.mcp.storage.McpMappers.McpReceiptMapper;
+import io.agentstudio.mcp.storage.McpMappers.McpValueMapper;
 
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
-/** Atomic target import. The migration layer owns file formats and gateway validation. */
+/** Atomic target import via MyBatis-Plus. The migration layer owns file formats and gateway validation. */
 public final class LedgerImport {
     @FunctionalInterface public interface Reader { ObjectNode read() throws Exception; }
     @FunctionalInterface public interface Verification { void check() throws Exception; }
@@ -24,31 +34,44 @@ public final class LedgerImport {
     }
 
     public void apply(Map<String, String> env) {
-        try (var store = JdbcLedger.connect(env)) {
+        apply(env, JdbcLedger.PoolOptions.defaults());
+    }
+
+    public void apply(Map<String, String> env, JdbcLedger.PoolOptions options) {
+        try (var store = JdbcLedger.connect(env, options)) {
             apply(store);
         }
     }
 
     public void apply(JdbcLedger store) {
         long receipts = records.stream().filter(Record::receipt).count();
-        store.transaction(c -> {
-            try (var claim = c.prepareStatement("INSERT INTO mcp_cutover "
-                    + "(id,schema_version,source_sha256,binding_count,receipt_count) VALUES (?,1,?,?,?)")) {
-                claim.setLong(1, store.nextId());
-                claim.setString(2, digest);
-                claim.setLong(3, records.size() - receipts);
-                claim.setLong(4, receipts);
-                claim.executeUpdate();
-            }
-            for (String table : List.of("mcp_binding", "mcp_receipt", "mcp_value")) {
-                try (var stmt = c.createStatement(); var rows = stmt.executeQuery("SELECT 1 FROM " + table + " LIMIT 1")) {
-                    if (rows.next()) throw new IllegalArgumentException("Nonempty target");
-                }
+        store.transaction(session -> {
+            McpCutoverRow cutover = new McpCutoverRow();
+            cutover.setId(store.nextId());
+            cutover.setSchemaVersion(1);
+            cutover.setSourceSha256(digest);
+            cutover.setBindingCount(records.size() - receipts);
+            cutover.setReceiptCount(receipts);
+            session.getMapper(McpCutoverMapper.class).insert(cutover);
+
+            if (!session.getMapper(McpBindingMapper.class)
+                    .selectPage(new Page<>(1, 1, false),
+                            new LambdaQueryWrapper<McpBindingRow>().select(McpBindingRow::getId))
+                    .getRecords().isEmpty()
+                    || !session.getMapper(McpReceiptMapper.class)
+                            .selectPage(new Page<>(1, 1, false),
+                                    new LambdaQueryWrapper<McpReceiptRow>().select(McpReceiptRow::getId))
+                            .getRecords().isEmpty()
+                    || !session.getMapper(McpValueMapper.class)
+                            .selectPage(new Page<>(1, 1, false),
+                                    new LambdaQueryWrapper<McpValueRow>().select(McpValueRow::getId))
+                            .getRecords().isEmpty()) {
+                throw new IllegalArgumentException("Nonempty target");
             }
             for (var record : records) {
                 ObjectNode data = record.reader().read();
-                if (!store.insert(c, record.receipt(), record.kind(), record.key(), data)
-                        || !data.equals(store.read(c, record.receipt(), record.kind(), record.key())))
+                if (!store.insert(session, record.receipt(), record.kind(), record.key(), data)
+                        || !data.equals(store.read(session, record.receipt(), record.kind(), record.key())))
                     throw new IllegalArgumentException("Failed target verification");
             }
             verifySource.check();

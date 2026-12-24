@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS obs_alert_rule (
     update_time DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3) COMMENT '更新时间',
     PRIMARY KEY (id),
     UNIQUE KEY uk_alert_rule_scope_kind (tenant_id, workspace_id, kind)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin COMMENT='空间告警规则';
+) {engine} COMMENT='空间告警规则';
 
 CREATE TABLE IF NOT EXISTS obs_alert (
     id BIGINT UNSIGNED NOT NULL COMMENT '告警雪花主键',
@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS obs_alert (
     KEY idx_alert_scope (tenant_id, workspace_id, id),
     KEY idx_alert_status (tenant_id, workspace_id, status, id),
     KEY idx_alert_kind (tenant_id, workspace_id, kind, id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin COMMENT='异常触发告警及处理状态';
+) {engine} COMMENT='异常触发告警及处理状态';
 
 CREATE TABLE IF NOT EXISTS obs_alert_notification (
     id BIGINT UNSIGNED NOT NULL COMMENT '通知雪花主键',
@@ -46,7 +46,7 @@ CREATE TABLE IF NOT EXISTS obs_alert_notification (
     PRIMARY KEY (id),
     UNIQUE KEY uk_alert_notification (tenant_id, workspace_id, alert_id),
     KEY idx_alert_notification_scope (tenant_id, workspace_id, id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin COMMENT='空间管理员站内告警通知';
+) {engine} COMMENT='空间管理员站内告警通知';
 
 CREATE TABLE IF NOT EXISTS obs_alert_audit (
     id BIGINT UNSIGNED NOT NULL COMMENT '审计雪花主键',
@@ -68,4 +68,4 @@ CREATE TABLE IF NOT EXISTS obs_alert_audit (
     UNIQUE KEY uk_alert_audit_revision (tenant_id, workspace_id, entity_type, target_id, version),
     KEY idx_alert_audit_scope (tenant_id, workspace_id, id),
     KEY idx_alert_audit_kind (tenant_id, workspace_id, kind, id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin COMMENT='规则及告警处理修订历史';
+) {engine} COMMENT='规则及告警处理修订历史';

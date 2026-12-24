@@ -4,7 +4,7 @@ import static io.agentstudio.platform.persistence.Jdbc.fail;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-import io.agentstudio.platform.identity.Accounts;
+import io.agentstudio.platform.persistence.Jdbc;
 
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
@@ -21,7 +21,7 @@ public final class RequestFields {
         }
     }
 
-    public static String versionId(Accounts.Actor a, String key, JsonNode body) {
+    public static String versionId(Jdbc.AuditActor a, String key, JsonNode body) {
         return UUID.nameUUIDFromBytes(
                         (a.tenantId()
                                         + "/"

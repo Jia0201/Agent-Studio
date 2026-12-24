@@ -132,6 +132,52 @@ public final class JdbcTiming implements AutoCloseable {
         return scope == null ? source.getConnection() : scope.acquire(source);
     }
 
+    /** Wrap a DataSource so Spring DataSourceTransactionManager and MyBatis reuse JdbcTiming. */
+    public static DataSource wrap(DataSource target) {
+        if (target == null) return null;
+        if (Proxy.isProxyClass(target.getClass())
+                && Proxy.getInvocationHandler(target) instanceof ObservedDataSource) {
+            return target;
+        }
+        return (DataSource)
+                Proxy.newProxyInstance(
+                        JdbcTiming.class.getClassLoader(),
+                        new Class<?>[] {DataSource.class},
+                        new ObservedDataSource(target));
+    }
+
+    private record ObservedDataSource(DataSource target)
+            implements java.lang.reflect.InvocationHandler {
+        @Override
+        public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+            if ("getConnection".equals(method.getName()) && (args == null || args.length == 0)) {
+                return borrow(target);
+            }
+            if ("equals".equals(method.getName())) return proxy == args[0];
+            if ("hashCode".equals(method.getName())) return System.identityHashCode(proxy);
+            if ("toString".equals(method.getName())) return "ObservedDataSource[" + target + "]";
+            if ("unwrap".equals(method.getName())
+                    && args != null
+                    && args.length == 1
+                    && args[0] instanceof Class<?> type
+                    && type.isInstance(target)) {
+                return target;
+            }
+            if ("isWrapperFor".equals(method.getName())
+                    && args != null
+                    && args.length == 1
+                    && args[0] instanceof Class<?> type
+                    && type.isInstance(target)) {
+                return true;
+            }
+            try {
+                return method.invoke(target, args);
+            } catch (InvocationTargetException error) {
+                throw error.getCause();
+            }
+        }
+    }
+
     private Connection acquire(DataSource source) throws SQLException {
         if (source instanceof HikariDataSource hikari) pool = hikari;
         long start = System.nanoTime();

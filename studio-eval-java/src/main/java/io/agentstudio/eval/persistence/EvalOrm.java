@@ -41,6 +41,7 @@ public final class EvalOrm {
     private final TransactionTemplate reads;
     private final TransactionTemplate writes;
     private final EvalValues values;
+    private final int maxPageSize;
 
     public EvalOrm(SqlSessionTemplate sessions, PlatformTransactionManager transactions,
             EvalSettings.Database database) {
@@ -49,6 +50,7 @@ public final class EvalOrm {
         reads.setReadOnly(true);
         writes = new TransactionTemplate(transactions);
         values = new EvalValues(database);
+        maxPageSize = database.maxPageSize();
     }
 
     /** The offline migration needs the same mapper configuration without an HTTP application. */
@@ -88,6 +90,10 @@ public final class EvalOrm {
 
     EvalValues values() {
         return values;
+    }
+
+    int maxPageSize() {
+        return maxPageSize;
     }
 
     public <T> T read(Function<SqlSession, T> action) {

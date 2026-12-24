@@ -457,13 +457,11 @@ public final class ModelConversations implements AutoCloseable {
                         : "IMAGE_ARCHIVE_FAILED";
     }
 
+    private static final org.slf4j.Logger LOG =
+            org.slf4j.LoggerFactory.getLogger(ModelConversations.class);
+
     static void diagnostic(String id, Exception error) {
-        java.util.logging.Logger.getLogger(ModelConversations.class.getName())
-                .warning(
-                        "model.run.persistence_failed runId="
-                                + id
-                                + " cause="
-                                + error.getClass().getSimpleName());
+        LOG.warn("model.run.persistence_failed runId={} cause={}", id, error.getClass().getSimpleName());
     }
 
     void progress(Accounts.Actor a, String id, String expectedAttempt, String output) throws Exception {

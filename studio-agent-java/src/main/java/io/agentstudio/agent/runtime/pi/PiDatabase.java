@@ -1,5 +1,6 @@
 package io.agentstudio.agent.runtime.pi;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -9,13 +10,23 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 
-import io.agentstudio.agent.runtime.support.OpenAiCompatibleClient.ToolCall;
+import io.agentstudio.agent.runtime.pi.PiMappers.PiCutoverMapper;
+import io.agentstudio.agent.runtime.pi.PiMappers.PiEntryMapper;
+import io.agentstudio.agent.runtime.pi.PiMappers.PiEntryRow;
+import io.agentstudio.agent.runtime.pi.PiMappers.PiSessionMapper;
+import io.agentstudio.agent.runtime.pi.PiMappers.PiSessionRow;
+import io.agentstudio.agent.runtime.pi.PiMappers.PiToolArgumentMapper;
+import io.agentstudio.agent.runtime.pi.PiMappers.PiToolArgumentRow;
+import io.agentstudio.agent.runtime.pi.PiMappers.PiToolCallMapper;
+import io.agentstudio.agent.runtime.pi.PiMappers.PiToolCallRow;
 import io.agentstudio.agent.runtime.pi.PiSessionTree.Entry;
+import io.agentstudio.agent.runtime.support.OpenAiCompatibleClient.ToolCall;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -26,7 +37,11 @@ public final class PiDatabase implements AutoCloseable {
             .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
             .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+    private static final int WRITE_BATCH_SIZE = 128;
+    private static final int READ_BATCH_SIZE = 500;
+
     private final DataSource pool;
+    private final PiOrm orm;
     private final int node;
     private long last = -1;
     private int counter;
@@ -39,11 +54,17 @@ public final class PiDatabase implements AutoCloseable {
             }
         }
     }
+
     record History(long key, String leaf, List<Entry> entries) {}
 
     PiDatabase(DataSource pool, int node) {
+        this(pool, node, 15);
+    }
+
+    PiDatabase(DataSource pool, int node, int statementTimeoutSeconds) {
         this.pool = pool;
         this.node = node;
+        this.orm = new PiOrm(pool, statementTimeoutSeconds);
     }
 
     static PiDatabase connect(Map<String, String> env) {
@@ -52,18 +73,40 @@ public final class PiDatabase implements AutoCloseable {
             throw new IllegalArgumentException("Invalid Pi JDBC destination");
         int node = Integer.parseInt(env.get("STUDIO_PI_NODE_ID"));
         if (node < 1 || node > 1023) throw new IllegalArgumentException("Invalid Pi node ID");
+        int maxPool = intSetting(env, "STUDIO_PI_DB_POOL_SIZE", 4, 1, 64);
+        int minIdle = intSetting(env, "STUDIO_PI_DB_MIN_IDLE", 0, 0, maxPool);
+        int connTimeout = intSetting(env, "STUDIO_PI_DB_CONNECTION_TIMEOUT_MS", 5000, 500, 120_000);
+        int validationTimeout = intSetting(env, "STUDIO_PI_DB_VALIDATION_TIMEOUT_MS", 2000, 250, connTimeout - 1);
+        int connectTimeout = intSetting(env, "STUDIO_PI_DB_CONNECT_TIMEOUT_MS", 5000, 250, 120_000);
+        int socketTimeout = intSetting(env, "STUDIO_PI_DB_SOCKET_TIMEOUT_MS", 15000, 250, 300_000);
+        int statementTimeout = intSetting(env, "STUDIO_PI_DB_STATEMENT_TIMEOUT_SECONDS", 15, 1, 300);
+
         var cfg = new HikariConfig();
+        cfg.setPoolName(env.getOrDefault("STUDIO_PI_DB_POOL_NAME", "studio-pi"));
         cfg.setJdbcUrl(url);
         cfg.setUsername(Objects.requireNonNull(env.get("STUDIO_PI_JDBC_USER")));
         cfg.setPassword(Objects.requireNonNull(env.get("STUDIO_PI_JDBC_PASSWORD")));
         if (cfg.getUsername().isBlank() || "root".equalsIgnoreCase(cfg.getUsername()) || cfg.getPassword().isBlank())
             throw new IllegalArgumentException("Dedicated Pi credentials required");
-        cfg.setMaximumPoolSize(4);
-        cfg.setMinimumIdle(0);
-        cfg.setConnectionTimeout(5000);
-        cfg.addDataSourceProperty("connectTimeout", "5000");
-        cfg.addDataSourceProperty("socketTimeout", "15000");
-        return new PiDatabase(new HikariDataSource(cfg), node);
+        cfg.setMaximumPoolSize(maxPool);
+        cfg.setMinimumIdle(minIdle);
+        cfg.setConnectionTimeout(connTimeout);
+        cfg.setValidationTimeout(validationTimeout);
+        cfg.addDataSourceProperty("connectTimeout", Integer.toString(connectTimeout));
+        cfg.addDataSourceProperty("socketTimeout", Integer.toString(socketTimeout));
+        cfg.addDataSourceProperty("rewriteBatchedStatements", "true");
+        cfg.addDataSourceProperty("autoReconnect", "false");
+        return new PiDatabase(new HikariDataSource(cfg), node, statementTimeout);
+    }
+
+    private static int intSetting(Map<String, String> env, String key, int fallback, int min, int max) {
+        String raw = env.get(key);
+        if (raw == null || raw.isBlank()) return fallback;
+        if (raw.matches("[0-9]{1,9}")) {
+            int parsed = Integer.parseInt(raw);
+            if (parsed >= min && parsed <= max) return parsed;
+        }
+        throw new IllegalArgumentException("Invalid " + key);
     }
 
     public static PiDatabase open(Map<String, String> env) {
@@ -89,14 +132,11 @@ public final class PiDatabase implements AutoCloseable {
         if (digest == null || !digest.matches("[a-f0-9]{64}"))
             throw new IllegalStateException("Pi migration digest required");
         transaction(c -> {
-            try (var stmt = c.createStatement();
-                    var rows = stmt.executeQuery("SELECT source_sha256,session_count,entry_count,"
-                            + "(SELECT COUNT(*) FROM pi_session),(SELECT COUNT(*) FROM pi_entry) "
-                            + "FROM pi_cutover WHERE schema_version=1")) {
-                if (!rows.next() || !digest.equals(rows.getString(1))
-                        || rows.getLong(2) > rows.getLong(4) || rows.getLong(3) > rows.getLong(5))
-                    throw new IllegalStateException("Pi cutover required");
-            }
+            var status = orm.mapper(PiCutoverMapper.class).readStatus();
+            if (status == null || !digest.equals(status.sourceSha256)
+                    || status.sessionCount > status.actualSessions
+                    || status.entryCount > status.actualEntries)
+                throw new IllegalStateException("Pi cutover required");
             return null;
         });
     }
@@ -113,66 +153,100 @@ public final class PiDatabase implements AutoCloseable {
     }
 
     interface Work<T> { T apply(Connection c) throws Exception; }
+
     <T> T transaction(Work<T> work) {
-        try (var c = pool.getConnection()) {
-            c.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
-            c.setAutoCommit(false);
-            try {
-                T result = work.apply(c);
-                c.commit();
-                return result;
-            } catch (Exception failure) {
-                c.rollback();
-                throw failure;
-            }
-        } catch (Exception failure) {
-            throw new IllegalStateException("Pi session storage operation unconfirmed");
-        }
+        return orm.transaction(work);
     }
 
-    private static void update(Connection c, String sql, Object... params) throws Exception {
-        try (var q = c.prepareStatement(sql)) {
-            for (int i = 0; i < params.length; i++) q.setObject(i + 1, params[i]);
-            if (q.executeUpdate() != 1) throw new IllegalStateException("Pi session write conflict");
-        }
-    }
-
-    long create(Connection c, Owner owner) throws Exception {
+    long create(Connection c, Owner owner) {
         long key = id();
-        update(c, "INSERT INTO pi_session(id,session_id,tenant_id,namespace_id,agent_id) VALUES(?,?,?,?,?)",
-                key, owner.session(), owner.tenant(), owner.namespace(), owner.agent());
+        var row = new PiSessionRow();
+        row.id = key;
+        row.sessionId = owner.session();
+        row.tenantId = owner.tenant();
+        row.namespaceId = owner.namespace();
+        row.agentId = owner.agent();
+        if (orm.mapper(PiSessionMapper.class).insert(row) != 1)
+            throw new IllegalStateException("Pi session write conflict");
         return key;
     }
 
+    /** Batched 4-query load (session -> entries -> tool calls -> tool arguments) avoiding nested N+1 SQL. */
     History load(Connection c, Owner owner) throws Exception {
-        try (var q = c.prepareStatement("SELECT id,leaf_id FROM pi_session WHERE session_id=? AND tenant_id=? AND namespace_id=? AND agent_id=?")) {
-            q.setString(1, owner.session());
-            q.setString(2, owner.tenant());
-            q.setString(3, owner.namespace());
-            q.setString(4, owner.agent());
-            try (var row = q.executeQuery()) {
-                if (!row.next()) throw new IllegalStateException("No matching Pi session");
-                long key = row.getLong(1);
-                var entries = new ArrayList<Entry>();
-                try (var select = c.prepareStatement("SELECT * FROM pi_entry WHERE session_key=? ORDER BY id")) {
-                    select.setLong(1, key);
-                    try (var r = select.executeQuery()) {
-                        while (r.next()) {
-                            entries.add(new Entry(r.getString("entry_id"), r.getString("parent_entry_id"),
-                                    r.getString("message_role"), r.getString("content"), r.getString("tool_call_id"),
-                                    r.getString("tool_name"), tools(c, r.getLong("id")), r.getString("event_time")));
-                        }
-                    }
-                }
-                return new History(key, row.getString(2), entries);
-            }
+        var session = orm.mapper(PiSessionMapper.class).selectOne(
+                new LambdaQueryWrapper<PiSessionRow>()
+                        .eq(PiSessionRow::getSessionId, owner.session())
+                        .eq(PiSessionRow::getTenantId, owner.tenant())
+                        .eq(PiSessionRow::getNamespaceId, owner.namespace())
+                        .eq(PiSessionRow::getAgentId, owner.agent()));
+        if (session == null) throw new IllegalStateException("No matching Pi session");
+        long key = session.id;
+        List<PiEntryRow> entryRows = orm.mapper(PiEntryMapper.class).selectList(
+                new LambdaQueryWrapper<PiEntryRow>()
+                        .eq(PiEntryRow::getSessionKey, key)
+                        .orderByAsc(PiEntryRow::getId));
+        if (entryRows.isEmpty()) return new History(key, session.leafId, List.of());
+
+        List<Long> entryKeys = entryRows.stream().map(r -> r.id).toList();
+        List<PiToolCallRow> callRows = batchLoadCalls(entryKeys);
+        Map<Long, List<PiToolCallRow>> callsByEntry = new LinkedHashMap<>();
+        List<Long> callKeys = new ArrayList<>(callRows.size());
+        for (var call : callRows) {
+            callsByEntry.computeIfAbsent(call.entryKey, ignored -> new ArrayList<>()).add(call);
+            callKeys.add(call.id);
         }
+
+        Map<Long, List<PiToolArgumentRow>> argsByCall = new HashMap<>();
+        for (var arg : batchLoadArguments(callKeys)) {
+            argsByCall.computeIfAbsent(arg.callKey, ignored -> new ArrayList<>()).add(arg);
+        }
+
+        var entries = new ArrayList<Entry>(entryRows.size());
+        for (var r : entryRows) {
+            List<PiToolCallRow> entryCalls = callsByEntry.getOrDefault(r.id, List.of());
+            List<ToolCall> calls = new ArrayList<>(entryCalls.size());
+            for (var call : entryCalls) {
+                calls.add(new ToolCall(
+                        call.toolCallId,
+                        call.toolName,
+                        assembleArguments(call.id, argsByCall.getOrDefault(call.id, List.of()))));
+            }
+            entries.add(new Entry(
+                    r.entryId,
+                    r.parentEntryId,
+                    r.messageRole,
+                    r.content,
+                    r.toolCallId,
+                    r.toolName,
+                    List.copyOf(calls),
+                    r.eventTime));
+        }
+        return new History(key, session.leafId, entries);
     }
 
-    void move(Connection c, long key, String previous, String target) throws Exception {
+    private List<PiToolCallRow> batchLoadCalls(List<Long> entryKeys) {
+        var mapper = orm.mapper(PiToolCallMapper.class);
+        var result = new ArrayList<PiToolCallRow>();
+        for (int i = 0; i < entryKeys.size(); i += READ_BATCH_SIZE) {
+            result.addAll(mapper.findByEntryKeys(entryKeys.subList(i, Math.min(i + READ_BATCH_SIZE, entryKeys.size()))));
+        }
+        return result;
+    }
+
+    private List<PiToolArgumentRow> batchLoadArguments(List<Long> callKeys) {
+        if (callKeys.isEmpty()) return List.of();
+        var mapper = orm.mapper(PiToolArgumentMapper.class);
+        var result = new ArrayList<PiToolArgumentRow>();
+        for (int i = 0; i < callKeys.size(); i += READ_BATCH_SIZE) {
+            result.addAll(mapper.findByCallKeys(callKeys.subList(i, Math.min(i + READ_BATCH_SIZE, callKeys.size()))));
+        }
+        return result;
+    }
+
+    void move(Connection c, long key, String previous, String target) {
         if (Objects.equals(previous, target)) return;
-        update(c, "UPDATE pi_session SET leaf_id=? WHERE id=? AND (leaf_id=? OR (leaf_id IS NULL AND ? IS NULL))",
-                target, key, previous, previous);
+        if (orm.mapper(PiSessionMapper.class).compareAndSwapLeaf(key, previous, target) != 1)
+            throw new IllegalStateException("Pi session write conflict");
     }
 
     static ObjectNode arguments(ToolCall call) throws Exception {
@@ -182,79 +256,93 @@ public final class PiDatabase implements AutoCloseable {
     }
 
     void append(Connection c, long key, Entry item) throws Exception {
-        long entry = id();
-        update(c, "INSERT INTO pi_entry (id,session_key,entry_id,parent_entry_id,message_role,content,"
-                + "tool_call_id,tool_name,event_time) VALUES(?,?,?,?,?,?,?,?,?)",
-                entry, key, item.id(), item.parentId(), item.role(), item.content(),
-                item.toolCallId(), item.toolName(), item.timestamp());
+        long entryId = id();
+        var entryRow = new PiEntryRow();
+        entryRow.id = entryId;
+        entryRow.sessionKey = key;
+        entryRow.entryId = item.id();
+        entryRow.parentEntryId = item.parentId();
+        entryRow.messageRole = item.role();
+        entryRow.content = item.content();
+        entryRow.toolCallId = item.toolCallId();
+        entryRow.toolName = item.toolName();
+        entryRow.eventTime = item.timestamp();
+        if (orm.mapper(PiEntryMapper.class).insert(entryRow) != 1)
+            throw new IllegalStateException("Pi session write conflict");
+
+        var callMapper = orm.mapper(PiToolCallMapper.class);
+        var argRows = new ArrayList<PiToolArgumentRow>();
         int position = 0;
         for (var call : item.toolCalls()) {
             long callKey = id();
-            update(c, "INSERT INTO pi_tool_call(id,entry_key,position_no,tool_call_id,tool_name) VALUES(?,?,?,?,?)",
-                    callKey, entry, position++, call.id(), call.name());
-            writeArguments(c, callKey, callKey, arguments(call), 0, new int[]{0});
+            var callRow = new PiToolCallRow();
+            callRow.id = callKey;
+            callRow.entryKey = entryId;
+            callRow.positionNo = position++;
+            callRow.toolCallId = call.id();
+            callRow.toolName = call.name();
+            if (callMapper.insert(callRow) != 1)
+                throw new IllegalStateException("Pi session write conflict");
+            collectArguments(argRows, callKey, callKey, arguments(call), 0, new int[]{0});
+        }
+        if (!argRows.isEmpty()) {
+            var argMapper = orm.mapper(PiToolArgumentMapper.class);
+            for (int i = 0; i < argRows.size(); i += WRITE_BATCH_SIZE) {
+                var batch = argRows.subList(i, Math.min(i + WRITE_BATCH_SIZE, argRows.size()));
+                if (argMapper.insertBatch(batch) != batch.size())
+                    throw new IllegalStateException("Pi session write conflict");
+            }
         }
         move(c, key, item.parentId(), item.id());
     }
 
-    private void writeArguments(Connection c, long call, long parent, JsonNode arguments, int depth, int[] count)
-            throws Exception {
+    private void collectArguments(List<PiToolArgumentRow> out, long call, long parent,
+            JsonNode arguments, int depth, int[] count) {
         if (depth > 48) throw new IllegalArgumentException("Argument depth exceeded");
         var keys = arguments.fieldNames();
         int position = 0;
         for (var value : arguments) {
             if (++count[0] > 16384) throw new IllegalArgumentException("Argument limit exceeded");
             long key = id();
-            update(c, "INSERT INTO pi_tool_argument(id,call_key,parent_key,position_no,field_name,field_type,"
-                    + "field_value) VALUES(?,?,?,?,?,?,?)", key, call, parent, position++,
-                    arguments.isObject() ? keys.next() : null, value.getNodeType().name(),
-                    value.isContainerNode() || value.isNull() ? null : value.asText());
-            if (value.isContainerNode()) writeArguments(c, call, key, value, depth + 1, count);
+            var row = new PiToolArgumentRow();
+            row.id = key;
+            row.callKey = call;
+            row.parentKey = parent;
+            row.positionNo = position++;
+            row.fieldName = arguments.isObject() ? keys.next() : null;
+            row.fieldType = value.getNodeType().name();
+            row.fieldValue = value.isContainerNode() || value.isNull() ? null : value.asText();
+            out.add(row);
+            if (value.isContainerNode()) collectArguments(out, call, key, value, depth + 1, count);
         }
     }
 
-    private List<ToolCall> tools(Connection c, long entry) throws Exception {
-        var calls = new ArrayList<ToolCall>();
-        try (var q = c.prepareStatement("SELECT id,tool_call_id,tool_name FROM pi_tool_call WHERE entry_key=? ORDER BY position_no")) {
-            q.setLong(1, entry);
-            try (var r = q.executeQuery()) {
-                while (r.next()) calls.add(new ToolCall(r.getString(2), r.getString(3), readArguments(c, r.getLong(1))));
-            }
-        }
-        return List.copyOf(calls);
-    }
-
-    private String readArguments(Connection c, long call) throws Exception {
+    private String assembleArguments(long callId, List<PiToolArgumentRow> rows) throws Exception {
         var root = JSON.createObjectNode();
         Map<Long, JsonNode> parents = new HashMap<>();
-        parents.put(call, root);
-        try (var q = c.prepareStatement("SELECT id,parent_key,position_no,field_name,field_type,field_value "
-                + "FROM pi_tool_argument WHERE call_key=? ORDER BY id")) {
-            q.setLong(1, call);
-            try (var r = q.executeQuery()) {
-                while (r.next()) {
-                    JsonNode parent = parents.get(r.getLong(2));
-                    if (parent == null || parent.size() != r.getInt(3))
-                        throw new IllegalStateException("Malformed Pi argument");
-                    String text = r.getString(6);
-                    JsonNode item = switch (r.getString(5)) {
-                        case "OBJECT" -> JSON.createObjectNode();
-                        case "ARRAY" -> JSON.createArrayNode();
-                        case "STRING" -> JSON.getNodeFactory().textNode(text);
-                        case "NULL" -> JSON.nullNode();
-                        case "BOOLEAN", "NUMBER" -> JSON.readTree(text);
-                        default -> throw new IllegalStateException("Invalid Pi scalar");
-                    };
-                    if (parent instanceof ObjectNode object) object.set(r.getString(4), item);
-                    else ((ArrayNode) parent).add(item);
-                    if (item.isContainerNode()) parents.put(r.getLong(1), item);
-                }
-            }
+        parents.put(callId, root);
+        for (var row : rows) {
+            JsonNode parent = parents.get(row.parentKey);
+            if (parent == null || parent.size() != row.positionNo)
+                throw new IllegalStateException("Malformed Pi argument");
+            String text = row.fieldValue;
+            JsonNode item = switch (row.fieldType) {
+                case "OBJECT" -> JSON.createObjectNode();
+                case "ARRAY" -> JSON.createArrayNode();
+                case "STRING" -> JSON.getNodeFactory().textNode(text);
+                case "NULL" -> JSON.nullNode();
+                case "BOOLEAN", "NUMBER" -> JSON.readTree(text);
+                default -> throw new IllegalStateException("Invalid Pi scalar");
+            };
+            if (parent instanceof ObjectNode object) object.set(row.fieldName, item);
+            else ((ArrayNode) parent).add(item);
+            if (item.isContainerNode()) parents.put(row.id, item);
         }
         return JSON.writeValueAsString(root);
     }
 
-    @Override public void close() {
+    @Override
+    public void close() {
         if (pool instanceof HikariDataSource managed) managed.close();
     }
 }

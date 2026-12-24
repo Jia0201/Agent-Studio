@@ -1,4 +1,4 @@
-package io.agentstudio.agent.model;
+package io.agentstudio.agent.runtime.support;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -26,7 +26,7 @@ public final class ModelPinClient {
         this.env = env;
     }
 
-    static URI resolverOrigin(String configured, String trustedOrigin) {
+    public static URI resolverOrigin(String configured, String trustedOrigin) {
         URI base = URI.create(configured);
         if (base.getHost() == null || !Set.of("http", "https").contains(base.getScheme())
                 || base.getRawUserInfo() != null || base.getRawQuery() != null
@@ -61,7 +61,7 @@ public final class ModelPinClient {
         return checkedHeader(payload.path("apiKey").textValue());
     }
 
-    String knowledge(String fingerprint, String turnId, String questionSha256) throws Exception {
+    public String knowledge(String fingerprint, String turnId, String questionSha256) throws Exception {
         validFingerprint(fingerprint);
         var body = JSON.createObjectNode().put("turnId", turnId).put("questionSha256", questionSha256);
         var payload = JSON.readTree(request(fingerprint, "/knowledge", 131072, JSON.writeValueAsBytes(body)));

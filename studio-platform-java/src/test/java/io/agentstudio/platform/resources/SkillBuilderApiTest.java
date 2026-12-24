@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import io.agentstudio.platform.applications.SkillBuilderApi;
 import io.agentstudio.platform.applications.SkillBuilderModel;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.persistence.ConfigurationStore.Failure;

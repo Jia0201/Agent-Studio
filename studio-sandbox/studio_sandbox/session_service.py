@@ -19,13 +19,25 @@ from .contracts import unique_object
 from .executor import GVisorExecutor, LocalTestExecutor
 from .session_probe import JAVA, JAVA_NOFILE, COMMAND as PROBE_COMMAND, _check_container
 
+def _bounded_int(name: str, default: int, minimum: int, maximum: int) -> int:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    if not re.fullmatch(r"[0-9]{1,7}", raw.strip()):
+        raise ValueError(f"Invalid {name}")
+    value = int(raw.strip())
+    if not minimum <= value <= maximum:
+        raise ValueError(f"{name} out of allowed bounds")
+    return value
+
+
 COMMAND = [*PROBE_COMMAND[:-1], "io.agentstudio.sandbox.worker.ContainerSession"]
 MAX_FRAME = 1 << 20
-MAX_SESSIONS = 8
-STEP_TIMEOUT = 60
-PENDING_TTL = 300
-IDLE_TTL = 1800
-REAP_INTERVAL = 10
+MAX_SESSIONS = _bounded_int("STUDIO_SESSION_SANDBOX_MAX_SESSIONS", 8, 1, 64)
+STEP_TIMEOUT = _bounded_int("STUDIO_SESSION_SANDBOX_STEP_TIMEOUT_SECONDS", 60, 5, 300)
+PENDING_TTL = _bounded_int("STUDIO_SESSION_SANDBOX_PENDING_TTL_SECONDS", 300, 30, 3600)
+IDLE_TTL = _bounded_int("STUDIO_SESSION_SANDBOX_IDLE_TTL_SECONDS", 1800, 60, 7200)
+REAP_INTERVAL = _bounded_int("STUDIO_SESSION_SANDBOX_REAP_INTERVAL_SECONDS", 10, 1, 300)
 
 
 class WireModel(BaseModel):

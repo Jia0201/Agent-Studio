@@ -27,11 +27,11 @@ public final class SkillWorkspaceApi {
     static final String KIND = "skill-workspace";
     static final io.agentstudio.contracts.ContractValidator DOCUMENT =
             new io.agentstudio.contracts.ContractValidator("skill-workspace-document.schema.json");
-    final Resources resources;
+    public final Resources resources;
     final SkillPackagesApi.Blobs blobs;
     final SkillWorkspaceChecks checks;
     private final SkillScripts scripts;
-    private final SkillSandboxRun sandbox;
+    final SkillSandboxRun sandbox;
 
     public SkillWorkspaceApi(
             Resources resources, SkillPackagesApi.Blobs blobs, SkillWorkspaceChecks checks) {
@@ -57,7 +57,7 @@ public final class SkillWorkspaceApi {
                 .toString();
     }
 
-    void access(Connection c, Accounts.Actor a) throws Exception {
+    public void access(Connection c, Accounts.Actor a) throws Exception {
         var current = one(c, Accounts.CONTEXT + " AND u.id=? AND s.id=?", a.userId(), a.spaceId());
         if (current == null || !text(current, "tenant_id").equals(a.tenantId()))
             throw fail(403, "WORKSPACE_FORBIDDEN");
@@ -152,7 +152,7 @@ public final class SkillWorkspaceApi {
         return original.matches("[a-f0-9]{64}") ? original : digest(document);
     }
 
-    JsonNode detail(Accounts.Actor a, String id) throws Exception {
+    public JsonNode detail(Accounts.Actor a, String id) throws Exception {
         return detail(a, id, false);
     }
 
@@ -214,7 +214,7 @@ public final class SkillWorkspaceApi {
         return out;
     }
 
-    static ObjectNode extract(JsonNode state) {
+    public static ObjectNode extract(JsonNode state) {
         var doc = ConfigurationStore.JSON.createObjectNode();
         for (String k :
                 List.of(
@@ -755,161 +755,26 @@ public final class SkillWorkspaceApi {
 
     JsonNode list(Accounts.Actor a, int page, int pageSize, String search, String type)
             throws Exception {
-        return list(WorkspaceScope.member(a), page, pageSize, search, type);
+        return routes.list(WorkspaceScope.member(a), page, pageSize, search, type);
     }
 
     JsonNode list(WorkspaceScope scope, int page, int pageSize, String search, String type)
             throws Exception {
-        if (page < 1
-                || page > 100000
-                || !Set.of(12, 24, 48, 10, 20, 50, DirectoryPageSize.MAX).contains(pageSize)
-                || search.length() > 120
-                || !Set.of("all", "instruction", "script").contains(type))
-            throw fail(400, "INVALID_SKILL_LIST_QUERY");
-        String pattern =
-                "%"
-                        + search.toLowerCase(Locale.ROOT)
-                                .replace("!", "!!")
-                                .replace("%", "!%")
-                                .replace("_", "!_")
-                        + "%";
-        String filter = ELIGIBLE + " AND LOWER(sk.skill_name) LIKE ? ESCAPE '!'";
-        var args = new ArrayList<Object>(List.of(pattern));
-        String predicate = filter;
-        return resources.db.read(
-                c -> {
-                    var result =
-                            WorkspaceDirectory.read(
-                                    c, scope, WorkspaceDirectory.Directory.SKILLS, predicate, args,
-                                    "r.created_at DESC", page, pageSize);
-                    return directoryPage(result, page, pageSize);
-                });
+        return routes.list(scope, page, pageSize, search, type);
     }
 
     JsonNode directoryPage(WorkspaceDirectory.Page result, int page, int pageSize)
             throws Exception {
-        var out =
-                ConfigurationStore.JSON
-                        .createObjectNode()
-                        .put("page", page)
-                        .put("pageSize", pageSize)
-                        .put("total", result.total());
-        var items = out.putArray("items");
-        for (var row : result.items()) {
-            boolean draft = text(row, "kind").equals(KIND);
-            long published = draft
-                    ? (row.get("skill_revision") == null ? 0 : number(row, "skill_revision"))
-                    : number(row, "revision");
-            items.addObject()
-                    .put("id", text(row, draft ? "skill_id" : "id"))
-                    .put("name", text(row, "skill_name"))
-                    .put("description", text(row, "summary_text"))
-                    .put("status", text(row, "skill_status"))
-                    .put("draftRevision", Long.toString(draft ? number(row, "revision") : 0))
-                    .put("publishedRevision", Long.toString(published))
-                    .put("scope", "personal")
-                    .put("canEdit", true);
-        }
-        out.set("limits", ConfigurationStore.JSON.valueToTree(SkillWorkspaceFiles.LIMITS));
-        out.set("capabilities", checks.capabilities(sandbox != null));
-        return out;
+        return routes.directoryPage(result, page, pageSize);
     }
 
+    private final SkillWorkspaceRoutes routes = new SkillWorkspaceRoutes(this);
+
     public HttpApi.Result directory(HttpExchange x, WorkspaceScope scope) throws Exception {
-        var query = HttpApi.query(x.getRequestURI().getRawQuery());
-        x.getResponseHeaders().set("Cache-Control", "private, no-store");
-        if (!Set.of("page", "pageSize", "search", "type").containsAll(query.keySet()))
-            throw fail(400, "INVALID_QUERY");
-        try {
-            return HttpApi.ok(
-                    list(
-                            scope,
-                            Integer.parseInt(query.getOrDefault("page", "1")),
-                            Integer.parseInt(query.getOrDefault("pageSize", DirectoryPageSize.DEFAULT_TEXT)),
-                            query.getOrDefault("search", ""),
-                            query.getOrDefault("type", "all")));
-        } catch (NumberFormatException e) {
-            throw fail(400, "INVALID_SKILL_LIST_QUERY");
-        }
+        return routes.directory(x, scope);
     }
 
     public HttpApi.Result handle(HttpExchange x, Accounts.Actor a) throws Exception {
-        String[] p = x.getRequestURI().getPath().split("/");
-        if (p.length < 3 || !p[1].equals("api") || !p[2].equals("skill-workspaces")) return null;
-        String method = x.getRequestMethod(),
-                key = x.getRequestHeaders().getFirst("Idempotency-Key");
-        var query = HttpApi.query(x.getRequestURI().getRawQuery());
-        x.getResponseHeaders().set("Cache-Control", "private, no-store");
-
-        if (p.length == 3 && method.equals("GET")) return directory(x, WorkspaceScope.member(a));
-        if (p.length == 5 && p[3].equals("requests") && method.equals("GET"))
-            return HttpApi.ok(requestResult(a, p[4], query));
-        if (p.length == 5
-                && p[4].equals("versions")
-                && method.equals("GET")
-                && query.equals(Map.of("view", "summary")))
-            return HttpApi.ok(
-                    DelegatedResources.SKILL.summary(resources.db, a, RequestFields.uuid(p[3])));
-        if (!query.isEmpty()) throw fail(400, "INVALID_QUERY");
-        if (p.length == 3 && method.equals("POST"))
-            return new HttpApi.Result(201, save(a, null, HttpApi.body(x, 4300000), key));
-        if (p.length < 4) throw fail(405, "METHOD_NOT_ALLOWED");
-        if (p[3].equals("sandbox-preview")) {
-            if (p.length == 5 && p[4].equals("validate") && method.equals("POST"))
-                return HttpApi.ok(validatePreview(a, HttpApi.body(x, 4300000)));
-            if (sandbox == null) throw fail(503, "SANDBOX_RUNTIME_NOT_AVAILABLE");
-            if (p.length == 5 && method.equals("GET"))
-                return HttpApi.ok(sandbox.preview.result(a, p[4]));
-            if (p.length == 4 && method.equals("POST")) {
-                if (x.getRequestHeaders().getOrDefault("Idempotency-Key", List.of()).size() != 1)
-                    throw fail(400, "IDEMPOTENCY_KEY_REQUIRED");
-                return HttpApi.ok(sandbox.preview.run(a, key, HttpApi.body(x, 4500000)));
-            }
-            throw fail(405, "METHOD_NOT_ALLOWED");
-        }
-        String id = RequestFields.uuid(p[3]);
-        if (p.length == 4) {
-            if (method.equals("GET")) return HttpApi.ok(detail(a, id));
-            if (method.equals("PUT")) return HttpApi.ok(save(a, id, HttpApi.body(x, 4300000), key));
-        }
-        if (p.length == 5 && p[4].equals("export") && method.equals("GET"))
-            return HttpApi.ok(export(a, id, null));
-        if (p.length == 7
-                && p[4].equals("versions")
-                && p[6].equals("export")
-                && method.equals("GET")) {
-            if (!p[5].matches("[1-9][0-9]{0,17}")) throw fail(400, "INVALID_REVISION");
-            return HttpApi.ok(export(a, id, Long.parseLong(p[5])));
-        }
-        if (p.length == 5 && p[4].equals("versions") && method.equals("GET"))
-            return HttpApi.ok(history(a, id, null));
-        if (p.length == 6 && p[4].equals("versions") && method.equals("GET")) {
-            if (!p[5].matches("[1-9][0-9]{0,17}")) throw fail(400, "INVALID_REVISION");
-            return HttpApi.ok(history(a, id, Long.parseLong(p[5])));
-        }
-        if (p.length >= 5 && p[4].equals("sandbox-run")) {
-            if (sandbox == null) throw fail(503, "SANDBOX_RUNTIME_NOT_AVAILABLE");
-            if (p.length == 6 && method.equals("GET"))
-                return HttpApi.ok(sandbox.result(a, id, p[5]));
-            if (p.length == 5 && method.equals("POST")) {
-                if (x.getRequestHeaders().getOrDefault("Idempotency-Key", List.of()).size() != 1)
-                    throw fail(400, "IDEMPOTENCY_KEY_REQUIRED");
-                return HttpApi.ok(sandbox.run(a, id, key, HttpApi.body(x, 131072)));
-            }
-            throw fail(405, "METHOD_NOT_ALLOWED");
-        }
-        if (p.length == 5 && method.equals("POST")) {
-            var body = HttpApi.body(x, 4500000);
-            return switch (p[4]) {
-                case "validate" -> HttpApi.ok(validate(a, id, body));
-                case "format" -> HttpApi.ok(format(a, id, body));
-                case "publish" -> HttpApi.ok(publish(a, id, body, key));
-                case "import-preview" -> HttpApi.ok(importPreview(a, id, body));
-                case "import-apply" -> HttpApi.ok(importApply(a, id, body, key));
-                case "files" -> HttpApi.ok(upload(a, id, body, key));
-                default -> throw fail(404, "SKILL_WORKSPACE_ROUTE_NOT_FOUND");
-            };
-        }
-        throw fail(405, "METHOD_NOT_ALLOWED");
+        return routes.handle(x, a);
     }
 }

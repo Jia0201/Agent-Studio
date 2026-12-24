@@ -31,7 +31,9 @@ public record PlatformSettings(
         int redisPoolMaxIdle,
         int redisPoolMaxWaitMs,
         int poolKeepAliveSeconds,
-        int poolShutdownTimeoutSeconds) {
+        int poolShutdownTimeoutSeconds,
+        int mysqlQueryTimeoutSeconds,
+        long mysqlSlowQueryMs) {
 
     private static final long MAX_SINGLE_ASSET_BYTES = 1024L * 1024 * 1024;
     private static final long MAX_ACCOUNT_ASSET_BYTES = 9007199254740991L;
@@ -64,6 +66,8 @@ public record PlatformSettings(
         range("STUDIO_REDIS_POOL_MAX_WAIT_MS", redisPoolMaxWaitMs, 1, 30_000);
         range("STUDIO_POOL_KEEP_ALIVE_SECONDS", poolKeepAliveSeconds, 1, 3600);
         range("STUDIO_POOL_SHUTDOWN_TIMEOUT_SECONDS", poolShutdownTimeoutSeconds, 1, 60);
+        range("STUDIO_MYSQL_QUERY_TIMEOUT_SECONDS", mysqlQueryTimeoutSeconds, 1, 300);
+        range("STUDIO_MYSQL_SLOW_QUERY_MS", mysqlSlowQueryMs, 1, 60_000);
     }
 
     public static PlatformSettings from(Map<String, String> values) {
@@ -94,6 +98,8 @@ public record PlatformSettings(
         put(source, "redis-pool-max-wait-ms", configuredStrict(values, "STUDIO_REDIS_POOL_MAX_WAIT_MS"));
         put(source, "pool-keep-alive-seconds", configuredStrict(values, "STUDIO_POOL_KEEP_ALIVE_SECONDS"));
         put(source, "pool-shutdown-timeout-seconds", configuredStrict(values, "STUDIO_POOL_SHUTDOWN_TIMEOUT_SECONDS"));
+        put(source, "mysql-query-timeout-seconds", configuredStrict(values, "STUDIO_MYSQL_QUERY_TIMEOUT_SECONDS"));
+        put(source, "mysql-slow-query-ms", configuredStrict(values, "STUDIO_MYSQL_SLOW_QUERY_MS"));
         try {
             return new Binder(source).bind("studio.platform", PlatformSettings.class).get();
         } catch (BindException invalid) {

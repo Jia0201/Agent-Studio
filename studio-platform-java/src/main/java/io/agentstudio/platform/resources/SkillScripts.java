@@ -150,7 +150,7 @@ public final class SkillScripts {
         return policy != null && policy.path("id").asText().equals(policyId) ? policy : null;
     }
 
-    List<JsonNode> policies(WorkspacePrincipal owner) {
+    public List<JsonNode> policies(WorkspacePrincipal owner) {
         var result = new ArrayList<JsonNode>();
         var shared = sandbox(owner);
         if (shared != null) result.add(shared);

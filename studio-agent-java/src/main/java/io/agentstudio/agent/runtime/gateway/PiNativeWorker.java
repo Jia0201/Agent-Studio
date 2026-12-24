@@ -74,6 +74,9 @@ final class PiNativeWorker implements AutoCloseable {
         this.startupMillis = startupMillis;
     }
 
+    private static final org.slf4j.Logger LOG =
+            org.slf4j.LoggerFactory.getLogger(PiNativeWorker.class);
+
     // Process.start returns before the SDK import. At most one extra Node process is idle.
     synchronized void prewarm() {
         if (closed || standby != null) return;
@@ -82,7 +85,7 @@ final class PiNativeWorker implements AutoCloseable {
             standby.process.onExit().thenAccept(this::discardDeadStandby);
         } catch (IOException unavailable) {
             // A future turn can still cold-start. No request data was written.
-            System.err.println("PI_PREWARM_UNAVAILABLE");
+            LOG.warn("PI_PREWARM_UNAVAILABLE");
         }
     }
 
@@ -182,13 +185,13 @@ final class PiNativeWorker implements AutoCloseable {
             // Never remove the private home of a child that has not exited.
             process.onExit().thenRun(() -> {
                 try { cleanup(home); }
-                catch (IOException failed) { System.err.println("PI_DEFERRED_CLEANUP_FAILED"); }
+                catch (IOException failed) { LOG.warn("PI_DEFERRED_CLEANUP_FAILED"); }
             });
         }
 
         void discard() {
             try { close(); }
-            catch (IOException failed) { System.err.println("PI_STANDBY_CLEANUP_FAILED"); }
+            catch (IOException failed) { LOG.warn("PI_STANDBY_CLEANUP_FAILED"); }
         }
     }
 

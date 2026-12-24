@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.zaxxer.hikari.HikariDataSource;
 
 import io.agentstudio.platform.commons.concurrent.StudioExecutors;
+import io.agentstudio.platform.commons.logging.JdbcTiming;
 import io.agentstudio.platform.compilation.DefinitionCompiler;
 import io.agentstudio.platform.config.DeploymentSecurity;
 import io.agentstudio.platform.config.EvaluationConfiguration;
@@ -21,6 +22,7 @@ import io.agentstudio.platform.http.WorkbenchApi;
 import io.agentstudio.platform.migration.PlatformMaintenance;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 import io.agentstudio.platform.persistence.Jdbc;
+import io.agentstudio.platform.persistence.PlatformOrm;
 import io.agentstudio.platform.persistence.PlatformSchema;
 import io.agentstudio.platform.persistence.StudioIds;
 import io.agentstudio.platform.persistence.shard.ModelEventShards;
@@ -30,8 +32,11 @@ import io.agentstudio.platform.resources.PlatformMcpManagement;
 import io.agentstudio.platform.resources.Resources;
 import io.agentstudio.platform.resources.SessionFiles;
 
+import org.apache.ibatis.session.SqlSessionFactory;
+import org.mybatis.spring.SqlSessionTemplate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.WebApplicationType;
@@ -41,6 +46,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.EnableAspectJAutoProxy;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.EnumerablePropertySource;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.EnableTransactionManagement;
 
 import java.net.URI;
 import java.util.*;
@@ -48,6 +56,7 @@ import java.util.*;
 /** Spring owns application lifetimes. The existing HTTP transport is the only listener. */
 @SpringBootApplication(proxyBeanMethods = false)
 @EnableAspectJAutoProxy(proxyTargetClass = true)
+@EnableTransactionManagement
 public class PlatformApplication {
     private static final Logger LOG = LoggerFactory.getLogger(PlatformApplication.class);
 
@@ -165,13 +174,42 @@ public class PlatformApplication {
     }
 
     @Bean
-    Jdbc jdbc(HikariDataSource pool, PlatformSchema schema) {
-        return new Jdbc(pool, schema);
+    javax.sql.DataSource observedDataSource(HikariDataSource pool) {
+        return JdbcTiming.wrap(pool);
     }
 
     @Bean
-    ConfigurationStore configurationStore(HikariDataSource pool, PlatformSchema schema) {
-        return new ConfigurationStore(pool, schema);
+    PlatformTransactionManager platformTransactionManager(
+            @Qualifier("observedDataSource") javax.sql.DataSource observedDataSource) {
+        return new DataSourceTransactionManager(observedDataSource);
+    }
+
+    @Bean
+    SqlSessionFactory platformSqlSessionFactory(
+            @Qualifier("observedDataSource") javax.sql.DataSource observedDataSource,
+            PlatformSettings settings) {
+        Jdbc.configureTimeouts(settings.mysqlQueryTimeoutSeconds(), settings.mysqlSlowQueryMs());
+        return PlatformOrm.buildSessionFactory(
+                observedDataSource, settings.mysqlQueryTimeoutSeconds());
+    }
+
+    @Bean
+    SqlSessionTemplate platformSqlSessionTemplate(SqlSessionFactory factory) {
+        return new SqlSessionTemplate(factory);
+    }
+
+    @Bean
+    Jdbc jdbc(
+            HikariDataSource pool,
+            PlatformSchema schema,
+            PlatformTransactionManager transactionManager,
+            SqlSessionTemplate sessions) {
+        return new Jdbc(pool, schema, transactionManager, sessions);
+    }
+
+    @Bean
+    ConfigurationStore configurationStore(Jdbc db) {
+        return new ConfigurationStore(db);
     }
 
     @Bean
@@ -209,12 +247,12 @@ public class PlatformApplication {
             DebugRunAssociations debugRuns,
             PlatformConfiguration config,
             Inputs inputs,
-            HikariDataSource pool,
+            Jdbc db,
             ConfigurationStore store,
             Optional<DefinitionCompiler> compiler,
             Optional<OfficialRunExport> observations)
             throws Exception {
-        var links = execution(config, inputs, pool, store, compiler.orElse(null));
+        var links = execution(config, inputs, db, store, compiler.orElse(null));
         if (links != null) {
             links.debugRuns(debugRuns);
             observations.ifPresent(links::observations);
@@ -333,7 +371,7 @@ public class PlatformApplication {
     private static ExecutionLinks execution(
             PlatformConfiguration config,
             Inputs inputs,
-            HikariDataSource pool,
+            Jdbc db,
             ConfigurationStore store,
             DefinitionCompiler compiler)
             throws Exception {
@@ -350,10 +388,10 @@ public class PlatformApplication {
                         .runtime(
                                 URI.create(integration.path("runtimeBaseUrl").asText()),
                                 integration.path("internalToken").asText());
-        var links = new ExecutionLinks(pool, store, compiler, official);
+        var links = new ExecutionLinks(db, store, compiler, official);
         // Prepare the pinned revision on debug/session open. Draft saves do not register a runtime.
         if (config.enabled("STUDIO_FIXED_MEMORY_ENABLED") && !config.origins().scopedSessions())
-            links.memoryProjection(new OfficialMemoryProjection(pool, official, store.schema()));
+            links.memoryProjection(new OfficialMemoryProjection(db, official));
         return links;
     }
 }

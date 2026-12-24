@@ -7,7 +7,6 @@ import static io.agentstudio.platform.persistence.Jdbc.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import io.agentstudio.platform.config.SessionMode;
 import io.agentstudio.platform.context.WorkspacePrincipal;
-import io.agentstudio.platform.execution.ExecutionLinks;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.validation.RequestFields;
 
@@ -77,9 +76,11 @@ record ManagedTurn(String runId, String grantId, boolean fileAccess, long expire
         if (matches.size() != 1) throw fail(403, "MANAGED_SESSION_FORBIDDEN");
         var row = matches.get(0);
         String id = text(row, "session_id");
+        String engine = text(row, "engine");
         if (!runtime.equals(text(row, "official_runtime_session_id"))
                 || !SessionMode.OFF.matches(text(row, "official_session_id"), runtime)
-                || !ExecutionLinks.isAgentScopeEngine(text(row, "engine"))
+                || !("agentscope-service-java-2.0.5".equals(engine)
+                        || "agentscope-service-java-2.0.4".equals(engine))
                 || !hash("python-debug/v1/" + id).equals(text(row, "request_sha256"))
                 || !id.equals(text(row, "managed_session")) || text(row, "entry_member_key").isBlank()
                 || !yes(row, "authorized"))

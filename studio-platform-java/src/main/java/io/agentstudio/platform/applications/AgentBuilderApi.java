@@ -14,7 +14,6 @@ import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.persistence.BuilderStore;
 import io.agentstudio.platform.persistence.BuilderStore.Lease;
 import io.agentstudio.platform.persistence.UserModelDefaults;
-import io.agentstudio.platform.resources.SkillBuilderApi;
 import io.agentstudio.platform.transport.HttpApi;
 import io.agentstudio.platform.validation.RequestFields;
 

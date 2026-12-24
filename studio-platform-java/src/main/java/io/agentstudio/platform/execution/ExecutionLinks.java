@@ -87,7 +87,15 @@ public final class ExecutionLinks {
             ConfigurationStore configurations,
             DefinitionCompiler compiler,
             OfficialServiceClient official) {
-        this.db = new Jdbc(db, configurations.schema());
+        this(new Jdbc(db, configurations.schema()), configurations, compiler, official);
+    }
+
+    public ExecutionLinks(
+            Jdbc db,
+            ConfigurationStore configurations,
+            DefinitionCompiler compiler,
+            OfficialServiceClient official) {
+        this.db = Objects.requireNonNull(db);
         this.configurations = configurations;
         this.knowledge = new KnowledgeTurns(this.db, configurations);
         this.compiler = compiler;

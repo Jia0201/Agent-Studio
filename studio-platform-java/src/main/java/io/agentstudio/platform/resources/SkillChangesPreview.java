@@ -14,7 +14,7 @@ import java.util.function.Consumer;
  * Decode one JSON scalar at a time; never expose the raw transport or an unknown field.
  * Only SkillBuilderProposal.answer can produce a usable document.
  */
-final class SkillChangesPreview implements Consumer<String> {
+public final class SkillChangesPreview implements Consumer<String> {
     private enum State {
         COMMA, CHANGES, COLON, OBJECT, KEY, VALUE_COLON, VALUE, NEXT,
         FILE, PATH_KEY, PATH_COLON, PATH, SEPARATOR, CONTENT_KEY, CONTENT_COLON, CONTENT, END_FILE, NEXT_FILE, END
@@ -30,7 +30,7 @@ final class SkillChangesPreview implements Consumer<String> {
     private int size, emitted;
     private boolean quoted, escape;
 
-    SkillChangesPreview(SkillBuilderProposal proposal, Consumer<JsonNode> sink) {
+    public SkillChangesPreview(SkillBuilderProposal proposal, Consumer<JsonNode> sink) {
         this.proposal = proposal;
         this.sink = sink;
     }

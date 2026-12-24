@@ -32,7 +32,11 @@ public final class OfficialMemoryProjection {
             DataSource source,
             OfficialServiceClient official,
             io.agentstudio.platform.persistence.PlatformSchema schema) {
-        db = new Jdbc(source, schema);
+        this(new Jdbc(source, schema), official);
+    }
+
+    public OfficialMemoryProjection(Jdbc db, OfficialServiceClient official) {
+        this.db = Objects.requireNonNull(db);
         this.official = official;
     }
 

@@ -108,6 +108,11 @@ public final class Gateway {
 
     public Gateway(Set<URI> allowedEndpoints, Duration timeout, Map<CredentialGrant,String> credentials,
                    java.nio.file.Path journal, JdbcLedger ledger) {
+        this(allowedEndpoints, timeout, credentials, journal, ledger, Duration.ofSeconds(3));
+    }
+
+    public Gateway(Set<URI> allowedEndpoints, Duration timeout, Map<CredentialGrant,String> credentials,
+                   java.nio.file.Path journal, JdbcLedger ledger, Duration httpConnectTimeout) {
         this.ledger = ledger;
         if (timeout.isNegative()
                 || timeout.isZero()
@@ -117,7 +122,7 @@ public final class Gateway {
         this.timeout = timeout;
         this.credentials = Map.copyOf(credentials);
         this.journal = new OperationJournal(journal, ledger, "runtime");
-        this.sources = new ToolSources(this, this.allowedEndpoints);
+        this.sources = new ToolSources(this, this.allowedEndpoints, httpConnectTimeout);
         for (URI endpoint : allowedEndpoints) {
             if (endpoint.getHost() == null
                     || endpoint.getUserInfo() != null
@@ -313,25 +318,40 @@ public final class Gateway {
                                             arguments));
             var replay = journal.replay(key, fingerprint);
             if (replay != null) return replay;
-            if (!sources.discover(binding.source()).hash().equals(binding.catalog().hash()))
-                throw new McpFailure("CATALOG_DRIFT");
-            return journal.execute(
-                    key,
-                    fingerprint,
-                    Map.of("scope", caller, "operationId", operationId, "tool", tool),
-                    () -> {},
-                    () ->
-                            sources.call(
-                                    binding.source(), binding.catalog().hash(), tool, arguments));
+            if (sources.isHttp(binding.source())) {
+                if (!sources.discover(binding.source()).hash().equals(binding.catalog().hash()))
+                    throw new McpFailure("CATALOG_DRIFT");
+                return journal.execute(
+                        key,
+                        fingerprint,
+                        Map.of("scope", caller, "operationId", operationId, "tool", tool),
+                        () -> {},
+                        () -> sources.callHttpPrevalidated(binding.source(), tool, arguments));
+            }
+            try (var remote = sources.openVerifiedRemote(binding.source(), binding.catalog().hash())) {
+                return journal.execute(
+                        key,
+                        fingerprint,
+                        Map.of("scope", caller, "operationId", operationId, "tool", tool),
+                        () -> {},
+                        () -> remote.callTool(tool, arguments));
+            }
         }
+        String key = hash(List.of(caller, binding.connectionId(), binding.revision(), operationId));
+        String fingerprint = hash(List.of(binding, tool, arguments));
         var header = credential(caller, binding.endpoint(), binding.credentialRef());
+        var replay = journal.replay(key, fingerprint);
+        if (replay != null) {
+            if (header != null) header.rejectEcho(JSON.valueToTree(replay));
+            return replay;
+        }
         var client = connectSource(binding.endpoint(), header);
         try {
             if (!catalog(client, header).hash().equals(binding.catalog().hash()))
                 throw new McpFailure("CATALOG_DRIFT");
             var result = journal.execute(
-                    hash(List.of(caller, binding.connectionId(), binding.revision(), operationId)),
-                    hash(List.of(binding, tool, arguments)),
+                    key,
+                    fingerprint,
                     Map.of("scope", caller, "operationId", operationId, "tool", tool),
                     () -> {},
                     () -> {
@@ -349,6 +369,22 @@ public final class Gateway {
 
     /** Reuses the SDK and durable journal, with a separate non-application identity. */
     public McpSchema.CallToolResult testCall(
+            ResourceTestScope scope,
+            ManagementBinding binding,
+            String operationId,
+            String tool,
+            Map<String, Object> arguments,
+            OperationJournal tests,
+            Runnable onStart) {
+        var record = testCallReceipt(scope, binding, operationId, tool, arguments, tests, onStart);
+        try {
+            return JSON.treeToValue(record.path("result"), McpSchema.CallToolResult.class);
+        } catch (Exception e) {
+            throw new McpFailure("JOURNAL_UNAVAILABLE");
+        }
+    }
+
+    public com.fasterxml.jackson.databind.JsonNode testCallReceipt(
             ResourceTestScope scope,
             ManagementBinding binding,
             String operationId,
@@ -383,48 +419,36 @@ public final class Gateway {
                                         tool,
                                         arguments));
         // A retry reads the original receipt before any upstream connection or discovery.
-        var prior = tests.replay(key, fingerprint);
+        var prior = tests.replayRecord(key, fingerprint);
         if (prior != null) return prior;
+        Map<String, Object> metadata = Map.of(
+                "scope", scope,
+                "operationId", operationId,
+                "tool", tool,
+                "catalogHash", binding.catalog().hash(),
+                "arguments", arguments);
         if (binding.source() != null) {
-            if (!sources.discover(binding.source()).hash().equals(binding.catalog().hash()))
-                throw new McpFailure("CATALOG_DRIFT");
-            return tests.execute(
-                    key,
-                    fingerprint,
-                    Map.of(
-                            "scope",
-                            scope,
-                            "operationId",
-                            operationId,
-                            "tool",
-                            tool,
-                            "catalogHash",
-                            binding.catalog().hash(),
-                            "arguments",
-                            arguments),
-                    onStart,
-                    () ->
-                            sources.call(
-                                    binding.source(), binding.catalog().hash(), tool, arguments));
+            if (sources.isHttp(binding.source())) {
+                if (!sources.discover(binding.source()).hash().equals(binding.catalog().hash()))
+                    throw new McpFailure("CATALOG_DRIFT");
+                return tests.executeRecord(
+                        key, fingerprint, metadata, onStart,
+                        () -> sources.callHttpPrevalidated(binding.source(), tool, arguments));
+            }
+            try (var remote = sources.openVerifiedRemote(binding.source(), binding.catalog().hash())) {
+                return tests.executeRecord(
+                        key, fingerprint, metadata, onStart,
+                        () -> remote.callTool(tool, arguments));
+            }
         }
         var client = connectSource(binding.endpoint(), null);
         try {
             if (!catalog(client, null).hash().equals(binding.catalog().hash()))
                 throw new McpFailure("CATALOG_DRIFT");
-            return tests.execute(
+            return tests.executeRecord(
                     key,
                     fingerprint,
-                    Map.of(
-                            "scope",
-                            scope,
-                            "operationId",
-                            operationId,
-                            "tool",
-                            tool,
-                            "catalogHash",
-                            binding.catalog().hash(),
-                            "arguments",
-                            arguments),
+                    metadata,
                     onStart,
                     () ->
                             client.callTool(

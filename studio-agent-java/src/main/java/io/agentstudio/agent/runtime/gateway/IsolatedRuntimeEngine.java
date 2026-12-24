@@ -20,13 +20,16 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** One authenticated actor per session and one fixed revision per turn. Both modes share the same permission checks. */
 final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
+    private static final org.slf4j.Logger LOG =
+            org.slf4j.LoggerFactory.getLogger(IsolatedRuntimeEngine.class);
+
     // FutureTask runs at most once per JVM. The request path never waits on it, even on failure.
     static final FutureTask<Boolean> ADK_WARMUP = new FutureTask<>(() -> {
         try {
             GoogleAdkRuntimeEngine.prewarm();
             return true;
         } catch (RuntimeException | LinkageError failure) {
-            System.err.println("ADK warmup skipped (" + failure.getClass().getSimpleName() + ")");
+            LOG.warn("ADK warmup skipped ({})", failure.getClass().getSimpleName());
             return false;
         }
     });
@@ -308,7 +311,7 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
                         state.closed = true;
                         sessions.remove(id, state);
                         try { release(state); }
-                        catch (Exception cleanup) { System.err.println("RUNTIME_TURN_CLEANUP_FAILED"); }
+                        catch (Exception cleanup) { LOG.warn("RUNTIME_TURN_CLEANUP_FAILED"); }
                     }
                     run.admitted.completeExceptionally(rejected);
                 }
@@ -402,8 +405,8 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
             }
         } finally {
             if (timeout != null) timeout.cancel(false);
-            run.roleTransport.responses().clear();
-            run.transport.responses().clear();
+            run.roleTransport.clearAttachments();
+            run.transport.clearAttachments();
             if (restored != null) Arrays.fill(restored, (byte) 0);
             synchronized (state) {
                 String event = status.equals("succeeded") ? "finished" : status;
@@ -438,12 +441,12 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
                 } catch (RuntimeException unconfirmed) {
                     // A DB timeout may have committed. Never issue another terminal write or replay.
                     state.catalog = null;
-                    System.err.println("RUNTIME_TERMINAL_UNCONFIRMED");
+                    LOG.warn("RUNTIME_TERMINAL_UNCONFIRMED");
                 } finally {
                     if (durable != null) {
                         if (!"succeeded".equals(status)) state.catalog = null;
                         try { release(state); }
-                        catch (Exception cleanup) { System.err.println("RUNTIME_TURN_CLEANUP_FAILED"); }
+                        catch (Exception cleanup) { LOG.warn("RUNTIME_TURN_CLEANUP_FAILED"); }
                     }
                     if (checkpoint != null) Arrays.fill(checkpoint, (byte) 0);
                     run.worker = null;
@@ -520,7 +523,7 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
 
         private CompletionResult model(JsonNode input) throws Exception {
             if (instance == null && run.team != null && run.team.orchestrated()) {
-                try (var previews = new Previews()) {
+                try (var previews = newPreviewPublisher()) {
                     var value = run.team.coordinate(input, this::executeMember, previews);
                     previews.flush();
                     return value;
@@ -535,7 +538,7 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
                 if (run.team != null) event.put("model_role", "execution");
                 sink.emit(id, "span.model_request_start", run.id, reply, source, event);
                 CompletionResult value;
-                try (var previews = new Previews()) {
+                try (var previews = newPreviewPublisher()) {
                     // Stream the root assistant's text independently of tool selection. Child
                     // work, decision messages, reasoning and tool arguments stay off this channel.
                     value = permissions.model(state.spec, kind, state.catalog, input, files, pythonGrant,
@@ -662,48 +665,10 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
             return request;
         }
 
-        // Publish the first fragment immediately. Bound the wait for the rest even if the
-        // provider pauses, without creating one transaction per token or writing after the turn.
-        private final class Previews implements StreamListener, AutoCloseable {
-            private static final long INTERVAL_NANOS = TimeUnit.MILLISECONDS.toNanos(250);
-            private final StringBuilder buffer = new StringBuilder();
-            private long sent;
-            private ScheduledFuture<?> timer;
-            private RuntimeException failure;
-            private boolean closed;
-
-            @Override public synchronized void onTextDelta(String text) {
-                if (closed || run.cancelled.get() || text == null || text.isEmpty()) return;
-                if (failure != null) throw failure;
-                buffer.append(text);
-                long wait = INTERVAL_NANOS - (System.nanoTime() - sent);
-                if (!(sink instanceof GatewayPersistence) || sent == 0 || buffer.length() >= 4096 || wait <= 0) {
-                    flush();
-                } else if (timer == null) {
-                    timer = previewTimer.schedule(this::publish, wait, TimeUnit.NANOSECONDS);
-                }
-            }
-
-            private synchronized void publish() {
-                timer = null;
-                if (closed) return;
-                try { flush(); }
-                catch (RuntimeException rejected) { failure = rejected; }
-            }
-
-            synchronized void flush() {
-                if (failure != null) throw failure;
-                if (buffer.isEmpty() || run.cancelled.get()) return;
-                sink.emit(id, "agent.output.delta", run.id, reply, source,
-                        metadata().put("run_id",run.id).put("delta",buffer.toString()).put("reply_id",reply));
-                buffer.setLength(0);
-                sent = System.nanoTime();
-            }
-
-            @Override public synchronized void close() {
-                closed = true;
-                if (timer != null) timer.cancel(false);
-            }
+        private TurnPreviewPublisher newPreviewPublisher() {
+            return new TurnPreviewPublisher(
+                    previewTimer, sink, id, run.id, reply, source, run.cancelled,
+                    IsolatedRuntimeEngine.this::metadata);
         }
     }
 
@@ -810,7 +775,7 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
         catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
         for (Session session : sessions.values()) {
             try { destroy(session.chat, session.owner); }
-            catch (Unavailable e) { System.err.println(e.getMessage()); }
+            catch (Unavailable e) { LOG.warn("{}", e.getMessage()); }
         }
     }
     private static String uuid() { return UUID.randomUUID().toString().replace("-", ""); }

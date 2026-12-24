@@ -9,6 +9,9 @@ spring:
     log-startup-info: false
   jmx:
     enabled: false
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration
 
 # 平台服务基础配置。私密文件、凭据与连接口令仅由运行环境或受控文件注入。
 STUDIO_ENV: development
@@ -39,6 +42,8 @@ STUDIO_MYSQL_POOL_MIN_IDLE: 0
 STUDIO_MYSQL_POOL_TIMEOUT_MS: 5000
 STUDIO_MYSQL_POOL_VALIDATION_TIMEOUT_MS: 2000
 STUDIO_MYSQL_POOL_INITIALIZATION_FAIL_TIMEOUT_MS: 5000
+STUDIO_MYSQL_QUERY_TIMEOUT_SECONDS: 10
+STUDIO_MYSQL_SLOW_QUERY_MS: 300
 
 # 平台可选 Redis 读缓存客户端与连接池默认值。连接地址、密码与加密密钥留在独立私密文件。
 STUDIO_REDIS_CONNECT_TIMEOUT_MS: 200

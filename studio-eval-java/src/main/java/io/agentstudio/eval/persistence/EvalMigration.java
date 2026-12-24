@@ -180,15 +180,45 @@ public final class EvalMigration {
 
     private static List<String> columns(Connection c, String table) throws SQLException {
         var names = new ArrayList<String>();
-        try (var stmt = c.createStatement();
-                var rows = stmt.executeQuery("SELECT * FROM " + table + " WHERE 1=0")) {
-            var meta = rows.getMetaData();
-            for (int i = 1; i <= meta.getColumnCount(); i++) {
-                String name = meta.getColumnName(i).toLowerCase(Locale.ROOT);
+        var meta = c.getMetaData();
+        boolean h2 = "H2".equals(meta.getDatabaseProductName());
+        String catalog = h2 ? null : c.getCatalog();
+        String schema = h2 ? c.getSchema() : null;
+        String tbl = table;
+        int dot = table.indexOf('.');
+        if (dot > 0) {
+            String qualifier = table.substring(0, dot);
+            tbl = table.substring(dot + 1);
+            if (h2) {
+                schema = qualifier;
+            } else {
+                catalog = qualifier;
+            }
+        }
+        String lookupCatalog = catalog;
+        String lookupSchema = h2 && schema != null ? schema.toLowerCase(Locale.ROOT) : schema;
+        String lookupTable = h2 ? tbl.toLowerCase(Locale.ROOT) : tbl;
+        try (var cols = meta.getColumns(lookupCatalog, lookupSchema, lookupTable, null)) {
+            while (cols.next()) {
+                String name = cols.getString("COLUMN_NAME").toLowerCase(Locale.ROOT);
                 require(name.matches("[a-z][a-z0-9_]*"));
                 names.add(name);
             }
         }
+        if (names.isEmpty() && h2) {
+            try (var cols = meta.getColumns(
+                    lookupCatalog,
+                    schema == null ? null : schema.toUpperCase(Locale.ROOT),
+                    tbl.toUpperCase(Locale.ROOT),
+                    null)) {
+                while (cols.next()) {
+                    String name = cols.getString("COLUMN_NAME").toLowerCase(Locale.ROOT);
+                    require(name.matches("[a-z][a-z0-9_]*"));
+                    names.add(name);
+                }
+            }
+        }
+        require(!names.isEmpty());
         return names;
     }
 
@@ -222,7 +252,9 @@ public final class EvalMigration {
             long seen = 0;
             try (var read =
                             c.prepareStatement(
-                                    "SELECT * FROM "
+                                    "SELECT "
+                                            + String.join(",", expected)
+                                            + " FROM "
                                             + qualified
                                             + " WHERE id>? ORDER BY id LIMIT "
                                             + batchSize);
@@ -230,6 +262,9 @@ public final class EvalMigration {
                 while (true) {
                     int found = 0;
                     read.setLong(1, last);
+                    var pageRows = new ArrayList<Map<String, Object>>();
+                    var pageScopes = new ArrayList<EvalScope>();
+                    var pageRoots = new ArrayList<Long>();
                     try (ResultSet rows = read.executeQuery()) {
                         while (rows.next()) {
                             require(rows.getLong("id") > last);
@@ -242,17 +277,19 @@ public final class EvalMigration {
                             for (String name : names) {
                                 Object value;
                                 if (content != null && name.equals(content + "_root_id")) {
-                                    ObjectNode body;
                                     if (legacy) {
                                         var raw = JSON.readTree(rows.getString(content + "_json"));
                                         require(raw != null && raw.isObject());
-                                        body = (ObjectNode) SecretScrubber.scrubJson(raw, secrets);
+                                        ObjectNode body = (ObjectNode) SecretScrubber.scrubJson(raw, secrets);
                                         value = root(session, scope, table, rows, body);
+                                        digestRow.put(name, body);
                                     } else {
-                                        value = rows.getLong(name);
-                                        body = values.read(session, scope, (Long) value);
+                                        long rootId = rows.getLong(name);
+                                        value = rootId;
+                                        digestRow.put(name, null);
+                                        pageScopes.add(scope);
+                                        pageRoots.add(rootId);
                                     }
-                                    digestRow.put(name, body);
                                 } else {
                                     value = rows.getObject(name);
                                     if (legacy && value instanceof String text)
@@ -261,9 +298,39 @@ public final class EvalMigration {
                                 }
                                 if (write != null) write.setObject(++i, value);
                             }
+                            if (legacy || content == null) {
+                                sum.update(JSON.writeValueAsBytes(digestRow));
+                                sum.update((byte) 10);
+                            } else {
+                                pageRows.add(digestRow);
+                            }
+                            if (write != null) write.addBatch();
+                        }
+                    }
+                    if (write != null && found > 0) {
+                        for (int updated : write.executeBatch()) {
+                            require(updated == 1);
+                        }
+                    }
+                    if (!legacy && content != null && !pageRows.isEmpty()) {
+                        Map<EvalScope, List<Integer>> byScope = new LinkedHashMap<>();
+                        for (int idx = 0; idx < pageScopes.size(); idx++) {
+                            byScope.computeIfAbsent(pageScopes.get(idx), k -> new ArrayList<>()).add(idx);
+                        }
+                        ObjectNode[] bodies = new ObjectNode[pageRows.size()];
+                        for (var entry : byScope.entrySet()) {
+                            List<Integer> indices = entry.getValue();
+                            List<Long> roots = indices.stream().map(pageRoots::get).toList();
+                            List<ObjectNode> loaded = values.readMany(session, entry.getKey(), roots);
+                            for (int k = 0; k < indices.size(); k++) {
+                                bodies[indices.get(k)] = loaded.get(k);
+                            }
+                        }
+                        for (int idx = 0; idx < pageRows.size(); idx++) {
+                            var digestRow = pageRows.get(idx);
+                            digestRow.put(content + "_root_id", bodies[idx]);
                             sum.update(JSON.writeValueAsBytes(digestRow));
                             sum.update((byte) 10);
-                            if (write != null) require(write.executeUpdate() == 1);
                         }
                     }
                     seen += found;

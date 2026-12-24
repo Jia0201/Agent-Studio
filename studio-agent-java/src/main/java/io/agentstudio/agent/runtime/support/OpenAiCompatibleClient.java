@@ -95,7 +95,7 @@ public final class OpenAiCompatibleClient {
         }
         URI endpoint = chatCompletionsUri(model.baseUrl());
         ObjectNode body = requestBody(model, messages, tools, stream);
-        io.agentstudio.agent.model.KnowledgeMessages.apply(body, model);
+        KnowledgeMessages.apply(body, model);
 
         return send(model, stream, cancelled, listener, endpoint, body);
     }

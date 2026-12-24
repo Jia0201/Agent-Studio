@@ -1,4 +1,4 @@
-package io.agentstudio.platform.resources;
+package io.agentstudio.platform.applications;
 
 import static io.agentstudio.platform.persistence.ConfigurationStore.JSON;
 import static io.agentstudio.platform.persistence.Jdbc.*;
@@ -8,12 +8,13 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpExchange;
 
 import io.agentstudio.contracts.ContractValidator;
-import io.agentstudio.platform.applications.BuilderEventStream;
-import io.agentstudio.platform.applications.SkillBuilderModel;
 import io.agentstudio.platform.execution.BuilderRunRecords;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.identity.Passwords;
 import io.agentstudio.platform.persistence.ConfigurationStore.Failure;
+import io.agentstudio.platform.resources.SkillBuilderProposal;
+import io.agentstudio.platform.resources.SkillChangesPreview;
+import io.agentstudio.platform.resources.SkillWorkspaceApi;
 import io.agentstudio.platform.transport.HttpApi;
 import io.agentstudio.platform.validation.RequestFields;
 
@@ -76,7 +77,7 @@ public final class SkillBuilderApi {
         }
     }
 
-    JsonNode result(Accounts.Actor actor, String key) throws Exception {
+    public JsonNode result(Accounts.Actor actor, String key) throws Exception {
         Request request = Request.of(actor, key);
         var receipt = read(actor, request, null);
         if (receipt == null) throw fail(404, "SKILL_BUILDER_REQUEST_NOT_FOUND");
@@ -136,7 +137,7 @@ public final class SkillBuilderApi {
         });
     }
 
-    JsonNode generate(Accounts.Actor actor, String key, JsonNode body) throws Exception {
+    public JsonNode generate(Accounts.Actor actor, String key, JsonNode body) throws Exception {
         return generate(actor, key, body, null, null, null);
     }
 

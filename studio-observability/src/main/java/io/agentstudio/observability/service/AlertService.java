@@ -1,6 +1,8 @@
 package io.agentstudio.observability.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import io.agentstudio.observability.model.ObsDomainModels.AnomalyData;
 import io.agentstudio.observability.persistence.ObsEntities.ObsAlertAuditRow;
 import io.agentstudio.observability.persistence.ObsEntities.ObsAlertNotificationRow;
@@ -16,11 +18,13 @@ import io.agentstudio.observability.security.RequestScope;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.apache.ibatis.session.SqlSession;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,6 +41,7 @@ public class AlertService {
             "token_spike", "cost_spike", "excessive_depth", "pii_redacted");
     private static final Map<String, Integer> SEVERITY_RANK = Map.of(
             "info", 0, "warning", 1, "critical", 2);
+    private static final int NOTIF_BATCH_SIZE = 200;
 
     private final ObsOrm orm;
     private final SnowflakeIdGenerator idGenerator;
@@ -68,29 +73,43 @@ public class AlertService {
             byKind.put(r.getKind(), r);
         }
 
-        List<AnomalyData> sorted = new ArrayList<>(anomalies);
-        sorted.sort(Comparator.comparing(a -> a.id));
-        long nowMs = System.currentTimeMillis();
-
-        for (AnomalyData anomaly : sorted) {
+        List<AnomalyData> candidates = new ArrayList<>();
+        for (AnomalyData anomaly : anomalies) {
             ObsAlertRuleRow rule = byKind.get(anomaly.kind);
-            if (rule == null) {
-                continue;
-            }
+            if (rule == null) continue;
             int itemLevel = SEVERITY_RANK.getOrDefault(anomaly.severity, 0);
             int ruleLevel = SEVERITY_RANK.getOrDefault(rule.getMinSeverity(), 0);
-            if (itemLevel < ruleLevel) {
-                continue;
+            if (itemLevel >= ruleLevel) {
+                candidates.add(anomaly);
             }
-            ObsAlertRow existing = alertMapper.selectOne(
+        }
+        if (candidates.isEmpty()) {
+            return;
+        }
+        candidates.sort(Comparator.comparing(a -> a.id));
+
+        // Batch-check existing alerts to avoid N+1 SELECTs inside the anomaly loop.
+        Set<String> existingAnomalyIds = new HashSet<>();
+        List<String> candidateIds = candidates.stream().map(a -> a.id).distinct().toList();
+        for (int start = 0; start < candidateIds.size(); start += NOTIF_BATCH_SIZE) {
+            List<String> chunk = candidateIds.subList(start, Math.min(start + NOTIF_BATCH_SIZE, candidateIds.size()));
+            List<ObsAlertRow> found = alertMapper.selectList(
                     new LambdaQueryWrapper<ObsAlertRow>()
+                            .select(ObsAlertRow::getAnomalyId)
                             .eq(ObsAlertRow::getTenantId, scope.tenantId())
                             .eq(ObsAlertRow::getWorkspaceId, scope.workspaceId())
-                            .eq(ObsAlertRow::getAnomalyId, anomaly.id));
-            if (existing != null) {
+                            .in(ObsAlertRow::getAnomalyId, chunk));
+            for (ObsAlertRow row : found) {
+                existingAnomalyIds.add(row.getAnomalyId());
+            }
+        }
+
+        long nowMs = System.currentTimeMillis();
+        for (AnomalyData anomaly : candidates) {
+            if (!existingAnomalyIds.add(anomaly.id)) {
                 continue;
             }
-
+            ObsAlertRuleRow rule = byKind.get(anomaly.kind);
             long alertId = idGenerator.nextId();
             ObsAlertRow alert = new ObsAlertRow();
             alert.setId(alertId);
@@ -130,65 +149,78 @@ public class AlertService {
         int nextVersion = expectedVersion + 1;
         long nowMs = System.currentTimeMillis();
 
-        return orm.withSession(session -> {
-            ObsAlertRuleMapper ruleMapper = session.getMapper(ObsAlertRuleMapper.class);
-            ObsAlertAuditMapper auditMapper = session.getMapper(ObsAlertAuditMapper.class);
+        try {
+            return orm.withSession(session -> {
+                ObsAlertRuleMapper ruleMapper = session.getMapper(ObsAlertRuleMapper.class);
+                ObsAlertAuditMapper auditMapper = session.getMapper(ObsAlertAuditMapper.class);
 
-            ObsAlertRuleRow current = ruleMapper.selectOne(
-                    new LambdaQueryWrapper<ObsAlertRuleRow>()
-                            .eq(ObsAlertRuleRow::getTenantId, scope.tenantId())
-                            .eq(ObsAlertRuleRow::getWorkspaceId, scope.workspaceId())
-                            .eq(ObsAlertRuleRow::getKind, kind));
-            long ruleId;
-            if (current == null) {
-                if (expectedVersion != 0) {
-                    throw new ResponseStatusException(HttpStatus.CONFLICT, "ALERT_REVISION_CONFLICT");
+                ObsAlertRuleRow current = ruleMapper.selectOne(
+                        new LambdaQueryWrapper<ObsAlertRuleRow>()
+                                .eq(ObsAlertRuleRow::getTenantId, scope.tenantId())
+                                .eq(ObsAlertRuleRow::getWorkspaceId, scope.workspaceId())
+                                .eq(ObsAlertRuleRow::getKind, kind));
+                long ruleId;
+                if (current == null) {
+                    if (expectedVersion != 0) {
+                        throw new ResponseStatusException(HttpStatus.CONFLICT, "ALERT_REVISION_CONFLICT");
+                    }
+                    ruleId = idGenerator.nextId();
+                    ObsAlertRuleRow created = new ObsAlertRuleRow();
+                    created.setId(ruleId);
+                    created.setTenantId(scope.tenantId());
+                    created.setWorkspaceId(scope.workspaceId());
+                    created.setKind(kind);
+                    created.setVersion(nextVersion);
+                    created.setIsEnabled(enabled ? 1 : 0);
+                    created.setMinSeverity(minSeverity);
+                    ruleMapper.insert(created);
+                    insertAudit(auditMapper, scope, "rule", ruleId, nextVersion, "rule_saved", kind,
+                            minSeverity, enabled ? 1 : 0, null, nowMs);
+                } else if (current.getVersion() == expectedVersion) {
+                    ruleId = current.getId();
+                    int changed = ruleMapper.update(
+                            null,
+                            new LambdaUpdateWrapper<ObsAlertRuleRow>()
+                                    .eq(ObsAlertRuleRow::getTenantId, scope.tenantId())
+                                    .eq(ObsAlertRuleRow::getWorkspaceId, scope.workspaceId())
+                                    .eq(ObsAlertRuleRow::getId, ruleId)
+                                    .eq(ObsAlertRuleRow::getVersion, expectedVersion)
+                                    .set(ObsAlertRuleRow::getVersion, nextVersion)
+                                    .set(ObsAlertRuleRow::getIsEnabled, enabled ? 1 : 0)
+                                    .set(ObsAlertRuleRow::getMinSeverity, minSeverity));
+                    if (changed != 1) {
+                        throw new ResponseStatusException(HttpStatus.CONFLICT, "ALERT_REVISION_CONFLICT");
+                    }
+                    insertAudit(auditMapper, scope, "rule", ruleId, nextVersion, "rule_saved", kind,
+                            minSeverity, enabled ? 1 : 0, null, nowMs);
+                } else {
+                    ruleId = current.getId();
+                    ObsAlertAuditRow prior = auditMapper.selectOne(
+                            new LambdaQueryWrapper<ObsAlertAuditRow>()
+                                    .eq(ObsAlertAuditRow::getTenantId, scope.tenantId())
+                                    .eq(ObsAlertAuditRow::getWorkspaceId, scope.workspaceId())
+                                    .eq(ObsAlertAuditRow::getEntityType, "rule")
+                                    .eq(ObsAlertAuditRow::getTargetId, ruleId)
+                                    .eq(ObsAlertAuditRow::getVersion, nextVersion));
+                    if (prior == null
+                            || !scope.subjectId().equals(prior.getActorId())
+                            || !minSeverity.equals(prior.getMinSeverity())
+                            || (enabled ? 1 : 0) != (prior.getIsEnabled() == null ? -1 : prior.getIsEnabled())) {
+                        throw new ResponseStatusException(HttpStatus.CONFLICT, "ALERT_REVISION_CONFLICT");
+                    }
                 }
-                ruleId = idGenerator.nextId();
-                ObsAlertRuleRow created = new ObsAlertRuleRow();
-                created.setId(ruleId);
-                created.setTenantId(scope.tenantId());
-                created.setWorkspaceId(scope.workspaceId());
-                created.setKind(kind);
-                created.setVersion(nextVersion);
-                created.setIsEnabled(enabled ? 1 : 0);
-                created.setMinSeverity(minSeverity);
-                ruleMapper.insert(created);
-                insertAudit(auditMapper, scope, "rule", ruleId, nextVersion, "rule_saved", kind,
-                        minSeverity, enabled ? 1 : 0, null, nowMs);
-            } else if (current.getVersion() == expectedVersion) {
-                ruleId = current.getId();
-                current.setVersion(nextVersion);
-                current.setIsEnabled(enabled ? 1 : 0);
-                current.setMinSeverity(minSeverity);
-                ruleMapper.updateById(current);
-                insertAudit(auditMapper, scope, "rule", ruleId, nextVersion, "rule_saved", kind,
-                        minSeverity, enabled ? 1 : 0, null, nowMs);
-            } else {
-                ruleId = current.getId();
-                ObsAlertAuditRow prior = auditMapper.selectOne(
-                        new LambdaQueryWrapper<ObsAlertAuditRow>()
-                                .eq(ObsAlertAuditRow::getTenantId, scope.tenantId())
-                                .eq(ObsAlertAuditRow::getWorkspaceId, scope.workspaceId())
-                                .eq(ObsAlertAuditRow::getEntityType, "rule")
-                                .eq(ObsAlertAuditRow::getTargetId, ruleId)
-                                .eq(ObsAlertAuditRow::getVersion, nextVersion));
-                if (prior == null
-                        || !scope.subjectId().equals(prior.getActorId())
-                        || !minSeverity.equals(prior.getMinSeverity())
-                        || (enabled ? 1 : 0) != (prior.getIsEnabled() == null ? -1 : prior.getIsEnabled())) {
-                    throw new ResponseStatusException(HttpStatus.CONFLICT, "ALERT_REVISION_CONFLICT");
-                }
-            }
 
-            Map<String, Object> resp = new LinkedHashMap<>();
-            resp.put("id", String.valueOf(ruleId));
-            resp.put("kind", kind);
-            resp.put("version", nextVersion);
-            resp.put("enabled", enabled);
-            resp.put("min_severity", minSeverity);
-            return resp;
-        });
+                Map<String, Object> resp = new LinkedHashMap<>();
+                resp.put("id", String.valueOf(ruleId));
+                resp.put("kind", kind);
+                resp.put("version", nextVersion);
+                resp.put("enabled", enabled);
+                resp.put("min_severity", minSeverity);
+                return resp;
+            });
+        } catch (DataIntegrityViolationException conflict) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "ALERT_REVISION_CONFLICT");
+        }
     }
 
     public Map<String, Object> listRules() {
@@ -223,46 +255,60 @@ public class AlertService {
         int targetVersion = "acknowledged".equals(nextStatus) ? 2 : 3;
         long nowMs = System.currentTimeMillis();
 
-        return orm.withSession(session -> {
-            ObsAlertMapper alertMapper = session.getMapper(ObsAlertMapper.class);
-            ObsAlertAuditMapper auditMapper = session.getMapper(ObsAlertAuditMapper.class);
+        try {
+            return orm.withSession(session -> {
+                ObsAlertMapper alertMapper = session.getMapper(ObsAlertMapper.class);
+                ObsAlertAuditMapper auditMapper = session.getMapper(ObsAlertAuditMapper.class);
 
-            ObsAlertRow row = alertMapper.selectOne(
-                    new LambdaQueryWrapper<ObsAlertRow>()
-                            .eq(ObsAlertRow::getTenantId, scope.tenantId())
-                            .eq(ObsAlertRow::getWorkspaceId, scope.workspaceId())
-                            .eq(ObsAlertRow::getId, alertId));
-            if (row == null) {
-                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "ALERT_NOT_FOUND");
-            }
-            if (row.getVersion() >= targetVersion) {
-                ObsAlertAuditRow prior = auditMapper.selectOne(
-                        new LambdaQueryWrapper<ObsAlertAuditRow>()
-                                .eq(ObsAlertAuditRow::getTenantId, scope.tenantId())
-                                .eq(ObsAlertAuditRow::getWorkspaceId, scope.workspaceId())
-                                .eq(ObsAlertAuditRow::getEntityType, "alert")
-                                .eq(ObsAlertAuditRow::getTargetId, alertId)
-                                .eq(ObsAlertAuditRow::getVersion, targetVersion));
-                if (prior == null || !scope.subjectId().equals(prior.getActorId()) || !nextStatus.equals(prior.getStatus())) {
-                    throw new ResponseStatusException(HttpStatus.CONFLICT, "ALERT_REVISION_CONFLICT");
+                ObsAlertRow row = alertMapper.selectOne(
+                        new LambdaQueryWrapper<ObsAlertRow>()
+                                .eq(ObsAlertRow::getTenantId, scope.tenantId())
+                                .eq(ObsAlertRow::getWorkspaceId, scope.workspaceId())
+                                .eq(ObsAlertRow::getId, alertId));
+                if (row == null) {
+                    throw new ResponseStatusException(HttpStatus.NOT_FOUND, "ALERT_NOT_FOUND");
                 }
-            } else if (("open".equals(row.getStatus()) && "acknowledged".equals(nextStatus))
-                    || ("acknowledged".equals(row.getStatus()) && "closed".equals(nextStatus))) {
-                row.setStatus(nextStatus);
-                row.setVersion(targetVersion);
-                alertMapper.updateById(row);
-                insertAudit(auditMapper, scope, "alert", alertId, targetVersion, nextStatus, row.getKind(),
-                        null, null, nextStatus, nowMs);
-            } else {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "ALERT_INVALID_TRANSITION");
-            }
+                if (row.getVersion() >= targetVersion) {
+                    ObsAlertAuditRow prior = auditMapper.selectOne(
+                            new LambdaQueryWrapper<ObsAlertAuditRow>()
+                                    .eq(ObsAlertAuditRow::getTenantId, scope.tenantId())
+                                    .eq(ObsAlertAuditRow::getWorkspaceId, scope.workspaceId())
+                                    .eq(ObsAlertAuditRow::getEntityType, "alert")
+                                    .eq(ObsAlertAuditRow::getTargetId, alertId)
+                                    .eq(ObsAlertAuditRow::getVersion, targetVersion));
+                    if (prior == null || !scope.subjectId().equals(prior.getActorId()) || !nextStatus.equals(prior.getStatus())) {
+                        throw new ResponseStatusException(HttpStatus.CONFLICT, "ALERT_REVISION_CONFLICT");
+                    }
+                } else if (("open".equals(row.getStatus()) && "acknowledged".equals(nextStatus))
+                        || ("acknowledged".equals(row.getStatus()) && "closed".equals(nextStatus))) {
+                    int changed = alertMapper.update(
+                            null,
+                            new LambdaUpdateWrapper<ObsAlertRow>()
+                                    .eq(ObsAlertRow::getTenantId, scope.tenantId())
+                                    .eq(ObsAlertRow::getWorkspaceId, scope.workspaceId())
+                                    .eq(ObsAlertRow::getId, alertId)
+                                    .eq(ObsAlertRow::getVersion, row.getVersion())
+                                    .eq(ObsAlertRow::getStatus, row.getStatus())
+                                    .set(ObsAlertRow::getStatus, nextStatus)
+                                    .set(ObsAlertRow::getVersion, targetVersion));
+                    if (changed != 1) {
+                        throw new ResponseStatusException(HttpStatus.CONFLICT, "ALERT_REVISION_CONFLICT");
+                    }
+                    insertAudit(auditMapper, scope, "alert", alertId, targetVersion, nextStatus, row.getKind(),
+                            null, null, nextStatus, nowMs);
+                } else {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT, "ALERT_INVALID_TRANSITION");
+                }
 
-            Map<String, Object> out = new LinkedHashMap<>();
-            out.put("id", String.valueOf(alertId));
-            out.put("version", targetVersion);
-            out.put("status", nextStatus);
-            return out;
-        });
+                Map<String, Object> out = new LinkedHashMap<>();
+                out.put("id", String.valueOf(alertId));
+                out.put("version", targetVersion);
+                out.put("status", nextStatus);
+                return out;
+            });
+        } catch (DataIntegrityViolationException conflict) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "ALERT_REVISION_CONFLICT");
+        }
     }
 
     public Map<String, Object> listAlerts(int limit, Long beforeId, String status, String kind) {
@@ -273,13 +319,13 @@ public class AlertService {
             LambdaQueryWrapper<ObsAlertRow> q = new LambdaQueryWrapper<ObsAlertRow>()
                     .eq(ObsAlertRow::getTenantId, scope.tenantId())
                     .eq(ObsAlertRow::getWorkspaceId, scope.workspaceId())
-                    .orderByDesc(ObsAlertRow::getId)
-                    .last("LIMIT " + (clamped + 1));
+                    .orderByDesc(ObsAlertRow::getId);
             if (beforeId != null) q.lt(ObsAlertRow::getId, beforeId);
             if (status != null && !status.isBlank()) q.eq(ObsAlertRow::getStatus, status);
             if (kind != null && !kind.isBlank()) q.eq(ObsAlertRow::getKind, kind);
 
-            List<ObsAlertRow> rows = session.getMapper(ObsAlertMapper.class).selectList(q);
+            List<ObsAlertRow> rows = session.getMapper(ObsAlertMapper.class)
+                    .selectPage(new Page<>(1, clamped + 1, false), q).getRecords();
             boolean hasMore = rows.size() > clamped;
             List<ObsAlertRow> page = hasMore ? rows.subList(0, clamped) : rows;
             List<Map<String, Object>> items = page.stream().map(r -> {
@@ -307,38 +353,56 @@ public class AlertService {
         requireAdmin();
         RequestScope scope = RequestScope.current();
         int clamped = Math.max(1, Math.min(limit, 200));
+        boolean filterStatus = status != null && !status.isBlank();
+        int fetchSize = filterStatus ? NOTIF_BATCH_SIZE : clamped + 1;
         return orm.withSession(session -> {
             ObsAlertNotificationMapper notifMapper = session.getMapper(ObsAlertNotificationMapper.class);
             ObsAlertMapper alertMapper = session.getMapper(ObsAlertMapper.class);
 
-            LambdaQueryWrapper<ObsAlertNotificationRow> q = new LambdaQueryWrapper<ObsAlertNotificationRow>()
-                    .eq(ObsAlertNotificationRow::getTenantId, scope.tenantId())
-                    .eq(ObsAlertNotificationRow::getWorkspaceId, scope.workspaceId())
-                    .orderByDesc(ObsAlertNotificationRow::getId);
-            if (beforeId != null) q.lt(ObsAlertNotificationRow::getId, beforeId);
-            List<ObsAlertNotificationRow> allNotifs = notifMapper.selectList(q);
-
             List<Map<String, Object>> matched = new ArrayList<>();
-            for (ObsAlertNotificationRow n : allNotifs) {
-                ObsAlertRow alert = alertMapper.selectOne(
-                        new LambdaQueryWrapper<ObsAlertRow>()
-                                .eq(ObsAlertRow::getTenantId, scope.tenantId())
-                                .eq(ObsAlertRow::getWorkspaceId, scope.workspaceId())
-                                .eq(ObsAlertRow::getId, n.getAlertId()));
-                if (alert == null) continue;
-                if (status != null && !status.isBlank() && !status.equals(alert.getStatus())) continue;
-                Map<String, Object> m = new LinkedHashMap<>();
-                m.put("id", String.valueOf(n.getId()));
-                m.put("alert_id", String.valueOf(n.getAlertId()));
-                m.put("channel", n.getChannel());
-                m.put("occurred_at_ms", n.getOccurredAtMs());
-                m.put("kind", alert.getKind());
-                m.put("severity", alert.getSeverity());
-                m.put("status", alert.getStatus());
-                m.put("trace_id", alert.getTraceId());
-                matched.add(m);
-                if (matched.size() > clamped) break;
+            Long cursor = beforeId;
+            while (matched.size() <= clamped) {
+                LambdaQueryWrapper<ObsAlertNotificationRow> q = new LambdaQueryWrapper<ObsAlertNotificationRow>()
+                        .eq(ObsAlertNotificationRow::getTenantId, scope.tenantId())
+                        .eq(ObsAlertNotificationRow::getWorkspaceId, scope.workspaceId())
+                        .orderByDesc(ObsAlertNotificationRow::getId);
+                if (cursor != null) q.lt(ObsAlertNotificationRow::getId, cursor);
+                List<ObsAlertNotificationRow> batch = notifMapper
+                        .selectPage(new Page<>(1, fetchSize, false), q).getRecords();
+                if (batch.isEmpty()) break;
+
+                List<Long> alertIds = batch.stream().map(ObsAlertNotificationRow::getAlertId).distinct().toList();
+                Map<Long, ObsAlertRow> alertsById = new HashMap<>();
+                if (!alertIds.isEmpty()) {
+                    List<ObsAlertRow> alerts = alertMapper.selectList(
+                            new LambdaQueryWrapper<ObsAlertRow>()
+                                    .eq(ObsAlertRow::getTenantId, scope.tenantId())
+                                    .eq(ObsAlertRow::getWorkspaceId, scope.workspaceId())
+                                    .in(ObsAlertRow::getId, alertIds));
+                    for (ObsAlertRow a : alerts) {
+                        alertsById.put(a.getId(), a);
+                    }
+                }
+                for (ObsAlertNotificationRow n : batch) {
+                    ObsAlertRow alert = alertsById.get(n.getAlertId());
+                    if (alert == null) continue;
+                    if (filterStatus && !status.equals(alert.getStatus())) continue;
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("id", String.valueOf(n.getId()));
+                    m.put("alert_id", String.valueOf(n.getAlertId()));
+                    m.put("channel", n.getChannel());
+                    m.put("occurred_at_ms", n.getOccurredAtMs());
+                    m.put("kind", alert.getKind());
+                    m.put("severity", alert.getSeverity());
+                    m.put("status", alert.getStatus());
+                    m.put("trace_id", alert.getTraceId());
+                    matched.add(m);
+                    if (matched.size() > clamped) break;
+                }
+                if (batch.size() < fetchSize) break;
+                cursor = batch.get(batch.size() - 1).getId();
             }
+
             boolean hasMore = matched.size() > clamped;
             List<Map<String, Object>> page = hasMore ? matched.subList(0, clamped) : matched;
             Map<String, Object> resp = new LinkedHashMap<>();
@@ -356,13 +420,13 @@ public class AlertService {
             LambdaQueryWrapper<ObsAlertAuditRow> q = new LambdaQueryWrapper<ObsAlertAuditRow>()
                     .eq(ObsAlertAuditRow::getTenantId, scope.tenantId())
                     .eq(ObsAlertAuditRow::getWorkspaceId, scope.workspaceId())
-                    .orderByDesc(ObsAlertAuditRow::getId)
-                    .last("LIMIT " + (clamped + 1));
+                    .orderByDesc(ObsAlertAuditRow::getId);
             if (beforeId != null) q.lt(ObsAlertAuditRow::getId, beforeId);
             if (alertId != null) q.eq(ObsAlertAuditRow::getEntityType, "alert").eq(ObsAlertAuditRow::getTargetId, alertId);
             if (kind != null && !kind.isBlank()) q.eq(ObsAlertAuditRow::getKind, kind);
 
-            List<ObsAlertAuditRow> rows = session.getMapper(ObsAlertAuditMapper.class).selectList(q);
+            List<ObsAlertAuditRow> rows = session.getMapper(ObsAlertAuditMapper.class)
+                    .selectPage(new Page<>(1, clamped + 1, false), q).getRecords();
             boolean hasMore = rows.size() > clamped;
             List<ObsAlertAuditRow> page = hasMore ? rows.subList(0, clamped) : rows;
             List<Map<String, Object>> items = page.stream().map(r -> {

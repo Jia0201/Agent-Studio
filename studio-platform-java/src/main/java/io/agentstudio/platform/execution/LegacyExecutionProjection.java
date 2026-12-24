@@ -110,7 +110,7 @@ public final class LegacyExecutionProjection {
         String run = payload.path("run_id").textValue();
         if (!SessionMode.EXECUTION.matches(link.path("officialSessionId").textValue(), session)
                 || !SessionMode.EXECUTION.matchesIsolation(payload.path("isolation").textValue())
-                || !root(start) || !unambiguousRoot(start) || !uuid(run)
+                || !root(start) || !ExecutionEventProjector.unambiguousRoot(start) || !uuid(run)
                 || !run.equals(start.path("runId").textValue()) || !run.equals(start.path("run_id").textValue())
                 || start.has("sessionId") && !session.equals(start.get("sessionId").textValue()))
             return original;
@@ -325,7 +325,7 @@ public final class LegacyExecutionProjection {
         if (identity != null && page.replyAllowed() && "running".equals(view.path("status").textValue())) {
             var anchor = timeline.get(timeline.size() - 1);
             if (selected.get(selected.size() - 1).equals(anchor) && (scoped ||
-                    "span.model_request_start".equals(type(anchor)) && rootModel(link, runId, anchor))) {
+                    "span.model_request_start".equals(type(anchor)) && ExecutionEventProjector.rootModel(link, runId, anchor))) {
                 live.put(identity, marker(anchor));
             }
         }
@@ -759,221 +759,11 @@ public final class LegacyExecutionProjection {
         return event(link, runId, event, policy, false);
     }
 
-    private static boolean rootModel(JsonNode link, String runId, JsonNode event) {
-        var payload = event.path("payload");
-        if (!"managed".equals(link.path("runner").textValue())
-                || !ExecutionLinks.isAgentScopeEngine(link.path("engine").textValue())
-                || !event.path("sessionId").isTextual() || event.get("sessionId").asText().isBlank()
-                || !event.path("sessionId").equals(link.path("officialRuntimeSessionId"))
-                || !runId.equals(payload.path("run_id").textValue())
-                || !payload.path("reply_id").isTextual() || payload.get("reply_id").asText().isBlank())
-            return false;
-        return unambiguousRoot(event);
-    }
-
-    private static boolean unambiguousRoot(JsonNode event) {
-        for (var node : List.of(event, event.path("payload"))) {
-            if (node.has("truncated") && !BooleanNode.FALSE.equals(node.get("truncated"))) return false;
-            for (String key : List.of("source", "member_key", "memberKey", "member_instance_id",
-                    "memberInstanceId", "parent_session_id", "parentSessionId"))
-                if (node.has(key)) return false;
-        }
-        return true;
-    }
-
-    // A preview is a snapshot, never a durable item or cursor. Require the matching open
-    // model span even when the current poll has no new durable events.
     static JsonNode replyPreview(JsonNode link, String runId, JsonNode selected, JsonNode preview) {
-        if (preview == null || !preview.isObject() || preview.size() != 5
-                || !runId.equals(preview.path("runId").textValue())
-                || !preview.path("sessionId").equals(link.path("officialRuntimeSessionId"))
-                || !preview.path("eventId").asText("").matches("evt_[0-9a-f]{32}")
-                || !preview.path("text").isTextual() || preview.get("text").asText().isBlank()
-                || preview.get("text").asText().length() > 65_536) return null;
-        JsonNode open = null;
-        for (var item : selected) {
-            if (!root(item)) continue;
-            switch (type(item)) {
-                case "span.model_request_start" -> open = item;
-                case "span.model_request_end", "span.agent.end", "agent.message",
-                        "agent.tool_use", "agent.tool_result", "session.status_idle",
-                        "session.error", "session.interrupted", "session.status_terminated" -> open = null;
-                default -> { }
-            }
-        }
-        if (open == null || !rootModel(link, runId, open)
-                || !preview.path("replyId").equals(open.at("/payload/reply_id"))) return null;
-        return ConfigurationStore.JSON.createObjectNode().put("runId", runId)
-                .put("replyId", preview.get("replyId").textValue())
-                .put("eventId", preview.get("eventId").textValue())
-                .put("text", preview.get("text").textValue());
-    }
-
-    // The SDK records text, reasoning and tool arguments together. Promote only the public
-    // text preceding the first tool. Terminal text belongs to the durable agent.message.
-    private static void projectToolReply(JsonNode link, String runId, JsonNode event, ObjectNode payload) {
-        if (!"span.model_request_end".equals(event.path("type").textValue())
-                || !rootModel(link, runId, event)) return;
-        var response = payload.path("response");
-        var blocks = response.path("blocks");
-        if (!"sdk-response-deltas".equals(response.path("captureKind").textValue())
-                || !BooleanNode.FALSE.equals(response.get("truncated"))
-                || response.size() != 3 || !blocks.isArray()) return;
-        var text = new StringBuilder();
-        boolean tool = false;
-        for (var block : blocks) {
-            String delta = block.path("delta").textValue();
-            if (delta == null || delta.length() > 65_536) return;
-            switch (block.path("type").asText()) {
-                case "text", "reasoning" -> {
-                    if (block.size() != 3 || !block.path("block_id").isTextual()
-                            || block.get("block_id").asText().isBlank()) return;
-                    if (!tool && "text".equals(block.get("type").textValue())) {
-                        if (text.length() + delta.length() > 65_536) return;
-                        text.append(delta);
-                    }
-                }
-                case "tool_call" -> {
-                    if (block.size() != 4 || !block.path("tool_call_id").isTextual()
-                            || block.get("tool_call_id").asText().isBlank()
-                            || !block.path("name").isTextual() || block.get("name").asText().isBlank()) return;
-                    tool = true;
-                }
-                default -> { return; }
-            }
-        }
-        if (tool && !text.toString().isBlank()) payload.put("studioReply", text.toString());
+        return ExecutionEventProjector.replyPreview(link, runId, selected, preview);
     }
 
     static JsonNode event(JsonNode link, String runId, JsonNode event, JsonNode policy, boolean replyAllowed) {
-        String timestamp = time(event);
-        if (timestamp == null) return null;
-        if ("agent.output.delta".equals(type(event))
-                && SessionMode.anyScopedId(link.path("officialRuntimeSessionId").textValue())) {
-            var body = event.path("payload");
-            if (!replyAllowed || !unambiguousRoot(event) || !runId.equals(event.path("run_id").textValue())
-                    || !runId.equals(event.path("runId").textValue())
-                    || !runId.equals(body.path("run_id").textValue())
-                    || !body.path("reply_id").isTextual() || body.path("reply_id").asText().isBlank()
-                    || !body.path("reply_id").equals(event.path("reply_id"))
-                    || !body.path("delta").isTextual()) return null;
-            // The preview route is allowed to add public text, never arbitrary model evidence.
-            ObjectNode safe = event.deepCopy();
-            safe.retain("id", "seq", "type", "run_id", "runId", "reply_id", "createdAt", "occurredAt", "payload");
-            ((ObjectNode) safe.get("payload")).retain("run_id", "reply_id", "delta");
-            event = safe;
-        }
-        String rawType = type(event),
-                mapped =
-                        switch (rawType) {
-                            case "session.run_started" -> "run.started";
-                            case "session.error" -> "run.failed";
-                            case "agent.message", "agent.child_message" -> "agent.output.completed";
-                            case "span.agent.start" -> "agent.instance.started";
-                            case "span.agent.end" -> "agent.instance.completed";
-                            case "agent.tool_use" -> "tool.operation.arguments_ready";
-                            case "agent.tool_result" ->
-                                    toolResultType(event.path("payload").path("state").asText());
-                            case "span.model_request_start" -> "model.call.started";
-                            case "span.model_request_end" -> "model.call.completed";
-                            default -> rawType;
-                        };
-        var result =
-                ConfigurationStore.JSON
-                        .createObjectNode()
-                        .put("schemaVersion", "agent-event/0.1.0")
-                        .put("eventId", event.path("id").asText())
-                        .put("eventType", mapped)
-                        .put("runId", runId)
-                        .put("sourceId", link.path("engine").asText())
-                        .put("sourceEventId", event.path("id").asText())
-                        .put("sourceSeq", event.path("seq").asText())
-                        .put("eventSequence", event.path("seq").asText())
-                        .put("occurredAt", timestamp)
-                        .put("completeness", "partial");
-        var payload =
-                event.path("payload").isObject()
-                        ? (ObjectNode) event.path("payload").deepCopy()
-                        : ConfigurationStore.JSON.createObjectNode();
-        // No upstream payload can manufacture a workbench progress or reply field.
-        payload.remove("studioProgress");
-        if (payload.remove("studioReply") != null || event.has("studioReply")) {
-            ObjectNode safe = event.deepCopy();
-            safe.remove("studioReply");
-            safe.set("payload", payload.deepCopy());
-            event = safe;
-        }
-        if (ToolConfirmations.isConfirmation(event)) {
-            // Upstream previews may contain user-supplied data even when credentials are masked.
-            var ticket = (ObjectNode) ToolConfirmations.details(event).deepCopy();
-            ticket.retain("kind", "approvalId", "toolUseId", "toolName", "expiresAt", "requestedAt",
-                    "inputSha256", "allow", "status", "decisionVersion");
-            if (payload.has("stopReason")) {
-                payload.retain("status");
-                payload.set("stopReason", ticket);
-            } else payload = ticket;
-            ObjectNode safe = event.deepCopy();
-            safe.set("payload", payload.deepCopy());
-            event = safe;
-        }
-        var framework = payload.deepCopy();
-        PlanProgress.project(policy, event, payload);
-        if (replyAllowed) projectToolReply(link, runId, event, payload);
-        copyText(framework, payload, "memberKey", "member_key", "memberKey");
-        copyText(framework, payload, "memberInstanceId", "member_instance_id", "memberInstanceId");
-        copyText(framework, payload, "attemptId", "attempt_id", "attemptId");
-        copyText(framework, payload, "turnId", "turn_id", "turnId");
-        copyText(
-                framework,
-                payload,
-                "callId",
-                "call_id",
-                "callId",
-                "toolCallId",
-                "tool_call_id",
-                "tool_use_id");
-        copyText(framework, payload, "parentCallId", "parent_call_id", "parentCallId");
-        copyText(framework, payload, "parentSessionId", "parent_session_id", "parentSessionId");
-        copyText(framework, framework, "tool_call_id", "tool_call_id", "toolCallId", "tool_use_id");
-        copyText(framework, framework, "tool_call_name", "tool_call_name", "toolName", "name");
-        String instance = payload.path("memberInstanceId").asText();
-        if (uuid(instance)) result.put("instanceId", instance);
-        String span =
-                framework
-                        .path("span_id")
-                        .asText(framework.path("spanId").asText(payload.path("callId").asText()));
-        if (uuid(span)) result.put("spanId", span);
-        String parent =
-                framework
-                        .path("parent_span_id")
-                        .asText(
-                                framework
-                                        .path("parentSpanId")
-                                        .asText(payload.path("parentCallId").asText()));
-        if (uuid(parent)) result.put("parentSpanId", parent);
-        var capture =
-                payload.putObject("capture")
-                        .put("member", payload.has("memberKey") ? "captured" : "not_captured")
-                        .put("attempt", payload.has("attemptId") ? "captured" : "not_captured")
-                        .put(
-                                "call",
-                                payload.has("callId") || result.has("spanId")
-                                        ? "captured"
-                                        : "not_captured")
-                        .put(
-                                "parent",
-                                payload.has("parentCallId") || result.has("parentSpanId")
-                                        ? "captured"
-                                        : "not_captured");
-        capture.put("timing", occurred(event) == null ? "recorded_only" : "captured");
-        if (rawType.equals("agent.tool_use")) capture.put("executionStart", "not_captured");
-        payload.set("frameworkEvent", framework);
-        payload.set("officialEvent", event);
-        payload.put("officialSessionId", link.path("officialSessionId").asText());
-        if (Set.of("agent.message", "agent.child_message").contains(rawType)
-                && payload.path("text").isTextual())
-            payload.put("output", payload.path("text").asText());
-        result.set("payload", payload);
-        return result;
+        return ExecutionEventProjector.projectEvent(link, runId, event, policy, replyAllowed);
     }
 }

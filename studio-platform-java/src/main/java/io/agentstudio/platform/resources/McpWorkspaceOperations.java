@@ -81,10 +81,10 @@ final class McpWorkspaceOperations {
     }
 
     JsonNode operationResource(Accounts.Actor a, String workspace, String operation) throws Exception {
-        owner.owned(a, workspace);
         RequestFields.uuid(operation);
         return resources.db.read(
                 c -> {
+                    owner.owned(c, a, workspace, null, false);
                     var value = resources.get(c, a, McpWorkspace.OPERATION, operation, null, false);
                     if (!value.path("workspaceId").asText().equals(workspace))
                         throw fail(404, "MCP_OPERATION_NOT_FOUND");
@@ -101,25 +101,35 @@ final class McpWorkspaceOperations {
         McpWorkspace.bounded(input.path("arguments"), McpWorkspace.MAX_ARGUMENTS, "MCP_ARGUMENTS_TOO_LARGE");
         String operation = operationId(a, workspace, key), requestHash = McpWorkspace.digest(input);
         owner.runtime();
-        var existing =
+        var precheck =
                 resources.db.read(
-                        c ->
-                                one(
-                                        c,
-                                        "SELECT id FROM studio_res_item_view WHERE id=? AND kind=?",
-                                        operation,
-                                        McpWorkspace.OPERATION));
-        if (existing != null) {
-            var prior = operationResource(a, workspace, operation);
-            if (!prior.path("requestHash").asText().equals(requestHash))
-                throw fail(409, "IDEMPOTENCY_CONFLICT");
-            return receipt(prior, owner.owned(a, workspace));
-        }
-        var fixed = owner.expected(a, workspace, revision);
+                        c -> {
+                            var ws = owner.owned(c, a, workspace, null, false);
+                            var row =
+                                    one(
+                                            c,
+                                            "SELECT id FROM studio_res_item_view WHERE id=? AND kind=?",
+                                            operation,
+                                            McpWorkspace.OPERATION);
+                            if (row != null) {
+                                var prior = resources.get(c, a, McpWorkspace.OPERATION, operation, null, false);
+                                if (!prior.path("workspaceId").asText().equals(workspace))
+                                    throw fail(404, "MCP_OPERATION_NOT_FOUND");
+                                if (!prior.path("requestHash").asText().equals(requestHash))
+                                    throw fail(409, "IDEMPOTENCY_CONFLICT");
+                                return receipt(prior, ws);
+                            }
+                            return ws;
+                        });
+        if (precheck.has("operationId")) return precheck;
+        var fixed = precheck;
+        if (fixed.path("revision").asLong() != revision)
+            throw fail(409, "RESOURCE_VERSION_CONFLICT");
         String hash = owner.ready(fixed);
         if (!McpWorkspace.enabled(fixed.path("configuration")).contains(tool))
             throw fail(403, "TOOL_NOT_AUTHORIZED");
-        var claim =
+        record ClaimOutcome(boolean claimed, JsonNode workspace, JsonNode existingOperation) {}
+        var outcome =
                 resources.db.tx(
                         c -> {
                             resources.writeContext(c, a);
@@ -133,9 +143,10 @@ final class McpWorkspaceOperations {
                                 var prior = resources.get(c, a, McpWorkspace.OPERATION, operation, null, false);
                                 if (!prior.path("requestHash").asText().equals(requestHash))
                                     throw fail(409, "IDEMPOTENCY_CONFLICT");
-                                return false;
+                                var ws = owner.ownedVerified(c, a, workspace, null, false);
+                                return new ClaimOutcome(false, ws, prior);
                             }
-                            var current = owner.owned(c, a, workspace, null, true);
+                            var current = owner.ownedVerified(c, a, workspace, null, true);
                             if (current.path("revision").asLong() != revision)
                                 throw fail(409, "RESOURCE_VERSION_CONFLICT");
                             var b =
@@ -158,23 +169,25 @@ final class McpWorkspaceOperations {
                                     operation, a.tenantId(), a.spaceId(), a.userId(), McpWorkspace.OPERATION, now);
                             resources.writeVersion(
                                     c, a.userId(), McpWorkspace.OPERATION, Jdbc.id(), operation, 1, json(b), now);
-                            return true;
+                            return new ClaimOutcome(true, current, b);
                         });
-        if (!claim) return receipt(operationResource(a, workspace, operation), owner.owned(a, workspace));
+        if (!outcome.claimed()) return receipt(outcome.existingOperation(), outcome.workspace());
+        JsonNode latestOperation = outcome.existingOperation();
         try {
             var result = owner.gateway.call(a, fixed, hash, operation, tool, input.path("arguments"));
-            recordResult(a, workspace, operation, result);
+            JsonNode saved = recordResult(a, workspace, operation, result);
+            if (saved != null) latestOperation = saved;
         } catch (ConfigurationStore.Failure error) {
             if (PREFLIGHT_REJECTIONS.contains(error.getMessage()))
-                recordRejection(a, workspace, operation, error.getMessage());
+                latestOperation = recordRejection(a, workspace, operation, error.getMessage());
             else if (!error.getMessage().equals("TOOL_RESULT_UNKNOWN") && error.status < 500)
                 throw error;
         }
-        return receipt(operationResource(a, workspace, operation), owner.owned(a, workspace));
+        return receipt(latestOperation, outcome.workspace());
     }
 
-    void recordRejection(Accounts.Actor a, String workspace, String operation, String code) throws Exception {
-        resources.db.tx(
+    JsonNode recordRejection(Accounts.Actor a, String workspace, String operation, String code) throws Exception {
+        return resources.db.tx(
                 c -> {
                     var stored = resources.get(c, a, McpWorkspace.OPERATION, operation, null, true);
                     if (!stored.path("workspaceId").asText().equals(workspace))
@@ -184,21 +197,20 @@ final class McpWorkspaceOperations {
                             .put("errorCode", code)
                             .put("dispatchStatus", "not_dispatched")
                             .put("completedAt", Instant.now().toString());
-                    resources.save(c, a, McpWorkspace.OPERATION, operation, b, stored.path("revision").asLong());
-                    return null;
+                    return resources.save(c, a, McpWorkspace.OPERATION, operation, b, stored.path("revision").asLong());
                 });
     }
 
-    void recordResult(Accounts.Actor a, String workspace, String operation, JsonNode result) throws Exception {
-        if (!result.path("state").asText().equals("completed")) return;
+    JsonNode recordResult(Accounts.Actor a, String workspace, String operation, JsonNode result) throws Exception {
+        if (!result.path("state").asText().equals("completed")) return null;
         if (result.has("operationId") && !result.path("operationId").asText().equals(operation))
             throw fail(502, "MCP_OPERATION_MISMATCH");
-        resources.db.tx(
+        return resources.db.tx(
                 c -> {
                     var stored = resources.get(c, a, McpWorkspace.OPERATION, operation, null, true);
                     if (!stored.path("workspaceId").asText().equals(workspace))
                         throw fail(404, "MCP_OPERATION_NOT_FOUND");
-                    if (stored.path("state").asText().equals("completed")) return null;
+                    if (stored.path("state").asText().equals("completed")) return stored;
                     var b = McpWorkspace.body(stored);
                     b.put("state", "completed")
                             .put("completedAt", result.path("completedAt").asText(Instant.now().toString()));
@@ -206,26 +218,38 @@ final class McpWorkspaceOperations {
                         if (result.has(field)) b.set(field, McpWorkspaceValidator.redact(result.path(field)));
                     McpWorkspace.bounded(b, McpWorkspace.MAX_EXAMPLE + McpWorkspace.MAX_ARGUMENTS + 8192,
                             "MCP_RESULT_TOO_LARGE");
-                    resources.save(c, a, McpWorkspace.OPERATION, operation, b, stored.path("revision").asLong());
-                    return null;
+                    return resources.save(c, a, McpWorkspace.OPERATION, operation, b, stored.path("revision").asLong());
                 });
     }
 
     JsonNode operation(Accounts.Actor a, String workspace, String operation) throws Exception {
-        var stored = operationResource(a, workspace, operation);
-        if (stored.path("state").asText().equals("unknown") && owner.gateway != null) {
+        RequestFields.uuid(operation);
+        record Loaded(JsonNode workspaceNode, JsonNode opNode) {}
+        var loaded =
+                resources.db.read(
+                        c -> {
+                            var ws = owner.owned(c, a, workspace, null, false);
+                            var value = resources.get(c, a, McpWorkspace.OPERATION, operation, null, false);
+                            if (!value.path("workspaceId").asText().equals(workspace))
+                                throw fail(404, "MCP_OPERATION_NOT_FOUND");
+                            return new Loaded(ws, value);
+                        });
+        JsonNode currentOp = loaded.opNode();
+        if (currentOp.path("state").asText().equals("unknown") && owner.gateway != null) {
+            long configRev = currentOp.path("configurationRevision").asLong();
             var fixed =
                     resources.db.read(
-                            c -> owner.owned(c, a, workspace, stored.path("configurationRevision").asLong(), false));
+                            c -> owner.owned(c, a, workspace, configRev, false));
             try {
-                recordResult(a, workspace, operation, owner.gateway.audit(a, fixed, operation, "0", 1));
+                JsonNode updated = recordResult(a, workspace, operation, owner.gateway.audit(a, fixed, operation, "0", 1));
+                if (updated != null) currentOp = updated;
             } catch (ConfigurationStore.Failure unavailable) {
                 if (unavailable.status != 404
                         && unavailable.status != 409
                         && unavailable.status < 500) throw unavailable;
             }
         }
-        return receipt(operationResource(a, workspace, operation), owner.owned(a, workspace));
+        return receipt(currentOp, loaded.workspaceNode());
     }
 
     JsonNode operations(Accounts.Actor a, String workspace, String cursor, int limit) throws Exception {
@@ -238,10 +262,10 @@ final class McpWorkspaceOperations {
         } catch (Exception invalid) {
             throw fail(400, "INVALID_MCP_PAGE");
         }
-        var current = owner.owned(a, workspace);
         int start = offset;
         return resources.db.read(
                 c -> {
+                    var current = owner.owned(c, a, workspace, null, false);
                     var list =
                             PlatformOrm.page(
                                     c,
@@ -257,8 +281,16 @@ final class McpWorkspaceOperations {
                                     limit);
                     var out = McpWorkspace.object().put("nextCursor", Integer.toString(start + list.size()));
                     var items = out.putArray("items");
-                    for (var row : list)
-                        items.add(receipt(resources.get(c, a, McpWorkspace.OPERATION, text(row, "id"), null, false), current));
+                    if (!list.isEmpty()) {
+                        var keys = new LinkedHashSet<Resources.ResourceKey>();
+                        for (var row : list) keys.add(new Resources.ResourceKey(McpWorkspace.OPERATION, text(row, "id")));
+                        var batch = resources.currentOwned(c, a, keys);
+                        for (var row : list) {
+                            var op = batch.get(new Resources.ResourceKey(McpWorkspace.OPERATION, text(row, "id")));
+                            if (op == null) throw fail(404, "RESOURCE_NOT_FOUND");
+                            items.add(receipt(op, current));
+                        }
+                    }
                     return out;
                 });
     }

@@ -71,7 +71,7 @@ public final class StudioMcpToolClient {
     }
 
     public StudioMcpToolClient() {
-        this(System.getenv().getOrDefault("STUDIO_TRUSTED_MCP_ORIGIN", "http://127.0.0.1:18105"));
+        this(RuntimeDefaults.value("STUDIO_TRUSTED_MCP_ORIGIN", "http://127.0.0.1:18105"));
     }
 
     public StudioMcpToolClient(String trustedOrigin) {

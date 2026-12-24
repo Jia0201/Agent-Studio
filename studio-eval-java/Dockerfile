@@ -8,6 +8,7 @@ COPY studio-mcp/pom.xml studio-mcp/pom.xml
 COPY studio-platform-java/pom.xml studio-platform-java/pom.xml
 COPY studio-agent-java/pom.xml studio-agent-java/pom.xml
 COPY studio-eval-java/pom.xml studio-eval-java/pom.xml
+COPY studio-observability/pom.xml studio-observability/pom.xml
 COPY studio-contracts/src/main studio-contracts/src/main
 COPY studio-contracts/schemas studio-contracts/schemas
 COPY studio-eval-java/src/main studio-eval-java/src/main

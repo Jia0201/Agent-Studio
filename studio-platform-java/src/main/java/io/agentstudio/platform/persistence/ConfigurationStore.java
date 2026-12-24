@@ -10,8 +10,6 @@ import io.agentstudio.platform.commons.logging.JdbcTiming;
 import io.agentstudio.platform.commons.logging.JdbcTiming.SavePhase;
 import io.agentstudio.platform.context.KnowledgeAccess;
 import io.agentstudio.platform.context.WorkspacePrincipal;
-import io.agentstudio.platform.identity.Accounts;
-import io.agentstudio.platform.validation.RuntimePolicy;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -50,7 +48,7 @@ public class ConfigurationStore {
 
     private FreezeHook freezeHook = (principal, definition) -> {
         // Without the resource resolver we cannot bind a role to an authenticated deployment.
-        RuntimePolicy.requireRoleGateway(definition, io.agentstudio.platform.config.SessionMode.OFF);
+        DefinitionPolicy.requireRoleGateway(definition, false);
         return definition;
     };
     private KnowledgeAccess knowledge;
@@ -99,8 +97,12 @@ public class ConfigurationStore {
     }
 
     public ConfigurationStore(DataSource dataSource, PlatformSchema schema) {
-        this.schema = schema;
-        this.database = new Jdbc(dataSource, schema);
+        this(new Jdbc(dataSource, schema));
+    }
+
+    public ConfigurationStore(Jdbc database) {
+        this.database = Objects.requireNonNull(database);
+        this.schema = database.schema;
     }
 
     public JsonNode save(
@@ -349,7 +351,7 @@ public class ConfigurationStore {
         var requested = load(principal, null, null, Objects.requireNonNull(version));
         if (requested.current()) return new Revision(principal, requested.value());
         var current = get(principal, requested.value().get("id").asText(), null);
-        return new Revision(principal, RuntimePolicy.gatewayRoles(current.get("definition"))
+        return new Revision(principal, DefinitionPolicy.gatewayRoles(current.get("definition"))
                 ? current : requested.value());
     }
 
@@ -374,7 +376,7 @@ public class ConfigurationStore {
               %s
              WHERE d.id=? AND d.tenant_id=? AND d.space_id=? AND d.user_id=?
                AND EXISTS (%s AND u.id=? AND s.id=? AND t.id=?)
-            """.formatted(REVISION_COLUMNS, AgentStrategy.JOIN, Accounts.CONTEXT);
+            """.formatted(REVISION_COLUMNS, AgentStrategy.JOIN, WorkspaceQueries.CONTEXT);
 
     /** Only new chats need the release pin. Read both documents in the same value-node query. */
     public PlazaDeployment byPlazaDeployment(WorkspacePrincipal principal, String deployment, boolean opening)
@@ -517,7 +519,7 @@ public class ConfigurationStore {
     private void validate(JsonNode definition) {
         ConfigurationSecrets.check(definition);
         if (!contract.valid(definition)) throw new Failure(400, "INVALID_AGENT_DEFINITION");
-        RuntimePolicy.validate(definition);
+        DefinitionPolicy.validate(definition);
         AgentStrategy.validate(definition);
         Set<String> keys = new HashSet<>();
         for (var member : definition.path("members"))

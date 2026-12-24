@@ -4,6 +4,7 @@ import io.agentscope.core.model.GenerateOptions;
 import io.agentscope.core.model.Model;
 import io.agentscope.core.model.spi.ModelProvider;
 import io.agentscope.extensions.model.openai.OpenAIChatModel;
+import io.agentstudio.agent.runtime.support.ModelPinClient;
 import io.agentstudio.agent.strategy.StrategyModel;
 
 import java.net.URI;

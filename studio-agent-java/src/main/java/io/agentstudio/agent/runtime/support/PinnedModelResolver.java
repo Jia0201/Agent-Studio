@@ -3,7 +3,6 @@ package io.agentstudio.agent.runtime.support;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-import io.agentstudio.agent.model.ModelPinClient;
 import io.agentstudio.agent.runtime.spi.RuntimeKind;
 import io.agentstudio.agent.runtime.spi.RuntimeModelConfig;
 

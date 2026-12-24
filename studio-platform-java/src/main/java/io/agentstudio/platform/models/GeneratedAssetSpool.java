@@ -215,13 +215,15 @@ final class GeneratedAssetSpool {
         }
     }
 
+    private static final org.slf4j.Logger LOG =
+            org.slf4j.LoggerFactory.getLogger(GeneratedAssetSpool.class);
+
     void discardUnpublished(List<ObjectNode> sources) {
         for (var source : sources)
             try {
                 Files.deleteIfExists(path(source.path("spoolKey").asText()));
             } catch (Exception e) {
-                java.util.logging.Logger.getLogger(ModelGeneratedAssets.class.getName())
-                        .warning("generated.spool.cleanup_pending");
+                LOG.warn("generated.spool.cleanup_pending");
             }
     }
 
@@ -229,8 +231,7 @@ final class GeneratedAssetSpool {
         try {
             Files.deleteIfExists(path(ready.path("spoolKey").asText()));
         } catch (Exception e) {
-            java.util.logging.Logger.getLogger(ModelGeneratedAssets.class.getName())
-                    .warning("generated.spool.cleanup_pending assetId=" + ready.path("id").asText());
+            LOG.warn("generated.spool.cleanup_pending assetId={}", ready.path("id").asText());
         }
     }
 

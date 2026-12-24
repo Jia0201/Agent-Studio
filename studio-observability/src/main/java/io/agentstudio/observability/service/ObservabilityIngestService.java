@@ -15,24 +15,18 @@ import io.agentstudio.observability.persistence.ObsEntities.ObsDetailRow;
 import io.agentstudio.observability.persistence.ObsEntities.ObsEvaluationRow;
 import io.agentstudio.observability.persistence.ObsEntities.ObsSpanStatRow;
 import io.agentstudio.observability.persistence.ObsEntities.ObsTraceKeyRow;
-import io.agentstudio.observability.persistence.ObsEntities.ObsTraceRow;
-import io.agentstudio.observability.persistence.ObsEntities.ObsTraceToolRow;
 import io.agentstudio.observability.persistence.ObsMappers.ObsAnomalyMapper;
 import io.agentstudio.observability.persistence.ObsMappers.ObsDetailMapper;
 import io.agentstudio.observability.persistence.ObsMappers.ObsEvaluationMapper;
 import io.agentstudio.observability.persistence.ObsMappers.ObsSpanStatMapper;
 import io.agentstudio.observability.persistence.ObsMappers.ObsTraceKeyMapper;
-import io.agentstudio.observability.persistence.ObsMappers.ObsTraceMapper;
-import io.agentstudio.observability.persistence.ObsMappers.ObsTraceToolMapper;
 import io.agentstudio.observability.persistence.ObservabilityOrmConfig.ObsOrm;
 import io.agentstudio.observability.persistence.SnowflakeIdGenerator;
 import io.agentstudio.observability.security.RequestScope;
 import io.agentstudio.observability.security.ScopeSecurityFilter;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -43,17 +37,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Atomic, workspace-scoped telemetry write pipeline backed by MyBatis-Plus ORM.
- * Writes spans, logs, metrics, evaluations, and derived anomalies into the backend's
- * observation schema (obs_trace_key, obs_trace, obs_trace_tool, obs_span_stat,
- * obs_evaluation, obs_anomaly, and sharded obs_detail_00..obs_detail_99).
+ * Uses INSERT IGNORE for deadlock-free trace locking and batched field inserts.
  */
 @Service
 public class ObservabilityIngestService {
-    private static final Map<String, Set<String>> WINDOW_ENGINES = Map.of(
-            "official_run_window", Set.of("agentscope-service-java-2.0.4", "agentscope-service-java-2.0.5"),
-            "gateway_run_window", Set.of("agentscope-service-java-2.0.5", "pi-agent-java-0.1.0",
-                    "pi-coding-agent-1.10.0", "google-adk-java-1.16.0"));
-    private static final Set<String> SAFE_RUN_STATUSES = Set.of("succeeded", "failed", "cancelled");
+    private static final int READ_CHUNK_SIZE = 256;
 
     private final ObsOrm orm;
     private final SnowflakeIdGenerator idGenerator;
@@ -61,6 +49,8 @@ public class ObservabilityIngestService {
     private final RedactionService redactionService;
     private final AnomalyDetector anomalyDetector;
     private final AlertService alertService;
+    private final TelemetrySanitizer sanitizer;
+    private final TraceSummaryProjector projector;
 
     public ObservabilityIngestService(
             ObsOrm orm,
@@ -75,6 +65,8 @@ public class ObservabilityIngestService {
         this.redactionService = redactionService;
         this.anomalyDetector = anomalyDetector;
         this.alertService = alertService;
+        this.sanitizer = new TelemetrySanitizer(properties, redactionService);
+        this.projector = new TraceSummaryProjector(idGenerator, properties.getDb().getInsertBatch());
     }
 
     @Transactional
@@ -91,16 +83,16 @@ public class ObservabilityIngestService {
 
         for (SpanData span : safeSpans) {
             StudioTurns.prepare(span, safeSpans.size(), scope, properties, redactionService);
-            sanitizeSpan(span);
+            sanitizer.sanitizeSpan(span);
         }
         for (EvaluationData eval : safeEvals) {
-            sanitizeEvaluation(eval);
+            sanitizer.sanitizeEvaluation(eval);
         }
         for (LogSignalData log : safeLogs) {
-            sanitizeLog(log);
+            sanitizer.sanitizeLog(log);
         }
         for (MetricSignalData metric : safeMetrics) {
-            sanitizeMetric(metric, true);
+            sanitizer.sanitizeMetric(metric, true);
         }
 
         Map<String, Map<String, SpanData>> spansByTrace = new LinkedHashMap<>();
@@ -148,7 +140,7 @@ public class ObservabilityIngestService {
 
                 List<ObsEvaluationRow> allEvalRows = upsertEvaluations(session, scope, shardTable, traceId, incomingEvals);
                 if (!spansChanged) {
-                    updateTraceEvalStats(session, scope, traceId, allEvalRows);
+                    projector.updateTraceEvalStats(session, scope, traceId, allEvalRows);
                     continue;
                 }
 
@@ -157,7 +149,7 @@ public class ObservabilityIngestService {
                 List<AnomalyData> addedAnomalies = replaceAnomalies(session, scope, shardTable, traceId, detected);
                 newlyDetected.addAll(addedAnomalies);
                 boolean platformTurn = turn != null || incomingSpans.values().stream().anyMatch(StudioTurns::present);
-                refreshTraceSummary(session, scope, traceId, allSpans, allEvalRows, detected, platformTurn);
+                projector.refreshTraceSummary(session, scope, traceId, allSpans, allEvalRows, detected, platformTurn);
             }
 
             persistLogs(session, scope, safeLogs);
@@ -171,192 +163,44 @@ public class ObservabilityIngestService {
     }
 
     public void sanitizeSpan(SpanData span) {
-        int hits = 0;
-        var rName = redactionService.redactString(span.name, false);
-        span.name = rName.value();
-        hits += rName.hits();
-
-        var rOp = redactionService.redactString(span.operationName, false);
-        span.operationName = rOp.value();
-        hits += rOp.hits();
-
-        var rSvc = redactionService.redactString(span.serviceName, false);
-        span.serviceName = rSvc.value();
-        hits += rSvc.hits();
-
-        var rAgent = redactionService.redactString(span.agentName, false);
-        span.agentName = rAgent.value();
-        hits += rAgent.hits();
-
-        var rModel = redactionService.redactString(span.model, false);
-        span.model = rModel.value();
-        hits += rModel.hits();
-
-        var rProv = redactionService.redactString(span.provider, false);
-        span.provider = rProv.value();
-        hits += rProv.hits();
-
-        var rTool = redactionService.redactString(span.toolName, false);
-        span.toolName = rTool.value();
-        hits += rTool.hits();
-
-        if (span.attributes != null) {
-            span.attributes.remove("studio.configuration");
-        }
-
-        if (!properties.isCaptureContent() || StudioTurns.present(span)) {
-            span.inputPreview = null;
-            span.outputPreview = null;
-            span.reasoningPreview = null;
-            span.statusMessage = null;
-            span.attributes = extractSafeWindowEvidence(span);
-            span.openinferenceAttributes = new LinkedHashMap<>();
-            if (span.events != null) {
-                for (SpanEvent ev : span.events) {
-                    ev.attributes = new LinkedHashMap<>();
-                }
-            }
-        } else {
-            var rIn = redactionService.boundedPreview(span.inputPreview, properties.getMaxPayloadChars(), properties.isRedactPii());
-            span.inputPreview = rIn.value();
-            hits += rIn.hits();
-
-            var rOut = redactionService.boundedPreview(span.outputPreview, properties.getMaxPayloadChars(), properties.isRedactPii());
-            span.outputPreview = rOut.value();
-            hits += rOut.hits();
-
-            var rReas = redactionService.boundedPreview(span.reasoningPreview, properties.getMaxPayloadChars(), properties.isRedactPii());
-            span.reasoningPreview = rReas.value();
-            hits += rReas.hits();
-
-            var rMsg = redactionService.boundedPreview(span.statusMessage, properties.getMaxPayloadChars(), properties.isRedactPii());
-            span.statusMessage = rMsg.value();
-            hits += rMsg.hits();
-
-            var rAttrs = redactionService.redactMap(span.attributes, properties.isRedactPii());
-            span.attributes = rAttrs.value();
-            hits += rAttrs.hits();
-
-            var rOi = redactionService.redactMap(span.openinferenceAttributes, properties.isRedactPii());
-            span.openinferenceAttributes = rOi.value();
-            hits += rOi.hits();
-
-            if (span.events != null) {
-                for (SpanEvent ev : span.events) {
-                    var rEvName = redactionService.redactString(ev.name, false);
-                    ev.name = rEvName.value();
-                    hits += rEvName.hits();
-                    var rEvAttrs = redactionService.redactMap(ev.attributes, properties.isRedactPii());
-                    ev.attributes = rEvAttrs.value();
-                    hits += rEvAttrs.hits();
-                }
-            }
-        }
-        span.redactedFields += hits;
+        sanitizer.sanitizeSpan(span);
     }
 
     public void sanitizeEvaluation(EvaluationData ev) {
-        ev.name = redactionService.redactString(ev.name, false).value();
-        if (!properties.isCaptureContent()) {
-            ev.explanation = null;
-            ev.scoreLabel = null;
-            ev.metadata = new LinkedHashMap<>();
-        } else {
-            ev.explanation = redactionService.boundedPreview(ev.explanation, properties.getMaxPayloadChars(), properties.isRedactPii()).value();
-            ev.scoreLabel = redactionService.redactString(ev.scoreLabel, properties.isRedactPii()).value();
-            ev.metadata = redactionService.redactMap(ev.metadata, properties.isRedactPii()).value();
-        }
+        sanitizer.sanitizeEvaluation(ev);
     }
 
     public void sanitizeLog(LogSignalData log) {
-        log.eventName = redactionService.redactString(log.eventName, false).value();
-        log.severity = redactionService.redactString(log.severity, false).value();
-        log.serviceName = redactionService.redactString(log.serviceName, false).value();
-        if (!properties.isCaptureContent()) {
-            log.body = "";
-            log.attributes = new LinkedHashMap<>();
-        } else {
-            String cleanBody = redactionService.boundedPreview(log.body, properties.getMaxPayloadChars(), properties.isRedactPii()).value();
-            log.body = cleanBody == null ? "" : cleanBody;
-            log.attributes = redactionService.redactMap(log.attributes, properties.isRedactPii()).value();
-        }
+        sanitizer.sanitizeLog(log);
     }
 
     public void sanitizeMetric(MetricSignalData metric, boolean writing) {
-        metric.name = redactionService.redactString(metric.name, false).value();
-        metric.unit = redactionService.redactString(metric.unit, false).value();
-        metric.serviceName = redactionService.redactString(metric.serviceName, false).value();
-
-        Map<String, Object> original = metric.attributes == null ? Map.of() : metric.attributes;
-        Map<String, Object> attrs = properties.isCaptureContent() ? new LinkedHashMap<>(original) : new LinkedHashMap<>();
-        for (String key : DetailSharding.METRIC_TRACE_KEYS) {
-            attrs.remove(key);
-        }
-        attrs = redactionService.redactMap(attrs, properties.isRedactPii()).value();
-        try {
-            String tid = DetailSharding.extractMetricTrace(original);
-            if (tid != null) {
-                attrs.put("trace_id", tid);
-            }
-        } catch (IllegalArgumentException ex) {
-            if (writing) {
-                throw new IllegalArgumentException("INVALID_METRIC_TRACE_ID");
-            }
-        }
-        metric.attributes = attrs;
+        sanitizer.sanitizeMetric(metric, writing);
     }
 
     static Map<String, Object> extractSafeWindowEvidence(SpanData span) {
-        Map<String, Object> attrs = span.attributes == null ? Map.of() : span.attributes;
-        if (!"agent".equals(span.kind)
-                || (span.parentSpanId != null && !span.parentSpanId.isEmpty())
-                || !"studio-agent-java".equals(span.serviceName)
-                || !(attrs.get("studio.observation_source") instanceof String source)
-                || !(attrs.get("studio.engine") instanceof String engine)
-                || !WINDOW_ENGINES.getOrDefault(source, Set.of()).contains(engine)
-                || !Boolean.FALSE.equals(attrs.get("studio.usage_captured"))
-                || !(attrs.get("studio.run_status") instanceof String status)
-                || !SAFE_RUN_STATUSES.contains(status)) {
-            return new LinkedHashMap<>();
-        }
-        Object rev = attrs.get("studio.configuration_revision");
-        if (!(rev instanceof String revStr) || !revStr.matches("^[1-9][0-9]{0,18}$")) {
-            return new LinkedHashMap<>();
-        }
-        Map<String, Object> safe = new LinkedHashMap<>();
-        safe.put("studio.observation_source", attrs.get("studio.observation_source"));
-        safe.put("studio.usage_captured", false);
-        safe.put("studio.run_status", attrs.get("studio.run_status"));
-        safe.put("studio.engine", attrs.get("studio.engine"));
-        safe.put("studio.configuration_revision", revStr);
-        Object attempt = attrs.get("studio.attempt_id");
-        if (attempt instanceof String a && a.matches("^[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$")) {
-            safe.put("studio.attempt_id", a);
-        }
-        for (String seqKey : List.of("studio.start_sequence", "studio.end_sequence")) {
-            Object seq = attrs.get(seqKey);
-            if (seq instanceof Number n && n.longValue() > 0) {
-                safe.put(seqKey, n.longValue());
-            }
-        }
-        return safe;
+        return TelemetrySanitizer.extractSafeWindowEvidence(span);
     }
 
+    public static SpanData toSpanData(ObsDetailRow r, Map<String, Object> fields) {
+        return TelemetrySanitizer.toSpanData(r, fields);
+    }
+
+    /** Ensure row exists before taking FOR UPDATE to avoid InnoDB gap-lock deadlocks on new traces. */
     private void ensureTraceKey(ObsTraceKeyMapper keyMapper, RequestScope scope, String traceId) {
-        ObsTraceKeyRow existing = keyMapper.selectOne(
+        ObsTraceKeyRow row = new ObsTraceKeyRow();
+        row.setId(idGenerator.nextId());
+        row.setTenantId(scope.tenantId());
+        row.setWorkspaceId(scope.workspaceId());
+        row.setTraceId(traceId);
+        keyMapper.insertIgnore(row);
+        keyMapper.selectOne(
                 new LambdaQueryWrapper<ObsTraceKeyRow>()
+                        .select(ObsTraceKeyRow::getId)
                         .eq(ObsTraceKeyRow::getTenantId, scope.tenantId())
                         .eq(ObsTraceKeyRow::getWorkspaceId, scope.workspaceId())
                         .eq(ObsTraceKeyRow::getTraceId, traceId)
                         .last("FOR UPDATE"));
-        if (existing == null) {
-            ObsTraceKeyRow row = new ObsTraceKeyRow();
-            row.setId(idGenerator.nextId());
-            row.setTenantId(scope.tenantId());
-            row.setWorkspaceId(scope.workspaceId());
-            row.setTraceId(traceId);
-            keyMapper.insert(row);
-        }
     }
 
     private Map<String, OwnerSpan> loadTraceSpans(SqlSession session, RequestScope scope, String shardTable, String traceId) {
@@ -374,7 +218,7 @@ public class ObservabilityIngestService {
                     spanRows.stream().map(ObsDetailRow::getId).toList());
             Map<String, OwnerSpan> map = new LinkedHashMap<>();
             for (ObsDetailRow r : spanRows) {
-                SpanData span = toSpanData(r, fieldsByOwner.getOrDefault(r.getId(), Map.of()));
+                SpanData span = TelemetrySanitizer.toSpanData(r, fieldsByOwner.getOrDefault(r.getId(), Map.of()));
                 map.put(span.spanId, new OwnerSpan(r.getId(), span));
             }
             return map;
@@ -419,17 +263,16 @@ public class ObservabilityIngestService {
                 if (root == null || !turn.getOwnerId().equals(root.ownerId())) {
                     throw new IllegalArgumentException("TURN_TRACE_CONFLICT");
                 }
-                // Check the whole batch against already persisted parents before any replacement.
                 for (SpanData span : incoming.values()) {
                     if (StudioTurns.present(span)) {
                         if (!sameRoot(root.span(), span)) throw new IllegalArgumentException("TURN_TRACE_CONFLICT");
-                        // A completed, verified turn is immutable, including on signed delivery retries.
                         return false;
                     }
                     checkChild(turn, current, span);
                 }
             }
 
+            List<ObsDetailRow> pendingFields = new ArrayList<>();
             for (Map.Entry<String, SpanData> entry : incoming.entrySet()) {
                 String sid = entry.getKey();
                 SpanData span = entry.getValue();
@@ -459,21 +302,21 @@ public class ObservabilityIngestService {
                 }
 
                 current.put(sid, new OwnerSpan(ownerId, span));
-                detailMapper.insert(toSpanDetailRow(scope, ownerId, span));
+                detailMapper.insert(TelemetrySanitizer.toSpanDetailRow(scope, ownerId, span));
                 if (StudioTurns.present(span)) {
                     detailMapper.insert(StudioTurns.row(scope, idGenerator.nextId(), ownerId, span));
                 }
-                statMapper.insert(toSpanStatRow(scope, ownerId, span));
+                statMapper.insert(TelemetrySanitizer.toSpanStatRow(scope, ownerId, span));
 
                 Map<String, Object> nested = new LinkedHashMap<>();
                 nested.put("attributes", span.attributes);
                 nested.put("openinference_attributes", span.openinferenceAttributes);
                 nested.put("events", span.events.stream().map(SpanEvent::toMap).toList());
-                for (ObsDetailRow fieldRow : FieldTreeCodec.flatten(scope.tenantId(), scope.workspaceId(), traceId, ownerId, nested, idGenerator)) {
-                    detailMapper.insert(fieldRow);
-                }
+                pendingFields.addAll(FieldTreeCodec.flatten(
+                        scope.tenantId(), scope.workspaceId(), traceId, ownerId, nested, idGenerator));
                 changed = true;
             }
+            insertFieldsBatched(detailMapper, pendingFields);
             return changed;
         });
     }
@@ -498,6 +341,7 @@ public class ObservabilityIngestService {
         if (!incoming.isEmpty()) {
             DetailSharding.runWithShard(shardTable, () -> {
                 ObsDetailMapper detailMapper = session.getMapper(ObsDetailMapper.class);
+                List<ObsDetailRow> pendingFields = new ArrayList<>();
                 for (Map.Entry<String, EvaluationData> entry : incoming.entrySet()) {
                     String recId = entry.getKey();
                     EvaluationData ev = entry.getValue();
@@ -509,7 +353,10 @@ public class ObservabilityIngestService {
                                 .eq(ObsDetailRow::getWorkspaceId, scope.workspaceId())
                                 .eq(ObsDetailRow::getTraceId, traceId)
                                 .eq(ObsDetailRow::getOwnerId, ownerId));
-                        evalMapper.deleteById(ownerId);
+                        evalMapper.delete(new LambdaQueryWrapper<ObsEvaluationRow>()
+                                .eq(ObsEvaluationRow::getTenantId, scope.tenantId())
+                                .eq(ObsEvaluationRow::getWorkspaceId, scope.workspaceId())
+                                .eq(ObsEvaluationRow::getId, ownerId));
                     }
                     ObsEvaluationRow row = new ObsEvaluationRow();
                     row.setId(ownerId);
@@ -532,13 +379,12 @@ public class ObservabilityIngestService {
                     byRecordId.put(recId, row);
 
                     if (ev.metadata != null && !ev.metadata.isEmpty()) {
-                        for (ObsDetailRow fieldRow : FieldTreeCodec.flatten(
+                        pendingFields.addAll(FieldTreeCodec.flatten(
                                 scope.tenantId(), scope.workspaceId(), traceId, ownerId,
-                                Map.of("metadata", ev.metadata), idGenerator)) {
-                            detailMapper.insert(fieldRow);
-                        }
+                                Map.of("metadata", ev.metadata), idGenerator));
                     }
                 }
+                insertFieldsBatched(detailMapper, pendingFields);
             });
         }
         return new ArrayList<>(byRecordId.values());
@@ -576,6 +422,7 @@ public class ObservabilityIngestService {
                         .eq(ObsAnomalyRow::getWorkspaceId, scope.workspaceId())
                         .eq(ObsAnomalyRow::getTraceId, traceId));
             }
+            List<ObsDetailRow> pendingFields = new ArrayList<>();
             for (AnomalyData anomaly : detected) {
                 ObsAnomalyRow prev = oldByRecordId.get(anomaly.id);
                 long ownerId;
@@ -601,150 +448,14 @@ public class ObservabilityIngestService {
                 anomalyMapper.insert(row);
 
                 if (anomaly.metadata != null && !anomaly.metadata.isEmpty()) {
-                    for (ObsDetailRow fieldRow : FieldTreeCodec.flatten(
+                    pendingFields.addAll(FieldTreeCodec.flatten(
                             scope.tenantId(), scope.workspaceId(), traceId, ownerId,
-                            Map.of("metadata", anomaly.metadata), idGenerator)) {
-                        detailMapper.insert(fieldRow);
-                    }
+                            Map.of("metadata", anomaly.metadata), idGenerator));
                 }
             }
+            insertFieldsBatched(detailMapper, pendingFields);
         });
         return newlyDetected;
-    }
-
-    private void updateTraceEvalStats(SqlSession session, RequestScope scope, String traceId, List<ObsEvaluationRow> evals) {
-        ObsTraceMapper traceMapper = session.getMapper(ObsTraceMapper.class);
-        ObsTraceRow row = traceMapper.selectOne(
-                new LambdaQueryWrapper<ObsTraceRow>()
-                        .eq(ObsTraceRow::getTenantId, scope.tenantId())
-                        .eq(ObsTraceRow::getWorkspaceId, scope.workspaceId())
-                        .eq(ObsTraceRow::getTraceId, traceId));
-        if (row == null) {
-            return;
-        }
-        row.setEvaluationCount(evals.size());
-        row.setAvgEvaluationScore(averageScore(evals));
-        traceMapper.updateById(row);
-    }
-
-    private void refreshTraceSummary(
-            SqlSession session,
-            RequestScope scope,
-            String traceId,
-            List<SpanData> spans,
-            List<ObsEvaluationRow> evals,
-            List<AnomalyData> anomalies,
-            boolean platformTurn) {
-        if (spans.isEmpty()) {
-            return;
-        }
-        List<SpanData> ordered = new ArrayList<>(spans);
-        ordered.sort(Comparator.comparingLong((SpanData s) -> s.startTimeMs)
-                .thenComparing(s -> s.spanId == null ? "" : s.spanId));
-        SpanData root = ordered.stream()
-                .filter(s -> s.parentSpanId == null || s.parentSpanId.isEmpty())
-                .findFirst()
-                .orElse(ordered.get(0));
-
-        long startMs = ordered.stream().mapToLong(s -> s.startTimeMs).min().orElse(0L);
-        long endMs = ordered.stream().mapToLong(s -> s.endTimeMs).max().orElse(startMs);
-        int llmCalls = (int) ordered.stream().filter(s -> "llm".equals(s.kind)).count();
-        int toolCalls = (int) ordered.stream().filter(s -> "tool".equals(s.kind)).count();
-        int handoffs = (int) ordered.stream().filter(s -> "handoff".equals(s.kind)).count();
-        int errors = (int) ordered.stream().filter(s -> "error".equals(s.status)).count();
-        long inTok = ordered.stream().mapToLong(s -> s.inputTokens).sum();
-        long outTok = ordered.stream().mapToLong(s -> s.outputTokens).sum();
-        long cacheTok = ordered.stream().mapToLong(s -> s.cacheReadTokens).sum();
-        long reasTok = ordered.stream().mapToLong(s -> s.reasoningTokens).sum();
-        long totTok = ordered.stream().mapToLong(s -> s.totalTokens).sum();
-        double costUsd = Math.round(ordered.stream().mapToDouble(s -> s.costUsd).sum() * 1_000_000.0) / 1_000_000.0;
-
-        String status = errors > 0 ? "error"
-                : (ordered.stream().anyMatch(s -> "running".equals(s.status)) ? "running" : "ok");
-        String primaryModel = ordered.stream().map(s -> s.model).filter(v -> v != null && !v.isBlank()).findFirst().orElse(null);
-        String primaryProvider = ordered.stream().map(s -> s.provider).filter(v -> v != null && !v.isBlank()).findFirst().orElse(null);
-        String agentId = ordered.stream().map(s -> s.agentId).filter(v -> v != null && !v.isBlank()).findFirst().orElse(null);
-        String agentName = ordered.stream().map(s -> s.agentName).filter(v -> v != null && !v.isBlank()).findFirst().orElse(null);
-        String sessionId = ordered.stream().map(s -> s.sessionId).filter(v -> v != null && !v.isBlank()).findFirst().orElse(null);
-        String runId = ordered.stream().map(s -> s.runId).filter(v -> v != null && !v.isBlank()).findFirst().orElse(null);
-        String inputPreview = root.inputPreview != null ? root.inputPreview
-                : ordered.stream().map(s -> s.inputPreview).filter(v -> v != null && !v.isBlank()).findFirst().orElse(null);
-        String outputPreview = root.outputPreview != null ? root.outputPreview
-                : ordered.stream().map(s -> s.outputPreview).filter(v -> v != null && !v.isBlank()).reduce((a, b) -> b).orElse(null);
-
-        Set<String> toolNames = new LinkedHashSet<>();
-        for (SpanData s : ordered) {
-            if ("tool".equals(s.kind)) {
-                String t = (s.toolName != null && !s.toolName.isBlank()) ? s.toolName : s.name;
-                if (t != null && !t.isBlank()) {
-                    toolNames.add(t);
-                }
-            }
-        }
-
-        ObsTraceMapper traceMapper = session.getMapper(ObsTraceMapper.class);
-        ObsTraceToolMapper toolMapper = session.getMapper(ObsTraceToolMapper.class);
-
-        ObsTraceRow prev = traceMapper.selectOne(
-                new LambdaQueryWrapper<ObsTraceRow>()
-                        .eq(ObsTraceRow::getTenantId, scope.tenantId())
-                        .eq(ObsTraceRow::getWorkspaceId, scope.workspaceId())
-                        .eq(ObsTraceRow::getTraceId, traceId));
-        long rowId = prev != null ? prev.getId() : idGenerator.nextId();
-        if (prev != null) {
-            traceMapper.deleteById(rowId);
-            toolMapper.delete(new LambdaQueryWrapper<ObsTraceToolRow>()
-                    .eq(ObsTraceToolRow::getTenantId, scope.tenantId())
-                    .eq(ObsTraceToolRow::getWorkspaceId, scope.workspaceId())
-                    .eq(ObsTraceToolRow::getTraceId, traceId));
-        }
-
-        ObsTraceRow summary = new ObsTraceRow();
-        summary.setId(rowId);
-        summary.setTenantId(scope.tenantId());
-        summary.setWorkspaceId(scope.workspaceId());
-        summary.setTraceId(traceId);
-        summary.setRootSpanName(root.name);
-        summary.setServiceName(root.serviceName);
-        summary.setAgentId(platformTurn ? root.agentId : agentId);
-        summary.setAgentName(platformTurn ? root.agentName : agentName);
-        summary.setSessionId(platformTurn ? root.sessionId : sessionId);
-        summary.setRunId(platformTurn ? root.runId : runId);
-        summary.setPrimaryModel(primaryModel);
-        summary.setPrimaryProvider(primaryProvider);
-        summary.setStatus(status);
-        summary.setStartTimeMs(startMs);
-        summary.setEndTimeMs(endMs);
-        summary.setDurationMs(Math.max(0.0, (double) (endMs - startMs)));
-        summary.setSpanCount(ordered.size());
-        summary.setLlmCallCount(llmCalls);
-        summary.setToolCallCount(toolCalls);
-        summary.setHandoffCount(handoffs);
-        summary.setErrorCount(errors);
-        summary.setInputTokens(inTok);
-        summary.setOutputTokens(outTok);
-        summary.setCacheReadTokens(cacheTok);
-        summary.setReasoningTokens(reasTok);
-        summary.setTotalTokens(totTok);
-        summary.setCostUsd(costUsd);
-        summary.setInputPreview(platformTurn ? null : inputPreview);
-        summary.setOutputPreview(platformTurn ? null : outputPreview);
-        summary.setAnomalyCount(anomalies.size());
-        summary.setEvaluationCount(evals.size());
-        summary.setAvgEvaluationScore(averageScore(evals));
-        traceMapper.insert(summary);
-
-        int ordinal = 0;
-        for (String toolName : toolNames) {
-            ObsTraceToolRow tr = new ObsTraceToolRow();
-            tr.setId(idGenerator.nextId());
-            tr.setTenantId(scope.tenantId());
-            tr.setWorkspaceId(scope.workspaceId());
-            tr.setTraceId(traceId);
-            tr.setToolName(toolName);
-            tr.setOrdinalNo(ordinal++);
-            toolMapper.insert(tr);
-        }
     }
 
     private void persistLogs(SqlSession session, RequestScope scope, List<LogSignalData> logs) {
@@ -761,6 +472,7 @@ public class ObservabilityIngestService {
             DetailSharding.runWithShard(shard, () -> {
                 ObsDetailMapper mapper = session.getMapper(ObsDetailMapper.class);
                 ObsDetailRow existing = mapper.selectOne(new LambdaQueryWrapper<ObsDetailRow>()
+                        .select(ObsDetailRow::getId)
                         .eq(ObsDetailRow::getTenantId, scope.tenantId())
                         .eq(ObsDetailRow::getWorkspaceId, scope.workspaceId())
                         .eq(ObsDetailRow::getTraceId, tid)
@@ -785,10 +497,8 @@ public class ObservabilityIngestService {
                 row.setServiceName(log.serviceName);
                 mapper.insert(row);
                 if (log.attributes != null && !log.attributes.isEmpty()) {
-                    for (ObsDetailRow f : FieldTreeCodec.flatten(scope.tenantId(), scope.workspaceId(), tid, ownerId,
-                            Map.of("attributes", log.attributes), idGenerator)) {
-                        mapper.insert(f);
-                    }
+                    insertFieldsBatched(mapper, FieldTreeCodec.flatten(scope.tenantId(), scope.workspaceId(), tid, ownerId,
+                            Map.of("attributes", log.attributes), idGenerator));
                 }
             });
         }
@@ -807,6 +517,7 @@ public class ObservabilityIngestService {
             DetailSharding.runWithShard(shard, () -> {
                 ObsDetailMapper mapper = session.getMapper(ObsDetailMapper.class);
                 ObsDetailRow existing = mapper.selectOne(new LambdaQueryWrapper<ObsDetailRow>()
+                        .select(ObsDetailRow::getId)
                         .eq(ObsDetailRow::getTenantId, scope.tenantId())
                         .eq(ObsDetailRow::getWorkspaceId, scope.workspaceId())
                         .eq(ObsDetailRow::getTraceId, tid)
@@ -830,12 +541,20 @@ public class ObservabilityIngestService {
                 row.setServiceName(metric.serviceName);
                 mapper.insert(row);
                 if (metric.attributes != null && !metric.attributes.isEmpty()) {
-                    for (ObsDetailRow f : FieldTreeCodec.flatten(scope.tenantId(), scope.workspaceId(), tid, ownerId,
-                            Map.of("attributes", metric.attributes), idGenerator)) {
-                        mapper.insert(f);
-                    }
+                    insertFieldsBatched(mapper, FieldTreeCodec.flatten(scope.tenantId(), scope.workspaceId(), tid, ownerId,
+                            Map.of("attributes", metric.attributes), idGenerator));
                 }
             });
+        }
+    }
+
+    private void insertFieldsBatched(ObsDetailMapper mapper, List<ObsDetailRow> rows) {
+        if (rows == null || rows.isEmpty()) {
+            return;
+        }
+        int batchSize = Math.max(1, properties.getDb().getInsertBatch());
+        for (int start = 0; start < rows.size(); start += batchSize) {
+            mapper.insertFieldBatch(rows.subList(start, Math.min(start + batchSize, rows.size())));
         }
     }
 
@@ -844,136 +563,17 @@ public class ObservabilityIngestService {
         if (ownerIds == null || ownerIds.isEmpty()) {
             return Map.of();
         }
-        List<ObsDetailRow> fieldRows = detailMapper.selectList(
-                new LambdaQueryWrapper<ObsDetailRow>()
-                        .eq(ObsDetailRow::getTenantId, scope.tenantId())
-                        .eq(ObsDetailRow::getWorkspaceId, scope.workspaceId())
-                        .eq(ObsDetailRow::getRowKind, "field")
-                        .in(ObsDetailRow::getOwnerId, ownerIds));
-        return FieldTreeCodec.rebuild(fieldRows);
-    }
-
-    @SuppressWarnings("unchecked")
-    public static SpanData toSpanData(ObsDetailRow r, Map<String, Object> fields) {
-        SpanData s = new SpanData();
-        s.spanId = r.getSpanId();
-        s.traceId = r.getTraceId();
-        s.parentSpanId = r.getParentSpanId();
-        s.name = r.getName();
-        s.kind = r.getKind() == null ? "unknown" : r.getKind();
-        s.operationName = r.getOperationName();
-        s.serviceName = r.getServiceName() == null ? "agent-studio" : r.getServiceName();
-        s.provider = r.getProvider();
-        s.model = r.getModel();
-        s.agentId = r.getAgentId();
-        s.agentName = r.getAgentName();
-        s.sessionId = r.getSessionId();
-        s.runId = r.getRunId();
-        s.toolName = r.getToolName();
-        s.status = r.getStatus() == null ? "ok" : r.getStatus();
-        s.statusMessage = r.getStatusMessage();
-        s.startTimeMs = r.getStartTimeMs() == null ? 0L : r.getStartTimeMs();
-        s.endTimeMs = r.getEndTimeMs() == null ? 0L : r.getEndTimeMs();
-        s.durationMs = r.getDurationMs() == null ? 0.0 : r.getDurationMs();
-        s.inputTokens = r.getInputTokens() == null ? 0L : r.getInputTokens();
-        s.outputTokens = r.getOutputTokens() == null ? 0L : r.getOutputTokens();
-        s.cacheReadTokens = r.getCacheReadTokens() == null ? 0L : r.getCacheReadTokens();
-        s.cacheCreationTokens = r.getCacheCreationTokens() == null ? 0L : r.getCacheCreationTokens();
-        s.reasoningTokens = r.getReasoningTokens() == null ? 0L : r.getReasoningTokens();
-        s.totalTokens = r.getTotalTokens() == null ? 0L : r.getTotalTokens();
-        s.costUsd = r.getCostUsd() == null ? 0.0 : r.getCostUsd();
-        s.inputPreview = r.getInputPreview();
-        s.outputPreview = r.getOutputPreview();
-        s.reasoningPreview = r.getReasoningPreview();
-        s.redactedFields = r.getRedactedFields() == null ? 0 : r.getRedactedFields();
-        s.sourceStandard = r.getSourceStandard() == null ? "otel_genai" : r.getSourceStandard();
-        if (fields.get("attributes") instanceof Map<?, ?> m) {
-            s.attributes = new LinkedHashMap<>((Map<String, Object>) m);
+        List<ObsDetailRow> allRows = new ArrayList<>();
+        for (int start = 0; start < ownerIds.size(); start += READ_CHUNK_SIZE) {
+            List<Long> chunk = ownerIds.subList(start, Math.min(start + READ_CHUNK_SIZE, ownerIds.size()));
+            allRows.addAll(detailMapper.selectList(
+                    new LambdaQueryWrapper<ObsDetailRow>()
+                            .eq(ObsDetailRow::getTenantId, scope.tenantId())
+                            .eq(ObsDetailRow::getWorkspaceId, scope.workspaceId())
+                            .eq(ObsDetailRow::getRowKind, "field")
+                            .in(ObsDetailRow::getOwnerId, chunk)));
         }
-        if (fields.get("openinference_attributes") instanceof Map<?, ?> m) {
-            s.openinferenceAttributes = new LinkedHashMap<>((Map<String, Object>) m);
-        }
-        if (fields.get("events") instanceof List<?> evList) {
-            List<SpanEvent> events = new ArrayList<>();
-            for (Object item : evList) {
-                if (item instanceof Map<?, ?> em) {
-                    String evName = em.get("name") == null ? "event" : String.valueOf(em.get("name"));
-                    long evTs = em.get("timestamp_ms") instanceof Number n ? n.longValue() : s.endTimeMs;
-                    Map<String, Object> evAttrs = em.get("attributes") instanceof Map<?, ?> am
-                            ? new LinkedHashMap<>((Map<String, Object>) am)
-                            : new LinkedHashMap<>();
-                    events.add(new SpanEvent(evName, evTs, evAttrs));
-                }
-            }
-            s.events = events;
-        }
-        return s;
-    }
-
-    private static ObsDetailRow toSpanDetailRow(RequestScope scope, long id, SpanData s) {
-        ObsDetailRow r = new ObsDetailRow();
-        r.setId(id);
-        r.setTenantId(scope.tenantId());
-        r.setWorkspaceId(scope.workspaceId());
-        r.setRowKind("span");
-        r.setTraceId(s.traceId);
-        r.setRecordKey(s.spanId);
-        r.setSpanId(s.spanId);
-        r.setParentSpanId(s.parentSpanId);
-        r.setName(s.name);
-        r.setKind(s.kind);
-        r.setOperationName(s.operationName);
-        r.setServiceName(s.serviceName);
-        r.setProvider(s.provider);
-        r.setModel(s.model);
-        r.setAgentId(s.agentId);
-        r.setAgentName(s.agentName);
-        r.setSessionId(s.sessionId);
-        r.setRunId(s.runId);
-        r.setToolName(s.toolName);
-        r.setStatus(s.status);
-        r.setStatusMessage(s.statusMessage);
-        r.setStartTimeMs(s.startTimeMs);
-        r.setEndTimeMs(s.endTimeMs);
-        r.setDurationMs(s.durationMs);
-        r.setInputTokens(s.inputTokens);
-        r.setOutputTokens(s.outputTokens);
-        r.setCacheReadTokens(s.cacheReadTokens);
-        r.setCacheCreationTokens(s.cacheCreationTokens);
-        r.setReasoningTokens(s.reasoningTokens);
-        r.setTotalTokens(s.totalTokens);
-        r.setCostUsd(s.costUsd);
-        r.setInputPreview(s.inputPreview);
-        r.setOutputPreview(s.outputPreview);
-        r.setReasoningPreview(s.reasoningPreview);
-        r.setRedactedFields(s.redactedFields);
-        r.setSourceStandard(s.sourceStandard);
-        return r;
-    }
-
-    private static ObsSpanStatRow toSpanStatRow(RequestScope scope, long id, SpanData s) {
-        ObsSpanStatRow r = new ObsSpanStatRow();
-        r.setId(id);
-        r.setTenantId(scope.tenantId());
-        r.setWorkspaceId(scope.workspaceId());
-        r.setTraceId(s.traceId);
-        r.setSpanId(s.spanId);
-        r.setKind(s.kind);
-        r.setModel(s.model);
-        r.setProvider(s.provider);
-        r.setToolName(s.toolName);
-        r.setName(s.name);
-        r.setInputTokens(s.inputTokens);
-        r.setOutputTokens(s.outputTokens);
-        r.setCacheReadTokens(s.cacheReadTokens);
-        r.setReasoningTokens(s.reasoningTokens);
-        r.setTotalTokens(s.totalTokens);
-        r.setCostUsd(s.costUsd);
-        r.setDurationMs(s.durationMs);
-        r.setStatus(s.status);
-        r.setRunId(s.runId);
-        r.setStartTimeMs(s.startTimeMs);
-        return r;
+        return FieldTreeCodec.rebuild(allRows);
     }
 
     private static boolean supersedes(SpanData next, SpanData current) {
@@ -985,18 +585,6 @@ public class ObservabilityIngestService {
             return nextTerminal;
         }
         return next.endTimeMs >= current.endTimeMs;
-    }
-
-    private static Double averageScore(List<ObsEvaluationRow> evals) {
-        double sum = 0.0;
-        int count = 0;
-        for (ObsEvaluationRow r : evals) {
-            if (r.getScoreValue() != null) {
-                sum += r.getScoreValue();
-                count++;
-            }
-        }
-        return count == 0 ? null : Math.round((sum / count) * 10_000.0) / 10_000.0;
     }
 
     private record OwnerSpan(long ownerId, SpanData span) {}

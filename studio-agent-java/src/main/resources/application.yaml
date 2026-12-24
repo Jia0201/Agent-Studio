@@ -1,0 +1,14 @@
+spring:
+  config:
+    import: classpath:/runtime/application.yaml
+  application:
+    name: studio-agent-java
+  main:
+    banner-mode: "off"
+    web-application-type: none
+    log-startup-info: false
+  jmx:
+    enabled: false
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration

@@ -91,7 +91,7 @@ final class RoleModels {
     private String call(String pin, String instruction, JsonNode data, StreamListener listener) throws Exception {
         if (transport.cancelled().get()) throw new InterruptedException();
         var config = permissions.resolver().resolveForSession(pin,kind);
-        transport.responses().clear();
+        transport.clearAttachments();
         try {
             var result = SessionModelProxy.complete(config,permissions.approved(),
                     List.of(ChatMessage.system(instruction), ChatMessage.user(JSON.writeValueAsString(data))),
@@ -100,7 +100,7 @@ final class RoleModels {
                     || result.text() == null || result.text().isBlank()) throw invalid();
             return result.text().trim();
         } finally {
-            transport.responses().clear();
+            transport.clearAttachments();
         }
     }
 

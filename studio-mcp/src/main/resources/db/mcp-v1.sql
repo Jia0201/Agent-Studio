@@ -53,5 +53,6 @@ CREATE TABLE mcp_value (
     field_type VARCHAR(16) NOT NULL,
     field_value MEDIUMTEXT,
     create_time DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-    UNIQUE KEY uk_position (owner_kind,owner_id,parent_id,position_no)
+    UNIQUE KEY uk_position (owner_kind,owner_id,parent_id,position_no),
+    KEY idx_owner_id (owner_kind,owner_id,id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;

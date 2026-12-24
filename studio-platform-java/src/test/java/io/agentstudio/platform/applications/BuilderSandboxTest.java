@@ -14,7 +14,6 @@ import io.agentstudio.platform.execution.ExecutionLinks;
 import io.agentstudio.platform.execution.OfficialServiceClient;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.persistence.BuilderStore;
-import io.agentstudio.platform.resources.SkillBuilderApi;
 
 import org.junit.jupiter.api.Test;
 

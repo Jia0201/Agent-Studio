@@ -55,6 +55,7 @@ public class TelemetryController {
 
     @PostMapping("/v1/traces")
     public Map<String, Object> ingestOtlpTraces(@RequestBody(required = false) byte[] body) {
+        enforceBodySize(body);
         try {
             var parsed = normalizer.parseOtlpTraces(body, properties);
             int anomalies = ingestService.ingest(parsed.spans(), parsed.evaluations(), List.of(), List.of());
@@ -71,6 +72,7 @@ public class TelemetryController {
 
     @PostMapping("/v1/logs")
     public Map<String, Object> ingestOtlpLogs(@RequestBody(required = false) byte[] body) {
+        enforceBodySize(body);
         try {
             var parsed = normalizer.parseOtlpLogs(body, properties);
             ingestService.ingest(List.of(), parsed.evaluations(), parsed.logs(), List.of());
@@ -86,6 +88,7 @@ public class TelemetryController {
 
     @PostMapping("/v1/metrics")
     public Map<String, Object> ingestOtlpMetrics(@RequestBody(required = false) byte[] body) {
+        enforceBodySize(body);
         try {
             var points = normalizer.parseOtlpMetrics(body, properties);
             ingestService.ingest(List.of(), List.of(), List.of(), points);
@@ -99,9 +102,7 @@ public class TelemetryController {
 
     @PostMapping("/v1/spans")
     public Map<String, Object> ingestDirectSpans(HttpServletRequest request, @RequestBody byte[] body) {
-        if (body.length > properties.getMaxRequestBytes()) {
-            throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "REQUEST_TOO_LARGE");
-        }
+        enforceBodySize(body);
         boolean signedTurn = TurnAccess.verifyIngest(properties, request, body);
         List<SpanData> spans = normalizer.parseDirectBatch(body, properties, signedTurn);
         int anomalies = ingestService.ingest(spans, List.of(), List.of(), List.of());
@@ -246,6 +247,12 @@ public class TelemetryController {
         out.put("direct_structured_push", "POST " + base + "/v1/spans");
         out.put("studio_native_sync", "POST " + base + "/v1/ingest/studio-events");
         return out;
+    }
+
+    private void enforceBodySize(byte[] body) {
+        if (body != null && body.length > properties.getMaxRequestBytes()) {
+            throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "REQUEST_TOO_LARGE");
+        }
     }
 
     private static String asNullableString(Object value) {

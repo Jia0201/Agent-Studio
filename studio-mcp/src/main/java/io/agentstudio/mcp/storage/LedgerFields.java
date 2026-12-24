@@ -1,94 +1,196 @@
 package io.agentstudio.mcp.storage;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.agentstudio.mcp.storage.McpEntities.McpValueRow;
+import io.agentstudio.mcp.storage.McpMappers.McpValueMapper;
+import org.apache.ibatis.session.SqlSession;
 
-import java.math.BigInteger;
 import java.math.BigDecimal;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.SQLException;
+import java.math.BigInteger;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.LongSupplier;
 
-/** Typed, ordered rows for variable MCP schemas, arguments and result content. */
+/** Typed, ordered rows for variable MCP schemas, arguments and result content via MyBatis-Plus. */
 final class LedgerFields {
     private static final ObjectMapper JSON = new ObjectMapper();
+    private static final int READ_CHUNK_SIZE = 256;
+    private static final int MAX_DEPTH = 64;
+    private static final int MAX_NODES = 65_536;
 
-    static void write(Connection c, String kind, long owner, ObjectNode fields, LongSupplier ids)
-            throws SQLException {
-        try (var statement = c.prepareStatement("INSERT INTO mcp_value "
-                + "(id,owner_kind,owner_id,parent_id,position_no,field_name,field_type,field_value) "
-                + "VALUES (?,?,?,?,?,?,?,?)")) {
-            statement.setString(2, kind);
-            statement.setLong(3, owner);
-            int[] count = {0};
-            visit(statement, owner, fields, ids, count, 0);
-            if (count[0] % 256 != 0) statement.executeBatch();
-        }
+    private LedgerFields() {}
+
+    static void write(
+            SqlSession session, String kind, long owner, ObjectNode fields, LongSupplier ids, int batchSize) {
+        List<McpValueRow> rows = new ArrayList<>();
+        int[] count = {0};
+        collect(rows, kind, owner, owner, fields, ids, count, 0);
+        flushBatches(session.getMapper(McpValueMapper.class), rows, batchSize);
     }
 
-    private static void visit(PreparedStatement stmt, long parentId, JsonNode parent, LongSupplier ids,
-            int[] count, int depth) throws SQLException {
-        if (depth > 64) throw new SQLException("Excessive ledger depth");
+    /** Append a single top-level field subtree without deleting or rewriting existing fields. */
+    static void appendField(
+            SqlSession session,
+            String kind,
+            long owner,
+            String fieldName,
+            int positionNo,
+            JsonNode child,
+            LongSupplier ids,
+            int batchSize) {
+        List<McpValueRow> rows = new ArrayList<>();
+        int[] count = {1};
+        long id = ids.getAsLong();
+        rows.add(toRow(id, kind, owner, owner, positionNo, fieldName, child));
+        if (child.isContainerNode()) {
+            collect(rows, kind, owner, id, child, ids, count, 1);
+        }
+        flushBatches(session.getMapper(McpValueMapper.class), rows, batchSize);
+    }
+
+    private static void collect(
+            List<McpValueRow> out,
+            String kind,
+            long owner,
+            long parentId,
+            JsonNode parent,
+            LongSupplier ids,
+            int[] count,
+            int depth) {
+        if (depth > MAX_DEPTH) throw new IllegalStateException("Excessive ledger depth");
         int index = 0;
         var keys = parent.fieldNames();
         for (var child : parent) {
-            if (++count[0] > 65536) throw new SQLException("Excessive ledger size");
+            if (++count[0] > MAX_NODES) throw new IllegalStateException("Excessive ledger size");
             long id = ids.getAsLong();
-            stmt.setLong(1, id);
-            stmt.setLong(4, parentId);
-            stmt.setInt(5, index++);
-            stmt.setString(6, parent.isObject() ? keys.next() : null);
-            stmt.setString(7, child.isNumber() ? child.numberType().name() : child.getNodeType().name());
-            stmt.setString(8, child.isContainerNode() || child.isNull() ? null : child.asText());
-            stmt.addBatch();
-            if (count[0] % 256 == 0) stmt.executeBatch();
-            if (child.isContainerNode()) visit(stmt, id, child, ids, count, depth + 1);
+            String fieldName = parent.isObject() ? keys.next() : null;
+            out.add(toRow(id, kind, owner, parentId, index++, fieldName, child));
+            if (child.isContainerNode()) {
+                collect(out, kind, owner, id, child, ids, count, depth + 1);
+            }
         }
     }
 
-    static ObjectNode read(Connection c, String kind, long owner) throws SQLException {
+    private static McpValueRow toRow(
+            long id,
+            String kind,
+            long owner,
+            long parentId,
+            int positionNo,
+            String fieldName,
+            JsonNode value) {
+        McpValueRow row = new McpValueRow();
+        row.setId(id);
+        row.setOwnerKind(kind);
+        row.setOwnerId(owner);
+        row.setParentId(parentId);
+        row.setPositionNo(positionNo);
+        row.setFieldName(fieldName);
+        row.setFieldType(value.isNumber() ? value.numberType().name() : value.getNodeType().name());
+        row.setFieldValue(value.isContainerNode() || value.isNull() ? null : value.asText());
+        return row;
+    }
+
+    private static void flushBatches(McpValueMapper mapper, List<McpValueRow> rows, int batchSize) {
+        if (rows.isEmpty()) return;
+        int chunk = Math.max(1, batchSize);
+        for (int start = 0; start < rows.size(); start += chunk) {
+            mapper.insertBatch(rows.subList(start, Math.min(start + chunk, rows.size())));
+        }
+    }
+
+    static ObjectNode read(SqlSession session, String kind, long owner) {
         ObjectNode root = JSON.createObjectNode();
         Map<Long, JsonNode> parents = new HashMap<>();
         parents.put(owner, root);
         // A tree is generated by a single writer in pre-order. Snowflakes are monotonic per writer.
-        try (var q = c.prepareStatement("SELECT id,parent_id,position_no,field_name,field_type,field_value "
-                + "FROM mcp_value WHERE owner_kind=? AND owner_id=? ORDER BY id")) {
-            q.setString(1, kind);
-            q.setLong(2, owner);
-            try (var r = q.executeQuery()) {
-                var nodes = JSON.getNodeFactory();
-                while (r.next()) {
-                    var parent = parents.get(r.getLong(2));
-                    String name = r.getString(4), text = r.getString(6);
-                    if (parent == null || parent.size() != r.getInt(3))
-                        throw new SQLException("Malformed ledger tree");
-                    JsonNode value = switch (r.getString(5)) {
-                        case "STRING" -> nodes.textNode(text);
-                        case "NULL" -> nodes.nullNode();
-                        case "BOOLEAN" -> nodes.booleanNode(Boolean.parseBoolean(text));
-                        case "INT" -> nodes.numberNode(Integer.parseInt(text));
-                        case "LONG" -> nodes.numberNode(Long.parseLong(text));
-                        case "BIG_INTEGER" -> nodes.numberNode(new BigInteger(text));
-                        case "BIG_DECIMAL" -> nodes.numberNode(new BigDecimal(text));
-                        case "FLOAT" -> nodes.numberNode(Float.parseFloat(text));
-                        case "DOUBLE" -> nodes.numberNode(Double.parseDouble(text));
-                        case "OBJECT" -> nodes.objectNode();
-                        case "ARRAY" -> nodes.arrayNode();
-                        default -> throw new SQLException("Unsupported ledger field");
-                    };
-                    if (value.isContainerNode()) parents.put(r.getLong(1), value);
-                    if (parent instanceof ObjectNode object && name != null && !object.has(name))
-                        object.set(name, value);
-                    else if (parent instanceof ArrayNode array && name == null) array.add(value);
-                    else throw new SQLException("Invalid ledger position");
+        List<McpValueRow> rows = session.getMapper(McpValueMapper.class).selectList(
+                new LambdaQueryWrapper<McpValueRow>()
+                        .select(McpValueRow::getId, McpValueRow::getParentId, McpValueRow::getPositionNo,
+                                McpValueRow::getFieldName, McpValueRow::getFieldType, McpValueRow::getFieldValue)
+                        .eq(McpValueRow::getOwnerKind, kind)
+                        .eq(McpValueRow::getOwnerId, owner)
+                        .orderByAsc(McpValueRow::getId));
+        for (McpValueRow r : rows) {
+            applyRow(parents, r.getId(), r.getParentId(), r.getPositionNo(),
+                    r.getFieldName(), r.getFieldType(), r.getFieldValue());
+        }
+        return root;
+    }
+
+    static Map<Long, ObjectNode> readMany(SqlSession session, String kind, List<Long> owners) {
+        Map<Long, ObjectNode> roots = new HashMap<>();
+        if (owners == null || owners.isEmpty()) return roots;
+        Map<Long, Map<Long, JsonNode>> parentsByOwner = new HashMap<>();
+        for (Long owner : owners) {
+            ObjectNode root = JSON.createObjectNode();
+            roots.put(owner, root);
+            Map<Long, JsonNode> parents = new HashMap<>();
+            parents.put(owner, root);
+            parentsByOwner.put(owner, parents);
+        }
+        McpValueMapper mapper = session.getMapper(McpValueMapper.class);
+        for (int start = 0; start < owners.size(); start += READ_CHUNK_SIZE) {
+            List<Long> chunk = owners.subList(start, Math.min(start + READ_CHUNK_SIZE, owners.size()));
+            List<McpValueRow> rows = mapper.selectList(
+                    new LambdaQueryWrapper<McpValueRow>()
+                            .select(McpValueRow::getOwnerId, McpValueRow::getId, McpValueRow::getParentId,
+                                    McpValueRow::getPositionNo, McpValueRow::getFieldName,
+                                    McpValueRow::getFieldType, McpValueRow::getFieldValue)
+                            .eq(McpValueRow::getOwnerKind, kind)
+                            .in(McpValueRow::getOwnerId, chunk)
+                            .orderByAsc(McpValueRow::getOwnerId, McpValueRow::getId));
+            for (McpValueRow r : rows) {
+                Map<Long, JsonNode> parents = parentsByOwner.get(r.getOwnerId());
+                if (parents != null) {
+                    applyRow(parents, r.getId(), r.getParentId(), r.getPositionNo(),
+                            r.getFieldName(), r.getFieldType(), r.getFieldValue());
                 }
             }
         }
-        return root;
+        return roots;
+    }
+
+    private static void applyRow(
+            Map<Long, JsonNode> parents,
+            long id,
+            long parentId,
+            int positionNo,
+            String name,
+            String type,
+            String text) {
+        var nodes = JSON.getNodeFactory();
+        var parent = parents.get(parentId);
+        if (parent == null || parent.size() != positionNo) {
+            throw new IllegalStateException("Malformed ledger tree");
+        }
+        JsonNode value = switch (type) {
+            case "STRING" -> nodes.textNode(text);
+            case "NULL" -> nodes.nullNode();
+            case "BOOLEAN" -> nodes.booleanNode(Boolean.parseBoolean(text));
+            case "INT" -> nodes.numberNode(Integer.parseInt(text));
+            case "LONG" -> nodes.numberNode(Long.parseLong(text));
+            case "BIG_INTEGER" -> nodes.numberNode(new BigInteger(text));
+            case "BIG_DECIMAL" -> nodes.numberNode(new BigDecimal(text));
+            case "FLOAT" -> nodes.numberNode(Float.parseFloat(text));
+            case "DOUBLE" -> nodes.numberNode(Double.parseDouble(text));
+            case "OBJECT" -> nodes.objectNode();
+            case "ARRAY" -> nodes.arrayNode();
+            default -> throw new IllegalStateException("Unsupported ledger field");
+        };
+        if (value.isContainerNode()) parents.put(id, value);
+        if (parent instanceof ObjectNode object && name != null && !object.has(name)) {
+            object.set(name, value);
+        } else if (parent instanceof ArrayNode array && name == null) {
+            array.add(value);
+        } else {
+            throw new IllegalStateException("Invalid ledger position");
+        }
     }
 }

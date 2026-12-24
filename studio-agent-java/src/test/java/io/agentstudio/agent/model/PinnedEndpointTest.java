@@ -15,6 +15,7 @@ import io.agentscope.core.tool.ToolCallParam;
 import io.agentscope.core.tool.Toolkit;
 import io.agentscope.core.model.*;
 import io.agentstudio.agent.runtime.spi.RuntimeModelConfig;
+import io.agentstudio.agent.runtime.support.ModelPinClient;
 import io.agentstudio.agent.runtime.support.OpenAiCompatibleClient.ChatMessage;
 import io.agentstudio.agent.runtime.support.OpenAiCompatibleClient.StreamListener;
 import io.agentstudio.agent.runtime.support.OpenAiCompatibleClient.ToolDefinition;

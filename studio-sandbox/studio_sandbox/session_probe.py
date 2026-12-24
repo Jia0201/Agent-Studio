@@ -71,7 +71,7 @@ async def _bounded(stream):
 
 async def _exchange(engine, container_id, request):
     process = await asyncio.create_subprocess_exec(
-        engine.docker, "--host", "unix:///var/run/docker.sock", "start", "--attach", "--interactive", container_id,
+        engine.docker, "--host", engine.socket, "start", "--attach", "--interactive", container_id,
         stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
         env={"PATH": os.defpath}, limit=MAX_OUTPUT,
     )

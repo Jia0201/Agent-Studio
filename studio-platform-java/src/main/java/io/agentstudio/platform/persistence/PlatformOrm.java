@@ -13,28 +13,42 @@ import org.apache.ibatis.datasource.unpooled.UnpooledDataSource;
 import org.apache.ibatis.mapping.Environment;
 import org.apache.ibatis.session.*;
 import org.apache.ibatis.transaction.managed.ManagedTransactionFactory;
+import org.mybatis.spring.SqlSessionTemplate;
+import org.mybatis.spring.transaction.SpringManagedTransactionFactory;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.sql.Connection;
 import java.util.*;
 import java.util.function.Function;
+import javax.sql.DataSource;
 
 /**
- * MyBatis participates in the transaction already owned by the caller, including offline copies.
+ * Spring-managed MyBatis-Plus SqlSessionFactory backed by the real HikariCP DataSource and
+ * SpringManagedTransactionFactory, plus connection-scoped fallback for standalone offline callers.
  */
 public final class PlatformOrm {
     private PlatformOrm() {}
 
-    private static final SqlSessionFactory FACTORY = factory();
+    private static final SqlSessionFactory FACTORY = buildSessionFactory(null, 15);
+    private static final ThreadLocal<SqlSessionTemplate> ACTIVE_SESSIONS = new ThreadLocal<>();
 
-    private static SqlSessionFactory factory() {
-        var transaction = new ManagedTransactionFactory();
-        var props = new Properties();
-        props.setProperty("closeConnection", "false");
-        transaction.setProperties(props);
-        // Only openSession(Connection) is exposed. Never allocate a second connection.
-        var config =
-                new MybatisConfiguration(
-                        new Environment("platform", transaction, new UnpooledDataSource()));
+    public static SqlSessionFactory buildSessionFactory(DataSource dataSource) {
+        return buildSessionFactory(dataSource, 15);
+    }
+
+    public static SqlSessionFactory buildSessionFactory(
+            DataSource dataSource, int statementTimeoutSeconds) {
+        Environment environment;
+        if (dataSource != null) {
+            environment = new Environment("platform", new SpringManagedTransactionFactory(), dataSource);
+        } else {
+            var transaction = new ManagedTransactionFactory();
+            var props = new Properties();
+            props.setProperty("closeConnection", "false");
+            transaction.setProperties(props);
+            environment = new Environment("platform-connection", transaction, new UnpooledDataSource());
+        }
+        var config = new MybatisConfiguration(environment);
         config.setLogImpl(org.apache.ibatis.logging.nologging.NoLoggingImpl.class);
         com.baomidou.mybatisplus.core.toolkit.GlobalConfigUtils.getGlobalConfig(config)
                 .setBanner(false);
@@ -42,7 +56,7 @@ public final class PlatformOrm {
         config.setCallSettersOnNulls(true);
         config.setLocalCacheScope(LocalCacheScope.STATEMENT);
         config.setCacheEnabled(false);
-        config.setDefaultStatementTimeout(15);
+        config.setDefaultStatementTimeout(Math.max(1, statementTimeoutSeconds));
         var plugins = new MybatisPlusInterceptor();
         var pages = new PaginationInnerInterceptor(DbType.MYSQL);
         pages.setMaxLimit(200L);
@@ -53,7 +67,22 @@ public final class PlatformOrm {
         return new MybatisSqlSessionFactoryBuilder().build(config);
     }
 
+    static SqlSessionTemplate bindSessions(SqlSessionTemplate sessions) {
+        SqlSessionTemplate previous = ACTIVE_SESSIONS.get();
+        ACTIVE_SESSIONS.set(sessions);
+        return previous;
+    }
+
+    static void restoreSessions(SqlSessionTemplate previous) {
+        if (previous == null) ACTIVE_SESSIONS.remove();
+        else ACTIVE_SESSIONS.set(previous);
+    }
+
     public static <T> T with(Connection c, Function<SqlSession, T> operation) {
+        SqlSessionTemplate template = ACTIVE_SESSIONS.get();
+        if (template != null && TransactionSynchronizationManager.isActualTransactionActive()) {
+            return operation.apply(template);
+        }
         try (var session = FACTORY.openSession(Objects.requireNonNull(c))) {
             return operation.apply(session);
         }

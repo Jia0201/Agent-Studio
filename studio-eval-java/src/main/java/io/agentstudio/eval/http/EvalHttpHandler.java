@@ -382,7 +382,7 @@ public class EvalHttpHandler implements HttpHandler {
                     path.substring("/api/agent-applications/".length(), path.length() - "/test-suites".length());
             List<ObjectNode> suites = repository.listSuites(scope, appId);
             ArrayNode items = JSON.createArrayNode();
-            for (ObjectNode s : suites) items.add(toLegacySuite(s));
+            for (ObjectNode s : suites) items.add(EvalLegacyCompat.toLegacySuite(s));
             sendJson(exchange, 200, JSON.createObjectNode().set("items", items));
             return;
         }
@@ -390,8 +390,8 @@ public class EvalHttpHandler implements HttpHandler {
             ObjectNode body = readJsonObject(exchange);
             ObjectNode created =
                     repository.createSuite(
-                            scope, fromLegacySuite(body), header(exchange, "Idempotency-Key"), runtimeSecrets);
-            sendJson(exchange, 201, toLegacySuite(created));
+                            scope, EvalLegacyCompat.fromLegacySuite(body), header(exchange, "Idempotency-Key"), runtimeSecrets);
+            sendJson(exchange, 201, EvalLegacyCompat.toLegacySuite(created));
             return;
         }
         if ("PATCH".equals(method) && path.startsWith("/api/agent-test-suites/")) {
@@ -401,11 +401,11 @@ public class EvalHttpHandler implements HttpHandler {
                     repository.updateSuite(
                             scope,
                             suiteId,
-                            fromLegacySuite(body),
+                            EvalLegacyCompat.fromLegacySuite(body),
                             parseOptionalInt(header(exchange, "If-Match")),
                             header(exchange, "Idempotency-Key"),
                             runtimeSecrets);
-            sendJson(exchange, 200, toLegacySuite(updated));
+            sendJson(exchange, 200, EvalLegacyCompat.toLegacySuite(updated));
             return;
         }
         if ("POST".equals(method) && "/api/agent-test-batches".equals(path)) {
@@ -418,79 +418,18 @@ public class EvalHttpHandler implements HttpHandler {
             }
             req.put("trials", body.path("trials").asInt(1));
             ObjectNode exp = experimentEngine.runExperiment(scope, req, runtimeSecrets);
-            sendJson(exchange, 201, toLegacyBatch(exp));
+            sendJson(exchange, 201, EvalLegacyCompat.toLegacyBatch(exp));
             return;
         }
         if ("GET".equals(method) && path.startsWith("/api/agent-test-batches/")) {
             String batchId = path.substring("/api/agent-test-batches/".length());
             ObjectNode exp = repository.getExperiment(scope, batchId);
             if (exp == null) throw new EvalApiException(404, "Test batch not found");
-            sendJson(exchange, 200, toLegacyBatch(exp));
+            sendJson(exchange, 200, EvalLegacyCompat.toLegacyBatch(exp));
             return;
         }
 
         sendError(exchange, 404, "Endpoint not found");
-    }
-
-    // --- Legacy Conversion Helpers ---
-
-    private static ObjectNode fromLegacySuite(ObjectNode legacy) {
-        ObjectNode out = JSON.createObjectNode();
-        out.put("application_id", legacy.path("applicationId").asText(legacy.path("application_id").asText("default")));
-        out.put("name", legacy.path("name").asText(""));
-        out.put("description", legacy.path("description").asText(""));
-        out.set("default_graders", legacy.path("defaultGraders").isArray() ? legacy.path("defaultGraders") : JSON.createArrayNode());
-        ArrayNode cases = JSON.createArrayNode();
-        JsonNode rawCases = legacy.has("cases") ? legacy.get("cases") : JSON.createArrayNode();
-        for (JsonNode c : rawCases) {
-            if (!c.isObject()) continue;
-            ObjectNode item = JSON.createObjectNode();
-            item.put("id", c.path("id").asText(""));
-            item.put("name", c.path("name").asText(""));
-            item.put("input", c.path("input").asText(""));
-            item.put("expected_text", c.path("expectedText").asText(c.path("expected_text").asText("")));
-            item.set("must_call", c.has("mustCall") ? c.get("mustCall") : c.path("must_call"));
-            item.set("must_not_call", c.has("mustNotCall") ? c.get("mustNotCall") : c.path("must_not_call"));
-            item.set("expected_trajectory", c.has("expectedTrajectory") ? c.get("expectedTrajectory") : c.path("expected_trajectory"));
-            item.put("trajectory_match_mode", c.path("trajectoryMatchMode").asText(c.path("trajectory_match_mode").asText("IN_ORDER")));
-            item.set("expected_outcome", c.has("expectedOutcome") ? c.get("expectedOutcome") : c.path("expected_outcome"));
-            item.set("rubrics", c.has("rubrics") ? c.get("rubrics") : JSON.createArrayNode());
-            cases.add(item);
-        }
-        out.set("cases", cases);
-        return out;
-    }
-
-    private static ObjectNode toLegacySuite(ObjectNode s) {
-        ObjectNode out = JSON.createObjectNode();
-        out.put("id", s.path("id").asText());
-        out.put("versionId", s.path("version_id").asText());
-        out.put("revision", s.path("revision").asInt(1));
-        out.put("applicationId", s.path("application_id").asText());
-        out.put("name", s.path("name").asText());
-        out.put("description", s.path("description").asText(""));
-        out.set("cases", s.path("cases"));
-        out.put("createdAt", s.path("created_at").asText());
-        out.put("updatedAt", s.path("updated_at").asText());
-        return out;
-    }
-
-    private static ObjectNode toLegacyBatch(ObjectNode exp) {
-        ObjectNode out = JSON.createObjectNode();
-        out.put("id", exp.path("id").asText());
-        out.put("suiteId", exp.path("suite_id").asText());
-        out.put("applicationId", exp.path("application_id").asText());
-        out.put("candidateVersionId", exp.path("candidate_version_id").asText());
-        if (exp.path("baseline_version_id").isTextual()) {
-            out.put("baselineVersionId", exp.path("baseline_version_id").asText());
-        }
-        out.put("status", exp.path("status").asText("completed"));
-        out.put("passRate", exp.path("summary").path("candidate_pass_rate").asDouble(0.0));
-        out.put("avgScore", exp.path("summary").path("candidate_avg_score").asDouble(0.0));
-        out.set("caseStats", exp.path("case_stats"));
-        out.set("comparison", exp.path("comparison"));
-        out.put("createdAt", exp.path("created_at").asText());
-        return out;
     }
 
     // --- Transport & Security Helpers ---
@@ -545,7 +484,10 @@ public class EvalHttpHandler implements HttpHandler {
         resp.set("Cache-Control", "private, no-store");
         resp.set("X-Content-Type-Options", "nosniff");
         String origin = header(exchange, "Origin");
-        if (!properties.production() && origin != null && (origin.startsWith("http://127.0.0.1:") || origin.startsWith("http://localhost:"))) {
+        if (!properties.production()
+                && !accessGuard.hasServiceAuthentication()
+                && origin != null
+                && (origin.startsWith("http://127.0.0.1:") || origin.startsWith("http://localhost:"))) {
             resp.set("Access-Control-Allow-Origin", origin);
             resp.set("Vary", "Origin");
             resp.set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");

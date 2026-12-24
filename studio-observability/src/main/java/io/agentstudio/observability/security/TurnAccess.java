@@ -41,9 +41,11 @@ public final class TurnAccess {
     public static boolean verifyIngest(ObservabilityProperties properties, HttpServletRequest request, byte[] rawBody) {
         if (request.getHeader(HEADER) == null) return false;
         RequestScope scope = RequestScope.current();
+        String uri = request.getRequestURI();
+        String path = (uri != null && uri.length() > 1 && uri.endsWith("/")) ? uri.substring(0, uri.length() - 1) : uri;
         if (!scope.readOnlySigned() && scope.hasPermission("ingest")
                 && request.getHeader("Authorization") != null
-                && "POST".equals(request.getMethod()) && "/v1/spans".equals(request.getRequestURI())
+                && "POST".equals(request.getMethod()) && "/v1/spans".equals(path)
                 && request.getQueryString() == null && rawBody != null) {
             try {
                 String digest = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(rawBody));

@@ -157,6 +157,11 @@ public final class McpWorkspace {
     JsonNode owned(Connection c, Accounts.Actor actor, String workspace, Long rev, boolean lock)
             throws Exception {
         WorkspaceScope.access(c, actor);
+        return ownedVerified(c, actor, workspace, rev, lock);
+    }
+
+    JsonNode ownedVerified(Connection c, Accounts.Actor actor, String workspace, Long rev, boolean lock)
+            throws Exception {
         var result = resources.get(c, actor, KIND, RequestFields.uuid(workspace), rev, lock);
         var clean = body(result);
         if (!digest(clean).equals(result.path("contentHash").asText()))

@@ -71,6 +71,8 @@ final class GatewayConfiguration {
 
     HikariConfig pool() {
         var pool = new HikariConfig();
+        String poolName = environment.get("STUDIO_RUNTIME_DB_POOL_NAME");
+        if (poolName != null && !poolName.isBlank()) pool.setPoolName(poolName);
         int maximum = number("POOL_SIZE", 1, 128);
         int timeout = number("CONNECTION_TIMEOUT_MS", 500, 120_000);
         pool.setMaximumPoolSize(maximum);
@@ -79,13 +81,32 @@ final class GatewayConfiguration {
         pool.setValidationTimeout(number("VALIDATION_TIMEOUT_MS", 250, timeout - 1));
         pool.addDataSourceProperty("connectTimeout", Integer.toString(number("CONNECT_TIMEOUT_MS", 250, 120_000)));
         pool.addDataSourceProperty("socketTimeout", Integer.toString(number("SOCKET_TIMEOUT_MS", 250, 300_000)));
+        pool.addDataSourceProperty("useLocalSessionState", "true");
+        pool.addDataSourceProperty("elideSetAutoCommits", "true");
+        pool.addDataSourceProperty("rewriteBatchedStatements", "true");
         // A disconnected write must fail rather than continue on another session.
         pool.addDataSourceProperty("autoReconnect", "false");
         return pool;
     }
 
+    int statementTimeoutSeconds() {
+        return number("STATEMENT_TIMEOUT_SECONDS", 1, 300);
+    }
+
+    long redisInitialBackoffMs() {
+        return runtimeNumber("STUDIO_RUNTIME_REDIS_INITIAL_BACKOFF_MS", 100, 60_000);
+    }
+
+    long redisMaxBackoffMs() {
+        long initial = redisInitialBackoffMs();
+        return runtimeNumber("STUDIO_RUNTIME_REDIS_MAX_BACKOFF_MS", (int) initial, 300_000);
+    }
+
     private int number(String suffix, int min, int max) {
-        String name = "STUDIO_RUNTIME_DB_" + suffix;
+        return runtimeNumber("STUDIO_RUNTIME_DB_" + suffix, min, max);
+    }
+
+    private int runtimeNumber(String name, int min, int max) {
         String raw = environment.get(name);
         if (raw != null && raw.matches("[0-9]{1,9}")) {
             int value = Integer.parseInt(raw);

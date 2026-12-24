@@ -2,8 +2,6 @@ package io.agentstudio.platform.config;
 
 import com.zaxxer.hikari.HikariConfig;
 
-import io.agentstudio.platform.persistence.DirectMysqlSocketFactory;
-
 import java.util.Map;
 
 public final class DatabaseConfiguration {

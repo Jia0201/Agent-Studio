@@ -155,8 +155,17 @@ public final class EvalProperties {
         hc.setMaximumPoolSize(database().poolSize());
         hc.setMinimumIdle(database().minIdle());
         hc.setConnectionTimeout(database().connectionTimeoutMs());
+        hc.setValidationTimeout(database().validationTimeoutMs());
         hc.setIdleTimeout(database().idleTimeoutMs());
+        hc.setMaxLifetime(database().maxLifetimeMs());
+        hc.setInitializationFailTimeout(database().initializationFailTimeoutMs());
         hc.setAutoCommit(true);
+        hc.addDataSourceProperty("rewriteBatchedStatements", "true");
+        hc.addDataSourceProperty("useLocalSessionState", "true");
+        hc.addDataSourceProperty("elideSetAutoCommits", "true");
+        hc.addDataSourceProperty("cachePrepStmts", "true");
+        hc.addDataSourceProperty("prepStmtCacheSize", "250");
+        hc.addDataSourceProperty("prepStmtCacheSqlLimit", "2048");
         return hc;
     }
 

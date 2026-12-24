@@ -1,7 +1,11 @@
 package io.agentstudio.agent.runtime.support;
 
 import java.io.IOException;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import okhttp3.Call;
 import okhttp3.MediaType;
 import okhttp3.RequestBody;
@@ -9,10 +13,18 @@ import okio.BufferedSink;
 
 /** A turn uses one outbound call at a time. Close the live socket even during a blocking read. */
 public final class SessionCall {
-    private final io.agentstudio.agent.model.ResponsesTurn responses = new io.agentstudio.agent.model.ResponsesTurn();
-    public io.agentstudio.agent.model.ResponsesTurn responses() { return responses; }
+    private record Attachment<T>(T value, Consumer<T> onCancel) {
+        void cancel() { onCancel.accept(value); }
+    }
+
+    private final Map<Class<?>, Attachment<?>> attachments = new ConcurrentHashMap<>();
     private final AtomicBoolean cancelled = new AtomicBoolean();
     private volatile Call current;
+
+    @SuppressWarnings("unchecked")
+    public <T> T attachment(Class<T> type, Supplier<T> factory, Consumer<T> onCancel) {
+        return (T) attachments.computeIfAbsent(type, ignored -> new Attachment<>(factory.get(), onCancel)).value;
+    }
 
     public AtomicBoolean cancelled() { return cancelled; }
 
@@ -21,9 +33,13 @@ public final class SessionCall {
         if (cancelled.get()) call.cancel();
     }
 
+    public void clearAttachments() {
+        attachments.values().forEach(Attachment::cancel);
+    }
+
     public void cancel() {
         cancelled.set(true);
-        responses.clear();
+        clearAttachments();
         var pending = current;
         if (pending != null) pending.cancel();
     }

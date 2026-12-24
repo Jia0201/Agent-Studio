@@ -14,6 +14,8 @@ import jakarta.servlet.http.*;
 
 import org.apache.catalina.startup.Tomcat;
 import org.apache.coyote.AbstractProtocol;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -41,11 +43,18 @@ public final class McpService extends HttpServlet implements AutoCloseable {
         }
     }
 
+    private static final Logger LOG = LoggerFactory.getLogger(McpService.class);
     private static final ObjectMapper JSON = new ObjectMapper();
+    private static final int DEFAULT_MAX_THREADS = 16;
+    private static final int DEFAULT_MAX_CONNECTIONS = 64;
+    private static final int DEFAULT_CONNECTION_TIMEOUT_MS = 10000;
+    private static final int DEFAULT_MAX_REQUEST_BYTES = 1_048_576;
+
     private final Tomcat tomcat = new Tomcat();
     private final Gateway gateway;
     private final List<Principal> principals;
     private final Path storage;
+    private final int maxRequestBytes;
     private volatile ServiceCapabilities capabilities;
     private final ManagementCalls management;
     private volatile Map<URI, Set<String>> approvedPolicies = Map.of();
@@ -75,9 +84,33 @@ public final class McpService extends HttpServlet implements AutoCloseable {
     public McpService(
             String address, int port, Gateway gateway, List<Principal> principals, Path storage)
             throws Exception {
+        this(
+                address,
+                port,
+                gateway,
+                principals,
+                storage,
+                DEFAULT_MAX_THREADS,
+                DEFAULT_MAX_CONNECTIONS,
+                DEFAULT_CONNECTION_TIMEOUT_MS,
+                DEFAULT_MAX_REQUEST_BYTES);
+    }
+
+    public McpService(
+            String address,
+            int port,
+            Gateway gateway,
+            List<Principal> principals,
+            Path storage,
+            int maxThreads,
+            int maxConnections,
+            int connectionTimeoutMs,
+            int maxRequestBytes)
+            throws Exception {
         this.gateway = gateway;
         this.principals = List.copyOf(principals);
         this.storage = storage;
+        this.maxRequestBytes = maxRequestBytes;
         if (principals.stream().map(Principal::token).distinct().count() != principals.size())
             throw new IllegalArgumentException("Duplicate credential");
         Files.createDirectories(
@@ -88,9 +121,9 @@ public final class McpService extends HttpServlet implements AutoCloseable {
         tomcat.setPort(port);
         var connector = tomcat.getConnector();
         connector.setProperty("address", address);
-        connector.setProperty("maxThreads", "16");
-        connector.setProperty("maxConnections", "64");
-        connector.setProperty("connectionTimeout", "10000");
+        connector.setProperty("maxThreads", String.valueOf(maxThreads));
+        connector.setProperty("maxConnections", String.valueOf(maxConnections));
+        connector.setProperty("connectionTimeout", String.valueOf(connectionTimeoutMs));
         var context = tomcat.addContext("", storage.toString());
         var servlet = Tomcat.addServlet(context, "mcp-service", this);
         servlet.setAsyncSupported(true);
@@ -263,15 +296,15 @@ public final class McpService extends HttpServlet implements AutoCloseable {
                 return;
             }
             String[] segments = path.split("/");
+            Gateway.Binding pinned = null;
             if (principal.connectionId() != null) {
-                String binding =
+                String bindingPath =
                         "/v1/bindings/" + principal.connectionId() + "/" + principal.revision();
-                if (!path.equals(binding + "/calls")
+                if (!path.equals(bindingPath + "/calls")
                         && !path.equals(
                                 "/mcp/" + principal.connectionId() + "/" + principal.revision()))
                     throw new McpFailure("FORBIDDEN_SCOPE");
-                var pinned =
-                        load(principal.scope(), principal.connectionId(), principal.revision());
+                pinned = load(principal.scope(), principal.connectionId(), principal.revision());
                 if (pinned.source() != null)
                     gateway.sources.approved(
                             pinned.source(), pinned.approvedTools(), approvedPolicies);
@@ -281,7 +314,7 @@ public final class McpService extends HttpServlet implements AutoCloseable {
                     throw new McpFailure("MCP_GATEWAY_APPROVAL_REQUIRED");
             }
             if (path.matches("/v1/bindings/[A-Za-z0-9_-]{1,64}/[1-9][0-9]{0,19}(/calls)?")) {
-                var binding = load(principal.scope(), segments[3], segments[4]);
+                var binding = pinned != null ? pinned : load(principal.scope(), segments[3], segments[4]);
                 if (segments.length == 5 && request.getMethod().equals("GET")) {
                     requireRole(principal, "admin");
                     reply(response, 200, binding);
@@ -308,7 +341,7 @@ public final class McpService extends HttpServlet implements AutoCloseable {
             }
             if (path.matches("/mcp/[A-Za-z0-9_-]{1,64}/[1-9][0-9]{0,19}")) {
                 requireRole(principal, "consumer");
-                var binding = load(principal.scope(), segments[2], segments[3]);
+                var binding = pinned != null ? pinned : load(principal.scope(), segments[2], segments[3]);
                 String key =
                         Gateway.hash(
                                 List.of(
@@ -346,11 +379,9 @@ public final class McpService extends HttpServlet implements AutoCloseable {
             reply(response, status, Map.of("error", e.code));
         } catch (Exception e) {
             reply(response, 500, Map.of("error", "MCP_SERVICE_UNAVAILABLE"));
-            System.err.println(
-                    "mcp_error requestId=" + requestId + " type=" + e.getClass().getSimpleName());
+            LOG.error("mcp_error requestId={} type={}", requestId, e.getClass().getSimpleName());
         } finally {
-            System.out.println(
-                    "mcp_request requestId=" + requestId + " status=" + response.getStatus());
+            LOG.info("mcp_request requestId={} status={}", requestId, response.getStatus());
         }
     }
 
@@ -446,7 +477,7 @@ public final class McpService extends HttpServlet implements AutoCloseable {
         var transport =
                 HttpServletStatelessServerTransport.builder()
                         .messageEndpoint(path)
-                        .maxRequestSize(1_048_576)
+                        .maxRequestSize(maxRequestBytes)
                         .contextExtractor(
                                 request ->
                                         McpTransportContext.create(
@@ -522,12 +553,12 @@ public final class McpService extends HttpServlet implements AutoCloseable {
         return input.hasNonNull("credentialRef") ? input.path("credentialRef").asText() : null;
     }
 
-    private static JsonNode body(HttpServletRequest request) throws Exception {
+    private JsonNode body(HttpServletRequest request) throws Exception {
         if (request.getContentType() == null
                 || !request.getContentType().startsWith("application/json"))
             throw new McpFailure("JSON_REQUIRED");
-        byte[] bytes = request.getInputStream().readNBytes(1_048_577);
-        if (bytes.length > 1_048_576) throw new McpFailure("BODY_TOO_LARGE");
+        byte[] bytes = request.getInputStream().readNBytes(maxRequestBytes + 1);
+        if (bytes.length > maxRequestBytes) throw new McpFailure("BODY_TOO_LARGE");
         try {
             return JSON.readTree(bytes);
         } catch (com.fasterxml.jackson.core.JsonProcessingException e) {

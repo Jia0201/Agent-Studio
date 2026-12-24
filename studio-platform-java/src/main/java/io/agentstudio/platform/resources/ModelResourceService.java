@@ -7,7 +7,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.identity.WorkspaceScope;
-import io.agentstudio.platform.models.CatalogVision;
+import io.agentstudio.platform.parameters.ModelCatalogVision;
 import io.agentstudio.platform.parameters.ModelParameters;
 import io.agentstudio.platform.parameters.PlaygroundParameters;
 import io.agentstudio.platform.persistence.ConfigurationStore;
@@ -182,7 +182,7 @@ final class ModelResourceService {
         ObjectNode out = (ObjectNode) Resources.publicView("deployment", deployment);
         out.remove("visionConfigured");
         if (out.path("config") instanceof ObjectNode config && config.has("capabilities"))
-            config.set("capabilities", CatalogVision.capabilities(deployment, provider).deepCopy());
+            config.set("capabilities", ModelCatalogVision.capabilities(deployment, provider).deepCopy());
         boolean credActive =
                 credential != null
                         && credential.path("enabled").asBoolean()
@@ -213,36 +213,40 @@ final class ModelResourceService {
         return out;
     }
 
-    private String defaultDeploymentId(WorkspaceScope scope) throws Exception {
-        return resources.db.read(
-                c -> {
-                    long now = System.currentTimeMillis();
-                    var args = new ArrayList<Object>();
-                    String authority = scope.authority(args, now);
-                    try {
-                        var row =
-                                one(
-                                        c,
-                                        "SELECT d.deployment_id FROM ("
-                                                + authority
-                                                + ") sc JOIN studio_user_model_default_view d ON"
-                                                + " d.tenant_id=sc.tenant_id AND"
-                                                + " d.space_id=sc.space_id AND"
-                                                + " d.user_id=sc.user_id",
-                                        args.toArray());
-                        return row == null ? null : text(row, "deployment_id");
-                    } catch (java.sql.SQLException e) {
-                        if ("42S02".equals(e.getSQLState())
-                                || e.getErrorCode() == 42102
-                                || e.getErrorCode() == 42104) return null;
-                        throw e;
-                    }
-                });
+    private String defaultDeploymentId(Connection c, WorkspaceScope scope) throws Exception {
+        long now = System.currentTimeMillis();
+        var args = new ArrayList<Object>();
+        String authority = scope.authority(args, now);
+        try {
+            var row =
+                    one(
+                            c,
+                            "SELECT d.deployment_id FROM ("
+                                    + authority
+                                    + ") sc JOIN studio_user_model_default_view d ON"
+                                    + " d.tenant_id=sc.tenant_id AND"
+                                    + " d.space_id=sc.space_id AND"
+                                    + " d.user_id=sc.user_id",
+                            args.toArray());
+            return row == null ? null : text(row, "deployment_id");
+        } catch (java.sql.SQLException e) {
+            if ("42S02".equals(e.getSQLState())
+                    || e.getErrorCode() == 42102
+                    || e.getErrorCode() == 42104) return null;
+            throw e;
+        }
     }
 
     List<JsonNode> listDeployments(WorkspaceScope scope) throws Exception {
-        var lists = resources.privateLists(scope, "provider", "credential", "deployment");
-        String defaultId = defaultDeploymentId(scope);
+        record DeploymentBundle(Map<String, List<JsonNode>> lists, String defaultId) {}
+        var bundle =
+                resources.db.read(
+                        c ->
+                                new DeploymentBundle(
+                                        resources.privateLists(c, scope, "provider", "credential", "deployment"),
+                                        defaultDeploymentId(c, scope)));
+        var lists = bundle.lists();
+        String defaultId = bundle.defaultId();
         var providers = new HashMap<String, JsonNode>();
         for (var p : lists.get("provider")) providers.put(p.path("id").asText(), p);
         var credentials = new HashMap<String, JsonNode>();

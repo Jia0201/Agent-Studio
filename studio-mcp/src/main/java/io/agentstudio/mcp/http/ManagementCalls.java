@@ -252,18 +252,19 @@ final class ManagementCalls {
         approve(binding.source(), binding.endpoint(), binding.approvedTools(), policies);
         String operation = input.path("operationId").asText();
         var journal = new OperationJournal(dir.resolve("operations"), gateway.ledger(), Gateway.hash(scope));
-        gateway.testCall(
-                scope,
-                binding,
-                operation,
-                input.path("tool").asText(),
-                JSON.convertValue(
-                        input.path("arguments"),
-                        new com.fasterxml.jackson.core.type.TypeReference<
-                                Map<String, Object>>() {}),
-                journal,
-                () -> append(scope, dir, Gateway.hash(operation)));
-        return receipt(journal.read(Gateway.hash(operation)), true);
+        var record =
+                gateway.testCallReceipt(
+                        scope,
+                        binding,
+                        operation,
+                        input.path("tool").asText(),
+                        JSON.convertValue(
+                                input.path("arguments"),
+                                new com.fasterxml.jackson.core.type.TypeReference<
+                                        Map<String, Object>>() {}),
+                        journal,
+                        () -> append(scope, dir, Gateway.hash(operation)));
+        return receipt(record, true);
     }
 
     private void append(ResourceTestScope scope, Path dir, String key) {
@@ -326,16 +327,17 @@ final class ManagementCalls {
         Path index = dir.resolve("index");
         long next = cursor;
         if (gateway.ledger() != null) {
-            var keys = gateway.ledger().page(Gateway.hash(scope), cursor, limit + 1);
-            if (cursor > 0 && keys.isEmpty() && gateway.ledger().page(Gateway.hash(scope), cursor - 1, 1).isEmpty())
+            var rows = gateway.ledger().pageReceipts(Gateway.hash(scope), cursor, limit + 1);
+            if (cursor > 0 && rows.isEmpty() && gateway.ledger().page(Gateway.hash(scope), cursor - 1, 1).isEmpty())
                 throw new McpFailure("INVALID_CURSOR");
-            for (String key : keys.subList(0, Math.min(limit, keys.size()))) {
-                var item = journal.read(key);
-                if (item == null || !JSON.valueToTree(scope).equals(item.path("scope")))
+            JsonNode expectedScope = JSON.valueToTree(scope);
+            for (ObjectNode rawItem : rows.subList(0, Math.min(limit, rows.size()))) {
+                JsonNode item = ToolPayloads.redact(rawItem);
+                if (!expectedScope.equals(item.path("scope")))
                     throw new McpFailure("JOURNAL_UNAVAILABLE");
                 items.add(receipt(item, false));
             }
-            return Map.of("items", items, "nextCursor", keys.size() > limit ? Long.toString(cursor + limit) : "",
+            return Map.of("items", items, "nextCursor", rows.size() > limit ? Long.toString(cursor + limit) : "",
                     "scope", scope);
         }
         if (Files.isRegularFile(index))

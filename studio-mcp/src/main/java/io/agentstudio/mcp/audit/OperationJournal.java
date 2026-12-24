@@ -78,14 +78,87 @@ public final class OperationJournal {
     }
 
     public McpSchema.CallToolResult replay(String key, String fingerprint) {
+        JsonNode previous = replayRecord(key, fingerprint);
+        if (previous == null) return null;
+        try {
+            return JSON.treeToValue(previous.path("result"), McpSchema.CallToolResult.class);
+        } catch (Exception e) {
+            throw new McpFailure("JOURNAL_UNAVAILABLE");
+        }
+    }
+
+    public JsonNode replayRecord(String key, String fingerprint) {
         JsonNode previous = read(key);
         if (previous == null) return null;
         if (!fingerprint.equals(previous.path("fingerprint").asText()))
             throw new McpFailure("IDEMPOTENCY_CONFLICT");
         if (!previous.path("state").asText().equals("completed"))
             throw new McpFailure("TOOL_RESULT_UNKNOWN");
+        return previous;
+    }
+
+    public JsonNode executeRecord(
+            String key,
+            String fingerprint,
+            Map<String, Object> metadata,
+            Runnable onStart,
+            Supplier<McpSchema.CallToolResult> action) {
+        Path path = directory.resolve(key + ".json");
+        String startedAt = java.time.Instant.now().toString();
+        var start = new LinkedHashMap<String, Object>(metadata);
+        if (metadata.containsKey("arguments"))
+            start.put("arguments", ToolPayloads.redact(JSON.valueToTree(metadata.get("arguments"))));
+        start.put("fingerprint", fingerprint);
+        start.put("state", "unknown");
+        start.put("startedAt", startedAt);
+        if (ledger != null) {
+            if (!ledger.claim(journal, key, JSON.valueToTree(start))) {
+                var previous = replayRecord(key, fingerprint);
+                if (previous == null) throw new McpFailure("JOURNAL_UNAVAILABLE");
+                return previous;
+            }
+            try {
+                var result = safeResult(action.get());
+                String completedAt = java.time.Instant.now().toString();
+                ledger.finish(journal, key, fingerprint, result, completedAt);
+                var completed = new LinkedHashMap<String, Object>(start);
+                completed.put("state", "completed");
+                completed.put("completedAt", completedAt);
+                completed.put("result", result);
+                return ToolPayloads.redact(JSON.valueToTree(completed));
+            } catch (RuntimeException failure) {
+                throw new McpFailure("TOOL_RESULT_UNKNOWN");
+            }
+        }
         try {
-            return JSON.treeToValue(previous.path("result"), McpSchema.CallToolResult.class);
+            synchronized (lock(key)) {
+                try {
+                    writeNew(path, start);
+                } catch (FileAlreadyExistsException e) {
+                    return replayRecord(key, fingerprint);
+                }
+                onStart.run();
+            }
+            McpSchema.CallToolResult result;
+            try {
+                result = safeResult(action.get());
+            } catch (RuntimeException e) {
+                throw new McpFailure("TOOL_RESULT_UNKNOWN");
+            }
+            Path temporary = directory.resolve(key + "." + java.util.UUID.randomUUID() + ".tmp");
+            var completed = new LinkedHashMap<String, Object>(start);
+            completed.put("state", "completed");
+            completed.put("completedAt", java.time.Instant.now().toString());
+            completed.put("result", result);
+            writeNew(temporary, completed);
+            Files.move(
+                    temporary,
+                    path,
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING);
+            return ToolPayloads.redact(JSON.valueToTree(completed));
+        } catch (McpFailure e) {
+            throw e;
         } catch (Exception e) {
             throw new McpFailure("JOURNAL_UNAVAILABLE");
         }

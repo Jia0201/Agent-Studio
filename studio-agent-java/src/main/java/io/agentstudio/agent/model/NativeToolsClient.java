@@ -3,6 +3,7 @@ package io.agentstudio.agent.model;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.agentstudio.agent.runtime.support.ModelPinClient;
 import io.agentstudio.agent.runtime.support.SessionCall;
 import java.io.IOException;
 import java.net.Proxy;

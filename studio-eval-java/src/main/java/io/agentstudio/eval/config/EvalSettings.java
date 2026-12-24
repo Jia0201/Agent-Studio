@@ -44,8 +44,10 @@ public record EvalSettings(
     }
 
     public record Database(Boolean autoInit, Integer poolSize, Integer minIdle,
-            Integer connectionTimeoutMs, Integer idleTimeoutMs, Integer statementTimeoutSeconds,
-            Integer maxPageSize, Integer insertBatch, Integer readBatch, Integer migrationBatch) {
+            Integer connectionTimeoutMs, Integer validationTimeoutMs, Integer idleTimeoutMs,
+            Integer maxLifetimeMs, Integer initializationFailTimeoutMs,
+            Integer statementTimeoutSeconds, Integer maxPageSize,
+            Integer insertBatch, Integer readBatch, Integer migrationBatch) {
         public Database {
             if (!Boolean.FALSE.equals(autoInit)) {
                 throw new IllegalArgumentException("Automatic evaluation schema initialization is disabled");
@@ -53,8 +55,11 @@ public record EvalSettings(
             range("db.pool-size", poolSize, 1, 64);
             range("db.min-idle", minIdle, 0, poolSize);
             range("db.connection-timeout-ms", connectionTimeoutMs, 250, 300_000);
+            range("db.validation-timeout-ms", validationTimeoutMs, 250, 60_000);
             // HikariCP otherwise silently replaces too-short idle timeouts with its own defaults.
             range("db.idle-timeout-ms", idleTimeoutMs, 10_000, 1_799_000);
+            range("db.max-lifetime-ms", maxLifetimeMs, 30_000, 3_600_000);
+            range("db.initialization-fail-timeout-ms", initializationFailTimeoutMs, -1, 300_000);
             range("db.statement-timeout-seconds", statementTimeoutSeconds, 1, 3600);
             range("db.max-page-size", maxPageSize, 1, 500);
             range("db.insert-batch", insertBatch, 1, 1024);

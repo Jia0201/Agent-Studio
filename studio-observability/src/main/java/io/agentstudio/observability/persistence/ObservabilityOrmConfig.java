@@ -11,44 +11,53 @@ import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import io.agentstudio.observability.config.ObservabilityProperties;
 import java.sql.Connection;
-import java.sql.Statement;
-import java.util.Properties;
 import java.util.function.Function;
 import javax.sql.DataSource;
-import org.apache.ibatis.datasource.unpooled.UnpooledDataSource;
 import org.apache.ibatis.logging.nologging.NoLoggingImpl;
 import org.apache.ibatis.mapping.Environment;
 import org.apache.ibatis.session.LocalCacheScope;
 import org.apache.ibatis.session.SqlSession;
 import org.apache.ibatis.session.SqlSessionFactory;
-import org.apache.ibatis.transaction.managed.ManagedTransactionFactory;
+import org.mybatis.spring.SqlSessionTemplate;
+import org.mybatis.spring.transaction.SpringManagedTransactionFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
-import org.springframework.jdbc.datasource.DataSourceUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 
 /**
- * Configures HikariCP + MyBatis-Plus 3.5.12 ORM with dynamic 100-shard table routing
- * and aligns directly with the backend's observation SQL tables (core.sql, alerts.sql, detail.sql).
+ * Configures HikariCP + MyBatis-Plus 3.5.12 + mybatis-spring (SpringManagedTransactionFactory
+ * + SqlSessionTemplate) with dynamic 100-shard table routing and pagination.
  */
 @Configuration
 @EnableTransactionManagement
 public class ObservabilityOrmConfig {
     @Bean(destroyMethod = "close")
     public DataSource dataSource(ObservabilityProperties properties) {
-        properties.afterPropertiesSet();
+        ObservabilityProperties.Db db = properties.getDb();
         HikariConfig config = new HikariConfig();
         config.setPoolName("studio-observability-pool");
         config.setJdbcUrl(properties.getDbUrl());
         config.setUsername(properties.getDbUser());
         config.setPassword(properties.getDbPassword());
-        config.setMaximumPoolSize(16);
-        config.setMinimumIdle(1);
-        config.setConnectionTimeout(10_000L);
-        config.setValidationTimeout(5_000L);
+        config.setMaximumPoolSize(db.getPoolSize());
+        config.setMinimumIdle(db.getMinIdle());
+        config.setConnectionTimeout(db.getConnectionTimeoutMs());
+        config.setValidationTimeout(db.getValidationTimeoutMs());
+        config.setIdleTimeout(db.getIdleTimeoutMs());
+        config.setMaxLifetime(db.getMaxLifetimeMs());
+        config.setInitializationFailTimeout(db.getInitializationFailTimeoutMs());
+        if (db.getLeakDetectionThresholdMs() > 0L) {
+            config.setLeakDetectionThreshold(db.getLeakDetectionThresholdMs());
+        }
         config.setAutoCommit(true);
+        config.addDataSourceProperty("rewriteBatchedStatements", "true");
+        config.addDataSourceProperty("useLocalSessionState", "true");
+        config.addDataSourceProperty("elideSetAutoCommits", "true");
+        config.addDataSourceProperty("cachePrepStmts", "true");
+        config.addDataSourceProperty("prepStmtCacheSize", "250");
+        config.addDataSourceProperty("prepStmtCacheSqlLimit", "2048");
         HikariDataSource ds = new HikariDataSource(config);
         try (Connection connection = ds.getConnection()) {
             ObservationSchema.verify(connection, properties);
@@ -65,14 +74,10 @@ public class ObservabilityOrmConfig {
     }
 
     @Bean
-    public SqlSessionFactory sqlSessionFactory() {
-        ManagedTransactionFactory txFactory = new ManagedTransactionFactory();
-        Properties txProps = new Properties();
-        txProps.setProperty("closeConnection", "false");
-        txFactory.setProperties(txProps);
-
+    public SqlSessionFactory sqlSessionFactory(DataSource dataSource, ObservabilityProperties properties) {
+        ObservabilityProperties.Db db = properties.getDb();
         MybatisConfiguration config = new MybatisConfiguration(
-                new Environment("observability", txFactory, new UnpooledDataSource()));
+                new Environment("observability", new SpringManagedTransactionFactory(), dataSource));
         // Never emit SQL parameter values or telemetry payloads into logs.
         config.setLogImpl(NoLoggingImpl.class);
         GlobalConfigUtils.getGlobalConfig(config).setBanner(false);
@@ -80,7 +85,7 @@ public class ObservabilityOrmConfig {
         config.setCallSettersOnNulls(true);
         config.setLocalCacheScope(LocalCacheScope.STATEMENT);
         config.setCacheEnabled(false);
-        config.setDefaultStatementTimeout(15);
+        config.setDefaultStatementTimeout(db.getStatementTimeoutSeconds());
 
         MybatisPlusInterceptor interceptor = new MybatisPlusInterceptor();
         DynamicTableNameInnerInterceptor shardingInterceptor = new DynamicTableNameInnerInterceptor(
@@ -90,7 +95,7 @@ public class ObservabilityOrmConfig {
         interceptor.addInnerInterceptor(shardingInterceptor);
 
         PaginationInnerInterceptor pagination = new PaginationInnerInterceptor(DbType.MYSQL);
-        pagination.setMaxLimit(500L);
+        pagination.setMaxLimit(db.getMaxPageSize());
         interceptor.addInnerInterceptor(pagination);
         config.addInterceptor(interceptor);
 
@@ -110,44 +115,37 @@ public class ObservabilityOrmConfig {
     }
 
     @Bean
-    public ObsOrm obsOrm(DataSource dataSource, SqlSessionFactory sqlSessionFactory) {
-        return new ObsOrm(dataSource, sqlSessionFactory);
+    public SqlSessionTemplate sqlSessionTemplate(SqlSessionFactory sqlSessionFactory) {
+        return new SqlSessionTemplate(sqlSessionFactory);
+    }
+
+    @Bean
+    public ObsOrm obsOrm(SqlSessionTemplate sqlSessionTemplate) {
+        return new ObsOrm(sqlSessionTemplate);
     }
 
     public static final class ObsOrm {
-        private final DataSource dataSource;
-        private final SqlSessionFactory sqlSessionFactory;
+        private final SqlSessionTemplate sessions;
 
-        public ObsOrm(DataSource dataSource, SqlSessionFactory sqlSessionFactory) {
-            this.dataSource = dataSource;
-            this.sqlSessionFactory = sqlSessionFactory;
+        public ObsOrm(SqlSessionTemplate sessions) {
+            this.sessions = sessions;
         }
 
         public <T> T withSession(Function<SqlSession, T> action) {
-            Connection conn = DataSourceUtils.getConnection(dataSource);
-            try (SqlSession session = sqlSessionFactory.openSession(conn)) {
-                return action.apply(session);
-            } finally {
-                DataSourceUtils.releaseConnection(conn, dataSource);
-            }
+            return action.apply(sessions);
         }
 
         public void runSession(java.util.function.Consumer<SqlSession> action) {
-            withSession(session -> {
-                action.accept(session);
-                return null;
-            });
+            action.accept(sessions);
         }
 
         public boolean ready() {
-            return withSession(session -> {
-                try (Statement stmt = session.getConnection().createStatement()) {
-                    stmt.executeQuery("SELECT 1 FROM obs_trace_key WHERE 1 = 0").close();
-                    return true;
-                } catch (Exception e) {
-                    return false;
-                }
-            });
+            try {
+                sessions.getMapper(ObsMappers.ObsTraceKeyMapper.class).ping();
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
         }
     }
 }

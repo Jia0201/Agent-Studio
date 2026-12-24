@@ -1,0 +1,76 @@
+spring:
+  application:
+    name: studio-observability
+  main:
+    banner-mode: off
+  servlet:
+    multipart:
+      enabled: false
+  sql:
+    init:
+      mode: never
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration
+
+server:
+  address: "${STUDIO_OBS_HOST:127.0.0.1}"
+  port: "${STUDIO_OBS_PORT:18116}"
+  max-http-request-header-size: 16KB
+  error:
+    include-message: never
+    include-binding-errors: never
+    include-stacktrace: never
+    include-exception: false
+
+logging:
+  level:
+    root: INFO
+    org.apache.ibatis: OFF
+    com.baomidou.mybatisplus: WARN
+    com.zaxxer.hikari: WARN
+
+# Non-secret defaults live here. Secrets and credentials are injected externally.
+studio:
+  obs:
+    env: "${STUDIO_ENV:development}"
+    backend: "${STUDIO_OBS_BACKEND:mysql}"
+    mysql-tls: "${STUDIO_OBS_MYSQL_TLS:verify}"
+    node-id: "${STUDIO_OBS_NODE_ID:0}"
+    db-url: "${STUDIO_OBS_DB_URL:}"
+    mysql-host: "${STUDIO_OBS_MYSQL_HOST:}"
+    mysql-port: "${STUDIO_OBS_MYSQL_PORT:3306}"
+    mysql-database: "${STUDIO_OBS_MYSQL_DATABASE:}"
+    db-user: "${STUDIO_OBS_DB_USER:${STUDIO_OBS_MYSQL_USER:}}"
+    db-password: "${STUDIO_OBS_DB_PASSWORD:${STUDIO_OBS_MYSQL_PASSWORD:}}"
+    auto-init-schema: "${STUDIO_OBS_AUTO_INIT_SCHEMA:false}"
+    verify-schema: "${STUDIO_OBS_VERIFY_SCHEMA:true}"
+    capture-content: "${STUDIO_OBS_CAPTURE_CONTENT:false}"
+    redact-pii: "${STUDIO_OBS_REDACT_PII:true}"
+    max-payload-chars: "${STUDIO_OBS_MAX_PAYLOAD_CHARS:16000}"
+    max-request-bytes: "${STUDIO_OBS_MAX_REQUEST_BYTES:4194304}"
+    principals-file: "${STUDIO_OBS_PRINCIPALS_FILE:}"
+    proxy-secret: "${STUDIO_OBS_PROXY_SECRET:}"
+    turn-secret: "${STUDIO_OBS_TURN_SECRET:}"
+    ingest-token-sha256: "${STUDIO_OBS_INGEST_TOKEN_SHA256:}"
+    ingest-token-tenant: "${STUDIO_OBS_INGEST_TOKEN_TENANT:local}"
+    ingest-token-workspace: "${STUDIO_OBS_INGEST_TOKEN_WORKSPACE:local}"
+    ingest-token-permissions: "${STUDIO_OBS_INGEST_TOKEN_PERMISSIONS:ingest,read}"
+    latency-threshold-ms: "${STUDIO_OBS_LATENCY_THRESHOLD_MS:15000.0}"
+    token-spike-threshold: "${STUDIO_OBS_TOKEN_SPIKE_THRESHOLD:25000}"
+    cost-spike-usd: "${STUDIO_OBS_COST_SPIKE_USD:0.5}"
+    tool-loop-threshold: "${STUDIO_OBS_TOOL_LOOP_THRESHOLD:3}"
+    max-depth-threshold: "${STUDIO_OBS_MAX_DEPTH_THRESHOLD:12}"
+    db:
+      pool-size: "${STUDIO_OBS_DB_POOL_SIZE:16}"
+      min-idle: "${STUDIO_OBS_DB_MIN_IDLE:0}"
+      connection-timeout-ms: "${STUDIO_OBS_DB_CONNECTION_TIMEOUT_MS:10000}"
+      validation-timeout-ms: "${STUDIO_OBS_DB_VALIDATION_TIMEOUT_MS:5000}"
+      idle-timeout-ms: "${STUDIO_OBS_DB_IDLE_TIMEOUT_MS:600000}"
+      max-lifetime-ms: "${STUDIO_OBS_DB_MAX_LIFETIME_MS:1800000}"
+      initialization-fail-timeout-ms: "${STUDIO_OBS_DB_INIT_FAIL_TIMEOUT_MS:10000}"
+      leak-detection-threshold-ms: "${STUDIO_OBS_DB_LEAK_DETECTION_THRESHOLD_MS:60000}"
+      statement-timeout-seconds: "${STUDIO_OBS_DB_STATEMENT_TIMEOUT_SECONDS:15}"
+      max-page-size: "${STUDIO_OBS_DB_MAX_PAGE_SIZE:500}"
+      insert-batch: "${STUDIO_OBS_DB_INSERT_BATCH:128}"
+      max-search-scan: "${STUDIO_OBS_DB_MAX_SEARCH_SCAN:2000}"

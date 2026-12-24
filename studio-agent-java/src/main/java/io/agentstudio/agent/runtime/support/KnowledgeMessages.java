@@ -1,4 +1,4 @@
-package io.agentstudio.agent.model;
+package io.agentstudio.agent.runtime.support;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -11,7 +11,7 @@ import java.util.regex.Pattern;
 /** Provider message preparation also runs in the standalone gateway without the AgentScope SDK. */
 public final class KnowledgeMessages {
     private KnowledgeMessages() {}
-    static final String PREFIX = "[[studio-kb:";
+    public static final String PREFIX = "[[studio-kb:";
     private static final Pattern MARKER = Pattern.compile(
             "^" + Pattern.quote(PREFIX) + "([a-f0-9]{64}):([1-9][0-9]{0,4})]]\n");
 
@@ -22,7 +22,7 @@ public final class KnowledgeMessages {
         apply(body, new ModelPinClient(System::getenv), fingerprint);
     }
 
-    static void apply(ObjectNode body, ModelPinClient pins, String fingerprint) {
+    public static void apply(ObjectNode body, ModelPinClient pins, String fingerprint) {
         JsonNode messages = body.path("messages");
         JsonNode latest = null;
         for (var message : messages)

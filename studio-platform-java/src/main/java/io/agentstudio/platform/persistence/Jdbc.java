@@ -4,6 +4,13 @@ import com.fasterxml.jackson.databind.JsonNode;
 
 import io.agentstudio.platform.commons.logging.JdbcTiming;
 
+import org.mybatis.spring.SqlSessionTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.DataSourceUtils;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionSystemException;
+import org.springframework.transaction.support.TransactionTemplate;
+
 import java.sql.*;
 import java.util.*;
 
@@ -11,10 +18,17 @@ import javax.sql.DataSource;
 
 public final class Jdbc {
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(Jdbc.class);
+    private static volatile int queryTimeoutSeconds = 10;
+    private static volatile long slowQueryMs = 300L;
+
+    public static void configureTimeouts(int timeoutSeconds, long slowThresholdMs) {
+        if (timeoutSeconds > 0) queryTimeoutSeconds = timeoutSeconds;
+        if (slowThresholdMs > 0) slowQueryMs = slowThresholdMs;
+    }
 
     private static void timing(String operation, long start) {
         long ms = (System.nanoTime() - start) / 1_000_000;
-        if (ms >= 300) LOG.warn("database_slow operation={} durationMs={}", operation, ms);
+        if (ms >= slowQueryMs) LOG.warn("database_slow operation={} durationMs={}", operation, ms);
     }
 
     public interface Work<T> {
@@ -25,13 +39,54 @@ public final class Jdbc {
 
     public final PlatformSchema schema;
 
+    private final DataSource managedSource;
+    private final PlatformTransactionManager transactionManager;
+    private final TransactionTemplate transactions;
+    private final SqlSessionTemplate sessions;
+
     public Jdbc(DataSource source) {
         this(source, PlatformSchema.CURRENT);
     }
 
     public Jdbc(DataSource source, PlatformSchema schema) {
+        this(source, schema, JdbcTiming.wrap(source));
+    }
+
+    private Jdbc(DataSource rawSource, PlatformSchema schema, DataSource observed) {
+        this(
+                rawSource,
+                schema,
+                new DataSourceTransactionManager(observed),
+                new SqlSessionTemplate(PlatformOrm.buildSessionFactory(observed)));
+    }
+
+    public Jdbc(
+            DataSource source,
+            PlatformSchema schema,
+            PlatformTransactionManager transactionManager,
+            SqlSessionTemplate sessions) {
         this.schema = schema;
         this.source = source;
+        this.transactionManager = Objects.requireNonNull(transactionManager);
+        this.managedSource =
+                transactionManager instanceof DataSourceTransactionManager dtm
+                                && dtm.getDataSource() != null
+                        ? dtm.getDataSource()
+                        : JdbcTiming.wrap(source);
+        this.transactions = new TransactionTemplate(this.transactionManager);
+        this.sessions = Objects.requireNonNull(sessions);
+    }
+
+    public PlatformTransactionManager transactionManager() {
+        return transactionManager;
+    }
+
+    public SqlSessionTemplate sessions() {
+        return sessions;
+    }
+
+    public <M> M mapper(Class<M> type) {
+        return sessions.getMapper(type);
     }
 
     public Connection connection() throws SQLException {
@@ -48,13 +103,48 @@ public final class Jdbc {
     }
 
     public <T> T read(Work<T> work) throws Exception {
-        try (var c = connection()) {
+        long start = System.nanoTime();
+        Connection c = DataSourceUtils.getConnection(managedSource);
+        timing("acquire", start);
+        try {
             return work.run(c);
+        } finally {
+            DataSourceUtils.releaseConnection(c, managedSource);
         }
     }
 
     public <T> T tx(Work<T> work) throws Exception {
-        return txAfter(null, work);
+        try {
+            return transactions.execute(
+                    status -> {
+                        Connection c = DataSourceUtils.getConnection(managedSource);
+                        SqlSessionTemplate previous = PlatformOrm.bindSessions(sessions);
+                        try {
+                            return work.run(c);
+                        } catch (RuntimeException unchecked) {
+                            throw unchecked;
+                        } catch (Exception checked) {
+                            throw new CheckedTxException(checked);
+                        } finally {
+                            PlatformOrm.restoreSessions(previous);
+                            DataSourceUtils.releaseConnection(c, managedSource);
+                        }
+                    });
+        } catch (CheckedTxException boxed) {
+            throw boxed.cause;
+        } catch (TransactionSystemException failed) {
+            if (failed.getCause() instanceof Exception cause) throw cause;
+            throw failed;
+        }
+    }
+
+    private static final class CheckedTxException extends RuntimeException {
+        final Exception cause;
+
+        CheckedTxException(Exception cause) {
+            super(cause);
+            this.cause = cause;
+        }
     }
 
     @FunctionalInterface
@@ -64,11 +154,10 @@ public final class Jdbc {
 
     /** Reuse the connection, but commit admission counters independently of the business write. */
     public <T> T txAfter(Admission admission, Work<T> work) throws Exception {
+        if (admission == null) return tx(work);
         try (var c = connection()) {
-            if (admission != null) {
-                if (!c.getAutoCommit()) throw new SQLException("Admission requires autocommit");
-                admission.check(c);
-            }
+            if (!c.getAutoCommit()) throw new SQLException("Admission requires autocommit");
+            admission.check(c);
             c.setAutoCommit(false);
             try {
                 T value = work.run(c);
@@ -84,7 +173,7 @@ public final class Jdbc {
     public static PreparedStatement statement(Connection c, String sql, Object... args)
             throws SQLException {
         var s = c.prepareStatement(RelationalValues.predicates(c, sql));
-        s.setQueryTimeout(10);
+        s.setQueryTimeout(queryTimeoutSeconds);
         for (int i = 0; i < args.length; i++) s.setObject(i + 1, args[i]);
         return s;
     }
@@ -142,7 +231,7 @@ public final class Jdbc {
         } finally {
             long end = System.nanoTime();
             long duration = (end - start) / 1_000_000;
-            if (duration >= 300) {
+            if (duration >= slowQueryMs) {
                 // With a buffered driver executeQuery also waits for the result transfer.
                 if (prepared == 0) prepared = end;
                 if (executed == 0) executed = end;

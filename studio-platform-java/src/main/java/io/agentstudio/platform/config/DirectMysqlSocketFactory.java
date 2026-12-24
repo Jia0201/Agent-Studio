@@ -1,4 +1,4 @@
-package io.agentstudio.platform.persistence;
+package io.agentstudio.platform.config;
 
 import com.mysql.cj.conf.PropertySet;
 import com.mysql.cj.protocol.StandardSocketFactory;

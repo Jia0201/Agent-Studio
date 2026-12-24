@@ -1,0 +1,35 @@
+spring:
+  application:
+    name: studio-mcp
+  main:
+    banner-mode: off
+  profiles:
+    active: "${STUDIO_ENV:development}"
+
+# Operational defaults live here. Secrets, tokens, DB credentials and policy files
+# are supplied externally and never stored in YAML.
+studio:
+  mcp:
+    bind-address: "${STUDIO_MCP_BIND_ADDRESS:127.0.0.1}"
+    port: "${STUDIO_MCP_PORT:18105}"
+    timeout-ms: "${STUDIO_MCP_TIMEOUT_MS:10000}"
+    max-request-bytes: "${STUDIO_MCP_MAX_REQUEST_BYTES:1048576}"
+    storage-directory: "${STUDIO_MCP_STORAGE_DIRECTORY:}"
+    listener:
+      max-threads: "${STUDIO_MCP_MAX_THREADS:16}"
+      max-connections: "${STUDIO_MCP_MAX_CONNECTIONS:64}"
+      connection-timeout-ms: "${STUDIO_MCP_CONNECTION_TIMEOUT_MS:10000}"
+    http:
+      connect-timeout-ms: "${STUDIO_MCP_HTTP_CONNECT_TIMEOUT_MS:3000}"
+    db:
+      pool-size: "${STUDIO_MCP_DB_POOL_SIZE:4}"
+      min-idle: "${STUDIO_MCP_DB_MIN_IDLE:0}"
+      connection-timeout-ms: "${STUDIO_MCP_DB_CONNECTION_TIMEOUT_MS:5000}"
+      validation-timeout-ms: "${STUDIO_MCP_DB_VALIDATION_TIMEOUT_MS:5000}"
+      idle-timeout-ms: "${STUDIO_MCP_DB_IDLE_TIMEOUT_MS:300000}"
+      max-lifetime-ms: "${STUDIO_MCP_DB_MAX_LIFETIME_MS:1800000}"
+      initialization-fail-timeout-ms: "${STUDIO_MCP_DB_INIT_FAIL_TIMEOUT_MS:10000}"
+      socket-timeout-ms: "${STUDIO_MCP_DB_SOCKET_TIMEOUT_MS:15000}"
+      statement-timeout-seconds: "${STUDIO_MCP_DB_STATEMENT_TIMEOUT_SECONDS:15}"
+      max-page-size: "${STUDIO_MCP_DB_MAX_PAGE_SIZE:500}"
+      insert-batch: "${STUDIO_MCP_DB_INSERT_BATCH:256}"

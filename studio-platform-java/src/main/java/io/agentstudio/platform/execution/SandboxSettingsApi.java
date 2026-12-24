@@ -1,4 +1,4 @@
-package io.agentstudio.platform.resources;
+package io.agentstudio.platform.execution;
 
 import static io.agentstudio.platform.persistence.ConfigurationStore.JSON;
 import static io.agentstudio.platform.persistence.Jdbc.fail;
@@ -7,9 +7,8 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpExchange;
 import io.agentstudio.platform.config.SessionMode;
 import io.agentstudio.platform.context.WorkspacePrincipal;
-import io.agentstudio.platform.execution.ExecutionLinks;
-import io.agentstudio.platform.execution.SandboxStatus;
 import io.agentstudio.platform.identity.Accounts;
+import io.agentstudio.platform.resources.SkillScripts;
 import io.agentstudio.platform.transport.HttpApi;
 
 /** Read-only projection of the live session boundary and this workspace's script policies. */
@@ -22,7 +21,7 @@ public record SandboxSettingsApi(SessionMode configured, ExecutionLinks executio
         return HttpApi.ok(settings(owner, execution == null ? null : execution.sandboxStatus()));
     }
 
-    static WorkspacePrincipal authorize(Accounts.Actor actor, String method, String query) {
+    public static WorkspacePrincipal authorize(Accounts.Actor actor, String method, String query) {
         if (!actor.platformAdmin()) throw fail(403, "PLATFORM_ADMIN_REQUIRED");
         var owner = actor.memberPrincipal();
         if (!"GET".equals(method)) throw fail(405, "METHOD_NOT_ALLOWED");
@@ -30,7 +29,7 @@ public record SandboxSettingsApi(SessionMode configured, ExecutionLinks executio
         return owner;
     }
 
-    ObjectNode settings(WorkspacePrincipal owner, SandboxStatus status) {
+    public ObjectNode settings(WorkspacePrincipal owner, SandboxStatus status) {
         boolean live = status != null && status.available() && configured.setting.equals(status.mode());
         var result = JSON.createObjectNode().put("configuredMode", configured.setting)
                 .put("gatewayMode", status == null || !configured.scoped() ? null : status.mode())

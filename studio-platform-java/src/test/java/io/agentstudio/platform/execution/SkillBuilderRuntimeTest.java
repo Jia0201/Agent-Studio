@@ -11,7 +11,7 @@ import com.sun.net.httpserver.HttpServer;
 import io.agentstudio.platform.applications.SkillBuilderModel;
 import io.agentstudio.platform.compilation.DefinitionCompiler;
 import io.agentstudio.platform.persistence.ConfigurationStore;
-import io.agentstudio.platform.resources.SkillBuilderApi;
+import io.agentstudio.platform.applications.SkillBuilderApi;
 import io.agentstudio.platform.resources.SkillWorkspaceApi;
 import io.agentstudio.platform.resources.SkillWorkspaceChecks;
 import io.agentstudio.platform.transport.HttpApi;

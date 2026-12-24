@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.agentstudio.mcp.config.McpSettings;
 import io.agentstudio.mcp.gateway.Gateway;
 import io.agentstudio.mcp.gateway.ManagementBinding;
 import io.agentstudio.mcp.identity.ResourceTestScope;
@@ -146,7 +147,14 @@ public final class McpMigration {
                 var plan = inspect(Path.of(args[1]));
                 System.out.printf("bindings=%d receipts=%d sha256=%s%n", plan.bindings(), plan.receipts(), plan.hash());
             } else if (args.length == 3 && List.of("apply", "apply-empty").contains(args[0])) {
-                prepare(Path.of(args[1]), args[2], args[0].equals("apply-empty")).apply(System.getenv());
+                var env = System.getenv();
+                var db = McpSettings.fromOverrides(env).db();
+                var options = new JdbcLedger.PoolOptions(
+                        db.poolSize(), db.minIdle(), db.connectionTimeoutMs(),
+                        db.validationTimeoutMs(), db.idleTimeoutMs(), db.maxLifetimeMs(),
+                        db.initializationFailTimeoutMs(), db.socketTimeoutMs(),
+                        db.statementTimeoutSeconds(), db.maxPageSize(), db.insertBatch());
+                prepare(Path.of(args[1]), args[2], args[0].equals("apply-empty")).apply(env, options);
                 System.out.println("MCP migration verified");
             } else throw new IllegalArgumentException();
         } catch (Exception failed) {

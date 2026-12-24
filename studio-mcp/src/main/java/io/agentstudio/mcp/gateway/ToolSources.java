@@ -7,6 +7,7 @@ import io.agentstudio.mcp.protocol.ToolPayloads;
 import io.modelcontextprotocol.spec.McpSchema;
 
 import java.net.URI;
+import java.time.Duration;
 import java.util.*;
 
 /**
@@ -18,14 +19,20 @@ public final class ToolSources {
 
     private final Gateway gateway;
     private final Set<URI> endpoints;
+    private final Duration connectTimeout;
     private final Map<String, String> secrets = new HashMap<>();
     private final Set<String> revoked = new HashSet<>();
     private volatile HttpToolAdapter http;
 
     ToolSources(Gateway gateway, Set<URI> endpoints) {
+        this(gateway, endpoints, Duration.ofSeconds(3));
+    }
+
+    ToolSources(Gateway gateway, Set<URI> endpoints, Duration connectTimeout) {
         this.gateway = gateway;
         this.endpoints = endpoints;
-        http = new HttpToolAdapter(endpoints, Set.of());
+        this.connectTimeout = connectTimeout;
+        http = new HttpToolAdapter(endpoints, Set.of(), connectTimeout);
     }
 
     public void revoke(String id) {
@@ -39,7 +46,7 @@ public final class ToolSources {
     }
 
     public void approvals(Set<String> digests) {
-        http = new HttpToolAdapter(endpoints, digests);
+        http = new HttpToolAdapter(endpoints, digests, connectTimeout);
     }
 
     int approvedHttpToolCount() {
@@ -228,28 +235,19 @@ public final class ToolSources {
         throw new McpFailure("TOOL_NOT_AUTHORIZED");
     }
 
-    McpSchema.CallToolResult call(
-            Source source, String catalogHash, String name, Map<String, Object> arguments) {
-        if (isHttp(source)) {
-            var tool = tool(source, name);
-            var auth =
-                    tool.has("authentication")
-                            ? tool.path("authentication")
-                            : source.configuration().path("authentication");
-            try {
-                return http.call(effective(source, tool), arguments, secret(auth));
-            } catch (McpFailure error) {
-                if (error.code.equals("TOOL_RESULT_UNKNOWN")
-                        || error.code.equals("CREDENTIAL_UNAVAILABLE")) throw error;
-                return HttpToolAdapter.error(
-                        error.code, 0, com.fasterxml.jackson.databind.node.NullNode.instance);
-            }
+    /** Verified remote MCP connection reused across drift check and callTool to avoid double RPCs. */
+    final class VerifiedRemoteSession implements AutoCloseable {
+        private final io.modelcontextprotocol.client.McpSyncClient client;
+        private final HttpToolAdapter.SecretHeader header;
+
+        VerifiedRemoteSession(
+                io.modelcontextprotocol.client.McpSyncClient client,
+                HttpToolAdapter.SecretHeader header) {
+            this.client = client;
+            this.header = header;
         }
-        var header = secret(source.configuration().path("authentication"));
-        var client = gateway.connectSource(endpoint(source), header);
-        try {
-            if (!gateway.catalog(client, header).hash().equals(catalogHash))
-                throw new McpFailure("CATALOG_DRIFT");
+
+        McpSchema.CallToolResult callTool(String name, Map<String, Object> arguments) {
             var result =
                     client.callTool(
                             McpSchema.CallToolRequest.builder(name).arguments(arguments).build());
@@ -261,8 +259,53 @@ public final class ToolSources {
             } catch (Exception e) {
                 throw new McpFailure("INVALID_TOOL_RESULT");
             }
-        } finally {
+        }
+
+        @Override
+        public void close() {
             client.close();
+        }
+    }
+
+    VerifiedRemoteSession openVerifiedRemote(Source source, String catalogHash) {
+        var header = secret(source.configuration().path("authentication"));
+        var client = gateway.connectSource(endpoint(source), header);
+        try {
+            if (!gateway.catalog(client, header).hash().equals(catalogHash)) {
+                client.close();
+                throw new McpFailure("CATALOG_DRIFT");
+            }
+            return new VerifiedRemoteSession(client, header);
+        } catch (RuntimeException failure) {
+            client.close();
+            throw failure;
+        }
+    }
+
+    McpSchema.CallToolResult callHttpPrevalidated(
+            Source source, String name, Map<String, Object> arguments) {
+        var tool = tool(source, name);
+        var auth =
+                tool.has("authentication")
+                        ? tool.path("authentication")
+                        : source.configuration().path("authentication");
+        try {
+            return http.callPrevalidated(effective(source, tool), arguments, secret(auth));
+        } catch (McpFailure error) {
+            if (error.code.equals("TOOL_RESULT_UNKNOWN")
+                    || error.code.equals("CREDENTIAL_UNAVAILABLE")) throw error;
+            return HttpToolAdapter.error(
+                    error.code, 0, com.fasterxml.jackson.databind.node.NullNode.instance);
+        }
+    }
+
+    McpSchema.CallToolResult call(
+            Source source, String catalogHash, String name, Map<String, Object> arguments) {
+        if (isHttp(source)) {
+            return callHttpPrevalidated(source, name, arguments);
+        }
+        try (var session = openVerifiedRemote(source, catalogHash)) {
+            return session.callTool(name, arguments);
         }
     }
 

@@ -6,6 +6,8 @@ import io.agentscope.core.model.transport.HttpRequest;
 import io.agentscope.core.model.transport.HttpResponse;
 import io.agentscope.core.model.transport.HttpTransport;
 import io.agentstudio.agent.runtime.spi.RuntimeModelConfig;
+import io.agentstudio.agent.runtime.support.KnowledgeMessages;
+import io.agentstudio.agent.runtime.support.ModelPinClient;
 import reactor.core.publisher.Flux;
 import reactor.core.scheduler.Schedulers;
 

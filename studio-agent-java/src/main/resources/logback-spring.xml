@@ -1,0 +1,23 @@
+<configuration>
+  <springProperty name="logDir" source="studio.log.dir" defaultValue=".local/logs/runtime"/>
+  <springProperty name="level" source="studio.log.level" defaultValue="INFO"/>
+  <springProperty name="days" source="studio.log.history.days" defaultValue="14"/>
+  <springProperty name="size" source="studio.log.file.size" defaultValue="32MB"/>
+  <springProperty name="cap" source="studio.log.cap" defaultValue="1GB"/>
+  <property name="line" value="%date{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level [%thread] %logger{42} %replace(%msg){'[&#13;&#10;]+',' '}%nopex%n"/>
+  <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder><charset>UTF-8</charset><pattern>${line}</pattern></encoder>
+  </appender>
+  <appender name="RUNTIME" class="ch.qos.logback.core.rolling.RollingFileAppender">
+    <file>${logDir}/runtime.log</file>
+    <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+      <fileNamePattern>${logDir}/history/runtime.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+      <maxFileSize>${size}</maxFileSize><maxHistory>${days}</maxHistory><totalSizeCap>${cap}</totalSizeCap>
+    </rollingPolicy>
+    <encoder><charset>UTF-8</charset><pattern>${line}</pattern></encoder>
+  </appender>
+  <logger name="io.agentstudio.agent" level="${level}"/>
+  <logger name="com.zaxxer.hikari" level="WARN"/>
+  <logger name="org.apache.ibatis" level="WARN"/>
+  <root level="INFO"><appender-ref ref="CONSOLE"/><appender-ref ref="RUNTIME"/></root>
+</configuration>

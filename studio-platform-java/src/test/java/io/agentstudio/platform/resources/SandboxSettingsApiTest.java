@@ -4,6 +4,7 @@ import static io.agentstudio.platform.persistence.ConfigurationStore.JSON;
 import static org.junit.jupiter.api.Assertions.*;
 
 import io.agentstudio.platform.config.SessionMode;
+import io.agentstudio.platform.execution.SandboxSettingsApi;
 import io.agentstudio.platform.execution.SandboxStatus;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.persistence.ConfigurationStore.Failure;

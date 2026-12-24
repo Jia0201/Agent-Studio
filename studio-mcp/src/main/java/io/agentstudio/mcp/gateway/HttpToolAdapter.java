@@ -36,24 +36,28 @@ final class HttpToolAdapter {
 
     private final Set<URI> endpoints;
     private final Set<String> approvals;
-    private final HttpClient http =
-            HttpClient.newBuilder()
-                    .connectTimeout(Duration.ofSeconds(3))
-                    .followRedirects(HttpClient.Redirect.NEVER)
-                    .proxy(
-                            new java.net.ProxySelector() {
-                                public List<java.net.Proxy> select(URI u) {
-                                    return List.of(java.net.Proxy.NO_PROXY);
-                                }
-
-                                public void connectFailed(
-                                        URI u, java.net.SocketAddress a, java.io.IOException e) {}
-                            })
-                    .build();
+    private final HttpClient http;
 
     HttpToolAdapter(Set<URI> endpoints, Set<String> approvedDigests) {
+        this(endpoints, approvedDigests, Duration.ofSeconds(3));
+    }
+
+    HttpToolAdapter(Set<URI> endpoints, Set<String> approvedDigests, Duration connectTimeout) {
         this.endpoints = Set.copyOf(endpoints);
-        approvals = Set.copyOf(approvedDigests);
+        this.approvals = Set.copyOf(approvedDigests);
+        this.http = HttpClient.newBuilder()
+                .connectTimeout(connectTimeout)
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .proxy(
+                        new java.net.ProxySelector() {
+                            public List<java.net.Proxy> select(URI u) {
+                                return List.of(java.net.Proxy.NO_PROXY);
+                            }
+
+                            public void connectFailed(
+                                    URI u, java.net.SocketAddress a, java.io.IOException e) {}
+                        })
+                .build();
     }
 
     int approvalCount() {
@@ -295,13 +299,24 @@ final class HttpToolAdapter {
 
     McpSchema.CallToolResult call(
             JsonNode tool, Map<String, Object> arguments, SecretHeader secret) {
+        return call(tool, arguments, secret, false);
+    }
+
+    McpSchema.CallToolResult callPrevalidated(
+            JsonNode tool, Map<String, Object> arguments, SecretHeader secret) {
+        return call(tool, arguments, secret, true);
+    }
+
+    private McpSchema.CallToolResult call(
+            JsonNode tool, Map<String, Object> arguments, SecretHeader secret, boolean argumentsValidated) {
         URI template = approved(tool);
         JsonNode input = JSON.valueToTree(arguments);
-        if (!com.networknt.schema.SchemaRegistry.withDefaultDialect(
-                        com.networknt.schema.SpecificationVersion.DRAFT_2020_12)
-                .getSchema(tool.path("inputSchema"))
-                .validate(input)
-                .isEmpty()) throw new McpFailure("INVALID_TOOL_ARGUMENTS");
+        if (!argumentsValidated
+                && !com.networknt.schema.SchemaRegistry.withDefaultDialect(
+                                com.networknt.schema.SpecificationVersion.DRAFT_2020_12)
+                        .getSchema(tool.path("inputSchema"))
+                        .validate(input)
+                        .isEmpty()) throw new McpFailure("INVALID_TOOL_ARGUMENTS");
         String url = tool.at("/request/url").asText(), method = tool.at("/request/method").asText();
         var query = new ArrayList<String>();
         var headers = new LinkedHashMap<String, String>();

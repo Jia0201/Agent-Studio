@@ -24,25 +24,29 @@ public class SnowflakeIdGenerator {
     }
 
     public synchronized long nextId() {
-        while (true) {
-            long now = System.currentTimeMillis() - EPOCH_MS;
-            if (now < lastTimestamp || now < 0 || now >= (1L << 41)) {
-                throw new IllegalStateException("Invalid Snowflake clock");
+        long now = System.currentTimeMillis() - EPOCH_MS;
+        if (now < lastTimestamp || now < 0 || now >= (1L << 41)) {
+            throw new IllegalStateException("Invalid Snowflake clock");
+        }
+        if (now == lastTimestamp && sequence >= 4096L) {
+            for (int retry = 0; now == lastTimestamp && retry < 100; retry++) {
+                try {
+                    Thread.sleep(0, 200_000);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("Interrupted while generating Snowflake ID");
+                }
+                now = System.currentTimeMillis() - EPOCH_MS;
             }
-            if (now > lastTimestamp) {
-                lastTimestamp = now;
-                sequence = 0L;
-            }
-            if (sequence < 4096L) {
-                long seq = sequence++;
-                return (now << 22) | (nodeId << 12) | seq;
-            }
-            try {
-                Thread.sleep(0, 200_000);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new IllegalStateException("Interrupted while generating Snowflake ID");
+            if (now <= lastTimestamp || now >= (1L << 41)) {
+                throw new IllegalStateException("Snowflake clock stalled");
             }
         }
+        if (now > lastTimestamp) {
+            lastTimestamp = now;
+            sequence = 0L;
+        }
+        long seq = sequence++;
+        return (now << 22) | (nodeId << 12) | seq;
     }
 }
