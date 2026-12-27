@@ -1,0 +1,75 @@
+/* Visible from the first document paint through the initial session check. */
+.studio-startup {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 14px;
+  font: 13px/1.5 system-ui, sans-serif;
+  color: #515359;
+  background: #fff;
+}
+.studio-startup::before {
+  content: "";
+  width: 116px;
+  height: 3px;
+  border-radius: 2px;
+  background: linear-gradient(#28292c 0 0) center / 36% 100% no-repeat #eeeff0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-studio-motion=off]) .studio-startup::before {
+    animation: startup-scan 1s ease-in-out infinite alternate;
+  }
+}
+@keyframes startup-scan {
+  from { background-position: left; }
+  to { background-position: right; }
+}
+
+/* Also available when the React bundle and its styles fail to load. */
+#studio-load-error:not([hidden]) {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: #fff;
+  color: #526178;
+  font: 14px/1.65 system-ui, sans-serif;
+}
+#studio-load-error a, #studio-load-error button {
+  color: #425673;
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 9px;
+  background: #f3f6fa;
+  cursor: pointer;
+  text-decoration: none;
+}
+#studio-load-error :is(button, a):hover { background: #e9eff7; }
+#studio-load-error:not([data-notice]) button { display: none; }
+#studio-load-error[data-notice]:not([hidden]) {
+  inset: 0 12px;
+  margin: auto;
+  height: fit-content;
+  width: fit-content;
+  max-width: calc(100% - 24px);
+  flex-flow: row wrap;
+  padding: 10px 12px;
+  border-radius: 12px;
+  box-shadow: 0 4px 24px #1724351c;
+  z-index: 20;
+}
+.studio-render-error {
+  height: 100%;
+  overflow: auto;
+  display: grid;
+  place-content: safe center;
+}
+#root > .studio-render-error { height: 100dvh; }
+#root:has(.studio-render-error) + #studio-load-error { display: none; }

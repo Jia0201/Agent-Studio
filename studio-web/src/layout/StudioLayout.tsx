@@ -6,13 +6,10 @@ import type { AgentView } from '@/features/agents/types';
 import { customHomeList } from '@/features/experience/api/mobileHomeQueries';
 import { useRuns } from '@/features/playground/useRuns';
 import { mcpQuery, skillsQuery } from '@/features/resources/api/directoryQueries';
-import {
-  readAppearancePreferences,
-  type AppearancePreferences,
-} from '@/features/settings/appearance';
 import { AgentSidebar } from '@/layout/AgentSidebar';
 import { StudioHeader, useNarrowViewport } from '@/layout/StudioHeader';
 import { A2uiThemeProvider } from '@/shared/ui/A2uiMessage';
+import { WorkbenchErrorBoundary } from '@/shared/ui/WorkbenchErrorBoundary';
 import {
   STUDIO_LOCATION_CHANGE,
   WorkbenchRoutes,
@@ -35,6 +32,8 @@ import {
   DialogContent,
   DialogDescription,
   DialogTitle,
+  PageLoading,
+  RefreshButton,
   StudioQueryError,
 } from '@/shared/ui';
 
@@ -66,11 +65,7 @@ const operationRoute = (operation: Operation): Route =>
           ? 'video'
           : 'image';
 
-const moduleFallback = (
-  <div className="boot-state" role="status" aria-busy="true">
-    正在加载页面…
-  </div>
-);
+const moduleFallback = <PageLoading />;
 
 // Keep a visited stateful editor mounted so tab switching preserves unsaved drafts.
 function useVisited(active: boolean) {
@@ -133,14 +128,6 @@ export function StudioLayout({
   const { route, page, navigationPage } = routeLocation;
   const agentView = routeLocation.agentView as AgentView;
 
-  const [currentApplication, setCurrentApplication] = useState<{
-    name: string;
-    id: string;
-  } | null>(null);
-  const onApplicationChange = useCallback(
-    (name: string, id: string) => setCurrentApplication({ name, id }),
-    []
-  );
   const agentNavigation = useRef<((view: AgentView) => void) | null>(null);
   const registerAgentNavigation = useCallback(
     (handler: ((view: AgentView) => void) | null) => {
@@ -156,20 +143,6 @@ export function StudioLayout({
       ? !matchMedia('(max-width:820px)').matches
       : saved === 'true' && !matchMedia('(max-width:820px)').matches;
   });
-  const [preferences, setPreferences] = useState(readAppearancePreferences);
-  useEffect(() => {
-    document.documentElement.dataset.studioMotion = preferences.motion
-      ? 'on'
-      : 'off';
-    return () => {
-      delete document.documentElement.dataset.studioMotion;
-    };
-  }, [preferences.motion]);
-  const changePreferences = (value: AppearancePreferences) => {
-    setPreferences(value);
-    localStorage.setItem('studio:appearance', JSON.stringify(value));
-  };
-
   const [notice, setNotice] = useState('');
   const [restore, setRestore] = useState<{
     conversationId: string;
@@ -189,7 +162,7 @@ export function StudioLayout({
   );
   const showModelWorkbench = useVisited(working);
   const showAgentWorkbench = useVisited(route === 'agent');
-  const observing = route === 'studio' && page === 'P20';
+  const observing = route === 'studio' && navigationPage === 'P20';
   const showObservation = useVisited(observing);
   const needsModelFilters = observing && routeLocation.observationTab === 'usage';
 
@@ -198,6 +171,15 @@ export function StudioLayout({
     enabled: working || needsModelFilters,
     queryFn: () => api<Deployment[]>('/deployments'),
   });
+  const modelVisible = working && deployments.isSuccess;
+  const deploymentError = deployments.isError ? (
+    <StudioQueryError
+      error={deployments.error}
+      retry={() => deployments.refetch()}
+      busy={deployments.isFetching}
+      label="重新加载配置"
+    />
+  ) : null;
 
   const navigateHref = useCallback(
     (href: string) => {
@@ -289,23 +271,17 @@ export function StudioLayout({
   const sidebar = (
     <AgentSidebar
       onDirectoryIntent={prefetchDirectory}
-      page={navigationPage}
+      page={page === 'skill-builder' || navigationPage === 'P20' || navigationPage === 'P22' || navigationPage === 'evaluations' ? page : navigationPage}
+      expand={() => setSidebarOpen(true)}
       onNavigate={navigatePage}
       close={() => setSidebarOpen(false)}
       expanded={sidebarOpen}
-      applicationName={currentApplication?.name}
-      applicationHref={
-        currentApplication
-          ? agentHref('preview', { application: currentApplication.id })
-          : undefined
-      }
-      onCurrentApplication={() => agentNavigation.current?.('preview')}
     />
   );
 
   return (
     <div
-      className={`studio-shell ${sidebarOpen ? 'studio-sidebar-open' : 'studio-sidebar-collapsed'} studio-density-${preferences.density} ${preferences.motion ? '' : 'studio-reduced-motion'} ${justEntered ? 'studio-shell--entering' : ''}`}
+      className={`studio-shell ${sidebarOpen ? 'studio-sidebar-open' : 'studio-sidebar-collapsed'} ${justEntered ? 'studio-shell--entering' : ''}`}
     >
       {narrow ? (
         <Dialog open={sidebarOpen} onOpenChange={setSidebarOpen}>
@@ -343,19 +319,20 @@ export function StudioLayout({
         />
         <A2uiThemeProvider>
         <div className="studio-page-viewport">
-          <WorkbenchRoutes
-            actor={actor}
-            deployments={deployments.data ?? []}
-            refreshModels={refresh}
-            notify={setNotice}
-            preferences={preferences}
-            onPreferences={changePreferences}
-            onNavigatePage={navigatePage}
-            onHref={navigateHref}
-          />
-          <Suspense fallback={working || observing || route === 'agent' ? moduleFallback : null}>
-            {showModelWorkbench && (
-              <div className="studio-model-host" hidden={!working}>
+          <WorkbenchErrorBoundary routeKey={routerLocation.key}>
+            <WorkbenchRoutes
+              actor={actor}
+              deployments={deployments.data ?? []}
+              refreshModels={refresh}
+              notify={setNotice}
+              onNavigatePage={navigatePage}
+              onHref={navigateHref}
+            />
+          </WorkbenchErrorBoundary>
+          {working && (deployments.isPending ? moduleFallback : deploymentError)}
+          <Suspense fallback={modelVisible || observing || route === 'agent' ? moduleFallback : null}>
+            {showModelWorkbench && deployments.data && <WorkbenchErrorBoundary active={modelVisible} routeKey={routerLocation.key}>
+              <div className="studio-model-host" hidden={!modelVisible}>
                 <div className="workbench-host">
                   <Workbench
                     modalities={
@@ -385,14 +362,14 @@ export function StudioLayout({
                       </nav>
                     }
                     route={lastModelRoute.current}
-                    visible={working}
+                    visible={modelVisible}
                     isAdmin={actor.role === 'admin'}
                     sidebarOpen
                     environment=""
                     onOpenSidebar={() => setSidebarOpen(true)}
                     role={actor.role === 'admin' ? '管理员' : '成员'}
                     mockEnabled={false}
-                    deployments={deployments.data ?? []}
+                    deployments={deployments.data}
                     runs={runs}
                     upsert={upsert}
                     reconnecting={reconnecting}
@@ -404,59 +381,65 @@ export function StudioLayout({
                   />
                 </div>
               </div>
-            )}
-            {showObservation && <ObservationWorkspace
-              active={observing}
-              location={routeLocation}
-              onHref={navigateHref}
-              records={(recordRoute, options) => (
-                <Records
-                  {...options}
-                  topbar={topbar}
-                  route={recordRoute}
-                  deployments={deployments.data ?? []}
-                  notify={setNotice}
-                  onRestore={(id, loaded) => {
-                    upsert(loaded);
-                    setRestore({
-                      conversationId: id,
-                      runs: loaded,
-                      nonce: Date.now(),
-                    });
-                    navigate('chat');
-                  }}
-                  onReplay={(snapshot) => {
-                    setReplay({ snapshot, nonce: Date.now() });
-                    navigate(
-                      snapshot.operation === 'chat'
-                        ? 'text'
-                        : snapshot.operation === 'tts' ||
-                            snapshot.operation === 'asr'
-                          ? 'audio'
-                          : snapshot.operation === 'embedding' ||
-                              snapshot.operation === 'rerank'
-                            ? 'vector'
-                            : snapshot.operation === 'video'
-                              ? 'video'
-                              : 'image'
-                    );
-                  }}
-                  onInspect={(run, attemptId) => {
-                    upsert([run]);
-                    setInspect({ run, attemptId, nonce: Date.now() });
-                    navigate(
-                      ENABLE_VECTOR ||
-                        !['embedding', 'rerank'].includes(
-                          run.snapshot.operation
-                        )
-                        ? operationRoute(run.snapshot.operation)
-                        : 'text'
-                    );
-                  }}
-                />
-              )}
-            />}
-            {showAgentWorkbench && (
+            </WorkbenchErrorBoundary>}
+            {showObservation && <WorkbenchErrorBoundary active={observing} routeKey={routerLocation.key}>
+              <ObservationWorkspace
+                active={observing}
+                location={routeLocation}
+                onHref={navigateHref}
+                records={(recordRoute, options) => (
+                  <Records
+                    {...options}
+                    topbar={topbar}
+                    route={recordRoute}
+                    deployments={deployments.data ?? []}
+                    deploymentError={needsModelFilters && recordRoute === 'usage' && deployments.isError ? (
+                      <RefreshButton onRefresh={() => deployments.refetch()} busy={deployments.isFetching}
+                        label="重新加载模型筛选" />
+                    ) : null}
+                    notify={setNotice}
+                    onRestore={(id, loaded) => {
+                      upsert(loaded);
+                      setRestore({
+                        conversationId: id,
+                        runs: loaded,
+                        nonce: Date.now(),
+                      });
+                      navigate('chat');
+                    }}
+                    onReplay={(snapshot) => {
+                      setReplay({ snapshot, nonce: Date.now() });
+                      navigate(
+                        snapshot.operation === 'chat'
+                          ? 'text'
+                          : snapshot.operation === 'tts' ||
+                              snapshot.operation === 'asr'
+                            ? 'audio'
+                            : snapshot.operation === 'embedding' ||
+                                snapshot.operation === 'rerank'
+                              ? 'vector'
+                              : snapshot.operation === 'video'
+                                ? 'video'
+                                : 'image'
+                      );
+                    }}
+                    onInspect={(run, attemptId) => {
+                      upsert([run]);
+                      setInspect({ run, attemptId, nonce: Date.now() });
+                      navigate(
+                        ENABLE_VECTOR ||
+                          !['embedding', 'rerank'].includes(
+                            run.snapshot.operation
+                          )
+                          ? operationRoute(run.snapshot.operation)
+                          : 'text'
+                      );
+                    }}
+                  />
+                )}
+              />
+            </WorkbenchErrorBoundary>}
+            {showAgentWorkbench && <WorkbenchErrorBoundary active={route === 'agent'} routeKey={routerLocation.key}>
               <div
                 className="agent-workbench-host"
                 hidden={route !== 'agent'}
@@ -471,24 +454,13 @@ export function StudioLayout({
                   onViewChange={navigateAgent}
                   workspaceName={actor.workspaceName}
                   environment={environment}
-                  onApplicationChange={onApplicationChange}
                   registerNavigation={registerAgentNavigation}
                 />
               </div>
-            )}
+            </WorkbenchErrorBoundary>}
           </Suspense>
         </div>
         </A2uiThemeProvider>
-        {deployments.error && (
-          <div className="connection-error">
-            <StudioQueryError
-              error={deployments.error}
-              retry={refresh}
-              busy={deployments.isFetching}
-              label="重新加载配置"
-            />
-          </div>
-        )}
       </div>
       {notice && (
         <div className="toast" role="status">

@@ -1,3 +1,4 @@
+import { observationDestinations } from './routes/observability.routes';
 import { allDestinations, studioPages } from './routes';
 import type {
   ObservationTab,
@@ -50,6 +51,8 @@ export function agentHref(
 }
 
 export function modelHref(route: Route): string {
+  if (route === 'history') return observationDestinations.models.href;
+  if (route === 'usage') return observationDestinations.usage.href;
   return allDestinations.find((item) => item.route === route)?.href ?? HOME_HREF;
 }
 
@@ -79,10 +82,12 @@ export function readStudioLocation(
   const params = new URLSearchParams(rawQuery);
   const originalUrl = `${rawPath || '/'}${rawQuery ? `?${rawQuery}` : ''}`;
 
+  const observationAlias = key === 'history' ? observationDestinations.models :
+    key === 'usage' ? observationDestinations.usage : key === 'debug' ? observationDestinations.debug : undefined;
   let target =
     allDestinations.find((item) => item.href === normalizedPath) ||
     studioPages.find((item) => item.id === key) ||
-    allDestinations.find((item) => item.route === key);
+    observationAlias || allDestinations.find((item) => item.route === key);
 
   if (!target) {
     target = studioPages[0];
@@ -109,32 +114,17 @@ export function readStudioLocation(
 
   const isObservation = target.id === 'P20' || target.parent === 'P20';
   if (isObservation) {
-    const observationTab: ObservationTab =
-      target.route === 'history'
-        ? 'models'
-        : target.route === 'usage'
-          ? 'usage'
-          : target.route === 'debug' || target.parent === 'P20'
-            ? 'debug'
-            : (['telemetry', 'debug', 'models', 'usage'].includes(
-                  params.get('tab') ?? ''
-                )
-                ? (params.get('tab') as ObservationTab)
-                : 'telemetry');
-    const observationPath =
-      observationTab === 'debug'
-        ? '/observability/debug'
-        : observationTab === 'models'
-          ? '/observability/history'
-          : observationTab === 'usage'
-            ? '/observability/usage'
-            : '/observability';
-    const href = withQuery(observationPath, params);
+    const legacyTab = params.get('tab');
+    const observationTab: ObservationTab = target.id === 'P20'
+      ? (legacyTab && Object.hasOwn(observationDestinations, legacyTab) ? legacyTab as ObservationTab : 'telemetry')
+      : target.id === 'observation-models' ? 'models' : target.id === 'observation-usage' ? 'usage' : 'debug';
+    const destination = observationDestinations[observationTab];
+    const href = withQuery(destination.href, params);
     return {
       route: 'studio',
-      page: 'P20',
+      page: destination.id,
       navigationPage: 'P20',
-      label: '观测中心',
+      label: destination.label,
       group: '观测与管理',
       href,
       agentView: 'applications',

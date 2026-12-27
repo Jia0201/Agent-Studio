@@ -12,6 +12,8 @@ import {
 } from './experience.routes';
 import { homeNavPages } from './home.routes';
 import {
+  evaluationPages,
+  observationPages,
   observabilityExtraRoutes,
   observabilityNavPages,
 } from './observability.routes';
@@ -38,6 +40,8 @@ export const studioPages: StudioPage[] = [
   ...settingsNavPages,
   ...agentDetailPages,
   ...resourceDetailPages,
+  ...observationPages,
+  ...evaluationPages,
   ...experienceDetailPages,
 ];
 

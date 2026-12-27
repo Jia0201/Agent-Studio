@@ -38,8 +38,14 @@ export type StudioPageId =
   | 'P18'
   | 'P19'
   | 'P20'
+  | 'observation-debug'
+  | 'observation-models'
+  | 'observation-usage'
   | 'P21'
   | 'P22'
+  | 'knowledge-tasks'
+  | 'knowledge-recalls'
+  | 'knowledge-test'
   | 'P23'
   | 'P25'
   | 'P26'
@@ -48,6 +54,8 @@ export type StudioPageId =
   | 'tools'
   | 'prompts'
   | 'evaluations'
+  | 'evaluation-datasets'
+  | 'evaluation-templates'
   | 'skill-builder';
 
 export type ObservationTab = 'telemetry' | 'debug' | 'models' | 'usage';

@@ -1,0 +1,75 @@
+/* Directory cards keep secondary actions together and a single entry point on the right. */
+footer.directory-card-footer {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 0;
+  cursor: default;
+  color: var(--studio-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.directory-card-footer time { white-space: nowrap; }
+.directory-card-footer .studio-card-quick-actions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+.directory-card-footer button.studio-card-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  color: #646e7c;
+  background: transparent;
+}
+.directory-card-footer .studio-card-icon-btn svg { width: 14px; height: 14px; }
+.directory-card-footer button.studio-card-open-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  margin-left: auto;
+  height: 28px;
+  min-height: 28px;
+  gap: 4px;
+  border: 0;
+  border-radius: 7px;
+  padding: 0 8px;
+  background: #f3f4f5;
+  color: #141518;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.directory-card-footer .studio-card-open-btn svg { width: 13px; height: 13px; }
+/* Leave the flexible space after the date, keeping all actions together. */
+footer.directory-card-footer--timed {
+  justify-content: flex-end;
+  row-gap: 4px;
+}
+.directory-card-footer--timed > :first-child { margin-right: auto; }
+.directory-card-footer--timed button.studio-card-open-btn { margin-left: 0; }
+.directory-card-footer .studio-card-open-btn:focus-visible { background: #202124; color: #fff; }
+@media (hover: hover) and (pointer: fine) {
+  .directory-card-footer .studio-card-icon-btn:enabled:hover { background: #ededee; color: #111; }
+  .directory-card-footer .studio-card-icon-btn--danger:enabled:hover { background: #fdf0ef; color: #ba3e3e; }
+  .directory-card-footer .studio-card-open-btn:enabled:hover { background: #202124; color: #fff; }
+}
+@media (pointer: coarse) {
+  .directory-card-footer button:is(.studio-card-icon-btn, .studio-card-open-btn) { min-height: 40px; min-width: 40px; }
+}

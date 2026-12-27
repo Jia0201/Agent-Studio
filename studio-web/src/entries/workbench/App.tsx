@@ -133,7 +133,7 @@ export function App() {
 
   if (actor.isPending) {
     return (
-      <div className="boot-state" role="status" aria-busy="true">
+      <div className="studio-startup" role="status" aria-busy="true">
         正在验证登录状态…
       </div>
     );

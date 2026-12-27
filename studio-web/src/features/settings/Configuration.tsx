@@ -151,7 +151,7 @@ export function Configuration(props: ConfigurationProps) {
       </div>
       <div className="models-scroll" ref={scroll}>
         <div className="models-container">
-          <ErrorMessage message={preference.errorMessage} />
+          {!list.isError && <ErrorMessage message={preference.errorMessage} />}
           {list.isError ? (
             <StudioQueryError error={list.error} retry={() => list.refetch()} busy={list.isFetching} />
           ) : list.isPending || directory.correctingPage ? (

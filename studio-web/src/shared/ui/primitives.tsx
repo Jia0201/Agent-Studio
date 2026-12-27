@@ -27,7 +27,18 @@ export const DialogTrigger = DialogPrimitive.Trigger;
 export const DialogTitle = DialogPrimitive.Title;
 export const DialogDescription = DialogPrimitive.Description;
 export const DialogClose = DialogPrimitive.Close;
-export const DialogContent = forwardRef<ElementRef<typeof DialogPrimitive.Content>, ComponentPropsWithoutRef<typeof DialogPrimitive.Content>>(({className,...props},ref)=><DialogPrimitive.Portal><DialogPrimitive.Overlay className="dialog-overlay"/><DialogPrimitive.Content ref={ref} className={cn('dialog-content',className)} {...props}/></DialogPrimitive.Portal>);
+type DialogContentProps = ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
+  presentation?: 'dialog' | 'sheet';
+};
+export const DialogContent = forwardRef<ElementRef<typeof DialogPrimitive.Content>, DialogContentProps>(
+  ({ className, presentation = 'dialog', ...props }, ref) => (
+    <DialogPrimitive.Portal>
+      <DialogPrimitive.Overlay className="dialog-overlay" data-presentation={presentation} />
+      <DialogPrimitive.Content ref={ref} className={cn('dialog-content', className)}
+        data-presentation={presentation} {...props} />
+    </DialogPrimitive.Portal>
+  )
+);
 DialogContent.displayName='DialogContent';
 export const PopoverTrigger = PopoverPrimitive.Trigger;
 export const PopoverContent = forwardRef<ElementRef<typeof PopoverPrimitive.Content>, ComponentPropsWithoutRef<typeof PopoverPrimitive.Content>>(({ className, sideOffset=5, ...props }, ref) => <PopoverPrimitive.Portal><PopoverPrimitive.Content ref={ref} sideOffset={sideOffset} className={cn('popover-content',className)} {...props}/></PopoverPrimitive.Portal>);

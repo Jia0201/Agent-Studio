@@ -54,6 +54,8 @@ export default defineConfig(({ command }) => {
       host: '127.0.0.1',
       port: 5180,
       strictPort: true,
+      // Shared previews use the workbench notice. Vite still logs the diagnostic.
+      hmr: { overlay: false },
       fs: {
         allow: [rootDir, contractsDir],
         // Vite replaces its default list when deny is supplied. Keep those protections.

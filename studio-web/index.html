@@ -4,10 +4,26 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/entries/workbench/startup.css" />
     <title>Agent Studio</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="studio-startup" role="status" aria-busy="true">正在打开工作台…</div>
+    </div>
+    <aside id="studio-load-error" hidden>
+      <span role="alert">服务暂时不可用，请稍后再试～</span>
+      <a href="">重新加载</a>
+      <button type="button" aria-label="关闭更新提示">×</button>
+    </aside>
+    <script>
+      // This must run even when a dependency of the module entry cannot compile.
+      document.addEventListener('DOMContentLoaded', () => {
+        if (window.__aiStudioRoot) return;
+        document.getElementById('root').replaceChildren();
+        document.getElementById('studio-load-error').hidden = false;
+      });
+    </script>
     <script type="module" src="/src/entries/workbench/preload.ts"></script>
     <script type="module" src="/src/entries/workbench/main.tsx"></script>
   </body>

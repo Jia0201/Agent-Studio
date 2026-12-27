@@ -9,6 +9,7 @@
   min-width: 0;
 }
 .binding-picker__toolbar {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 16px;
@@ -43,13 +44,19 @@
   white-space: nowrap;
 }
 .binding-picker__grid {
-  flex: 1;
+  flex: 1 1 0;
   align-content: start;
   min-height: 0;
-  overflow: auto;
+  overflow-y: auto;
+  padding: 2px 2px 4px;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px 12px;
+}
+.binding-picker .directory-pagination {
+  flex: none;
+  margin-top: 0;
+  padding: 10px 0 0;
 }
 .binding-picker__choice {
   display: flex;

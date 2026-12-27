@@ -86,8 +86,7 @@
   border-color: var(--studio-card-line);
 }
 .studio-page-viewport .rw-directory .rw-toolbar,
-.agent-applications-page .as-app-filters,
-.agent-applications-page .as-app-card__footer {
+.agent-applications-page .as-app-filters {
   border-color: var(--studio-divider);
 }
 

@@ -41,7 +41,7 @@ export function BindingPicker({
   const visible = matches.slice((current - 1) * pageSize, current * pageSize);
 
   function goTo(next: number) {
-    setPage(next);
+    setPage(Math.max(1, Math.min(next, totalPages)));
     toolbar.current?.scrollIntoView?.({ block: 'nearest' });
   }
 

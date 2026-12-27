@@ -1,0 +1,49 @@
+.studio-page-loading {
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  padding: 20px clamp(12px, 3%, 24px);
+  color: #585b61;
+  font-size: 13px;
+}
+.studio-page-loading > span {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.studio-page-loading > span::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border: 2px solid #dedfe1;
+  border-top-color: #222326;
+  border-radius: 50%;
+  animation: interaction-spin .85s linear infinite;
+}
+.studio-page-loading > div {
+  position: relative;
+  display: grid;
+  gap: 24px;
+  margin-top: 24px;
+  overflow: hidden;
+}
+.studio-page-loading > div > i {
+  display: block;
+  height: 36px;
+  border-radius: 9px;
+  background:
+    linear-gradient(#f2f2f4 0 0) left / 36px 100%,
+    linear-gradient(#eeeef0 0 0) 48px 3px / min(160px, 38%) 10px,
+    linear-gradient(#f4f4f5 0 0) 48px 24px / min(380px, 64%) 8px;
+  background-repeat: no-repeat;
+}
+.studio-page-loading > div > i:nth-child(even) { width: 84%; }
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-studio-motion=off]) .studio-page-loading > div::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(105deg, transparent 25%, #fffc, transparent 70%);
+    animation: studio-loading-sweep 1.6s linear infinite;
+  }
+}

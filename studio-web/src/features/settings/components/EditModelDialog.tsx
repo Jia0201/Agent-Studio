@@ -75,6 +75,7 @@ export function EditModelDialog({
 }) {
   const [name, setName] = useState('');
   const [modelId, setModelId] = useState('');
+  const [contextWindow, setContextWindow] = useState('');
   const [protocol, setProtocol] = useState('openai');
   const [baseUrl, setBaseUrl] = useState('');
   const [initialBaseUrl, setInitialBaseUrl] = useState('');
@@ -102,6 +103,7 @@ export function EditModelDialog({
     const resolvedBaseUrl = deriveBaseUrl(deployment);
     setName(deployment.name);
     setModelId(deployment.config.model);
+    setContextWindow(deployment.config.contextWindow?.toString() ?? '');
     setProtocol(resolvedProtocol);
     setInitialProtocol(resolvedProtocol);
     setBaseUrl(resolvedBaseUrl);
@@ -163,6 +165,7 @@ export function EditModelDialog({
       const payload: Record<string, unknown> = {
         name: name.trim(),
         model: modelId.trim(),
+        contextWindow: operations.includes('chat') && contextWindow ? Number(contextWindow) : null,
         capabilities: {
           operations,
           vision,
@@ -194,7 +197,7 @@ export function EditModelDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
-      <DialogContent className="edit-model-dialog" aria-describedby={undefined}>
+      <DialogContent presentation="sheet" className="edit-model-dialog" aria-describedby={undefined}>
         <header className="model-dialog-header">
           <div className="model-dialog-header-left">
             <DialogTitle>编辑模型</DialogTitle>
@@ -232,9 +235,26 @@ export function EditModelDialog({
                   required
                   maxLength={160}
                   value={modelId}
-                  onChange={(event) => setModelId(event.target.value)}
+                  onChange={(event) => {
+                    setModelId(event.target.value);
+                    setContextWindow('');
+                  }}
                 />
               </Field>
+              {operations.includes('chat') && (
+                <Field label="上下文窗口（Token）">
+                  <Input
+                    aria-label="上下文窗口（Token）"
+                    type="number"
+                    min={1}
+                    max={2147483647}
+                    step={1}
+                    placeholder="可选，按实际部署容量填写"
+                    value={contextWindow}
+                    onChange={(event) => setContextWindow(event.target.value)}
+                  />
+                </Field>
+              )}
               <Field label="接口协议">
                 <Select
                   aria-label="接口协议"
@@ -243,6 +263,7 @@ export function EditModelDialog({
                   onChange={(event) => {
                     const next = event.target.value as Protocol;
                     setProtocol(next);
+                    setContextWindow('');
                     const allowed = supportedOperations[next];
                     const filtered = operations.filter((op) =>
                       allowed.includes(op)
@@ -275,7 +296,10 @@ export function EditModelDialog({
                   placeholder="由厂商线路提供"
                   maxLength={500}
                   value={baseUrl}
-                  onChange={(event) => setBaseUrl(event.target.value)}
+                  onChange={(event) => {
+                    setBaseUrl(event.target.value);
+                    setContextWindow('');
+                  }}
                 />
               </Field>
 
@@ -368,6 +392,12 @@ export function EditModelDialog({
                       providerProtocol={editableProtocol}
                       value={endpointConfig[endpointOperation]}
                       change={(value) => {
+                        const previous = endpointConfig.chat;
+                        if (endpointOperation === 'chat' && (value.adapter !== (previous?.adapter ?? editableProtocol) ||
+                            value.addressMode !== (previous?.addressMode ?? 'inherit') ||
+                            value.requestUrl !== previous?.requestUrl || value.baseUrlOverride !== previous?.baseUrlOverride)) {
+                          setContextWindow('');
+                        }
                         setEndpointEdited(true);
                         setEndpointConfig((prev) => ({
                           ...prev,

@@ -28,8 +28,8 @@ beforeEach(() => {
   root = createRoot(host);
   client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   client.setQueryData(['actor'], { userId: 'admin', workspaceId: 'space-a', role: 'admin' });
-  client.setQueryData(['me'], { displayName: '测试账号', workspace: { name: '测试空间' } });
-  client.setQueryData(['studio-contexts'], { platformAdmin: true, currentWorkspaceId: 'space-a' });
+  client.setQueryData(['me', 'admin', 'space-a'], { displayName: '测试账号', workspace: { name: '测试空间' } });
+  client.setQueryData(['studio-contexts', 'admin', 'space-a'], { platformAdmin: true, currentWorkspaceId: 'space-a' });
 });
 afterEach(async () => {
   await act(async () => root.unmount());
@@ -49,7 +49,7 @@ async function flush(action?: () => void) {
 
 async function mount() {
   await flush(() => root.render(<QueryClientProvider client={client}>
-    <StudioSettings preferences={{ density: 'comfortable', motion: true }} onPreferences={vi.fn()}/>
+    <StudioSettings/>
   </QueryClientProvider>));
   await flush();
 }
@@ -61,7 +61,7 @@ function pendingResponse() {
 }
 
 it('工作空间管理员没有平台权限时看不到钩子，深链也不会读取配置', async () => {
-  client.setQueryData(['studio-contexts'], { platformAdmin: false, currentWorkspaceId: 'space-a' });
+  client.setQueryData(['studio-contexts', 'admin', 'space-a'], { platformAdmin: false, currentWorkspaceId: 'space-a' });
   await mount();
   expect(button('Hooks 钩子')).toBeUndefined();
   expect(toggle()).toBeNull();
@@ -85,7 +85,7 @@ it('从执行底座旁打开钩子，先读取设置，等待服务器确认后�
   await flush(() => toggle()!.click());
   expect(toggle()?.disabled).toBe(true);
   expect(toggle()?.getAttribute('aria-checked')).toBe('false');
-  expect(button('刷新')?.disabled).toBe(true);
+  expect(button('刷新')).toBeUndefined();
   expect(http.mock.calls[1]).toEqual([path, expect.objectContaining({
     method: 'PUT', body: JSON.stringify({ enabled: true, revision: 0 }),
   })]);
@@ -107,7 +107,8 @@ it('刷新显示服务器返回的底座、会话、运行和结束状态，平�
     { ...record, id: 'entry-3', status: 'cancelled', finishedAt },
   ] }));
   await mount();
-  await flush(() => button('刷新')!.click());
+  expect(host.querySelector('[aria-label="刷新"]')).toBeNull();
+  await flush(() => { void client.invalidateQueries({queryKey: ['settings', 'context-compaction']}); });
   const rows = host.querySelectorAll('tbody tr');
   expect(rows).toHaveLength(3);
   expect(rows[0].querySelector('time')?.dateTime).toBe(record.triggeredAt);
@@ -115,7 +116,7 @@ it('刷新显示服务器返回的底座、会话、运行和结束状态，平�
   expect(rows[1].textContent).toContain('AgentScope');
   expect(rows[1].textContent).toContain('失败');
   expect(rows[2].textContent).toContain('已取消');
-  await flush(() => client.setQueryData(['studio-contexts'], { platformAdmin: false, currentWorkspaceId: 'space-a' }));
+  await flush(() => client.setQueryData(['studio-contexts', 'admin', 'space-a'], { platformAdmin: false, currentWorkspaceId: 'space-a' }));
   expect(button('Hooks 钩子')).toBeUndefined();
   expect(toggle()).toBeNull();
   expect(host.textContent).not.toContain('session-1');
@@ -125,7 +126,10 @@ it.each(['读取', '修改'])('%s返回 403 时不再展示旧开关或旧记录
   http.mockResolvedValueOnce(Response.json(active))
     .mockResolvedValueOnce(Response.json({ error: 'PLATFORM_ADMIN_REQUIRED' }, { status: 403 }));
   await mount();
-  await flush(() => (action === '读取' ? button('刷新') : toggle())!.click());
+  await flush(() => {
+    if (action === '读取') void client.invalidateQueries({queryKey: ['settings', 'context-compaction']});
+    else toggle()!.click();
+  });
   expect(host.querySelector('[role="alert"]')?.textContent).toContain('平台管理员');
   expect(toggle()).toBeNull();
   expect(host.textContent).not.toContain('session-1');
@@ -170,7 +174,7 @@ it('切换工作空间时，前一空间迟到的写入回执不会覆盖新设�
     .mockResolvedValueOnce(Response.json({ ...initial, revision: 8 }));
   await mount();
   await flush(() => toggle()!.click());
-  await flush(() => client.setQueryData(['studio-contexts'], { platformAdmin: true, currentWorkspaceId: 'space-b' }));
+  await flush(() => client.setQueryData(['studio-contexts', 'admin', 'space-a'], { platformAdmin: true, currentWorkspaceId: 'space-b' }));
   await flush();
   await flush(() => saving.resolve(Response.json(active)));
   expect(toggle()?.getAttribute('aria-checked')).toBe('false');

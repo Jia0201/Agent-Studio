@@ -1,18 +1,21 @@
-import { useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRef, useState, type ReactNode } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Gauge, ListChecks, Search, ShieldCheck } from 'lucide-react';
-import { api, ApiError, type Actor } from '@/shared/api/client';
-import { Button, ErrorMessage, Input, RefreshButton, StudioQueryError } from '@/shared/ui';
+import { settingsApi } from './settingsApi';
+import { useNavigationGuard } from '@/features/studio/useNavigationGuard';
+import { ApiError, type Actor } from '@/shared/api/client';
+import { Button, ErrorMessage, Input, StudioQueryError } from '@/shared/ui';
 import './mcp-gateway-settings.css';
 
 type Endpoint = { endpoint: string; tools: string[] };
 const bindScopes = { loopback: '仅本机', any: '所有网络接口', specific: '指定地址' };
+type RateLimit = { enabled: boolean; revision: number; requestsPerSecond: number };
 type GatewayPolicy = {
   listener: {
     bindScope: keyof typeof bindScopes; port: number; maxThreads: number;
     maxConnections: number; connectionTimeoutMs: number;
   };
-  rateLimit: { enabled: false };
+  rateLimit: RateLimit | { enabled: false };
   limits: { timeoutMs: number; maxResponseBytes: number; maxCatalogTools: number };
   access: {
     exactEndpointMatch: true; httpsOnlyWithLoopbackException: true; followRedirects: false;
@@ -34,15 +37,23 @@ function validEndpoint(row: Endpoint) {
 const positive = (value: number, max = 2147483647) => Number.isInteger(value) && value > 0 && value <= max;
 const duration = (ms: number) => ms % 1000 ? ms + ' 毫秒' : ms / 1000 + ' 秒';
 
+function validLimit(value: GatewayPolicy['rateLimit']): value is RateLimit {
+  return !!value && 'revision' in value && Object.keys(value).length === 3 &&
+    Number.isInteger(value.revision) && value.revision >= 0 && value.revision <= 2147483647 &&
+    Number.isInteger(value.requestsPerSecond) && value.requestsPerSecond >= 0 && value.requestsPerSecond <= 1000000 &&
+    value.enabled === (value.requestsPerSecond > 0);
+}
+
 function checked(data: GatewayPolicy) {
   const listener = data?.listener;
   const access = data?.access;
   const limits = data?.limits;
-  if (!data || Object.keys(data).length !== 6 || data.rateLimit?.enabled !== false ||
+  const legacy = data?.rateLimit?.enabled === false && Object.keys(data.rateLimit).length === 1;
+  if (!data || Object.keys(data).length !== 6 || (!legacy && !validLimit(data.rateLimit)) ||
       !listener || Object.keys(listener).length !== 5 || typeof listener.bindScope !== 'string' ||
       !Object.hasOwn(bindScopes, listener.bindScope) || !positive(listener.port, 65535) ||
       !positive(listener.maxThreads) || !positive(listener.maxConnections) || !positive(listener.connectionTimeoutMs) ||
-      Object.keys(data.rateLimit).length !== 1 || !limits || Object.keys(limits).length !== 3 ||
+      !limits || Object.keys(limits).length !== 3 ||
       !Number.isInteger(limits.timeoutMs) || limits.timeoutMs < 1 || limits.timeoutMs > 30000 ||
       limits.maxResponseBytes !== 1048576 || limits.maxCatalogTools !== 128 ||
       !access || Object.keys(access).length !== 6 || access.exactEndpointMatch !== true ||
@@ -95,13 +106,13 @@ function GatewayAllowlist({ endpoints, approvedHttpToolCount }: GatewayPolicy) {
   </section>;
 }
 
-function GatewayRules({ data }: { data: GatewayPolicy }) {
+function GatewayRules({ data, children }: { data: GatewayPolicy; children: ReactNode }) {
   const { port, bindScope, maxThreads, maxConnections, connectionTimeoutMs } = data.listener;
   const { timeoutMs, maxCatalogTools, maxResponseBytes } = data.limits;
   return <>
     <section className="gateway-rule" aria-label="限流规则">
       <h3><Gauge aria-hidden="true"/>限流规则</h3>
-      <p>当前未启用按时间窗口的请求频率限制。HTTP 工具的超时时间由各工具单独设置。</p>
+      {children}
       <dl className="gateway-limits">
         <div><dt>HTTP 工作线程上限</dt><dd>{maxThreads} 个</dd></div>
         <div><dt>同时连接上限</dt><dd>{maxConnections} 个</dd></div>
@@ -115,11 +126,11 @@ function GatewayRules({ data }: { data: GatewayPolicy }) {
       <h3><ShieldCheck aria-hidden="true"/>访问规则</h3>
       <dl className="gateway-access">
         <div><dt>监听范围</dt><dd>{bindScopes[bindScope]} · 端口 {port}</dd></div>
-        <div><dt>管理权限</dt><dd>仅平台管理员可查看规则。内部管理请求须通过平台服务认证。</dd></div>
-        <div><dt>调用范围</dt><dd>Agent 调用匹配租户、工作空间、应用与固定版本。调试调用使用独立授权。</dd></div>
-        <div><dt>传输安全</dt><dd>仅允许 HTTPS，指定回环地址可使用 HTTP。禁止跟随重定向。</dd></div>
-        <div><dt>端点匹配</dt><dd>远程 MCP 须精确匹配白名单。HTTP 工具也可按源匹配协议、主机和端口。</dd></div>
-        <div><dt>工具授权</dt><dd>只允许调用经网关独立批准的只读工具。</dd></div>
+        <div><dt>管理权限</dt><dd>平台管理员 · 平台服务认证</dd></div>
+        <div><dt>调用范围</dt><dd>按租户、空间、应用和版本授权，调试单独授权。</dd></div>
+        <div><dt>传输安全</dt><dd>HTTPS，指定本机地址可用 HTTP。禁止跟随重定向。</dd></div>
+        <div><dt>端点匹配</dt><dd>MCP 精确匹配地址，HTTP 工具可按源匹配。</dd></div>
+        <div><dt>工具授权</dt><dd>仅限网关已批准的只读工具</dd></div>
       </dl>
     </section>
     <GatewayAllowlist {...data}/>
@@ -137,23 +148,91 @@ function gatewayError(error: unknown) {
   return '未能确认 MCP 网关规则。请检查平台和 MCP 网关是否都已提供规则查询接口。';
 }
 
-export function McpGatewaySettings({ workspaceId }: { workspaceId?: string }) {
-  const actor = useQueryClient().getQueryData<Actor>(['actor']);
-  const query = useQuery({
-    queryKey: ['settings', 'mcp-gateway', actor?.userId, workspaceId ?? actor?.workspaceId],
-    queryFn: async ({ signal }) => checked(await api<GatewayPolicy>('/studio/mcp-gateway/policy', { signal, cache: 'no-store' })),
-    retry: false, gcTime: 0, staleTime: 0,
+async function saveLimit(change: Pick<RateLimit, 'revision' | 'requestsPerSecond'>) {
+  const result = await settingsApi<RateLimit>('/studio/mcp-gateway/rate-limit', {
+    method: 'PUT', body: JSON.stringify(change),
   });
-  const denied = query.error instanceof ApiError && query.error.code === 'PLATFORM_ADMIN_REQUIRED';
-  const refresh = () => query.refetch();
+  if (!validLimit(result) || result.revision !== change.revision + 1 ||
+      result.requestsPerSecond !== change.requestsPerSecond) throw new Error('未能确认保存结果。');
+  return result;
+}
+
+export function McpGatewaySettings({ workspaceId }: { workspaceId?: string }) {
+  const client = useQueryClient();
+  const actor = client.getQueryData<Actor>(['actor']);
+  const queryKey = ['settings', 'mcp-gateway', actor?.userId, workspaceId ?? actor?.workspaceId];
+  const [draft, setDraft] = useState<{ revision: number; value: string }>();
+  const inFlight = useRef(false);
+  const save = useMutation({ mutationFn: saveLimit, retry: false, gcTime: 0 });
+  const revoked = save.error instanceof ApiError && [401, 403].includes(save.error.status);
+  const query = useQuery({
+    queryKey, enabled: !revoked,
+    queryFn: async ({ signal }) => checked(await settingsApi<GatewayPolicy>('/studio/mcp-gateway/policy', { signal })),
+    retry: false, gcTime: 0, staleTime: 0,
+    // Recheck an old read-only policy when returning after a gateway upgrade.
+    refetchOnWindowFocus: ({state}) => !!state.data && !validLimit(state.data.rateLimit),
+    refetchOnReconnect: ({state}) => !!state.data && !validLimit(state.data.rateLimit),
+  });
+  const denied = revoked || (query.error instanceof ApiError && query.error.code === 'PLATFORM_ADMIN_REQUIRED');
+  const rate = query.data && validLimit(query.data.rateLimit) ? query.data.rateLimit : undefined;
+  const value = draft?.value ?? String(rate?.requestsPerSecond ?? 0);
+  const valid = /^\d+$/.test(value) && Number(value) <= 1000000;
+  const dirty = !!rate && (!valid || Number(value) !== rate.requestsPerSecond);
+  const conflict = save.error instanceof ApiError && save.error.status === 409;
+  const busy = query.isFetching || save.isPending;
+  const guard = useNavigationGuard(dirty && !denied);
+  const refresh = async () => {
+    const latest = await query.refetch();
+    if (latest.isSuccess) {
+      setDraft(undefined);
+      save.reset();
+    }
+  };
+
+  function submit() {
+    if (!rate || !valid || !dirty || busy || inFlight.current || save.isError) return;
+    inFlight.current = true;
+    save.mutate({ revision: draft?.revision ?? rate.revision, requestsPerSecond: Number(value) }, {
+      onSuccess(result) {
+        client.setQueryData<GatewayPolicy>(queryKey, old => old && { ...old, rateLimit: result });
+        setDraft(undefined);
+      },
+      onSettled() { inFlight.current = false; },
+    });
+  }
   return <section className="mcp-gateway-settings" aria-label="MCP 网关">
     <header>
-      <h2>MCP 网关 <span className="studio-status">只读</span></h2>
-      {!query.error && <RefreshButton busy={query.isFetching} onRefresh={refresh}/>}
+      <h2>MCP 网关{query.data && !denied && !rate && <span className="studio-status">只读</span>}</h2>
     </header>
     {denied ? <ErrorMessage message="只有平台管理员可以查看 MCP 网关规则。"/> :
       query.error ? <StudioQueryError error={gatewayError(query.error)} retry={refresh} busy={query.isFetching}/> :
       !query.data || !query.isFetchedAfterMount ? <p role="status">正在读取 MCP 网关规则…</p> :
-      <GatewayRules data={query.data}/>}
+      <GatewayRules data={query.data}>
+        {rate ? <form className="mcp-limit-form" aria-label="MCP 限流策略" onSubmit={event => {
+          event.preventDefault();
+          submit();
+        }}>
+          <label htmlFor="mcp-rps">每秒请求上限</label>
+          <div>
+            <Input id="mcp-rps" inputMode="numeric" value={value} disabled={busy || save.isError}
+              aria-invalid={!valid} aria-describedby="mcp-rps-hint" onChange={event => {
+                save.reset();
+                setDraft({ revision: rate.revision, value: event.target.value });
+              }}/>
+            <span>次 / 秒</span>
+            <Button type="submit" variant="default" disabled={busy || !valid || !dirty || save.isError}>
+              {save.isPending ? '保存中…' : '保存策略'}
+            </Button>
+            {save.isError ? <Button type="button" disabled={busy} onClick={refresh}>核对策略</Button> :
+              dirty ? <Button type="button" disabled={busy} onClick={() => setDraft(undefined)}>撤销修改</Button> :
+              save.isSuccess && <span role="status">策略已保存</span>}
+          </div>
+          <small id="mcp-rps-hint" role={valid ? undefined : 'alert'}>
+            {valid ? '所有空间的 MCP 工具调用和调试共用上限，按自然秒计数。填 0 不限流。' : '请输入 0 至 1000000 的整数。'}
+          </small>
+          {save.isError && <ErrorMessage message={conflict ? '策略已被更新，请核对最新值。' : '未能确认保存结果，请核对当前策略。'}/>}
+        </form> : <p>请求频率限制未启用。升级网关和平台后可设置每秒请求上限。</p>}
+      </GatewayRules>}
+    {guard}
   </section>;
 }

@@ -323,10 +323,12 @@ it('统一模型管理页面不含厂商与凭据标签，支持快捷预设与�
   expect(lookup.apiKey === token).toBe(true);
   expect(lookup.profileId).toBe('default');
   expect(findButton('添加 0 个模型').disabled).toBe(true);
-  expect(search?.placeholder).toBe('搜索 1 个模型的 ID');
+  expect(search?.placeholder).toBe('搜索 2 个模型的 ID 或能力');
   expect(document.body.textContent).not.toContain('暂不支持');
-  expect(document.body.textContent).not.toContain('not-supported');
+  expect(document.body.textContent).toContain('not-supported');
   await flush(() => setInput('搜索模型 ID', 'not-supported'));
+  expect(document.querySelectorAll('.preset-model-row')).toHaveLength(1);
+  await flush(() => setInput('搜索模型 ID', 'absent'));
   expect(document.body.textContent).toContain('没有匹配的模型');
   expect(document.querySelector('.preset-model-row')).toBeNull();
   await flush(() => setInput('搜索模型 ID', 'NEXT'));
@@ -359,6 +361,7 @@ it('统一模型管理页面不含厂商与凭据标签，支持快捷预设与�
   await flush(() => {
     setInput('模型名称', '自定义中转模型');
     setInput('模型 ID', 'gpt-4.1');
+    setInput('上下文窗口（Token）', '131072');
     setInput('接口地址', 'https://relay.example.com/v1');
     setInput('API Key', customToken);
   });
@@ -370,6 +373,7 @@ it('统一模型管理页面不含厂商与凭据标签，支持快捷预设与�
   expect(createCall?.body).toMatchObject({
     name: '自定义中转模型',
     model: 'gpt-4.1',
+    contextWindow: 131072,
     protocol: 'openai',
     baseUrl: 'https://relay.example.com/v1',
     apiKey: customToken,
@@ -431,6 +435,7 @@ it('支持测试连通、编辑（留空保留原密钥）与确认删除模型'
   // Edit model without re-entering API key
   await flush(() => findButton('编辑').click());
   await flush(() => setInput('模型名称', '主力模型 v2'));
+  await flush(() => setInput('上下文窗口（Token）', '8192'));
   await flush(() => findButton('保存修改').click());
 
   const editCall = requests.find(
@@ -438,7 +443,7 @@ it('支持测试连通、编辑（留空保留原密钥）与确认删除模型'
       item.url === `/api/deployments/${customDeployment.id}` &&
       item.method === 'PUT'
   );
-  expect(editCall?.body).toMatchObject({ name: '主力模型 v2' });
+  expect(editCall?.body).toMatchObject({ name: '主力模型 v2', contextWindow: 8192 });
   expect((editCall?.body as Record<string, unknown>).apiKey).toBeUndefined();
 
   // Delete model with confirmation
@@ -568,11 +573,50 @@ it('按百炼线路获取模型，修改业务空间或线路后清空选择并�
   expect(imported.credentialId).toBeUndefined();
 });
 
-it.each([
-  { scenario: '厂商返回空列表', models: [] },
-  { scenario: '所有模型都未适配', models: [{ id: 'not-supported', operations: [] }] },
-])('$scenario 时不提供历史候选，禁用搜索并允许刷新', { timeout: 20000 }, async ({ models }) => {
-  discover = () => Response.json({ models });
+it('百炼按型号、分隔符和能力联想，保留跨搜索的选择', { timeout: 20000 }, async () => {
+  discover = () => Response.json({ models: [
+    { id: 'qwen-max', operations: ['chat'] },
+    { id: 'text-embedding-v4', operations: ['embedding'] },
+    { id: 'gte-rerank-v2', operations: ['rerank'] },
+    { id: 'vendor-special', operations: [] },
+  ] });
+  await openVendor('Qwen');
+  await fillKey();
+  const ids = () => [...document.querySelectorAll('.preset-model-row strong')].map(row => row.textContent);
+  await flush(() => setInput('搜索模型 ID', 'E'));
+  expect(ids()[0]).toBe('text-embedding-v4');
+  await flush(() => setInput('搜索模型 ID', 'Text'));
+  expect(ids()[0]).toBe('text-embedding-v4');
+  await flush(() => setInput('搜索模型 ID', '向量'));
+  expect(ids()).toEqual(['text-embedding-v4']);
+  await flush(() => checkbox('text-embedding-v4').click());
+  await flush(() => setInput('搜索模型 ID', 'Re Rank'));
+  expect(ids()).toEqual(['gte-rerank-v2']);
+  await flush(() => findButton('全选搜索结果').click());
+  await flush(() => setInput('搜索模型 ID', ''));
+  expect(ids()[0]).toBe('qwen-max');
+  expect(lookups()).toHaveLength(1);
+  await flush(() => findButton('添加 2 个模型').click());
+  expect(requests.find(r => r.url.endsWith('/qwen/import'))?.body).toMatchObject({
+    modelIds: ['text-embedding-v4', 'gte-rerank-v2'],
+  });
+});
+
+it('未识别型号可以选择厂商接入能力，不能静默按聊天导入', { timeout: 20000 }, async () => {
+  discover = () => Response.json({ models: [{ id: 'future', operations: [] }] });
+  await openVendor();
+  await fillKey();
+  await flush(() => checkbox('future').click());
+  expect(findButton('请选择接入能力').disabled).toBe(true);
+  await choose('future 接入能力', '文本／视觉');
+  await flush(() => findButton('添加 1 个模型').click());
+  expect(requests.find(r => r.url.endsWith('/deepseek/import'))?.body).toMatchObject({
+    modelIds: ['future'], routeChoices: { future: 'chat' },
+  });
+});
+
+it('厂商返回空列表时禁用搜索并允许刷新', { timeout: 20000 }, async () => {
+  discover = () => Response.json({ models: [] });
   await openVendor();
   await fillKey();
   expect(document.body.textContent).toContain('厂商未返回可用模型');
@@ -595,8 +639,8 @@ it('单次最多添加 100 个模型，批量选择遵循搜索范围并排除�
   await flush(() => setInput('搜索模型 ID', 'batch'));
   await flush(() => findButton('全选搜索结果').click());
   expect(findButton('添加 100 个模型').disabled).toBe(false);
-  expect(document.querySelectorAll('.preset-model-row')).toHaveLength(100);
-  expect(document.body.textContent).not.toContain('batch-other');
+  expect(document.querySelectorAll('.preset-model-row')).toHaveLength(101);
+  expect(document.body.textContent).toContain('batch-other');
   await flush(() => setInput('搜索模型 ID', ''));
   expect(checkbox('extra').disabled).toBe(true);
   await flush(() => checkbox('batch-0').click());

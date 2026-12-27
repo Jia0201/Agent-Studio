@@ -1,7 +1,16 @@
 /* Shared interaction states. Requests and business state never wait for motion. */
-:root{--motion-fast:100ms;--motion-panel:180ms;--motion-ease:cubic-bezier(.2,0,0,1)}
-.btn,.as-button,.select-trigger,.studio-nav a,[role=tab],.rw-name{transition:background-color var(--motion-fast),border-color var(--motion-fast),color var(--motion-fast),box-shadow var(--motion-fast),transform var(--motion-fast)}
-:is(.btn,.as-button,.select-trigger):not(:disabled):not([aria-disabled=true]):active{transform:translateY(1px);filter:brightness(.96)}
+:root {
+  --motion-fast: 100ms;
+  --motion-panel: 180ms;
+  --motion-enter: 240ms;
+  --motion-ease: cubic-bezier(.2,0,0,1);
+  --motion-spring: cubic-bezier(.2,.8,.2,1);
+}
+.btn,.as-button,.select-trigger,.studio-nav a,[role=tab],.rw-name{transition:background-color var(--motion-fast),border-color var(--motion-fast),color var(--motion-fast),box-shadow var(--motion-fast),transform var(--motion-fast),translate var(--motion-fast)}
+@media(prefers-reduced-motion:no-preference){
+  html:not([data-studio-motion=off]) :is(.btn,.as-button,.select-trigger):not(:disabled,[aria-disabled=true],.studio-card-open-btn):active{translate:0 1px;filter:brightness(.96)}
+  html:not([data-studio-motion=off]) .studio-nav a:not([aria-disabled=true]):active{transform:translateY(1px);filter:brightness(.96)}
+}
 :is(button,a,[role=separator],summary):focus-visible{outline:2px solid #737373;outline-offset:3px}
 .button-states{display:grid;align-items:center;justify-items:center;min-width:0}
 .button-states>span{grid-area:1/1;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
@@ -9,16 +18,13 @@
 .button-progress[aria-hidden=true]::after{content:attr(data-loading-label)}
 .button-progress svg{animation:interaction-spin .8s linear infinite}
 .btn[aria-busy=true]{cursor:progress}
-.dialog-overlay,.dialog-content{animation:interaction-fade var(--motion-panel) var(--motion-ease)}
-.dialog-content[data-state=closed],.dialog-overlay[data-state=closed]{animation:interaction-out var(--motion-fast) var(--motion-ease)}
-.popover-content[data-state=closed]{animation:interaction-out var(--motion-fast) var(--motion-ease)}
 .select-trigger[aria-expanded=true]>svg{transform:rotate(180deg)}
 .select-trigger>svg{transition:transform var(--motion-fast) var(--motion-ease)}
 :is(.studio-app-card,.as-app-card,.rw-card,.ex-experience-card,.prompt-card,.provider-card){transition:border-color var(--motion-fast),box-shadow var(--motion-fast),background-color var(--motion-fast)}
 :is(.studio-app-card,.rw-card,.prompt-card,.provider-card):focus-within{border-color:#929292}
 :is(.as-segment,.studio-tab-group,.rw-segmented,.ob-tabs,.mh-tabs) :is(button,a){transition:background-color var(--motion-fast),color var(--motion-fast),box-shadow var(--motion-fast)}
 details>summary{cursor:pointer}details[open]::details-content{animation:interaction-fade var(--motion-fast) var(--motion-ease)}
-:is(.form-error,.rw-feedback,.ex-inline-message,.as-save-notice,.toast,.connection-error){animation:interaction-fade var(--motion-fast) var(--motion-ease)}
+:is(.form-error,.rw-feedback,.ex-inline-message,.as-save-notice,.toast,.studio-query-error){animation:interaction-fade var(--motion-fast) var(--motion-ease)}
 .query-update,.action-status{display:inline-flex;align-items:center;gap:6px;color:#747474;font-size:12px}
 .query-update svg,.action-status svg{width:14px;height:14px;animation:interaction-spin .8s linear infinite}
 .submission-notice{margin-top:6px;font-size:12px;color:#747474}.submission-notice[data-state=failed]{color:#a44545}.submission-notice[data-state=unknown]{color:#946115}

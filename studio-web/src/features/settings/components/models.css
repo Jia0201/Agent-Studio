@@ -20,6 +20,8 @@
   flex-direction: column;
   gap: 18px;
 }
+.models-container:has(> .studio-query-error) { min-height: 100%; }
+.models-container > .studio-query-error { margin: auto; }
 
 .models-toolbar {
   display: flex;
@@ -679,6 +681,23 @@
 
 .preset-model-row:hover {
   background: #fafafa;
+}
+
+.preset-model-option {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  gap: 10px;
+  cursor: inherit;
+}
+
+.preset-model-row > .select-trigger {
+  width: auto;
+  max-width: 48%;
+  height: 26px;
+  padding-inline: 8px;
+  font-size: 12px;
 }
 
 .preset-model-row input[type='checkbox'] {

@@ -8,15 +8,16 @@ type ModePickerProps<T extends string> = {
   choices: Record<T, { label: string; help: string; icon: LucideIcon }>;
   onChange: (value: T) => void;
   disabled?: boolean;
-  prefix: string;
+  prefix?: string;
   title: string;
-  footer: string;
+  hideTitle?: boolean;
+  footer?: string;
   triggerLabel?: string;
   className?: string;
 };
 
 export function ModePicker<T extends string>({
-  mode, choices, onChange, disabled, prefix, title, footer, triggerLabel, className = '',
+  mode, choices, onChange, disabled, prefix, title, hideTitle, footer, triggerLabel, className = '',
 }: ModePickerProps<T>) {
   const [open, setOpen] = useState(false);
   const selected = useRef<HTMLButtonElement>(null);
@@ -25,7 +26,7 @@ export function ModePicker<T extends string>({
     <PopoverTrigger asChild>
       <button type="button" disabled={disabled} className={('ab-mode ' + className).trim()} data-mode={mode}
         aria-label={triggerLabel ?? title + '，' + label} aria-description={triggerLabel ? label : undefined}>
-        <Icon aria-hidden="true"/>{prefix} · {label}<ChevronDown aria-hidden="true"/>
+        <Icon aria-hidden="true"/>{prefix ? prefix + ' · ' : ''}{label}<ChevronDown aria-hidden="true"/>
       </button>
     </PopoverTrigger>
     <PopoverContent align="start" side="top" collisionPadding={12} className="ab-mode-list"
@@ -40,7 +41,7 @@ export function ModePicker<T extends string>({
           : (index + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length;
         buttons[next]?.focus();
       }}>
-      <strong>{title}</strong>
+      {!hideTitle && <strong>{title}</strong>}
       {(Object.keys(choices) as T[]).map(key => {
         const { icon: ChoiceIcon, label, help } = choices[key];
         return <button type="button" key={key} ref={key === mode ? selected : undefined}
@@ -49,7 +50,7 @@ export function ModePicker<T extends string>({
           {key === mode && <Check aria-hidden="true"/>}
         </button>;
       })}
-      <p>{footer}</p>
+      {footer && <p>{footer}</p>}
     </PopoverContent>
   </Popover>;
 }

@@ -5,8 +5,8 @@ import { api, ApiError, post } from '@/shared/api/client';
 import { clientUuid } from '@/shared/lib/uuid';
 import { Button, ErrorMessage, Field, Input, Select } from '@/shared/ui';
 import type { CatalogProvider } from '../types';
+import { searchModels, type LiveModel } from '../modelSearch';
 
-type Model = { id: string; operations: Operation[] };
 type Identity = { profileId: string; apiKey: string; workspaceId?: string };
 type Lookup = { identity: Identity; delay: number };
 const limit = 100;
@@ -56,7 +56,8 @@ export function LiveProviderModels({
   const [fields, setFields] = useState(blank);
   const [lookup, setLookup] = useState<Lookup>();
   const [loading, setLoading] = useState(false);
-  const [models, setModels] = useState<Model[]>();
+  const [models, setModels] = useState<LiveModel[]>();
+  const [choices, setChoices] = useState(new Map<string, string>());
   const [selected, setSelected] = useState<string[]>([]);
   const [search, setSearch] = useState('');
   const [error, setError] = useState('');
@@ -67,6 +68,7 @@ export function LiveProviderModels({
     const { identity, error } = validate(next);
     setFields(next);
     setModels(undefined);
+    setChoices(new Map());
     setSelected([]);
     setSearch('');
     setError(error ?? '');
@@ -81,7 +83,7 @@ export function LiveProviderModels({
     const fetchModels = async () => {
       if (signal.aborted) return;
       try {
-        const result = await api<{ models: Model[] }>(`${path}/models`, {
+        const result = await api<{ models: LiveModel[] }>(`${path}/models`, {
           method: 'POST',
           body: JSON.stringify(lookup.identity),
           signal,
@@ -92,7 +94,7 @@ export function LiveProviderModels({
           setError(messages.MODEL_DIRECTORY_INVALID);
           return;
         }
-        setModels(result.models.filter(({ operations }) => operations.length > 0));
+        setModels(result.models);
       } catch (cause) {
         if (!signal.aborted) setError(failure(cause, '获取模型列表失败，请检查网络后重试。'));
       } finally {
@@ -106,7 +108,9 @@ export function LiveProviderModels({
     };
   }, [lookup, path]);
 
-  const canSave = !busy && !!lookup && !!models && selected.length > 0 && selected.length <= limit;
+  const checked = new Set(selected);
+  const needsRoute = models?.some(({ id, operations }) => checked.has(id) && !operations.length && !choices.has(id));
+  const canSave = !busy && !!lookup && !needsRoute && !!models && selected.length > 0 && selected.length <= limit;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -115,8 +119,10 @@ export function LiveProviderModels({
     setBusy(true);
     setError('');
     try {
+      const manual = [...choices].filter(([id]) => checked.has(id));
       const result = await post<{ deploymentIds: string[] }>(`${path}/import`, {
         source: 'live', ...lookup.identity, modelIds: selected, idempotencyKey: idempotencyKey.current,
+        ...(manual.length ? { routeChoices: Object.fromEntries(manual) } : {}),
       });
       edit(blank);
       await onSaved(`已添加 ${result.deploymentIds.length} 个 ${provider.name} 模型`);
@@ -136,9 +142,9 @@ export function LiveProviderModels({
   }
 
   const query = search.trim().toLowerCase();
-  const visible = models?.filter(({ id }) => id.toLowerCase().includes(query)) ?? [];
-  const eligible = visible.map(({ id }) => id);
-  const checked = new Set(selected);
+  const visible = searchModels(models ?? [], query);
+  const routes = provider.routes.filter(route => route.runtimeStatus === 'implemented-unverified');
+  const eligible = visible.filter(({ id, operations }) => operations.length || choices.has(id)).map(({ id }) => id);
   const all = eligible.length > 0 && eligible.every((id) => checked.has(id));
   const combined = new Set([...selected, ...eligible]);
 
@@ -175,7 +181,7 @@ export function LiveProviderModels({
               <span className="search-field">
                 <Search aria-hidden="true" />
                 <Input aria-label="搜索模型 ID" type="search" disabled={!models?.length}
-                  placeholder={models?.length ? `搜索 ${models.length} 个模型的 ID` : '按模型 ID 搜索'}
+                  placeholder={models?.length ? `搜索 ${models.length} 个模型的 ID 或能力` : '按模型 ID 或能力搜索'}
                   value={search} onChange={(event) => setSearch(event.target.value)}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter') event.preventDefault();
@@ -206,18 +212,40 @@ export function LiveProviderModels({
               {visible.length ? (
                 <div className="preset-model-list" role="group" aria-label="可选模型">
                   {visible.map(({ id, operations }) => (
-                    <label key={id} className="preset-model-row">
+                    <div key={id} className="preset-model-row">
+                      <label className="preset-model-option">
                       <input type="checkbox" aria-label={id} checked={checked.has(id)}
                         disabled={!checked.has(id) && selected.length >= limit}
                         onChange={(event) => select(event.target.checked ? [...selected, id]
                           : selected.filter((item) => item !== id))} />
                       <span className="preset-model-row-info"><strong>{id}</strong></span>
-                      <span className="preset-model-row-ops">
+                      {!!operations.length && <span className="preset-model-row-ops">
                         {operations.map((op) => (
                           <span key={op}>{operationLabels[op]}</span>
                         ))}
-                      </span>
-                    </label>
+                      </span>}
+                      </label>
+                      {!operations.length && (
+                        <Select aria-label={`${id} 接入能力`} value={choices.get(id) ?? ''}
+                          disabled={!checked.has(id) && selected.length >= limit}
+                          onValueChange={route => {
+                            const next = new Map(choices);
+                            if (route) next.set(id, route);
+                            else next.delete(id);
+                            setChoices(next);
+                            select(route ? [...new Set([...selected, id])] : selected.filter(item => item !== id));
+                          }}>
+                          <option value="">选择能力</option>
+                          {routes.map(route => (
+                            <option key={route.id} value={route.id}>
+                              {route.operations.map(op => operationLabels[op as Operation]).join('、')}
+                              {routes.some(other => other.id !== route.id && other.operations[0] === route.operations[0])
+                                ? ` · ${route.id}` : ''}
+                            </option>
+                          ))}
+                        </Select>
+                      )}
+                    </div>
                   ))}
                 </div>
               ) : (
@@ -236,7 +264,7 @@ export function LiveProviderModels({
         <Button disabled={busy} onClick={onCancel}>取消</Button>
         <Button type="submit" form="preset-model-form" variant="default"
           loading={busy} loadingLabel="添加中…" disabled={!canSave}>
-          <Plus />添加 {selected.length} 个模型
+          {needsRoute ? '请选择接入能力' : <><Plus />添加 {selected.length} 个模型</>}
         </Button>
       </footer>
     </>

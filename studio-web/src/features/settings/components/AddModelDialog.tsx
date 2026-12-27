@@ -46,6 +46,7 @@ import {
 } from '../types';
 import { EndpointFields } from './EndpointFields';
 import { LiveProviderModels } from './LiveProviderModels';
+import { modelFilters } from '../useModelDirectory';
 
 type AddMode = 'preset' | 'custom';
 
@@ -72,6 +73,7 @@ export function AddModelDialog({
   // Custom model form state
   const [name, setName] = useState('');
   const [modelId, setModelId] = useState('');
+  const [contextWindow, setContextWindow] = useState('');
   const [protocol, setProtocol] = useState<Protocol>('openai');
   const [baseUrl, setBaseUrl] = useState(PROTOCOLS[0].url);
   const [apiKey, setApiKey] = useState('');
@@ -99,6 +101,7 @@ export function AddModelDialog({
     setSelectedPreset(undefined);
     setName('');
     setModelId('');
+    setContextWindow('');
     setProtocol('openai');
     setBaseUrl(PROTOCOLS[0].url);
     setApiKey('');
@@ -115,8 +118,8 @@ export function AddModelDialog({
   const presetCards = useMemo(() => {
     const q = search.trim().toLowerCase();
     return catalog?.providers.filter((provider) =>
-      `${provider.name} ${provider.id}`.toLowerCase().includes(q) &&
-      (!capability || catalogOperations(provider).includes(capability))
+      [provider.name, provider.id, ...catalogOperations(provider)].some(value => value.toLowerCase().includes(q)) &&
+      (!capability || catalogOperations(provider).some(op => op === capability || (op === 'asr' && capability === 'tts')))
     ) ?? [];
   }, [catalog, search, capability]);
 
@@ -148,6 +151,7 @@ export function AddModelDialog({
       await post('/deployments', {
         name: name.trim(),
         model: modelId.trim(),
+        ...(operations.includes('chat') && contextWindow && { contextWindow: Number(contextWindow) }),
         protocol,
         baseUrl: baseUrl.trim(),
         apiKey: apiKey.trim(),
@@ -173,6 +177,7 @@ export function AddModelDialog({
   return (
     <Dialog open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
       <DialogContent
+        presentation="sheet"
         className="add-model-dialog"
         aria-describedby={undefined}
       >
@@ -258,10 +263,9 @@ export function AddModelDialog({
                 onChange={(event) => setCapability(event.target.value)}
               >
                 <option value="">全部能力</option>
-                <option value="chat">语言</option>
-                <option value="image">图像</option>
-                <option value="image-edit">图像编辑</option>
-                <option value="video">视频</option>
+                {modelFilters.filter(({ id }) => id && catalog?.providers.some(provider =>
+                  catalogOperations(provider).some(op => op === id || (op === 'asr' && id === 'tts'))
+                )).map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
               </Select>
             </div>
             <ErrorMessage message={catalogError} />
@@ -391,6 +395,20 @@ export function AddModelDialog({
                     onChange={(event) => setModelId(event.target.value)}
                   />
                 </Field>
+                {operations.includes('chat') && (
+                  <Field label="上下文窗口（Token）">
+                    <Input
+                      aria-label="上下文窗口（Token）"
+                      type="number"
+                      min={1}
+                      max={2147483647}
+                      step={1}
+                      placeholder="可选，按实际部署容量填写"
+                      value={contextWindow}
+                      onChange={(event) => setContextWindow(event.target.value)}
+                    />
+                  </Field>
+                )}
                 <Field label="接口协议">
                   <Select
                     aria-label="接口协议"

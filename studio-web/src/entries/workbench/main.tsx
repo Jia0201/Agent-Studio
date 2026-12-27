@@ -1,6 +1,7 @@
 import { createRoot, type Root } from 'react-dom/client';
 import { BrowserRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { WorkbenchErrorBoundary } from '@/shared/ui/WorkbenchErrorBoundary';
 import { App } from './App';
 import './styles';
 
@@ -25,9 +26,11 @@ const root =
 window.__aiStudioRoot = root;
 
 root.render(
-  <QueryClientProvider client={queryClient}>
-    <BrowserRouter>
-      <App />
-    </BrowserRouter>
-  </QueryClientProvider>
+  <WorkbenchErrorBoundary>
+    <QueryClientProvider client={queryClient}>
+      <BrowserRouter>
+        <App />
+      </BrowserRouter>
+    </QueryClientProvider>
+  </WorkbenchErrorBoundary>
 );

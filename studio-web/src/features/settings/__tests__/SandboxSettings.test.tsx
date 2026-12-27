@@ -25,8 +25,8 @@ beforeEach(() => {
   root = createRoot(host);
   client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   client.setQueryData(['actor'], { userId: 'admin', workspaceId: 'space-a', role: 'admin' });
-  client.setQueryData(['me'], { displayName: '测试账号', workspace: { name: '测试空间' } });
-  client.setQueryData(['studio-contexts'], { platformAdmin: true, currentWorkspaceId: 'space-a' });
+  client.setQueryData(['me', 'admin', 'space-a'], { displayName: '测试账号', workspace: { name: '测试空间' } });
+  client.setQueryData(['studio-contexts', 'admin', 'space-a'], { platformAdmin: true, currentWorkspaceId: 'space-a' });
 });
 afterEach(async () => {
   await act(async () => root.unmount());
@@ -42,11 +42,11 @@ async function settle(action: () => void) {
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
 }
 const mount = () => settle(() => root.render(<QueryClientProvider client={client}>
-  <StudioSettings preferences={{ density: 'comfortable', motion: true }} onPreferences={vi.fn()}/>
+  <StudioSettings/>
 </QueryClientProvider>));
 
 it('非平台管理员访问深链不会读取或显示沙箱设置', async () => {
-  client.setQueryData(['studio-contexts'], { platformAdmin: false, currentWorkspaceId: 'space-a' });
+  client.setQueryData(['studio-contexts', 'admin', 'space-a'], { platformAdmin: false, currentWorkspaceId: 'space-a' });
   await mount();
   expect(button('Sandbox 沙箱')).toBeUndefined();
   expect(http).not.toHaveBeenCalled();
@@ -59,12 +59,13 @@ it('管理员可以查看并刷新当前空间的限制，权限撤销后不显�
   expect(button('Hooks 钩子')?.nextElementSibling).toBe(button('Sandbox 沙箱'));
   expect(button('Sandbox 沙箱')?.getAttribute('aria-pressed')).toBe('true');
   const panel = host.querySelector('[aria-label="Sandbox 沙箱"]')!;
-  expect(panel.querySelectorAll('button')).toHaveLength(1);
+  expect(panel.querySelector('button')).toBeNull();
   expect(panel.querySelector('[role="switch"],input,select')).toBeNull();
-  for (const text of ['仅执行时隔离', '空间脚本策略', '禁止联网', '15 秒', '32 KiB']) {
+  for (const text of ['仅脚本', '空间脚本策略', '禁止联网', '15 秒', '32 KiB']) {
     expect(panel.textContent).toContain(text);
   }
-  await settle(() => button('刷新')!.click());
+  expect(host.querySelector('[aria-label="刷新"]')).toBeNull();
+  await settle(() => { void client.invalidateQueries({queryKey: ['settings', 'sandbox']}); });
   expect(http.mock.calls.map(([path, init]) => [path, init?.method ?? 'GET', init?.cache]))
     .toEqual(Array(2).fill(['/api/settings/sandbox', 'GET', 'no-store']));
   expect(panel.querySelector('[role="alert"]')?.textContent).toContain('权限');
@@ -76,8 +77,8 @@ it.each([[null, '未获取'], ['required', '模式不一致'], ['execution', '�
     http.mockResolvedValueOnce(Response.json({ ...active, gatewayMode, effectiveMode: null, gatewayScripts: null }));
     await mount();
     expect(host.querySelector('[aria-label="隔离模式"] h3')?.textContent).toBe(message);
-    expect(host.textContent).toContain('平台配置仅执行时隔离');
-    if (gatewayMode === 'required') expect(host.textContent).toContain('网关模式整会话隔离');
+    expect(host.textContent).toContain('平台配置仅脚本');
+    if (gatewayMode === 'required') expect(host.textContent).toContain('网关模式整个会话');
   },
 );
 

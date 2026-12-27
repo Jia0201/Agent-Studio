@@ -2,7 +2,7 @@ import type {Page} from '@playwright/test';
 export const appId='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',modelId='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',homeId='cccccccc-cccc-4ccc-8ccc-cccccccccccc',sessionId='dddddddd-dddd-4ddd-8ddd-dddddddddddd',runId='eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 export const longName='企业售后服务协作团队👩🏽‍💻特别长的完整名称';
 export async function uiFixture(page:Page){
- const control={failSave:false,status:'succeeded',bootstrapFailure:false,h5Delay:0,savedBodies:[] as unknown[],ticketCount:0};
+ const control={failSave:false,status:'succeeded',bootstrapFailure:false,h5Delay:0,savedBodies:[] as unknown[],previewAccessCount:0};
  let revision=1;
  let definition={kind:'multi',templateKey:'supervisor',icon:{kind:'builtin',name:'bot'},members:[{key:'coordinator',name:'主智能体完整名称👩🏽‍💻协作中心',role:'coordinator',systemPrompt:'识别用户需求，仅在需要时委派给授权成员，汇总真实结果。',deploymentId:modelId,skillVersionIds:[],mcpConnectionIds:[],memoryResourceIds:['99999999-9999-4999-8999-999999999999'],allowTargets:['support','orders'],executionPolicy:{maxTurns:20,timeoutSeconds:300}},{key:'support',name:'客户服务智能体🧑‍💻完整名称',role:'worker',systemPrompt:'回答售后政策问题。',deploymentId:modelId,skillVersionIds:[],mcpConnectionIds:[],memoryResourceIds:[]},{key:'orders',name:'订单查询处理智能体完整名称',role:'worker',systemPrompt:'查询订单状态，不编造工具结果。',deploymentId:modelId,skillVersionIds:[],mcpConnectionIds:[],memoryResourceIds:[]}]};
  let run:any=null;
@@ -40,7 +40,7 @@ export async function uiFixture(page:Page){
   if(p==='/studio/gallery')return json({items:[{id:appId,name:longName}],nextCursor:null});
   if(p==='/studio/design-documents' && url.searchParams.get('kind')==='application_template')return json({items:[]});
   if(p==='/studio/design-documents')return json({items:[{id:homeId,publishedVersionId:'home-v1',document:{name:'售后服务首页',applicationId:appId}}]});
-  if(p==='/mobile/bootstrap-tickets'){control.ticketCount++;return control.bootstrapFailure?json({code:'MOBILE_PREVIEW_DENIED',message:'H5 服务连接失败，请重新连接。'},503):json({ticket:'controlled-single-use-ticket',expiresAt:'2099-01-01T00:00:00Z'});}
+  if(p==='/mobile/preview-access'){control.previewAccessCount++;return control.bootstrapFailure?json({code:'MOBILE_PREVIEW_DENIED',message:'H5 服务连接失败，请重新连接。'},503):json({accessToken:'a'.repeat(64),presentation:{homeId,document:{}},expiresAt:'2099-01-01T00:00:00Z'});}
   if(p==='/runs')return json([]);
   if(p==='/conversations')return json([{id:'conversation',title:'模型记录回归对话',updatedAt:'2026-11-01T08:00:00Z',createdAt:'2026-11-01T08:00:00Z',turns:1}]);
   if(p==='/experiments')return json([]);

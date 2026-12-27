@@ -8,7 +8,6 @@
 .builtin-agents article { margin-top:12px; border:1px solid #e2e6eb; border-radius:12px; padding:0 20px; }
 .builtin-agents article header { padding:16px 0; gap:14px; }
 .builtin-agents article header>small { margin-left:auto; flex:none; font-size:12px; }
-.builtin-agents article header strong { font-weight:500; color:#434e5c; }
 .builtin-agents article header>div:first-child { display:grid; place-items:center; flex:none; width:46px; height:46px; background:#f2f4f6; border-radius:13px; }
 .builtin-agents article header svg { width:24px; height:24px; }
 .builtin-agents h3,.builtin-agents summary { font-size:14px; font-weight:600; }
@@ -21,9 +20,7 @@
 .builtin-agents details { border-top:1px solid #e7eaf0; }
 .builtin-agents summary { cursor:pointer; }
 .builtin-agents summary::after { content:''; margin-left:auto; width:7px; height:7px; transform:rotate(45deg); border:solid #647080; border-width:0 1px 1px 0; }
-.builtin-agents [open] summary::after { transform:rotate(225deg); }
-.builtin-mode { margin-top:13px; display:flex; gap:20px; color:#616b77; }
-.builtin-mode strong { color:#343b44; font-weight:500; flex:none; }
+.builtin-agents details[open] > summary::after { transform:rotate(225deg); }
 @media(max-width:1024px) {
  .builtin-agents article { padding:0 15px; }
  .builtin-agents article header { display:grid; grid-template-columns:auto minmax(0,1fr); gap:8px 12px; }
@@ -34,6 +31,35 @@
 .builtin-agents article { overflow-wrap:anywhere; }
 .builtin-section h4 { margin:16px 0 4px; font-size:13px; }
 .builtin-section pre { padding:14px; background:#f8f9fb; border-radius:9px; white-space:pre-wrap; font:inherit; font-size:13px; line-height:1.75; max-height:320px; overflow:auto; }
-.builtin-activity { display:flex; flex-wrap:wrap; gap:6px 14px; padding-top:13px; font-size:13px; }
-.builtin-activity time { color:#687381; }
-.builtin-activity small { width:100%; font-size:11px; }
+.builtin-mounted>h4 { margin:0 0 8px; color:var(--studio-muted); font-size:12px; font-weight:500; }
+.builtin-mounted summary { font-size:13px; font-weight:500; }
+.builtin-mounted summary svg,.builtin-mounted summary::after { flex:none; }
+.builtin-mounted a { text-decoration:underline; text-underline-offset:3px; }
+.builtin-files { grid-column:1/-1; }
+.builtin-files dd { display:grid; gap:3px; max-height:160px; overflow:auto; }
+
+.builtin-mounted { padding-top:12px; border-top:1px solid var(--studio-divider); }
+.builtin-agents .builtin-mounted details { border:0; padding:8px 0 12px; }
+.builtin-agents .builtin-mounted summary { color:var(--settings-active); }
+.builtin-agents .builtin-mounted summary small { color:var(--studio-muted); font:12px ui-monospace,monospace; }
+.builtin-agents .builtin-missing { margin:0 0 12px; }
+.builtin-log { max-height:min(360px,42vh); overflow:auto; margin-top:10px; }
+.builtin-activity { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:16px; padding:10px 0; }
+.builtin-activity + .builtin-activity { border-top:1px solid var(--studio-divider); }
+.builtin-activity small { display:block; margin-top:4px; font-size:12px; }
+.builtin-activity time { color:var(--studio-muted); font-variant-numeric:tabular-nums; }
+.builtin-activity button { color:var(--settings-active); }
+.builtin-detail { max-width:500px; overflow-wrap:anywhere; }
+.builtin-detail dl { margin:16px 0; border-block:1px solid var(--studio-divider); padding-block:8px; }
+.builtin-detail dl > div, .builtin-detail li { display:flex; align-items:baseline; justify-content:space-between; gap:12px; padding-block:6px; font-size:13px; }
+.builtin-detail dt { flex:none; color:var(--studio-muted); }
+.builtin-detail dd { text-align:right; margin:0; }
+.builtin-detail h3 { font-size:14px; margin:0; }
+.builtin-detail ol { padding:0; margin:6px 0; }
+.builtin-detail time { font-variant-numeric:tabular-nums; color:var(--studio-muted); }
+.builtin-detail footer { display:flex; justify-content:flex-end; margin-top:18px; }
+@media(max-width:720px) {
+  .builtin-activity { grid-template-columns:minmax(0,1fr) auto; gap:6px; }
+  .builtin-activity button { grid-column:2; grid-row:1 / 3; }
+  .builtin-activity time { grid-column:1; font-size:12px; }
+}

@@ -59,6 +59,9 @@ export const resourceNavPages: StudioPage[] = [
 ];
 
 export const resourceDetailPages: StudioPage[] = [
+  {id:'knowledge-tasks',label:'加工任务',group:'资源',href:'/knowledge/tasks',parent:'P22'},
+  {id:'knowledge-recalls',label:'召回记录',group:'资源',href:'/knowledge/recalls',parent:'P22'},
+  {id:'knowledge-test',label:'检索测试',group:'资源',href:'/knowledge/test',parent:'P22'},
   {
     id: 'P14',
     label: 'Skill 包编辑',

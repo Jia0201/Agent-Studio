@@ -9,6 +9,14 @@
   text-align: center;
   grid-column: 1 / -1;
 }
+:is(.studio-page-viewport, .studio-page-host) > .studio-query-error {
+  height: 100%;
+  overflow: auto;
+  justify-content: safe center;
+}
+.studio-directory-scroll > .studio-query-error {
+  min-height: 100%;
+}
 .studio-query-symbol {
   display: grid;
   place-items: center;

@@ -119,13 +119,17 @@ it('只允许选择接口列出的模型，更新个人默认并刷新模型列�
   expect(host.querySelector('.model-default')).toBeNull();
   expect(host.textContent).not.toContain('添加自定义厂商');
   expect(host.textContent).not.toContain('凭据');
-  expect(host.querySelector(`[data-model-id="${primary}"]`)?.textContent).toContain('编辑');
+  const actions = host.querySelector(`[data-model-id="${primary}"] footer.model-card-footer`)!;
+  expect(actions.querySelector('.model-card-footer-left button')?.textContent?.trim()).toBe('默认');
+  expect([...actions.querySelectorAll('.model-card-footer-right button')].map(button => button.textContent?.trim()))
+    .toEqual(['编辑', '删除']);
   expect(host.querySelector('[data-model-id="disabled"]')?.textContent).not.toContain('默认');
   await click('设为我的默认模型');
   expect(client.getQueryData(key)).toEqual({ models, deploymentId: primary });
   expect(client.getQueryState(builderKey)?.isInvalidated).toBe(true);
   expect(client.getQueryState(['deployments'])?.isInvalidated).toBe(true);
   expect(host.querySelector(`[data-model-id="${primary}"]`)?.textContent).toContain('我的默认');
+  expect(host.querySelector(`[data-model-id="${primary}"] .model-btn-default-active`)?.textContent?.trim()).toBe('取消默认');
   const secondBtn = host.querySelector<HTMLButtonElement>(`[data-model-id="${secondary}"] button[aria-label="设为我的默认模型"]`)!;
   await flush(() => secondBtn.click());
   await flush();

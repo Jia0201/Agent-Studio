@@ -1,5 +1,5 @@
 import { serviceUnavailable } from './errorMessage';
-import { api } from './client';
+import { api, runtimeDirectoryResponse } from './client';
 import { controlledSessionMode, type SessionIsolationMode } from '@agent-studio/contracts/legacy/agent/sandbox';
 
 export type AgentRuntimeId = 'agentscope' | 'pi' | 'google-adk';
@@ -8,14 +8,13 @@ const agentScopeVersion = '2.0.5';
 const agentScopeEngine = `agentscope-service-java-${agentScopeVersion}`;
 const PLATFORM_POLLING_ENGINES = new Set([
   agentScopeEngine,
-  'agentscope-service-java-2.0.4',
   'pi-agent-java-0.1.0',
   'pi-coding-agent-1.10.0',
   'google-adk-java-1.16.0',
 ]);
 
 export function isAgentScopeEngine(engine?: string | null): boolean {
-  return engine === agentScopeEngine || engine === 'agentscope-service-java-2.0.4';
+  return engine === agentScopeEngine;
 }
 
 export function usesPlatformPollingEngine(engine?: string | null): boolean {
@@ -125,17 +124,14 @@ async function parseJson<T>(response: Response): Promise<T> {
 export type AgentRuntimeCatalog = {
   payload: AgentRuntimesPayload;
   connected: boolean;
+  httpStatus?: number;
 };
 
 export async function fetchAgentRuntimes(signal?: AbortSignal): Promise<AgentRuntimeCatalog> {
   try {
-    const response = await fetch(RUNTIME_BASE, {
-      method: 'GET',
-      headers: { Accept: 'application/json', 'X-Studio-Request': '1' },
-      signal,
-    });
+    const response = await runtimeDirectoryResponse(signal);
     if (!response.ok) {
-      return { payload: FALLBACK_RUNTIMES, connected: false };
+      return { payload: FALLBACK_RUNTIMES, connected: false, httpStatus: response.status };
     }
     const payload = (await response.json()) as AgentRuntimesPayload;
     if (!payload || !Array.isArray(payload.runtimes)) {

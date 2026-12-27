@@ -2,12 +2,12 @@ import { defaultPageSize, DirectoryPagination } from '@/shared/ui/DirectoryPagin
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft, Download, FileAudio, FileImage,
-  History, Image as ImageIcon, RefreshCw, ScanText, Trash2, X,
+  History, Image as ImageIcon, ScanText, Trash2, X,
 } from 'lucide-react';
 import { errorText, formatDate, type Deployment } from '@/shared/api/client';
 import {
   ActionStatus, Button, Dialog, DialogContent, DialogDescription, DialogTitle,
-  ErrorMessage, Select, Textarea,
+  ErrorMessage, RefreshButton, Select, StudioQueryError, Textarea,
 } from '@/shared/ui';
 import { useEditorGuard } from '@/features/studio/useNavigationGuard';
 import {
@@ -81,7 +81,7 @@ function AnalysisHistory({ asset }: { asset: Asset }) {
       await cancelAnalysis(asset, requestId);
       refresh();
     } catch (cause) {
-      setFailure(errorText(cause) + ' 请刷新识别历史，确认当前状态。');
+      setFailure(errorText(cause) + ' 请核对识别状态。');
     } finally {
       setPending('');
     }
@@ -89,11 +89,12 @@ function AnalysisHistory({ asset }: { asset: Asset }) {
   return <section className="asset-history" aria-label="识别历史">
     <div className="asset-bar">
       <h3>最近 20 次识别</h3>
-      <Button variant="ghost" size="sm" onClick={() => { setFailure(''); refresh(); }}
-        disabled={!!pending || (!data && !error)}><RefreshCw/>刷新历史</Button>
     </div>
     <ActionStatus active={!data && !error} label="正在读取识别历史…"/>
-    <ErrorMessage message={error || failure}/>
+    {(error || failure) && <StudioQueryError error={error || failure} busy={!!pending}
+      retry={() => { setFailure(''); refresh(); }}/>}
+    {!failure && data?.some(entry => isRunning(entry) || [entry.ocr, entry.vision].some(part => part?.status === 'unknown')) &&
+      <Button variant="ghost" size="sm" disabled={!!pending} onClick={refresh}>核对识别状态</Button>}
     {data?.length === 0 && <p className="asset-hint">暂无识别记录</p>}
     {data?.slice(0, 20).map(entry => <details key={entry.requestId} open={isRunning(entry) || undefined}>
       <summary>{modes[entry.mode]} · {formatDate(entry.createdAt)}</summary>
@@ -271,7 +272,7 @@ export function AssetLibrary({ onClose, deployments }: LibraryProps) {
       if (items?.length === 1 && pages.length > 1) setPages(pages.slice(0, -1));
       else refresh();
     } catch (cause) {
-      if (!task.signal.aborted) setFailure(errorText(cause) + ' 请刷新附件列表确认删除结果。');
+      if (!task.signal.aborted) setFailure(errorText(cause) + ' 请核对删除结果。');
     } finally {
       deletion.current = null;
       setDeleting(false);
@@ -294,15 +295,11 @@ export function AssetLibrary({ onClose, deployments }: LibraryProps) {
           <section className="asset-list" aria-label="附件列表">
             <div className="asset-bar">
               <h3>图片与音频</h3>
-              <Button variant="ghost" size="icon" aria-label="刷新附件列表" disabled={locked || (!data && !error)}
-                onClick={() => requestLeave(() => {
-                  setSelected(undefined); setDirty(false); setNotice(''); refresh();
-                })}><RefreshCw/></Button>
             </div>
             <div className="asset-rows" key={pages.length + '/' + pageSize}>
               {notice && <p className="asset-hint" role="status">{notice}</p>}
               <ActionStatus active={!data && !error} label="正在读取附件…"/>
-              <ErrorMessage message={error}/>
+              {error && <StudioQueryError error={error} busy={locked} retry={refresh}/>}
               {items?.length === 0 && <p className="asset-hint">{pages.length > 1 || data?.nextCursor
                 ? '本页没有图片或音频' : '暂无图片或音频附件'}</p>}
               {items?.map(asset => <button key={asset.versionId} type="button" className="asset-row"
@@ -344,6 +341,13 @@ export function AssetLibrary({ onClose, deployments }: LibraryProps) {
         <ErrorMessage message={failure}/>
         <div className="asset-actions">
           <Button disabled={deleting} onClick={() => setConfirmDelete(false)}>取消</Button>
+          {failure && <RefreshButton label="核对结果" busy={deleting} onRefresh={() => requestLeave(() => {
+            setConfirmDelete(false);
+            setSelected(undefined);
+            setDirty(false);
+            setNotice('');
+            refresh();
+          })}/>}
           <Button className="asset-danger" loading={deleting} loadingLabel="正在删除…"
             onClick={() => void remove()}>确认删除</Button>
         </div>

@@ -30,7 +30,7 @@ export type UsageReport = { summary: UsageSummary; series: (UsageSummary & { day
 export type ParameterSettingsView={deploymentId:string;operation:Operation;definitions:ParameterDefinition[];personalDefaults:ParameterSettings;resolvedParameters:Parameters;omittedParameters:ParameterKey[];parameterDefinitionVersion:number};
 
 export class ApiError extends Error { constructor(message: string, public status: number, public code?: string, public details?:Record<string,unknown>) { super(message); } }
-export async function apiResponse(path: string, init?: RequestInit): Promise<Response> {
+async function workbenchRequest(url: string, init?: RequestInit): Promise<Response> {
   const headers = new Headers(init?.headers);
   if (init?.method && !['GET', 'HEAD'].includes(init.method)) {
     headers.set('X-Studio-Request', '1');
@@ -40,7 +40,20 @@ export async function apiResponse(path: string, init?: RequestInit): Promise<Res
     }
   }
   const timeout=AbortSignal.timeout(!init?.method||['GET','HEAD'].includes(init.method)?20000:120000);
-  const response = await fetch(`/api${path}`, { ...init, headers, credentials: 'same-origin',signal:init?.signal?AbortSignal.any([init.signal,timeout]):timeout });
+  const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+  return fetch(url, { ...init, headers, credentials: 'same-origin', signal });
+}
+
+// The read-only runtime directory uses its own gateway, outside the platform's /api routes.
+export function runtimeDirectoryResponse(signal?: AbortSignal) {
+  return workbenchRequest('/agent-runtime/api/v1/runtimes', {
+    method: 'GET', cache: 'no-store', redirect: 'error', signal,
+    headers: { Accept: 'application/json', 'X-Studio-Request': '1' },
+  });
+}
+
+export async function apiResponse(path: string, init?: RequestInit): Promise<Response> {
+  const response = await workbenchRequest(`/api${path}`, init);
   if (!response.ok) {
     if (response.status === 401 && !['/auth/login/password', '/auth/me', '/studio/resource-entry'].includes(path)) {
       window.dispatchEvent(new Event('studio:session-expired'));

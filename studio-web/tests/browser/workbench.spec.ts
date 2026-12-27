@@ -125,7 +125,7 @@ test('首页资源分栏、模板直达和独立工具空页',async({page})=>{
  await page.route('**/api/agent-builder/sessions',route=>route.fulfill({json:{items:[],preference:'auto',models:[{id:'deployment-1',name:'受控测试模型',model:'controlled-model'}]}}));
  await page.goto('/home');
  const nav=page.getByRole('navigation',{name:'工作台页面'});
- await expect(nav.getByRole('link')).toHaveText(menu);
+ await expect(nav.locator('.studio-nav-group > a, .studio-kb-toggle')).toHaveText(menu);
  const lists=page.locator('.studio-home-directories');
  await expect(lists.locator('.studio-resource-row')).toHaveCount(6);
  await expect(lists).toContainText('已启用 0 个工具');
@@ -144,7 +144,7 @@ test('首页资源分栏、模板直达和独立工具空页',async({page})=>{
   await page.screenshot({path:`output/playwright/template-nav/home-${width}.png`,animations:'disabled'});
  }
  await page.getByRole('button',{name:'打开侧边栏'}).click();
- await expect(nav.getByRole('link')).toHaveText(menu);
+ await expect(nav.locator('.studio-nav-group > a, .studio-kb-toggle')).toHaveText(menu);
  await page.screenshot({path:'output/playwright/template-nav/sidebar-mobile.png',animations:'disabled'});
  await page.keyboard.press('Escape');
  await expect(nav).toBeHidden();
@@ -171,7 +171,7 @@ test('模型广场保留工作台菜单和对话，不进入 Java 验证页',asy
  await fixture(page);await page.goto('/playground/chat');
  const navigation=page.getByRole('navigation',{name:'工作台页面'});
  await expect(navigation).toBeVisible();
- expect(await navigation.getByRole('link').allTextContents()).toEqual(menu);
+ await expect(navigation.locator('.studio-nav-group > a, .studio-kb-toggle')).toHaveText(menu);
  await expect(page.getByTestId('chat-input')).toBeVisible();
  await expect(page.getByRole('button',{name:'添加附件',exact:true})).toBeVisible();
  await expect(page.locator('select')).toHaveCount(0);
@@ -343,7 +343,7 @@ test('服务异常隐藏内部状态，保持查询条件并单次刷新恢复',
  await expect(button.locator('svg')).toHaveCSS('animation-name','none');
  release();
  await expect(alert).toHaveCount(0);
- await expect(page.getByLabel('刷新体验列表')).toBeEnabled();
+ await expect(page.getByLabel('刷新体验列表')).toHaveCount(0);
  await expect(page.getByLabel('体验发布状态')).toHaveText('已发布');
  expect(queries).toHaveLength(2);
  expect(queries[1]).toBe(queries[0]);

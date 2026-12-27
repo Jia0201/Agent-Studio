@@ -1,0 +1,34 @@
+.runtime-settings { container-type: inline-size; font-variant-numeric: tabular-nums; }
+.runtime-settings > header { display: flex; align-items: center; gap: 12px; }
+.runtime-settings > header span[role=status] { color: var(--studio-muted); font-size: 13px; }
+.runtime-matrix { margin: 16px 0 28px; overflow: hidden; border: 1px solid var(--studio-card-line); border-radius: var(--studio-radius); }
+.runtime-matrix table { width: 100%; border-collapse: collapse; table-layout: fixed; white-space: normal; font-size: 13px; }
+.runtime-matrix th, .runtime-matrix td { text-align: center; height: auto; border: 0; padding: 10px 8px; overflow-wrap: anywhere; }
+.runtime-matrix th { font-size: 13px; color: var(--studio-ink); font-weight: 500; }
+.runtime-matrix thead { background: var(--studio-field-bg); }
+.runtime-matrix thead th { padding-block: 16px; }
+.runtime-matrix th:first-child { text-align: left; padding-left: 20px; }
+.runtime-matrix strong { font-size: 15px; font-weight: 600; }
+.runtime-matrix small { display: block; margin: 2px 0 8px; color: var(--studio-muted); font-size: 12px; font-weight: 400; }
+.runtime-matrix tbody tr { border-top: 1px solid var(--studio-divider); }
+.runtime-matrix tbody tr:hover { background: var(--studio-soft); }
+.runtime-matrix svg { margin: auto; display: block; width: 17px; height: 17px; color: var(--studio-control); }
+.runtime-matrix svg[aria-label="支持"] { color: var(--settings-positive); stroke-width: 2.4; }
+.runtime-policies h3 { font-size: 15px; font-weight: 600; margin: 0 0 4px; }
+.runtime-policies dl { margin: 0; font-size: 13px; }
+.runtime-policies dl > div { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--studio-divider); }
+.runtime-policies dt { min-width: 6em; overflow-wrap: anywhere; }
+.runtime-policies dd { text-align: right; margin: 0; color: var(--settings-active); font-weight: 500; }
+@container (max-width: 540px) {
+  .runtime-settings > header { gap: 8px; }
+  .runtime-settings > header span[role=status] { font-size: 12px; }
+  .runtime-matrix th, .runtime-matrix td { padding: 9px 2px; font-size: 12px; }
+  .runtime-matrix th:first-child { padding-left: 8px; }
+  .runtime-matrix tbody th { text-wrap: balance; }
+  .runtime-matrix strong { font-size: 12px; line-height: 1.25; display: flex; min-height: 30px; align-items: center; justify-content: center; }
+  .runtime-matrix small { font-size: 11px; }
+}
+@container (max-width: 320px) {
+  .runtime-matrix strong { font-size: 11px; letter-spacing: -.25px; }
+  .runtime-matrix thead th { padding-inline: 1px; }
+}

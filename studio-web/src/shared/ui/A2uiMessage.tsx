@@ -13,7 +13,8 @@ import {
 } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import ReactMarkdown from 'react-markdown';
-import { artworkStyle, bindCardVisual } from '@agent-studio/contracts/a2ui-visual';
+import { artworkStyle, bindCardVisual, bindComponentStyles } from '@agent-studio/contracts/a2ui-visual';
+import { A2UI_ELEMENT_CONNECTED_EVENT } from '@a2ui/web_core/universal/host';
 import '@agent-studio/contracts/a2ui-visual.css';
 import {
   A2uiSurface,
@@ -160,7 +161,13 @@ class SurfaceBoundary extends Component<{ children: ReactNode; onError: () => vo
   render() { return this.state.failed ? null : this.props.children; }
 }
 
-type SurfaceHost = { id: string; design?: unknown; model?: SurfaceModel; bind?: ReturnType<typeof bindCardVisual> };
+type SurfaceHost = {
+  id: string;
+  design?: unknown;
+  model?: SurfaceModel;
+  bind?: ReturnType<typeof bindCardVisual>;
+  styleRef?: ReturnType<typeof bindComponentStyles>;
+};
 type SurfaceState = { signature: string; surfaces: SurfaceHost[]; error: string };
 
 export function A2uiSurfaceBlock({
@@ -191,6 +198,7 @@ export function A2uiSurfaceBlock({
       setState({
         signature, error,
         surfaces: surfaces.map((model) => ({ id: model.id, design: model.extensions?.studioCard, model,
+          styleRef: bindComponentStyles(model.extensions?.studioCard, A2UI_ELEMENT_CONNECTED_EVENT),
           bind: bindCardVisual(model.extensions?.studioCard, model.dataModel), })),
       });
     } catch {
@@ -231,6 +239,7 @@ export function A2uiSurfaceBlock({
             key={index}
             className="a2ui-surface-host a2ui-light studio-card"
             data-surface-id={surface.id}
+            ref={surface.styleRef}
             style={artworkStyle(surface.design, a2uiThemeCssVars(settings, surface.design)) as CSSProperties}
           >
             {surface.bind && <div className="sv-hero" ref={surface.bind} />}

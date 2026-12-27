@@ -27,8 +27,8 @@ export function evalFetch<T>(path: string, write?: EvalWrite) {
   return request<T>('eval', path, write);
 }
 
-export function obsFetch<T>(path: string) {
-  return request<T>('observability', path);
+export function obsFetch<T>(path: string, signal?: AbortSignal) {
+  return request<T>('observability', path, undefined, signal);
 }
 
 // A rejected service credential is independent of the member's signed-in session.
@@ -55,7 +55,7 @@ function failureMessage(name: string, error: unknown) {
     case 'EVALUATION_APPROVAL_REQUIRED':
       return '请先检查种子集、测试集和评分标准，确认当前版本生效。';
     case 'EVALUATION_INVALID_CASES':
-      return '请核对种子与用例是否一致，问题不能重复，每条都要有参考答案或评分要点。';
+      return '请核对种子与用例是否一致，同一上下文的问题不能重复，每条都要有参考答案或评分要点。';
     case 'EVALUATION_EXPANSION_REQUIRED':
       return '请在种子之外至少补充一条独立测试用例。';
     case 'EVALUATION_VERSION_CHANGED':
@@ -63,6 +63,18 @@ function failureMessage(name: string, error: unknown) {
       return '评测集版本或用例数已变化，请刷新后重新确认。';
     case 'INVALID_EVALUATION_GENERATION':
       return '请核对场景、评分标准、文档和问题数量。';
+    case 'INVALID_EVALUATION_TARGET':
+      return '离线实验只支持本地模拟或 Trace 回放。需要运行智能体时，请选择真实机评。';
+    case 'INVALID_EVALUATION_FIELD':
+      return '评测参数无效，请核对评测集、版本和运行次数。';
+    case 'EVALUATION_SKILL_VERSION_REQUIRED':
+      return '请先导入已发布的 Skill 版本。';
+    case 'EVALUATION_SKILL_VERSION_CHANGED':
+      return 'Skill 工作区与发布快照不一致，请核对版本。';
+    case 'EVALUATION_SCRIPT_INPUT_INVALID':
+      return '请填写有效的 JSON 对象和至少一个预期输出关键词。';
+    case 'EVALUATION_KNOWLEDGE_UNAVAILABLE':
+      return '当前知识库不可用，请检查知识库和访问权限。';
     case 'EVALUATION_INPUT_LIMIT':
       return '材料或用例过长，请精简内容后再提交。';
     case 'EVALUATION_INVALID_ANSWER':
@@ -74,6 +86,7 @@ function failureMessage(name: string, error: unknown) {
     case 'EVALUATION_TARGET_MODEL_UNAVAILABLE':
       return '被测版本绑定的模型已删除或不可用。请切换到可用的发布版本，或在 Agent 操场重新配置模型并发布。';
     case 'EVALUATION_RUNTIME_UNAVAILABLE':
+      return 'Agent 执行网关暂不可用，请检查网关配置和事件连接。';
     case 'EVALUATION_AGENT_FAILED':
       return '内置助手未能完成本次运行，请检查模型和执行服务。';
     case 'TEST_APPLICATION_VERSION_NOT_FOUND':
@@ -94,7 +107,7 @@ function failureMessage(name: string, error: unknown) {
   }
 }
 
-async function request<T>(service: 'eval' | 'observability', path: string, write?: EvalWrite) {
+async function request<T>(service: 'eval' | 'observability', path: string, write?: EvalWrite, signal?: AbortSignal) {
   const headers = new Headers();
   if (write) {
     headers.set('Idempotency-Key', write.key || clientUuid());
@@ -107,14 +120,28 @@ async function request<T>(service: 'eval' | 'observability', path: string, write
       headers,
       redirect: 'error',
       cache: 'no-store',
+      signal,
     });
   } catch (error) {
+    if (service === 'eval' && path === '/v1/generations' && error instanceof ApiError && error.status === 409) {
+      if (error.code === 'BUILDER_OPERATION_IN_PROGRESS') {
+        throw new Error('生成助手正在处理首轮请求，请等待结果。');
+      }
+      if (error.code === 'BUILDER_DEFINITION_MISMATCH') {
+        throw new Error('所选模型与当前会话绑定的模型不一致，请选择原模型。');
+      }
+    }
     if (write && (!(error instanceof ApiError) || error.code === 'EVALUATION_RESULT_UNKNOWN' || error.status === 408
         || (error.status >= 500 && error.status !== 503))) {
       throw Object.assign(new Error('提交结果未知，请先刷新核对记录，避免重复提交。'), {
         code: service === 'eval' ? 'EVALUATION_RESULT_UNKNOWN' : 'OBSERVABILITY_RESULT_UNKNOWN',
       });
     }
-    throw new Error(failureMessage(service === 'eval' ? '评测' : '观测', error));
+    const message = failureMessage(service === 'eval' ? '评测' : '观测', error);
+    if (service === 'observability' && error instanceof ApiError && error.status === 404 &&
+        error.code === 'OBSERVABILITY_ROUTE_NOT_FOUND') {
+      throw new ApiError(message, error.status, error.code);
+    }
+    throw new Error(message);
   }
 }

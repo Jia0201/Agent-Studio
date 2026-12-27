@@ -1,17 +1,141 @@
-import { useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Select } from '@/shared/ui';
-import { api, errorText } from '@/shared/api/client';
-import { StudioQueryError } from '@/shared/ui';
+import { useEffect, useRef, useState } from 'react';
+import { KeyRound, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { isForbidden } from './settingsApi';
+import { useAgentKeys } from './useAgentKeys';
+import { Button, ErrorMessage, Input, Select, StudioQueryError } from '@/shared/ui';
+import { DirectoryPagination } from '@/shared/ui/DirectoryPagination';
+import { KeyEditorDialog, EditKeyRateDialog } from './KeyDialogs';
+import { KeyConfirmationDialog, KeyDetailsDialog } from './KeyRecordDialog';
+import { canEditKey, defaultKeyRate, keyAgents, keyDate, keyStatus, type KeyFilter, type KeyView } from './agentKeys';
+import './agent-keys.css';
 
-type KeyView={id:string;name:string;mask:string;applicationIds:string[];expiresAt:string;revokedAt:string|null;lastUsedAt:string|null;createdAt:string};
-export function AgentApiKeys(){
-  const client=useQueryClient(),keys=useQuery({queryKey:['agent-api-keys'],queryFn:()=>api<{items:KeyView[]}>('/agent-api-keys')}),apps=useQuery({queryKey:['agent-api-key-options'],queryFn:async()=>(await api<{items:{id:string;name:string}[]}>('/agent-api-keys/options')).items});
-  const [open,setOpen]=useState(false),[name,setName]=useState(''),[selected,setSelected]=useState<string[]>([]),[days,setDays]=useState('30'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[secret,setSecret]=useState(''),[revoke,setRevoke]=useState<KeyView|null>(null),[copied,setCopied]=useState(false);
-  const close=()=>{if(busy)return;setOpen(false);setSecret('');setName('');setSelected([]);setError('');setCopied(false);};
-  const create=async()=>{setBusy(true);setError('');try{const result=await api<KeyView&{secret:string}>('/agent-api-keys',{method:'POST',body:JSON.stringify({name,applicationIds:selected,expiresInDays:Number(days)})});setSecret(result.secret);await client.invalidateQueries({queryKey:['agent-api-keys']});}catch(cause){setError(errorText(cause));}finally{setBusy(false);}};
-  return <section><h2>API Key 管理</h2><p className="studio-muted">用于外部调用已发布智能体，与模型厂商凭据不同。仅授权当前账户、当前空间下选定的智能体；完整密钥只显示一次。</p><Button onClick={()=>setOpen(true)}>创建 API Key</Button>{keys.isPending?<p role="status">正在读取密钥…</p>:keys.error?<StudioQueryError error={keys.error} retry={()=>keys.refetch()}/>:<div className="as-table-scroll"><table className="as-api-key-table"><thead><tr><th>名称 / 密钥</th><th>授权智能体</th><th>有效期</th><th>最近使用</th><th>操作</th></tr></thead><tbody>{keys.data?.items.map(key=><tr key={key.id}><td>{key.name}<br/><code>{key.mask}</code></td><td>{key.applicationIds.map(id=>apps.data?.find(app=>app.id===id)?.name??id).join('、')}</td><td>{key.revokedAt?'已撤销':new Date(key.expiresAt)<=new Date()?'已过期':new Date(key.expiresAt).toLocaleDateString('zh-CN')}</td><td>{key.lastUsedAt?new Date(key.lastUsedAt).toLocaleString('zh-CN'):'尚未使用'}</td><td><Button disabled={!!key.revokedAt} onClick={()=>{setError('');setRevoke(key);}}>撤销</Button></td></tr>)}</tbody></table>{!keys.data?.items.length&&<p>尚未创建 API Key。</p>}</div>}
-    <Dialog open={open} onOpenChange={next=>{if(!next)close();}}><DialogContent><DialogTitle>{secret?'API Key 已创建':'创建 API Key'}</DialogTitle><DialogDescription>{secret?'请立即复制并妥善保管。关闭后无法再次查看；请勿放入公开网页、URL 或代码仓库。':'按需选择智能体。未选中的智能体以及其他账户和空间均不能调用。'}</DialogDescription>{secret?<><textarea aria-label="新建 API Key（仅显示一次）" readOnly value={secret} autoComplete="off" spellCheck={false} className="as-code"/><Button onClick={()=>void navigator.clipboard.writeText(secret).then(()=>setCopied(true)).catch(()=>setError('复制失败，请手动复制'))}>{copied?'已复制':'复制密钥'}</Button><Button disabled={busy} onClick={close}>已保存，关闭</Button></>:<><div className="as-field"><label htmlFor="api-key-name">密钥名称</label><input id="api-key-name" value={name} maxLength={80} onChange={event=>setName(event.target.value)}/></div><div className="as-field"><label>有效期</label><Select aria-label="密钥有效期" value={days} onValueChange={setDays}>{[7,30,90,365].map(day=><option key={day} value={String(day)}>{day} 天</option>)}</Select></div><fieldset className="as-key-apps"><legend>授权智能体</legend>{apps.isPending?<p>正在读取智能体…</p>:apps.error?<StudioQueryError error={apps.error} retry={()=>apps.refetch()}/>:!apps.data?.length?<p>请先创建智能体。</p>:apps.data.map(app=><label key={app.id} className="as-checkbox-row"><input type="checkbox" checked={selected.includes(app.id)} onChange={event=>setSelected(event.target.checked?[...selected,app.id]:selected.filter(id=>id!==app.id))}/>{app.name}</label>)}</fieldset><Button disabled={busy||!name.trim()||!selected.length} onClick={()=>void create()}>{busy?'创建中…':'创建密钥'}</Button></>}{error&&<p role="alert">{error}</p>}</DialogContent></Dialog>
-    <Dialog open={!!revoke} onOpenChange={next=>{if(!next&&!busy)setRevoke(null);}}><DialogContent><DialogTitle>撤销 {revoke?.name}？</DialogTitle><DialogDescription>撤销后不能创建新调用；已经接收的后台运行不会自动取消。此操作不可撤回，需要时可创建新密钥。</DialogDescription>{error&&<p role="alert">{error}</p>}<Button disabled={busy} onClick={()=>setRevoke(null)}>取消</Button><Button disabled={busy} onClick={()=>{if(!revoke)return;setBusy(true);void api(`/agent-api-keys/${revoke.id}`,{method:'DELETE'}).then(async()=>{setRevoke(null);await client.invalidateQueries({queryKey:['agent-api-keys']});}).catch(cause=>setError(errorText(cause))).finally(()=>setBusy(false));}}>确认撤销</Button></DialogContent></Dialog>
+const statusStyle = {'有效': 'studio-status--succeeded', '已过期': 'studio-status--unknown', '已撤销': ''};
+
+export function AgentApiKeys({workspaceId}: {workspaceId?: string}) {
+  const {keys, options, busy, refresh, accept, directory, picker} = useAgentKeys(workspaceId);
+  const [dialog, setDialog] = useState<'create' | {kind: 'details' | 'edit' | 'rate' | 'revoke' | 'delete'; item: KeyView} | null>(null);
+  const {query, search, setSearch, searching, setFilter, pagination} = directory;
+  const {page, pageSize, status, search: keyword} = query;
+  const [now, setNow] = useState(Date.now);
+  const [notice, setNotice] = useState('');
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  const table = useRef<HTMLDivElement>(null);
+  const rows = keys.isSuccess ? keys.data.items : [];
+  const agents = options.isSuccess ? options.data.items : [];
+  useEffect(() => {
+    const timeout = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(timeout);
+  }, []);
+  useEffect(() => { if (table.current) table.current.scrollTop = 0; }, [page, pageSize, keyword, status]);
+
+  function open(value: typeof dialog, target: HTMLButtonElement) {
+    trigger.current = target;
+    setNotice('');
+    setDialog(value);
+  }
+  function close() {
+    if (dialog === 'create' || dialog?.kind === 'edit') picker.reset();
+    setDialog(null);
+    requestAnimationFrame(() => trigger.current?.focus());
+  }
+  function confirmed(saved: KeyView, missingSecret = false) {
+    accept(dialog === 'create');
+    if (missingSecret) {
+      setNotice('「' + saved.name + '」已创建，但未收到完整密钥。如需使用，请先撤销该密钥再创建。');
+      close();
+    } else if (dialog && dialog !== 'create' && dialog.kind === 'revoke') {
+      setNotice('已撤销「' + saved.name + '」');
+      close();
+    } else if (dialog && dialog !== 'create' && dialog.kind === 'edit') {
+      setNotice('已更新「' + saved.name + '」');
+      close();
+    } else if (dialog && dialog !== 'create' && dialog.kind === 'rate') {
+      setNotice('「' + saved.name + '」的请求上限已更新为每秒 ' + saved.requestsPerSecond + ' 次。');
+      close();
+    }
+  }
+
+  return <section className="settings-keys" aria-label="API Key 管理">
+    {notice && <p role="status">{notice}</p>}
+    {!keys.isError && isForbidden(options.error) ?
+      <ErrorMessage message="没有查看授权智能体的权限。"/> :
+      !keys.isError && options.isError && <div className="key-options-error" role="alert">
+      无法读取可授权的智能体。<Button size="sm" onClick={() => options.refetch()}>重新读取</Button>
+    </div>}
+    {!dialog && keys.isSuccess && options.isSuccess && !agents.length && <p role="status">当前空间没有可授权的智能体，请先创建智能体。</p>}
+    <div className="key-filters">
+      <label className="studio-search-field"><Search aria-hidden="true"/>
+        <Input type="search" aria-label="搜索名称或智能体" placeholder="搜索名称或智能体" value={search}
+          maxLength={128} onChange={event => setSearch(event.target.value)}/>
+      </label>
+      <Select aria-label="密钥状态" value={status} onValueChange={value => setFilter(value as KeyFilter)}>
+        <option value="">全部状态</option>
+        <option value="active">有效</option>
+        <option value="expired">已过期</option>
+        <option value="revoked">已撤销</option>
+      </Select>
+      <Button variant="default" disabled={!keys.isSuccess || !options.isSuccess || !agents.length}
+        onClick={event => open('create', event.currentTarget)}><Plus/>创建 API Key</Button>
+    </div>
+    {isForbidden(keys.error) ? <ErrorMessage message="没有查看当前空间 API Key 的权限。"/> :
+      keys.isError ? <StudioQueryError error="无法读取 API Key 列表。" retry={refresh} busy={busy}/> :
+      keys.isPending || searching ? <p role="status">正在读取 API Key…</p> :
+      !rows.length && !keyword && !status ? <div className="keys-empty" role="status"><KeyRound/>尚未创建 API Key</div> :
+      <>
+        {!rows.length ? <div role="status" className="keys-empty">没有匹配的密钥
+          <Button onClick={directory.reset}>清除筛选</Button>
+        </div> : <div className="studio-table-scroll" ref={table}>
+          <table className="studio-table" aria-label="API Key 列表">
+            <thead><tr>{['名称', '授权智能体', '状态', '请求上限', '到期时间', '最近使用', '操作'].map(label =>
+              <th key={label} scope="col">{label}</th>)}</tr></thead>
+            <tbody>{rows.map(item => {
+              const status = keyStatus(item, now);
+              const apps = keyAgents(item).map(app => app.name);
+              return <tr key={item.id}>
+                <td data-label="名称">
+                  <Button className="key-name" variant="ghost" aria-label={'查看 ' + item.name + ' 详情'}
+                    onClick={event => open({kind: 'details', item}, event.currentTarget)}>{item.name}</Button>
+                  <small>创建于 {keyDate(item.createdAt)}</small>
+                </td>
+                <td data-label="授权智能体">{apps.length <= 2 ? apps.join('、') :
+                  <details><summary>{apps.length} 个智能体</summary>{apps.map((name, i) =>
+                    <div key={item.applicationIds[i]}>{name}</div>)}</details>}</td>
+                <td data-label="状态"><span className={'studio-status ' + statusStyle[status]}>{status}</span></td>
+                <td data-label="请求上限">{status === '有效' && canEditKey(item) ?
+                  <Button className="key-rate" size="sm" variant="ghost" aria-label={'修改 ' + item.name + ' 的请求上限'}
+                    title="修改请求上限" onClick={event => open({kind: 'rate', item}, event.currentTarget)}>
+                    {item.requestsPerSecond ?? defaultKeyRate} 次/秒
+                  </Button> : <span>{item.requestsPerSecond ?? defaultKeyRate} 次/秒</span>}</td>
+                <td data-label="到期时间">{keyDate(item.expiresAt)}</td>
+                <td data-label="最近使用">{item.lastUsedAt ? keyDate(item.lastUsedAt) : '未使用'}</td>
+                <td data-label="操作"><div className="key-actions">
+                  <Button variant="ghost" size="icon" className="key-edit" aria-label={'编辑 ' + item.name}
+                    title={status === '已过期' ? '编辑并续期' : '编辑'}
+                    onClick={event => open({kind: 'edit', item}, event.currentTarget)}><Pencil/></Button>
+                  <Button className="key-remove" variant="ghost" size="icon" aria-label={'删除 ' + item.name} title="删除"
+                    onClick={event => open({kind: 'delete', item}, event.currentTarget)}><Trash2/></Button>
+                </div></td>
+              </tr>;
+            })}</tbody>
+          </table>
+        </div>}
+        <DirectoryPagination label="API Key" total={keys.data.total} {...pagination} loading={keys.isFetching}/>
+      </>}
+    {(dialog === 'create' || dialog?.kind === 'edit') && <KeyEditorDialog
+      item={dialog === 'create' ? undefined : dialog.item} agents={agents} unavailable={keys.isError || options.isError}
+      picker={picker} total={options.data?.total ?? 0} loading={options.isPending || picker.searching}
+      onClose={close} onSaved={confirmed} onCheck={refresh}/>}
+    {dialog && dialog !== 'create' && (dialog.kind === 'details' ?
+      <KeyDetailsDialog item={dialog.item} onClose={close}
+        onEdit={() => setDialog({kind: 'edit', item: dialog.item})}
+        onRevoke={() => setDialog({kind: 'revoke', item: dialog.item})}
+        onDelete={() => setDialog({kind: 'delete', item: dialog.item})}/> :
+      dialog.kind === 'rate' ? <EditKeyRateDialog item={dialog.item} onClose={close} onSaved={confirmed} onCheck={keys.refetch}/> :
+      dialog.kind !== 'edit' && <KeyConfirmationDialog item={dialog.item} action={dialog.kind} onClose={close}
+        onSaved={confirmed} onCheck={keys.refetch} onDeleted={() => {
+          accept(false);
+          setNotice('已删除「' + dialog.item.name + '」');
+          close();
+        }}/>)}
   </section>;
 }

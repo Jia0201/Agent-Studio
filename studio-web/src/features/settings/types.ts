@@ -84,10 +84,14 @@ export const ADAPTER_PATHS: Partial<
   anthropic: { chat: '/messages' },
   openai: {
     chat: '/chat/completions',
+    embedding: '/embeddings',
+    tts: '/audio/speech',
+    asr: '/audio/transcriptions',
     image: '/images/generations',
     'image-edit': '/images/edits',
     video: '/videos',
   },
+  cohere: { rerank: '/rerank' },
   'dashscope-image': {
     image: '/api/v1/services/aigc/image-generation/generation',
     'image-edit': '/api/v1/services/aigc/image-generation/generation',

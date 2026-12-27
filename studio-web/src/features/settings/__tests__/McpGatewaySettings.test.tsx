@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -32,8 +32,8 @@ beforeEach(() => {
   history.replaceState(null, '', '/settings?tab=mcp-gateway');
   client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   client.setQueryData(['actor'], { userId: 'admin', workspaceId: 'space', role: 'admin' });
-  client.setQueryData(['studio-contexts'], { platformAdmin: true, currentWorkspaceId: 'space' });
-  client.setQueryData(['me'], { displayName: '测试账号', workspace: { name: '测试空间' } });
+  client.setQueryData(['studio-contexts', 'admin', 'space'], { platformAdmin: true, currentWorkspaceId: 'space' });
+  client.setQueryData(['me', 'admin', 'space'], { displayName: '测试账号', workspace: { name: '测试空间' } });
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -54,11 +54,11 @@ async function settle(action: () => void) {
 }
 
 const mount = () => settle(() => root.render(<QueryClientProvider client={client}>
-  <StudioSettings preferences={{ density: 'comfortable', motion: true }} onPreferences={vi.fn()}/>
+  <StudioSettings/>
 </QueryClientProvider>));
 
 it('空间管理员无平台权限时隐藏入口，深链也不会触发规则查询', async () => {
-  client.setQueryData(['studio-contexts'], { platformAdmin: false, currentWorkspaceId: 'space' });
+  client.setQueryData(['studio-contexts', 'admin', 'space'], { platformAdmin: false, currentWorkspaceId: 'space' });
   await mount();
   expect(button('MCP 网关')).toBeUndefined();
   expect(request).not.toHaveBeenCalled();
@@ -97,7 +97,8 @@ it('刷新返回 403 时立即隐藏上次读取的白名单', async () => {
     .mockResolvedValueOnce(Response.json({ error: 'PLATFORM_ADMIN_REQUIRED' }, { status: 403 }));
   await mount();
   expect(host.textContent).toContain('findOrder');
-  await settle(() => button('刷新')!.click());
+  expect(host.querySelector('[aria-label="刷新"]')).toBeNull();
+  await settle(() => { void client.invalidateQueries({queryKey: ['settings', 'mcp-gateway']}); });
   expect(host.querySelector('[role="alert"]')?.textContent).toContain('平台管理员');
   expect(host.textContent).not.toContain('findOrder');
 });
@@ -108,12 +109,12 @@ it('切换工作空间后忽略旧的延迟响应，权限撤销后移除入口�
     .mockResolvedValueOnce(Response.json({ ...policy, endpoints: [], approvedHttpToolCount: 0 }));
   await mount();
   expect(host.textContent).toContain('正在读取');
-  await settle(() => client.setQueryData(['studio-contexts'], { platformAdmin: true, currentWorkspaceId: 'space-b' }));
+  await settle(() => client.setQueryData(['studio-contexts', 'admin', 'space'], { platformAdmin: true, currentWorkspaceId: 'space-b' }));
   await settle(() => finish(Response.json(policy)));
   expect(host.textContent).toContain('白名单中暂无端点');
   expect(host.textContent).toContain('已批准 0 项');
   expect(host.textContent).not.toContain('findOrder');
-  await settle(() => client.setQueryData(['studio-contexts'], { platformAdmin: false, currentWorkspaceId: 'space-b' }));
+  await settle(() => client.setQueryData(['studio-contexts', 'admin', 'space'], { platformAdmin: false, currentWorkspaceId: 'space-b' }));
   expect(button('MCP 网关')).toBeUndefined();
   expect(host.textContent).not.toContain('白名单规则');
 });
@@ -143,4 +144,82 @@ it.each([
   expect(host.querySelector('[role="alert"]')?.textContent).toContain('未能确认');
   expect(host.textContent).not.toContain('hidden');
   expect(host.textContent).not.toContain('白名单规则');
+});
+
+const rate = () => host.querySelector<HTMLInputElement>('#mcp-rps')!;
+const fillRate = (value: string) => settle(() => {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(rate(), value);
+  rate().dispatchEvent(new Event('input', { bubbles: true }));
+});
+const currentPolicy = (requestsPerSecond: number, revision: number) => ({
+  ...policy, rateLimit: { requestsPerSecond, revision, enabled: requestsPerSecond > 0 },
+});
+
+it('旧版网关只能查看规则', async () => {
+  request.mockResolvedValueOnce(Response.json(policy));
+  await mount();
+  expect(host.textContent).toContain('只读');
+  expect(rate()).toBeNull();
+  expect(button('保存策略')).toBeUndefined();
+});
+
+it('网关升级后切回页面时重新读取旧策略，已可编辑时保留输入', async () => {
+  request.mockResolvedValueOnce(Response.json(policy))
+    .mockResolvedValueOnce(Response.json(currentPolicy(0, 0)));
+  await mount();
+  expect(rate()).toBeNull();
+  const returnToPage = () => settle(() => {
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+  });
+  try {
+    await returnToPage();
+    expect(rate().value).toBe('0');
+    await fillRate('50');
+    await returnToPage();
+    expect(rate().value).toBe('50');
+    expect(request).toHaveBeenCalledTimes(2);
+  } finally {
+    focusManager.setFocused(undefined);
+  }
+});
+
+it('所有 MCP 共用每秒上限，保存只发修订号和限额，0 关闭限流', async () => {
+  request.mockResolvedValueOnce(Response.json(currentPolicy(0, 0)))
+    .mockResolvedValueOnce(Response.json(currentPolicy(50, 1).rateLimit))
+    .mockResolvedValueOnce(Response.json(currentPolicy(0, 2).rateLimit));
+  await mount();
+  expect(rate().value).toBe('0');
+  expect(host.textContent).toContain('共用上限');
+  for (const text of ['', '-1', '1.5', '1000001', '2e3']) {
+    await fillRate(text);
+    expect(rate().getAttribute('aria-invalid')).toBe('true');
+    expect(button('保存策略')!.disabled).toBe(true);
+  }
+  await fillRate('50');
+  await settle(() => { button('保存策略')!.click(); button('保存策略')!.click(); });
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(request.mock.calls[1][0]).toBe('/api/studio/mcp-gateway/rate-limit');
+  expect(request.mock.calls[1][1]?.method).toBe('PUT');
+  expect(JSON.parse(request.mock.calls[1][1]!.body as string)).toEqual({ revision: 0, requestsPerSecond: 50 });
+  expect(host.textContent).toContain('策略已保存');
+  expect(rate().value).toBe('50');
+  await fillRate('0');
+  await settle(() => button('保存策略')!.click());
+  expect(JSON.parse(request.mock.calls[2][1]!.body as string)).toEqual({ revision: 1, requestsPerSecond: 0 });
+  expect(rate().value).toBe('0');
+});
+
+it('冲突时不覆盖其他管理员的策略，核对后显示最新上限', async () => {
+  request.mockResolvedValueOnce(Response.json(currentPolicy(50, 1)))
+    .mockResolvedValueOnce(Response.json({ error: 'MCP_RATE_LIMIT_CONFLICT' }, { status: 409 }))
+    .mockResolvedValueOnce(Response.json(currentPolicy(70, 2)));
+  await mount();
+  await fillRate('100');
+  await settle(() => button('保存策略')!.click());
+  expect(host.textContent).toContain('策略已被更新');
+  expect(button('保存策略')!.disabled).toBe(true);
+  await settle(() => button('核对策略')!.click());
+  expect(rate().value).toBe('70');
+  expect(request).toHaveBeenCalledTimes(3);
 });

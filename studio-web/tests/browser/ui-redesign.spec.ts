@@ -50,9 +50,9 @@ test('观测中心四标签保持同一外壳和各自筛选，运行进入 Debu
 test('记忆管理入口移除，旧地址明确提示',async({page})=>{
  await uiFixture(page);await page.goto('/#/memory');await expect(page.getByText('该功能暂未开放',{exact:true})).toBeVisible();await expect(page.getByRole('navigation',{name:'工作台页面'}).getByRole('link',{name:'记忆',exact:true})).toHaveCount(0);await page.getByRole('button',{name:'搜索 Agent、页面、资源',exact:true}).click();await page.getByRole('dialog').getByRole('textbox').fill('记忆');await expect(page.getByRole('dialog').getByRole('button',{name:'记忆',exact:true})).toHaveCount(0);
 });
-test('H5 手机预览通过 iframe、精确来源握手和一次性票据展示首页聊天卡片',async({page})=>{
+test('H5 手机预览通过 iframe、精确来源握手和直接授权展示首页聊天卡片',async({page})=>{
  const control=await uiFixture(page);control.h5Delay=1200;await page.goto(`/#/experience?home=${homeId}&application=${appId}`);await expect(page.locator('iframe[title="实际 H5 Chatbot"]')).toBeVisible();await expect(page.getByText('正在加载 H5',{exact:true})).toBeVisible();await shot(page,'h5-loading');
- await expect(page.locator('.h5-connection')).toHaveCount(0);const h5=page.frameLocator('iframe[title="实际 H5 Chatbot"]');await expect(h5.getByText('受控 H5 首页')).toBeVisible();expect(control.ticketCount).toBe(1);await shot(page,'h5-home');await h5.getByRole('button',{name:'开始聊天'}).click();await shot(page,'h5-chat');await h5.getByRole('button',{name:'发送',exact:true}).click();await expect(h5.getByText('订单状态卡片 · 配送中')).toBeVisible();await shot(page,'h5-card');
+ await expect(page.locator('.h5-connection')).toHaveCount(0);const h5=page.frameLocator('iframe[title="实际 H5 Chatbot"]');await expect(h5.getByText('受控 H5 首页')).toBeVisible();expect(control.previewAccessCount).toBe(1);await shot(page,'h5-home');await h5.getByRole('button',{name:'开始聊天'}).click();await shot(page,'h5-chat');await h5.getByRole('button',{name:'发送',exact:true}).click();await expect(h5.getByText('订单状态卡片 · 配送中')).toBeVisible();await shot(page,'h5-card');
  expect(page.url()).not.toContain('ticket');expect(await page.locator('iframe').getAttribute('src')).not.toContain('ticket');expect(await page.locator('.h5-device-screen').evaluate(el=>Math.round(el.getBoundingClientRect().width))).toBe(393);
 });
 test('H5 连接失败在手机区域内显示，不回退模拟聊天',async({page})=>{

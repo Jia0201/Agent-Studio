@@ -157,6 +157,75 @@ it('mounts under StrictMode, dispatches bound actions once and recovers after ma
   }
 });
 
+it('styles SDK components by id within each surface while preserving actions', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  if (!CSSStyleSheet.prototype.replaceSync) CSSStyleSheet.prototype.replaceSync = () => {};
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  const action = vi.fn();
+  const original = A2UI_DEMO_PRESETS[0].jsonl;
+  const [head, ...messages] = original.split('\n');
+  const create = JSON.parse(head);
+  create.createSurface.metadata.extensions.studioCard.styles = {
+    root: { background: '#16102c', padding: 18, radius: 31, shadow: 'raised' },
+    hero: { background: '#252244', gradientTo: '#282044', angle: 95, gap: 6 },
+    meta_row: { gap: 11, borderColor: '#ffaaaa' },
+    amount_col: { background: '#ffffcc', padding: 16, radius: 12 },
+    amount_val: { color: '#14432b', fontSize: 34, fontWeight: 800, align: 'right' },
+    btn_track: { background: '#ffc344', radius: 22, padding: 13 },
+  };
+  const render = async () => {
+    const text = [JSON.stringify(create), ...messages, original.replaceAll('order-card', 'unchanged')].join('\n');
+    await act(async () => root.render(<StrictMode><A2uiMessage text={text} onAction={action} /></StrictMode>));
+  };
+  try {
+    await render();
+    const [styled, plain] = host.querySelectorAll<HTMLElement>('.studio-card');
+    const style = (selector: string) => styled.querySelector<HTMLElement>(selector)!.style;
+    expect(plain.querySelector('[data-studio-component-id="root"]')).not.toBeNull();
+    expect(plain.querySelector('[data-studio-component-id="hero"]')).not.toBeNull();
+    expect(styled.style.getPropertyValue('--sv-shell-radius')).toBe('31px');
+    expect(style('.sv-hero').background).toContain('linear-gradient(95deg');
+    expect(style('.sv-hero').getPropertyValue('--sv-ink')).toBe('#ffffff');
+    expect(style('.a2ui-card').padding).toBe('18px');
+    expect(style('a2ui-basic-row').gap).toBe('11px');
+    expect(style('a2ui-basic-row > a2ui-basic-column').padding).toBe('16px');
+    expect(style('a2ui-basic-row > a2ui-basic-column').flexGrow).toBe('60');
+    const amount = styled.querySelector<HTMLElement>('[data-studio-component-id="amount_val"] .a2ui-text')!;
+    expect(amount.style.fontSize).toBe('34px');
+    expect(amount.style.fontWeight).toBe('800');
+    expect(amount.style.textAlign).toBe('right');
+    const button = styled.querySelector<HTMLButtonElement>('button.a2ui-button-primary')!;
+    expect(button.style.borderRadius).toBe('22px');
+    expect(button.style.getPropertyValue('--a2ui-color-on-primary')).toBe('#000000');
+    expect(plain.querySelector<HTMLElement>('button.a2ui-button-primary')!.style.borderRadius).toBe('');
+    await act(async () => button.click());
+    expect(action).toHaveBeenCalledTimes(1);
+    expect(action.mock.calls[0][0].name).toBe('track_shipment');
+
+    create.createSurface.metadata.extensions.studioCard.styles.root.background = 'url(unsafe)';
+    await render();
+    expect(host.innerHTML).not.toContain('url(unsafe)');
+    expect(host.querySelector<HTMLElement>('.a2ui-card')!.style.padding).toBe('');
+
+    const [metrics, update, data] = A2UI_DEMO_PRESETS[2].jsonl.split('\n').map(line => JSON.parse(line));
+    // Both tabs use Column so Lit may recycle one host for the two component ids.
+    update.updateComponents.components.find((item: { id: string }) => item.id === 'kpi_row').component = 'Column';
+    metrics.createSurface.metadata.extensions.studioCard.styles = { kpi_row: { padding: 8 }, alerts_col: { gap: 23 } };
+    const text = [metrics, update, data].map(msg => JSON.stringify(msg)).join('\n');
+    await act(async () => root.render(<StrictMode><A2uiMessage text={text} /></StrictMode>));
+    expect(host.querySelector('[data-studio-component-id="alerts_col"]')).toBeNull();
+    await act(async () => host.querySelectorAll<HTMLButtonElement>('[role=tab]')[1].click());
+    const alerts = host.querySelector<HTMLElement>('[data-studio-component-id="alerts_col"]')!;
+    expect(alerts.style.gap).toBe('23px');
+    expect(alerts.style.padding).toBe('');
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
 it('plots the supplied series and lets keyboard users inspect each time point', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   if (!CSSStyleSheet.prototype.replaceSync) CSSStyleSheet.prototype.replaceSync = () => {};

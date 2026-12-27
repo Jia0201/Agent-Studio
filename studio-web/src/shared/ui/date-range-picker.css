@@ -1,0 +1,57 @@
+.studio-range, .studio-calendar {
+  --range-line: var(--studio-field-line, #e1e4e9);
+  --range-tint: var(--studio-soft, #f4f6f8);
+  --range-ink: var(--studio-ink, #202226);
+  --range-muted: var(--studio-muted, #687280);
+  color: var(--range-ink); font-size: 13px; font-variant-numeric: tabular-nums;
+}
+.studio-range {
+  display: flex; align-items: center; gap: 4px; box-sizing: border-box; padding: 0 7px;
+  width: 284px; min-width: 0; max-width: 100%; height: 36px; background: white;
+  border: 1px solid var(--range-line); border-radius: var(--studio-field-radius, 8px);
+}
+.studio-range[data-precision=minute] { width: 376px; }
+.studio-range:focus-within { border-color: #8e9fb6; box-shadow: 0 0 0 2px #49658b0c; }
+.studio-range[aria-invalid=true] { border-color: #bb3939; }
+.studio-range input[type=text] {
+  width: 0; min-width: 0; flex: 1; font: inherit; padding: 4px 0; border: 0; outline: 0;
+  background: transparent; box-shadow: none; color: inherit; border-radius: 4px; text-align: center;
+}
+.studio-range input.is-active { background: var(--range-tint); }
+.studio-range > span, .studio-range input::placeholder { color: var(--range-muted); font-size: 12px; }
+.studio-range > button, .studio-calendar :is(.sc-month,.sc-shortcuts,.sc-days,.sc-fields) button {
+  display: grid; place-items: center; background: transparent; border: 0; padding: 0; margin: 0;
+  color: inherit; cursor: pointer; border-radius: 6px; font-size: 13px;
+}
+.studio-range > button { flex: none; width: 22px; height: 25px; color: var(--range-muted); }
+.studio-range > button:hover, .studio-calendar button:not(:disabled,.btn):hover { background: var(--range-tint); color: var(--range-ink); }
+.popover-content.studio-calendar {
+  box-sizing: border-box; padding: 12px; border: 1px solid var(--range-line); border-radius: 12px;
+  width: min(332px, calc(100vw - 20px)); max-height: var(--radix-popover-content-available-height);
+  overflow: auto; scrollbar-width: thin; box-shadow: 0 5px 22px #17233214, 0 2px 5px #17233208;
+}
+.studio-calendar :is(.sc-shortcuts,.sc-month,.sc-time,.sc-fields,footer) { display: flex; align-items: center; gap: 6px; }
+.studio-calendar .sc-shortcuts { padding-bottom: 10px; border-bottom: 1px solid var(--range-line); }
+.studio-calendar .sc-shortcuts button { background: var(--range-tint); height: 28px; flex: 1; font-size: 12px; }
+.studio-calendar .sc-shortcuts button:hover { box-shadow: inset 0 0 0 1px #bcc8d6; }
+.studio-calendar .sc-month { padding: 8px 0 3px; justify-content: space-between; }
+.studio-calendar .sc-month button { width: 30px; height: 30px; }
+.studio-calendar .sc-days { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); row-gap: 2px; }
+.studio-calendar .sc-days span { text-align: center; color: var(--range-muted); line-height: 28px; font-size: 12px; }
+.studio-calendar .sc-days button { height: 32px; }
+.studio-calendar .sc-days button[data-other=true] { color: #9098a2; }
+.studio-calendar button:disabled { opacity: .32; cursor: default; }
+.studio-calendar .sc-days button[data-between=true] { border-radius: 0; background: #eef3f8; }
+.studio-calendar .sc-days button[aria-current=date] { box-shadow: inset 0 0 0 1px #95a6be; }
+.studio-calendar .sc-days button[aria-pressed=true]:not(:disabled) { background: #354961; color: white; }
+.studio-calendar .sc-fields { margin-top: 9px; }
+.studio-calendar .sc-fields button { flex: 1; height: 30px; font-size: 12px; border: 1px solid var(--range-line); }
+.studio-calendar .sc-fields button[aria-pressed=true] { border-color: #8e9fb6; background: #f5f8fc; }
+.studio-calendar .sc-time { margin-top: 8px; }
+.studio-calendar .sc-time span:first-child { margin-right: auto; color: var(--range-muted); }
+.studio-calendar .sc-time .select-trigger { min-width: 0; width: 74px; height: 30px; }
+.studio-calendar footer { padding-top: 10px; justify-content: flex-end; }
+.studio-calendar footer small { flex: 1; color: #bb3939; }
+@media (max-width: 440px) {
+  .studio-range[data-precision=minute] { width: 100%; font-size: 11px; padding-inline: 3px; gap: 2px; }
+}

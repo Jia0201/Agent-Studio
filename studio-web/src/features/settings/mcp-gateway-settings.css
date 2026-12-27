@@ -39,6 +39,7 @@
 .gateway-access dt { font-weight: 550; }
 .gateway-access dd { color: #656f7e; }
 .gateway-allowlist { margin-top: 24px; }
+.gateway-allowlist > header { justify-content: flex-start; gap: 12px; }
 .gateway-list { margin-top: 12px; }
 .gateway-list p {
   display: flex;
@@ -79,3 +80,12 @@
   .gateway-list .studio-table td { display: block; border: 0; padding: 3px 0; }
   .gateway-list footer { padding-inline: 14px; }
 }
+
+.mcp-limit-form { display: grid; gap: 7px; margin-top: 14px; }
+.mcp-limit-form > label { font-weight: 550; }
+.mcp-limit-form > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mcp-limit-form input { width: 120px; font-variant-numeric: tabular-nums; }
+.mcp-limit-form input[aria-invalid="true"] { border-color: #b42318; }
+.mcp-limit-form small, .mcp-limit-form span { font-size: 12px; color: #656f7e; }
+.mcp-limit-form small[role="alert"] { color: #b42318; }
+.mcp-limit-form span[role="status"] { color: #087b54; }

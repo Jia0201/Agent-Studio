@@ -1,0 +1,31 @@
+.dialog-content.batch-panel {
+  width: min(592px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 20px;
+  color: #171717;
+  font-size: 13px;
+}
+.batch-panel > header, .batch-count, .batch-panel > footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.batch-panel h2 { margin: 0; font-size: 17px; }
+.batch-panel header + p { margin: -8px 0 4px; line-height: 1.65; color: #595959; }
+.batch-panel > footer { justify-content: flex-end; }
+.batch-panel > :not(.batch-rows) { flex-shrink: 0; }
+.batch-panel .batch-browse { min-height: 56px; flex-wrap: wrap; border-style: dashed; background: #fafafa; }
+.batch-browse small, .batch-count span { color: #606060; font-size: 12px; }
+.batch-count { padding-inline: 10px; }
+.batch-panel label { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.batch-panel input[type=checkbox] { accent-color: #171717; width: 15px; height: 15px; flex: none; margin: 0; }
+.batch-rows { min-height: 80px; max-height: 46dvh; overflow: auto; overscroll-behavior: contain; }
+.batch-rows label { min-height: 38px; padding: 6px 10px; border-radius: 8px; }
+.batch-rows label span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.batch-rows label:has(:checked) { background: #f6f6f7; }
+.batch-rows label:is(:hover, :focus-within) { background: #ededee; }
+.batch-panel .directory-pagination { padding: 0; }
+.batch-result { margin: 0; padding: 16px; border-radius: 10px; background: #f5f5f6; overflow-wrap: anywhere; }

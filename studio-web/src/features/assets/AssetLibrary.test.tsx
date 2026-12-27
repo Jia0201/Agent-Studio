@@ -49,6 +49,15 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+it('附件读取失败才能重试，成功后不保留刷新入口', async () => {
+  request.mockResolvedValueOnce(Response.json({}, {status: 503}));
+  await mount();
+  await click('重新加载');
+  expect(document.querySelector('.asset-row')).toBeTruthy();
+  expect(document.querySelector('[aria-label="刷新附件列表"], [aria-label="重新加载"]')).toBeNull();
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
 it('附件游标分页按所选数量请求，切换数量后从第一页读取', async () => {
   await mount([image], 'next+/=');
   expect(request.mock.calls[0][0]).toBe(base + '?limit=12');
@@ -106,6 +115,7 @@ it('OCR 不传模型和问题，取消使用同一请求号，查看历史不重
   await click('识别历史');
   expect(request.mock.calls[3][0]).toBe(base + '/image/analyses?versionId=v1');
   expect(document.querySelectorAll('.asset-history details')).toHaveLength(1);
+  expect(document.querySelector('.asset-history')?.textContent).not.toMatch(/刷新历史|核对识别状态/);
   expect(request).toHaveBeenCalledTimes(4);
 });
 

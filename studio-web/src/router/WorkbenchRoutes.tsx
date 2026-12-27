@@ -1,11 +1,12 @@
 import { Suspense, lazy, type ReactNode } from 'react';
 import { Navigate, useRoutes, useSearchParams, type RouteObject } from 'react-router';
 import type { Actor, Deployment } from '@/shared/api/client';
-import type { AppearancePreferences } from '@/features/settings/appearance';
+import { PageLoading } from '@/shared/ui/PageLoading';
 import {
   StudioGallery,
 } from '@/features/studio/StudioDirectory';
 import { StudioHome } from '@/features/studio/StudioHome';
+import { evaluationPages } from './routes/observability.routes';
 import type { StudioPageId } from './types';
 
 const PromptTemplates = lazy(() =>
@@ -48,6 +49,7 @@ const MobileHomePage = lazy(() =>
     default: m.MobileHomePage,
   }))
 );
+const KnowledgeActivity = lazy(() => import('@/features/knowledge/KnowledgeActivity'));
 const KnowledgePage = lazy(() => import('@/features/knowledge/KnowledgePage'));
 const SkillsPage = lazy(() =>
   import('@/features/resources/SkillsPage').then((m) => ({
@@ -57,6 +59,7 @@ const SkillsPage = lazy(() =>
 const SkillBuilderPage = lazy(() =>
   import('@/features/resources/skill-builder/SkillBuilderPage')
 );
+const ToolsPage = lazy(() => import('@/features/resources/tools/ToolsPage'));
 const McpPage = lazy(() =>
   import('@/features/resources/McpPage').then((m) => ({
     default: m.McpPage,
@@ -68,19 +71,13 @@ const EvalCenterWorkspace = lazy(() =>
   }))
 );
 
-const pageFallback = (
-  <div className="boot-state" role="status" aria-busy="true">
-    正在加载页面…
-  </div>
-);
+const pageFallback = <PageLoading />;
 
 export interface WorkbenchRoutesProps {
   actor: Actor;
   deployments: Deployment[];
   refreshModels: () => Promise<void>;
   notify: (message: string) => void;
-  preferences: AppearancePreferences;
-  onPreferences: (value: AppearancePreferences) => void;
   onNavigatePage: (page: StudioPageId) => void;
   onHref: (href: string) => void;
 }
@@ -117,6 +114,16 @@ function LegacyResourceHost({ children }: { children: ReactNode }) {
   );
 }
 
+function SettingsRoute() {
+  const [params, setParams] = useSearchParams();
+  return <StudioSettings selectedTab={params.get('tab') ?? 'profile'} onSelectTab={tab => {
+    const next = new URLSearchParams(params);
+    if (tab === 'profile') next.delete('tab');
+    else next.set('tab', tab);
+    setParams(next);
+  }}/>;
+}
+
 function StudioPageHost({ children }: { children: ReactNode }) {
   return <div className="studio-page-host">{children}</div>;
 }
@@ -131,8 +138,6 @@ export function WorkbenchRoutes({
   deployments,
   refreshModels,
   notify,
-  preferences,
-  onPreferences,
   onNavigatePage,
   onHref,
 }: WorkbenchRoutesProps) {
@@ -259,13 +264,17 @@ export function WorkbenchRoutes({
     },
     {
       path: '/tools',
-      element: <ResourcePageHost>{null}</ResourcePageHost>,
+      element: (
+        <ResourcePageHost>
+          <ToolsPage key={JSON.stringify([actor.userId, actor.workspaceId])} actor={actor} onHref={onHref} />
+        </ResourcePageHost>
+      ),
     },
     {
       path: '/prompts',
       element: (
         <LegacyResourceHost>
-          <PromptTemplates actor={actor} />
+          <PromptTemplates key={JSON.stringify([actor.userId, actor.workspaceId])} actor={actor} onHref={onHref} />
         </LegacyResourceHost>
       ),
     },
@@ -307,15 +316,24 @@ export function WorkbenchRoutes({
       ),
     },
 
-    // Evaluation Center
     {
-      path: '/evaluations',
-      element: (
-        <StudioPageHost>
-          <EvalCenterWorkspace onHref={onHref} />
-        </StudioPageHost>
-      ),
+      path: '/knowledge/test',
+      element: <StudioPageHost>
+        <KnowledgePage testing key={JSON.stringify([actor.workspaceId, actor.userId, 'test'])}/>
+      </StudioPageHost>,
     },
+    ...(['tasks','recalls'] as const).map(kind => ({
+      path: '/knowledge/' + kind,
+      element: <StudioPageHost>
+        <KnowledgeActivity kind={kind} key={JSON.stringify([actor.workspaceId, actor.userId, kind])}/>
+      </StudioPageHost>,
+    })),
+
+    // Evaluation Center
+    ...['/evaluations', ...evaluationPages.map(page => page.href)].map(path => ({
+      path,
+      element: <StudioPageHost><EvalCenterWorkspace onHref={onHref}/></StudioPageHost>,
+    })),
 
     // Settings & Spaces
     {
@@ -330,10 +348,7 @@ export function WorkbenchRoutes({
       path: '/settings',
       element: (
         <StudioPageHost>
-          <StudioSettings
-            preferences={preferences}
-            onPreferences={onPreferences}
-          />
+          <SettingsRoute />
         </StudioPageHost>
       ),
     },

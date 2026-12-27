@@ -10,6 +10,8 @@ export const modelFilters = [
   { id: 'image-edit', label: '图像编辑' },
   { id: 'video', label: '视频' },
   { id: 'tts', label: '语音' },
+  { id: 'embedding', label: 'Embedding' },
+  { id: 'rerank', label: 'Rerank' },
   { id: 'decision', label: '决策' },
 ] as const;
 

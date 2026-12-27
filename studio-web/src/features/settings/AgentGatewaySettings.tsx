@@ -1,8 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Gauge, ListChecks, ShieldCheck } from 'lucide-react';
-import { api, ApiError, type Actor } from '@/shared/api/client';
-import { isolationLabels } from '@/shared/api/runtimeApi';
-import { ErrorMessage, RefreshButton, StudioQueryError } from '@/shared/ui';
+import { commitStudioLocation } from '@/router';
+import { settingsApi } from './settingsApi';
+import { defaultKeyRate } from './agentKeys';
+import { ApiError, type Actor } from '@/shared/api/client';
+import { sandboxScope } from './sandboxLabels';
+import { ErrorMessage, StudioQueryError } from '@/shared/ui';
 import { bindLabels, checkedPolicy, runtimeLabels, type AgentGatewayPolicy } from './agentGatewayPolicy';
 import './agent-gateway-settings.css';
 
@@ -13,7 +16,7 @@ function GatewayRules({ data }: { data: AgentGatewayPolicy }) {
       <h3><ShieldCheck aria-hidden="true"/>访问策略</h3>
       <dl>
         <div><dt>监听范围</dt><dd>{bindLabels[data.bindScope]} · 端口 {data.port}</dd></div>
-        <div><dt>会话隔离</dt><dd>{isolationLabels[data.sessionIsolation]}</dd></div>
+        <div><dt>沙箱范围</dt><dd>{sandboxScope[data.sessionIsolation]}</dd></div>
         <div><dt>控制接口</dt><dd>Bearer 令牌</dd></div>
         <div><dt>内部数据接口</dt><dd>内部令牌和命名空间</dd></div>
         <div><dt>已启用底座</dt><dd>{data.enabledRuntimes.map(id => runtimeLabels[id]).join('、')}</dd></div>
@@ -37,7 +40,13 @@ function GatewayRules({ data }: { data: AgentGatewayPolicy }) {
     </section>
     <section aria-label="限流策略">
       <h3><Gauge aria-hidden="true"/>限流策略</h3>
-      <p>未启用按时间窗口的请求频率限制。</p>
+      <p>外部接口按 API Key 限流，默认每秒 {defaultKeyRate} 次。
+        <a href="/settings?tab=api-keys" onClick={event => {
+          if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          commitStudioLocation('/settings?tab=api-keys');
+        }}>管理 API Key</a>
+      </p>
       <dl className="agent-gateway-limits">
         <div><dt>HTTP 并发线程上限</dt><dd>{data.httpMaxThreads}</dd></div>
         <div><dt>连接等待队列容量</dt><dd>{data.httpBacklog}</dd></div>
@@ -60,7 +69,7 @@ export function AgentGatewaySettings({ workspaceId }: { workspaceId?: string }) 
   const actor = useQueryClient().getQueryData<Actor>(['actor']);
   const query = useQuery({
     queryKey: ['settings', 'agent-gateway', actor?.userId, workspaceId ?? actor?.workspaceId],
-    queryFn: async ({ signal }) => checkedPolicy(await api<AgentGatewayPolicy>('/settings/agent-gateway', { signal, cache: 'no-store' })),
+    queryFn: async ({ signal }) => checkedPolicy(await settingsApi<AgentGatewayPolicy>('/settings/agent-gateway', { signal })),
     retry: false, gcTime: 0, staleTime: 0,
   });
   const denied = query.error instanceof ApiError && query.error.code === 'PLATFORM_ADMIN_REQUIRED';
@@ -68,7 +77,6 @@ export function AgentGatewaySettings({ workspaceId }: { workspaceId?: string }) 
   return <section className="agent-gateway-settings" aria-label="Agent 网关">
     <header>
       <h2>Agent 网关 <span className="studio-status">只读</span></h2>
-      {!query.error && <RefreshButton busy={query.isFetching} onRefresh={refresh}/>}
     </header>
     {denied ? <ErrorMessage message="只有平台管理员可以查看 Agent 网关策略。"/> :
       query.error ? <StudioQueryError error={gatewayError(query.error)} retry={refresh} busy={query.isFetching}/> :

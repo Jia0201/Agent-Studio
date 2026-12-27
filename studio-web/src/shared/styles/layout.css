@@ -132,8 +132,7 @@
 .agent-applications-page .as-app-card {min-height:148px;padding:0;gap:0;border-radius:10px;}
 .agent-applications-page .as-app-card__icon {width:34px;height:34px;border-radius:9px;}
 .agent-applications-page .as-app-card__goal {font-size:12px;min-height:34px;line-height:1.55;}
-.agent-applications-page .as-app-card__meta,.agent-applications-page .as-app-card__footer {font-size:11px;}
-.agent-applications-page .as-app-card__footer {padding:8px 12px 8px 15px;}
+.agent-applications-page .as-app-card__meta {font-size:11px;}
 .dialog-content.as-version-modal {
   --release-gutter: 64px;
   position: fixed;

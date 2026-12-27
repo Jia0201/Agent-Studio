@@ -23,6 +23,7 @@
   border-radius: 12px;
 }
 .agent-gateway-settings section p { margin: 10px 0 0; color: #656f7e; }
+.agent-gateway-settings section a { color: var(--settings-active); text-decoration: underline; text-underline-offset: 3px; }
 .agent-gateway-settings dl {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

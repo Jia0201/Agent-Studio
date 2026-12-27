@@ -402,17 +402,6 @@ legend {
   font-size: 13px;
   overflow-wrap: anywhere;
 }
-.connection-error {
-  flex-shrink: 0;
-}
-.connection-error > .studio-query-error {
-  flex-direction: row;
-  flex-wrap: wrap;
-  padding: 9px 24px;
-}
-.connection-error .studio-query-actions {
-  margin-top: 0;
-}
 .empty-mark {
   font: 42px/1.2 Georgia,serif;
   color: #999;
