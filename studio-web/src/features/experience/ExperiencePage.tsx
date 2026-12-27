@@ -9,30 +9,26 @@ import {
   ErrorMessage,
   StudioQueryError,
 } from '@/shared/ui';
-import type { H5Notice } from '@agent-studio/contracts/h5-control';
+import { usePreviewSession } from './hooks/usePreviewSession';
 import { api, errorText } from '@/shared/api/client';
 import { clientUuid } from '@/shared/lib/uuid';
-import {
-  commitStudioLocation,
-  currentSearchParams,
-} from '@/router';
+import { commitStudioLocation } from '@/router';
 import { directoryScope } from './api/directory';
+import { usePreviewHistory } from './hooks/usePreviewHistory';
 import { homeList } from './api/mobileHomeQueries';
 import { useDirectoryLocation, usePageBounds } from './hooks/useDirectoryLocation';
 import { LegacyH5Experience } from './LegacyH5Experience';
 import { useNavigationGuard } from '@/features/studio/useNavigationGuard';
 import { ExperienceList } from './ExperienceList';
-import {
-  ExperienceWorkspace,
-  type PreviewBinding,
-} from './ExperienceWorkspace';
+import { PreviewLoading } from './ExperienceLoading';
+import { ExperienceWorkspace } from './ExperienceWorkspace';
 import { HomePicker } from './HomePicker';
 import {
   CreateExperienceDialog,
   type CreateExperienceInput,
 } from './CreateDialog';
 import { PublishDialog } from './PublishDialog';
-import { H5Frame, previewUrl, type H5FrameHandle } from './H5Frame';
+import { H5Frame, previewUrl } from './H5Frame';
 import * as service from './api/experienceApi';
 import {
   unavailableCapabilities,
@@ -43,9 +39,9 @@ import {
   type PublishSettings,
 } from './types';
 import './styles/experience.css';
+import './styles/experience-motion.css';
 
 const empty: CreateExperienceInput = { name: '', homeId: '', applicationId: '' };
-const params = () => currentSearchParams();
 type Attempt<T> = { body: T; key: string };
 
 export function ExperiencePage({
@@ -54,9 +50,11 @@ export function ExperiencePage({
   onHref?: (href: string) => void;
 }) {
   const client = useQueryClient();
+  const [userId, workspaceId] = directoryScope(client);
   const directory = useDirectoryLocation('P17', onHref);
   const { query, navigate, search, status, page, pageSize } = directory;
   const id = query.get('experience') ?? '';
+  const scope = JSON.stringify([userId, workspaceId, id]);
   const legacyHome = query.get('home') ?? '';
   const filters = { search, status, page, pageSize };
   const list = useQuery({
@@ -69,11 +67,13 @@ export function ExperiencePage({
   usePageBounds(directory, !id && !legacyHome ? list.data?.total : undefined);
   const caps = list.data?.capabilities ?? unavailableCapabilities;
 
+  const [createOpen, setCreateOpen] = useState(false);
   const homes = useQuery(homeList(client));
   const agents = useQuery({
-    queryKey: ['studio-gallery'],
-    queryFn: () =>
-      api<{ items: Omit<AgentChoice, 'available'>[] }>('/studio/gallery'),
+    queryKey: ['studio-gallery', userId, workspaceId],
+    enabled: Boolean(id) || createOpen,
+    queryFn: ({ signal }) =>
+      api<{ items: Omit<AgentChoice, 'available'>[] }>('/studio/gallery', { signal }),
     staleTime: 30000,
   });
 
@@ -84,10 +84,11 @@ export function ExperiencePage({
   const agentChoices: AgentChoice[] = (agents.data?.items ?? []).map(
     (item) => ({ ...item, available: true })
   );
+  const retryAgents = agents.isError && !agents.data ? () => void agents.refetch() : undefined;
 
   const detail = useQuery({
-    queryKey: ['experience', id],
-    queryFn: () => service.getExperience(id),
+    queryKey: ['experience', userId, workspaceId, id],
+    queryFn: ({ signal }) => service.getExperience(id, signal),
     enabled: !!id,
     retry: false,
   });
@@ -115,20 +116,19 @@ export function ExperiencePage({
 
   useEffect(() => {
     if (!detail.data) return;
-    if (editId !== id || !dirtyRef.current) {
+    if (editId !== scope || !dirtyRef.current) {
       setDraft(detail.data.draft);
-      setEditId(id);
+      setEditId(scope);
     }
-  }, [detail.data, id, editId]);
+  }, [detail.data, scope, editId]);
 
   useEffect(() => {
     setError('');
     setNotice('');
     setSaveUnknown(false);
     setPublishUnknown(false);
-  }, [id]);
+  }, [scope]);
 
-  const [createOpen, setCreateOpen] = useState(false);
   const [createValue, setCreateValue] = useState<CreateExperienceInput>(empty);
   const [createError, setCreateError] = useState('');
   const [createUnknown, setCreateUnknown] = useState(false);
@@ -146,42 +146,13 @@ export function ExperiencePage({
       typeof matchMedia === 'undefined' ||
       !matchMedia('(max-width:1120px)').matches
   );
-  const [connected, setConnected] = useState(false);
-  const [switching, setSwitching] = useState(false);
   const [newConfirm, setNewConfirm] = useState(false);
-  const [actualSession, setActualSession] = useState('');
-
-  const frame = useRef<H5FrameHandle>(null);
-  const lastLiveRun = useRef('');
-  const actualRef = useRef(actualSession);
-  actualRef.current = actualSession;
-
-  const sid = query.get('session') ?? '';
-  const selectedRun = query.get('run') ?? '';
-  const restoreDesired = useRef(sid);
-
-  useEffect(() => {
-    actualRef.current = '';
-    setActualSession('');
-    setConnected(false);
-    lastLiveRun.current = '';
-    restoreDesired.current = sid;
-  }, [id]);
-
-  const history = useQuery({
-    queryKey: ['experience-preview-sessions', id],
-    queryFn: () => service.previewSessions(id),
-    enabled: !!id && caps.preview,
-    retry: false,
-    staleTime: 30000,
+  const { history, refreshHistory } = usePreviewHistory(id, caps.preview, list.isPending, historyOpen);
+  const preview = usePreviewSession({
+    id, desired: query.get('session') ?? '', enabled: editId === scope && caps.preview,
+    onCreated: refreshHistory, onError: setError,
   });
-
-  const session = useQuery({
-    queryKey: ['experience-preview-session', id, actualSession],
-    queryFn: () => service.previewSession(id, actualSession),
-    enabled: !!id && editId === id && !!actualSession && connected,
-    retry: false,
-  });
+  const { frame, beginNew } = preview;
 
   const guard = useNavigationGuard(
     dirty ||
@@ -194,14 +165,9 @@ export function ExperiencePage({
       createUnknown
   );
 
-  const refresh = () => {
-    void history.refetch();
-    if (actualRef.current) void session.refetch();
-  };
-
   const accept = async (value: ExperienceDetail) => {
     setDraft(value.draft);
-    client.setQueryData(['experience', value.experience.id], value);
+    client.setQueryData(['experience', userId, workspaceId, value.experience.id], value);
     await client.invalidateQueries({ queryKey: ['experiences'] });
   };
 
@@ -346,20 +312,20 @@ export function ExperiencePage({
     }
   };
 
-  const ticket = useCallback(
-    (nonce: string, audience: string, signal: AbortSignal) => {
-      const current = client.getQueryData<ExperienceDetail>(['experience', id]);
+  const previewAccess = useCallback(
+    async (audience: string, signal: AbortSignal) => {
+      const current = client.getQueryData<ExperienceDetail>(['experience', userId, workspaceId, id]);
       if (!current) throw new Error('请先保存体验配置。');
-      return service.previewTicket(
+      const result = await service.previewAccess(
         id,
         current.draft.revision,
-        nonce,
         audience,
         clientUuid(),
         signal
       );
+      return { access: result, revision: current.draft.revision };
     },
-    [id, client]
+    [id, client, userId, workspaceId]
   );
 
   let href = '';
@@ -382,116 +348,6 @@ export function ExperiencePage({
     previewReason = errorText(cause);
   }
 
-  const sync = (sessionId: string | null, runId?: string | null) => {
-    const next = params();
-    if (sessionId) next.set('session', sessionId);
-    else next.delete('session');
-    if (runId) next.set('run', runId);
-    else next.delete('run');
-    commitStudioLocation('/experience?' + next, true);
-  };
-
-  const noticeFromH5 = (value: H5Notice) => {
-    if (value.type === 'agent-studio.h5.session-changed') {
-      if (value.sessionId === null && restoreDesired.current && !actualRef.current)
-        return;
-      if (value.sessionId === restoreDesired.current) restoreDesired.current = '';
-      if (actualRef.current === (value.sessionId ?? '')) return;
-      actualRef.current = value.sessionId ?? '';
-      setActualSession(actualRef.current);
-      lastLiveRun.current = '';
-      sync(value.sessionId);
-      void client.invalidateQueries({
-        queryKey: ['experience-preview-sessions', id],
-      });
-    }
-    if (value.type === 'agent-studio.h5.run-changed') {
-      const changed = lastLiveRun.current !== value.runId;
-      actualRef.current = value.sessionId;
-      setActualSession(value.sessionId);
-      if (
-        changed &&
-        (!restoreDesired.current || restoreDesired.current === value.sessionId)
-      ) {
-        lastLiveRun.current = value.runId ?? '';
-        sync(value.sessionId, value.runId);
-      }
-      void client.invalidateQueries({
-        queryKey: ['experience-preview-session', id, value.sessionId],
-      });
-      void client.invalidateQueries({
-        queryKey: ['experience-preview-sessions', id],
-      });
-    }
-  };
-
-  useEffect(() => {
-    if (!connected || !sid || sid === actualRef.current) return;
-    restoreDesired.current = sid;
-    let alive = true;
-    setSwitching(true);
-    frame.current
-      ?.command('select-session', sid)
-      .catch((cause) => {
-        if (alive) {
-          restoreDesired.current = '';
-          sync(actualRef.current || null);
-          setError(errorText(cause));
-        }
-      })
-      .finally(() => {
-        if (alive) setSwitching(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [connected, id, sid]);
-
-  const selectSession = async (value: string) => {
-    if (switching) return;
-    restoreDesired.current = value;
-    setError('');
-    setSwitching(true);
-    try {
-      if (!frame.current) throw new Error('预览连接尚未就绪');
-      await frame.current.command('select-session', value);
-    } catch (cause) {
-      restoreDesired.current = '';
-      sync(actualRef.current || null);
-      setError(errorText(cause));
-    } finally {
-      setSwitching(false);
-    }
-  };
-
-  const beginNew = async () => {
-    if (switching || !connected) return;
-    restoreDesired.current = '';
-    setError('');
-    setSwitching(true);
-    try {
-      await frame.current!.command('new-session');
-      frame.current!.reconnect();
-    } catch (cause) {
-      setError(errorText(cause));
-    } finally {
-      setSwitching(false);
-    }
-  };
-
-  const runs = session.data?.runs ?? [];
-  const presentation = session.data?.presentation;
-  const binding: PreviewBinding | undefined = presentation
-    ? {
-        homeId: presentation.homeId,
-        homeName: presentation.document.name,
-        applicationId:
-          presentation.applicationId || presentation.document.applicationId || '',
-        homeVersionId: presentation.versionId,
-        applicationVersionId: runs[0]?.configurationVersion,
-      }
-    : undefined;
-
   const pickHome = (target: 'draft' | 'create') => {
     setHomeFor(target);
     setHomeOpen(true);
@@ -512,7 +368,7 @@ export function ExperiencePage({
           status={status}
           search={directory.input}
           homes={homeChoices}
-          agents={agentChoices}
+          homesPending={homes.isPending}
           loading={list.isPending}
           refreshing={list.isFetching}
           error={list.error ? errorText(list.error) : undefined}
@@ -532,43 +388,45 @@ export function ExperiencePage({
       </div>
 
       {id &&
-        (detail.isPending ? (
-          <div className="ex-state ex-detail-state" role="status">
-            <span>正在读取体验配置…</span>
-          </div>
-        ) : detail.error ? (
-          <StudioQueryError error={detail.error} retry={() => detail.refetch()} busy={detail.isFetching}>
+        (detail.isPending || list.isPending ? (
+          <PreviewLoading historyOpen={historyOpen} />
+        ) : detail.error || (list.error && !list.data) ? (
+          <StudioQueryError
+            error={detail.error ?? list.error}
+            retry={() => detail.error ? detail.refetch() : list.refetch()}
+            busy={detail.isFetching || list.isFetching}
+          >
             <Button onClick={() => navigate({ experience: null, session: null, run: null })}>
               返回体验列表
             </Button>
           </StudioQueryError>
-        ) : detail.data && draft && editId === id ? (
+        ) : detail.data && draft && editId === scope ? (
           <ExperienceWorkspace
             detail={detail.data}
             draft={draft}
             homes={homeChoices}
             agents={agentChoices}
+            agentsPending={agents.isPending}
+            retryAgents={retryAgents}
             dirty={dirty}
             saving={saving}
             locked={saveUnknown || publishUnknown}
             uncertainSave={saveUnknown}
             error={
               error ||
-              previewReason ||
               (saveUnknown ? '保存结果尚未确认，请使用原提交核对。' : '')
             }
             notice={notice}
             historyOpen={historyOpen}
             onHistoryOpen={setHistoryOpen}
-            sessions={history.data?.items ?? []}
-            sessionsLoading={caps.preview && history.isPending}
-            sessionsError={
-              history.error ? errorText(history.error) : undefined
-            }
-            sessionId={actualSession}
-            runs={runs}
-            runId={selectedRun}
-            onRun={(value) => sync(actualSession, value)}
+            history={history}
+            executionLoading={preview.loading}
+            executionStatus={preview.status}
+            executionError={preview.error}
+            sessionId={preview.sessionId}
+            runs={preview.runs}
+            runId={query.get('run') ?? ''}
+            onRun={preview.selectRun}
             onChange={(value) => {
               if (!saving && !saveUnknown && !publishUnknown) setDraft(value);
             }}
@@ -580,23 +438,21 @@ export function ExperiencePage({
             onHome={() => pickHome('draft')}
             onManageHomes={() => onHref('/mobile-home')}
             onNewSession={() =>
-              dirty ? setNewConfirm(true) : void beginNew()
+              dirty ? setNewConfirm(true) : void beginNew(draft.revision)
             }
-            onSelectSession={(value) => void selectSession(value)}
-            onRefresh={refresh}
-            onReconnect={() => frame.current?.reconnect()}
-            commandPending={switching}
-            previewBinding={binding}
-            previewReady={connected}
-            previewReason={previewReason}
+            onSelectSession={preview.selectSession}
+            onRefresh={preview.retry}
+            commandPending={preview.switching}
+            previewBinding={preview.binding}
+            previewReady={preview.connected}
             phone={
               <H5Frame
                 ref={frame}
                 href={href}
                 reason={previewReason}
-                ticket={ticket}
-                onConnected={setConnected}
-                onNotice={noticeFromH5}
+                previewAccess={previewAccess}
+                onConnected={preview.onConnected}
+                onNotice={preview.onNotice}
                 onError={setError}
               />
             }
@@ -614,17 +470,19 @@ export function ExperiencePage({
                     experience: id,
                     application: run.applicationId,
                     session: run.sessionId,
-                    run: run.id,
+                    ...(run.traceId ? { trace: run.traceId } : { run: run.id }),
                   })
               )
             }
           />
-        ) : null)}
+        ) : <PreviewLoading historyOpen={historyOpen} />)}
 
       <CreateExperienceDialog
         open={createOpen}
         homes={homeChoices}
         agents={agentChoices}
+        agentsPending={agents.isPending}
+        retryAgents={retryAgents}
         value={createValue}
         onChange={setCreateValue}
         onHome={() => pickHome('create')}
@@ -721,7 +579,7 @@ export function ExperiencePage({
                 void save().then((value) => {
                   if (value) {
                     setNewConfirm(false);
-                    void beginNew();
+                    void beginNew(value.draft.revision);
                   }
                 })
               }

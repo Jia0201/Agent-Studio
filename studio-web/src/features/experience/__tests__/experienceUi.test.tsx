@@ -93,6 +93,8 @@ const detail: ExperienceDetail = {
 
 const sampleRun: PreviewRun = {
   id: 'run-1',
+  traceId: 'a123456789abcdef0123456789abcdef',
+  hasActions: true,
   sessionId: '44444444-4444-4444-8444-444444444444',
   applicationId: agents[0].id,
   input: '订单 B 物流停了，帮我看看',
@@ -121,7 +123,7 @@ afterEach(async () => {
 });
 
 describe('智能体验列表与工作台交互', () => {
-  it('列表展示首页风格投影、绑定信息与状态标签，且不含按钮内嵌按钮', async () => {
+  it('列表保留首页预览与状态，标题下不再重复展示两行绑定信息', async () => {
     const onOpen = vi.fn();
     await act(async () => {
       root.render(
@@ -136,7 +138,6 @@ describe('智能体验列表与工作台交互', () => {
           onClear={() => {}}
           search=""
           homes={homes}
-          agents={agents}
           loading={false}
           onSearch={() => {}}
           onPage={() => {}}
@@ -155,26 +156,34 @@ describe('智能体验列表与工作台交互', () => {
     expect(toolbar.textContent).not.toContain('AI 对话首页');
     expect(toolbar.textContent).toContain('新建体验');
     expect(host.querySelector('button button')).toBeNull();
-    expect(host.textContent).toContain('Gemini 风格');
+    expect(host.textContent).not.toContain('Gemini 风格');
+    expect(host.querySelector('.mh-card-preview .mh-phone--gemini')).not.toBeNull();
     expect(host.textContent).toContain('已发布 v3');
-    expect(host.textContent).toContain('售后服务助手');
-    expect(host.textContent).toContain('售后对话首页');
+    expect(host.textContent).not.toContain('售后服务助手');
+    expect(cards[0].querySelector('.ex-card-content')?.textContent).not.toContain('售后对话首页');
+    expect(cards[0].querySelector('.mh-phone-title')?.textContent).toBe('售后对话首页');
+    expect(cards[0].querySelector('.mh-phone button, .mh-phone-input-preview')).toBeNull();
 
-    await act(async () => {
-      host
-        .querySelector<HTMLButtonElement>('.ex-card-open-btn')!
-        .click();
-    });
+    const footer = cards[0].querySelector('footer.directory-card-footer')!;
+    expect(footer.firstElementChild?.getAttribute('datetime')).toBe(summaryItems[0].updatedAt);
+    expect(footer.querySelectorAll('button')).toHaveLength(1);
+    const open = footer.querySelector<HTMLButtonElement>('.studio-card-open-btn')!;
+    expect(open.textContent?.trim()).toBe('进入体验');
+    await act(async () => open.click());
     expect(onOpen).toHaveBeenCalledWith(summaryItems[0].id);
   });
 
-  it('工作台在折叠对话记录时仍提供新建对话入口，并支持快捷键撤销重命名与耗时指标展示', async () => {
+  it('工作台只保留一个新建入口，记录侧栏可分页折叠，执行过程只展示一次耗时和两个可复制标识', async () => {
     const onChange = vi.fn();
     const onNewSession = vi.fn();
     const onDebug = vi.fn();
+    const onPage = vi.fn();
+    const onHistoryOpen = vi.fn();
+    const writeText = vi.fn();
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     const onHome = vi.fn();
 
-    await act(async () => {
+    const render = (open: boolean) => act(async () => {
       root.render(
         <ExperienceWorkspace
           detail={detail}
@@ -183,10 +192,13 @@ describe('智能体验列表与工作台交互', () => {
           agents={agents}
           dirty={false}
           saving={false}
-          historyOpen={false}
-          onHistoryOpen={() => {}}
-          sessions={[]}
-          sessionsLoading={false}
+          historyOpen={open}
+          onHistoryOpen={onHistoryOpen}
+          history={{
+            items: [{ sessionId: sampleRun.sessionId, createdAt: '2026-12-14T12:00:00Z', experienceVersion: '0' }],
+            page: 1, pageSize: 12, total: 13, loading: false,
+            onPage, onPageSize: vi.fn(), retry: vi.fn(),
+          }}
           sessionId={sampleRun.sessionId}
           runs={[sampleRun]}
           runId={sampleRun.id}
@@ -208,7 +220,39 @@ describe('智能体验列表与工作台交互', () => {
       );
     });
 
-    // 即使左侧对话记录折叠，顶部工具栏依然可直接新建对话
+    await render(true);
+    const sidebar = host.querySelector('.ex-history')!;
+    expect(sidebar.querySelector('nav[aria-label="对话记录分页"]')).toBeTruthy();
+    expect(sidebar.textContent).toContain('共 13 项');
+    expect(sidebar.textContent).not.toContain('v0');
+    expect(sidebar.querySelector('[aria-label="刷新对话记录"], [aria-label="新建预览对话"]')).toBeNull();
+    expect(host.querySelector('.ex-toolbar [aria-label="折叠对话记录"]')).toBeNull();
+    await act(async () => sidebar.querySelector<HTMLButtonElement>('[aria-label="对话记录下一页"]')!.click());
+    expect(onPage).toHaveBeenCalledWith(2);
+    const collapse = sidebar.querySelector<HTMLButtonElement>('[aria-label="折叠对话记录"]')!;
+    const pager = sidebar.querySelector('nav');
+    const phone = host.querySelector('[data-testid="phone-mock"]');
+    expect(collapse.getAttribute('aria-controls')).toBe(sidebar.id);
+    expect(collapse.getAttribute('aria-expanded')).toBe('true');
+    expect(collapse.hasAttribute('data-state')).toBe(false);
+    await act(async () => { collapse.focus(); collapse.click(); });
+    expect(onHistoryOpen).toHaveBeenCalledWith(false);
+    await render(false);
+    const expand = host.querySelector<HTMLButtonElement>('[aria-label="展开对话记录"]')!;
+    expect(sidebar.hasAttribute('hidden')).toBe(false);
+    expect(sidebar.hasAttribute('inert')).toBe(true);
+    expect(sidebar.getAttribute('aria-hidden')).toBe('true');
+    expect(expand.getAttribute('aria-controls')).toBe(sidebar.id);
+    expect(expand.getAttribute('aria-expanded')).toBe('false');
+    expect(expand.hasAttribute('data-state')).toBe(false);
+    expect(document.activeElement).toBe(expand);
+    await act(async () => expand.click());
+    expect(onHistoryOpen).toHaveBeenCalledWith(true);
+    await render(true);
+    expect(sidebar.hasAttribute('inert')).toBe(false);
+    expect(document.activeElement).toBe(collapse);
+    expect(host.querySelector('.ex-history nav')).toBe(pager);
+    expect(host.querySelector('[data-testid="phone-mock"]')).toBe(phone);
     const newBtn = Array.from(host.querySelectorAll('button')).find((btn) =>
       btn.textContent?.includes('新建对话')
     );
@@ -217,14 +261,18 @@ describe('智能体验列表与工作台交互', () => {
     await act(async () => newBtn!.click());
     expect(onNewSession).toHaveBeenCalledTimes(1);
 
-    // 耗时指标卡与完整链路入口可见
-    expect(host.textContent).toContain('2.45 s');
-    expect(host.textContent).toContain('1.12 s');
-    expect(host.textContent).toContain('840 ms');
-
-    const debugBtn = Array.from(host.querySelectorAll('button')).find((btn) =>
-      btn.textContent?.includes('查看完整链路')
-    );
+    expect(host.textContent).toContain('执行过程');
+    expect(host.textContent).toContain('已完成');
+    expect(host.textContent?.match(/2\.45 s/g)).toHaveLength(1);
+    for (const text of ['当前对话耗时', '1.12 s', '840 ms', '当前配置版本', '未采集',
+      '手机预览已连接', '各次请求', sampleRun.input]) {
+      expect(host.textContent).not.toContain(text);
+    }
+    for (const [label, id] of [['Session ID', sampleRun.sessionId], ['Trace ID', sampleRun.traceId]]) {
+      await act(async () => host.querySelector<HTMLButtonElement>(`[aria-label="复制 ${label}"]`)!.click());
+      expect(writeText).toHaveBeenLastCalledWith(id);
+    }
+    const debugBtn = host.querySelector<HTMLButtonElement>('[aria-label="查看完整链路"]');
     expect(debugBtn).toBeDefined();
     await act(async () => debugBtn!.click());
     expect(onDebug).toHaveBeenCalledWith(sampleRun);

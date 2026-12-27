@@ -1,4 +1,5 @@
-import {experienceDraftSchema} from '@agent-studio/contracts/experience-applications';
+import {isH5SessionId, type H5PreviewAccess} from '@agent-studio/contracts/h5-control';
+import {experienceDraftSchema, type ExperiencePreviewSessionPage} from '@agent-studio/contracts/experience-applications';
 import {api,ApiError} from '@/shared/api/client';
 import type {ExperienceCapabilities,ExperienceDetail,ExperienceDraft,ExperiencePublication,ExperienceSummary,PublishSettings} from '@/features/experience/types';
 import {readDirectory, type DirectoryParams} from './directory';
@@ -18,18 +19,50 @@ export function toExperienceDetail(input:unknown):ExperienceDetail{
 export function listExperiences(params: DirectoryParams, signal: AbortSignal) {
   return readDirectory<ExperiencePageResult>(base, params, signal);
 }
-export async function getExperience(id:string){return toExperienceDetail(await api<unknown>(`${base}/${encodeURIComponent(id)}`));}
+export async function getExperience(id:string,signal?:AbortSignal){return toExperienceDetail(await api<unknown>(`${base}/${encodeURIComponent(id)}`, {signal}));}
 export async function createExperience(input:Omit<ExperienceDraft,'revision'>,key:string){return toExperienceDetail(await api<unknown>(base,{method:'POST',headers:{'Idempotency-Key':key},body:JSON.stringify(input)}));}
 export async function saveExperience(id:string,input:ExperienceDraft,key:string){const {revision:expected,...body}=input;return toExperienceDetail(await api<unknown>(`${base}/${encodeURIComponent(id)}/draft`,{method:'PATCH',headers:{'If-Match':revision(expected),'Idempotency-Key':key},body:JSON.stringify(body)}));}
 export async function publishExperience(id:string,expectedRevision:string,settings:PublishSettings,key:string){return toExperienceDetail(await api<unknown>(`${base}/${encodeURIComponent(id)}/publish`,{method:'POST',headers:{'Idempotency-Key':key},body:JSON.stringify({expectedRevision:revision(expectedRevision),...settings})}));}
 export async function unpublishExperience(id:string,expectedRevision:string,key:string){return toExperienceDetail(await api<unknown>(`${base}/${encodeURIComponent(id)}/unpublish`,{method:'POST',headers:{'Idempotency-Key':key},body:JSON.stringify({expectedRevision:revision(expectedRevision)})}));}
-export function previewTicket(id:string,expectedRevision:string,nonce:string,audienceOrigin:string,key:string,signal?:AbortSignal){return api<{ticket:string;expiresAt:string}>(`${base}/${encodeURIComponent(id)}/preview-tickets`,{method:'POST',headers:{'Idempotency-Key':key},body:JSON.stringify({expectedRevision:revision(expectedRevision),nonce,audienceOrigin}),signal});}
+export function previewAccess(id: string, expectedRevision: string, audienceOrigin: string, key: string, signal: AbortSignal) {
+  return api<H5PreviewAccess>(`${base}/${encodeURIComponent(id)}/preview-access`, {
+    method: 'POST', headers: {'Idempotency-Key': key},
+    body: JSON.stringify({expectedRevision: revision(expectedRevision), audienceOrigin}), signal,
+  });
+}
 export function uncertainRequest(cause:unknown){return !(cause instanceof ExperienceValidationError)&&( !(cause instanceof ApiError)||cause.status>=500||cause.status===408||/UNKNOWN|UNCERTAIN|UNCONFIRMED/.test(cause.code??''));}
 
 export type PreviewSessionResult={sessionId:string;presentation:{homeId:string;versionId:string;applicationId?:string;document:{name:string;applicationId?:string|null}};runs:import('@/features/experience/types').PreviewRun[]};
-export function previewSessions(id:string){return api<{items:import('@/features/experience/types').PreviewSession[]}>(`${base}/${encodeURIComponent(id)}/preview/sessions`);}
-export async function previewSession(id:string,sessionId:string){
- const value=await api<PreviewSessionResult>(`${base}/${encodeURIComponent(id)}/preview/sessions/${encodeURIComponent(sessionId)}`);
- if(value.sessionId!==sessionId)throw new Error('会话读取范围不匹配');
- return {...value,runs:value.runs.map(item=>({...item,sessionId:typeof item.sessionId==='string'?item.sessionId:sessionId,applicationId:item.applicationId||value.presentation.applicationId||value.presentation.document.applicationId||'',configurationVersion:item.configurationVersion||(item as unknown as {applicationVersionId?:string}).applicationVersionId}))};
+export async function previewSessions(
+  id: string, { page, pageSize }: Pick<DirectoryParams, 'page' | 'pageSize'>, signal: AbortSignal
+) {
+  const query = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+  const value = await api<ExperiencePreviewSessionPage>(
+    `${base}/${encodeURIComponent(id)}/preview/sessions?${query}`, { signal }
+  );
+  if (value?.page !== page || value.pageSize !== pageSize ||
+      !Number.isSafeInteger(value.total) || value.total < 0 || !Array.isArray(value.items) ||
+      value.items.length > Math.min(pageSize, Math.max(0, value.total - (page - 1) * pageSize)) ||
+      value.items.some(item => !isH5SessionId(item?.sessionId) ||
+        typeof item.experienceVersion !== 'string' || !/^(0|[1-9][0-9]{0,18})$/.test(item.experienceVersion) ||
+        typeof item.createdAt !== 'string' || !Number.isFinite(Date.parse(item.createdAt)))) {
+    throw new Error('对话记录分页信息无效，请重新读取。');
+  }
+  return value;
+}
+
+export async function previewSession(id: string, sessionId: string, signal: AbortSignal) {
+  const value = await api<PreviewSessionResult>(
+    `${base}/${encodeURIComponent(id)}/preview/sessions/${encodeURIComponent(sessionId)}`, { signal }
+  );
+  if (value?.sessionId !== sessionId || !value.presentation?.document || !Array.isArray(value.runs) ||
+      value.runs.some(item => item?.sessionId !== sessionId || !item.id || typeof item.id !== 'string' ||
+        typeof item.status !== 'string' ||
+        (item.hasActions !== undefined && typeof item.hasActions !== 'boolean') ||
+        (item.traceId !== undefined && (typeof item.traceId !== 'string' || !/^[0-9a-f]{32}$/.test(item.traceId))) ||
+        (item.durationMs != null && (!Number.isSafeInteger(item.durationMs) || item.durationMs < 0)))) {
+    throw new Error('会话读取范围或执行记录不匹配');
+  }
+  const application = value.presentation.applicationId || value.presentation.document.applicationId || '';
+  return { ...value, runs: value.runs.map(item => ({ ...item, applicationId: item.applicationId || application })) };
 }

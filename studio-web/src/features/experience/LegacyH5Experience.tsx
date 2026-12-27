@@ -1,3 +1,4 @@
+import type { H5PreviewAccess, H5PreviewMessage } from '@agent-studio/contracts/h5-control';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MobilePresentation } from '@agent-studio/contracts/legacy/agent/mobile-home';
@@ -256,27 +257,29 @@ export function LegacyH5Experience({
       nonces.current.add(data.nonce);
       if (target === frame.current?.contentWindow) setStatus('authorizing');
       try {
-        const result = await api<{ ticket: string; expiresAt: string }>(
-          '/mobile/bootstrap-tickets',
+        const result = await api<H5PreviewAccess>(
+          '/mobile/preview-access',
           {
             method: 'POST',
             body: JSON.stringify({
               homeId: home!.id,
               ...(application ? { applicationId: application } : {}),
               audienceOrigin: origin,
-              nonce: data.nonce,
             }),
             signal: controller.signal,
           }
         );
-        if (!alive || !result.ticket) return;
+        if (!alive) return;
+        const { accessToken, expiresAt, presentation } = result;
+        if (!accessToken || !(Date.parse(expiresAt) > Date.now()) || presentation?.homeId !== home!.id)
+          throw new Error('预览授权已失效，请重新连接。');
         target.postMessage(
           {
-            type: 'agent-studio.h5.bootstrap',
+            type: 'agent-studio.h5.preview-access',
             protocolVersion: 1,
             nonce: data.nonce,
-            ticket: result.ticket,
-          },
+            access: { accessToken, expiresAt, presentation },
+          } satisfies H5PreviewMessage,
           origin
         );
       } catch (cause) {

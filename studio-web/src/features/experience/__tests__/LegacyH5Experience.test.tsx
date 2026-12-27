@@ -40,7 +40,7 @@ afterEach(async () => {
 });
 
 describe('已发布首页的独立 H5 预览', () => {
-  it('只在本次预览选中唯一的已发布智能体，校验来源并避免重复签票', async () => {
+  it('只在本次预览选中唯一的已发布智能体，校验来源并避免重复请求', async () => {
     gallery(['only']);
     await mount();
     const url = new URL(frame()!.src);
@@ -52,22 +52,23 @@ describe('已发布首页的独立 H5 预览', () => {
     const post = vi.spyOn(child, 'postMessage').mockImplementation(() => {});
     const data = {type:'agent-studio.h5.ready', protocolVersion:1, nonce:'0123456789abcdef'};
     const ready = (source:Window, from:string) => window.dispatchEvent(new MessageEvent('message',{source,origin:from,data}));
-    vi.mocked(api).mockResolvedValue({ticket:'test-only'});
+    const access = {accessToken:'test-only', expiresAt:'2099-01-01T00:00:00Z',presentation:{homeId:'home',applicationId:'only',document:{}}};
+    vi.mocked(api).mockResolvedValue(access);
     await act(async () => { ready(child,'https://other.invalid'); ready(window,origin); });
     expect(api).not.toHaveBeenCalled();
     await act(async () => { ready(child,origin); ready(child,origin); });
     expect(api).toHaveBeenCalledTimes(1);
     const [path, init] = vi.mocked(api).mock.calls[0];
-    expect(path).toBe('/mobile/bootstrap-tickets');
-    expect(JSON.parse(String(init?.body))).toEqual({homeId:'home',applicationId:'only',audienceOrigin:origin,nonce:data.nonce});
-    expect(post).toHaveBeenCalledWith(expect.objectContaining({ticket:'test-only'}),origin);
+    expect(path).toBe('/mobile/preview-access');
+    expect(JSON.parse(String(init?.body))).toEqual({homeId:'home',applicationId:'only',audienceOrigin:origin});
+    expect(post).toHaveBeenCalledWith({type:'agent-studio.h5.preview-access',protocolVersion:1,nonce:data.nonce,access},origin);
     expect(frame()!.src).not.toContain('test-only');
   });
 
   it.each([
     [[], '暂无已发布智能体'],
     [['one','two'], '请选择预览智能体'],
-  ] as const)('未选择时不加载空目标，也不申请票据 (%j)', async (ids, hint) => {
+  ] as const)('未选择时不加载空目标，也不请求授权 (%j)', async (ids, hint) => {
     gallery([...ids]);
     await mount();
     expect(frame()).toBeNull();

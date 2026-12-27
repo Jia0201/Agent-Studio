@@ -1,4 +1,5 @@
-import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowDown, ArrowUp, Braces, Plus, Trash2 } from 'lucide-react';
 import {
   A2UI_V1_BASIC_CATALOG_ID, parseA2uiMessages, type A2uiCardDesign, type A2uiEnvelope,
 } from '@agent-studio/contracts/a2ui';
@@ -75,6 +76,11 @@ export function compileSheet(sheet: Sheet, title: string, selection: A2uiCardDes
     studioVisual.series = sheet.rows.map(r => Number(r.example));
     studioVisual.captions = sheet.rows.map(r => r.label);
   }
+  if (design.styles) {
+    // Removing a field or changing layout can also remove its generated nodes.
+    const ids = new Set(nodes.map(node => node.id));
+    design.styles = Object.fromEntries(Object.entries(design.styles).filter(([id]) => id === 'hero' || ids.has(id)));
+  }
   const jsonl = [
     { createSurface: { surfaceId, catalogId: A2UI_V1_BASIC_CATALOG_ID, metadata: { extensions: { studioCard: design } } } },
     { updateComponents: { surfaceId, components: nodes } },
@@ -116,6 +122,7 @@ export function ManualFields({ sheet, design, allowAction, onChange }: {
   allowAction: boolean;
   onChange: (sheet: Sheet) => void;
 }) {
+  const [keys, setKeys] = useState(() => sheet.rows.some(field => !/^field\d+$/.test(field.key)));
   function update(rows: FieldRow[]) {
     const active = rows.indexOf(sheet.rows[sheet.active]);
     onChange({ ...sheet, rows, active: active < 0 ? Math.min(sheet.active, rows.length - 1) : active });
@@ -126,19 +133,22 @@ export function ManualFields({ sheet, design, allowAction, onChange }: {
     update(rows);
   }
   return <>
-    <div className="cd-section-heading">
+    <div className="cd-section-heading cd-field-actions">
       <strong>{isSteps(design) ? '步骤与数据' : '数据字段'}</strong>
-      <Button size="sm" disabled={sheet.rows.length >= 24} onClick={() => {
+      <Button variant="ghost" size="sm" aria-pressed={keys} onClick={() => setKeys(!keys)}>
+        <Braces />字段名
+      </Button>
+      <Button variant="ghost" size="sm" disabled={sheet.rows.length >= 24} onClick={() => {
         let n = sheet.rows.length + 1;
         while (sheet.rows.some(r => r.key === 'field' + n)) n++;
         update([...sheet.rows, row(n)]);
       }}><Plus />添加字段</Button>
     </div>
-    <div className="cd-data-grid">
-      <div><span>显示名称</span><span>字段名</span><span>{isChart(design) ? '数值' : '示例值'}</span></div>
+    <div className="cd-data-grid" data-keys={keys}>
+      <div><span>显示名称</span>{keys && <span>字段名</span>}<span>{isChart(design) ? '数值' : '示例值'}</span></div>
       {sheet.rows.map((r, i) => (
         <div key={i}>
-          {(['label', 'key', 'example'] as const).map((field, col) => (
+          {(['label', 'key', 'example'] as const).map((field, col) => field === 'key' && !keys ? null : (
             <Input key={field} aria-label={['显示名称', '字段名', '示例值'][col] + (i + 1)}
               placeholder={['名称', 'key', '填写内容'][col]} value={r[field]} maxLength={field === 'example' ? 400 : 40}
               onChange={event => update(sheet.rows.map((v, index) =>
@@ -158,7 +168,9 @@ export function ManualFields({ sheet, design, allowAction, onChange }: {
         {sheet.rows.map((r, i) => <option key={i} value={i}>{r.label || '步骤 ' + (i + 1)}</option>)}
       </Select>
     </Field>}
-    {allowAction && <Input aria-label="操作按钮文字" value={sheet.action} maxLength={40}
-      placeholder="操作按钮文字（可选，点击后发送给智能体）" onChange={e => onChange({ ...sheet, action: e.target.value })} />}
+    {allowAction && <label className="cd-action-field">按钮文字
+      <Input aria-label="操作按钮文字" value={sheet.action} maxLength={40}
+        placeholder="选填，如「查看详情」" onChange={e => onChange({ ...sheet, action: e.target.value })} />
+    </label>}
   </>;
 }

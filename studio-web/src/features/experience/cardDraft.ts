@@ -1,5 +1,5 @@
 import {
-  a2uiCardDesignSchema, parseA2uiMessages,
+  a2uiCardDesignSchema, a2uiCardGuideSchema, parseA2uiMessages,
   type A2uiCardDesign, type A2uiCardGuide, type A2uiDemoPreset, type A2uiEnvelope,
 } from '@agent-studio/contracts/a2ui';
 import { studioVisualSchema } from '@agent-studio/contracts/a2ui-visual';
@@ -15,6 +15,15 @@ export function initialCard(preset?: A2uiDemoPreset): A2uiCardGuide {
     sampleData: preset?.sampleData ?? {},
     a2uiJsonl: preset?.jsonl ?? '',
   };
+}
+
+export function parseCardImport(raw: unknown, allowed: string[]): A2uiCardGuide {
+  const parsed = a2uiCardGuideSchema.safeParse(raw);
+  if (!parsed.success) throw new Error('卡片格式不正确，请选择卡片库导出的 JSON 文件。');
+  const preview = draftPreview(parsed.data.a2uiJsonl, {}, allowed);
+  if (preview.error) throw new Error(preview.error);
+  if (preview.blocked) throw new Error('卡片包含当前空间尚未开放的组件。');
+  return parsed.data;
 }
 
 function object(value: unknown): value is A2uiEnvelope {
@@ -45,7 +54,7 @@ export function cardDesign(messages: A2uiEnvelope[]): A2uiCardDesign {
   return a2uiCardDesignSchema.safeParse(design).data ?? {};
 }
 
-function components(messages: A2uiEnvelope[]) {
+export function cardComponents(messages: A2uiEnvelope[]) {
   const nodes = new Map<string, A2uiEnvelope>();
   const surface = surfaceOf(messages);
   for (const message of messages) {
@@ -56,6 +65,18 @@ function components(messages: A2uiEnvelope[]) {
     }
   }
   return nodes;
+}
+
+// Change only the requested grouping or order. Component IDs, events and bindings stay intact.
+export function arrangeCard(jsonl: string, id: string, change: 'Row' | 'Column' | string[]) {
+  const messages = parseA2uiMessages(jsonl, { strict: true });
+  const node = cardComponents(messages).get(id);
+  if (!node || !Array.isArray(node.children) || !['Row', 'Column'].includes(String(node.component))) return jsonl;
+  if (Array.isArray(change)) {
+    if (JSON.stringify([...node.children].sort()) !== JSON.stringify([...change].sort())) return jsonl;
+    node.children = change;
+  } else node.component = change;
+  return messages.map(m => JSON.stringify(m)).join('\n');
 }
 
 // Prefer weighted data columns over an unrelated heading, action row or other pair.
@@ -98,7 +119,12 @@ export function draftPreview(jsonl: string, changes: A2uiCardDesign, allowed: st
   const design = { ...original, ...changes };
   if (design.layout !== 'split') delete design.leftPercent;
   const surface = surfaceOf(messages);
-  const nodes = components(messages);
+  const nodes = cardComponents(messages);
+  const metadata = surface?.metadata;
+  const extensions = object(metadata) && metadata.extensions;
+  const stored = object(extensions) && extensions.studioCard;
+  const invalidStyle = (object(stored) && 'styles' in stored && !a2uiCardDesignSchema.safeParse(stored).success) ||
+    Object.keys(design.styles ?? {}).some(id => id !== 'hero' && !nodes.has(id));
   const pair = dataColumns(nodes);
   const needsLayout = Boolean(changes.layout && changes.layout !== original.layout &&
     !(changes.layout === 'split' && pair)) || Boolean(changes.leftPercent && !pair);
@@ -128,7 +154,8 @@ export function draftPreview(jsonl: string, changes: A2uiCardDesign, allowed: st
     : !data ? '可填写卡头文案，或让助手按需求补充。'
     : (design.visual === 'trend' || design.visual === 'bars') && !data.series ? '请提供至少两组数据，或让助手补充图表数据。'
     : (design.visual === 'delivery' || design.visual === 'progress') && data.activeStep === undefined ? '请提供步骤和当前状态，或让助手补充进度数据。' : '';
-  const error = visual && !visual.success ? '请检查卡头文案、进度步骤或趋势数据。'
+  const error = invalidStyle ? '请检查区块样式的取值和对应组件。'
+    : visual && !visual.success ? '请检查卡头文案、进度步骤或趋势数据。'
     : jsonl.trim() && !messages.length
     ? 'A2UI 内容不完整或含有无效指令，请检查每一行。'
     : messages.length ? validateA2uiPreview(messages) : '';
@@ -173,6 +200,7 @@ const messages: Record<string, string> = {
   A2UI_COMPONENT_NOT_ALLOWED: '卡片包含当前空间未启用的组件，请调整设计或组件白名单。',
   BUILDER_MODEL_UNAVAILABLE: '所选模型当前不可用，请切换模型。',
   BUILDER_RUNTIME_UNAVAILABLE: '卡片设计助手暂不可用，仍可手动编辑。',
+  BUILDER_SKILLS_UNAVAILABLE: '卡片设计助手的内置技能不完整，请联系管理员。你仍可手动编辑。',
   BUILDER_SESSION_SANDBOX_UNAVAILABLE: '助手运行环境暂不可用，仍可手动编辑。',
   REVISION_CONFLICT: '卡片已被更新，请保留你的修改，刷新后再编辑。',
 };

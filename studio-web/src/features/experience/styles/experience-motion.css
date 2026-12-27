@@ -1,0 +1,106 @@
+/* Mirror each directory's actual grid while the first page is pending. */
+.ex-loading-card {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  height: 316px;
+  padding: 190px 16px 0;
+  overflow: hidden;
+  border-radius: 12px;
+  background: linear-gradient(#f4f4f5 170px, #fff 170px);
+  box-shadow: inset 0 0 0 1px #1616160a;
+}
+.ex-loading-card::before,
+.ex-loading-card::after,
+.ex-loading-line,
+.ex-loading-slot {
+  display: block;
+  width: min(140px, 58%);
+  height: 12px;
+  border-radius: 6px;
+  background: #ececee;
+}
+.ex-loading-card::before,
+.ex-loading-card::after { content: ''; }
+.ex-loading-card::after { width: 78%; height: 9px; background: #f4f4f5; }
+.ex-loading-slot { width: 100%; height: 104px; border-radius: 10px; background: #f6f6f6; }
+.a2ui-guide-grid > .ex-loading-card { width: min(100%, 320px); justify-self: center; }
+.ex-skeleton-grid > .ex-loading-card { height: 262px; }
+.mh-library-grid > .ex-loading-card { height: 270px; }
+.mh-library-grid[data-compact] > .ex-loading-card { height: 262px; }
+.mh-library-grid[data-compact] > .ex-loading-card::after { display: none; }
+.ex-loading-device {
+  height: min(100%, 864px);
+  aspect-ratio: 405 / 864;
+  max-width: 100%;
+  border-radius: 32px;
+  background: #fff;
+  box-shadow: 0 10px 30px #0000000a;
+}
+.ex-loading-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 100%;
+  min-height: 0;
+  color: #434343;
+  font-size: 13px;
+}
+.ex-loading-label svg { width: 16px; height: 16px; }
+
+.ex-experience-card .mh-library-preview,
+.mh-card .mh-library-preview {
+  background:
+    radial-gradient(circle, #0000000c .7px, transparent 1px) center / 12px 12px,
+    linear-gradient(170deg, #fafafa, #f1f1f2);
+}
+
+@keyframes ex-arrive {
+  from { opacity: .35; translate: 0 5px; }
+}
+@keyframes ex-loading-pulse {
+  from { opacity: .6; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ex-loading-label svg { animation: interaction-spin .9s linear infinite; }
+  :is(.ex-loading-card, .ex-loading-thumbnail, .ex-loading-line, .ex-loading-slot) {
+    animation: ex-loading-pulse .85s ease-in-out infinite alternate;
+  }
+  .ex-detail:not(.ex-loading-workspace) .ex-information-scroll,
+  .mh-editor-shell, .mh-template-detail, .mh-version-list,
+  .mh-config-scroll > .mh-config-panel,
+  .a2ui-editor-page .cd-workspace {
+    animation: ex-arrive var(--motion-enter) var(--motion-spring);
+  }
+  /* The existing handshake removes the overlay when the same iframe is ready. */
+  .h5-device-screen > iframe:only-child {
+    animation: interaction-fade var(--motion-panel) var(--motion-ease);
+  }
+  :is(.ex-experience-grid, .mh-library-grid, .a2ui-guide-grid)
+    > :is(.ex-experience-card, .mh-card, .a2ui-guide-card) {
+    animation: ex-arrive var(--motion-enter) var(--motion-spring) backwards;
+  }
+  :is(.ex-experience-grid, .mh-library-grid, .a2ui-guide-grid) > article:nth-child(2) { animation-delay: 24ms; }
+  :is(.ex-experience-grid, .mh-library-grid, .a2ui-guide-grid) > article:nth-child(n+3) { animation-delay: 48ms; }
+  .a2ui-guide-preview > div {
+    transition: translate var(--motion-panel) var(--motion-spring), scale var(--motion-panel) var(--motion-spring);
+  }
+  html:not([data-studio-motion=off]) :is(.ex-agent-choice,.ex-home-choice,.ex-history-item):not(:disabled):active {
+    translate: 0 1px;
+  }
+  html:not([data-studio-motion=off]) .a2ui-guide-preview:has(> button:enabled:active) > div {
+    scale: .985;
+    transition-duration: var(--motion-fast);
+  }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  html:not([data-studio-motion=off]) .ex-home-choice:enabled:hover .ex-thumb-phone {
+    translate: 0 -4px;
+  }
+  html:not([data-studio-motion=off]) .a2ui-guide-preview:has(> button:enabled:hover:not(:active)) > div { scale: 1.035; }
+}

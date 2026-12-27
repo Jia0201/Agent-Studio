@@ -24,6 +24,8 @@ export function CreateExperienceDialog({
   open,
   homes,
   agents,
+  agentsPending,
+  retryAgents,
   value,
   onChange,
   onHome,
@@ -36,6 +38,8 @@ export function CreateExperienceDialog({
   open: boolean;
   homes: HomeChoice[];
   agents: AgentChoice[];
+  agentsPending?: boolean;
+  retryAgents?: () => void;
   value: CreateExperienceInput;
   onChange: (next: CreateExperienceInput) => void;
   onHome: () => void;
@@ -148,12 +152,12 @@ export function CreateExperienceDialog({
               <Select
                 aria-label="体验智能体"
                 value={value.applicationId}
-                disabled={busy || unknown}
+                disabled={busy || unknown || agentsPending || !!retryAgents}
                 onValueChange={(applicationId) =>
                   onChange({ ...value, applicationId })
                 }
               >
-                <option value="">选择已发布智能体</option>
+                <option value="">{agentsPending ? '正在读取智能体…' : retryAgents ? '智能体读取失败' : '选择已发布智能体'}</option>
                 {agents.map((item) => (
                   <option
                     key={item.id}
@@ -165,6 +169,7 @@ export function CreateExperienceDialog({
                 ))}
               </Select>
             </Field>
+            {retryAgents && <Button variant="ghost" onClick={retryAgents}>重新读取智能体</Button>}
 
             {agent && (
               <div className="ex-agent-preview-note">

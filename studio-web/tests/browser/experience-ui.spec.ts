@@ -230,13 +230,20 @@ async function installMocks(page: Page, paginated = false) {
   </div>
   <script>
     const nonce = 'testnonce1234567890';
-    const parentOrigin = new URLSearchParams(location.search).get('parentOrigin') || '*';
+    const parentOrigin = new URLSearchParams(location.search).get('parentOrigin');
     window.addEventListener('message', (e) => {
-      if (e.data && e.data.type === 'agent-studio.h5.bootstrap') {
+      if (e.origin !== parentOrigin || e.source !== parent || e.data?.nonce !== nonce) return;
+      if (e.data.type === 'agent-studio.h5.select-session') {
+        const base = {nonce, protocolVersion: 1, sessionId: e.data.sessionId};
+        parent.postMessage({...base, type: 'agent-studio.h5.session-changed'}, parentOrigin);
+        parent.postMessage({...base, type: 'agent-studio.h5.run-changed', runId:'run-1', status:'succeeded'}, parentOrigin);
+        parent.postMessage({type:'agent-studio.h5.ack', requestId:e.data.requestId, nonce, protocolVersion:1, status:'ok'}, parentOrigin);
+      }
+      if (e.data.type === 'agent-studio.h5.preview-access') {
         window.parent.postMessage({ type: 'agent-studio.h5.connected', protocolVersion: 1, nonce }, parentOrigin);
       }
     });
-    window.parent.postMessage({ type: 'agent-studio.h5.ready', protocolVersion: 1, nonce }, parentOrigin);
+    window.parent.postMessage({ type: 'agent-studio.h5.ready', protocolVersion: 1, experienceId: location.pathname.split('/').pop(), nonce }, parentOrigin);
   </script>
 </body>
 </html>`;
@@ -297,14 +304,13 @@ async function installMocks(page: Page, paginated = false) {
           preview: true,
           publish: true,
           publicVisitor: true,
-          customerIdentity: false,
           floating: false,
         },
       });
     }
-    if (path === `/api/studio/experiences/${expId1}/preview-tickets`) {
+    if (path === `/api/studio/experiences/${expId1}/preview-access`) {
       return json({
-        ticket: 'mock-preview-ticket',
+        accessToken: 'a'.repeat(64), experienceId: expId1, presentation: {homeId:homeId1, document:{}},
         expiresAt: new Date(Date.now() + 300_000).toISOString(),
       });
     }
@@ -312,16 +318,15 @@ async function installMocks(page: Page, paginated = false) {
       return json(mockDetail);
     }
     if (path === `/api/studio/experiences/${expId1}/preview/sessions`) {
-      return json({
-        items: [
-          {
-            sessionId: sessionId1,
-            createdAt: '2026-12-14T12:15:00Z',
-            title: '订单 B 物流停了，帮我看看',
-            experienceVersion: '2',
-          },
-        ],
-      });
+      const page = Number(url.searchParams.get('page'));
+      const pageSize = Number(url.searchParams.get('pageSize'));
+      const sessions = Array.from({length: 13}, (_, i) => ({
+        sessionId: i === 0 ? sessionId1 : '44444444-4444-4444-8444-' + String(i).padStart(12, '0'),
+        createdAt: new Date(Date.parse('2026-12-14T12:15:00Z') - i * 300000).toISOString(),
+        experienceVersion: '0',
+      }));
+      return json({items: sessions.slice((page - 1) * pageSize, page * pageSize),
+        page, pageSize, total: sessions.length});
     }
     if (
       path === `/api/studio/experiences/${expId1}/preview/sessions/${sessionId1}`
@@ -337,6 +342,8 @@ async function installMocks(page: Page, paginated = false) {
         runs: [
           {
             id: 'run-1',
+            traceId: '1234567890abcdef1234567890abcdef',
+            hasActions: true,
             sessionId: sessionId1,
             applicationId: appId1,
             input: '订单 B 物流停了，帮我看看',
@@ -470,12 +477,33 @@ for (const viewport of [
     // 进入体验工作台
     await page.getByRole('button', { name: '进入体验' }).first().click();
     await expect(page.getByText('体验配置')).toBeVisible();
-    await expect(page.getByText('当前对话耗时')).toBeVisible();
+    await expect(page.getByRole('button', { name: '新建对话', exact: true })).toBeEnabled();
+    await expect(page.getByText('手机预览已连接')).toHaveCount(0);
+    await expect(page.getByText('当前配置版本')).toHaveCount(0);
+    const open = page.getByRole('button', { name: '展开对话记录' });
+    if (viewport.width < 1120) await open.click();
+    const sidebar = page.getByRole('complementary', { name: '当前体验对话记录' });
+    const pager = sidebar.getByRole('navigation', { name: '对话记录分页' });
+    await expect(pager).toContainText('1 / 2');
+    await sidebar.getByRole('button', { name: '对话记录下一页' }).click();
+    await expect(pager).toContainText('2 / 2');
+    await expect(sidebar.locator('.ex-history-item')).toHaveCount(1);
+    await sidebar.getByRole('button', { name: '对话记录每页数量' }).click();
+    await page.getByRole('option', { name: '每页 24 项' }).click();
+    await expect(pager).toContainText('1 / 1');
+    await sidebar.getByRole('button', { name: '折叠对话记录' }).click();
+    await expect(sidebar).toBeHidden();
+    await open.click();
+    await sidebar.locator('.ex-history-item').first().click();
+    await expect(page.getByText('执行过程')).toBeVisible();
+    await expect(page.getByText('2.49 s')).toBeVisible();
+    await expect(page.getByText('Trace ID', {exact: true})).toBeVisible();
+    await expect(page.getByText('Session ID', {exact: true})).toBeVisible();
     await expectNoHorizontalOverflow(page);
 
     // 桌面视口检查手机框完整落在视口内且内部 iframe 保持真实 393px 视口宽度不被挤歪
     if (viewport.width >= 1280) {
-      await expect(page.getByText('手机预览已连接')).toBeVisible({ timeout: 5000 });
+      await expect(page.locator('.h5-connection')).toHaveCount(0);
       const box = await page.locator('.ex-phone-stage .h5-device-scaler').boundingBox();
       expect(box).not.toBeNull();
       expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height + 2);
@@ -511,5 +539,159 @@ for (const viewport of [
       }
       await page.getByRole('button', { name: '关闭', exact: true }).click();
     }
+  });
+}
+
+// Optional integration with a real H5 build compiled for the isolated Playwright parent.
+// Only the platform API and model responses are controlled. Hold each network boundary
+// until the preceding UI state is observable so a buffered or replayed response fails.
+if (process.env.EXPERIENCE_H5_DIST) {
+  test('独立 H5 首发即时上屏、单连接分片回复、终态推送和拒绝恢复', async ({page}) => {
+    const {once} = await import('node:events');
+    const {readFileSync} = await import('node:fs');
+    const {createServer} = await import('node:http');
+    const {join} = await import('node:path');
+    const fixture = JSON.parse(readFileSync('../studio-contracts/fixtures/experience-reply-delta-v1.json', 'utf8'));
+    const {runId, sessionId, nextCursor} = fixture.validStates[0];
+    const presentation = {homeId:homeId1, applicationId:appId1, versionId:'hv-1', document:{
+      ...mockHomes[0].document, style:'deepseek', name:'售后服务助手', description:'', questions:[], showHistory:true,
+    }};
+    const input = '请帮我看一下附件';
+    const queued = {id:runId, sessionId, input, status:'queued', lastSequence:'0'};
+    const run = {id:runId, sessionId, status:'running', result:null, createdAt:new Date().toISOString(),
+      lastSequence:'1', attachments:[{id:appId1, name:'订单.txt', size:5, sha256:'a'.repeat(64)}]};
+    const done = {...run, status:'succeeded', lastSequence:nextCursor, result:{text:'你好，已收到订单。'}};
+    let releaseReceipt!: () => void;
+    const receipt = new Promise<void>(resolve => {releaseReceipt = resolve;});
+    const cursors: string[] = [];
+    // Serve the subscription on the H5 origin. route.fulfill would buffer the whole response.
+    const eventsPath = '/api/mobile/experience-channel/sessions/' + sessionId + '/events';
+    const accessToken = 'b'.repeat(64);
+    const frame = (type:'delta'|'state', value:unknown) => `event: ${type}\ndata: ${JSON.stringify(value)}\n\n`;
+    let stream!: import('node:http').ServerResponse;
+    const server = createServer((request, response) => {
+      const url = new URL(request.url!, 'http://127.0.0.1');
+      cursors.push(url.searchParams.get('after')!);
+      if (request.method !== 'GET' || url.pathname !== eventsPath || request.headers.accept !== 'text/event-stream' ||
+        request.headers.authorization !== 'Bearer ' + accessToken ||
+        url.searchParams.get('runId') !== runId || cursors.length !== 1) {
+        response.writeHead(400).end();
+        return;
+      }
+      stream = response;
+      stream.writeHead(200, {'Content-Type':'text/event-stream; charset=utf-8', 'Cache-Control':'no-store'});
+      stream.write(frame('state', {runId, sessionId, nextCursor:run.lastSequence, run}));
+    });
+    page.once('close', () => {
+      releaseReceipt();
+      server.close();
+      server.closeAllConnections();
+    });
+    server.listen(5199, '127.0.0.1');
+    await once(server, 'listening');
+    let submissions = 0, lists = 0, details = 0, restores = 0;
+    const bootstrap: string[] = [];
+    page.on('request', request => {
+      const leaf = new URL(request.url()).pathname.split('/').at(-1)!;
+      if (['preview-tickets', 'preview-access', 'exchange', 'presentation'].includes(leaf)) bootstrap.push(leaf);
+    });
+    await installMocks(page);
+    await page.route('**/api/studio/experiences/*/preview-access', route => {
+      const input = route.request().postDataJSON();
+      expect(Object.keys(input).sort()).toEqual(['audienceOrigin', 'expectedRevision']);
+      return route.fulfill({json:{experienceId:expId1, accessToken,
+        expiresAt:new Date(Date.now()+900000).toISOString(), presentation}});
+    });
+    await page.route('**/api/studio/experiences/*/preview/sessions**', route => {
+      const path = new URL(route.request().url()).pathname;
+      if (path.endsWith('/sessions')) {
+        lists++;
+        if (!submissions) return route.fulfill({json:{page:1, pageSize:12, total:0, items:[]}});
+        return route.fulfill({json:{page:1, pageSize:12, total:1, items:[
+          {sessionId, createdAt:run.createdAt, experienceVersion:'0'},
+        ]}});
+      }
+      details++;
+      return route.fulfill({json:{sessionId, presentation, runs:[{...done, input, applicationId:appId1,
+        traceId:'1234567890abcdef1234567890abcdef', durationMs:2450}]}});
+    });
+    await page.route(/^http:\/\/127\.0\.0\.1:5199\//, async route => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.pathname.startsWith('/preview/') || /^\/assets\/[\w.-]+$/.test(url.pathname)) {
+        const path = url.pathname.startsWith('/preview/') ? 'index.html' : url.pathname.slice(1);
+        return route.fulfill({path:join(process.env.EXPERIENCE_H5_DIST!, path)});
+      }
+      const path = url.pathname.replace('/api/mobile/experience-channel', '');
+      if (path === '/agent-session-files') return route.fulfill({json:{enabled:true, scriptFiles:false}});
+      if (path === '/runs') {
+        submissions++;
+        if (submissions > 1) {
+          expect(request.postDataJSON()).not.toHaveProperty('fileAccess');
+          return route.fulfill({status:400,json:{code:'INVALID_MESSAGE'}});
+        }
+        expect(request.postDataJSON()).toMatchObject({fileAccess:true, attachments:[{name:'订单.txt'}]});
+        await receipt;
+        return route.fulfill({status:202,json:{accepted:true, sessionId, run:queued, presentation}});
+      }
+      if (path === '/sessions/' + sessionId) {
+        restores++;
+        return route.fulfill({json:{sessionId, presentation, runs:[{...done,input}]}});
+      }
+      if (url.pathname === eventsPath) return route.continue();
+      return route.fulfill({status:404, json:{}});
+    });
+    await page.goto('/experience?experience=' + expId1);
+    const h5 = page.frameLocator('.ex-phone-stage iframe');
+    const field = h5.getByRole('textbox', {name:'消息'});
+    const send = h5.getByRole('button', {name:'发送消息'});
+    await expect(field, '请使用允许当前工作台来源的 H5 构建（VITE_STUDIO_PARENT_ORIGINS）').toBeVisible();
+    await field.fill(input);
+    const picker = h5.getByRole('button',{name:'添加附件'});
+    await picker.click();
+    await h5.getByRole('button',{name:'本轮生成文件'}).click();
+    await h5.getByRole('button',{name:'取消本轮生成文件'}).click();
+    await picker.click();
+    await h5.locator('input[type=file]').setInputFiles({name:'订单.txt', mimeType:'text/plain', buffer:Buffer.from('hello')});
+    await expect(h5.getByText('订单.txt')).toBeVisible();
+    await send.click();
+    await expect(field).toHaveValue('');
+    await expect(h5.locator('.user-message')).toHaveText(input);
+    await expect(h5.locator('.user-message + .sent-files')).toContainText('订单.txt');
+    await expect(h5.locator('body')).not.toContainText('附件仅本轮授权');
+    releaseReceipt();
+    const reply = h5.locator('.assistant-message');
+    await expect(h5.getByRole('button', {name:'下载附件 订单.txt'})).toBeVisible();
+    stream.write(frame('delta', fixture.valid[0]));
+    await expect(reply).toHaveText('你');
+    stream.write(frame('delta', fixture.valid[1]));
+    await expect(reply).toHaveText('你好');
+    await expect(page.getByText('正在回复', {exact:true})).toBeVisible();
+    expect(details).toBe(0);
+    if (SHOT_DIR) await page.screenshot({path:SHOT_DIR + '/h5-stream.png'});
+    stream.end(frame('state', {runId, sessionId, nextCursor, run:done}));
+    await expect(reply).toHaveText(done.result.text);
+    await expect(page.getByText('2.45 s')).toBeVisible();
+    await expect.poll(() => lists).toBe(2);
+    expect({submissions, details, restores, cursors}).toEqual({
+      submissions:1, details:1, restores:0, cursors:['0'],
+    });
+    if (SHOT_DIR) await page.screenshot({path:SHOT_DIR + '/h5-complete.png'});
+    await page.reload();
+    await expect(reply).toHaveText(done.result.text);
+    expect(restores).toBe(1);
+    await field.fill('保留这条消息');
+    await send.click();
+    await expect(h5.getByRole('alert')).toBeVisible();
+    await expect(field).toHaveValue('保留这条消息');
+    expect(submissions).toBe(2);
+    await page.getByRole('button', {name:'新建对话', exact:true}).click();
+    await expect(field).toHaveValue('');
+    await expect(reply).toHaveCount(0);
+    await expect(page).not.toHaveURL(/session=/);
+    expect(bootstrap).toEqual(['preview-access', 'preview-access']);
+    expect(lists).toBe(3); // First open, new conversation, explicit page reload.
+    expect(restores).toBe(1);
+    expect(cursors).toEqual(['0']);
   });
 }

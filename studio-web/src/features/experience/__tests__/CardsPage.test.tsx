@@ -10,7 +10,8 @@ import {
 } from '@agent-studio/contracts/a2ui';
 import { a2uiCardsQueryKey, a2uiSettingsQueryKey } from '@/shared/api/a2uiApi';
 import { CardsPage } from '../CardsPage';
-import { initialCard } from '../cardDraft';
+import { CardThemeDialog } from '../CardThemeDialog';
+import { initialCard, parseCardImport } from '../cardDraft';
 
 // 内置模板恰好填满第一页，增加一个测试模板以覆盖跨页预览。
 vi.mock('@agent-studio/contracts/a2ui', async importOriginal => {
@@ -132,7 +133,7 @@ it('服务端渲染使用当前分页缓存、草稿状态和空间主色', () =
   const html = renderToStaticMarkup(view());
   expect(html).toContain('aria-label="卡片库"');
   expect(html).not.toContain('<h2>卡片库</h2>');
-  expect(html).toContain('主题与组件白名单');
+  expect(html).not.toContain('主题与组件白名单');
   expect(html).toContain(item.document.name);
   expect(html).toContain('data-state="draft"');
   expect(html).toContain('data-surface-id="order-card"');
@@ -144,7 +145,8 @@ it('空卡片库不混入模板，手动新建与 AI 创建分别进入对应编
   await mount();
   const toolbar = host.querySelector('.card-library-toolbar')!;
   expect(toolbar.querySelector('input[aria-label="按卡片名称搜索"]')).not.toBeNull();
-  for (const label of ['卡片业务分类', '发布状态', '主题与组件白名单', '卡片模板', 'AI 创建卡片', '新建卡片']) {
+  expect(toolbar.textContent).not.toContain('主题与组件白名单');
+  for (const label of ['卡片业务分类', '发布状态', '卡片模板', 'AI 创建卡片', '新建卡片']) {
     expect(button(label, toolbar)).toBeDefined();
   }
   expect(host.textContent).toContain('还没有卡片');
@@ -184,6 +186,36 @@ it('名称搜索去掉两端空格并合并连续输入，分页、分类与状�
   await click('清除筛选');
   expect(queries.at(-1)).toEqual({ page: '1', pageSize: '24' });
   expect(host.querySelector<HTMLInputElement>('input[type=search]')?.value).toBe('');
+});
+
+it('卡片批量导入先检查整个包，确认后仅为勾选项新建草稿', async () => {
+  await mount();
+  await click('批量导入 卡片');
+  const chooseFile = (items: unknown[]) => interact(() => {
+    const input = dialog().querySelector<HTMLInputElement>('input[type=file]')!;
+    const text = JSON.stringify({format: 'agent-studio-card-batch/1', items});
+    Object.defineProperty(input, 'files', {configurable: true, value: [{size: text.length, text: async () => text}]});
+    input.dispatchEvent(new Event('change', {bubbles: true}));
+  });
+  const first = card(0, 'published'), second = card(1, 'draft');
+  await chooseFile([first.document, second]);
+  expect(dialog().querySelector('[role=alert]')).not.toBeNull();
+  expect(button('确认导入', dialog()).disabled).toBe(true);
+  await chooseFile([first.document, second.document]);
+  expect(dialog().textContent).toContain('已选 2 项');
+  await interact(() => dialog().querySelector<HTMLInputElement>('.batch-rows input')!.click());
+  expect(writes).toEqual([]);
+  responses.push(Response.json(second));
+  await click('确认导入', dialog());
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).toMatchObject({method:'POST', path: cards, body:second.document});
+  expect(dialog().textContent).toContain('已导入 1 份草稿');
+});
+
+it('卡片导入拒绝无效协议及当前空间未允许的组件', () => {
+  const doc = card(0, 'draft').document;
+  expect(() => parseCardImport(doc, [])).toThrow('组件');
+  expect(() => parseCardImport({...doc, a2uiJsonl:'{}'}, theme.settings.allowedComponents)).toThrow();
 });
 
 it('模板弹窗独立分页和搜索，预览后选择模板进入编辑页，不写入卡片库', { timeout: 15_000 }, async () => {
@@ -236,8 +268,12 @@ it('批量导入先确认筛选结果，只创建个人草稿并跳过本人同�
 });
 
 it('主题弹窗锁定核心组件，保留未保存提醒，按打开时的版本保存并刷新主题', async () => {
-  await mount();
-  await click('主题与组件白名单');
+  page = { items: [card(0, 'published')], total: 1 };
+  const close = () => root.render(view());
+  await interact(() => root.render(<QueryClientProvider client={client}>
+    <CardsPage onHref={navigate} />
+    <CardThemeDialog record={theme} onClose={close} onSaved={close} />
+  </QueryClientProvider>));
   expect(dialog().querySelectorAll('input[type=checkbox]:disabled')).toHaveLength(A2UI_REQUIRED_COMPONENTS.length);
   expect(button('保存设置', dialog()).disabled).toBe(true);
   await click('玫瑰红', dialog());
@@ -253,6 +289,41 @@ it('主题弹窗锁定核心组件，保留未保存提醒，按打开时的版�
   expect(writes[0].headers.get('If-Match')).toBe('2');
   expect(dialog()).toBeNull();
   expect(client.getQueryData(a2uiSettingsQueryKey)).toMatchObject({ revision: 3, settings: updated });
+  expect(host.querySelector<HTMLElement>('[data-surface-id]')?.style.getPropertyValue('--a2ui-color-primary')).toBe('#e11d48');
+});
+
+it('缩略图展示当前版本，更新时间在左、编辑与删除图标在右，保留缩略图和标题入口', async () => {
+  const item = { ...card(0, 'published'), revision: 17 };
+  page = { items: [item], total: 1 };
+  await mount();
+  const tile = article(item);
+  expect(tile.querySelector('.a2ui-guide-cover .a2ui-guide-version')?.textContent).toBe('v17');
+  expect(tile.querySelector<HTMLParagraphElement>('.a2ui-guide-meta > p')?.title).toBe(item.document.description);
+  expect(tile.textContent).not.toContain('我创建的');
+  expect(tile.querySelector('[aria-label^="复制"]')).toBeNull();
+  const footer = tile.querySelector('footer.directory-card-footer.directory-card-footer--timed')!;
+  const time = footer.querySelector('time')!;
+  expect(time.getAttribute('datetime')).toBe(item.updatedAt);
+  const quick = footer.querySelector('.studio-card-quick-actions')!;
+  expect(footer.firstElementChild).toBe(time);
+  expect(time.nextElementSibling).toBe(quick);
+  expect(footer.lastElementChild).toBe(quick);
+  const icons = quick.querySelectorAll('.studio-card-icon-btn');
+  expect(icons).toHaveLength(2);
+  expect(icons[0]).toBe(button('编辑卡片', tile));
+  expect(icons[1]).toBe(button('删除 ' + item.document.name, tile));
+  expect(icons[1].classList.contains('studio-card-icon-btn--danger')).toBe(true);
+  expect(quick.textContent?.trim()).toBe('');
+  await click('编辑卡片', tile);
+  expect(navigate).toHaveBeenCalledExactlyOnceWith('/cards/edit?id=' + item.id);
+  navigate.mockClear();
+  await click('查看 ' + item.document.name, tile);
+  expect(dialog()).toBeNull();
+  expect(navigate).toHaveBeenCalledExactlyOnceWith('/cards/edit?id=' + item.id);
+  navigate.mockClear();
+  await interact(() => tile.querySelector('h2')!.click());
+  expect(navigate).toHaveBeenCalledExactlyOnceWith('/cards/edit?id=' + item.id);
+  expect(writes).toHaveLength(0);
 });
 
 it('仅本人草稿和有新草稿的卡片可发布，同空间其他成员可以查看并复制为自己的草稿', async () => {
@@ -260,20 +331,31 @@ it('仅本人草稿和有新草稿的卡片可发布，同空间其他成员可�
   const shared = card(3, 'published', false);
   page = { items: [draft, changed, live, shared], total: 4 };
   await mount();
-  for (const item of [draft, changed]) expect(article(item).textContent).toContain('发布卡片');
+  for (const item of [draft, changed]) {
+    expect(article(item).querySelector('footer.directory-card-footer--timed > time:first-child + .studio-card-quick-actions + .studio-card-open-btn:last-child'))
+      .toBe(button('发布卡片', article(item)));
+  }
   expect(article(live).textContent).not.toContain('发布卡片');
-  expect(article(live).textContent).toContain('编辑卡片');
-  expect(article(shared).textContent).toContain('空间共享');
+  expect(button('编辑卡片', article(live)).disabled).toBe(false);
+  expect(article(shared).textContent).not.toContain('空间共享');
+  expect(article(shared).querySelector('[aria-label^="复制"]')).toBeNull();
   expect(article(shared).textContent).not.toMatch(/编辑卡片|发布卡片/);
   expect(article(shared).querySelector('[aria-label^="删除"]')).toBeNull();
+  expect(article(shared).querySelector('.studio-card-quick-actions')).toBeNull();
+  expect(article(shared).querySelector('footer.directory-card-footer--timed > time:first-child + .studio-card-open-btn:last-child'))
+    .toBe(button('查看卡片', article(shared)));
   await click('查看卡片', article(shared));
-  expect(dialog().textContent).toContain(shared.document.name);
+  expect(dialog()).toBeNull();
+  expect(navigate).toHaveBeenCalledExactlyOnceWith('/cards/edit?id=' + shared.id);
+  detail = shared;
+  await mount(shared.id);
+  expect(host.textContent).toContain(shared.document.name);
   responses.push(Response.json(card(0, 'draft'), { status: 201 }));
-  await click('复制为我的草稿', dialog());
+  await click('复制为我的草稿');
   expect(writes).toHaveLength(1);
   expect(writes[0]).toMatchObject({ method: 'POST', path: cards });
   expect(writes[0].body).toEqual({ ...shared.document, name: shared.document.name + ' 副本' });
-  expect(navigate).not.toHaveBeenCalled();
+  expect(navigate).toHaveBeenLastCalledWith('/cards');
 });
 
 it('确认后按版本发布，失败时保留幂等键供手动重试，成功刷新列表和统计', async () => {
@@ -310,7 +392,8 @@ it('确认后按版本发布，失败时保留幂等键供手动重试，成功�
 it('直接访问其他成员的编辑链接也不会进入编辑器或请求整库', async () => {
   detail = card(1, 'published', false);
   await mount(detail.id);
-  expect(host.textContent).toContain('仅创建者可以编辑原卡片');
+  expect(host.querySelector('[aria-label=查看共享卡片]')).toBeTruthy();
+  expect(host.textContent).not.toContain('保存草稿');
   expect(queries).toHaveLength(0);
   await click('返回卡片库');
   expect(navigate).toHaveBeenCalledWith('/cards');

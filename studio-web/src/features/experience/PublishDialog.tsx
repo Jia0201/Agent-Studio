@@ -11,7 +11,6 @@ import {
   Textarea,
 } from '@/shared/ui';
 import type {
-  AccessMode,
   ExperienceCapabilities,
   ExperienceDetail,
   PublishSettings,
@@ -77,9 +76,6 @@ export function PublishDialog({
   onOffline?: () => void;
 }) {
   const published = detail.publication;
-  const [accessMode, setAccessMode] = useState<AccessMode>(
-    published?.accessMode ?? 'public'
-  );
   const [origins, setOrigins] = useState(
     (published?.embedOrigins ?? []).join('\n')
   );
@@ -89,17 +85,12 @@ export function PublishDialog({
 
   useEffect(() => {
     if (open) {
-      setAccessMode(published?.accessMode ?? 'public');
       setOrigins((published?.embedOrigins ?? []).join('\n'));
       setValidation('');
       setCopied(false);
     }
   }, [open, published?.version]);
 
-  const supported =
-    accessMode === 'public'
-      ? capabilities.publicVisitor
-      : capabilities.customerIdentity;
   const code =
     method === 'link'
       ? published?.url
@@ -110,7 +101,7 @@ export function PublishDialog({
   const publish = () => {
     setValidation('');
     try {
-      onPublish({ accessMode, embedOrigins: parseEmbedOrigins(origins) });
+      onPublish({ accessMode: 'public', embedOrigins: parseEmbedOrigins(origins) });
     } catch (cause) {
       setValidation((cause as Error).message);
     }
@@ -133,21 +124,6 @@ export function PublishDialog({
         ? '已下线'
         : '尚未发布';
 
-  const accessChoices = [
-    {
-      value: 'public' as const,
-      label: '公开访客',
-      description: '外部访客可直接通过链接或嵌入入口发起对话。',
-      enabled: capabilities.publicVisitor,
-    },
-    {
-      value: 'customer' as const,
-      label: '接入方登录用户',
-      description: '由接入方后端验证身份并换取一次性票据后进入对话。',
-      enabled: capabilities.customerIdentity,
-    },
-  ];
-
   return (
     <Dialog
       open={open}
@@ -169,12 +145,13 @@ export function PublishDialog({
           </Button>
         </header>
         <DialogDescription className="sr-only">
-          发布固定首页和智能体版本，为外部用户设置访问方式及嵌入许可。
+          发布体验并设置允许嵌入的网站。
         </DialogDescription>
 
         <div className="ex-publish-scroll">
           <section className="ex-publish-section">
-            <h3>发布版本快照</h3>
+            <h3>公开发布</h3>
+            <p className="ex-muted">发布后，任何获得链接的人都可以对话。</p>
             <dl className="ex-publish-facts">
               <div className="ex-publish-fact-card">
                 <dt>当前状态</dt>
@@ -196,46 +173,6 @@ export function PublishDialog({
             {dirty && (
               <p className="studio-inline-alert" role="status">
                 当前草稿存在未保存修改，请先保存体验配置再执行发布。
-              </p>
-            )}
-          </section>
-
-          <section className="ex-publish-section">
-            <h3>访问方式</h3>
-            <div className="ex-access-options">
-              {accessChoices.map((choice) => {
-                const selected = accessMode === choice.value;
-                return (
-                  <label
-                    key={choice.value}
-                    className={`ex-access-card${selected ? ' is-selected' : ''}${
-                      !choice.enabled ? ' is-disabled' : ''
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="experience-access"
-                      value={choice.value}
-                      checked={selected}
-                      disabled={!choice.enabled || busy || unknown}
-                      onChange={() => setAccessMode(choice.value)}
-                    />
-                    <span className="ex-access-card-copy">
-                      <strong>
-                        {choice.label}
-                        {!choice.enabled && (
-                          <span className="studio-status">尚未开放</span>
-                        )}
-                      </strong>
-                      <small>{choice.description}</small>
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
-            {accessMode === 'customer' && (
-              <p className="ex-muted">
-                需由客户后端验证用户身份并交换一次性票据，复制嵌入代码不代表身份接入已完成。
               </p>
             )}
           </section>
@@ -363,7 +300,7 @@ export function PublishDialog({
           </Button>
           <Button
             variant="default"
-            disabled={busy || dirty || !capabilities.publish || !supported}
+            disabled={busy || dirty || !capabilities.publish || !capabilities.publicVisitor}
             onClick={publish}
           >
             {busy

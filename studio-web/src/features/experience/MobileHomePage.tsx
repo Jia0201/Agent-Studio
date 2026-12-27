@@ -5,8 +5,8 @@ import {
   ArrowLeft,
   ArrowUp,
   ArrowUpRight,
-  Check,
-  Copy,
+  History,
+  Paperclip,
   LayoutTemplate,
   Maximize,
   Menu,
@@ -25,19 +25,19 @@ import {
   DialogDescription,
   DialogTitle,
   ErrorMessage,
-  Field,
   Input,
   Select,
-  Textarea,
   Tooltip,
 } from '@/shared/ui';
 import { DirectoryPagination } from '@/shared/ui/DirectoryPagination';
 import { mobileHomeSchema } from '@agent-studio/contracts/legacy/agent/design-documents';
-import { type MobileHome } from '@agent-studio/contracts/legacy/agent/mobile-home';
-import type { AgentApplicationList } from '@agent-studio/contracts/legacy/agent/applications';
+import { attachmentsVisible, type MobileHome } from '@agent-studio/contracts/legacy/agent/mobile-home';
+import { directoryScope } from './api/directory';
+import { HomeConfiguration, mobileStyles } from './HomeConfiguration';
 import { MarkdownMessage } from '@/shared/ui/MarkdownMessage';
 import { api, errorText, formatDate } from '@/shared/api/client';
 import { clientUuid } from '@/shared/lib/uuid';
+import { useIconUpload } from '@/shared/lib/useIconUpload';
 import {
   studioHref,
   type StudioPageId,
@@ -53,7 +53,12 @@ import {
 } from './api/mobileHomeQueries';
 import { useDirectoryLocation, usePageBounds } from './hooks/useDirectoryLocation';
 import { H5Experience } from './H5Experience';
+import { EditorLoading, PreviewCardsLoading } from './ExperienceLoading';
+import { HomeCardPreview } from './HomeCardPreview';
+import { HomeMark } from './MobileStyleMark';
+import { PhoneStatusBar } from './PhoneStatusBar';
 import './styles/mobile-home.css';
+import './styles/experience-motion.css';
 
 export type MobileHomeRecord = {
   id: string;
@@ -69,13 +74,11 @@ type HomeVersion = MobileHomeRecord & { resourceId: string };
 
 const listKey = ['studio-design-documents', 'mobile_home'];
 
-export const mobileStyles: Record<MobileHome['style'], string> = {
-  chatgpt: 'ChatGPT',
-  doubao: '豆包',
-  gemini: 'Gemini',
-  qwen: '千问',
-  deepseek: 'DeepSeek',
-};
+export { mobileStyles };
+
+function editableHome(document: MobileHome): MobileHome {
+  return { ...document, inputsVersion: 1, showAttachments: attachmentsVisible(document) };
+}
 
 const blankHome = (
   applicationId: string | null,
@@ -90,104 +93,16 @@ const blankHome = (
   inputPlaceholder: '输入消息',
   questions: [],
   showHistory: true,
-  showAttachments: false,
+  inputsVersion: 1,
+  showAttachments: true,
   showVoice: false,
   cardVersionIds: [],
 });
 
-function MobileStyleMark({ style }: { style: MobileHome['style'] }) {
-  if (style === 'chatgpt')
-    return (
-      <span
-        className="mh-style-badge mh-style-badge--chatgpt"
-        aria-hidden="true"
-      >
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.9"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <circle cx="12" cy="12" r="8.5" />
-          <path d="M8.5 10.5c1-2 3-3 5-2s3 3 2 5-3 3-5 2" />
-        </svg>
-      </span>
-    );
-  if (style === 'doubao')
-    return (
-      <span className="mh-style-badge mh-style-badge--doubao" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="currentColor">
-          <circle cx="9.5" cy="11" r="1.6" />
-          <circle cx="14.5" cy="11" r="1.6" />
-          <path
-            d="M9 15c1.5 1.3 4.5 1.3 6 0"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-          />
-        </svg>
-      </span>
-    );
-  if (style === 'gemini')
-    return (
-      <span className="mh-style-badge mh-style-badge--gemini" aria-hidden="true">
-        <svg viewBox="0 0 24 24">
-          <defs>
-            <linearGradient id="mh-gem-g" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#4285f4" />
-              <stop offset="52%" stopColor="#9b72cb" />
-              <stop offset="100%" stopColor="#d96570" />
-            </linearGradient>
-          </defs>
-          <path
-            fill="url(#mh-gem-g)"
-            d="M12 2c.7 5.2 4.8 9.3 10 10-5.2.7-9.3 4.8-10 10-.7-5.2-4.8-9.3-10-10 5.2-.7 9.3-4.8 10-10z"
-          />
-        </svg>
-      </span>
-    );
-  if (style === 'qwen')
-    return (
-      <span className="mh-style-badge mh-style-badge--qwen" aria-hidden="true">
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <path d="M12 3l7.5 4.3v9.4L12 21l-7.5-4.3V7.3L12 3z" />
-          <path d="M12 8l3.5 2v4L12 16l-3.5-2v-4L12 8z" />
-        </svg>
-      </span>
-    );
-  return (
-    <span
-      className="mh-style-badge mh-style-badge--deepseek"
-      aria-hidden="true"
-    >
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.9"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <path d="M4 14c2-4 5.5-6 9.5-6 3 0 5.5 1.5 6.5 4-1.5 2.5-4.5 4-8 4-3.2 0-6-1-8-2z" />
-        <circle cx="15" cy="11.5" r="1" fill="currentColor" stroke="none" />
-      </svg>
-    </span>
-  );
-}
-
 export function MobilePhone({
   document,
   preview = false,
+  interactive = false,
   messages = [],
   children,
   onQuestion,
@@ -196,6 +111,7 @@ export function MobilePhone({
 }: {
   document: MobileHome;
   preview?: boolean;
+  interactive?: boolean;
   messages?: AgentMessageView[];
   sessionId?: string;
   children?: ReactNode;
@@ -203,46 +119,61 @@ export function MobilePhone({
   onHistory?: () => void;
   onNew?: () => void;
 }) {
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [input, setInput] = useState('');
+  const historyButton = useRef<HTMLButtonElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const canPreview = preview && interactive;
+  const historyVisible = canPreview && document.showHistory && historyOpen;
+  const closeHistory = () => {
+    setHistoryOpen(false);
+    historyButton.current?.focus();
+  };
+  useEffect(() => {
+    if (!document.showHistory) setHistoryOpen(false);
+    if (historyVisible) closeButton.current?.focus();
+  }, [historyVisible, document.showHistory]);
   return (
     <div
-      className={`mh-phone mh-phone--${document.style}`}
+      className={`mh-phone mh-phone--${document.style}${canPreview ? ' mh-phone--editor' : ''}`}
+      onKeyDown={event => {
+        if (historyVisible && event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          closeHistory();
+        }
+      }}
       aria-label={preview ? '首页草稿实时预览' : '已发布手机体验'}
     >
-      <div className="mh-phone-status">
-        <span>9:41</span>
-        <i />
-        <span aria-hidden="true">▂▄▆ ▰</span>
-      </div>
+      <PhoneStatusBar />
       <header>
         {document.showHistory ? (
-          <Tooltip content="会话记录">
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="会话记录"
-              disabled={preview}
-              onClick={onHistory}
-            >
-              <Menu />
-            </Button>
-          </Tooltip>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="会话记录"
+            ref={historyButton}
+            aria-expanded={canPreview ? historyVisible : undefined}
+            disabled={preview && !interactive}
+            onClick={canPreview ? () => setHistoryOpen(true) : onHistory}
+          >
+            <Menu />
+          </Button>
         ) : (
           <span className="mh-phone-icon-space" />
         )}
         <strong className="mh-phone-title">
           {document.name || '未命名首页'}
         </strong>
-        <Tooltip content="新建会话">
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="新建手机会话"
-            disabled={preview}
-            onClick={onNew}
-          >
-            <Plus />
-          </Button>
-        </Tooltip>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="新建手机会话"
+          disabled={preview && !interactive}
+          onClick={canPreview ? () => setInput('') : onNew}
+        >
+          <Plus />
+        </Button>
       </header>
       <div className="mh-phone-scroll">
         {messages.length ? (
@@ -268,7 +199,7 @@ export function MobilePhone({
           ))
         ) : (
           <div className="mh-phone-welcome">
-            <MobileStyleMark style={document.style} />
+            <HomeMark document={document} />
             <h2>{document.title}</h2>
             {document.description && <p>{document.description}</p>}
             <div className="mh-question-list">
@@ -276,8 +207,8 @@ export function MobilePhone({
                 <button
                   type="button"
                   key={index}
-                  disabled={preview}
-                  onClick={() => onQuestion?.(question)}
+                  disabled={preview && !interactive}
+                  onClick={() => canPreview ? setInput(question) : onQuestion?.(question)}
                 >
                   <span>{question}</span>
                   <ArrowUpRight />
@@ -289,13 +220,27 @@ export function MobilePhone({
       </div>
       {children ?? (
         <div className="mh-phone-input-preview">
-          <span>{document.inputPlaceholder}</span>
-          <div>
-            <span className="mh-disabled-icon">＋</span>
-            <span className="mh-preview-send">
-              <ArrowUp />
-            </span>
-          </div>
+          {attachmentsVisible(document) && <Paperclip aria-label="添加附件" role="img" />}
+          <input aria-label="预览输入框" placeholder={document.inputPlaceholder}
+            value={input} readOnly={!canPreview} onChange={event => setInput(event.target.value)} />
+          <button type="button" className="mh-preview-send" disabled aria-label="预览发送按钮">
+            <ArrowUp />
+          </button>
+        </div>
+      )}
+      {canPreview && (
+        <div className="mh-phone-history" aria-hidden={!historyVisible} inert={!historyVisible} onClick={event => {
+          if (event.target === event.currentTarget) closeHistory();
+        }}>
+          <section role={historyVisible ? "dialog" : undefined} aria-label="会话记录">
+            <header>
+              <strong>会话记录</strong>
+              <Button ref={closeButton} variant="ghost" size="icon" aria-label="关闭会话记录" onClick={closeHistory}>
+                <X />
+              </Button>
+            </header>
+            <p><History aria-hidden="true" />暂无会话记录</p>
+          </section>
         </div>
       )}
       <div className="mh-phone-home-indicator" />
@@ -328,6 +273,10 @@ function HomeDialog({
       <DialogContent
         ref={content}
         className="mh-dialog"
+        onEscapeKeyDown={event => {
+          // The phone drawer handles Escape before the enlarged preview closes.
+          if (event.target instanceof Element && event.target.closest('.mh-phone-history')) event.preventDefault();
+        }}
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           trigger.current =
@@ -358,9 +307,7 @@ function HomeDialog({
             </Button>
           </Tooltip>
         </header>
-        <DialogDescription className="sr-only">
-          {title}；仅中间内容区域滚动。
-        </DialogDescription>
+        <DialogDescription className="sr-only">{title}</DialogDescription>
         <div className="mh-dialog-body">{children}</div>
         {footer && <footer>{footer}</footer>}
       </DialogContent>
@@ -372,33 +319,29 @@ function HomeEditor({
   record,
   onSaved,
   onRequestDelete,
-  onHref,
   onBack,
   deleting = false,
 }: {
   record: MobileHomeRecord;
   onSaved: (record: MobileHomeRecord) => void;
   onRequestDelete: (record: MobileHomeRecord) => void;
-  onHref: (href: string) => void;
   onBack: () => void;
   deleting?: boolean;
 }) {
   const client = useQueryClient();
-  const [draft, setDraft] = useState(record.document);
-  const [saved, setSaved] = useState(record.document);
-  const [tab, setTab] = useState('页面配置');
+  const [draft, setDraft] = useState(() => editableHome(record.document));
+  const [saved, setSaved] = useState(draft);
+  const [versionsOpen, setVersionsOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [full, setFull] = useState(false);
   const [publish, setPublish] = useState<HomeVersion | null>(null);
-  const [copyName, setCopyName] = useState<string | null>(null);
   const [questionText, setQuestionText] = useState(
     record.document.questions.join('\n')
   );
 
   const saveKey = useRef<{ fingerprint: string; key: string } | null>(null);
   const publishKey = useRef('');
-  const copyKey = useRef<{ fingerprint: string; key: string } | null>(null);
 
   const document = {
     ...draft,
@@ -411,18 +354,16 @@ function HomeEditor({
   const guard = useNavigationGuard(dirty && !deleting);
 
   const versions = useQuery({
-    queryKey: ['studio-home-versions', record.id],
-    queryFn: () =>
-      api<{ items: HomeVersion[] }>(`/studio/mobile-homes/${record.id}/versions`),
-    enabled: tab === '版本记录',
+    queryKey: ['studio-home-versions', record.id, ...directoryScope(client)],
+    queryFn: ({signal}) =>
+      api<{ items: HomeVersion[] }>(`/studio/mobile-homes/${record.id}/versions`, {signal}),
+    enabled: versionsOpen,
+    staleTime: 30_000,
   });
-  const applications = useQuery({
-    queryKey: ['mobile-home-applications'],
-    queryFn: () => api<AgentApplicationList>('/agent-applications?limit=100'),
-  });
-
   const change = <K extends keyof MobileHome>(key: K, value: MobileHome[K]) =>
     setDraft((current) => (busy ? current : { ...current, [key]: value }));
+  const iconUpload = useIconUpload(icon => change('iconAssetId', icon.assetId));
+  const actionsDisabled = busy || deleting || iconUpload.busy;
 
   const refresh = async () => {
     await Promise.all([
@@ -462,8 +403,10 @@ function HomeEditor({
           body: JSON.stringify(parsed.data),
         }
       );
-      setSaved(updated.document);
-      setDraft(updated.document);
+      const accepted = editableHome(updated.document);
+      setSaved(accepted);
+      setDraft(accepted);
+      setQuestionText(accepted.questions.join('\n'));
       onSaved(updated);
       await refresh();
     } catch (cause) {
@@ -501,326 +444,69 @@ function HomeEditor({
 
   const selectPublish = (version: HomeVersion) => {
     publishKey.current = clientUuid();
+    setVersionsOpen(false);
     setPublish(version);
     setError('');
   };
 
-  const copy = async () => {
-    const name = copyName?.trim();
-    if (!name) return;
-    const parsed = mobileHomeSchema.safeParse({ ...document, name });
-    if (!parsed.success) {
-      setError('请先修正首页字段和快捷提问。');
-      return;
-    }
-    const fingerprint = JSON.stringify(parsed.data);
-    if (copyKey.current?.fingerprint !== fingerprint) {
-      copyKey.current = { fingerprint, key: clientUuid() };
-    }
-    setBusy(true);
-    setError('');
-    try {
-      await api('/studio/design-documents', {
-        method: 'POST',
-        headers: { 'Idempotency-Key': copyKey.current.key },
-        body: JSON.stringify(parsed.data),
-      });
-      setCopyName(null);
-      copyKey.current = null;
-      await refresh();
-    } catch (cause) {
-      setError(errorText(cause));
-    } finally {
-      setBusy(false);
-    }
-  };
-
+  const published = !dirty && record.publishedVersionId === record.versionId;
   return (
     <>
       <div className="mh-editor-shell">
         <div className="mh-editor-main">
-          <div className="mh-editor-actions">
-            <Button variant="ghost" onClick={onBack}>
-              <ArrowLeft />
-              返回
-            </Button>
-            <strong title={draft.name || '未命名首页'}>
-              {draft.name || '未命名首页'}
-            </strong>
-            <span
-              className={`studio-status ${
-                dirty ? 'studio-status--unknown' : ''
-              }`}
-            >
-              {dirty ? '未保存修改' : '已保存草稿'} · d{record.revision}
-            </span>
-            <span className="studio-toolbar-spacer" />
-            <Button
-              variant="ghost"
-              disabled={busy || deleting}
-              onClick={() => setCopyName(`${draft.name.slice(0, 58)} 副本`)}
-            >
-              <Copy />
-              另存首页
-            </Button>
-            <Button
-              variant="ghost"
-              className="mh-danger-btn"
-              disabled={busy || deleting}
-              onClick={() => onRequestDelete(record)}
-            >
-              <Trash2 />
-              删除
-            </Button>
-            <Button
-              loading={busy}
-              loadingLabel="保存中…"
-              disabled={busy || deleting || !dirty}
-              onClick={() => void save()}
-            >
-              <Save />
-              {busy ? '保存中…' : '保存草稿'}
-            </Button>
-            <Button
-              disabled={busy || deleting || dirty || !record.publishedVersionId}
-              onClick={() =>
-                onHref(`/experience?home=${encodeURIComponent(record.id)}`)
-              }
-            >
-              <Smartphone />
-              体验已发布
-            </Button>
-            <Button
-              variant="default"
-              disabled={busy || deleting || dirty}
-              onClick={() => selectPublish({ ...record, resourceId: record.id })}
-            >
-              <ArrowUpRight />
-              发布首页
-            </Button>
-          </div>
-
-          <div className="mh-tabs" role="tablist" aria-label="首页配置分区">
-            {['页面配置', '首页风格', '版本记录'].map((value) => (
-              <button
-                key={value}
-                type="button"
-                role="tab"
-                aria-selected={tab === value}
-                onClick={() => setTab(value)}
-              >
-                {value}
-              </button>
-            ))}
-          </div>
-
-          <ErrorMessage message={error} />
-
-          {tab === '版本记录' ? (
-            <div className="mh-version-list">
-              {versions.isPending ? (
-                <p role="status">正在读取版本…</p>
-              ) : versions.error ? (
-                <StudioQueryError
-                  error={versions.error}
-                  retry={() => versions.refetch()}
-                />
-              ) : (
-                versions.data?.items.map((version) => (
-                  <article key={version.versionId}>
-                    <div>
-                      <strong>首页修订 d{version.revision}</strong>
-                      <small>
-                        {formatDate(version.createdAt)} ·{' '}
-                        {version.document.name}
-                      </small>
-                    </div>
-                    <span
-                      className={`studio-status ${
-                        version.versionId === record.publishedVersionId
-                          ? 'studio-status--succeeded'
-                          : ''
-                      }`}
-                    >
-                      {version.versionId === record.publishedVersionId
-                        ? '当前发布'
-                        : '历史草稿'}
-                    </span>
-                    <Button
-                      disabled={
-                        busy ||
-                        dirty ||
-                        version.versionId === record.publishedVersionId
-                      }
-                      onClick={() => selectPublish(version)}
-                    >
-                      发布此版本
-                    </Button>
-                  </article>
-                ))
-              )}
+          <header className="mh-editor-actions">
+            <div className="mh-editor-identity">
+              <Button variant="ghost" onClick={onBack} disabled={actionsDisabled}>
+                <ArrowLeft />返回
+              </Button>
+              <strong title={draft.name || '未命名首页'}>{draft.name || '未命名首页'}</strong>
+              <span className={`studio-status${published ? ' studio-status--succeeded' : ''}`}
+                title={dirty ? '有未保存的修改' : undefined}>
+                {published ? '已发布' : '草稿'}
+              </span>
             </div>
-          ) : (
-            <fieldset disabled={busy} className="mh-config-scroll mh-config-fieldset">
-              {tab === '首页风格' ? (
-                <div className="mh-style-grid">
-                  {Object.entries(mobileStyles).map(([key, name]) => (
-                    <button
-                      type="button"
-                      key={key}
-                      aria-pressed={draft.style === key}
-                      onClick={() =>
-                        change('style', key as MobileHome['style'])
-                      }
-                    >
-                      <LayoutTemplate />
-                      <strong>{name} 风格</strong>
-                      <span>
-                        {draft.style === key ? (
-                          <>
-                            <Check />
-                            已选用
-                          </>
-                        ) : (
-                          '使用此风格'
-                        )}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <>
-                  <section className="mh-config-panel">
-                    <h2>模板与名称</h2>
-                    <Field label="默认智能体（可稍后选择）">
-                      <Select
-                        aria-label="默认智能体"
-                        value={draft.applicationId ?? ''}
-                        onValueChange={(value) =>
-                          change('applicationId', value || null)
-                        }
-                      >
-                        <option value="">暂不关联，体验时选择</option>
-                        {applications.data?.items.map((item) => (
-                          <option value={item.id} key={item.id}>
-                            {item.name}
-                          </option>
-                        ))}
-                      </Select>
-                    </Field>
-                    {applications.error && (
-                      <StudioQueryError
-                        error={applications.error}
-                        retry={() => applications.refetch()}
-                      />
-                    )}
-                    <div className="mh-field-pair">
-                      <Field label="首页风格">
-                        <Select
-                          aria-label="首页风格"
-                          value={draft.style}
-                          onValueChange={(value) =>
-                            change('style', value as MobileHome['style'])
-                          }
-                        >
-                          {Object.entries(mobileStyles).map(([key, name]) => (
-                            <option key={key} value={key}>
-                              {name} 风格
-                            </option>
-                          ))}
-                        </Select>
-                      </Field>
-                      <Field label="应用显示名称">
-                        <Input
-                          aria-label="首页应用显示名称"
-                          maxLength={64}
-                          value={draft.name}
-                          onChange={(event) =>
-                            change('name', event.target.value)
-                          }
-                        />
-                      </Field>
-                    </div>
-                    <Field label="输入框占位文字">
-                      <Input
-                        value={draft.inputPlaceholder}
-                        maxLength={80}
-                        onChange={(event) =>
-                          change('inputPlaceholder', event.target.value)
-                        }
-                      />
-                    </Field>
-                  </section>
+            <div className="mh-editor-tools">
+              <Button variant="ghost" disabled={actionsDisabled} onClick={() => setVersionsOpen(true)}>
+                <History />版本记录
+              </Button>
+              <Button
+                variant="ghost"
+                className="mh-danger-btn"
+                disabled={actionsDisabled}
+                onClick={() => onRequestDelete(record)}
+              >
+                <Trash2 />
+                删除
+              </Button>
+              <Button
+                loading={busy && !publish}
+                loadingLabel="保存中…"
+                disabled={actionsDisabled || !dirty}
+                onClick={() => void save()}
+              >
+                <Save />
+                保存
+              </Button>
+              <Button
+                variant="default"
+                disabled={actionsDisabled || dirty}
+                onClick={() => selectPublish({ ...record, resourceId: record.id })}
+              >
+                <ArrowUpRight />
+                发布
+              </Button>
+            </div>
+          </header>
 
-                  <section className="mh-config-panel">
-                    <h2>首屏内容</h2>
-                    <Field label="首屏文字">
-                      <Input
-                        value={draft.title}
-                        maxLength={64}
-                        onChange={(event) =>
-                          change('title', event.target.value)
-                        }
-                      />
-                    </Field>
-                    <Field label="补充文字（选填）">
-                      <Input
-                        value={draft.description}
-                        maxLength={120}
-                        onChange={(event) =>
-                          change('description', event.target.value)
-                        }
-                      />
-                    </Field>
-                    <Field label="快捷提问（每行一条，最多 6 条）">
-                      <Textarea
-                        value={questionText}
-                        onChange={(event) =>
-                          setQuestionText(event.target.value)
-                        }
-                      />
-                    </Field>
-                  </section>
-
-                  <section className="mh-config-panel">
-                    <h2>输入与会话</h2>
-                    <label className="mh-toggle">
-                      <span>显示会话记录</span>
-                      <input
-                        type="checkbox"
-                        role="switch"
-                        checked={draft.showHistory}
-                        onChange={(event) =>
-                          change('showHistory', event.target.checked)
-                        }
-                      />
-                    </label>
-                    <div className="mh-toggle">
-                      <span>会话附件 <small>根据当前会话的文件权限自动显示</small></span>
-                    </div>
-                    <label className="mh-toggle">
-                      <span>
-                        显示语音入口 <small>尚未接入</small>
-                      </span>
-                      <input
-                        type="checkbox"
-                        role="switch"
-                        disabled
-                        checked={false}
-                      />
-                    </label>
-                  </section>
-                </>
-              )}
-            </fieldset>
-          )}
+          {!publish && <ErrorMessage message={error} />}
+          <HomeConfiguration draft={draft} disabled={busy || deleting} change={change} iconUpload={iconUpload}
+            questions={questionText} onQuestions={setQuestionText} />
         </div>
 
         <aside className="mh-preview-panel">
           <header>
             <strong>手机预览</strong>
             <span className="mh-preview-size">390 × 844</span>
-            <span className="studio-status">当前草稿</span>
             <Tooltip content="放大手机预览">
               <Button
                 aria-label="放大手机预览"
@@ -833,14 +519,14 @@ function HomeEditor({
             </Tooltip>
           </header>
           <div className="mh-preview-body">
-            <MobilePhone document={document} preview />
+            <MobilePhone document={document} preview interactive />
           </div>
         </aside>
       </div>
 
       <HomeDialog open={full} title="首页草稿预览" onClose={() => setFull(false)}>
         <div className="mh-full-preview">
-          <MobilePhone document={document} preview />
+          <MobilePhone document={document} preview interactive />
         </div>
       </HomeDialog>
 
@@ -868,48 +554,61 @@ function HomeEditor({
         {publish && (
           <>
             <p>
-              发布「{publish.document.name}」修订 d{publish.revision}
-              ，仅供后续新会话使用。
+              确认发布「{publish.document.name}」的版本 {publish.revision}？
             </p>
             <p className="studio-muted">
-              已有会话仍使用原首页，同一应用的下一轮对话使用最新发布的智能体版本。此操作不发起模型调用。
+              新会话将使用此版本，已有会话保持不变。
             </p>
             <ErrorMessage message={error} />
           </>
         )}
       </HomeDialog>
 
-      <HomeDialog
-        open={copyName !== null}
-        title="另存为首页副本"
-        onClose={() => {
-          if (!busy) setCopyName(null);
-        }}
-        footer={
-          <>
-            <Button disabled={busy} onClick={() => setCopyName(null)}>
-              取消
-            </Button>
-            <Button
-              variant="default"
-              disabled={busy || !copyName?.trim()}
-              onClick={() => void copy()}
-            >
-              保存副本
-            </Button>
-          </>
-        }
-      >
-        {copyName !== null && (
-          <Field label="首页名称">
-            <Input
-              maxLength={64}
-              value={copyName}
-              onChange={(event) => setCopyName(event.target.value)}
+      <HomeDialog open={versionsOpen} title="版本记录" onClose={() => setVersionsOpen(false)}>
+        <div className="mh-version-list">
+          {versions.isPending ? (
+            <p role="status">正在读取版本…</p>
+          ) : versions.error ? (
+            <StudioQueryError
+              error={versions.error}
+              retry={() => versions.refetch()}
             />
-          </Field>
-        )}
-        <ErrorMessage message={error} />
+          ) : (
+            versions.data.items.length === 0 ? <p>暂无版本记录</p> :
+            versions.data.items.map((version) => (
+              <article key={version.versionId}>
+                <div>
+                  <strong>版本 {version.revision}</strong>
+                  <small>
+                    {formatDate(version.createdAt)} ·{' '}
+                    {version.document.name}
+                  </small>
+                </div>
+                <span
+                  className={`studio-status ${
+                    version.versionId === record.publishedVersionId
+                      ? 'studio-status--succeeded'
+                      : ''
+                  }`}
+                >
+                  {version.versionId === record.publishedVersionId
+                    ? '当前发布'
+                    : version.versionId === record.versionId ? '当前草稿' : '历史草稿'}
+                </span>
+                <Button
+                  disabled={
+                    busy ||
+                    dirty ||
+                    version.versionId === record.publishedVersionId
+                  }
+                  onClick={() => selectPublish(version)}
+                >
+                  发布此版本
+                </Button>
+              </article>
+            ))
+          )}
+        </div>
       </HomeDialog>
 
       {guard}
@@ -996,7 +695,7 @@ export function MobileHomePage({
     if (busy) return;
     const document = source
       ? {
-          ...source.document,
+          ...editableHome(source.document),
           name: source.document.name.slice(0, 58) + ' 副本',
           cardVersionIds: [],
         }
@@ -1149,10 +848,14 @@ export function MobileHomePage({
 
       <ErrorMessage message={!deleteTarget ? error : ''} />
 
-      {current.isPending ? (
-        <div className="mh-state-box" role="status">
-          {showingCustom && !needsTemplates ? '正在读取我的首页…' : '正在读取首页模板…'}
+      {current.isPending && !selected ? (
+        <div className="mh-library">
+          <PreviewCardsLoading grid="mh-library-grid"
+            compact={showingCustom && !needsTemplates}
+            label={showingCustom && !needsTemplates ? '正在读取我的首页…' : '正在读取首页模板…'} />
         </div>
+      ) : current.isPending ? (
+        <EditorLoading label="正在读取首页模板…" />
       ) : current.error ? (
         <StudioQueryError
           error={current.error}
@@ -1203,7 +906,6 @@ export function MobileHomePage({
               setDeleteTarget(target);
             }}
             onSaved={(updated) => rememberHome(client, updated)}
-            onHref={onHref}
           />
         )
       ) : viewingTemplates ? (
@@ -1260,36 +962,22 @@ export function MobileHomePage({
             <div className="mh-library-grid">
               {customItems.map((item) => (
                 <article className="mh-card" key={item.id}>
-                  <div
-                    className="mh-library-preview mh-library-preview--clickable"
-                    onClick={() => choose(item.id)}
+                  <HomeCardPreview
+                    document={item.document}
+                    label={`打开首页 ${item.document.name}`}
+                    onOpen={() => choose(item.id)}
+                    disabled={busy}
                   >
-                    <div className="mh-card-badges">
-                      <span className="mh-style-pill">
-                        {mobileStyles[item.document.style]} 风格
-                      </span>
-                      <span
-                        className={`studio-status ${
-                          item.publishedVersionId
-                            ? 'studio-status--succeeded'
-                            : ''
-                        }`}
-                      >
-                        {item.publishedVersionId ? '已发布' : '草稿'}
-                      </span>
-                    </div>
-                    <MobilePhone document={item.document} preview />
-                  </div>
+                    <span className={`studio-status ${item.publishedVersionId ? 'studio-status--succeeded' : ''}`}>
+                      {item.publishedVersionId ? '已发布' : '草稿'}
+                    </span>
+                  </HomeCardPreview>
                   <div className="mh-card-body">
                     <h2 title={item.document.name}>{item.document.name}</h2>
-                    <p className="mh-card-desc">
-                      {item.document.title || '未设置首屏欢迎语'} · d
-                      {item.revision}
-                    </p>
                     <footer className="mh-card-actions">
                       <Button
                         variant="default"
-                        disabled={busy}
+                        disabled={busy || deleting}
                         onClick={() => choose(item.id)}
                       >
                         <Pencil />
@@ -1297,6 +985,7 @@ export function MobileHomePage({
                       </Button>
                       {item.publishedVersionId && (
                         <Button
+                          disabled={busy || deleting}
                           onClick={() =>
                             onHref(studioHref('P17', { home: item.id }))
                           }

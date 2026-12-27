@@ -12,8 +12,8 @@ import {
   Smartphone,
 } from 'lucide-react';
 import { Button } from '@/shared/ui';
-import type { H5Command, H5Notice } from '@agent-studio/contracts/h5-control';
-import { isH5Command } from '@agent-studio/contracts/h5-control';
+import type { H5Command, H5Notice, H5PreviewAccess, H5PreviewMessage } from '@agent-studio/contracts/h5-control';
+import { isH5Command, isH5SessionId } from '@agent-studio/contracts/h5-control';
 import { errorText } from '@/shared/api/client';
 import './styles/h5-experience.css';
 
@@ -45,15 +45,14 @@ export function isH5Notice(value: unknown): value is H5Notice {
     keys.push('sessionId');
     if (
       v.sessionId !== null &&
-      (typeof v.sessionId !== 'string' || !uuid.test(v.sessionId))
+      !isH5SessionId(v.sessionId)
     ) {
       return false;
     }
   } else if (v.type === 'agent-studio.h5.run-changed') {
     keys.push('sessionId', 'runId', 'status');
     if (
-      typeof v.sessionId !== 'string' ||
-      !uuid.test(v.sessionId) ||
+      !isH5SessionId(v.sessionId) ||
       (v.runId !== null &&
         (typeof v.runId !== 'string' ||
           v.runId.length < 1 ||
@@ -102,25 +101,24 @@ export type H5FrameHandle = {
 type Props = {
   href: string;
   reason?: string;
-  ticket: (
-    nonce: string,
+  previewAccess: (
     audience: string,
     signal: AbortSignal
-  ) => Promise<{ ticket: string; expiresAt: string }>;
+  ) => Promise<{ access: H5PreviewAccess; revision: string }>;
   onNotice?: (notice: H5Notice) => void;
-  onConnected?: (connected: boolean) => void;
+  onConnected?: (connected: boolean, revision?: string) => void;
   onError?: (message: string) => void;
 };
 
 export const H5Frame = forwardRef<H5FrameHandle, Props>(function H5Frame(
-  { href, reason, ticket, onNotice, onConnected, onError },
+  { href, reason, previewAccess, onNotice, onConnected, onError },
   ref
 ) {
   const frame = useRef<HTMLIFrameElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const popup = useRef<Window | null>(null);
-  const callbacks = useRef({ ticket, onNotice, onConnected, onError });
-  callbacks.current = { ticket, onNotice, onConnected, onError };
+  const callbacks = useRef({ previewAccess, onNotice, onConnected, onError });
+  callbacks.current = { previewAccess, onNotice, onConnected, onError };
 
   const connection = useRef<{ source: Window; nonce: string } | null>(null);
   const commands = useRef(
@@ -204,7 +202,7 @@ export const H5Frame = forwardRef<H5FrameHandle, Props>(function H5Frame(
           }
           const timer = setTimeout(() => {
             commands.current.delete(requestId);
-            reject(new Error('会话切换尚未确认，请刷新记录核对。'));
+            reject(new Error('会话切换超时，请重新连接。'));
           }, 25000);
           commands.current.set(requestId, { resolve, reject, timer });
           connected.source.postMessage(value satisfies H5Command, origin);
@@ -222,9 +220,21 @@ export const H5Frame = forwardRef<H5FrameHandle, Props>(function H5Frame(
     if (!href) return;
 
     let alive = true;
-    const issued = new Map<Window, string>();
+    const handshakes = new Map<Window, string>();
+    let frameRevision: string | undefined;
     const abort = new AbortController();
+    const experienceId = new URL(href).pathname.split('/').pop();
+    const requestAccess = () => callbacks.current.previewAccess(origin, abort.signal);
+    // Load the iframe and its access in parallel. StrictMode discards the first mount.
+    let pending: ReturnType<typeof requestAccess> | undefined;
+    queueMicrotask(() => {
+      if (!alive) return;
+      pending = requestAccess();
+      // A ready message can arrive after the request has already failed.
+      void pending.catch(() => {});
+    });
     const deadline = setTimeout(() => {
+      pending = undefined;
       if (alive && !connection.current) {
         setStatus('failed');
         setMessage('H5 服务连接超时，请重新连接。');
@@ -246,42 +256,38 @@ export const H5Frame = forwardRef<H5FrameHandle, Props>(function H5Frame(
 
       if (data.type === 'agent-studio.h5.ready') {
         if (
+          data.experienceId !== experienceId ||
           typeof data.nonce !== 'string' ||
           !/^[A-Za-z0-9_-]{16,128}$/.test(data.nonce) ||
-          issued.get(source) === data.nonce
+          handshakes.get(source) === data.nonce
         ) {
           return;
         }
-        issued.set(source, data.nonce);
+        handshakes.set(source, data.nonce);
         if (isFrame) {
-          setStatus('authorizing');
+          setStatus('loading');
           connection.current = null;
           callbacks.current.onConnected?.(false);
         }
         try {
-          const result = await callbacks.current.ticket(
-            data.nonce,
-            origin,
-            abort.signal
-          );
-          if (!alive || issued.get(source) !== data.nonce) return;
-          if (
-            !result.ticket ||
-            !Number.isFinite(Date.parse(result.expiresAt)) ||
-            Date.parse(result.expiresAt) <= Date.now()
-          ) {
+          const request = isFrame && pending ? pending : requestAccess();
+          if (isFrame) pending = undefined;
+          const { access, revision } = await request;
+          if (!alive || handshakes.get(source) !== data.nonce) return;
+          if (access.experienceId !== experienceId || !access.accessToken ||
+              !(Date.parse(access.expiresAt) > Date.now()) || !access.presentation?.document) {
             throw new Error('预览授权已失效，请重新连接。');
           }
-          source.postMessage(
-            {
-              type: 'agent-studio.h5.bootstrap',
-              protocolVersion: 1,
-              nonce: data.nonce,
-              ticket: result.ticket,
-            },
-            origin
-          );
+          if (isFrame) frameRevision = revision;
+          const { accessToken, expiresAt, presentation } = access;
+          source.postMessage({
+            type: 'agent-studio.h5.preview-access',
+            protocolVersion: 1,
+            nonce: data.nonce,
+            access: { experienceId, accessToken, expiresAt, presentation },
+          } satisfies H5PreviewMessage, origin);
         } catch (cause) {
+          if (handshakes.get(source) !== data.nonce) return;
           if (!alive) return;
           const text = errorText(cause);
           if (isFrame) {
@@ -289,12 +295,12 @@ export const H5Frame = forwardRef<H5FrameHandle, Props>(function H5Frame(
             setMessage(text);
             clearTimeout(deadline);
           }
-          callbacks.current.onError?.(text);
+          else callbacks.current.onError?.(text);
         }
         return;
       }
 
-      if (issued.get(source) !== data.nonce) return;
+      if (!handshakes.has(source) || handshakes.get(source) !== data.nonce) return;
 
       if (data.type === 'agent-studio.h5.connected') {
         if (isFrame) {
@@ -302,7 +308,7 @@ export const H5Frame = forwardRef<H5FrameHandle, Props>(function H5Frame(
           clearTimeout(deadline);
           setStatus('connected');
           setMessage('');
-          callbacks.current.onConnected?.(true);
+          callbacks.current.onConnected?.(true, frameRevision);
         }
         return;
       }
@@ -316,7 +322,7 @@ export const H5Frame = forwardRef<H5FrameHandle, Props>(function H5Frame(
           setStatus('failed');
           setMessage('预览授权或加载失败，请重新连接。');
         }
-        callbacks.current.onError?.('H5 连接失败，请重新连接。');
+        else callbacks.current.onError?.('预览连接失败，请重新连接。');
         return;
       }
 
@@ -411,11 +417,9 @@ export const H5Frame = forwardRef<H5FrameHandle, Props>(function H5Frame(
                     ? '连接失败'
                     : !href
                       ? '预览尚未就绪'
-                      : status === 'authorizing'
-                        ? '正在连接会话'
-                        : '正在加载 H5'}
+                      : '正在加载预览'}
                 </strong>
-                <p>{message || reason || '正在读取首页与会话…'}</p>
+                {(message || reason) && <p>{message || reason}</p>}
                 {href && isFailed && (
                   <Button onClick={() => setGeneration((value) => value + 1)}>
                     <RefreshCw />

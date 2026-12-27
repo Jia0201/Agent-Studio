@@ -54,7 +54,9 @@ export function CardTemplates({ theme, onClose, onSelect, onImport, replacing }:
         <header className="card-modal-head">
           <div>
             <DialogTitle>{selected?.title ?? '卡片模板'}</DialogTitle>
-            <DialogDescription>{selected?.description ?? '选择模板查看交互效果，使用后可自由修改内容与样式。'}</DialogDescription>
+            <DialogDescription className={selected ? undefined : 'sr-only'}>
+              {selected?.description ?? '选择模板预览或创建卡片'}
+            </DialogDescription>
           </div>
           <Button size="icon" variant="ghost" aria-label="关闭模板" onClick={onClose}><X /></Button>
         </header>
@@ -94,7 +96,7 @@ export function CardTemplates({ theme, onClose, onSelect, onImport, replacing }:
                 <article className="a2ui-guide-card" key={preset.id}>
                   <CardThumbnail guide={initialCard(preset)} theme={theme} onOpen={() => setSelected(preset)} />
                   <footer className="card-template-caption">
-                    <strong>{preset.title}</strong>
+                    <strong title={preset.title}>{preset.title}</strong>
                     <Button size="sm" variant="ghost" onClick={() => replacing ? setSelected(preset) : onSelect(preset)}>
                       {replacing ? '查看' : '使用模板'}<ArrowUpRight />
                     </Button>

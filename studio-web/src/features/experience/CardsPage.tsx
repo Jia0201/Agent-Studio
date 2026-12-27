@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Check, Copy, LayoutTemplate, PanelsTopLeft, Pencil, Plus, Search, Send, Settings2, Sparkles, Trash2, X,
+  ArrowRight, Check, LayoutTemplate, PanelsTopLeft, Pencil, Plus, Search, Send, Sparkles, Trash2, X,
 } from 'lucide-react';
 import {
   A2UI_DEMO_PRESETS, DEFAULT_A2UI_WORKSPACE_SETTINGS, parseA2uiMessages,
@@ -10,6 +10,7 @@ import {
 import { Button, Dialog, DialogContent, DialogTitle, DialogDescription, ErrorMessage, Input, Select, Tooltip } from '@/shared/ui';
 import { A2uiSurfaceBlock } from '@/shared/ui/A2uiMessage';
 import { defaultPageSize, DirectoryPagination } from '@/shared/ui/DirectoryPagination';
+import { BatchTransfer } from '@/shared/ui/BatchTransfer';
 import { formatDate, type Actor } from '@/shared/api/client';
 import {
   a2uiCardsQueryKey, a2uiSettingsQueryKey, createA2uiCard, deleteA2uiCard, fetchA2uiCard,
@@ -18,15 +19,17 @@ import {
 import { clientUuid } from '@/shared/lib/uuid';
 import { StudioQueryError } from '@/shared/ui';
 import { CardGuideEditor } from './CardGuideEditor';
-import { CardThemeDialog } from './CardThemeDialog';
 import { CardCategorySelect, CardTemplates, CardThumbnail } from './CardTemplates';
-import { initialCard, cardError } from './cardDraft';
+import { initialCard, cardError, parseCardImport } from './cardDraft';
+import { EditorLoading, PreviewCardsLoading } from './ExperienceLoading';
 import './styles/cards.css';
+import './styles/experience-motion.css';
 
 const saveNoticeKey = [...a2uiCardsQueryKey, 'saved-notice'] as const;
 const statuses = { draft: '草稿', published: '已发布', modified: '有新草稿' } as const;
 const defaults: A2uiCardListParams = { search: '', category: 'all', status: 'all', pageSize: defaultPageSize, page: 1 };
-type Action = { type: 'delete' | 'publish' | 'view'; record: A2uiCardGuideRecord; requestKey: string };
+type Action = { type: 'delete' | 'publish'; record: A2uiCardGuideRecord; requestKey: string };
+const transferCard = ({ id, document }: A2uiCardGuideRecord) => ({ id, name: document.name, document });
 
 async function ownsCardNamed(name: string) {
   for (let page = 1; ; page++) {
@@ -47,7 +50,7 @@ export function CardsPage({ editor, editId, presetId, manual, actor, onHref }: {
   const client = useQueryClient();
   const [params, setParams] = useState(defaults);
   const [search, setSearch] = useState('');
-  const [dialog, setDialog] = useState<'templates' | 'theme'>();
+  const [templatesOpen, setTemplatesOpen] = useState(false);
   const [action, setAction] = useState<Action>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -130,7 +133,7 @@ export function CardsPage({ editor, editId, presetId, manual, actor, onHref }: {
   }
 
   async function importTemplates(templates: readonly A2uiDemoPreset[]) {
-    setDialog(undefined);
+    setTemplatesOpen(false);
     await mutate(async () => {
       let added = 0;
       try {
@@ -148,13 +151,20 @@ export function CardsPage({ editor, editId, presetId, manual, actor, onHref }: {
     });
   }
 
-  function copyDraft(record: A2uiCardGuideRecord) {
-    void mutate(async () => {
+  function enterCard(item: A2uiCardGuideRecord) {
+    if (!busy) onHref('/cards/edit?id=' + encodeURIComponent(item.id));
+  }
+
+  async function copyDraft(record: A2uiCardGuideRecord) {
+    const saved = await mutate(async () => {
       const name = record.document.name.slice(0, 60) + ' 副本';
       await createA2uiCard({ ...record.document, name });
       clearFilters();
-      return `已复制为草稿「${name}」。`;
+      const message = `已复制为草稿「${name}」。`;
+      client.setQueryData(saveNoticeKey, message);
+      return message;
     });
+    if (saved) onHref('/cards');
   }
 
   if (settings.isLoadingError || (editId && detail.isLoadingError)) {
@@ -162,16 +172,28 @@ export function CardsPage({ editor, editId, presetId, manual, actor, onHref }: {
     return <StudioQueryError error={failed.error} retry={() => failed.refetch()} />;
   }
   if (inEditor) {
-    if (settings.isPending || (editId && detail.isPending)) return <div role="status" className="studio-loading">正在读取卡片…</div>;
-    if (editId && !detail.data?.canEdit) return (
-      <section className="studio-empty-inline">
-        <h2>仅创建者可以编辑原卡片</h2>
-        <Button onClick={() => onHref('/cards')}>返回卡片库</Button>
-      </section>
-    );
+    if (settings.isPending || (editId && detail.isPending)) return <EditorLoading label="正在读取卡片…" />;
+    if (editId && detail.data && !detail.data.canEdit) {
+      const shared = detail.data;
+      return (
+        <section className="studio-directory" aria-label="查看共享卡片">
+          <div className="studio-content-toolbar">
+            <Button variant="ghost" disabled={busy} onClick={() => onHref('/cards')}>返回卡片库</Button>
+            <strong>{shared.document.name}</strong>
+            <span className="studio-toolbar-spacer" />
+            <Button variant="default" loading={busy} onClick={() => void copyDraft(shared)}>复制为我的草稿</Button>
+          </div>
+          <div className="studio-directory-scroll card-shared-view">
+            <ErrorMessage message={error} />
+            <p>{shared.document.description}</p>
+            <A2uiSurfaceBlock messages={parseA2uiMessages(shared.document.a2uiJsonl)} themeSettings={theme} />
+          </div>
+        </section>
+      );
+    }
     const preset = A2UI_DEMO_PRESETS.find(item => item.id === presetId);
     return <CardGuideEditor
-      key={editId ?? presetId ?? (manual ? 'manual' : 'ai')}
+      key={JSON.stringify([actor?.workspaceId, actor?.userId, editId, presetId, manual])}
       initial={detail.data?.document ?? initialCard(preset)}
       revision={detail.data?.revision} manual={manual} actor={actor} theme={theme}
       onSave={saveDraft} onHref={onHref} busy={busy} error={error}
@@ -196,10 +218,19 @@ export function CardsPage({ editor, editId, presetId, manual, actor, onHref }: {
           {filtered && <Button variant="ghost" onClick={clearFilters}>清除筛选</Button>}
         </div>
         <div className="card-library-actions">
-          <Button variant="ghost" onClick={() => setDialog('theme')} disabled={!settings.data || busy}>
-            <Settings2 />主题与组件白名单
-          </Button>
-          <Button variant="ghost" onClick={() => setDialog('templates')} disabled={busy}>
+          <BatchTransfer kind="card" label="卡片" items={items.map(transferCard)} total={total}
+            disabled={busy || settings.isPending || list.isFetching} page={params.page} pageSize={params.pageSize}
+            loadPage={async (page, pageSize, signal) =>
+              (await fetchA2uiCards({ ...params, page, pageSize }, signal)).items.map(transferCard)}
+            exportItem={async item => item.document}
+            parseItem={raw => parseCardImport(raw, theme.allowedComponents)}
+            importItem={createA2uiCard} onImported={() => {
+              setNotice('');
+              setError('');
+              clearFilters();
+              return refresh();
+            }} />
+          <Button variant="ghost" onClick={() => setTemplatesOpen(true)} disabled={busy}>
             <LayoutTemplate />卡片模板
           </Button>
           <Button onClick={() => create('ai')} disabled={busy}><Sparkles />AI 创建卡片</Button>
@@ -209,50 +240,58 @@ export function CardsPage({ editor, editId, presetId, manual, actor, onHref }: {
       <div className="studio-directory-scroll a2ui-studio-scroll" ref={scroll}>
         <ErrorMessage message={action ? undefined : error} />
         {notice && <p className="a2ui-success-banner" role="status"><Check />{notice}</p>}
-        {list.isPending ? <p className="studio-loading" role="status">正在读取卡片…</p>
-          : list.isError ? <StudioQueryError error={list.error} retry={() => list.refetch()} />
+        {list.isPending ? <PreviewCardsLoading grid="a2ui-guide-grid" label="正在读取卡片…" />
+          : list.isError ? <StudioQueryError error={list.error} retry={() => list.refetch()} busy={list.isFetching} />
           : !items.length ? (
             <div className="card-library-empty">
               <span><PanelsTopLeft /></span>
               <h3>{filtered ? '没有找到符合条件的卡片' : '还没有卡片'}</h3>
               <p>{filtered ? '可以换个名称，或清除筛选条件。' : '从空白卡片开始，或选用模板。保存的草稿仅自己可见，发布后当前空间成员可用。'}</p>
               {!filtered && <div>
-                <Button disabled={busy} onClick={() => setDialog('templates')}><LayoutTemplate />浏览模板</Button>
+                <Button disabled={busy} onClick={() => setTemplatesOpen(true)}><LayoutTemplate />浏览模板</Button>
                 <Button variant="default" disabled={busy} onClick={() => create('manual')}><Plus />创建第一张卡片</Button>
               </div>}
             </div>
           ) : (
             <div className="a2ui-guide-grid">
               {items.map(item => (
-                <article key={item.id} className="a2ui-guide-card">
-                  <CardThumbnail guide={item.document} theme={theme} onOpen={() => open('view', item)} />
+                <article key={item.id} className="a2ui-guide-card" onClick={event => {
+                  if (!(event.target as Element).closest('button, a, footer')) enterCard(item);
+                }}>
+                  <div className="a2ui-guide-cover">
+                    <CardThumbnail guide={item.document} theme={theme} onOpen={() => enterCard(item)} />
+                    <span className="a2ui-guide-version">v{item.revision}</span>
+                  </div>
                   <div className="a2ui-guide-meta">
                     <header>
                       <h2>{item.document.name}</h2>
-                      <span className="card-state" data-state={item.status}>{statuses[item.status]}</span>
+                      <span className="card-state" data-state={item.status}
+                        title={item.status === 'modified' && item.publishedRevision
+                          ? `当前发布 v${item.publishedRevision}` : undefined}>{statuses[item.status]}</span>
                     </header>
-                    <p>{item.document.description}</p>
-                    <div className="a2ui-guide-submeta">
-                      <span>{item.canEdit ? '我创建的' : '空间共享'}</span>
-                      <span>v{item.revision} · {formatDate(item.updatedAt)}</span>
-                      {item.status === 'modified' && item.publishedRevision && <span>当前发布 v{item.publishedRevision}</span>}
-                    </div>
-                    <footer>
-                      {item.canEdit ? <Button size="sm" variant="ghost" disabled={busy}
-                        onClick={() => onHref('/cards/edit?id=' + encodeURIComponent(item.id))}><Pencil />编辑卡片</Button>
-                        : <Button size="sm" variant="ghost" onClick={() => open('view', item)}>查看卡片</Button>}
-                      {item.canEdit && item.status !== 'published' && (
-                        <Button size="sm" disabled={busy} onClick={() => open('publish', item)}><Send />发布卡片</Button>
+                    <p title={item.document.description}>{item.document.description}</p>
+                    <footer className="directory-card-footer directory-card-footer--timed">
+                      <time dateTime={item.updatedAt} title="更新时间">{formatDate(item.updatedAt)}</time>
+                      {item.canEdit && (
+                        <div className="studio-card-quick-actions" role="group" aria-label={`${item.document.name} 快捷操作`}>
+                          <Tooltip content="编辑卡片">
+                            <button type="button" className="studio-card-icon-btn" aria-label="编辑卡片"
+                              disabled={busy} onClick={() => enterCard(item)}><Pencil /></button>
+                          </Tooltip>
+                          <Tooltip content="删除卡片">
+                            <button type="button" className="studio-card-icon-btn studio-card-icon-btn--danger"
+                              aria-label={'删除 ' + item.document.name} disabled={busy}
+                              onClick={() => open('delete', item)}><Trash2 /></button>
+                          </Tooltip>
+                        </div>
                       )}
-                      <span className="studio-toolbar-spacer" />
-                      <Tooltip content="复制为我的草稿">
-                        <Button size="icon" variant="ghost" aria-label={'复制 ' + item.document.name}
-                          disabled={busy} onClick={() => copyDraft(item)}><Copy /></Button>
-                      </Tooltip>
-                      {item.canEdit && <Tooltip content="删除卡片">
-                        <Button size="icon" variant="ghost" aria-label={'删除 ' + item.document.name}
-                          disabled={busy} onClick={() => open('delete', item)}><Trash2 /></Button>
-                      </Tooltip>}
+                      {!item.canEdit ? (
+                        <Button className="studio-card-open-btn" variant="ghost" disabled={busy}
+                          onClick={() => enterCard(item)}>查看卡片<ArrowRight /></Button>
+                      ) : item.status !== 'published' && (
+                        <Button className="studio-card-open-btn" variant="ghost" disabled={busy}
+                          onClick={() => open('publish', item)}>发布卡片<Send /></Button>
+                      )}
                     </footer>
                   </div>
                 </article>
@@ -260,23 +299,19 @@ export function CardsPage({ editor, editId, presetId, manual, actor, onHref }: {
             </div>
           )}
       </div>
-      {list.data && <DirectoryPagination label="" total={total} page={params.page} pageSize={params.pageSize}
+      {list.isSuccess && <DirectoryPagination label="" total={total} page={params.page} pageSize={params.pageSize}
         loading={list.isFetching} onPageSize={pageSize => filter({ pageSize, search: search.trim() })}
         onPage={page => setParams(old => ({ ...old, page }))} />}
-      {dialog === 'templates' && <CardTemplates theme={theme} onImport={templates => void importTemplates(templates)} onClose={() => setDialog(undefined)}
-        onSelect={preset => { setDialog(undefined); onHref('/cards/edit?preset=' + encodeURIComponent(preset.id)); }} />}
-      {dialog === 'theme' && settings.data && <CardThemeDialog record={settings.data}
-        onClose={() => setDialog(undefined)} onSaved={() => { setDialog(undefined); setNotice('主题与组件白名单已保存。'); }} />}
+      {templatesOpen && <CardTemplates theme={theme} onImport={templates => void importTemplates(templates)} onClose={() => setTemplatesOpen(false)}
+        onSelect={preset => { setTemplatesOpen(false); onHref('/cards/edit?preset=' + encodeURIComponent(preset.id)); }} />}
       {action && (
         <Dialog open onOpenChange={open => { if (!open && !busy) { setAction(undefined); setError(''); } }}>
           <DialogContent className="card-action-dialog">
             <header className="card-modal-head">
-              <DialogTitle>{action.type === 'view' ? action.record.document.name :
-                (action.type === 'publish' ? '发布' : '删除') + '「' + action.record.document.name + '」？'}</DialogTitle>
+              <DialogTitle>{(action.type === 'publish' ? '发布' : '删除') + '「' + action.record.document.name + '」？'}</DialogTitle>
               <Button variant="ghost" size="icon" aria-label="关闭" disabled={busy} onClick={() => { setAction(undefined); setError(''); }}><X /></Button>
             </header>
-            <DialogDescription>{action.type === 'view' ? action.record.document.description :
-              action.type === 'publish' ? '发布后，当前空间的所有成员都可以查看、复制和使用此版本。请确认样例数据已经脱敏。' :
+            <DialogDescription>{action.type === 'publish' ? '发布后，当前空间的所有成员都可以查看、复制和使用此版本。请确认样例数据已经脱敏。' :
                 action.record.status === 'draft' ? '删除后无法恢复这份草稿。' : '删除后，当前空间的成员将无法再选择这张卡片。'}</DialogDescription>
             {action.type !== 'delete' && <div className="card-action-preview">
               <A2uiSurfaceBlock messages={parseA2uiMessages(action.record.document.a2uiJsonl)} themeSettings={theme} />
@@ -284,8 +319,7 @@ export function CardsPage({ editor, editId, presetId, manual, actor, onHref }: {
             <ErrorMessage message={error} />
             <footer className="dialog-actions">
               <Button disabled={busy} onClick={() => { setAction(undefined); setError(''); }}>取消</Button>
-              {action.type === 'view' ? <Button variant="default" loading={busy} onClick={() => copyDraft(action.record)}>复制为我的草稿</Button>
-                : <Button variant="default" loading={busy} onClick={() => void mutate(async () => {
+              <Button variant="default" loading={busy} onClick={() => void mutate(async () => {
                   const { id, revision, document } = action.record;
                   if (action.type === 'publish') {
                     await publishA2uiCard(id, revision, action.requestKey);
@@ -294,7 +328,7 @@ export function CardsPage({ editor, editId, presetId, manual, actor, onHref }: {
                   }
                   await deleteA2uiCard(id);
                   return `已删除「${document.name}」。`;
-                })}>{action.type === 'publish' ? '确认发布' : '确认删除'}</Button>}
+                })}>{action.type === 'publish' ? '确认发布' : '确认删除'}</Button>
             </footer>
           </DialogContent>
         </Dialog>

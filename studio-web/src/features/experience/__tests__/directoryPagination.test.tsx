@@ -92,12 +92,65 @@ it('我的首页按服务端总数分页，删除末页最后一项时回到上�
     pageSize: '12', status: 'draft', search: '订单' });
   expect(host.textContent).toContain('3 / 3');
   expect(button('首页下一页').disabled).toBe(true);
+  expect(host.querySelector('.mh-card-badges .studio-status')?.textContent).toBe('草稿');
+  expect(host.querySelector('.mh-card-badges .mh-style-pill, .mh-card-body .mh-card-desc')).toBeNull();
   await click('删除 订单首页');
   await click('确认删除');
   await interact(() => {});
   expect(lastQuery()).toMatchObject({ page: '2', status: 'draft', search: '订单' });
   expect(host.textContent).toContain('共 24 项');
   expect(host.textContent).toContain('2 / 2');
+});
+
+it('列表只加载首页缩略图，进入详情后才加载智能体，详情就绪前不挂载 H5', async () => {
+  const route = globalThis.fetch;
+  let galleryRequests = 0;
+  let releaseHome!: () => void;
+  let releaseDetail!: () => void;
+  const waitingHome = new Promise<void>(resolve => { releaseHome = resolve; });
+  const waitingDetail = new Promise<void>(resolve => { releaseDetail = resolve; });
+  vi.stubGlobal('fetch', async (input: string, init: RequestInit) => {
+    const { pathname } = new URL(input, location.origin);
+    if (pathname === '/api/studio/gallery') galleryRequests++;
+    if (pathname === '/api/studio/design-documents') await waitingHome;
+    if (pathname === '/api/studio/experiences/' + experience.id) {
+      await waitingDetail;
+      return Response.json({ experience, draft: { ...experience, revision: '1' } });
+    }
+    return route(input, init);
+  });
+  await mount('/experience');
+  expect(host.querySelector('.ex-loading-thumbnail')).not.toBeNull();
+  expect(button('打开体验 订单体验').disabled).toBe(false);
+  await interact(releaseHome);
+  expect(host.textContent).toContain('订单首页');
+  expect(galleryRequests).toBe(0);
+  await click('打开体验 订单体验');
+  expect(galleryRequests).toBe(1);
+  expect(host.textContent).toContain('正在读取体验配置');
+  expect(host.querySelector('iframe')).toBeNull();
+  await interact(releaseDetail);
+  expect(host.textContent).not.toContain('正在读取体验配置');
+  expect(host.querySelector('[aria-label="智能体验工作台"]')).not.toBeNull();
+});
+
+it('新建时才读取智能体，读取失败可在弹窗内重试', async () => {
+  const route = globalThis.fetch;
+  let galleryRequests = 0;
+  vi.stubGlobal('fetch', async (input: string, init: RequestInit) => {
+    if (new URL(input, location.origin).pathname === '/api/studio/gallery' && ++galleryRequests === 1) {
+      return Response.json({ code: 'UNAVAILABLE' }, { status: 503 });
+    }
+    return route(input, init);
+  });
+  await mount('/experience');
+  expect(galleryRequests).toBe(0);
+  await click('新建体验');
+  expect(galleryRequests).toBe(1);
+  expect(button('体验智能体').disabled).toBe(true);
+  await click('重新读取智能体');
+  expect(galleryRequests).toBe(2);
+  expect(button('体验智能体').disabled).toBe(false);
 });
 
 it('体验列表的下线筛选和每页数量传到服务端，搜索合并输入并回到第一页', async () => {

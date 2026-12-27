@@ -1,19 +1,18 @@
 import { useState } from 'react';
 import {
   ArrowRight,
-  Bot,
   LayoutTemplate,
   Plus,
   Search,
   Smartphone,
 } from 'lucide-react';
-import { Button, Input, RefreshButton, Select, StudioQueryError } from '@/shared/ui';
+import { Button, Input, Select, StudioQueryError } from '@/shared/ui';
 import { DirectoryPagination } from '@/shared/ui/DirectoryPagination';
 import { formatDate } from '@/shared/api/client';
-import { HomeThumbnail, homeStyleLabels } from './HomeThumbnail';
+import { HomeCardPreview } from './HomeCardPreview';
+import { PreviewCardsLoading } from './ExperienceLoading';
 import {
   experienceStatus,
-  type AgentChoice,
   type ExperienceSummary,
   type HomeChoice,
 } from './types';
@@ -28,7 +27,7 @@ export function ExperienceList({
   status,
   search,
   homes,
-  agents,
+  homesPending,
   loading,
   refreshing,
   error,
@@ -50,7 +49,7 @@ export function ExperienceList({
   status: StatusFilter;
   search: string;
   homes: HomeChoice[];
-  agents: AgentChoice[];
+  homesPending?: boolean;
   loading: boolean;
   refreshing?: boolean;
   error?: string;
@@ -102,7 +101,6 @@ export function ExperienceList({
           <option value="offline">已下线</option>
         </Select>
         <span className="studio-toolbar-spacer" />
-        {!failure && <RefreshButton aria-label="刷新体验列表" busy={refreshing || loading} onRefresh={onRefresh} />}
         <Button
           variant="default"
           disabled={!createAllowed}
@@ -117,48 +115,25 @@ export function ExperienceList({
         {failure ? (
           <StudioQueryError error={failure} busy={refreshing || loading} retry={retry} />
         ) : loading ? (
-          <div
-            className="ex-skeleton-grid"
-            role="status"
-            aria-label="正在读取体验应用"
-          >
-            {[0, 1, 2, 3].map((index) => (
-              <div className="ex-skeleton-card" key={index} />
-            ))}
-          </div>
+          <PreviewCardsLoading grid="ex-skeleton-grid" label="正在读取体验应用" />
         ) : items.length ? (
           <div className="ex-experience-grid">
             {items.map((item) => {
               const home = homes.find((candidate) => candidate.id === item.homeId);
-              const agent = agents.find(
-                (candidate) => candidate.id === item.applicationId
-              );
               const statusText =
                 item.status === 'published' && item.publishedVersion
                   ? `${experienceStatus[item.status]} v${item.publishedVersion}`
                   : experienceStatus[item.status];
-              const styleLabel = home ? homeStyleLabels[home.document.style] : '';
-
               return (
                 <article className="ex-experience-card" key={item.id}>
-                  <button
-                    type="button"
-                    className="ex-card-preview-trigger"
-                    aria-label={`打开体验 ${item.name}`}
-                    onClick={() => onOpen(item.id)}
+                  <HomeCardPreview
+                    document={home?.document}
+                    loading={homesPending}
+                    label={`打开体验 ${item.name}`}
+                    onOpen={() => onOpen(item.id)}
                   >
-                    <div className="ex-card-preview-badges">
-                      {styleLabel ? (
-                        <span className="ex-style-pill">{styleLabel}</span>
-                      ) : (
-                        <span />
-                      )}
-                      <span className={`ex-status ex-status--${item.status}`}>
-                        {statusText}
-                      </span>
-                    </div>
-                    <HomeThumbnail home={home} />
-                  </button>
+                    <span className={`ex-status ex-status--${item.status}`}>{statusText}</span>
+                  </HomeCardPreview>
 
                   <div className="ex-card-content">
                     <div className="ex-card-head">
@@ -178,35 +153,18 @@ export function ExperienceList({
                       )}
                     </div>
 
-                    <div className="ex-card-bindings">
-                      <div
-                        className="ex-card-binding-row"
-                        title={agent?.name ?? '智能体信息未返回'}
-                      >
-                        <Bot />
-                        <span>{agent?.name ?? '智能体信息未返回'}</span>
-                      </div>
-                      <div
-                        className="ex-card-binding-row"
-                        title={home?.document.name ?? '首页信息未返回'}
-                      >
-                        <LayoutTemplate />
-                        <span>{home?.document.name ?? '首页信息未返回'}</span>
-                      </div>
-                    </div>
-
-                    <footer className="ex-card-footer">
-                      <time dateTime={item.updatedAt}>
+                    <footer className="directory-card-footer directory-card-footer--timed">
+                      <time dateTime={item.updatedAt} title="更新时间">
                         {formatDate(item.updatedAt)}
                       </time>
-                      <button
-                        type="button"
-                        className="ex-card-open-btn"
+                      <Button
+                        variant="ghost"
+                        className="studio-card-open-btn"
                         onClick={() => onOpen(item.id)}
                       >
                         进入体验
                         <ArrowRight />
-                      </button>
+                      </Button>
                     </footer>
                   </div>
                 </article>
@@ -254,7 +212,7 @@ export function ExperienceList({
         )}
       </div>
 
-      <DirectoryPagination
+      {!failure && <DirectoryPagination
         label="体验"
         total={total}
         page={page}
@@ -262,7 +220,7 @@ export function ExperienceList({
         onPage={onPage}
         onPageSize={onPageSize}
         loading={loading}
-      />
+      />}
     </section>
   );
 }
