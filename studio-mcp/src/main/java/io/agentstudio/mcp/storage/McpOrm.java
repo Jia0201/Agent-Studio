@@ -62,6 +62,7 @@ final class McpOrm {
         interceptor.addInnerInterceptor(pagination);
         config.addInterceptor(interceptor);
 
+        config.addMapper(McpMappers.RateLimitMapper.class);
         config.addMapper(McpMappers.McpCutoverMapper.class);
         config.addMapper(McpMappers.McpBindingMapper.class);
         config.addMapper(McpMappers.McpReceiptMapper.class);

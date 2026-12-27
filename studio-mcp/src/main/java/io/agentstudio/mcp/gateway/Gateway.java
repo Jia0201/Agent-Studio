@@ -7,6 +7,7 @@ import io.agentstudio.mcp.audit.OperationJournal;
 import io.agentstudio.mcp.identity.ResourceTestScope;
 import io.agentstudio.mcp.protocol.McpFailure;
 import io.agentstudio.mcp.protocol.ToolPayloads;
+import io.agentstudio.mcp.storage.GatewayRateLimit;
 import io.agentstudio.mcp.storage.JdbcLedger;
 import io.modelcontextprotocol.client.McpClient;
 import io.modelcontextprotocol.client.McpSyncClient;
@@ -91,6 +92,7 @@ public final class Gateway {
     private final Map<CredentialGrant, String> credentials;
     private final OperationJournal journal;
     private final JdbcLedger ledger;
+    private final GatewayRateLimit rateLimit;
     public JdbcLedger ledger() { return ledger; }
     public final ToolSources sources;
 
@@ -113,6 +115,11 @@ public final class Gateway {
 
     public Gateway(Set<URI> allowedEndpoints, Duration timeout, Map<CredentialGrant,String> credentials,
                    java.nio.file.Path journal, JdbcLedger ledger, Duration httpConnectTimeout) {
+        this(allowedEndpoints, timeout, credentials, journal, ledger, httpConnectTimeout, java.time.Clock.systemUTC());
+    }
+
+    Gateway(Set<URI> allowedEndpoints, Duration timeout, Map<CredentialGrant, String> credentials,
+            java.nio.file.Path journal, JdbcLedger ledger, Duration httpConnectTimeout, java.time.Clock clock) {
         this.ledger = ledger;
         if (timeout.isNegative()
                 || timeout.isZero()
@@ -122,6 +129,7 @@ public final class Gateway {
         this.timeout = timeout;
         this.credentials = Map.copyOf(credentials);
         this.journal = new OperationJournal(journal, ledger, "runtime");
+        this.rateLimit = new GatewayRateLimit(ledger, journal, clock);
         this.sources = new ToolSources(this, this.allowedEndpoints, httpConnectTimeout);
         for (URI endpoint : allowedEndpoints) {
             if (endpoint.getHost() == null
@@ -135,6 +143,10 @@ public final class Gateway {
                                     && endpoint.getHost().equals("127.0.0.1")))
                 throw new McpFailure("UNSAFE_ENDPOINT");
         }
+    }
+
+    public GatewayRateLimit.Policy configureRateLimit(int revision, int rate) {
+        return rateLimit.configure(revision, rate);
     }
 
     public record EndpointPolicy(String endpoint, List<String> tools) {}
@@ -153,7 +165,7 @@ public final class Gateway {
         endpoints.sort(Comparator.comparing(EndpointPolicy::endpoint)
                 .thenComparing(row -> String.join(",", row.tools())));
         return Map.of(
-                "rateLimit", Map.of("enabled", false),
+                "rateLimit", rateLimit.current().snapshot(),
                 "limits", Map.of(
                         "timeoutMs", timeout.toMillis(),
                         "maxResponseBytes", MAX_RESPONSE_BYTES,
@@ -318,6 +330,7 @@ public final class Gateway {
                                             arguments));
             var replay = journal.replay(key, fingerprint);
             if (replay != null) return replay;
+            rateLimit.acquire();
             if (sources.isHttp(binding.source())) {
                 if (!sources.discover(binding.source()).hash().equals(binding.catalog().hash()))
                     throw new McpFailure("CATALOG_DRIFT");
@@ -345,6 +358,7 @@ public final class Gateway {
             if (header != null) header.rejectEcho(JSON.valueToTree(replay));
             return replay;
         }
+        rateLimit.acquire();
         var client = connectSource(binding.endpoint(), header);
         try {
             if (!catalog(client, header).hash().equals(binding.catalog().hash()))
@@ -421,6 +435,7 @@ public final class Gateway {
         // A retry reads the original receipt before any upstream connection or discovery.
         var prior = tests.replayRecord(key, fingerprint);
         if (prior != null) return prior;
+        rateLimit.acquire();
         Map<String, Object> metadata = Map.of(
                 "scope", scope,
                 "operationId", operationId,

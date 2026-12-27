@@ -21,6 +21,14 @@ STUDIO_MCP_STORAGE_DIRECTORY="$PWD/.local/mcp-ledger" \
 
 `platformServiceToken` 是内部管理身份。`approvedReadOnlyPolicies` 是网关管理员独立批准的 endpoint→工具名集合；平台资源的白名单以及上游 `readOnlyHint` 均不能自行扩大这份策略。正式 Agent 的消费身份只能使用已绑定的资源版本。
 
+## 全局工具限流
+
+平台管理员可在「系统设置 → MCP 网关」调整所有 MCP 共用的每秒工具调用上限。具体请求、范围与超限行为见[策略合同](../studio-contracts/docs/mcp-gateway-policy.md)。限流按自然秒计算，默认 0 表示不限流。修改策略保留当前秒的已用额度。
+
+MySQL 模式下，先在 MCP 专用库执行 [mcp-rate-limit.sql](src/main/resources/db/mcp-rate-limit.sql)，再更新服务。该脚本可重复执行，已有策略保持不变。服务账号需要该表的 SELECT 与 UPDATE 权限。所有网关实例必须连接同一个可写主库。计数基于数据库时间，使用条件更新原子占用额度，提交后才调用远端工具。缺少表、状态损坏或存储异常时拒绝新工具调用，禁止退回无限流。
+
+开发及测试的文件模式在同一账本的 `operations/` 下通过文件锁和原子替换共享限流状态。迁移时保留 `rate-limit.json` 和 `rate-limit.lock`，离线迁移同步策略与修订号。不同本地目录间不共享额度。
+
 ## 新增管理测试边界
 
 平台对外接口固定资源版本：
@@ -105,7 +113,7 @@ HTTP 独立授权字段为 `approvedHttpToolDigests`，缺省空集合。摘要�
 使用独立逻辑库 `studio_mcp_*`，可在现有 MySQL 8.0 实例内建立。只迁移 MCP 自管运行绑定、管理绑定、操作回执及管理索引。平台业务库和 AgentScope 自管库不参与。当前默认文件模式，禁止服务启动时自动迁移或降级。以下均需在审批通过的维护窗口执行。
 
 1. 停止 MCP 新请求并排空，在源目录离线制作只读备份，包含 operations、management-tests 和 binding-*.json。保存备份摘要及当前构建和配置。数据库管理员另行备份目标库。整个迁移期间保持唯一写入方停机。
-2. 将专用目标库的连接配置通过私密环境注入 STUDIO_MCP_JDBC_URL、STUDIO_MCP_JDBC_USER、STUDIO_MCP_JDBC_PASSWORD，并分配 1–1023 唯一 STUDIO_MCP_NODE_ID。URL 格式为 `jdbc:mysql://host:3306/studio_mcp_test?sslMode=VERIFY_IDENTITY`。先执行 `src/main/resources/db/mcp-v1.sql` 在空库建表。服务账号只授予本库必需读写权限。
+2. 将专用目标库的连接配置通过私密环境注入 STUDIO_MCP_JDBC_URL、STUDIO_MCP_JDBC_USER、STUDIO_MCP_JDBC_PASSWORD，并分配 1–1023 唯一 STUDIO_MCP_NODE_ID。URL 格式为 `jdbc:mysql://host:3306/studio_mcp_test?sslMode=VERIFY_IDENTITY`。先在空库依次执行 `src/main/resources/db/mcp-v1.sql` 与 `src/main/resources/db/mcp-rate-limit.sql`。服务账号只授予本库必需读写权限。
 3. 在打包目录执行 `java -cp studio-mcp-0.1.0.jar io.agentstudio.mcp.migration.McpMigration inspect /backup/mcp`，核对数量、来源和 SHA-256。确认后执行 `java -cp studio-mcp-0.1.0.jar io.agentstudio.mcp.migration.McpMigration apply /backup/mcp SHA256`。只接受空目标。历史缺失的 scope 不自行猜测，运行回执保留原始派发键。未知结果不重发。首次无历史才允许显式使用 apply-empty。迁移中每条回读校验，最后同一事务写入切换记录。连接异常时先核实切换记录，不自动重跑。
 4. 将 STUDIO_MCP_STORAGE_BACKEND 设为 mysql，STUDIO_MCP_MIGRATION_SHA256 设为核对后的摘要。未迁移、摘要不符或连接失败均拒绝启动。切换后验证固定绑定、历史回执、重复调用和结果未知。新模式仍需 storageDirectory 供 Tomcat 临时目录使用。
 5. 回退前停止写入。尚未在新库产生新记录时可恢复备份和旧配置。产生新记录后须先对账并恢复所有新增绑定和回执，尤其 unknown 记录，禁止直接切回旧副本。保留两侧数据，勿删除原表、文件或自动重放操作。

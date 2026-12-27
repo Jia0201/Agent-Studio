@@ -25,10 +25,12 @@ public final class LedgerImport {
     private final String digest;
     private final List<Record> records;
     private final Verification verifySource;
+    private final GatewayRateLimit.Policy policy;
 
-    public LedgerImport(String digest, List<Record> records, Verification verifySource) {
+    public LedgerImport(String digest, List<Record> records, GatewayRateLimit.Policy policy, Verification verifySource) {
         if (!digest.matches("[a-f0-9]{64}")) throw new IllegalArgumentException("Invalid source digest");
         this.digest = digest;
+        this.policy = policy;
         this.records = List.copyOf(records);
         this.verifySource = Objects.requireNonNull(verifySource);
     }
@@ -67,6 +69,10 @@ public final class LedgerImport {
                                     new LambdaQueryWrapper<McpValueRow>().select(McpValueRow::getId))
                             .getRecords().isEmpty()) {
                 throw new IllegalArgumentException("Nonempty target");
+            }
+            if (policy != null && session.getMapper(McpMappers.RateLimitMapper.class)
+                    .configure(0, policy.revision(), policy.requestsPerSecond()) != 1) {
+                throw new IllegalArgumentException("Nonempty rate limit policy");
             }
             for (var record : records) {
                 ObjectNode data = record.reader().read();

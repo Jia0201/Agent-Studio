@@ -15,6 +15,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.net.URI;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -44,15 +47,67 @@ class JdbcLedgerTest {
     }
 
     private JdbcLedger database() throws Exception {
+        return new JdbcLedger(schema(), 12);
+    }
+
+    private JdbcDataSource schema() throws Exception {
         var ds = new JdbcDataSource();
         ds.setURL("jdbc:h2:mem:mcp_" + UUID.randomUUID() + ";MODE=MySQL;DB_CLOSE_DELAY=-1");
-        try (var source = getClass().getResourceAsStream("/db/mcp-v1.sql");
-                var c = ds.getConnection(); var statement = c.createStatement()) {
-            var sql = new String(source.readAllBytes(), StandardCharsets.UTF_8)
-                    .replace("ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin", "");
-            for (String part : sql.split(";")) if (!part.isBlank()) statement.execute(part);
+        for (String script : List.of("mcp-v1.sql", "mcp-rate-limit.sql")) {
+            try (var source = getClass().getResourceAsStream("/db/" + script);
+                    var c = ds.getConnection(); var statement = c.createStatement()) {
+                var sql = new String(source.readAllBytes(), StandardCharsets.UTF_8)
+                        .replace("ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin", "");
+                for (String part : sql.split(";")) if (!part.isBlank()) statement.execute(part);
+            }
         }
-        return new JdbcLedger(ds, 12);
+        return ds;
+    }
+
+    @Test void fileLimitsPersistAcrossInstancesShareOneBudgetAndMigrate() throws Exception {
+        var path = Files.createDirectories(dir.resolve("operations"));
+        var clock = Clock.fixed(Instant.ofEpochSecond(100), ZoneOffset.UTC);
+        var limit = new GatewayRateLimit(null, path, clock);
+        limit.configure(0, 50);
+        var other = new GatewayRateLimit(null, path, clock);
+        assertEquals(limit.current(), other.current());
+        for (int i = 0; i < 50; i++) (i % 2 == 0 ? limit : other).acquire();
+        assertEquals("MCP_RATE_LIMITED", assertThrows(McpFailure.class, other::acquire).code);
+        other.configure(1, 45);
+        assertThrows(McpFailure.class, limit::acquire);
+        var later = new GatewayRateLimit(null, path, Clock.offset(clock, java.time.Duration.ofSeconds(1)));
+        later.acquire();
+        var store = database();
+        McpMigration.apply(store, dir, McpMigration.inspect(dir).hash(), true);
+        var migrated = new GatewayRateLimit(store, path, clock);
+        assertEquals(later.current(), migrated.current());
+    }
+
+    @Test void databaseSharesOneRateAcrossIndependentGatewayPools() throws Exception {
+        var ds = schema();
+        var a = new GatewayRateLimit(new JdbcLedger(ds, 12), dir, Clock.systemUTC());
+        var b = new GatewayRateLimit(new JdbcLedger(ds, 13), dir, Clock.systemUTC());
+        assertEquals(0, a.current().requestsPerSecond());
+        a.acquire();
+        a.configure(0, 1);
+        assertEquals(1, b.current().requestsPerSecond());
+        assertEquals("MCP_RATE_LIMIT_CONFLICT", assertThrows(McpFailure.class, () -> b.configure(0, 5)).code);
+        // A boundary between two calls may permit a second admission. Consecutive attempts
+        // across two pools must nevertheless observe the shared counter.
+        boolean rejected = false;
+        for (int i = 0; i < 5 && !rejected; i++) {
+            try {
+                a.acquire();
+                b.acquire();
+            } catch (McpFailure failure) {
+                assertEquals("MCP_RATE_LIMITED", failure.code);
+                rejected = true;
+            }
+        }
+        assertTrue(rejected);
+        b.configure(1, 0);
+        a.acquire();
+        b.acquire();
     }
 
     private static McpSchema.CallToolResult success() {

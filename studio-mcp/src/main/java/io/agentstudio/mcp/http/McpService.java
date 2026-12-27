@@ -194,6 +194,22 @@ public final class McpService extends HttpServlet implements AutoCloseable {
                     reply(response, 401, Map.of("error", "UNAUTHENTICATED"));
                     return;
                 }
+                if (path.equals("/internal/v1/management/rate-limit")) {
+                    if (!request.getMethod().equals("PUT")) {
+                        response.setHeader("Allow", "PUT");
+                        reply(response, 405, Map.of("error", "METHOD_NOT_ALLOWED"));
+                        return;
+                    }
+                    if (request.getQueryString() != null) throw new McpFailure("INVALID_MANAGEMENT_REQUEST");
+                    var update = body(request);
+                    ToolPayloads.fields(update, "revision", "requestsPerSecond");
+                    if (!update.path("revision").isInt() || !update.path("requestsPerSecond").isInt())
+                        throw new McpFailure("INVALID_MCP_RATE_LIMIT");
+                    var saved = gateway.configureRateLimit(
+                            update.get("revision").intValue(), update.get("requestsPerSecond").intValue());
+                    reply(response, 200, saved.snapshot());
+                    return;
+                }
                 if (path.equals("/internal/v1/management/policy")) {
                     if (!request.getMethod().equals("GET")) {
                         response.setHeader("Allow", "GET");
@@ -368,14 +384,17 @@ public final class McpService extends HttpServlet implements AutoCloseable {
                                 "OPERATION_NOT_FOUND",
                                 "MANAGEMENT_ROUTE_NOT_FOUND" ->
                                 404;
-                        case "CATALOG_DRIFT",
+                        case "MCP_RATE_LIMIT_CONFLICT",
+                                "CATALOG_DRIFT",
                                 "BINDING_VERSION_EXISTS",
                                 "IDEMPOTENCY_CONFLICT",
                                 "TOOL_RESULT_UNKNOWN" ->
                                 409;
-                        case "MCP_POLICY_UNAVAILABLE" -> 503;
+                        case "MCP_RATE_LIMITED" -> 429;
+                        case "MCP_POLICY_UNAVAILABLE", "JOURNAL_UNAVAILABLE" -> 503;
                         default -> 400;
                     };
+            if (status == 429) response.setHeader("Retry-After", "1");
             reply(response, status, Map.of("error", e.code));
         } catch (Exception e) {
             reply(response, 500, Map.of("error", "MCP_SERVICE_UNAVAILABLE"));
@@ -560,7 +579,10 @@ public final class McpService extends HttpServlet implements AutoCloseable {
         byte[] bytes = request.getInputStream().readNBytes(maxRequestBytes + 1);
         if (bytes.length > maxRequestBytes) throw new McpFailure("BODY_TOO_LARGE");
         try {
-            return JSON.readTree(bytes);
+            return JSON.readerFor(JsonNode.class)
+                    .with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY)
+                    .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                    .readValue(bytes);
         } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
             throw new McpFailure("INVALID_JSON");
         }

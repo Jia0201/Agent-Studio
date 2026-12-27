@@ -8,6 +8,7 @@ import io.agentstudio.mcp.storage.McpEntities.McpValueRow;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 
 import java.util.List;
 import java.util.Map;
@@ -22,6 +23,27 @@ final class McpMappers {
                 + "(SELECT COUNT(*) FROM mcp_receipt) AS actual_receipts "
                 + "FROM mcp_cutover WHERE schema_version = 1")
         Map<String, Object> cutoverSummary();
+    }
+
+    interface RateLimitMapper {
+        @Select("SELECT revision, requests_per_second FROM mcp_rate_limit WHERE id = 1")
+        GatewayRateLimit.Policy current();
+
+        @Update("UPDATE mcp_rate_limit SET revision = #{next}, requests_per_second = #{rate} "
+                + "WHERE id = 1 AND revision = #{expected}")
+        int configure(@Param("expected") int expected, @Param("next") int next, @Param("rate") int rate);
+
+        // One conditional row update serializes admissions across gateway instances. Use the
+        // database clock. Assign used_count first so it is compared against the previous window.
+        @Update("""
+                UPDATE mcp_rate_limit
+                   SET used_count = CASE WHEN window_second = UNIX_TIMESTAMP() THEN used_count + 1 ELSE 1 END,
+                       window_second = UNIX_TIMESTAMP()
+                 WHERE id = 1 AND requests_per_second > 0 AND
+                       (window_second < UNIX_TIMESTAMP() OR
+                       (window_second = UNIX_TIMESTAMP() AND used_count < requests_per_second))
+                """)
+        int admit();
     }
 
     interface McpBindingMapper extends BaseMapper<McpBindingRow> {}

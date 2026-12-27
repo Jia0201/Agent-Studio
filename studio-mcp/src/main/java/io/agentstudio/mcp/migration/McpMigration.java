@@ -8,6 +8,7 @@ import io.agentstudio.mcp.config.McpSettings;
 import io.agentstudio.mcp.gateway.Gateway;
 import io.agentstudio.mcp.gateway.ManagementBinding;
 import io.agentstudio.mcp.identity.ResourceTestScope;
+import io.agentstudio.mcp.storage.GatewayRateLimit;
 import io.agentstudio.mcp.storage.JdbcLedger;
 import io.agentstudio.mcp.storage.LedgerImport;
 import io.agentstudio.mcp.protocol.ToolPayloads;
@@ -31,7 +32,8 @@ public final class McpMigration {
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
 
     private record Source(boolean receipt, String kind, String key, Path path, String hash) {}
-    private record Plan(List<Source> entries, String hash, long bindings, long receipts) {}
+    private record Plan(List<Source> entries, String hash, long bindings, long receipts,
+                        GatewayRateLimit.Policy rateLimit) {}
 
     private static String digest(byte[] bytes) throws Exception {
         return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
@@ -48,6 +50,7 @@ public final class McpMigration {
         if (!Files.isDirectory(root) || Files.isSymbolicLink(root))
             throw new IllegalArgumentException("Invalid snapshot directory");
         var entries = new ArrayList<Source>();
+        GatewayRateLimit.Policy rateLimit = null;
         var files = new HashSet<Path>();
         var manifest = new StringBuilder();
         try (var paths = Files.walk(root)) {
@@ -59,7 +62,10 @@ public final class McpMigration {
                 if (!Files.isRegularFile(file)) throw new IllegalArgumentException("Unexpected source type");
                 String hash = digest(Files.readAllBytes(file));
                 manifest.append(name).append(' ').append(hash).append('\n');
-                if (name.matches("binding-[a-f0-9]{64}[.]json")) {
+                if (name.equals("operations/rate-limit.lock") && Files.size(file) == 0) continue;
+                if (name.equals("operations/rate-limit.json")) {
+                    rateLimit = GatewayRateLimit.readSnapshot(Files.readAllBytes(file));
+                } else if (name.matches("binding-[a-f0-9]{64}[.]json")) {
                     entries.add(new Source(false, "runtime", name.substring(8,72), file, hash));
                 } else if (name.matches("operations/[a-f0-9]{64}[.]json")) {
                     entries.add(new Source(true, "runtime", name.substring(11,75), file, hash));
@@ -88,7 +94,7 @@ public final class McpMigration {
         }
         if (!files.isEmpty()) throw new IllegalArgumentException("Unindexed receipts");
         return new Plan(List.copyOf(entries), digest(manifest.toString().getBytes(StandardCharsets.UTF_8)),
-                entries.size() - receipts, receipts);
+                entries.size() - receipts, receipts, rateLimit);
     }
 
     private static ObjectNode read(Source source) throws Exception {
@@ -132,7 +138,7 @@ public final class McpMigration {
         var records = plan.entries().stream()
                 .map(source -> new LedgerImport.Record(source.receipt(), source.kind(), source.key(), () -> read(source)))
                 .toList();
-        return new LedgerImport(plan.hash(), records, () -> {
+        return new LedgerImport(plan.hash(), records, plan.rateLimit(), () -> {
             if (!scan(root).equals(plan)) throw new IllegalArgumentException("Snapshot changed");
         });
     }

@@ -163,6 +163,48 @@ class HttpToolSourceTest {
     }
 
     @Test
+    void oneGlobalBudgetCoversDifferentEndpointsAcrossDebugAndRuntime() throws Exception {
+        try (var first = new HttpUpstream(); var second = new HttpUpstream()) {
+            var toolA = tool(first.origin());
+            var toolB = tool(second.origin());
+            var clock = java.time.Clock.fixed(java.time.Instant.EPOCH, java.time.ZoneOffset.UTC);
+            var gateway = new Gateway(Set.of(first.origin(), second.origin()), Duration.ofSeconds(2),
+                    Map.of(), dir.resolve("operations"), null, Duration.ofSeconds(2), clock);
+            gateway.configureRateLimit(0, 1);
+            try (var service = new McpService(0, gateway, List.of(), dir.resolve("service"))
+                    .platformIdentity(KEY, Map.of())
+                    .httpToolPolicies(Set.of(HttpToolAdapter.digest(toolA), HttpToolAdapter.digest(toolB)))) {
+                service.start();
+                var debug = binding(service, request(source(toolA)));
+                String path = debug.path("path").asText();
+                String token = debug.path("consumerToken").asText();
+                var q = request(source(toolB));
+                var discovered = helpers.post(service, "/internal/v1/management/discover", KEY, q);
+                q.set("scope", JSON.valueToTree(new Gateway.Scope("other", "another", "app")));
+                q.put("connectionId", "resource").put("revision", "1")
+                        .put("catalogHash", discovered.body().path("catalogHash").asText());
+                var runtime = helpers.post(service, "/internal/v1/bindings", KEY, q);
+                assertEquals(200, runtime.status());
+                String agent = runtime.body().path("consumerToken").asText();
+                String route = "/v1/bindings/resource/1/calls";
+                assertEquals(200, helpers.post(service, path, token, call("first")).status());
+                assertEquals(200, helpers.post(service, path, token, call("first")).status());
+                assertEquals(429, helpers.post(service, path, token, call("different")).status());
+                var blocked = helpers.post(service, route, agent, call("second"));
+                assertEquals(429, blocked.status());
+                assertEquals("MCP_RATE_LIMITED", blocked.body().path("error").asText());
+                assertEquals(1, first.calls.get());
+                assertEquals(0, second.calls.get());
+                gateway.configureRateLimit(1, 2);
+                assertEquals(200, helpers.post(service, route, agent, call("second")).status());
+                assertEquals(200, helpers.post(service, route, agent, call("second")).status());
+                assertEquals(429, helpers.post(service, path, token, call("third")).status());
+                assertEquals(1, second.calls.get());
+            }
+        }
+    }
+
+    @Test
     void mappingPreservesZeroFalseEmptyNullAndCredentialNeverLeaks() throws Exception {
         try (var upstream = new HttpUpstream()) {
             var tool = tool(upstream.origin());

@@ -3,10 +3,12 @@ FROM maven:3.9.11-eclipse-temurin-21 AS build
 WORKDIR /src
 COPY pom.xml ./
 COPY studio-contracts/pom.xml studio-contracts/pom.xml
+COPY studio-model-gateway/pom.xml studio-model-gateway/pom.xml
 COPY studio-mcp/pom.xml studio-mcp/pom.xml
 COPY studio-platform-java/pom.xml studio-platform-java/pom.xml
 COPY studio-agent-java/pom.xml studio-agent-java/pom.xml
 COPY studio-eval-java/pom.xml studio-eval-java/pom.xml
+COPY studio-knowledge-java/pom.xml studio-knowledge-java/pom.xml
 COPY studio-observability/pom.xml studio-observability/pom.xml
 COPY studio-mcp/src/main studio-mcp/src/main
 RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp -pl studio-mcp -am -Dmaven.test.skip=true package

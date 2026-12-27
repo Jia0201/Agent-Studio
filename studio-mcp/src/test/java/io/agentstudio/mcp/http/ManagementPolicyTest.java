@@ -81,6 +81,33 @@ class ManagementPolicyTest {
     }
 
     @Test
+    void platformCanOnlyChangeTheSharedBudgetAndStaleWritesAreRejected() throws Exception {
+        String path = "/internal/v1/management/rate-limit";
+        var gateway = new Gateway(Set.of(), Duration.ofSeconds(10), dir.resolve("operations"));
+        try (var service = new McpService(0, gateway, List.of(), dir.resolve("service"))
+                .platformIdentity(platform, Map.of())) {
+            service.start();
+            var fixtures = JSON.readTree(java.nio.file.Files.readAllBytes(
+                    Path.of("../studio-contracts/fixtures/mcp-gateway-policy.json")));
+            var update = HttpRequest.BodyPublishers.ofString(fixtures.at("/updates/0").toString());
+            assertEquals(401, send(request(service, path, null).PUT(update)).statusCode());
+            assertEquals(405, send(request(service, path, platform)).statusCode());
+            for (var invalid : fixtures.path("invalidUpdates")) {
+                var req = request(service, path, platform).header("Content-Type", "application/json")
+                        .PUT(HttpRequest.BodyPublishers.ofString(invalid.toString()));
+                assertEquals(400, send(req).statusCode());
+            }
+            var req = request(service, path, platform).header("Content-Type", "application/json").PUT(update);
+            assertEquals(200, send(req).statusCode());
+            assertEquals(409, send(req).statusCode());
+            var snapshot = JSON.readTree(send(request(service, POLICY, platform)).body());
+            assertTrue(snapshot.at("/rateLimit/enabled").asBoolean());
+            assertEquals(50, snapshot.at("/rateLimit/requestsPerSecond").asInt());
+            assertEquals(1, snapshot.at("/rateLimit/revision").asInt());
+        }
+    }
+
+    @Test
     void failsClosedIfAnOriginIncludesALocalInterfaceIdentifier() throws Exception {
         var local = URI.create("https://[fe80::1%25en0]/mcp");
         var gateway = new Gateway(Set.of(local), Duration.ofMillis(5000), dir.resolve("operations"));
@@ -122,7 +149,7 @@ class ManagementPolicyTest {
                         {
                           "listener": {"port":%d,"bindScope":"loopback","maxThreads":16,
                             "maxConnections":64,"connectionTimeoutMs":10000},
-                          "rateLimit": {"enabled":false},
+                          "rateLimit": {"enabled":false,"revision":0,"requestsPerSecond":0},
                           "limits": {"timeoutMs":2468,"maxResponseBytes":1048576,"maxCatalogTools":128},
                           "access": {
                             "exactEndpointMatch":true,"httpsOnlyWithLoopbackException":true,
