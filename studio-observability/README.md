@@ -25,6 +25,20 @@
 
 每轮使用所在链路的明细分表和既有预览列。列表每个字段最多返回 512 字符，详情和检索使用 `STUDIO_OBS_MAX_PAYLOAD_CHARS` 限制内的脱敏内容，默认每个字段 16,000 字符。通用采集开关保持关闭。详见[签名和读写契约](../studio-contracts/docs/observability-access.md#工作台调试对话正文)。
 
+## 链路分层读取
+
+`GET /v1/agents` 只分组读取 `obs_trace`，`GET /v1/calls` 按页读取对话摘要，只有详情访问 `GET /v1/traces/{trace_id}`。过滤、排序、授权与示例见[观测访问合同](../studio-contracts/docs/observability-access.md#智能体与执行链路)。
+
+新库已包括 `idx_agent_time`。已有库可由迁移账号在备份后确认 `SHOW INDEX FROM obs_trace` 中没有等价索引，再按既有发布流程执行以下语句。服务启动不会改表。
+
+```sql
+ALTER TABLE obs_trace ADD INDEX idx_agent_time
+    (tenant_id, workspace_id, agent_id, start_time_ms, trace_id),
+    ALGORITHM=INPLACE, LOCK=NONE;
+```
+
+用 `SHOW INDEX` 检查列序，用 `EXPLAIN` 核对限定租户、工作空间和智能体并按开始时间和 Trace ID 降序的分页查询。回退时仅移除本次新增的索引 `ALTER TABLE obs_trace DROP INDEX idx_agent_time`。旧版查询与新接口均可在无此索引时运行。
+
 ## 构建与运行
 
 开发、共享预览和生产的可执行包都要求独立的 MySQL 8.0 观测库。H2 仅由 Maven 测试在隔离的 Spring 测试上下文中使用，未打入运行包。缺少 MySQL 配置、数据库连接失败或结构不完整都会阻止启动。

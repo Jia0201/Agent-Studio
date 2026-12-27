@@ -43,7 +43,7 @@ final class RunWindowEvidenceTest {
 
     @Test
     void retainsOfficialVersionsAndRejectsMismatchedOrIncompleteEvidence() {
-        for (String engine : List.of("agentscope-service-java-2.0.4", "agentscope-service-java-2.0.5")) {
+        for (String engine : List.of("agentscope-service-java-2.0.5")) {
             var span = root("official_run_window", engine);
             assertEquals(engine, ObservabilityIngestService.extractSafeWindowEvidence(span).get("studio.engine"));
         }

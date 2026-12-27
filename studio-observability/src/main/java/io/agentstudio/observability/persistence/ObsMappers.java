@@ -30,6 +30,34 @@ public final class ObsMappers {
                 @Param("tenantId") String tenantId,
                 @Param("workspaceId") String workspaceId);
 
+        record AgentGroup(String agentId, String agentName, long calls, long errors, long llms,
+                          long tools, long lastSeen, long total) {}
+
+        // All aggregates are computed on the workspace projection, never on span or payload tables.
+        String AGENT_GROUPS = """
+                FROM (
+                    SELECT COALESCE(agent_id, '') AS agent_key, MAX(NULLIF(agent_name, '')) AS display_name,
+                           COUNT(*) AS calls, SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END) AS errors,
+                           SUM(llm_call_count) AS llms, SUM(tool_call_count) AS tools, MAX(start_time_ms) AS last_seen
+                      FROM obs_trace WHERE tenant_id = #{tenant} AND workspace_id = #{workspace}
+                     GROUP BY COALESCE(agent_id, '')
+                ) AS scoped_agents
+                WHERE #{search} = '' OR LOCATE(#{search}, LOWER(agent_key)) > 0
+                      OR LOCATE(#{search}, LOWER(display_name)) > 0
+                """;
+
+        @Select("""
+                SELECT agent_key, display_name, calls, errors, llms, tools, last_seen, COUNT(*) OVER () AS total
+                """ + AGENT_GROUPS + """
+                ORDER BY last_seen DESC, agent_key ASC LIMIT #{limit} OFFSET #{offset}
+                """)
+        List<AgentGroup> agentPage(@Param("tenant") String tenant, @Param("workspace") String workspace,
+                @Param("search") String search, @Param("limit") int limit, @Param("offset") int offset);
+
+        @Select("SELECT COUNT(*) " + AGENT_GROUPS)
+        long countAgents(@Param("tenant") String tenant, @Param("workspace") String workspace,
+                @Param("search") String search);
+
         @Select("SELECT status, start_time_ms, duration_ms, span_count, llm_call_count, tool_call_count, "
                 + "input_tokens, output_tokens, cache_read_tokens, reasoning_tokens, total_tokens, cost_usd "
                 + "FROM obs_trace WHERE tenant_id = #{tenantId} AND workspace_id = #{workspaceId}")

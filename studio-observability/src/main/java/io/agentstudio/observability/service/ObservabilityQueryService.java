@@ -25,12 +25,10 @@ import io.agentstudio.observability.persistence.ObservabilityOrmConfig.ObsOrm;
 import io.agentstudio.observability.security.RequestScope;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import org.apache.ibatis.session.SqlSession;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -66,6 +64,26 @@ public class ObservabilityQueryService {
         return orm.ready();
     }
 
+    private static void checkPage(int limit, int offset) {
+        if (limit < 1 || limit > 200 || offset < 0) {
+            throw new IllegalArgumentException("INVALID_TRACE_PAGE");
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> listAgents(String q, int limit, int offset) {
+        checkPage(limit, offset);
+        RequestScope scope = RequestScope.current();
+        return orm.withSession(session -> ObservedAgents.page(session.getMapper(ObsTraceMapper.class),
+                scope, redactionService, q, limit, offset));
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> listCalls(String q, String status, String agentId, Boolean hasAnomalies,
+            int limit, int offset) {
+        return tracePage(q, status, null, agentId, null, hasAnomalies, limit, offset, true);
+    }
+
     @Transactional(readOnly = true)
     public Map<String, Object> listTraces(
             String q,
@@ -76,105 +94,66 @@ public class ObservabilityQueryService {
             Boolean hasAnomalies,
             int limit,
             int offset) {
+        return tracePage(q, status, serviceName, agentId, model, hasAnomalies, limit, offset, false);
+    }
+
+    private Map<String, Object> tracePage(String q, String status, String serviceName, String agentId,
+            String model, Boolean hasAnomalies, int limit, int offset, boolean callsOnly) {
+        checkPage(limit, offset);
         RequestScope scope = RequestScope.current();
-        int clampedLimit = Math.max(1, Math.min(limit, 200));
-        int clampedOffset = Math.max(0, offset);
         String search = q == null ? "" : q.trim().toLowerCase(Locale.ROOT);
-
         return orm.withSession(session -> {
-            ObsTraceMapper traceMapper = session.getMapper(ObsTraceMapper.class);
-            ObsTraceToolMapper toolMapper = session.getMapper(ObsTraceToolMapper.class);
-
-            LambdaQueryWrapper<ObsTraceRow> baseFilter = buildTraceFilter(
+            ObsTraceMapper traces = session.getMapper(ObsTraceMapper.class);
+            LambdaQueryWrapper<ObsTraceRow> filter = buildTraceFilter(
                     scope, status, serviceName, agentId, model, hasAnomalies);
-
-            // Fast SQL-paginated path when no free-text search is active.
-            if (search.isEmpty()) {
-                Long totalLong = traceMapper.selectCount(baseFilter);
-                long total = totalLong == null ? 0L : totalLong;
-                List<Map<String, Object>> items = new ArrayList<>();
-                if (clampedOffset < total) {
-                    LambdaQueryWrapper<ObsTraceRow> pageQuery = buildTraceFilter(
-                            scope, status, serviceName, agentId, model, hasAnomalies)
-                            .orderByDesc(ObsTraceRow::getStartTimeMs, ObsTraceRow::getTraceId);
-                    List<ObsTraceRow> page = traceMapper
-                            .selectPage(offsetPage(clampedOffset, clampedLimit), pageQuery).getRecords();
-                    Map<String, List<String>> toolsByTrace = loadTraceTools(
-                            toolMapper, scope, page.stream().map(ObsTraceRow::getTraceId).toList());
-                    Map<String, ObsDetailRow> turns = new HashMap<>();
-                    StudioTurns.read(session, scope, properties, redactionService, page,
-                            (id, turn) -> turns.put(id, excerpt(turn)));
-                    for (ObsTraceRow row : page) {
-                        items.add(toTraceSummaryMap(row, toolsByTrace.getOrDefault(row.getTraceId(), List.of()),
-                                turns.get(row.getTraceId())));
-                    }
-                }
-                Map<String, Object> resp = new LinkedHashMap<>();
-                resp.put("items", items);
-                resp.put("total", total);
-                resp.put("limit", clampedLimit);
-                resp.put("offset", clampedOffset);
-                return resp;
+            List<Map<String, Object>> items = new ArrayList<>(limit);
+            // Count in SQL whenever all predicates are on the trace projection.
+            boolean searching = !search.isEmpty();
+            long total = searching ? 0 : traces.selectCount(filter);
+            boolean questionsOnly = callsOnly && !searching;
+            if (questionsOnly) {
+                // Keep the root binding for authorized previews. No tool names, replies or usage data.
+                filter.select(ObsTraceRow::getTraceId, ObsTraceRow::getAgentId, ObsTraceRow::getAgentName,
+                        ObsTraceRow::getRootSpanName, ObsTraceRow::getStatus, ObsTraceRow::getStartTimeMs,
+                        ObsTraceRow::getDurationMs, ObsTraceRow::getSpanCount, ObsTraceRow::getAnomalyCount,
+                        ObsTraceRow::getServiceName, ObsTraceRow::getSessionId, ObsTraceRow::getRunId,
+                        ObsTraceRow::getInputPreview);
             }
-
-            // Bounded paged free-text search across metadata, tool names, and authorized redacted turns.
-            int scanLimit = properties.getDb().getMaxSearchScan();
-            int batchSize = Math.min(200, scanLimit);
-            List<ObsTraceRow> filtered = new ArrayList<>();
-            Map<String, List<String>> matchedTools = new HashMap<>();
-            Map<String, ObsDetailRow> turns = new HashMap<>();
-            int scanned = 0;
-            long pageNo = 1L;
-            while (scanned < scanLimit) {
-                int toFetch = Math.min(batchSize, scanLimit - scanned);
-                LambdaQueryWrapper<ObsTraceRow> searchQuery = buildTraceFilter(
-                        scope, status, serviceName, agentId, model, hasAnomalies)
-                        .orderByDesc(ObsTraceRow::getStartTimeMs, ObsTraceRow::getTraceId);
-                List<ObsTraceRow> batch = traceMapper
-                        .selectPage(new Page<>(pageNo++, toFetch, false), searchQuery)
-                        .getRecords();
+            filter.orderByDesc(ObsTraceRow::getStartTimeMs, ObsTraceRow::getTraceId);
+            long start = searching ? 0 : offset;
+            long end = searching ? properties.getDb().getMaxSearchScan() : Math.min(total, start + limit);
+            long batchSize = Math.min(200, properties.getDb().getMaxPageSize());
+            while (start < end) {
+                long size = Math.min(batchSize, end - start);
+                // A shorter final batch must not change the SQL offset of earlier batches.
+                List<ObsTraceRow> batch = traces.selectPage(offsetPage(start, size), filter).getRecords();
                 if (batch.isEmpty()) break;
-                scanned += batch.size();
-
-                Map<String, List<String>> batchTools = loadTraceTools(toolMapper, scope,
+                start += batch.size();
+                Map<String, List<String>> batchTools = questionsOnly ? Map.of()
+                        : loadTraceTools(session.getMapper(ObsTraceToolMapper.class), scope,
                         batch.stream().map(ObsTraceRow::getTraceId).toList());
-                Set<String> batchMatches = new HashSet<>();
+                Map<String, ObsDetailRow> turns = new HashMap<>();
+                StudioTurns.read(session, scope, properties, redactionService, batch, questionsOnly, turns::put);
                 for (ObsTraceRow row : batch) {
-                    if (matchesSearch(row, batchTools.getOrDefault(row.getTraceId(), List.of()), search)) {
-                        batchMatches.add(row.getTraceId());
+                    String id = row.getTraceId();
+                    List<String> names = batchTools.getOrDefault(id, List.of());
+                    ObsDetailRow turn = turns.get(id);
+                    if (searching) {
+                        if (!matchesSearch(row, names, turn, search)) continue;
+                        total++;
+                        if (total <= offset || items.size() >= limit) continue;
                     }
+                    items.add(callsOnly ? toCallRow(row, turn)
+                            : toTraceSummaryMap(row, names, turn == null ? null : excerpt(turn)));
                 }
-                StudioTurns.read(session, scope, properties, redactionService, batch, (id, turn) -> {
-                    if (batchMatches.contains(id) || contains(turn.getInputPreview(), search)
-                            || contains(turn.getOutputPreview(), search)) {
-                        batchMatches.add(id);
-                        turns.put(id, excerpt(turn));
-                    }
-                });
-                for (ObsTraceRow row : batch) {
-                    if (batchMatches.contains(row.getTraceId())) {
-                        filtered.add(row);
-                        List<String> t = batchTools.get(row.getTraceId());
-                        if (t != null) matchedTools.put(row.getTraceId(), t);
-                    }
-                }
-                if (batch.size() < toFetch) break;
-            }
-
-            int total = filtered.size();
-            List<Map<String, Object>> items = new ArrayList<>();
-            if (clampedOffset < total) {
-                int end = Math.min(total, clampedOffset + clampedLimit);
-                for (ObsTraceRow row : filtered.subList(clampedOffset, end)) {
-                    items.add(toTraceSummaryMap(row, matchedTools.getOrDefault(row.getTraceId(), List.of()),
-                            turns.get(row.getTraceId())));
-                }
+                if (batch.size() < size) break;
             }
             Map<String, Object> resp = new LinkedHashMap<>();
             resp.put("items", items);
-            resp.put("total", total);
-            resp.put("limit", clampedLimit);
-            resp.put("offset", clampedOffset);
+            if (searching) resp.put("total", Math.toIntExact(total));
+            else resp.put("total", total);
+            resp.put("limit", limit);
+            resp.put("offset", offset);
             return resp;
         });
     }
@@ -199,7 +178,9 @@ public class ObservabilityQueryService {
         if (serviceName != null && !serviceName.isBlank()) {
             query.eq(ObsTraceRow::getServiceName, serviceName);
         }
-        if (agentId != null && !agentId.isBlank()) {
+        if ("".equals(agentId)) {
+            query.and(w -> w.isNull(ObsTraceRow::getAgentId).or().eq(ObsTraceRow::getAgentId, ""));
+        } else if (agentId != null) {
             query.eq(ObsTraceRow::getAgentId, agentId);
         }
         if (model != null && !model.isBlank()) {
@@ -506,7 +487,10 @@ public class ObservabilityQueryService {
         return turn;
     }
 
-    private boolean matchesSearch(ObsTraceRow row, List<String> tools, String needle) {
+    private boolean matchesSearch(ObsTraceRow row, List<String> tools, ObsDetailRow turn, String needle) {
+        if (turn != null && (contains(turn.getInputPreview(), needle) || contains(turn.getOutputPreview(), needle))) {
+            return true;
+        }
         if (contains(row.getTraceId(), needle)
                 || contains(row.getRootSpanName(), needle)
                 || contains(row.getServiceName(), needle)
@@ -527,6 +511,24 @@ public class ObservabilityQueryService {
             }
         }
         return false;
+    }
+
+    private Map<String, Object> toCallRow(ObsTraceRow r, ObsDetailRow turn) {
+        var item = new LinkedHashMap<String, Object>();
+        item.put("trace_id", r.getTraceId());
+        item.put("root_span_name", redactionService.redactString(r.getRootSpanName(), false).value());
+        item.put("agent_id", r.getAgentId());
+        item.put("agent_name", redactionService.redactString(r.getAgentName(), false).value());
+        item.put("session_id", r.getSessionId());
+        item.put("status", r.getStatus());
+        item.put("start_time_ms", orZero(r.getStartTimeMs()));
+        item.put("duration_ms", r.getDurationMs() == null ? 0.0 : r.getDurationMs());
+        item.put("span_count", orZero(r.getSpanCount()));
+        item.put("anomaly_count", orZero(r.getAnomalyCount()));
+        String input = turn != null ? turn.getInputPreview() : properties.isCaptureContent()
+                ? redactionService.redactString(r.getInputPreview(), properties.isRedactPii()).value() : null;
+        item.put("input_preview", redactionService.turnPreview(input, TURN_LIST_CHARS));
+        return item;
     }
 
     private Map<String, Object> toTraceSummaryMap(ObsTraceRow r, List<String> tools, ObsDetailRow turn) {

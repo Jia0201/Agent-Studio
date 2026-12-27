@@ -3,6 +3,7 @@ package io.agentstudio.observability;
 import static io.agentstudio.observability.security.ScopeSecurityFilter.hmacSha256Hex;
 import static io.agentstudio.observability.security.ScopeSecurityFilter.sha256Hex;
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -86,6 +87,58 @@ class WorkspaceTurnPreviewTest extends IsolatedObservationDatabase {
 
     private String ok(MockHttpServletRequestBuilder request) throws Exception {
         return mvc.perform(request).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(UTF_8);
+    }
+
+    @Test
+    void signedChildrenStayInsideTheirTurnAndOnlyRootCarriesText() throws Exception {
+        String child = """
+                {"trace_id":"%s","span_id":"1111111111111111","parent_span_id":"%s","kind":"agent",
+                "name":"support","session_id":"%s","run_id":"%s","service_name":"studio-agent-java",
+                "start_time_ms":120,"end_time_ms":200,"status":"ok"}
+                """.formatted(trace, hash.substring(32, 48), session, run).trim();
+        String model = child.replace("1111111111111111", "2222222222222222")
+                .replace(hash.substring(32, 48), "1111111111111111").replace("\"agent\"", "\"llm\"");
+        String tool = model.replace("2222222222222222", "3333333333333333").replace("\"llm\"", "\"tool\"");
+        String batch = envelope().replace("]}", "," + child + "," + model + "," + tool + "]}");
+        for (String invalid : new String[]{model.replace(run, UUID.randomUUID().toString()),
+                model.replace("1111111111111111", "4444444444444444"), model.replace("120", "90"),
+                model.replace("\"status\":\"ok\"", "\"status\":true"),
+                model.replace("\"start_time_ms\":120", "\"start_time_ms\":\"120\""),
+                model.replace("\"name\":", "\"output\":\"no\",\"name\":"), child}) {
+            String body = batch.replace(model, invalid);
+            mvc.perform(ingest(body).header(SIGNATURE, signature(body))).andExpect(status().is(422));
+        }
+        ok(ingest(batch).header(SIGNATURE, signature(batch)));
+        ok(ingest(batch).header(SIGNATURE, signature(batch)));
+        var json = new tools.jackson.databind.ObjectMapper();
+        var detail = json.readTree(ok(read("local", "/v1/traces/" + trace, "", true)));
+        assertEquals(4, detail.get("spans").size());
+        assertEquals(1, detail.at("/trace/llm_call_count").asInt());
+        assertEquals(1, detail.at("/trace/tool_call_count").asInt());
+        assertEquals(1, detail.at("/trace/handoff_count").asInt());
+        for (var span : detail.get("spans")) {
+            if (span.hasNonNull("parent_span_id")) assertFalse(span.toString().contains("TurnQueryExample"));
+        }
+        var overview = json.readTree(ok(read("local", "/v1/metrics/overview", "", true)));
+        assertFalse(overview.has("agents"));
+        var agents = json.readTree(ok(read("local", "/v1/agents", "q=AGENT-1&limit=12&offset=0", true)));
+        assertTrue(agents.get("items").toString().contains("agent-1"));
+        assertFalse(agents.toString().contains("TurnQueryExample"));
+        assertFalse(agents.toString().contains("TurnReplyExample"));
+        assertFalse(ok(read("other", "/v1/agents", "", true)).contains("agent-1"));
+        var calls = ok(read("local", "/v1/calls", "agent_id=agent-1&limit=12", true));
+        assertTrue(calls.contains("TurnQueryExample"));
+        assertFalse(calls.contains("person@example.org"));
+        assertTrue(calls.contains(trace));
+        for (var field : java.util.List.of("output_preview", "TurnReplyExample", "spans", "tool_names", "evaluations", "run_id"))
+            assertFalse(calls.contains(field), field);
+        assertFalse(ok(read("local", "/v1/calls", "agent_id=agent-1", false)).contains("TurnQueryExample"));
+        assertFalse(ok(read("other", "/v1/calls", "agent_id=agent-1", true)).contains(trace));
+        assertFalse(ok(read("local", "/v1/calls", "agent_id=other", true)).contains(trace));
+        assertTrue(ok(read("local", "/v1/calls", "q=TurnReplyExample", true)).contains(trace));
+        assertFalse(overview.toString().contains("TurnQueryExample"));
+        assertFalse(ok(read("other", "/v1/metrics/overview", "", true)).contains("agent-1"));
+        assertFalse(ok(read("local", "/v1/traces", "missing_agent=true", true)).contains(trace));
     }
 
     @Test

@@ -19,7 +19,7 @@ import java.util.Set;
 /** Telemetry redaction, safe window evidence filtering, and Span <-> ORM row mappers. */
 final class TelemetrySanitizer {
     private static final Map<String, Set<String>> WINDOW_ENGINES = Map.of(
-            "official_run_window", Set.of("agentscope-service-java-2.0.4", "agentscope-service-java-2.0.5"),
+            "official_run_window", Set.of("agentscope-service-java-2.0.5"),
             "gateway_run_window", Set.of("agentscope-service-java-2.0.5", "pi-agent-java-0.1.0",
                     "pi-coding-agent-1.10.0", "google-adk-java-1.16.0"));
     private static final Set<String> SAFE_RUN_STATUSES = Set.of("succeeded", "failed", "cancelled");

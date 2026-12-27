@@ -37,6 +37,7 @@ CREATE TABLE obs_trace (
     avg_evaluation_score DOUBLE,
     UNIQUE KEY uk_trace (tenant_id,workspace_id,trace_id),
     KEY idx_time (tenant_id,workspace_id,start_time_ms,trace_id),
+    KEY idx_agent_time (tenant_id,workspace_id,agent_id,start_time_ms,trace_id),
     KEY idx_duration (tenant_id,workspace_id,duration_ms),
     KEY idx_run (tenant_id,workspace_id,run_id,start_time_ms,trace_id),
     KEY idx_service (tenant_id,workspace_id,service_name,start_time_ms)

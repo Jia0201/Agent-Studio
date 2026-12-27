@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -160,6 +161,21 @@ public class TelemetryController {
         return queryService.listEvaluations(traceId, experimentId, limit);
     }
 
+    @GetMapping("/v1/agents")
+    public Map<String, Object> agents(@RequestParam MultiValueMap<String, String> params) {
+        return queryService.listAgents(params.getFirst("q"), pageParameter(params, "limit", 12),
+                pageParameter(params, "offset", 0));
+    }
+
+    @GetMapping("/v1/calls")
+    public Map<String, Object> calls(
+            @RequestParam(name = "has_anomalies", required = false) Boolean hasAnomalies,
+            @RequestParam MultiValueMap<String, String> params) {
+        return queryService.listCalls(params.getFirst("q"), params.getFirst("status"),
+                agentFilter(params.getFirst("agent_id"), params), hasAnomalies,
+                pageParameter(params, "limit", 12), pageParameter(params, "offset", 0));
+    }
+
     @GetMapping("/v1/traces")
     public Map<String, Object> listTraces(
             @RequestParam(name = "q", required = false) String q,
@@ -168,9 +184,33 @@ public class TelemetryController {
             @RequestParam(name = "agent_id", required = false) String agentId,
             @RequestParam(name = "model", required = false) String model,
             @RequestParam(name = "has_anomalies", required = false) Boolean hasAnomalies,
-            @RequestParam(name = "limit", defaultValue = "50") int limit,
-            @RequestParam(name = "offset", defaultValue = "0") int offset) {
-        return queryService.listTraces(q, status, service, agentId, model, hasAnomalies, limit, offset);
+            @RequestParam MultiValueMap<String, String> params) {
+        return queryService.listTraces(q, status, service, agentFilter(agentId, params), model, hasAnomalies,
+                pageParameter(params, "limit", 50), pageParameter(params, "offset", 0));
+    }
+
+    private static String agentFilter(String agentId, MultiValueMap<String, String> params) {
+        if (params.containsKey("missing_agent")) {
+            if (agentId != null || !List.of("true").equals(params.get("missing_agent")))
+                throw new IllegalArgumentException("INVALID_AGENT_FILTER");
+            agentId = "";
+        } else if (agentId != null && agentId.isBlank()) {
+            agentId = null;
+        }
+        return agentId;
+    }
+
+    private static int pageParameter(MultiValueMap<String, String> params, String key, int fallback) {
+        List<String> values = params.get(key);
+        if (values == null) return fallback;
+        if (values.size() != 1 || !values.get(0).matches("[0-9]+")) {
+            throw new IllegalArgumentException("INVALID_TRACE_PAGE");
+        }
+        try {
+            return Integer.parseInt(values.get(0));
+        } catch (NumberFormatException ex) {
+            throw new IllegalArgumentException("INVALID_TRACE_PAGE");
+        }
     }
 
     @GetMapping("/v1/traces/{traceId}")

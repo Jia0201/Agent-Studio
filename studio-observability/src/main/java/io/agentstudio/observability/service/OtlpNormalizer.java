@@ -311,12 +311,28 @@ public class OtlpNormalizer {
                 throw new IllegalArgumentException("UNVERIFIED_TURN_PREVIEW");
             return records;
         }
-        if (!(body.get("spans") instanceof List<?> raw) || raw.size() != 1 || records.size() != 1)
+        if (!(body.get("spans") instanceof List<?> raw) || raw.size() != records.size())
             throw new IllegalArgumentException("INVALID_TURN_BATCH");
+        for (int i = 1; i < items.size(); i++) {
+            var child = items.get(i);
+            if (!EXECUTION_FIELDS.containsAll(child.keySet())
+                    || !"studio-agent-java".equals(child.get("service_name"))
+                    || !(child.get("status") instanceof String state) || !Set.of("ok", "error", "unset").contains(state)
+                    || !(child.get("name") instanceof String name) || name.isBlank() || name.length() > 180
+                    || !(child.get("start_time_ms") instanceof Integer || child.get("start_time_ms") instanceof Long)
+                    || !(child.get("end_time_ms") instanceof Integer || child.get("end_time_ms") instanceof Long)
+                    || child.entrySet().stream().anyMatch(e -> !e.getKey().endsWith("_time_ms")
+                            && (!(e.getValue() instanceof String text)
+                                || (!e.getKey().equals("name") && text.length() > 128))))
+                throw new IllegalArgumentException("INVALID_TURN_CHILD");
+        }
         readTurn(records.get(0), items.get(0), cfg);
         return records;
     }
 
+    private static final Set<String> EXECUTION_FIELDS = Set.of(
+            "trace_id", "span_id", "parent_span_id", "name", "kind", "status", "service_name",
+            "session_id", "run_id", "start_time_ms", "end_time_ms", "tool_name", "model");
     private static final String TURN_UUID = "[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}";
 
     private void readTurn(SpanData span, Map<String, Object> raw, ObservabilityProperties cfg) {

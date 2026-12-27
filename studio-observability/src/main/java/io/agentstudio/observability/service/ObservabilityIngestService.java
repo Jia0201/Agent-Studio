@@ -81,8 +81,8 @@ public class ObservabilityIngestService {
         List<LogSignalData> safeLogs = logs == null ? List.of() : logs;
         List<MetricSignalData> safeMetrics = metrics == null ? List.of() : metrics;
 
+        StudioTurns.prepare(safeSpans, scope, properties, redactionService);
         for (SpanData span : safeSpans) {
-            StudioTurns.prepare(span, safeSpans.size(), scope, properties, redactionService);
             sanitizer.sanitizeSpan(span);
         }
         for (EvaluationData eval : safeEvals) {

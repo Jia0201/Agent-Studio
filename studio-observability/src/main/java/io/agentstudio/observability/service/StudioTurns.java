@@ -1,6 +1,7 @@
 package io.agentstudio.observability.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
 import io.agentstudio.observability.config.ObservabilityProperties;
 import io.agentstudio.observability.model.ObsDomainModels.SpanData;
 import io.agentstudio.observability.persistence.DetailSharding;
@@ -27,13 +28,31 @@ final class StudioTurns {
         return span.turnQuery != null || span.turnReply != null;
     }
 
-    static void prepare(SpanData span, int count, RequestScope scope, ObservabilityProperties properties,
+    static void prepare(List<SpanData> spans, RequestScope scope, ObservabilityProperties properties,
             RedactionService redaction) {
-        if (!present(span)) return;
+        if (spans.stream().noneMatch(StudioTurns::present)) return;
+        SpanData span = spans.get(0);
+        if (!present(span) || span.parentSpanId != null || spans.size() > 500)
+            throw new IllegalArgumentException("INVALID_TURN_BATCH");
+        var parents = new HashMap<String, SpanData>();
+        parents.put(span.spanId, span);
+        for (int i = 1; i < spans.size(); i++) {
+            var child = spans.get(i);
+            var parent = parents.get(child.parentSpanId);
+            if (present(child) || parent == null || !"agent".equals(parent.kind)
+                    || !List.of("agent", "llm", "tool").contains(child.kind)
+                    || child.spanId == null || !child.spanId.matches("[a-f0-9]{16}")
+                    || parents.putIfAbsent(child.spanId, child) != null
+                    || !child.traceId.equals(span.traceId) || !child.serviceName.equals(span.serviceName)
+                    || !java.util.Objects.equals(child.sessionId, span.sessionId)
+                    || !java.util.Objects.equals(child.runId, span.runId)
+                    || child.startTimeMs < parent.startTimeMs || child.endTimeMs > parent.endTimeMs)
+                throw new IllegalArgumentException("INVALID_TURN_CHILD");
+        }
         // Only the signed direct-span parser populates these transient fields. Never infer trust
         // from a caller-supplied service name, operation or attribute.
         var evidence = ObservabilityIngestService.extractSafeWindowEvidence(span);
-        if (count != 1 || !scope.hasPermission("ingest") || properties.getTurnSecret().isBlank()
+        if (!scope.hasPermission("ingest") || properties.getTurnSecret().isBlank()
                 || evidence.isEmpty() || !"invoke_agent".equals(span.name)
                 || span.sessionId == null || span.runId == null || span.agentId == null
                 || (span.turnReply != null && !"succeeded".equals(evidence.get("studio.run_status")))) {
@@ -77,6 +96,12 @@ final class StudioTurns {
     /** Batch the authorizable candidates by shard, applying today's redaction before matching. */
     static void read(SqlSession session, RequestScope scope, ObservabilityProperties properties,
             RedactionService redaction, List<ObsTraceRow> traces, BiConsumer<String, ObsDetailRow> accept) {
+        read(session, scope, properties, redaction, traces, false, accept);
+    }
+
+    static void read(SqlSession session, RequestScope scope, ObservabilityProperties properties,
+            RedactionService redaction, List<ObsTraceRow> traces, boolean questionsOnly,
+            BiConsumer<String, ObsDetailRow> accept) {
         if (!scope.canReadTurns() || properties.getTurnSecret().isBlank()) return;
         BiConsumer<String, ObsDetailRow> sanitized = (id, turn) -> {
             turn.setInputPreview(redaction.turnPreview(turn.getInputPreview(), properties.getMaxPayloadChars()));
@@ -93,20 +118,21 @@ final class StudioTurns {
         groups.forEach((shard, group) -> DetailSharding.runWithShard(shard, () -> {
             ObsDetailMapper mapper = session.getMapper(ObsDetailMapper.class);
             for (int start = 0; start < group.size(); start += BATCH) {
-                readBatch(mapper, scope, group.subList(start, Math.min(start + BATCH, group.size())), sanitized);
+                readBatch(mapper, scope, group.subList(start, Math.min(start + BATCH, group.size())), questionsOnly, sanitized);
             }
         }));
     }
 
     private static void readBatch(ObsDetailMapper mapper, RequestScope scope,
-            List<ObsTraceRow> traces, BiConsumer<String, ObsDetailRow> accept) {
+            List<ObsTraceRow> traces, boolean questionsOnly, BiConsumer<String, ObsDetailRow> accept) {
         // Require both the immutable association and its original root. No orphaned row or
         // unrelated span sharing the same trace ID can supply a preview.
-        var rows = mapper.selectList(new LambdaQueryWrapper<ObsDetailRow>()
-                .select(ObsDetailRow::getId, ObsDetailRow::getOwnerId, ObsDetailRow::getTraceId,
-                        ObsDetailRow::getSpanId, ObsDetailRow::getRowKind, ObsDetailRow::getSessionId,
-                        ObsDetailRow::getAgentId, ObsDetailRow::getRunId, ObsDetailRow::getInputPreview,
-                        ObsDetailRow::getOutputPreview)
+        List<SFunction<ObsDetailRow, ?>> columns = new ArrayList<>(List.of(
+                ObsDetailRow::getId, ObsDetailRow::getOwnerId, ObsDetailRow::getTraceId,
+                ObsDetailRow::getSpanId, ObsDetailRow::getRowKind, ObsDetailRow::getSessionId,
+                ObsDetailRow::getAgentId, ObsDetailRow::getRunId, ObsDetailRow::getInputPreview));
+        if (!questionsOnly) columns.add(ObsDetailRow::getOutputPreview);
+        var rows = mapper.selectList(new LambdaQueryWrapper<ObsDetailRow>().select(columns)
                 .eq(ObsDetailRow::getTenantId, scope.tenantId())
                 .eq(ObsDetailRow::getWorkspaceId, scope.workspaceId())
                 .in(ObsDetailRow::getTraceId, traces.stream().map(ObsTraceRow::getTraceId).toList())

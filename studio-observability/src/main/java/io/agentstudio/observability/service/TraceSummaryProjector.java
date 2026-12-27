@@ -63,7 +63,9 @@ final class TraceSummaryProjector {
         long endMs = ordered.stream().mapToLong(s -> s.endTimeMs).max().orElse(startMs);
         int llmCalls = (int) ordered.stream().filter(s -> "llm".equals(s.kind)).count();
         int toolCalls = (int) ordered.stream().filter(s -> "tool".equals(s.kind)).count();
-        int handoffs = (int) ordered.stream().filter(s -> "handoff".equals(s.kind)).count();
+        int handoffs = (int) ordered.stream().filter(s -> "handoff".equals(s.kind)
+                || ("studio-agent-java".equals(root.serviceName) && "invoke_agent".equals(root.name)
+                    && "agent".equals(s.kind) && s.parentSpanId != null && !s.parentSpanId.isBlank())).count();
         int errors = (int) ordered.stream().filter(s -> "error".equals(s.status)).count();
         long inTok = ordered.stream().mapToLong(s -> s.inputTokens).sum();
         long outTok = ordered.stream().mapToLong(s -> s.outputTokens).sum();
