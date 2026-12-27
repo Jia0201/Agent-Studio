@@ -21,6 +21,45 @@ import org.junit.jupiter.params.provider.EnumSource;
 class SessionConversationCheckpointTest {
     @TempDir Path root;
 
+    @Test
+    void harnessAndItsCompactionModelUseTheSamePinnedWindow() throws Exception {
+        for (int window : new int[] {0, 8192, 131072}) {
+            try (var worker = new SessionConversation(root)) {
+                var init = (ObjectNode) turn(RuntimeKind.AGENTSCOPE, "first", true).get("init");
+                if (window > 0) init.put("contextWindow", window);
+                worker.prepare(RuntimeKind.AGENTSCOPE.id(), init);
+                assertEquals(window, new HarnessRpcModel(worker).getContextWindowSize());
+                assertEquals(window, new HarnessRpcModel.Summary(worker).getContextWindowSize());
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(RuntimeKind.class)
+    void reusesSessionWithFreshCallbackAndCommittedToolHistory(RuntimeKind kind) throws Exception {
+        try (var worker = new SessionConversation(root)) {
+            var first = new Exchange(true);
+            var request = turn(kind, "first", true);
+            worker.prepare(kind.id(), request.remove("init"));
+            assertTrue(first.ops.isEmpty());
+            var starts = new ArrayList<String>();
+            worker.turn(request, first, () -> starts.add("first"));
+            byte[] checkpoint = worker.checkpoint();
+            worker.clearTurnState();
+            worker.resumeCommitted(checkpoint);
+            var followup = new Exchange(false);
+            var next = turn(kind, "second", true);
+            next.remove("init");
+            assertEquals("answer-second", worker.turn(next, followup, () -> starts.add("second"))
+                    .path("output").asText());
+            assertEquals(List.of("first", "second"), starts);
+            assertEquals(List.of("model", "tool", "model"), first.ops);
+            assertEquals(List.of("model"), followup.ops);
+            assertEquals(5, followup.history.size());
+            assertEquals("first", followup.history.get(0).path("content").asText());
+        }
+    }
+
     @ParameterizedTest
     @EnumSource(RuntimeKind.class)
     void continuesNativeToolHistoryAcrossNewWorkersWithoutReplayingCalls(RuntimeKind kind) throws Exception {

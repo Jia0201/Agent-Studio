@@ -14,6 +14,7 @@ import io.agentscope.core.tool.AgentTool;
 import io.agentscope.core.tool.ToolCallParam;
 import io.agentscope.core.tool.Toolkit;
 import io.agentscope.core.model.*;
+import io.agentstudio.agent.runtime.spi.RuntimeKind;
 import io.agentstudio.agent.runtime.spi.RuntimeModelConfig;
 import io.agentstudio.agent.runtime.support.ModelPinClient;
 import io.agentstudio.agent.runtime.support.OpenAiCompatibleClient.ChatMessage;
@@ -56,18 +57,42 @@ class PinnedEndpointTest {
         if (server != null) server.stop(0);
     }
 
+    @Test void nativeAndSessionProvidersHonorTheSameMemberPinBeforeDispatch() throws Exception {
+        var nativeModel = model("openai-chat-full", false, 1);
+        var code = "MODEL_RESPONSE_UNAVAILABLE_INPUT_TOKEN_LIMIT";
+        Throwable error = assertThrows(RuntimeException.class, () -> invoke(nativeModel, INPUT, TOOLS));
+        while (error.getCause() != null) error = error.getCause();
+        assertEquals(code, error.getMessage());
+        for (var kind : RuntimeKind.values()) {
+            var config = resolver.resolveForSession(modelId, kind);
+            assertEquals(1, config.extraParameters().get("studioMaxInputTokens"));
+            assertEquals(200, config.maxTokens());
+            var failure = assertThrows(ModelFailure.class, () -> SessionModelProxy.complete(
+                    config, Set.of(endpoint), List.of(ChatMessage.user("ask")), List.of(), new SessionCall(), null));
+            assertEquals(code, failure.code());
+        }
+        assertTrue(requests.isEmpty());
+        assertTrue(paths.isEmpty());
+    }
+
     private Model model(String protocol) throws Exception {
         return model(protocol, false);
     }
 
     private Model model(String protocol, boolean knowledge) throws Exception {
+        return model(protocol, knowledge, null);
+    }
+
+    private Model model(String protocol, boolean knowledge, Integer maxInputTokens) throws Exception {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         var origin = "http://127.0.0.1:" + server.getAddress().getPort();
         endpoint = origin + PATH;
         var pin = JSON.createObjectNode().put("protocol", protocol).put("baseUrl", endpoint)
                 .put("credentialRef", "platform-version").put("modelName", "controlled")
                 .put("requestTimeoutMs", 5000);
-        pin.putObject("parameters").put("temperature", 0).put("top_p", .7).put("max_tokens", 200);
+        var parameters = pin.putObject("parameters").put("temperature", 0).put("top_p", .7).put("max_tokens", 200);
+        if (!protocol.equals("openai-responses")) parameters.put("top_k", 19);
+        if (maxInputTokens != null) pin.put("maxInputTokens", maxInputTokens);
         if (knowledge) pin.put("studioKnowledge", "a".repeat(64));
         pin.putObject("source").put("tenantId","t").put("workspaceId","s").put("userId","u")
                 .put("providerId","p").put("providerRevision",1).put("credentialId","c")
@@ -300,6 +325,7 @@ class PinnedEndpointTest {
         assertEquals(List.of("ok"), parts(invoke(model, INPUT, List.of())));
         assertEquals(List.of(PATH), paths);
         assertTrue(requests.get(0).has("messages"));
+        assertEquals(19, requests.get(0).path("top_k").asInt(-1));
         assertFalse(requests.get(0).has("input"));
     }
 
@@ -350,6 +376,7 @@ class PinnedEndpointTest {
         assertEquals("object", first.at("/tools/0/input_schema/type").asText());
         assertEquals(200, first.path("max_tokens").asInt());
         assertEquals(0, first.path("temperature").asDouble(-1));
+        assertEquals(19, first.path("top_k").asInt(-1));
         assertFalse(first.has("stream_options") || first.toString().contains(CREDENTIAL));
         var next = new ArrayList<>(INPUT);
         next.add(Msg.builder().role(MsgRole.ASSISTANT).name("assistant").content(call).build());
@@ -493,6 +520,7 @@ class PinnedEndpointTest {
                 [{"mimeType":"image/png","contentBase64":"cG5n"},{"mimeType":"application/pdf","name":"q.pdf","contentBase64":"cGRm"}]""");
         stream(START, TOOL, ARGUMENTS, END_BLOCK, TOOL_END, STOP);
         var result = SessionModelProxy.complete(pin, Set.of(endpoint), input, tools, new SessionCall(), null, media);
+        assertEquals(19, requests.get(0).path("top_k").asInt(-1));
         assertEquals("t_1", result.toolCalls().get(0).id());
         assertEquals("{\"id\":0}", result.toolCalls().get(0).argumentsJson());
         assertEquals("image", requests.get(0).at("/messages/0/content/1/type").asText());

@@ -18,8 +18,14 @@ public final class KnowledgeTransport implements HttpTransport {
     private final HttpTransport delegate;
     private final ModelPinClient pins;
     private final String fingerprint;
+    private final Integer inputLimit;
 
     KnowledgeTransport(HttpTransport delegate, ModelPinClient pins, String fingerprint) {
+        this(delegate, pins, fingerprint, null);
+    }
+
+    KnowledgeTransport(HttpTransport delegate, ModelPinClient pins, String fingerprint, Integer inputLimit) {
+        this.inputLimit = inputLimit;
         this.delegate = delegate;
         this.pins = pins;
         this.fingerprint = fingerprint;
@@ -34,12 +40,17 @@ public final class KnowledgeTransport implements HttpTransport {
     }
 
     private HttpRequest prepare(HttpRequest request) {
-        if (!request.getBody().contains(PREFIX)) return request;
+        boolean expand = request.getBody().contains(PREFIX);
+        if (!expand && inputLimit == null) return request;
         try {
             var body = (ObjectNode) JSON.readTree(request.getBody());
-            apply(body, pins, fingerprint);
+            if (expand) apply(body, pins, fingerprint);
+            MemberInputBudget.check(body, inputLimit);
+            if (!expand) return request;
             return HttpRequest.builder().url(request.getUrl()).method(request.getMethod())
                     .headers(request.getHeaders()).body(JSON.writeValueAsString(body)).build();
+        } catch (ModelFailure failure) {
+            throw new IllegalStateException(failure.code());
         } catch (Exception failure) {
             throw new IllegalStateException("KNOWLEDGE_CONTEXT_UNAVAILABLE");
         }

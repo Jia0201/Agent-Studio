@@ -43,12 +43,13 @@ public final class AgentRuntimeMain {
         RuntimeAccess access = RuntimeAccess.load(config.host(), env);
         PinnedModelResolver modelResolver =
                 new PinnedModelResolver(config.allowedEndpoints(), env::get);
-        StudioMcpToolClient mcp = new StudioMcpToolClient(env.get("STUDIO_TRUSTED_MCP_ORIGIN"));
+        StudioMcpToolClient mcp = new StudioMcpToolClient(env.get("STUDIO_TRUSTED_MCP_ORIGIN"), env);
         var engines = new ArrayList<AgentRuntimeEngine>();
         String mode = SessionNode.mode(env);
         // Engines can own a live worker before storage, the registry or the HTTP socket is ready.
         // Keep ownership here until each enclosing resource has been constructed successfully.
         var pending = new ArrayDeque<AutoCloseable>();
+        pending.push(mcp);
         try {
             boolean piEnabled = config.enabledRuntimes().contains(RuntimeKind.PI);
             if ("required".equals(mode) || "execution".equals(mode)) {
@@ -82,11 +83,12 @@ public final class AgentRuntimeMain {
             }
             var storage = "execution".equals(mode) ? GatewayPersistence.open(settings) : null;
             if (storage != null) pending.push(storage);
-            var registry = new RuntimeRegistry(config.defaultRuntime(), config.enabledRuntimes(), engines, storage);
+            var registry = new RuntimeRegistry(config.defaultRuntime(), config.enabledRuntimes(), engines, storage, mcp);
             pending.clear();
             pending.push(registry);
             return new MultiRuntimeHttpServer(config.host(), config.port(), registry, access,
-                    new GatewayPolicy(config.allowedEndpoints()));
+                    new GatewayPolicy(config.allowedEndpoints()), settings.debugRedactPii(),
+                    settings.eventPort(), settings.eventSettings());
         } catch (Exception | Error failed) {
             for (var resource : pending) closeAfterFailure(resource, failed);
             throw failed;

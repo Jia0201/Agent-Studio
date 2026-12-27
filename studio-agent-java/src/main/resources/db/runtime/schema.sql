@@ -8,7 +8,6 @@ CREATE TABLE runtime_session (
     chat_id VARCHAR(128) NOT NULL COMMENT '平台对接的聊天 ID',
     owner_hash BINARY(32) NOT NULL COMMENT '租户、空间和用户组合的摘要',
     binding_cipher MEDIUMBLOB NOT NULL COMMENT '加密的会话、引擎版本与冻结配置',
-    checkpoint_cipher MEDIUMBLOB COMMENT '旧结构检查点密文，新成功提交后置空',
     checkpoint_seq BIGINT NOT NULL DEFAULT 0 COMMENT '检查点对应成功终态的顺序号',
     last_seq BIGINT NOT NULL DEFAULT 0 COMMENT '已提交事件游标',
     active_run_id VARCHAR(128) COMMENT '未确认终态之前禁止重新执行',
@@ -27,6 +26,7 @@ CREATE TABLE runtime_run (
     terminal_seq BIGINT COMMENT '已提交的终态事件顺序号',
     create_time DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     update_time DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+    KEY idx_runtime_lease (terminal_type, update_time, id),
     UNIQUE KEY uk_runtime_run (session_key, run_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 

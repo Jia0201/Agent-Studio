@@ -1,6 +1,7 @@
 package io.agentstudio.agent.runtime.gateway;
 
 import com.zaxxer.hikari.HikariConfig;
+import io.agentstudio.agent.runtime.gateway.storage.RunLeases;
 import org.springframework.boot.context.config.ConfigDataEnvironmentPostProcessor;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.AbstractEnvironment;
@@ -31,6 +32,31 @@ final class GatewayConfiguration {
         // Preserve the existing runtime, PI and model credential sources verbatim, including ${...}.
         values.putAll(process);
         return new GatewayConfiguration(values);
+    }
+
+    int eventPort() { return eventSetting("PORT", 65535); }
+    record SocketSettings(int limit, int ioThreads, int handshakeSeconds, int idleSeconds, int shutdownSeconds) {}
+
+    SocketSettings eventSettings() {
+        return new SocketSettings(eventSetting("LIMIT", 16384), eventSetting("IO_THREADS", 128),
+                eventSetting("HANDSHAKE_SECONDS", 60),
+                eventSetting("IDLE_SECONDS", 600), eventSetting("SHUTDOWN_SECONDS", 60));
+    }
+
+    private int eventSetting(String name, int maximum) {
+        String key = "STUDIO_AGENT_EVENT_WS_" + name;
+        String value = environment.get(key);
+        if (value == null || !value.matches("[1-9][0-9]{0,4}") || Integer.parseInt(value) > maximum)
+            throw new IllegalArgumentException("Invalid " + key);
+        return Integer.parseInt(value);
+    }
+
+    boolean debugRedactPii() {
+        return switch (environment.getOrDefault("STUDIO_OBS_DEBUG_REDACT_PII", "false")) {
+            case "false" -> false;
+            case "true" -> true;
+            default -> throw new IllegalArgumentException("Invalid STUDIO_OBS_DEBUG_REDACT_PII");
+        };
     }
 
     private static Map<String, String> defaults() {
@@ -91,6 +117,16 @@ final class GatewayConfiguration {
 
     int statementTimeoutSeconds() {
         return number("STATEMENT_TIMEOUT_SECONDS", 1, 300);
+    }
+
+    RunLeases runLeases() { return RunLeases.from(environment); }
+
+    int bindingCacheSize() {
+        return runtimeNumber("STUDIO_RUNTIME_BINDING_CACHE_SIZE", 0, 100_000);
+    }
+
+    int bindingCacheSeconds() {
+        return runtimeNumber("STUDIO_RUNTIME_BINDING_CACHE_SECONDS", 1, 3600);
     }
 
     long redisInitialBackoffMs() {

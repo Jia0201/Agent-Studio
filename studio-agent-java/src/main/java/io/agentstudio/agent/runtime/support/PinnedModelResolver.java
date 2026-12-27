@@ -21,6 +21,15 @@ import java.util.stream.Collectors;
  * with the same SHA-256 integrity, platform credential broker, and endpoint checks as AgentScope.
  */
 public final class PinnedModelResolver {
+    /** Platform-only input budget. Never accept it from provider parameter overrides. */
+    public static Integer inputLimit(JsonNode config) {
+        var limit = config.get("maxInputTokens");
+        if (limit == null) return null;
+        if (!limit.isIntegralNumber() || !limit.canConvertToInt() || limit.intValue() < 1)
+            throw new IllegalArgumentException("Invalid maxInputTokens");
+        return limit.intValue();
+    }
+
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private final ModelPinClient pins;
@@ -36,7 +45,11 @@ public final class PinnedModelResolver {
 
     public PinnedModelResolver(
             Set<String> allowedEndpoints, Function<String, String> env) {
-        this.pins = new ModelPinClient(env);
+        this(allowedEndpoints, new ModelPinClient(env));
+    }
+
+    PinnedModelResolver(Set<String> allowedEndpoints, ModelPinClient pins) {
+        this.pins = pins;
         this.isolatedModel = null;
         this.allowedEndpoints =
                 allowedEndpoints == null ? Set.of() : Set.copyOf(allowedEndpoints);
@@ -66,9 +79,36 @@ public final class PinnedModelResolver {
                 .collect(Collectors.toUnmodifiableSet());
     }
 
+    public String workspaceTools(String modelId, JsonNode body) throws Exception {
+        return workspaceTools(modelId, body, null, Long.MAX_VALUE);
+    }
+
+    public String workspaceTools(String modelId, JsonNode body, SessionCall transport, long deadline) throws Exception {
+        if (isolatedModel != null || !supports(modelId)) throw new SecurityException();
+        return pins.scoped(transport, deadline).workspaceTools(modelId.substring(7), body);
+    }
+
     public boolean supports(String modelId) {
         return isolatedModel != null ? isolatedModel.equals(modelId)
                 : modelId != null && modelId.matches("studio:[a-f0-9]{64}");
+    }
+
+    /** Verify the same immutable pin as the model proxy without resolving its credential. */
+    public int contextWindow(String modelId, JsonNode registeredPins) throws Exception {
+        return contextWindow(modelId, registeredPins, null);
+    }
+
+    public int contextWindow(String modelId, JsonNode registeredPins, SessionCall transport) throws Exception {
+        if (!supports(modelId)) throw new IllegalArgumentException("Invalid pinned model identifier");
+        if (isolatedModel != null) return 0;
+        String fingerprint = modelId.substring(7);
+        JsonNode pin = registeredPins == null ? pins.scoped(transport, Long.MAX_VALUE).read(fingerprint)
+                : ModelPinClient.registered(fingerprint, registeredPins);
+        JsonNode value = pin.get("contextWindow");
+        if (value == null) return 0;
+        if (!value.isIntegralNumber() || !value.canConvertToInt() || value.intValue() <= 0)
+            throw new IllegalArgumentException("Invalid model context window");
+        return value.intValue();
     }
 
     public RuntimeModelConfig resolve(String modelId) {
@@ -76,25 +116,49 @@ public final class PinnedModelResolver {
     }
 
     public RuntimeModelConfig resolve(String modelId, boolean allowHarnessProtocol) {
-        return resolve(modelId, allowHarnessProtocol ? RuntimeKind.AGENTSCOPE : null);
+        return resolve(modelId, allowHarnessProtocol ? RuntimeKind.AGENTSCOPE : null, null);
     }
 
     /** Only the scoped session proxy can translate a fixed Responses endpoint for Pi or ADK. */
     public RuntimeModelConfig resolveForSession(String modelId, RuntimeKind runtime) {
-        return resolve(modelId, java.util.Objects.requireNonNull(runtime));
+        return resolveForSession(modelId, runtime, null);
     }
 
-    private RuntimeModelConfig resolve(String modelId, RuntimeKind scopedRuntime) {
+    /** A present registration is authoritative, including when it lacks the requested model. */
+    public RuntimeModelConfig resolveForSession(String modelId, RuntimeKind runtime, JsonNode registeredPins) {
+        return resolve(modelId, java.util.Objects.requireNonNull(runtime), registeredPins);
+    }
+
+    public RuntimeModelConfig resolveForSession(String modelId, RuntimeKind runtime, JsonNode registeredPins,
+            SessionCall transport, long deadline) throws InterruptedException, java.io.InterruptedIOException {
+        return resolve(modelId, java.util.Objects.requireNonNull(runtime), registeredPins, transport, deadline);
+    }
+
+    private RuntimeModelConfig resolve(String modelId, RuntimeKind scopedRuntime, JsonNode registeredPins) {
+        try {
+            return resolve(modelId, scopedRuntime, registeredPins, null, Long.MAX_VALUE);
+        } catch (InterruptedException | java.io.InterruptedIOException failure) {
+            if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
+            throw new IllegalArgumentException("Pinned model configuration unavailable");
+        }
+    }
+
+    private RuntimeModelConfig resolve(String modelId, RuntimeKind scopedRuntime, JsonNode registeredPins,
+            SessionCall transport, long deadline) throws InterruptedException, java.io.InterruptedIOException {
         if (!supports(modelId)) {
             throw new IllegalArgumentException("Invalid pinned model identifier");
         }
         if (isolatedModel != null) {
+            if (registeredPins != null) throw new IllegalArgumentException("Worker cannot resolve model pins");
             return new RuntimeModelConfig(modelId, "isolated", "", "", "stdio",
                     Duration.ofSeconds(300), null, null, null, Map.of());
         }
         try {
             String fingerprint = modelId.substring(7);
-            JsonNode config = pins.read(fingerprint);
+            long start = System.nanoTime();
+            var broker = pins.scoped(transport, deadline);
+            JsonNode config = registeredPins == null ? broker.read(fingerprint)
+                    : ModelPinClient.registered(fingerprint, registeredPins);
             if (config.has("studioExecution"))
                 throw new IllegalArgumentException("EXECUTION_STRATEGY_REQUIRES_AGENTSCOPE");
             String protocol = config.has("protocol") ? config.get("protocol").asText("") : "openai-chat";
@@ -113,7 +177,6 @@ public final class PinnedModelResolver {
             } else if (!Set.of("openai", "openai-chat").contains(protocol)) {
                 throw new IllegalArgumentException("Unsupported model protocol");
             }
-            String apiKey = pins.resolveCredential(fingerprint, reference, endpoint, allowedEndpoints);
             long timeoutMs = config.path("requestTimeoutMs").asLong(120_000);
             if (timeoutMs < 1000 || timeoutMs > 300_000) {
                 throw new IllegalArgumentException("Invalid model request timeout");
@@ -143,7 +206,16 @@ public final class PinnedModelResolver {
                                 });
             }
             extra.remove("studioKnowledge");
+            extra.remove("_studioModelPins");
+            extra.remove("studioMaxInputTokens");
+            var limit = inputLimit(config);
+            if (limit != null) extra.put("studioMaxInputTokens", limit);
             if (config.has("studioKnowledge")) extra.put("studioKnowledge", true);
+            long modelDeadline = start + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(timeoutMs);
+            broker = pins.scoped(transport, Math.min(deadline, modelDeadline));
+            String apiKey = registeredPins != null && "platform-version".equals(reference)
+                    ? broker.credential(fingerprint, true)
+                    : broker.resolveCredential(fingerprint, reference, endpoint, allowedEndpoints);
             return new RuntimeModelConfig(
                     modelId,
                     config.path("modelName").asText(""),
@@ -155,7 +227,7 @@ public final class PinnedModelResolver {
                     topP,
                     maxTokens,
                     extra);
-        } catch (IllegalArgumentException e) {
+        } catch (InterruptedException | java.io.InterruptedIOException | IllegalArgumentException e) {
             throw e;
         } catch (Exception e) {
             throw new IllegalArgumentException("Pinned model configuration unavailable");

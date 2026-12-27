@@ -22,6 +22,7 @@ final class TurnPreviewPublisher implements StreamListener, AutoCloseable {
     private final String replyId;
     private final String source;
     private final AtomicBoolean cancelled;
+    private final Runnable firstPreview;
     private final Supplier<ObjectNode> metadata;
     private final StringBuilder buffer = new StringBuilder();
     private long sent;
@@ -37,7 +38,8 @@ final class TurnPreviewPublisher implements StreamListener, AutoCloseable {
             String replyId,
             String source,
             AtomicBoolean cancelled,
-            Supplier<ObjectNode> metadata) {
+            Supplier<ObjectNode> metadata, Runnable firstPreview) {
+        this.firstPreview = firstPreview;
         this.timerExecutor = timerExecutor;
         this.sink = sink;
         this.sessionId = sessionId;
@@ -85,6 +87,7 @@ final class TurnPreviewPublisher implements StreamListener, AutoCloseable {
                         .put("delta", buffer.toString())
                         .put("reply_id", replyId));
         buffer.setLength(0);
+        if (sent == 0) firstPreview.run();
         sent = System.nanoTime();
     }
 

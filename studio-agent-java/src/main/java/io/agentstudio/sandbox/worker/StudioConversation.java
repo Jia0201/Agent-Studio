@@ -45,7 +45,7 @@ final class StudioConversation implements Conversation {
                 StudioMcpToolClient.isolated(List.of(), (name, args) -> {
                     throw new SecurityException();
                 }),
-                messages -> reply(model, messages), 30, null);
+                messages -> reply(model, messages), 30, null, null);
     }
 
     StudioConversation(RuntimeKind kind, String slot, SessionConversation rpc) throws Exception {
@@ -57,12 +57,12 @@ final class StudioConversation implements Conversation {
                                 if (!tools.isEmpty() || cancel.get()) throw new SecurityException();
                                 return rpc.summarize(messages);
                             }, rpc.compactionPaused())
-                        : null);
+                        : null, rpc);
     }
 
     private StudioConversation(RuntimeKind kind, String slot, String prompt, int maxIters,
             StudioMcpToolClient mcp, Function<List<ChatMessage>, CompletionResult> model,
-            long timeoutSeconds, GoogleAdkRuntimeEngine.Compaction compaction) throws Exception {
+            long timeoutSeconds, GoogleAdkRuntimeEngine.Compaction compaction, SessionConversation rpc) throws Exception {
         this.timeoutSeconds = timeoutSeconds;
         String modelId = "studio:" + (UUID.randomUUID().toString() + UUID.randomUUID()).replace("-", "");
         var resolver = PinnedModelResolver.isolated(modelId);
@@ -73,7 +73,9 @@ final class StudioConversation implements Conversation {
                     (pin, messages, tools, cancel, listener) -> model.apply(messages),
                     mcp, List.of(), null);
             case GOOGLE_ADK -> new GoogleAdkRuntimeEngine(resolver,
-                    (pin, messages, tools, stream, cancel, listener) -> model.apply(messages), mcp, compaction);
+                    (pin, messages, tools, stream, cancel, listener) -> model.apply(messages), mcp, compaction,
+                    rpc != null && rpc.team().plan(), (config, cancel) -> rpc == null ? List.of()
+                            : rpc.team().members().stream().map(m -> new AdkMembers(rpc, m, cancel)).toList());
             default -> throw new IllegalArgumentException("Expected Pi or Google ADK");
         };
         try {

@@ -187,19 +187,116 @@ final class RuntimeJournalTest {
         page.forEach(r -> assertEquals("more", r.path("runId").asText()));
     }
 
-    @Test void preHookDatabaseKeepsNativeBehaviorUntilExplicitUpgrade() throws Exception {
+    @Test void missingCompactionPolicyRejectsStartupAndAdmission() throws Exception {
+        try (var c = db.getConnection(); var s = c.createStatement()) {
+            s.execute("DROP TABLE runtime_compaction_policy");
+            assertThrows(IllegalStateException.class, () -> new RuntimeJournal(db, key, 2));
+            assertThrows(IllegalStateException.class, () -> journal.compactionSwitch(OWNER));
+            assertThrows(IllegalStateException.class, () -> journal.setCompactionHook(OWNER, false, 0));
+            assertThrows(IllegalStateException.class, () -> journal.admit(SESSION, OWNER, "blocked", null, null, 0));
+            assertFalse(journal.unresolved(SESSION, OWNER, "blocked"));
+            assertTrue(journal.list(SESSION, 0, 10).isEmpty());
+        }
+    }
+
+    @Test void missingCompactionRecordRejectsStartupAndRollsBackCompactionEvent() throws Exception {
+        journal.admit(SESSION, OWNER, "active", null, null, 0);
         try (var c = db.getConnection(); var s = c.createStatement()) {
             s.execute("DROP TABLE runtime_compaction_record");
-            s.execute("DROP TABLE runtime_compaction_policy");
-            assertEquals(new RuntimeJournal.CompactionSwitch(true, false), journal.compactionSwitch(OWNER));
+            assertThrows(IllegalStateException.class, () -> new RuntimeJournal(db, key, 2));
             assertThrows(IllegalStateException.class, () -> journal.compactionHook(OWNER));
-            assertThrows(IllegalStateException.class, () -> journal.setCompactionHook(OWNER, false, 0));
-            journal.begin(SESSION, OWNER, "legacy");
-            journal.finish(SESSION, "legacy", DONE, null, checkpoint);
-            for (var sql : script("upgrade-context-compaction-hook")) if (!sql.isBlank()) s.execute(sql);
-            assertTrue(journal.compactionSwitch(OWNER).tracked());
-            assertTrue(journal.compactionHook(OWNER).get("records").isEmpty());
-            assertArrayEquals(checkpoint, journal.begin(SESSION, OWNER, "new"));
+            assertThrows(IllegalStateException.class, () -> journal.startCompaction(
+                    SESSION, OWNER, "active", RuntimeKind.PI, "reply", JsonNodeFactory.instance.objectNode()));
+            assertEquals(2, journal.list(SESSION, 0, 10).size());
+        }
+    }
+
+    @Test void admissionReadsTheWorkspaceSwitchOncePerTurnAndKeepsTheAcceptedValue() {
+        journal.setCompactionHook("tenant/other/user", false, 0);
+        var first = journal.admit(SESSION, OWNER, "first", null, null, 0);
+        journal.setCompactionHook("tenant/space/other", false, 0);
+        assertEquals(new RuntimeJournal.CompactionSwitch(true, true), first.compaction());
+        journal.finish(SESSION, "first", DONE, null, checkpoint);
+        var second = journal.admit(SESSION, OWNER, "second", null, null, 0);
+        assertEquals(new RuntimeJournal.CompactionSwitch(false, true), second.compaction());
+    }
+
+    @Test void brokenPolicySchemaCannotSilentlyEnableCompactionOrAdmitARun() throws Exception {
+        try (var c = db.getConnection(); var s = c.createStatement()) {
+            s.execute("ALTER TABLE runtime_compaction_policy RENAME COLUMN enabled TO unavailable");
+            assertEquals("RUNTIME_JOURNAL_UNAVAILABLE", assertThrows(IllegalStateException.class,
+                    () -> journal.admit(SESSION, OWNER, "failed", null, null, 0)).getMessage());
+            assertFalse(journal.unresolved(SESSION, OWNER, "failed"));
+            assertTrue(journal.list(SESSION, 0, 10).isEmpty());
+        }
+    }
+
+    @Test void configuredLeaseDurationAppliesToAdmissionAndRenewal() throws Exception {
+        var policy = new RunLeases(3600, 30, 15, 3);
+        try (var custom = new RuntimeJournal(journal.orm(), key, 2, null,
+                com.github.benmanes.caffeine.cache.Caffeine.newBuilder().maximumSize(0), policy);
+                var c = db.getConnection(); var s = c.createStatement()) {
+            var started = JsonNodeFactory.instance.objectNode().put("run_id", "custom");
+            var input = custom.admit(SESSION, OWNER, "custom", null, started, 0).input();
+            var events = custom.list(SESSION, input.seq(), 10);
+            assertEquals(1, events.size());
+            assertEquals("session.run_started", events.get(0).type());
+            assertEquals(started, events.get(0).payload());
+            assertEquals(input.seq() + 1, events.get(0).seq());
+            // Older than the packaged lease, still valid under this gateway's policy.
+            assertEquals(1, s.executeUpdate("UPDATE runtime_run SET update_time="
+                    + "TIMESTAMPADD(SECOND,-180,CURRENT_TIMESTAMP(3)) WHERE run_id='custom'"));
+            custom.recoverExpired((id, event) -> fail("active lease"));
+            assertTrue(custom.renew(SESSION, "custom"));
+            assertTrue(custom.renew(SESSION, "custom"));
+            try (var rows = s.executeQuery("SELECT TIMESTAMPDIFF(SECOND,update_time,CURRENT_TIMESTAMP(3))"
+                    + " FROM runtime_run WHERE run_id='custom'")) {
+                assertTrue(rows.next());
+                assertTrue(rows.getLong(1) >= 0 && rows.getLong(1) < 180);
+            }
+            custom.finish(SESSION, "custom", DONE, null, checkpoint);
+            assertFalse(custom.renew(SESSION, "custom"));
+        }
+    }
+
+    @Test void beginHasTheSameLeaseWithoutAddingAdmissionEvents() throws Exception {
+        assertNull(journal.begin(SESSION, OWNER, "direct"));
+        assertTrue(journal.list(SESSION, 0, 10).isEmpty());
+        assertTrue(journal.renew(SESSION, "direct"));
+        try (var c = db.getConnection(); var s = c.createStatement()) {
+            assertEquals(1, s.executeUpdate("UPDATE runtime_run SET update_time='2000-01-01' WHERE run_id='direct'"));
+        }
+        assertFalse(journal.renew(SESSION, "direct"));
+        assertThrows(IllegalStateException.class, () -> journal.finish(SESSION, "direct", DONE, null, checkpoint));
+        journal.recoverExpired((id, event) -> assertEquals("session.run_failed", event.type()));
+        assertFalse(journal.unresolved(SESSION, OWNER, "direct"));
+        assertNull(journal.begin(SESSION, OWNER, "next"));
+        journal.finish(SESSION, "next", DONE, null, checkpoint);
+    }
+
+    @Test void crashRecoveryFencesOldWorkerAndRetainsOnlyCommittedCheckpoint() throws Exception {
+        journal.admit(SESSION, OWNER, "prior", null, null, 0);
+        journal.finish(SESSION, "prior", DONE, null, checkpoint);
+        journal.admit(SESSION, OWNER, "lost", null, null, 0);
+        assertTrue(journal.renew(SESSION, "lost"));
+        journal.recoverExpired((session, event) -> fail("active lease"));
+        assertTrue(journal.unresolved(SESSION, OWNER, "lost"));
+        try (var c = db.getConnection(); var s = c.createStatement()) {
+            assertEquals(1, s.executeUpdate("UPDATE runtime_run SET update_time='2000-01-01' WHERE run_id='lost'"));
+        }
+        assertFalse(journal.renew(SESSION, "lost"));
+        assertThrows(IllegalStateException.class, () -> journal.finish(SESSION, "lost", DONE, null, new byte[]{10}));
+        try (var restarted = new RuntimeJournal(db, key, 2)) {
+            var recovered = new java.util.ArrayList<String>();
+            restarted.recoverExpired((session, event) -> recovered.add(event.payload().path("code").asText()));
+            assertEquals(List.of("RUNTIME_RUN_INTERRUPTED"), recovered);
+            journal.recoverExpired((session, event) -> fail("duplicate terminal"));
+            assertThrows(IllegalStateException.class, () -> journal.admit(SESSION, OWNER, "lost", null, null, 0));
+            var next = restarted.admit(SESSION, OWNER, "next", null, null, 0);
+            assertArrayEquals(checkpoint, next.checkpoint());
+            assertFalse(journal.renew(SESSION, "lost"));
+            assertThrows(IllegalStateException.class, () -> journal.finish(SESSION, "lost", DONE, null, checkpoint));
+            restarted.finish(SESSION, "next", DONE, null, checkpoint);
         }
     }
 
@@ -238,10 +335,12 @@ final class RuntimeJournalTest {
         }
     }
 
-    @Test void oneAdmissionUsesFiveStatementsAndOneCommit() throws Exception {
+    @Test void admissionIncludesPolicyInFiveStatementsAndOneCommit() throws Exception {
         try (var c = db.getConnection(); var s = c.createStatement()) {
+            journal.setCompactionHook(OWNER, false, 0);
             s.execute("SET QUERY_STATISTICS TRUE");
-            journal.admit(SESSION, OWNER, "first", null, null, 0);
+            var admission = journal.admit(SESSION, OWNER, "first", null, null, 0);
+            assertEquals(new RuntimeJournal.CompactionSwitch(false, true), admission.compaction());
             int statements = 0, commits = 0;
             try (var rs = s.executeQuery("SELECT sql_statement, execution_count FROM information_schema.query_statistics")) {
                 while (rs.next()) {
@@ -549,11 +648,11 @@ final class RuntimeJournalTest {
         assertNull(journal.checkpoint(SESSION, OWNER, first.seq()));
         assertArrayEquals(replacement, journal.checkpoint(SESSION, OWNER, third.seq()));
         try (var c = db.getConnection(); var s = c.createStatement();
-                var rows = s.executeQuery("SELECT p.checkpoint_seq,s.checkpoint_cipher"
+                var rows = s.executeQuery("SELECT p.checkpoint_seq,s.checkpoint_seq"
                         + " FROM runtime_checkpoint p JOIN runtime_session s ON p.session_key=s.id")) {
             assertTrue(rows.next());
             assertEquals(third.seq(), rows.getLong(1));
-            assertNull(rows.getBytes(2));
+            assertEquals(third.seq(), rows.getLong(2));
             assertFalse(rows.next());
         }
         var page = journal.messagePage(SESSION, OWNER, 0, 3);
@@ -570,52 +669,44 @@ final class RuntimeJournalTest {
         assertThrows(IllegalStateException.class, () -> journal.checkpoint(SESSION, OWNER, 0));
     }
 
-    @Test void additiveUpgradeBackfillsExactlyOnceAndPreservesLegacyCipherUntilNextSuccess() throws Exception {
+    @Test void invalidOrMissingCheckpointRejectsReadsAndRollsBackAdmission() throws Exception {
         var answer = JsonNodeFactory.instance.objectNode().put("text", sample);
         journal.begin(SESSION, OWNER, "first");
         journal.emit(SESSION, "user.message", "first", null, null, answer);
         journal.emit(SESSION, "tool.call", "first", null, null, answer);
         var end = journal.complete(SESSION, "first", "reply", answer, "session.status_idle", null, DONE, null, checkpoint);
         try (var c = db.getConnection(); var s = c.createStatement()) {
-            // Convert this test's isolated H2 database to the pre-upgrade layout.
-            s.execute("UPDATE runtime_session SET checkpoint_cipher=(SELECT checkpoint_cipher FROM runtime_checkpoint)");
-            s.execute("DROP TABLE runtime_checkpoint");
-            s.execute("DROP TABLE runtime_message");
-            for (int pass = 0; pass < 2; pass++) {
-                for (var command : script("upgrade-messages-checkpoints")) {
-                    if (!command.isBlank()) s.execute(command);
-                }
-                for (var command : script("verify-messages-checkpoints")) {
-                    if (command.isBlank()) continue;
-                    try (var row = s.executeQuery(command)) {
-                        assertTrue(row.next());
-                        assertEquals(0, row.getInt(1));
-                    }
-                }
-            }
-            try (var row = s.executeQuery("SELECT COUNT(*) FROM runtime_session WHERE checkpoint_cipher IS NOT NULL")) {
-                assertTrue(row.next());
-                assertEquals(1, row.getInt(1));
-            }
             assertArrayEquals(checkpoint, journal.checkpoint(SESSION, OWNER, end.seq()));
             assertEquals(2, journal.messages(SESSION, OWNER, 0, 20).size());
-            assertArrayEquals(checkpoint, journal.begin(SESSION, OWNER, "second"));
-            var current = journal.finish(SESSION, "second", DONE, null, new byte[]{42});
-            assertArrayEquals(new byte[]{42}, journal.checkpoint(SESSION, OWNER, current.seq()));
-            assertNull(journal.checkpoint(SESSION, OWNER, end.seq()));
-            try (var row = s.executeQuery("SELECT COUNT(*) FROM runtime_session WHERE checkpoint_cipher IS NOT NULL")) {
-                assertTrue(row.next());
-                assertEquals(0, row.getInt(1));
-            }
+            assertVerificationCounts(s, 0, 0, 0, 0);
+            assertEquals(1, s.executeUpdate("UPDATE runtime_checkpoint SET checkpoint_cipher=X'01'"));
+            assertVerificationCounts(s, 0, 0, 0, 1);
+            assertRejectedCheckpoint(end.seq(), "invalid");
+            assertEquals(1, s.executeUpdate("DELETE FROM runtime_checkpoint"));
+            assertVerificationCounts(s, 0, 0, 1, 0);
+            assertRejectedCheckpoint(end.seq(), "missing");
         }
     }
 
-    private String[] script(String name) throws Exception {
-        try (var input = getClass().getResourceAsStream("/db/runtime/" + name + ".sql")) {
-            return new String(input.readAllBytes(), StandardCharsets.UTF_8)
-                    .replace("ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin", "")
-                    .replace("START TRANSACTION", "SET AUTOCOMMIT FALSE")
-                    .split(";");
+    private void assertRejectedCheckpoint(long sequence, String run) {
+        assertThrows(IllegalStateException.class, () -> journal.checkpoint(SESSION, OWNER, sequence));
+        assertThrows(IllegalStateException.class, () -> journal.admit(SESSION, OWNER, run, null, null, 0));
+        assertFalse(journal.unresolved(SESSION, OWNER, run));
+        assertTrue(journal.list(SESSION, sequence, 10).isEmpty());
+    }
+
+    private void assertVerificationCounts(java.sql.Statement statement, int... expected) throws Exception {
+        try (var input = getClass().getResourceAsStream("/db/runtime/verify-messages-checkpoints.sql")) {
+            assertNotNull(input);
+            int i = 0;
+            for (var command : new String(input.readAllBytes(), StandardCharsets.UTF_8).split(";")) {
+                if (command.isBlank()) continue;
+                try (var row = statement.executeQuery(command)) {
+                    assertTrue(row.next());
+                    assertEquals(expected[i++], row.getInt(1));
+                }
+            }
+            assertEquals(expected.length, i);
         }
     }
 }

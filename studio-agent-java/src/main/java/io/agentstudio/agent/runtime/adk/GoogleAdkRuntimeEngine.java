@@ -79,6 +79,13 @@ public final class GoogleAdkRuntimeEngine implements AgentRuntimeEngine {
     private final PinnedModelResolver modelResolver;
     private final StudioPinnedBaseLlm.ModelInvoker modelInvoker;
     private final Compaction compaction;
+    private final boolean planning;
+    private final MemberTools memberTools;
+
+    @FunctionalInterface
+    public interface MemberTools {
+        List<? extends BaseTool> bind(RuntimeModelConfig model, AtomicBoolean cancelled);
+    }
     private final StudioMcpToolClient mcpClient;
     private final ExecutorService executor;
     private final Map<String, RuntimeAgentSpec> agents = new ConcurrentHashMap<>();
@@ -103,6 +110,14 @@ public final class GoogleAdkRuntimeEngine implements AgentRuntimeEngine {
             PinnedModelResolver modelResolver,
             StudioPinnedBaseLlm.ModelInvoker modelInvoker,
             StudioMcpToolClient mcpClient, Compaction compaction) {
+        this(modelResolver, modelInvoker, mcpClient, compaction, false, (config, cancel) -> List.of());
+    }
+
+    public GoogleAdkRuntimeEngine(PinnedModelResolver modelResolver,
+            StudioPinnedBaseLlm.ModelInvoker modelInvoker, StudioMcpToolClient mcpClient,
+            Compaction compaction, boolean planning, MemberTools memberTools) {
+        this.planning = planning;
+        this.memberTools = memberTools;
         this.modelResolver = modelResolver;
         this.modelInvoker = modelInvoker;
         this.mcpClient = mcpClient;
@@ -210,11 +225,13 @@ public final class GoogleAdkRuntimeEngine implements AgentRuntimeEngine {
             adkTools.add(new StudioAdkMcpTool(mcpClient, discovered));
         }
 
+        adkTools.addAll(memberTools.bind(modelConfig, cancelFlag));
         LlmAgent.Builder builder =
                 LlmAgent.builder()
                         .name(adkAgentName(spec.displayName(), spec.id()))
                         .description(spec.displayName() == null ? "Studio Agent" : spec.displayName())
                         .model(baseLlm)
+                        .planning(planning)
                         .instruction(spec.systemPrompt() == null ? "" : spec.systemPrompt())
                         .maxSteps(Math.max(1, Math.min(spec.maxIters(), 32)));
         if (!adkTools.isEmpty()) {

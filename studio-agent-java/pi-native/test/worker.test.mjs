@@ -24,6 +24,17 @@ const answer = text => ({ text, reasoning: '', finishReason: 'stop', toolCalls: 
 const ask = name => ({ ...answer(''), finishReason: 'tool_calls',
   toolCalls: [{ id: 'tool-1', name, argumentsJson: '{"n":0}' }] });
 
+test('deployment window scales small defaults and bounds explicit Pi compaction settings', async () => {
+  const reply = () => answer('ok');
+  await turn({ init: { contextWindow: 8192 }, text: 'small', reply });
+  const piCompaction = { reserveTokens: 70000, keepRecentTokens: 10000 };
+  await turn({ init: { contextWindow: 131072, piCompaction }, text: 'large', reply });
+  for (const contextWindow of [80000, 0, 2147483648]) {
+    const bad = await turn({ init: { contextWindow, piCompaction }, text: 'bad', denied: true });
+    assert.deepEqual(bad.events, []);
+  }
+});
+
 async function turn({ init, text, checkpoint, reply, denied = false, prewarm = false, sdk = root }) {
   const id = randomUUID().replaceAll('-', '');
   const tmp = join(root, '.build');
@@ -207,4 +218,22 @@ test('legacy Pi entry trees upgrade to native files and damaged files cannot dis
     const result = await turn({ text: 'deny', checkpoint: { ...identity, jsonl: broken }, denied: true });
     assert.deepEqual(result.events, []);
   }
+});
+
+test('the plan extension updates the selected Pi session branch and stays out of fresh sessions', async () => {
+  const init = { nativeTools: [{ name: 'update_plan', description: 'Maintain tasks', parametersSchema: {
+    type: 'object', properties: { todos: { type: 'array', items: { type: 'object' } } }, required: ['todos'],
+  } }] };
+  const update = status => ({ ...answer(''), finishReason: 'tool_calls', toolCalls: [{
+    id: 'update-' + status, name: 'update_plan',
+    argumentsJson: JSON.stringify({ todos: [{ content: 'verify order', status }] }),
+  }] });
+  const first = await turn({ init, text: 'begin', reply: (_, i) => i === 1 ? update('in_progress') : answer('begun') });
+  const resumed = await turn({ init, text: 'finish', checkpoint: first.checkpoint,
+    reply: (_, i) => i === 1 ? update('completed') : answer('finished') });
+  const plans = entries(resumed.checkpoint).filter(e => e.message?.toolName === 'update_plan');
+  assert.deepEqual(plans.map(e => e.message.details.studioPlan.revision), [1, 2]);
+  assert.equal(plans.at(-1).message.details.studioPlan.todos[0].status, 'completed');
+  const fresh = await turn({ init, text: 'another', reply: () => answer('new') });
+  assert(!JSON.stringify(fresh.events).includes('verify order'));
 });

@@ -8,13 +8,10 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.agentstudio.agent.runtime.spi.RuntimeModelConfig;
 
 import java.io.BufferedReader;
+import java.io.IOException;
 import java.io.InputStreamReader;
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -67,20 +64,17 @@ public final class OpenAiCompatibleClient {
             String text, String reasoning, List<ToolCall> toolCalls, String finishReason) {}
 
     public interface StreamListener {
+        /** Only normalized text, reasoning or tool fragments count as progress, never SSE pings. */
+        default void onProgress() {}
+
         default void onTextDelta(String delta) {}
 
         default void onReasoningDelta(String delta) {}
     }
 
-    private final HttpClient http;
-
-    public OpenAiCompatibleClient() {
-        this.http =
-                HttpClient.newBuilder()
-                        .connectTimeout(Duration.ofSeconds(10))
-                        .followRedirects(HttpClient.Redirect.NEVER)
-                        .build();
-    }
+    private static final okhttp3.OkHttpClient HTTP = new okhttp3.OkHttpClient.Builder()
+            .proxy(java.net.Proxy.NO_PROXY).followRedirects(false).retryOnConnectionFailure(false)
+            .addInterceptor(io.agentstudio.contracts.model.GatewayInterceptor.SHARED).build();
 
     public CompletionResult complete(
             RuntimeModelConfig model,
@@ -100,16 +94,30 @@ public final class OpenAiCompatibleClient {
         return send(model, stream, cancelled, listener, endpoint, body);
     }
 
+    /** Only compatible Chat and Messages endpoints can accept this optional sampling field. */
+    public static int checkedTopK(String protocol, Object value) {
+        if (!(value instanceof Integer k) || k < 0 || k > 1_000_000
+                || !List.of("openai", "openai-chat", "openai-chat-full", "anthropic").contains(protocol)) {
+            throw new IllegalArgumentException("Invalid or unsupported top_k");
+        }
+        return k;
+    }
+
     public static ObjectNode requestBody(RuntimeModelConfig model, List<ChatMessage> messages,
             List<ToolDefinition> tools, boolean stream) {
         ObjectNode body = JSON.createObjectNode();
         body.put("model", model.modelName());
         body.put("stream", stream);
+        if (stream && ("openai-chat".equals(model.protocol()) || "openai".equals(model.protocol())))
+            body.putObject("stream_options").put("include_usage", true);
         if (model.temperature() != null) {
             body.put("temperature", model.temperature());
         }
         if (model.topP() != null) {
             body.put("top_p", model.topP());
+        }
+        if (model.extraParameters().containsKey("top_k")) {
+            body.put("top_k", checkedTopK(model.protocol(), model.extraParameters().get("top_k")));
         }
         if (model.maxTokens() != null) {
             body.put("max_tokens", model.maxTokens());
@@ -166,53 +174,38 @@ public final class OpenAiCompatibleClient {
 
     private CompletionResult send(RuntimeModelConfig model, boolean stream, AtomicBoolean cancelled,
             StreamListener listener, URI endpoint, ObjectNode body) throws Exception {
-        HttpRequest request =
-                HttpRequest.newBuilder(endpoint)
-                        .timeout(model.requestTimeout())
-                        .header("Authorization", "Bearer " + model.apiKey())
-                        .header("Content-Type", "application/json")
-                        .header("Accept", stream ? "text/event-stream" : "application/json")
-                        .POST(
-                                HttpRequest.BodyPublishers.ofByteArray(
-                                        JSON.writeValueAsBytes(body)))
-                        .build();
-
-        if (!stream) {
-            HttpResponse<byte[]> response =
-                    http.send(request, HttpResponse.BodyHandlers.ofByteArray());
-            if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                throw new IllegalStateException("Model HTTP error: " + response.statusCode());
-            }
-            return parseNonStreaming(checkEcho(JSON.readTree(response.body()), model.apiKey()), listener);
+        var request = new okhttp3.Request.Builder().url(endpoint.toString())
+                .header("Authorization", "Bearer " + model.apiKey())
+                .header("Accept", stream ? "text/event-stream" : "application/json")
+                .post(SessionCall.once(JSON.writeValueAsBytes(body))).build();
+        var call = HTTP.newCall(request);
+        call.timeout().timeout(model.requestTimeout().toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS);
+        try (var response = call.execute()) {
+            if (!response.isSuccessful() || response.body() == null)
+                throw new IllegalStateException("Model HTTP error: " + response.code());
+            var input = response.body().byteStream();
+            if (!stream || response.header("Content-Type", "").contains("application/json"))
+                return parseNonStreaming(checkEcho(JSON.readTree(input), model.apiKey()), listener);
+            return parseStream(model, cancelled, listener, input);
         }
-
-        HttpResponse<java.io.InputStream> response =
-                http.send(request, HttpResponse.BodyHandlers.ofInputStream());
-        if (response.statusCode() < 200 || response.statusCode() >= 300) {
-            try (var in = response.body()) {
-                in.readNBytes(4096);
-            }
-            throw new IllegalStateException("Model HTTP error: " + response.statusCode());
-        }
-        String contentType = response.headers().firstValue("Content-Type").orElse("");
-        if (contentType.contains("application/json")) {
-            try (var in = response.body()) {
-                return parseNonStreaming(checkEcho(JSON.readTree(in), model.apiKey()), listener);
-            }
-        }
-
-        return parseStream(model, cancelled, listener, response.body());
     }
 
     public static CompletionResult parseStream(RuntimeModelConfig model, AtomicBoolean cancelled,
             StreamListener listener, java.io.InputStream source) throws Exception {
+        return parseStream(model, cancelled, listener, source, false);
+    }
+
+    public static CompletionResult parseStream(RuntimeModelConfig model, AtomicBoolean cancelled,
+            StreamListener listener, java.io.InputStream source, boolean requireCompleteChat) throws Exception {
         return parseStream(model, cancelled, listener, source, reader -> {
             String line;
             while ((line = reader.readLine()) != null) {
+                if (line.startsWith("event:") && "error".equals(line.substring(6).strip()))
+                    throw new IOException("Model stream failed");
                 if (line.startsWith("data:")) return line.substring(5).trim();
             }
             return null;
-        });
+        }, requireCompleteChat, false);
     }
 
     @FunctionalInterface
@@ -223,12 +216,20 @@ public final class OpenAiCompatibleClient {
     /** Normalize each provider event before applying the same credential and tool guards. */
     public static CompletionResult parseStream(RuntimeModelConfig model, AtomicBoolean cancelled,
             StreamListener listener, java.io.InputStream source, StreamFrames frames) throws Exception {
+        // Responses and Anthropic validate their own native terminal events in the codec.
+        return parseStream(model, cancelled, listener, source, frames, false, true);
+    }
+
+    private static CompletionResult parseStream(RuntimeModelConfig model, AtomicBoolean cancelled,
+            StreamListener listener, java.io.InputStream source, StreamFrames frames,
+            boolean requireCompleteChat, boolean nativeTerminal) throws Exception {
         StringBuilder text = new StringBuilder();
         StringBuilder reasoning = new StringBuilder();
         var textGuard = new EchoGuard(model.apiKey(), listener == null ? null : listener::onTextDelta);
         var reasoningGuard = new EchoGuard(model.apiKey(), listener == null ? null : listener::onReasoningDelta);
         Map<Integer, ToolCallAccumulator> accumulators = new LinkedHashMap<>();
-        String finishReason = "stop";
+        String finishReason = null;
+        boolean done = false;
         try (var reader =
                 new BufferedReader(
                         new InputStreamReader(source, StandardCharsets.UTF_8))) {
@@ -241,16 +242,23 @@ public final class OpenAiCompatibleClient {
                     continue;
                 }
                 if ("[DONE]".equals(data)) {
+                    done = true;
                     break;
                 }
                 JsonNode chunk = JSON.readTree(data);
+                if (chunk.hasNonNull("error") || "error".equals(chunk.path("type").asText()))
+                    throw new IOException("Model stream failed");
                 JsonNode choices = chunk.path("choices");
                 if (!choices.isArray() || choices.isEmpty()) {
                     continue;
                 }
+                // Usage-only chunks may follow the finish reason, additional choices may not.
+                if (!nativeTerminal && finishReason != null)
+                    throw new IOException("Unexpected model output after completion");
                 JsonNode choice = choices.get(0);
                 if (choice.hasNonNull("finish_reason")) {
-                    finishReason = choice.path("finish_reason").asText(finishReason);
+                    String reason = choice.path("finish_reason").textValue();
+                    if (reason != null && !reason.isBlank()) finishReason = reason;
                 }
                 JsonNode delta = choice.path("delta");
                 String reasoningDelta = delta.path("reasoning_content").asText("");
@@ -267,25 +275,34 @@ public final class OpenAiCompatibleClient {
                     textGuard.accept(textDelta);
                 }
                 JsonNode tcDeltas = delta.path("tool_calls");
+                boolean progressed = !reasoningDelta.isEmpty() || !textDelta.isEmpty();
                 if (tcDeltas.isArray()) {
                     for (JsonNode tcDelta : tcDeltas) {
+                        String id = tcDelta.path("id").textValue();
+                        String name = tcDelta.path("function").path("name").textValue();
+                        String arguments = tcDelta.path("function").path("arguments").textValue();
+                        // Index/type placeholders are not progress. Preserve whitespace inside split JSON.
+                        boolean hasId = id != null && !id.isBlank();
+                        boolean hasName = name != null && !name.isBlank();
+                        boolean hasArguments = arguments != null && !arguments.isEmpty();
+                        if (!hasId && !hasName && !hasArguments) continue;
                         int idx = tcDelta.path("index").asInt(0);
-                        ToolCallAccumulator acc =
-                                accumulators.computeIfAbsent(idx, k -> new ToolCallAccumulator());
-                        if (tcDelta.hasNonNull("id") && !tcDelta.path("id").asText().isBlank()) {
-                            acc.id = tcDelta.path("id").asText();
-                        }
-                        JsonNode fn = tcDelta.path("function");
-                        if (fn.hasNonNull("name") && !fn.path("name").asText().isBlank()) {
-                            acc.name.append(fn.path("name").asText());
-                        }
-                        if (fn.hasNonNull("arguments")) {
-                            acc.arguments.append(fn.path("arguments").asText(""));
-                        }
+                        if (!hasId && !hasName && arguments.isBlank() && !accumulators.containsKey(idx)) continue;
+                        var acc = accumulators.computeIfAbsent(idx, k -> new ToolCallAccumulator());
+                        if (hasId) acc.id = id;
+                        if (hasName) acc.name.append(name);
+                        if (hasArguments) acc.arguments.append(arguments);
+                        progressed |= hasId || hasName || hasArguments && !arguments.isBlank();
                     }
                 }
+                if (listener != null && progressed) listener.onProgress();
             }
         }
+        // Ordinary Chat accepts either terminal marker. EOF alone may be a truncated tool call.
+        if (!nativeTerminal && !done && (requireCompleteChat || finishReason == null || finishReason.isBlank()))
+            throw new java.io.EOFException("Incomplete model stream");
+        if (requireCompleteChat) requireChatFinish(finishReason, !accumulators.isEmpty());
+        if (finishReason == null) finishReason = "stop";
         List<ToolCall> calls = new ArrayList<>();
         for (ToolCallAccumulator acc : accumulators.values()) {
             String callId =
@@ -337,6 +354,21 @@ public final class OpenAiCompatibleClient {
 
     public static CompletionResult parseChecked(JsonNode root, String key, StreamListener listener) {
         return parseNonStreaming(checkEcho(root, key), listener);
+    }
+
+    public static CompletionResult parseChecked(JsonNode root, String key, StreamListener listener,
+            boolean requireCompleteChat) throws IOException {
+        if (requireCompleteChat) {
+            if (root.hasNonNull("error")) throw new IOException("Model response failed");
+            var choice = root.at("/choices/0");
+            requireChatFinish(choice.path("finish_reason").textValue(), !choice.at("/message/tool_calls").isEmpty());
+        }
+        return parseChecked(root, key, listener);
+    }
+
+    private static void requireChatFinish(String reason, boolean tools) throws IOException {
+        if (!(tools ? "tool_calls" : "stop").equals(reason))
+            throw new IOException("Incomplete model response");
     }
 
     private static CompletionResult parseNonStreaming(JsonNode root, StreamListener listener) {

@@ -4,6 +4,9 @@ import static io.agentstudio.agent.runtime.gateway.SessionNode.JSON;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.agentstudio.agent.runtime.support.SessionCall;
+import java.io.InterruptedIOException;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -17,6 +20,16 @@ final class TurnFilesTest {
         var context = JSON.createObjectNode().put("runId", UUID.randomUUID().toString());
         context.putArray("attachments").add(file);
         return context;
+    }
+
+    @Test void expiredMediaBudgetStopsBeforeDispatchWithoutShorteningTheTurn() {
+        var node = new SessionNode(Map.of("STUDIO_PLATFORM_RESOURCE_URL", "http://127.0.0.1:1",
+                "STUDIO_PLATFORM_RESOURCE_TOKEN", "x".repeat(32)), "127.0.0.1");
+        var files = new TurnFiles("tenant/space/user", "session", context(file().put("name", "report.pdf")));
+        var call = new SessionCall();
+        assertThrows(InterruptedIOException.class, () -> files.media(node, call, System.nanoTime() - 1));
+        assertEquals(Long.MAX_VALUE, call.deadline());
+        assertFalse(call.cancelled().get());
     }
 
     @Test void admissionExcludesContentAndCannotBeRescopedByModelArguments() {

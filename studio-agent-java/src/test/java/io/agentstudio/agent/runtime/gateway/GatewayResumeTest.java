@@ -3,101 +3,59 @@ package io.agentstudio.agent.runtime.gateway;
 import static io.agentstudio.agent.runtime.gateway.SessionNode.JSON;
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
-import io.agentstudio.agent.model.PinBrokerFixture;
-import io.agentstudio.agent.runtime.gateway.storage.RuntimeJournal;
 import io.agentstudio.agent.runtime.spi.RuntimeAgentSpec;
 import io.agentstudio.agent.runtime.spi.RuntimeChatSession;
 import io.agentstudio.agent.runtime.spi.RuntimeEvent;
 import io.agentstudio.agent.runtime.spi.RuntimeKind;
-import io.agentstudio.agent.runtime.support.PinnedModelResolver;
-import io.agentstudio.agent.runtime.support.StudioMcpToolClient;
-import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.security.SecureRandom;
-import java.sql.Connection;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import org.h2.jdbcx.JdbcDataSource;
-import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
-/**
- * Real gateway + engines, loopback model fixture and a pinned read-only Skill.
- * Default storage is isolated H2. Explicit MySQL + Redis opt-in requires pre-created
- * studio_runtime_test tables and leaves the synthetic sessions for inspection.
- */
-final class GatewayResumeTest {
-    private static final String HOST = "127.0.0.1";
-    private static final String OWNER = "tenant/space/alice";
-    private static final String TOOL = "load_skill_through_path";
-    private static final String GUIDE = "controlled guide revision 7";
-    private static final Set<String> TERMINALS =
-            Set.of("session.run_finished", "session.run_failed", "session.run_cancelled");
-
-    @RegisterExtension final PinBrokerFixture broker = new PinBrokerFixture();
-    private final JdbcDataSource db = new JdbcDataSource();
-    private final byte[] key = new byte[32];
-    private final String mysqlFile = System.getenv("STUDIO_TEST_GATEWAY_MYSQL_FILE");
-    private final String redisFile = System.getenv("STUDIO_TEST_GATEWAY_REDIS_FILE");
-    private final String modelKey = UUID.randomUUID().toString();
-    private final List<JsonNode> requests = new CopyOnWriteArrayList<>();
-
-    private String pin(String origin, String model) throws Exception {
-        var config = JSON.createObjectNode().put("modelName", model).put("baseUrl", origin + "/v1")
-                .put("credentialRef", "FIXTURE");
-        return broker.register(JSON.writeValueAsBytes(config));
-    }
-
-    private RuntimeAgentSpec team(String origin) throws Exception {
-        var roles = JSON.createObjectNode().put("version", 1).put("mode", "react")
-                .put("collaboration", "supervisor").put("decisionType", "llm")
-                .put("decisionModel", pin(origin, "decision")).put("orchestrationModel", pin(origin, "orchestration"))
-                .put("entryMemberKey", "lead").put("timeoutMs", 90000).put("steps", 4);
-        var lead = JSON.createObjectNode().put("name", "Lead").put("model", pin(origin, "lead-model"))
-                .put("system", "Lead instructions").put("maxIters", 4);
-        lead.putArray("skills");
-        lead.putArray("mcpServers");
-        lead.putArray("tools");
-        lead.putObject("definitionFiles");
-        var worker = lead.deepCopy().put("name", "Worker").put("system", "Worker instructions")
-                .put("model", pin(origin, "worker-model"));
-        worker.withArray("skills").addObject().put("type", "workspace").put("id", "g").put("name", "guide")
-                .put("version", "7");
-        worker.putObject("definitionFiles").put("skills/guide/SKILL.md", GUIDE);
-        var group = worker.withArray("tools").addObject().put("type", "agent_toolset");
-        group.putObject("defaultConfig").put("enabled", false).putObject("permissionPolicy").put("type", "deny");
-        group.putArray("configs").addObject().put("name", TOOL).put("enabled", true)
-                .putObject("permissionPolicy").put("type", "always_allow");
-        var team = JSON.createObjectNode().put("schemaVersion", "studio-fixed-team/1")
-                .put("entryMemberKey", "lead").put("timeoutMs", 90000);
-        var members = team.putArray("members");
-        var first = members.addObject().put("key", "lead");
-        first.putArray("allowTargets").add("worker");
-        first.set("definition", lead.deepCopy());
-        var second = members.addObject().put("key", "worker");
-        second.putArray("allowTargets");
-        second.set("definition", worker);
-        lead.putObject("definitionFiles").put("studio/fixed-team.json", team.toString())
-                .put(TeamBinding.FILE, roles.toString());
-        return MultiRuntimeHttpServer.pinnedSpec("tenant", "space", "agent", "notes", "Notes",
-                lead, new java.util.LinkedHashMap<>());
+final class GatewayResumeTest extends GatewayResumeFixture {
+    @ParameterizedTest
+    @EnumSource(RuntimeKind.class)
+    void missingPublishedAttachmentReturnsAnErrorToTheWorkerWithoutAbortingTheTurn(RuntimeKind kind)
+            throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeTrue(mysqlFile == null && redisFile == null);
+        requireNativeWorker(kind);
+        var stub = HttpServer.create(new InetSocketAddress(HOST, 0), 0);
+        stub.createContext("/v1/chat/completions", exchange -> teamModel(exchange, "references/absent.md"));
+        stub.start();
+        String origin = "http://" + HOST + ":" + stub.getAddress().getPort();
+        try (var connection = openLocalDatabase(); var registry = registry(kind, origin)) {
+            var spec = team(origin);
+            registry.registerAgent("tenant", "space", spec, kind.id(), OWNER);
+            var chat = registry.createChat("tenant", "space", spec.id(), "A", kind.id(), OWNER);
+            turn(registry, chat, "private-main-turn", "public-final");
+            assertEquals(4, requests.size());
+            String feedback = requests.get(2).path("messages").toString();
+            assertTrue(feedback.contains("SKILL_FILE_NOT_FOUND"));
+            assertFalse(feedback.contains("skills/guide/") || feedback.contains(GUIDE));
+            assertTrue(requests.get(3).path("messages").toString().contains("worker-result"));
+            var events = registry.eventStore().sessionTranscript(chat.sessionId(), 0);
+            var results = events.stream().filter(e -> "tool.result".equals(e.type())).toList();
+            assertEquals(1, results.size());
+            assertEquals("worker", results.get(0).source());
+            assertEquals("approved", results.get(0).payload().path("toolCallId").asText());
+            assertTrue(results.get(0).payload().path("isError").asBoolean());
+            assertFalse(events.stream().anyMatch(e -> e.payload().toString().contains("absent.md")));
+        } finally {
+            stub.stop(0);
+            Arrays.fill(key, (byte) 0);
+        }
     }
 
     @ParameterizedTest
@@ -105,6 +63,7 @@ final class GatewayResumeTest {
     void routesEachMemberAndToolThroughFrozenModelsKeepingOnlyTheMainCheckpoint(RuntimeKind kind)
             throws Exception {
         org.junit.jupiter.api.Assumptions.assumeTrue(mysqlFile == null && redisFile == null);
+        requireNativeWorker(kind);
         var stub = HttpServer.create(new InetSocketAddress(HOST, 0), 0);
         stub.createContext("/v1/chat/completions", this::teamModel);
         stub.start();
@@ -118,30 +77,39 @@ final class GatewayResumeTest {
                 assertTrue(registration.at("/definition/definitionFiles").isEmpty());
                 chat = registry.createChat("tenant", "space", spec.id(), "A", kind.id(), OWNER);
                 turn(registry, chat, "private-main-turn", "public-final");
-                assertEquals(List.of("orchestration", "decision", "worker-model", "decision", "worker-model",
-                                "decision", "worker-model", "decision", "lead-model", "orchestration"),
+                assertEquals(List.of("lead-model", "worker-model", "worker-model", "lead-model"),
                         requests.stream().map(r -> r.path("model").asText()).toList());
-                assertTrue(requests.get(2).path("tools").toString().contains(TOOL));
-                assertTrue(requests.get(6).path("messages").toString().contains(GUIDE));
-                assertTrue(requests.get(8).path("tools").isEmpty());
-                assertTrue(requests.get(9).path("messages").toString().contains("worker-result"));
+                String tool = switch (kind) {
+                    case AGENTSCOPE -> "agent_spawn";
+                    case GOOGLE_ADK -> "member_0";
+                    case PI -> "subagent";
+                };
+                assertTrue(requests.get(0).path("tools").toString().contains(tool));
+                assertFalse(requests.get(0).path("tools").toString().contains(TOOL));
+                assertTrue(requests.get(1).path("tools").toString().contains(TOOL));
+                assertFalse(requests.get(1).path("tools").toString().contains(tool));
+                String context = requests.get(1).path("messages").toString();
+                assertTrue(context.contains("lookup") && context.contains("Worker instructions"));
+                assertFalse(context.contains("private-main-turn") || context.contains("Lead instructions"));
+                assertTrue(requests.get(2).path("messages").toString().contains(GUIDE));
+                assertTrue(requests.get(3).path("messages").toString().contains("worker-result"));
                 var events = registry.eventStore().sessionTranscript(chat.sessionId(), 0);
                 var calls = events.stream().filter(e -> "tool.call".equals(e.type())).toList();
                 assertEquals(1, calls.size());
                 assertEquals("worker", calls.get(0).source());
                 assertEquals("approved", calls.get(0).payload().path("toolCallId").asText());
-                assertEquals(2, events.stream().filter(e -> "span.agent.start".equals(e.type())).count());
-                assertEquals(4, events.stream().filter(e -> "span.model_request_end".equals(e.type())
+                assertEquals(1, events.stream().filter(e -> "span.agent.start".equals(e.type())).count());
+                assertEquals(0, events.stream().filter(e -> "span.model_request_end".equals(e.type())
                         && "decision".equals(e.payload().path("model_role").asText())).count());
                 assertFalse(events.stream().anyMatch(e -> e.payload().toString().contains("worker-result")
                         || e.payload().toString().contains(GUIDE)));
             }
             try (var registry = registry(kind, origin)) {
                 turn(registry, resolve(registry, chat, spec), "second-turn", "second-final");
-                assertEquals(14, requests.size());
-                String history = requests.get(10).path("messages").toString();
+                assertEquals(5, requests.size());
+                String history = requests.get(4).path("messages").toString();
                 assertTrue(history.contains("private-main-turn") && history.contains("public-final"));
-                assertFalse(history.contains(GUIDE) || history.contains("worker-result"));
+                assertFalse(history.contains(GUIDE) || history.contains("Worker instructions"));
             }
         } finally {
             stub.stop(0);
@@ -149,45 +117,81 @@ final class GatewayResumeTest {
         }
     }
 
-    private void teamModel(HttpExchange exchange) throws IOException {
-        try (exchange) {
-            var input = JSON.readTree(exchange.getRequestBody());
-            requests.add(input);
-            int i = requests.size();
-            var body = JSON.createObjectNode();
-            var choice = body.putArray("choices").addObject();
-            var reply = choice.putObject("message").put("role", "assistant");
-            if (i == 3 || i == 5) {
-                choice.put("finish_reason", "tool_calls");
-                reply.putArray("tool_calls").addObject().put("id", i == 3 ? "rejected" : "approved")
-                        .put("type", "function").putObject("function").put("name", TOOL)
-                        .put("arguments", "{\"skill_name\":\"guide\"}");
-            } else {
-                choice.put("finish_reason", "stop");
-                reply.put("content", switch (i) {
-                    case 1 -> "{\"tasks\":[\"lookup\",\"verify\"]}";
-                    case 2 -> "{\"choice\":\"worker\"}";
-                    case 4 -> "{\"choice\":\"RETHINK\"}";
-                    case 6 -> "{\"choice\":\"call_1_" + TOOL + "\"}";
-                    case 7 -> "worker-result";
-                    case 8, 12 -> "{\"choice\":\"lead\"}";
-                    case 9, 13 -> "lead-result";
-                    case 10 -> "public-final";
-                    case 11 -> "{\"tasks\":[\"review\"]}";
-                    case 14 -> "second-final";
-                    default -> "unexpected";
-                });
+    @ParameterizedTest
+    @EnumSource(RuntimeKind.class)
+    void privateDebugDetailsFollowTheDelegationAndNeverAppearInOrdinaryHistory(RuntimeKind kind) throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeTrue(mysqlFile == null && redisFile == null);
+        requireNativeWorker(kind);
+        var stub = HttpServer.create(new InetSocketAddress(HOST, 0), 0);
+        stub.createContext("/v1/chat/completions", this::teamModel);
+        stub.start();
+        String origin = "http://" + HOST + ":" + stub.getAddress().getPort();
+        String control = UUID.randomUUID().toString(), internal = UUID.randomUUID().toString();
+        var access = RuntimeAccess.load(HOST, Map.of("STUDIO_AGENT_RUNTIME_TOKEN", control,
+                "STUDIO_AGENT_RUNTIME_INTERNAL_TOKEN", internal));
+        try (var connection = openLocalDatabase(); var registry = registry(kind, origin);
+                var gateway = new MultiRuntimeHttpServer(HOST, 0, registry, access)) {
+            gateway.start();
+            var spec = team(origin);
+            registry.registerAgent("tenant", "space", spec, kind.id(), OWNER);
+            var chat = registry.createChat("tenant", "space", spec.id(), "A", kind.id(), OWNER);
+            String base = "http://" + HOST + ":" + gateway.port() + "/internal/isolated/api/";
+            var client = HttpClient.newHttpClient();
+            var post = HttpRequest.newBuilder(URI.create(base + "v1/chats/" + chat.chatId() + "/turns?tenant=tenant&namespace=space"))
+                    .timeout(Duration.ofSeconds(10)).header("Authorization", "Bearer " + control)
+                    .header("X-Studio-Owner", OWNER).header("Content-Type", "application/json");
+            var body = JSON.createObjectNode().put("message", "private-main-turn").put("debugCapture", true);
+            submitVersion(client, post, body, 400);
+            body.put("expectedAgentId", spec.id());
+            submitVersion(client, post, body.deepCopy().put("debugCapture", "true"), 400);
+            assertTrue(registry.eventStore().list(chat.sessionId(), 0, 10).isEmpty());
+            var receipt = submitVersion(client, post, body, 202);
+            awaitTurn(registry, chat, receipt, "public-final");
+            String history = base + "sessions/" + chat.sessionId() + "/events?after=0&debug_run=";
+            var read = HttpRequest.newBuilder(URI.create(history + receipt.path("runId").asText()))
+                    .timeout(Duration.ofSeconds(10)).header("X-Builder-Internal-Token", internal)
+                    .header("X-Builder-Internal-User", "namespace:tenant:space").header("X-Studio-Owner", OWNER);
+            var handler = HttpResponse.BodyHandlers.ofString();
+            var transcript = client.send(read.build(), handler);
+            assertEquals(200, transcript.statusCode());
+            assertTrue(transcript.body().contains("debugDetails"));
+            assertFalse(transcript.body().contains("agent.output.delta"));
+            assertEquals(404, client.send(read.copy().setHeader("X-Studio-Owner", "tenant/space/bob").build(), handler).statusCode());
+            assertEquals(400, client.send(read.copy().uri(URI.create(history + "0-0-0-0-0")).build(), handler).statusCode());
+            var other = client.send(read.copy().uri(URI.create(history + UUID.randomUUID())).build(), handler);
+            assertEquals(200, other.statusCode());
+            assertFalse(other.body().contains("debugDetails"));
+            var journal = registry.historyStore();
+            var events = journal.page(chat.sessionId(), 0, 1000, false, receipt.path("runId").asText()).events();
+            var model = events.stream().filter(e -> "span.model_request_end".equals(e.type())).toList();
+            assertEquals(4, model.size());
+            for (var call : model) {
+                assertTrue(call.payload().at("/debugDetails/request").asText().contains("messages"));
+                assertTrue(call.payload().at("/debugDetails/response").asText().contains("finishReason"));
+                assertFalse(call.payload().toString().contains(modelKey));
             }
-            var bytes = JSON.writeValueAsBytes(body);
-            exchange.getResponseHeaders().set("Content-Type", "application/json");
-            exchange.sendResponseHeaders(200, bytes.length);
-            exchange.getResponseBody().write(bytes);
+            var tool = events.stream().filter(e -> "tool.call".equals(e.type())).findFirst().orElseThrow();
+            assertEquals(1, tool.payload().path("iteration").asInt());
+            assertEquals(model.get(1).payload().get("request_id"), tool.payload().get("execution_request_id"));
+            assertTrue(tool.payload().at("/debugDetails/input").asText().contains("guide"));
+            assertTrue(events.stream().anyMatch(e -> "tool.result".equals(e.type())
+                    && e.payload().at("/debugDetails/output").asText().contains(GUIDE)));
+            assertTrue(events.stream().anyMatch(e -> "span.agent.end".equals(e.type())
+                    && "worker-result".equals(e.payload().at("/debugDetails/output").asText())));
+            assertTrue(model.get(3).payload().at("/debugDetails/request").asText().contains("worker-result"));
+            for (var page : List.of(journal.page(chat.sessionId(), 0, 1000, false),
+                    journal.page(chat.sessionId(), 0, 1000, true),
+                    journal.page(chat.sessionId(), 0, 1000, false, UUID.randomUUID().toString())))
+                assertFalse(page.events().stream().anyMatch(e -> e.payload().has("debugDetails")));
+        } finally {
+            stub.stop(0);
+            Arrays.fill(key, (byte) 0);
         }
     }
 
     @ParameterizedTest
     @EnumSource(RuntimeKind.class)
-    void singleMemberToolDecisionPreservesOnlyItsExecutorsResponsesContinuation(RuntimeKind kind)
+    void singleMemberKeepsOnlyItsOwnResponsesContinuation(RuntimeKind kind)
             throws Exception {
         org.junit.jupiter.api.Assumptions.assumeTrue(mysqlFile == null && redisFile == null);
         var stub = HttpServer.create(new InetSocketAddress(HOST, 0), 0);
@@ -196,19 +200,14 @@ final class GatewayResumeTest {
                 var request = JSON.readTree(exchange.getRequestBody());
                 requests.add(request);
                 var response = JSON.createObjectNode();
-                if ("decision".equals(request.path("model").asText())) {
-                    response.putArray("choices").addObject().put("finish_reason", "stop")
-                            .putObject("message").put("role", "assistant").put("content", "call_1_" + TOOL);
+                var output = response.put("status", "completed").putArray("output");
+                if (requests.size() == 1) {
+                    output.addObject().put("type", "reasoning").put("encrypted_content", "fixture-opaque");
+                    output.addObject().put("type", "function_call").put("name", TOOL).put("call_id", "lookup")
+                            .put("arguments", "{\"skill_name\":\"guide\"}");
                 } else {
-                    var output = response.put("status", "completed").putArray("output");
-                    if (requests.size() == 1) {
-                        output.addObject().put("type", "reasoning").put("encrypted_content", "fixture-opaque");
-                        output.addObject().put("type", "function_call").put("name", TOOL).put("call_id", "lookup")
-                                .put("arguments", "{\"skill_name\":\"guide\"}");
-                    } else {
-                        output.addObject().put("type", "message").putArray("content").addObject()
-                                .put("type", "output_text").put("text", "completed");
-                    }
+                    output.addObject().put("type", "message").putArray("content").addObject()
+                            .put("type", "output_text").put("text", "completed");
                 }
                 var bytes = JSON.writeValueAsBytes(response);
                 exchange.getResponseHeaders().set("Content-Type", "application/json");
@@ -232,10 +231,9 @@ final class GatewayResumeTest {
             registry.registerAgent("tenant", "space", spec, kind.id(), OWNER);
             var chat = registry.createChat("tenant", "space", spec.id(), "guide", kind.id(), OWNER);
             turn(registry, chat, "read the guide", "completed");
-            assertEquals(List.of("execution", "decision", "execution"),
+            assertEquals(List.of("execution", "execution"),
                     requests.stream().map(r -> r.path("model").asText()).toList());
-            assertFalse(requests.get(1).toString().contains("fixture-opaque"));
-            String continuation = requests.get(2).path("input").toString();
+            String continuation = requests.get(1).path("input").toString();
             assertTrue(continuation.contains("fixture-opaque") && continuation.contains(GUIDE));
             assertFalse(registry.eventStore().sessionTranscript(chat.sessionId(), 0).stream()
                     .anyMatch(e -> e.payload().toString().contains("fixture-opaque")));
@@ -362,26 +360,6 @@ final class GatewayResumeTest {
             stub.stop(0);
             Arrays.fill(key, (byte) 0);
         }
-    }
-
-    private static JsonNode submitVersion(HttpClient client, HttpRequest.Builder post, JsonNode turn, int status)
-            throws Exception {
-        var request = post.copy().POST(HttpRequest.BodyPublishers.ofString(turn.toString())).build();
-        var response = client.send(request, HttpResponse.BodyHandlers.ofString());
-        assertEquals(status, response.statusCode());
-        assertFalse(response.body().contains("application_version_id"));
-        return JSON.readTree(response.body());
-    }
-
-    private static JsonNode hook(HttpClient client, URI uri, String control, String owner,
-            String payload, int status) throws Exception {
-        var req = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(5));
-        if (control != null) req.header("Authorization", "Bearer " + control);
-        if (owner != null) req.header("X-Studio-Owner", owner);
-        if (payload != null) req.header("Content-Type", "application/json").PUT(HttpRequest.BodyPublishers.ofString(payload));
-        var response = client.send(req.build(), HttpResponse.BodyHandlers.ofString());
-        assertEquals(status, response.statusCode());
-        return JSON.readTree(response.body());
     }
 
     @org.junit.jupiter.api.Test
@@ -802,207 +780,6 @@ final class GatewayResumeTest {
         } finally {
             stub.stop(0);
             Arrays.fill(key, (byte) 0);
-        }
-    }
-
-    private static void assertHttpHistory(RuntimeRegistry registry, RuntimeChatSession chat) throws Exception {
-        String token = UUID.randomUUID().toString();
-        String internalToken = UUID.randomUUID().toString();
-        var access = RuntimeAccess.load(HOST, Map.of("STUDIO_AGENT_RUNTIME_TOKEN", token,
-                "STUDIO_AGENT_RUNTIME_INTERNAL_TOKEN", internalToken));
-        try (var server = new MultiRuntimeHttpServer(HOST, 0, registry, access)) {
-            server.start();
-            String base = "http://" + HOST + ":" + server.port() + "/internal/isolated/api/v1/sessions/"
-                    + chat.sessionId() + "/";
-            String query = "?tenant=tenant&namespace=space&limit=2";
-            var client = java.net.http.HttpClient.newHttpClient();
-            var request = java.net.http.HttpRequest.newBuilder().header("Authorization", "Bearer " + token)
-                    .header("X-Studio-Owner", OWNER).timeout(java.time.Duration.ofSeconds(10));
-            var handler = java.net.http.HttpResponse.BodyHandlers.ofString();
-            var cursor = java.net.URI.create(base + "cursor?tenant=tenant&namespace=space");
-            var latest = client.send(request.uri(cursor).build(), handler);
-            assertEquals(200, latest.statusCode());
-            var head = JSON.readTree(latest.body());
-            assertEquals(chat.sessionId(), head.path("sessionId").asText());
-            assertEquals(registry.eventStore().list(chat.sessionId(), 0, 100).size(),
-                    head.get("lastSequence").asLong());
-            assertEquals(404, client.send(request.copy().setHeader("X-Studio-Owner",
-                    "tenant/space/bob").build(), handler).statusCode());
-            String messages = base + "messages" + query;
-            var page = client.send(request.uri(java.net.URI.create(messages)).build(), handler);
-            assertEquals(200, page.statusCode());
-            assertEquals("no-store", page.headers().firstValue("Cache-Control").orElseThrow());
-            var body = JSON.readTree(page.body());
-            assertEquals(2, body.path("messages").size());
-            assertEquals("answer-3", body.at("/messages/0/payload/text").asText());
-            assertEquals("third", body.at("/messages/1/payload/text").asText());
-            long before = body.get("nextBefore").longValue();
-            assertEquals(body.at("/messages/1/seq").longValue(), before);
-            page = client.send(request.uri(java.net.URI.create(messages + "&before=" + before)).build(), handler);
-            assertEquals("second", JSON.readTree(page.body()).at("/messages/1/payload/text").asText());
-            var events = client.send(request.uri(java.net.URI.create(base + "events" + query)).build(), handler);
-            assertEquals(2, JSON.readTree(events.body()).path("events").size());
-            assertEquals("2", events.headers().firstValue("X-Studio-Next-After").orElseThrow());
-            String history = base.replace("/api/v1/", "/api/") + "events?after=0";
-            var internal = java.net.http.HttpRequest.newBuilder().timeout(java.time.Duration.ofSeconds(10))
-                    .header("X-Builder-Internal-Token", internalToken)
-                    .header("X-Builder-Internal-User", "namespace:tenant:space")
-                    .header("X-Studio-Owner", OWNER);
-            var transcript = client.send(internal.uri(java.net.URI.create(history)).build(), handler);
-            var previews = client.send(internal.uri(java.net.URI.create(history + "&reply_preview=true")).build(), handler);
-            assertEquals(200, transcript.statusCode());
-            assertEquals(200, previews.statusCode());
-            var ordinary = JSON.readTree(transcript.body());
-            var complete = JSON.readTree(previews.body());
-            assertTrue(ordinary.isArray() && complete.isArray());
-            assertEquals(head.get("lastSequence").asLong(), complete.size());
-            assertTrue(complete.size() > ordinary.size());
-            int index = 0;
-            for (var event : complete) {
-                if (!"agent.output.delta".equals(event.path("type").asText()))
-                    assertEquals(ordinary.get(index++), event);
-            }
-            assertEquals(ordinary.size(), index);
-            assertEquals(404, client.send(internal.copy().setHeader("X-Studio-Owner", "tenant/space/bob")
-                    .build(), handler).statusCode());
-            request.uri(java.net.URI.create(messages));
-            for (String owner : List.of("tenant/space/bob", "tenant/other/alice", "other/space/alice"))
-                assertEquals(404, client.send(request.setHeader("X-Studio-Owner", owner).build(), handler).statusCode());
-        }
-    }
-
-    private Connection openLocalDatabase() throws Exception {
-        new SecureRandom().nextBytes(key);
-        db.setURL("jdbc:h2:mem:resume_" + UUID.randomUUID() + ";MODE=MySQL");
-        var connection = db.getConnection();
-        try (var statement = connection.createStatement();
-                var schema = getClass().getResourceAsStream("/db/runtime/schema.sql")) {
-            var ddl = new String(schema.readAllBytes(), StandardCharsets.UTF_8)
-                    .replace("ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin", "");
-            for (String sql : ddl.split(";")) if (!sql.isBlank()) statement.execute(sql);
-            return connection;
-        } catch (Exception failure) {
-            connection.close();
-            throw failure;
-        }
-    }
-
-    private GatewayPersistence storage() {
-        if (mysqlFile == null) return new GatewayPersistence(new RuntimeJournal(db, key, 1), null, null);
-        var config = GatewayPersistence.config(mysqlFile,
-                Set.of("jdbcUrl", "username", "password", "keyBase64", "workerId"));
-        if (!config.path("jdbcUrl").asText().matches(
-                "jdbc:mysql://[A-Za-z0-9.-]+:[0-9]{1,5}/studio_runtime_test[?]sslMode=(VERIFY_IDENTITY|REQUIRED)")) {
-            throw new IllegalArgumentException("Gateway tests require studio_runtime_test");
-        }
-        return GatewayPersistence.open(Map.of(
-                "STUDIO_ENV", System.getenv().getOrDefault("STUDIO_ENV", ""),
-                "STUDIO_RUNTIME_STORAGE_FILE", mysqlFile, "STUDIO_RUNTIME_REDIS_FILE", redisFile));
-    }
-
-    private RuntimeRegistry registry(RuntimeKind kind, String origin, RuntimeKind... additional) throws Exception {
-        var env = Map.of("STUDIO_ENV", "test", "STUDIO_MODEL_APPROVED_FIXTURE_ENDPOINT", origin + "/v1",
-                "STUDIO_MODEL_UPSTREAM_FIXTURE", modelKey);
-        var node = new SessionNode(env, HOST);
-        var approved = Set.of(origin + "/v1");
-        var pins = new PinnedModelResolver(approved, broker.environment(env::get));
-        var grants = new SessionPermissions(pins, new StudioMcpToolClient(origin), approved, node);
-        String sdk = System.getenv("STUDIO_TEST_PI_SDK_DIR");
-        var enabled = java.util.EnumSet.of(kind, additional);
-        var engines = new java.util.ArrayList<io.agentstudio.agent.runtime.spi.AgentRuntimeEngine>();
-        for (var runtime : enabled) {
-            var pi = runtime == RuntimeKind.PI && sdk != null
-                    ? PiNativeWorker.configured(Map.of("STUDIO_PI_NODE", System.getenv("STUDIO_TEST_PI_NODE"),
-                            "STUDIO_PI_SDK_DIR", sdk)) : null;
-            var local = new IsolatedRuntimeEngine(runtime, node, grants, pi, pi != null);
-            if (pi != null) assertEquals(RuntimeKind.NATIVE_PI, local.engineId());
-            engines.add(local);
-        }
-        return new RuntimeRegistry(kind, enabled, engines, storage());
-    }
-
-    private static RuntimeChatSession resolve(RuntimeRegistry registry, RuntimeChatSession chat,
-            RuntimeAgentSpec spec) throws Exception {
-        rejectOtherOwners(registry, chat);
-        var resumed = registry.resolve(chat.chatId(), OWNER, true);
-        assertEquals(chat, resumed);
-        assertEquals(spec, registry.sessionSpec(resumed));
-        assertEquals(chat, registry.resolveRuntime(chat.runtimeSessionId(), OWNER));
-        rejectOtherOwners(registry, chat);
-        return resumed;
-    }
-
-    private static void rejectOtherOwners(RuntimeRegistry registry, RuntimeChatSession chat) throws Exception {
-        for (String owner : List.of("tenant/space/bob", "tenant/other/alice", "other/space/alice")) {
-            assertNull(registry.resolve(chat.chatId(), owner, true));
-            assertNull(registry.resolveRuntime(chat.runtimeSessionId(), owner));
-        }
-    }
-
-    private static void turn(RuntimeRegistry registry, RuntimeChatSession chat,
-            String input, String answer) throws Exception {
-        var events = registry.eventStore();
-        var receipt = registry.engine(chat.runtimeKind()).submitTurn(chat, registry.sessionSpec(chat), input, events);
-        awaitTurn(registry, chat, receipt, answer);
-    }
-
-    private static void awaitTurn(RuntimeRegistry registry, RuntimeChatSession chat,
-            JsonNode receipt, String answer) throws Exception {
-        var events = registry.eventStore();
-        var run = receipt.path("runId").asText();
-        var done = new CompletableFuture<RuntimeEvent>();
-        try (var subscription = events.subscribe(chat.sessionId(), receipt.path("inputEventSeq").asLong(), event -> {
-            if (run.equals(event.runId()) && TERMINALS.contains(event.type())) done.complete(event);
-        })) {
-            var terminal = done.get(90, TimeUnit.SECONDS);
-            assertEquals("session.run_finished", terminal.type());
-            assertEquals(answer, terminal.payload().path("output").asText());
-        }
-    }
-
-    private static void assertHistory(JsonNode messages, List<String> inputs) throws Exception {
-        var history = new java.util.ArrayList<JsonNode>();
-        messages.forEach(message -> {
-            if (!"system".equals(message.path("role").asText())) history.add(message);
-        });
-        assertEquals(inputs.size() * 2 + 1, history.size());
-        assertEquals("first", history.get(0).path("content").asText());
-        JsonNode call = history.get(1).at("/tool_calls/0");
-        assertEquals(TOOL, call.at("/function/name").asText());
-        assertEquals("guide", JSON.readTree(call.at("/function/arguments").asText()).path("skill_name").asText());
-        assertEquals("read-1", call.path("id").asText());
-        assertEquals("read-1", history.get(2).path("tool_call_id").asText());
-        assertTrue(history.get(2).path("content").asText().contains(GUIDE));
-        for (int i = 1; i < inputs.size(); i++) {
-            assertEquals("answer-" + i, history.get(2 * i + 1).path("content").asText());
-            assertEquals(inputs.get(i), history.get(2 * i + 2).path("content").asText());
-        }
-    }
-
-    private void model(HttpExchange exchange) throws IOException {
-        try (exchange) {
-            if (!"POST".equals(exchange.getRequestMethod())
-                    || !("Bearer " + modelKey).equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
-                exchange.sendResponseHeaders(403, -1);
-                return;
-            }
-            var input = JSON.readTree(exchange.getRequestBody());
-            requests.add(input.path("messages"));
-            var body = JSON.createObjectNode();
-            var choice = body.putArray("choices").addObject();
-            var reply = choice.putObject("message").put("role", "assistant");
-            if (requests.size() == 1) {
-                choice.put("finish_reason", "tool_calls");
-                reply.putArray("tool_calls").addObject().put("id", "read-1").put("type", "function")
-                        .putObject("function").put("name", TOOL).put("arguments", "{\"skill_name\":\"guide\"}");
-            } else {
-                choice.put("finish_reason", "stop");
-                reply.put("content", "answer-" + (requests.size() - 1));
-            }
-            byte[] bytes = JSON.writeValueAsBytes(body);
-            exchange.getResponseHeaders().set("Content-Type", "application/json");
-            exchange.sendResponseHeaders(200, bytes.length);
-            exchange.getResponseBody().write(bytes);
         }
     }
 }

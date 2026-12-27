@@ -23,8 +23,12 @@ class TurnPythonTest {
     static final String CODE = "  # 脚本样例\nprint(123)\n";
 
     static RuntimeAgentSpec spec(String agent, String model, List<RuntimeAgentSpec.McpServerSpec> servers) {
+        return spec(agent, model, servers, 4);
+    }
+
+    static RuntimeAgentSpec spec(String agent, String model, List<RuntimeAgentSpec.McpServerSpec> servers, int budget) {
         return new RuntimeAgentSpec("agent", "tenant", "space", agent, "Test", model,
-                "Stay scoped", 4, "", List.of(), servers, Map.of(), null);
+                "Stay scoped", budget, "", List.of(), servers, Map.of(), null);
     }
 
     static ObjectNode grant(String id, String mode) {
@@ -46,6 +50,42 @@ class TurnPythonTest {
     private final TurnFiles files = new TurnFiles(OWNER, SESSION, null);
     private final SessionCall transport = new SessionCall();
     private final InMemoryEventStore events = new InMemoryEventStore();
+
+    @Test void fileHintsAreScopedToAnAuthorizedModelRequestAndDoNotModifyHistory() {
+        var grant = grant(id,"auto").put("stepLimit",6).put("workspace",true);
+        var context = JSON.createObjectNode().put("runId",id);
+        context.putArray("attachments").addObject().put("id",uuid()).put("name","table.csv")
+                .put("size",20).put("sha256","e".repeat(64));
+        var auth = TurnPython.parse(grant, spec, OWNER, node, context);
+        var scoped = new TurnFiles(OWNER, SESSION, context);
+        var input = scoped.workerMessage("sum",auth);
+        assertEquals("sum", input);
+        var messages = List.of(io.agentstudio.agent.runtime.support.OpenAiCompatibleClient.ChatMessage.user(input));
+        assertSame(messages, scoped.forModel(messages,List.of(),auth));
+        var result = scoped.forModel(messages,List.of(TurnPython.definition()),auth);
+        assertTrue(result.get(0).content().contains("table.csv"));
+        assertFalse(result.get(0).content().contains("e".repeat(64)));
+        assertEquals("sum", messages.get(0).content());
+        assertThrows(IllegalArgumentException.class, () -> TurnPython.parse(grant.put("stepLimit",7),spec,OWNER,node,context));
+        assertThrows(IllegalArgumentException.class, () -> TurnPython.parse(grant.put("stepLimit",6)
+                .put("workspace","yes"),spec,OWNER,node,context));
+    }
+
+    @Test void programsAreScopedToTheTurnAndUnknownOrDuplicateLanguagesFailClosed() {
+        var context = grant(id, "auto");
+        context.putArray("languages").add("shell").add("java");
+        var turn = TurnPython.parse(context, spec, OWNER, node, null);
+        assertTrue(TurnPython.visible("studio_java",turn));
+        assertTrue(TurnPython.visible("studio_shell",turn));
+        assertFalse(TurnPython.visible("studio_python",turn));
+        assertFalse(TurnPython.visible("studio_node",turn));
+        assertFalse(TurnPython.visible("studio_shell",null));
+        for (String invalid : List.of("bash", "java")) {
+            var bad = context.deepCopy();
+            bad.withArray("languages").add(invalid);
+            assertThrows(IllegalArgumentException.class, () -> TurnPython.parse(bad, spec, OWNER, node, null));
+        }
+    }
 
     @Test void rejectsUnscopedAndMalformedGrantsBeforeAWorkerStarts() {
         var context = grant(id, "auto");
@@ -96,16 +136,19 @@ class TurnPythonTest {
         assertThrows(SecurityException.class, () -> ordinary.catalog(frozen));
     }
 
+    private int dispatches;
+
     private String invoke(TurnPython grant, long timeout) throws Exception {
         var args = JSON.createObjectNode().put("code", CODE);
         return grant.invoke(OWNER, SESSION, new ToolCall("call", TurnPython.NAME, args.toString()), args,
-                node, events, transport, files, timeout);
+                node, events, transport, files, timeout, () -> dispatches++);
     }
 
     @Test void expiryAndCancellationPreventApprovalAndLateDispatch() {
         var context = grant(id, "auto");
         var turn = TurnPython.parse(context, spec, OWNER, node, null);
         assertThrows(TimeoutException.class, () -> invoke(turn, 25));
+        assertEquals(0, dispatches);
         var event = events.list(SESSION, 0, 1).get(0);
         assertEquals("session.requires_action", event.type());
         assertThrows(TurnPython.Stale.class,

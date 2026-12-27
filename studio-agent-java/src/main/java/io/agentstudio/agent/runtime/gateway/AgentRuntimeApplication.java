@@ -64,6 +64,11 @@ public class AgentRuntimeApplication {
     }
 
     @Bean
+    org.springframework.beans.factory.DisposableBean modelGatewayConnection() {
+        return io.agentstudio.contracts.model.GatewayInterceptor.SHARED::close;
+    }
+
+    @Bean
     ApplicationRunner runtimeGatewayListener(MultiRuntimeHttpServer server, RuntimeConfig config) {
         return args -> {
             server.start();

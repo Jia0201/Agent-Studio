@@ -11,6 +11,7 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DuplicateKeyException;
 
 import java.math.BigDecimal;
+import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Instant;
 
@@ -25,14 +26,19 @@ final class RuntimeCompactionStore {
         this.ids = ids;
     }
 
-    RuntimeJournal.CompactionSwitch readSwitch(byte[] workspaceHash) throws Exception {
-        try {
-            var policy = orm.mapper(CompactionPolicyMapper.class).findByWorkspace(workspaceHash);
-            return new RuntimeJournal.CompactionSwitch(policy == null || policy.enabled == null || policy.enabled != 0, true);
-        } catch (DataAccessException e) {
-            if (isTableMissing(e)) return new RuntimeJournal.CompactionSwitch(true, false);
-            throw e;
+    // A missing policy table must never silently turn compaction back on.
+    static Void requireSchema(Connection connection) throws SQLException {
+        try (var statement = connection.createStatement()) {
+            statement.executeQuery("SELECT id,workspace_hash,enabled,revision FROM runtime_compaction_policy LIMIT 0").close();
+            statement.executeQuery("SELECT id,workspace_hash,session_key,run_id,engine_kind,create_time"
+                    + " FROM runtime_compaction_record LIMIT 0").close();
         }
+        return null;
+    }
+
+    RuntimeJournal.CompactionSwitch readSwitch(byte[] workspaceHash) {
+        var policy = orm.mapper(CompactionPolicyMapper.class).findByWorkspace(workspaceHash);
+        return new RuntimeJournal.CompactionSwitch(policy == null || policy.enabled != 0, true);
     }
 
     JsonNode updatePolicy(byte[] workspaceHash, boolean enabled, long revision) throws Exception {
@@ -101,16 +107,6 @@ final class RuntimeCompactionStore {
 
     private static String utcTime(BigDecimal seconds) {
         return Instant.ofEpochMilli(seconds.movePointRight(3).longValueExact()).toString();
-    }
-
-    private static boolean isTableMissing(Throwable error) {
-        for (Throwable cur = error; cur != null; cur = cur.getCause()) {
-            if (cur instanceof SQLException sql
-                    && ("42S02".equals(sql.getSQLState()) || "42S04".equals(sql.getSQLState()))) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static boolean isDuplicateKey(Throwable error) {

@@ -90,7 +90,7 @@ public enum RuntimeKind {
         }
         String normalized = raw.trim().toLowerCase(Locale.ROOT);
         return switch (normalized) {
-            case "agentscope", "agent-scope", "agentscope-service-java-2.0.4",
+            case "agentscope", "agent-scope",
                     "agentscope-service-java-2.0.5" -> AGENTSCOPE;
             case "pi", "pi-agent", "pi-mono", "pi-mono-java", "pi-agent-java-0.1.0" -> PI;
             case "google-adk", "adk", "adk-java", "google_adk", "google-adk-java-1.16.0" -> GOOGLE_ADK;

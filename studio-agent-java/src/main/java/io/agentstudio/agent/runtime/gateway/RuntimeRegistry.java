@@ -13,6 +13,7 @@ import io.agentstudio.agent.runtime.spi.RuntimeKind;
 import io.agentstudio.agent.runtime.spi.RuntimeEventSink;
 import io.agentstudio.agent.runtime.gateway.storage.RuntimeJournal;
 import io.agentstudio.agent.runtime.support.InMemoryEventStore;
+import io.agentstudio.agent.runtime.support.StudioMcpToolClient;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -43,7 +44,9 @@ public final class RuntimeRegistry implements AutoCloseable {
     private final AtomicReference<RuntimeKind> activeRuntime;
     private final Map<String, RuntimeKind> agentBindings = new ConcurrentHashMap<>();
     private final Map<String, RuntimeAgentSpec> registeredAgents = new ConcurrentHashMap<>();
-    private record IsolationBinding(String owner, RuntimeKind runtime, RuntimeAgentSpec spec) {}
+    private record IsolationBinding(String owner, RuntimeKind runtime, RuntimeAgentSpec spec, String ref) {
+        @Override public String toString() { return "IsolationBinding[protected]"; }
+    }
     private final Map<String, IsolationBinding> frozen = new ConcurrentHashMap<>();
     // Changes whenever the in-memory registry is replaced. No user or agent information.
     private final String registrationEpoch = UUID.randomUUID().toString();
@@ -71,6 +74,7 @@ public final class RuntimeRegistry implements AutoCloseable {
     private final ScheduledExecutorService reaper;
     private final RuntimeEventSink eventStore;
     private final GatewayPersistence persistence;
+    private final StudioMcpToolClient mcp;
 
     public RuntimeRegistry(
             RuntimeKind startupDefaultRuntime,
@@ -81,6 +85,12 @@ public final class RuntimeRegistry implements AutoCloseable {
 
     RuntimeRegistry(RuntimeKind startupDefaultRuntime, Set<RuntimeKind> enabledRuntimes,
             List<AgentRuntimeEngine> engineList, GatewayPersistence persistence) {
+        this(startupDefaultRuntime, enabledRuntimes, engineList, persistence, null);
+    }
+
+    RuntimeRegistry(RuntimeKind startupDefaultRuntime, Set<RuntimeKind> enabledRuntimes,
+            List<AgentRuntimeEngine> engineList, GatewayPersistence persistence, StudioMcpToolClient mcp) {
+        this.mcp = mcp;
         this.persistence = persistence;
         this.eventStore = persistence == null ? new InMemoryEventStore() : persistence;
         this.startupDefaultRuntime = startupDefaultRuntime;
@@ -99,13 +109,15 @@ public final class RuntimeRegistry implements AutoCloseable {
             String mode = engine instanceof IsolatedRuntimeEngine scoped ? scoped.sessionMode() : "off";
             if (!sessionMode().equals(mode)) throw new IllegalArgumentException("Inconsistent session mode");
         }
-        if ("execution".equals(sessionMode())) {
+        if (engines.get(startupDefaultRuntime) instanceof IsolatedRuntimeEngine scoped
+                && "execution".equals(scoped.sessionMode())) {
             reaper = Executors.newSingleThreadScheduledExecutor(task -> {
                 var thread = new Thread(task, "studio-idle-conversations");
                 thread.setDaemon(true);
                 return thread;
             });
-            reaper.scheduleWithFixedDelay(() -> expireIdle(System.nanoTime()), 1, 1, TimeUnit.MINUTES);
+            int interval = scoped.sessionScanSeconds();
+            reaper.scheduleWithFixedDelay(() -> expireIdle(System.nanoTime()), interval, interval, TimeUnit.SECONDS);
         } else reaper = null;
     }
 
@@ -373,18 +385,21 @@ public final class RuntimeRegistry implements AutoCloseable {
     JsonNode registerAgent(String tenant, String namespace, RuntimeAgentSpec spec,
             String explicitRuntime, String owner) throws Exception {
         RuntimeKind target = resolveRuntimeForAgent(spec.id(), explicitRuntime);
+        if (!scopedSessions() && SessionPermissions.modelPins(spec) != null)
+            throw new IllegalArgumentException("Model pins require scoped registration");
         if (scopedSessions()) {
             if (owner == null || !spec.id().matches("[a-zA-Z0-9_-]{1,128}")
                     || explicitRuntime == null || explicitRuntime.isBlank())
                 throw new IllegalArgumentException("Sandbox requires a fixed runtime");
             checkWorkspace(tenant, namespace, spec.workspaceId(), owner);
             var scoped = (IsolatedRuntimeEngine) engine(target);
-            var result = scoped.registerAgent(tenant, namespace, spec);
+            var result = (ObjectNode) scoped.registerAgent(tenant, namespace, spec);
             String key = agentScopeKey(tenant, namespace, spec.id());
-            var binding = new IsolationBinding(owner, target, spec);
-            var previous = frozen.putIfAbsent(key, binding);
-            if (previous != null && !previous.equals(binding))
+            var binding = frozen.computeIfAbsent(key, ignored -> new IsolationBinding(owner, target, spec,
+                    spec.agentKey().startsWith("studio-builder-") ? null : UUID.randomUUID().toString()));
+            if (!binding.owner().equals(owner) || binding.runtime() != target || !binding.spec().equals(spec))
                 throw new IllegalArgumentException("Cannot change a frozen agent");
+            if (binding.ref() != null) result.put("registrationRef", binding.ref());
             return result;
         }
         // Explicitly pinned applications must reach their real control plane. Only unpinned
@@ -459,6 +474,11 @@ public final class RuntimeRegistry implements AutoCloseable {
         return binding != null && binding.owner().equals(owner) ? binding.runtime() : null;
     }
 
+    String registrationRef(String tenant, String namespace, String agentId, String owner) {
+        var binding = frozen.get(agentScopeKey(tenant, namespace, agentId));
+        return binding != null && binding.owner().equals(owner) ? binding.ref() : null;
+    }
+
     public RuntimeChatSession createChat(
             String tenant,
             String namespace,
@@ -471,28 +491,79 @@ public final class RuntimeRegistry implements AutoCloseable {
 
     RuntimeChatSession createChat(String tenant, String namespace, String agentId,
             String title, String explicitRuntime, String owner) throws Exception {
-        RuntimeAgentSpec spec = findAgentSpec(tenant, namespace, agentId);
-        if (spec == null) {
-            throw new IllegalArgumentException("Agent not registered: " + agentId);
-        }
+        return createChat(tenant, namespace, agentId, title, explicitRuntime, owner, null);
+    }
+
+    static final class DuplicateChat extends IllegalStateException {}
+
+    RuntimeChatSession createChat(String tenant, String namespace, String agentId,
+            String title, String explicitRuntime, String owner, JsonNode registration) throws Exception {
         RuntimeKind chosen = resolveRuntimeForAgent(agentId, explicitRuntime);
-        if (scopedSessions() && registeredRuntime(tenant, namespace, agentId, owner) != chosen)
-            throw new IllegalArgumentException("Invalid binding");
+        RuntimeAgentSpec spec;
+        if (registration != null) {
+            spec = sharedSpec(tenant, namespace, agentId, owner, chosen, registration);
+        } else {
+            spec = findAgentSpec(tenant, namespace, agentId);
+            if (spec == null) throw new IllegalArgumentException("Agent not registered: " + agentId);
+            if (scopedSessions() && registeredRuntime(tenant, namespace, agentId, owner) != chosen)
+                throw new IllegalArgumentException("Invalid binding");
+        }
         if (chosen != RuntimeKind.AGENTSCOPE && officialWorkspace(tenant, namespace, spec))
             throw new IllegalArgumentException("Workspace requires AgentScope");
+        // Only authenticated, shared registrations may supply a creation key. Keep exec_ random.
+        String chatId = null;
+        if (registration != null && registration.has("creationKey")) {
+            String key = registration.path("creationKey").textValue();
+            if (!"execution".equals(sessionMode()) || key == null || !key.matches("[a-f0-9]{64}"))
+                throw new IllegalArgumentException("Invalid creation key");
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(
+                    ("experience-chat/v1/" + owner + "/" + key).getBytes(StandardCharsets.UTF_8));
+            chatId = "chat_" + HexFormat.of().formatHex(digest, 0, 16);
+            if (sessionsByChatId.containsKey(chatId)) throw new DuplicateChat();
+        }
         AgentRuntimeEngine engine = engine(chosen);
         RuntimeChatSession session = engine instanceof IsolatedRuntimeEngine sandbox
-                ? sandbox.open(tenant, namespace, spec, title, explicitRuntime, owner)
+                ? sandbox.open(tenant, namespace, spec, title, explicitRuntime, owner, chatId)
                 : engine.createChat(tenant, namespace, spec, title);
         if (persistence != null) {
             try {
+                ((IsolatedRuntimeEngine) engine).prepareNewChat(session);
                 persistence.journal.create(new RuntimeJournal.Binding(session, owner, spec));
             } catch (RuntimeException failed) {
                 ((IsolatedRuntimeEngine) engine).destroy(session, owner);
+                // uk_runtime_chat also fences different gateway processes and restarts.
+                if (chatId != null && persistence.journal.find(chatId, owner) != null)
+                    throw new DuplicateChat();
                 throw failed;
             }
+        } else if (chatId != null && sessionsByChatId.putIfAbsent(chatId, session) != null) {
+            ((IsolatedRuntimeEngine) engine).destroy(session, owner);
+            throw new DuplicateChat();
         }
         return remember(session);
+    }
+
+    // A reference authorizes a new private session only. Never install the publisher's
+    // registration or workspace in the consumer's namespace, or persist the reference.
+    private RuntimeAgentSpec sharedSpec(String tenant, String namespace, String agentId,
+            String owner, RuntimeKind runtime, JsonNode registration) {
+        String source = registration.path("registrationNamespace").textValue();
+        String ref = registration.path("registrationRef").textValue();
+        if (!scopedSessions() || !registrationEpoch.equals(registration.path("registrationEpoch").textValue())
+                || source == null || !source.matches("[A-Za-z0-9_-]{1,128}")
+                || ref == null || ref.length() != 36 || !agentId.matches("[A-Za-z0-9_-]{1,128}")
+                || owner == null || !owner.matches("[A-Za-z0-9_-]{1,64}/[A-Za-z0-9_-]{1,64}/[A-Za-z0-9_-]{1,64}"))
+            throw new IllegalArgumentException("Invalid binding");
+        var binding = frozen.get(agentScopeKey(tenant, source, agentId));
+        if (binding == null || binding.runtime() != runtime || binding.ref() == null
+                || !MessageDigest.isEqual(binding.ref().getBytes(StandardCharsets.UTF_8), ref.getBytes(StandardCharsets.UTF_8))
+                || binding.owner().equals(owner)
+                || !binding.owner().startsWith(owner.substring(0, owner.lastIndexOf('/') + 1)))
+            throw new IllegalArgumentException("Invalid binding");
+        var spec = binding.spec();
+        return new RuntimeAgentSpec(spec.id(), spec.tenant(), namespace, spec.agentKey(), spec.displayName(),
+                spec.modelId(), spec.systemPrompt(), spec.maxIters(), spec.workspaceId(),
+                spec.skills(), spec.mcpServers(), spec.definitionFiles(), spec.rawDefinition());
     }
 
     // The platform chooses the current saved or published revision. Never mutate a registered spec.
@@ -568,7 +639,7 @@ public final class RuntimeRegistry implements AutoCloseable {
     }
 
     RuntimeAgentSpec sessionSpec(RuntimeChatSession chat) {
-        return persistence == null ? findAgentSpec(chat.tenant(), chat.namespace(), chat.agentId())
+        return !scopedSessions() ? findAgentSpec(chat.tenant(), chat.namespace(), chat.agentId())
                 : ((IsolatedRuntimeEngine) engine(chat.runtimeKind())).sessionSpec(chat);
     }
 
@@ -636,10 +707,12 @@ public final class RuntimeRegistry implements AutoCloseable {
         for (AgentRuntimeEngine engine : engines.values()) {
             try {
                 engine.close();
-            } catch (Exception ignored) {
-                // Continue closing remaining engines.
+            } catch (Exception cleanup) {
+                org.slf4j.LoggerFactory.getLogger(RuntimeRegistry.class)
+                        .warn("runtime_shutdown_incomplete engine={}", engine.kind());
             }
         }
+        if (mcp != null) mcp.close();
         if (persistence != null) persistence.close();
     }
 }

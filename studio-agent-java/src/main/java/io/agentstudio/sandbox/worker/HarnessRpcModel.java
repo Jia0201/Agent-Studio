@@ -33,6 +33,8 @@ record HarnessRpcModel(SessionConversation rpc) implements Model {
     private static final TypeReference<Map<String, Object>> MAP = new TypeReference<>() {};
     private static final String PROVIDER_ID = "studioProviderCallId";
 
+    @Override public int getContextWindowSize() { return rpc.contextWindow(); }
+
     @Override
     public String getModelName() {
         return "isolated";
@@ -92,6 +94,8 @@ record HarnessRpcModel(SessionConversation rpc) implements Model {
 
     /** AgentScope's compactor sends one text-only prompt, independently of the agent loop. */
     record Summary(SessionConversation rpc) implements Model {
+        // AgentScope's compaction middleware reads the summary model's window.
+        @Override public int getContextWindowSize() { return rpc.contextWindow(); }
         @Override public String getModelName() { return "isolated-summary"; }
 
         @Override public Flux<ChatResponse> stream(

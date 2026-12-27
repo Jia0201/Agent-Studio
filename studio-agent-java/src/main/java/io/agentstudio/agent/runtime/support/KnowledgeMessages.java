@@ -11,15 +11,25 @@ import java.util.regex.Pattern;
 /** Provider message preparation also runs in the standalone gateway without the AgentScope SDK. */
 public final class KnowledgeMessages {
     private KnowledgeMessages() {}
+    /** Preserve the timeout category without forwarding the broker's details to the provider. */
+    public static final class Timeout extends IllegalStateException {
+        private Timeout() { super("KNOWLEDGE_CONTEXT_UNAVAILABLE"); }
+    }
+
+    private static final ModelPinClient DEFAULT_BROKER = new ModelPinClient(System::getenv);
     public static final String PREFIX = "[[studio-kb:";
     private static final Pattern MARKER = Pattern.compile(
             "^" + Pattern.quote(PREFIX) + "([a-f0-9]{64}):([1-9][0-9]{0,4})]]\n");
 
     public static void apply(ObjectNode body, RuntimeModelConfig model) {
+        apply(body, model, DEFAULT_BROKER);
+    }
+
+    public static void apply(ObjectNode body, RuntimeModelConfig model, ModelPinClient pins) {
         String id = model.modelId();
         String fingerprint = Boolean.TRUE.equals(model.extraParameters().get("studioKnowledge"))
                 && id != null && id.startsWith("studio:") ? id.substring(7) : null;
-        apply(body, new ModelPinClient(System::getenv), fingerprint);
+        apply(body, pins, fingerprint);
     }
 
     public static void apply(ObjectNode body, ModelPinClient pins, String fingerprint) {
@@ -57,6 +67,8 @@ public final class KnowledgeMessages {
             String hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                     .digest(original.getBytes(StandardCharsets.UTF_8)));
             item.put(key, question + "\n\n" + pins.knowledge(fingerprint, marker.group(1), hash));
+        } catch (java.io.InterruptedIOException timeout) {
+            throw new Timeout();
         } catch (Exception failure) {
             if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
             throw new IllegalStateException("KNOWLEDGE_CONTEXT_UNAVAILABLE");

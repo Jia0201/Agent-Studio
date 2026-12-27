@@ -47,6 +47,8 @@ public final class MultiRuntimeHttpServer implements AutoCloseable {
     private final RuntimeRegistry registry;
     private final RuntimeAccess access;
     private final GatewayPolicy policy;
+    private final TurnEvents.Policy privateEvents;
+    private final GatewayEventSocket eventSocket;
 
     public MultiRuntimeHttpServer(String host, int port, RuntimeRegistry registry) throws IOException {
         this(host, port, registry, RuntimeAccess.load(host, Map.of()));
@@ -59,6 +61,18 @@ public final class MultiRuntimeHttpServer implements AutoCloseable {
 
     MultiRuntimeHttpServer(String host, int port, RuntimeRegistry registry, RuntimeAccess access,
             GatewayPolicy policy) throws IOException {
+        this(host, port, registry, access, policy, false);
+    }
+
+    MultiRuntimeHttpServer(String host, int port, RuntimeRegistry registry, RuntimeAccess access,
+            GatewayPolicy policy, boolean redactPii) throws IOException {
+        this(host, port, registry, access, policy, redactPii, 0, GatewayConfiguration.load(java.util.Map.of()).eventSettings());
+    }
+
+    MultiRuntimeHttpServer(String host, int port, RuntimeRegistry registry, RuntimeAccess access,
+            GatewayPolicy policy, boolean redactPii, int eventPort,
+            GatewayConfiguration.SocketSettings socketSettings) throws IOException {
+        this.privateEvents = redactPii ? TurnEvents.Policy.PRIVATE_MASKED : TurnEvents.Policy.PRIVATE;
         this.registry = registry;
         this.access = access;
         this.policy = policy;
@@ -73,11 +87,21 @@ public final class MultiRuntimeHttpServer implements AutoCloseable {
                         });
         this.server.setExecutor(executor);
         this.server.createContext("/", this::handle);
+        this.eventSocket = registry.scopedSessions() ? new GatewayEventSocket(
+                new InetSocketAddress(host, eventPort), registry, access, executor, socketSettings, privateEvents) : null;
     }
 
     public void start() {
         server.start();
+        try {
+            if (eventSocket != null) eventSocket.start();
+        } catch (RuntimeException failed) {
+            close();
+            throw failed;
+        }
     }
+
+    int eventPort() { return eventSocket.port(); }
 
     public int port() {
         return server.getAddress().getPort();
@@ -248,6 +272,7 @@ public final class MultiRuntimeHttpServer implements AutoCloseable {
                                 exchange.getRequestHeaders().getFirst("X-Studio-Agent-Runtime"),
                                 body.path("runtime").asText(""));
                 JsonNode registered = registry.registerAgent(tenant, namespace, spec, explicit, owner);
+                if (scopedSessions) exchange.getResponseHeaders().set("Cache-Control", "no-store");
                 writeJson(exchange, 201, registered);
                 return;
             }
@@ -263,13 +288,17 @@ public final class MultiRuntimeHttpServer implements AutoCloseable {
                     writeJson(exchange, 404, JSON.createObjectNode().put("error", "AGENT_NOT_FOUND"));
                     return;
                 }
-                ObjectNode def =
-                        spec.rawDefinition() != null && spec.rawDefinition().isObject()
-                                ? (ObjectNode) spec.rawDefinition().deepCopy()
-                                : JSON.createObjectNode();
-                if (scopedSessions) def = IsolatedRuntimeEngine.receipt(spec);
-                if (!def.has("version")) {
-                    def.put("version", 1);
+                boolean referenceOnly = "true".equals(query.get("registrationOnly"));
+                if (referenceOnly && (!scopedSessions || parts.length != 5)) {
+                    safeError(exchange, 400, "INVALID_RUNTIME_REQUEST");
+                    return;
+                }
+                ObjectNode def = null;
+                if (!referenceOnly) {
+                    def = scopedSessions ? IsolatedRuntimeEngine.receipt(spec)
+                            : spec.rawDefinition() != null && spec.rawDefinition().isObject()
+                                    ? (ObjectNode) spec.rawDefinition().deepCopy() : JSON.createObjectNode();
+                    if (!def.has("version")) def.put("version", 1);
                 }
                 if (parts.length == 6 && "definition".equals(parts[5])) {
                     ObjectNode out = JSON.createObjectNode();
@@ -283,11 +312,17 @@ public final class MultiRuntimeHttpServer implements AutoCloseable {
                 agent.put("tenant", tenant);
                 agent.put("namespace", namespace);
                 agent.put("agentKey", spec.agentKey());
-                agent.put("displayName", spec.displayName());
+                if (!referenceOnly) agent.put("displayName", spec.displayName());
                 agent.put("status", "active");
                 agent.put("runtime", target.id());
                 agent.put("engine", registry.engineId(target));
-                out.set("definition", def);
+                if (referenceOnly) out.put("registrationEpoch", registry.registrationEpoch());
+                else out.set("definition", def);
+                if (scopedSessions) {
+                    exchange.getResponseHeaders().set("Cache-Control", "no-store");
+                    String ref = registry.registrationRef(tenant, namespace, agentId, owner);
+                    if (ref != null) out.put("registrationRef", ref);
+                }
                 writeJson(exchange, 200, out);
                 return;
             }
@@ -308,8 +343,19 @@ public final class MultiRuntimeHttpServer implements AutoCloseable {
                         firstNonBlank(
                                 exchange.getRequestHeaders().getFirst("X-Studio-Agent-Runtime"),
                                 body.path("runtime").asText(""));
-                RuntimeChatSession session =
-                        registry.createChat(tenant, namespace, agentId, title, explicit, owner);
+                boolean shared = body.has("registrationNamespace") || body.has("registrationRef");
+                if (!shared && body.has("creationKey")) {
+                    safeError(exchange, 400, "INVALID_CREATION_KEY");
+                    return;
+                }
+                RuntimeChatSession session;
+                try {
+                    session = registry.createChat(tenant, namespace, agentId, title, explicit, owner,
+                            shared ? body : null);
+                } catch (RuntimeRegistry.DuplicateChat duplicate) {
+                    safeError(exchange, 409, "SESSION_ALREADY_CREATED");
+                    return;
+                }
                 ObjectNode out = JSON.createObjectNode();
                 ObjectNode chat = out.putObject("chat");
                 chat.put("id", session.chatId());
@@ -352,32 +398,7 @@ public final class MultiRuntimeHttpServer implements AutoCloseable {
                     return;
                 }
                 JsonNode body = readJson(exchange);
-                String expectedAgentId = body.path("expectedAgentId").textValue();
-                String versionId = body.path("applicationVersionId").textValue();
-                if (body.has("applicationVersionId") && (!"execution".equals(registry.sessionMode())
-                        || expectedAgentId == null || expectedAgentId.isBlank() || versionId == null
-                        || !UUID.fromString(versionId).toString().equals(versionId)))
-                    throw new IllegalArgumentException();
-                if (body.has("expectedAgentId") && !session.agentId().equals(expectedAgentId)) {
-                    session = registry.refresh(session, owner);
-                    if (!session.agentId().equals(expectedAgentId)) {
-                        if (versionId != null) {
-                            safeError(exchange, 409, "RUNTIME_BINDING_MISMATCH");
-                            return;
-                        }
-                        throw new IllegalStateException("RUNTIME_BINDING_MISMATCH");
-                    }
-                }
-                RuntimeAgentSpec spec = registry.sessionSpec(session);
-                String message = body.path("message").asText("");
-                AgentRuntimeEngine engine = registry.engine(session.runtimeKind());
-                if ((body.has("fileContext") || body.has("scriptContext"))
-                        && !(engine instanceof IsolatedRuntimeEngine))
-                    throw new IllegalArgumentException();
-                JsonNode receipt = engine instanceof IsolatedRuntimeEngine sandbox
-                        ? sandbox.submitTurn(session, spec, message, registry.eventStore(),
-                                body.get("fileContext"), body.get("scriptContext"), versionId)
-                        : engine.submitTurn(session, spec, message, registry.eventStore());
+                var receipt = new GatewayTurn(registry, privateEvents).submit(session, owner, body);
                 writeJson(exchange, 202, receipt);
                 return;
             }
@@ -529,7 +550,7 @@ public final class MultiRuntimeHttpServer implements AutoCloseable {
         } catch (TurnPython.Stale stale) {
             safeError(exchange, 409, "TOOL_CONFIRMATION_STALE");
         } catch (IsolatedRuntimeEngine.Unavailable failure) {
-            safeError(exchange, 503, failure.getMessage());
+            safeError(exchange, "RUNTIME_BINDING_MISMATCH".equals(failure.getMessage()) ? 409 : 503, failure.getMessage());
         } catch (IllegalArgumentException badRequest) {
             safeError(exchange, 400, "INVALID_RUNTIME_REQUEST");
         } catch (Exception internal) {
@@ -572,7 +593,10 @@ public final class MultiRuntimeHttpServer implements AutoCloseable {
         if (after < 0 || limit < 1) throw new IllegalArgumentException();
         // Keep the ordinary transcript compact. Debug previews share the original sequence and cursor.
         boolean transcript = internal && !(registry.scopedSessions() && "true".equals(query.get("reply_preview")));
-        var page = store.page(id, after, limit, transcript);
+        String debugRun = internal ? query.get("debug_run") : null;
+        if (debugRun != null && !java.util.UUID.fromString(debugRun).toString().equals(debugRun))
+            throw new IllegalArgumentException();
+        var page = store.page(id, after, limit, transcript, debugRun);
         writeEventPage(exchange, page.events(), page.more(), internal);
     }
 
@@ -662,6 +686,7 @@ public final class MultiRuntimeHttpServer implements AutoCloseable {
 
     @Override
     public void close() {
+        if (eventSocket != null) eventSocket.close();
         server.stop(1);
         executor.shutdownNow();
         registry.close();

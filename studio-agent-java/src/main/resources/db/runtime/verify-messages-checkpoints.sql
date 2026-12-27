@@ -15,8 +15,7 @@ WHERE e.id IS NULL OR s.id IS NULL OR m.message_type NOT IN ('user.message', 'ag
 SELECT COUNT(*) AS invalid_checkpoint_pointers
 FROM runtime_session s
 LEFT JOIN runtime_checkpoint p ON p.session_key=s.id AND p.checkpoint_seq=s.checkpoint_seq
-WHERE (s.checkpoint_seq>0 AND p.id IS NULL) OR s.checkpoint_seq<0 OR s.checkpoint_seq>s.last_seq
-   OR (s.checkpoint_cipher IS NOT NULL AND (p.id IS NULL OR p.checkpoint_cipher<>s.checkpoint_cipher));
+WHERE (s.checkpoint_seq>0 AND p.id IS NULL) OR s.checkpoint_seq<0 OR s.checkpoint_seq>s.last_seq;
 
 SELECT COUNT(*) AS invalid_checkpoints
 FROM runtime_checkpoint p

@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import io.agentstudio.agent.runtime.spi.RuntimeKind;
+import io.agentstudio.agent.runtime.support.NativeTeam;
 import io.agentstudio.agent.runtime.support.OpenAiCompatibleClient.ChatMessage;
 import io.agentstudio.agent.runtime.support.OpenAiCompatibleClient.CompletionResult;
 import io.agentstudio.agent.runtime.support.OpenAiCompatibleClient.ToolCall;
@@ -50,6 +51,7 @@ public final class SessionConversation implements AutoCloseable {
     }
 
     private final Path root;
+    private final NativeTeam team;
     private Path workspace;
     private RuntimeKind kind;
     private Conversation engine;
@@ -62,6 +64,7 @@ public final class SessionConversation implements AutoCloseable {
     private final List<ToolCall> pending = new ArrayList<>();
     private String prompt;
     private int maxIters;
+    private int contextWindow;
     private String id;
     private int calls;
     private boolean nativeCompaction;
@@ -76,7 +79,26 @@ public final class SessionConversation implements AutoCloseable {
     private volatile boolean contextExceeded;
 
     public SessionConversation(Path root) {
+        this(root, NativeTeam.NONE);
+    }
+
+    // Only the execution-only adapter may attach a roster. Never parse it from a guest turn.
+    public SessionConversation(Path root, NativeTeam team) {
         this.root = root;
+        this.team = team;
+    }
+
+    NativeTeam team() { return team; }
+
+    // The gateway consumes the exact task previously approved for this member. Each
+    // invocation resolves its own grants, including sends to an existing SDK instance.
+    synchronized String delegate(String key) {
+        require(callback != null && !failed && !complete && team.members().stream().anyMatch(m -> m.key().equals(key)));
+        failed = true;
+        var output = exchange(frame("member").put("key", key));
+        require(output.isTextual() && !output.textValue().isBlank());
+        failed = false;
+        return output.textValue();
     }
 
     /**
@@ -93,6 +115,7 @@ public final class SessionConversation implements AutoCloseable {
 
     String prompt() { return prompt; }
     int maxIters() { return maxIters; }
+    int contextWindow() { return contextWindow; }
     public boolean nativeCompaction() { return nativeCompaction; }
     boolean compactionPaused() { return compactionPaused; }
     Integer harnessTriggerMessages() { return harnessTriggerMessages; }
@@ -124,46 +147,75 @@ public final class SessionConversation implements AutoCloseable {
         }
     }
 
+    /** An idle Harness keeps its tools and model adapter, never a second on-disk chat history. */
+    public void clearTurnState() {
+        require(!closed && !failed && complete && pending.isEmpty() && callback == null);
+        if (engine instanceof HarnessConversation harness) harness.clearTurnState();
+        // Durable sessions fence run IDs in MySQL, including after process restart.
+        turns.clear();
+        issued.clear();
+    }
+
+    public void resumeCommitted(byte[] checkpoint) throws Exception {
+        require(!closed && !failed && complete && callback == null && checkpoint != null);
+        if (engine instanceof HarnessConversation harness)
+            harness.restore(ConversationCheckpoint.decode(checkpoint));
+    }
+
+    /** Builds the authorized session's SDK only. No input, callback, model or tool invocation. */
+    public synchronized void prepare(String runtime, JsonNode init) throws Exception {
+        require(!closed && engine == null && id == null && restored == null && callback == null);
+        require(JSON.writeValueAsBytes(init).length <= MAX_BYTES);
+        initialize(runtime, init);
+    }
+
+    private void initialize(String runtime, JsonNode init) throws Exception {
+        kind = RuntimeKind.parse(runtime);
+        require(restored == null || restored.engine().equals(kind.engineId()));
+        configure(init);
+        String slot = UUID.randomUUID().toString();
+        if (restored != null && restored.nativeState() != null) {
+            var state = restored.nativeState();
+            slot = switch (kind) {
+                case AGENTSCOPE -> state.path("session_id").asText();
+                case GOOGLE_ADK -> state.path("userId").asText().replaceFirst("^isolated:", "");
+                default -> throw new IllegalArgumentException("Unexpected native state");
+            };
+            require(UUID.fromString(slot).toString().equals(slot));
+        }
+        engine = switch (kind) {
+            case AGENTSCOPE -> {
+                workspace = Files.createTempDirectory(root, "session-");
+                yield new HarnessConversation(workspace, slot, this);
+            }
+            case PI, GOOGLE_ADK -> new StudioConversation(kind, slot, this);
+        };
+        if (restored != null) {
+            try {
+                engine.restore(restored);
+                restored = null;
+            } catch (Exception invalid) {
+                throw new IllegalArgumentException("Invalid native conversation history");
+            }
+        }
+    }
+
     // The owner serializes turns. Do not hold the callback monitor while waiting for an SDK thread.
     public ObjectNode turn(JsonNode request, Exchange exchange) throws Exception {
+        return turn(request, exchange, () -> {});
+    }
+
+    public ObjectNode turn(JsonNode request, Exchange exchange, Runnable onStart) throws Exception {
         require(!closed && !failed && callback == null);
         failed = true;
         require(JSON.writeValueAsBytes(request).length <= MAX_BYTES);
         begin(request, engine == null);
-        if (engine == null) {
-            kind = RuntimeKind.parse(request.get("runtime").textValue());
-            require(restored == null || restored.engine().equals(kind.engineId()));
-            configure(request.get("init"));
-            String slot = UUID.randomUUID().toString();
-            if (restored != null && restored.nativeState() != null) {
-                var state = restored.nativeState();
-                slot = switch (kind) {
-                    case AGENTSCOPE -> state.path("session_id").asText();
-                    case GOOGLE_ADK -> state.path("userId").asText().replaceFirst("^isolated:", "");
-                    default -> throw new IllegalArgumentException("Unexpected native state");
-                };
-                require(UUID.fromString(slot).toString().equals(slot));
-            }
-            engine = switch (kind) {
-                case AGENTSCOPE -> {
-                    workspace = Files.createTempDirectory(root, "session-");
-                    yield new HarnessConversation(workspace, slot, this);
-                }
-                case PI, GOOGLE_ADK -> new StudioConversation(kind, slot, this);
-            };
-            if (restored != null) {
-                try {
-                    engine.restore(restored);
-                    restored = null;
-                } catch (Exception invalid) {
-                    throw new IllegalArgumentException("Invalid native conversation history");
-                }
-            }
-        }
+        if (engine == null) initialize(request.get("runtime").textValue(), request.get("init"));
         require(kind.id().equals(request.get("runtime").textValue()));
         failed = false;
         callback = exchange;
         try {
+            onStart.run();
             String output = engine.turn(request.get("text").textValue());
             require(!failed && complete && pending.isEmpty() && output != null);
             return frame("done").put("output", output);
@@ -213,6 +265,12 @@ public final class SessionConversation implements AutoCloseable {
                 && init.path("maxIters").isInt() && init.path("tools").isArray());
         nativeCompaction = init.path("nativeCompaction").asBoolean(false);
         int fields = init.has("nativeCompaction") ? 4 : 3;
+        if (init.has("contextWindow")) {
+            var window = init.get("contextWindow");
+            require(kind == RuntimeKind.AGENTSCOPE && window.isInt() && window.intValue() > 0);
+            contextWindow = window.intValue();
+            fields++;
+        }
         if (init.has("compactionPaused")) {
             require(nativeCompaction && kind != RuntimeKind.PI && init.get("compactionPaused").isBoolean());
             compactionPaused = init.get("compactionPaused").booleanValue();
@@ -283,19 +341,22 @@ public final class SessionConversation implements AutoCloseable {
         failed = true;
         require(++calls <= maxIters);
         JsonNode value = completion("model", messages);
+        var proposals = new ArrayList<ToolCall>();
         for (JsonNode call : value.get("toolCalls")) {
             require(call.isObject() && call.size() == 3 && call.path("id").isTextual()
                     && !call.get("id").textValue().isBlank() && issued.add(call.get("id").textValue())
-                    && call.path("name").isTextual() && names.contains(call.get("name").textValue())
+                    && call.path("name").isTextual() && (names.contains(call.get("name").textValue()) || team.owns(call.get("name").textValue()))
                     && call.path("argumentsJson").isTextual());
             String raw = call.get("argumentsJson").textValue();
             require(arguments(raw).isObject());
-            pending.add(new ToolCall(call.get("id").textValue(), call.get("name").textValue(), raw));
+            var proposal = new ToolCall(call.get("id").textValue(), call.get("name").textValue(), raw);
+            proposals.add(proposal);
+            if (!team.owns(proposal.name())) pending.add(proposal);
         }
-        complete = pending.isEmpty();
+        complete = proposals.isEmpty();
         require(complete || calls < maxIters);
         failed = false;
-        return new CompletionResult(value.get("text").textValue(), "", List.copyOf(pending),
+        return new CompletionResult(value.get("text").textValue(), "", List.copyOf(proposals),
                 value.get("finishReason").textValue());
     }
 

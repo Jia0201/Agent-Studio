@@ -34,6 +34,15 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 /** Real HTTP gateway. Local fixtures impersonate the model, script service and session worker. */
 class IsolatedPythonTest {
+    private String programName = TurnPython.NAME;
+
+    @ParameterizedTest
+    @CsvSource({"AGENTSCOPE,shell", "PI,node", "GOOGLE_ADK,java"})
+    void publishedLanguagesUseTheSameScopedDecision(RuntimeKind kind, String language) throws Exception {
+        programName = "studio_" + language;
+        scopesToolToOneTurnAndChecksConsent(kind, "confirm", 0, "approve", true);
+        assertEquals(language, received.path("language").asText());
+    }
     private static final String LOCAL = "127.0.0.1";
     private static final String PREFIX = "/internal/isolated";
     private static final String OUTPUT = "private synthetic analysis result";
@@ -45,6 +54,10 @@ class IsolatedPythonTest {
     private final List<Boolean> offered = new CopyOnWriteArrayList<>();
     private final List<String> errors = new CopyOnWriteArrayList<>();
     private volatile JsonNode received;
+    private int scripts = 1, modelBudget = 4;
+    private boolean failFirst;
+    private final List<JsonNode> steps = new CopyOnWriteArrayList<>();
+    private final List<String> prompts = new CopyOnWriteArrayList<>();
     private volatile boolean loseResponse;
     private volatile boolean useTool = true;
     private HttpServer upstream;
@@ -71,7 +84,7 @@ class IsolatedPythonTest {
         else env.put("STUDIO_SESSION_SANDBOX_MODE", "required");
         var pin = JSON.createObjectNode().put("modelName", "controlled").put("baseUrl", endpoint)
                 .put("credentialRef", "FIXTURE");
-        var spec = spec("regular", pins.register(JSON.writeValueAsBytes(pin)), List.of());
+        var spec = spec("regular", pins.register(JSON.writeValueAsBytes(pin)), List.of(), modelBudget);
         var transport = new SessionNode(env, LOCAL);
         var resolver = new PinnedModelResolver(Set.of(endpoint), pins.environment(env::get));
         var perms = new SessionPermissions(resolver, new StudioMcpToolClient(base), Set.of(endpoint), transport);
@@ -84,6 +97,97 @@ class IsolatedPythonTest {
         var catalog = client.send(HttpRequest.newBuilder(uri("/api/v1/runtimes")).build(),
                 HttpResponse.BodyHandlers.ofByteArray());
         assertTrue(JSON.readTree(catalog.body()).path("pythonAnalysis").asBoolean());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"AGENTSCOPE", "PI", "GOOGLE_ADK"})
+    void socketSubmitsOnceThenResumesBySequence(RuntimeKind kind) throws Exception {
+        useTool = false;
+        start(kind);
+        var uri = URI.create("ws://" + LOCAL + ":" + gateway.eventPort() + PREFIX + "/api/turns/ws");
+        var denied = client.newWebSocketBuilder().buildAsync(uri, new SocketFrames());
+        assertThrows(ExecutionException.class, () -> denied.get(5, TimeUnit.SECONDS));
+        var frames = new SocketFrames();
+        var socket = client.newWebSocketBuilder().header("X-Studio-Owner", OWNER)
+                .header("Authorization", "Bearer " + control)
+                .header("X-Builder-Internal-Token", data)
+                .header("X-Builder-Internal-User", "namespace:tenant:space")
+                .buildAsync(uri, frames).get(5, TimeUnit.SECONDS);
+        var command = JSON.createObjectNode().put("op","submit").put("chatId", chat.chatId());
+        command.putObject("turn").put("message","test");
+        socket.sendText(command.toString(), true).get(5, TimeUnit.SECONDS);
+        var ack = frames.next();
+        assertTrue(ack.path("accepted").asBoolean());
+        long cursor = ack.get("inputEventSeq").asLong();
+        var first = frames.next();
+        assertEquals(cursor, first.get("seq").asLong());
+        assertEquals("user.message", first.path("type").asText());
+        socket.abort();
+        var replay = new SocketFrames();
+        var resumed = client.newWebSocketBuilder().header("X-Studio-Owner", OWNER)
+                .header("X-Builder-Internal-Token", data)
+                .header("X-Builder-Internal-User", "namespace:tenant:space")
+                .buildAsync(uri, replay).get(5, TimeUnit.SECONDS);
+        resumed.sendText(JSON.createObjectNode().put("op","subscribe").put("sessionId",chat.sessionId())
+                .put("after", Long.toString(cursor)).toString(), true).join();
+        boolean started = false;
+        for (;;) {
+            var item = replay.next();
+            assertEquals(++cursor, item.path("seq").asLong());
+            String type = item.path("type").asText();
+            assertNotEquals("user.message",type);
+            if ("session.run_started".equals(type)) {
+                assertFalse(started);
+                assertEquals(ack.get("runId"), item.at("/payload/run_id"));
+                started = true;
+            }
+            assertNotEquals("session.error", type, item.at("/payload/error/code").asText()+" calls="+offered.size());
+            if ("session.status_idle".equals(type)) break;
+        }
+        assertTrue(started);
+        assertEquals(1, offered.size());
+        resumed.abort();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false", "true"})
+    void socketRejectsInvalidSchemaOrUnsupportedDebugBeforeAdmission(boolean debug) throws Exception {
+        start(RuntimeKind.AGENTSCOPE);
+        var uri = URI.create("ws://" + LOCAL + ":" + gateway.eventPort() + PREFIX + "/api/turns/ws");
+        var frames = new SocketFrames();
+        var socket = client.newWebSocketBuilder().header("X-Studio-Owner", OWNER)
+                .header("Authorization", "Bearer " + control)
+                .header("X-Builder-Internal-Token", data)
+                .header("X-Builder-Internal-User", "namespace:tenant:space")
+                .buildAsync(uri, frames).get(5, TimeUnit.SECONDS);
+        try {
+            var command = JSON.createObjectNode().put("op", "submit").put("chatId", chat.chatId());
+            var turn = command.putObject("turn");
+            if (debug) turn.put("message", "test").put("expectedAgentId", chat.agentId()).put("debugCapture", true);
+            else turn.put("message", false);
+            socket.sendText(command.toString(), true).get(5, TimeUnit.SECONDS);
+            assertEquals(JSON.createObjectNode().put("accepted", false).put("code", "INVALID_GATEWAY_TURN"),
+                    frames.next());
+            assertTrue(offered.isEmpty());
+        } finally {
+            socket.abort();
+        }
+    }
+
+    private static final class SocketFrames implements java.net.http.WebSocket.Listener {
+        private final BlockingQueue<String> payloads = new LinkedBlockingQueue<>();
+        private final StringBuilder frame = new StringBuilder();
+        @Override public CompletionStage<?> onText(java.net.http.WebSocket ws, CharSequence data, boolean last) {
+            frame.append(data);
+            if (last) { payloads.add(frame.toString()); frame.setLength(0); }
+            ws.request(1);
+            return null;
+        }
+        JsonNode next() throws Exception {
+            var text = payloads.poll(10, TimeUnit.SECONDS);
+            assertNotNull(text, "WebSocket frame missing");
+            return JSON.readTree(text);
+        }
     }
 
     @AfterEach void stop() {
@@ -139,9 +243,14 @@ class IsolatedPythonTest {
     }
 
     private RuntimeEvent await(String run, String type) throws Exception {
+        return await(run, type, 0);
+    }
+
+    private RuntimeEvent await(String run, String type, int skip) throws Exception {
+        var seen = new AtomicInteger();
         var ready = new CompletableFuture<RuntimeEvent>();
         try (var sub = registry.eventStore().subscribe(chat.sessionId(), 0, e -> {
-            if (run.equals(e.runId()) && (type.equals(e.type()) || e.type().equals("session.run_failed")))
+            if (run.equals(e.runId()) && (type.equals(e.type()) && seen.getAndIncrement() >= skip || e.type().equals("session.run_failed")))
                 ready.complete(e);
         })) {
             var event = ready.get(12, TimeUnit.SECONDS);
@@ -160,7 +269,9 @@ class IsolatedPythonTest {
         start(kind, execution);
         assertTrue(chat.sessionId().startsWith(execution ? "exec_" : "sbx_"));
         ObjectNode request = JSON.createObjectNode().put("message", "analyze");
-        request.set("scriptContext", grant(id, mode));
+        var allowed = grant(id, mode);
+        if (!programName.equals(TurnPython.NAME)) allowed.putArray("languages").add(programName.substring(7));
+        request.set("scriptContext", allowed);
         if (files >= 0) {
             var attachments = request.putObject("fileContext").put("runId", id).putArray("attachments");
             if (files > 0) attachments.addObject().put("id", uuid()).put("name", "input.csv")
@@ -171,9 +282,9 @@ class IsolatedPythonTest {
         if (!"automatic".equals(action)) {
             var ticket = await(id, "session.requires_action").payload();
             assertEquals(0, attempts.get());
-            assertEquals(TurnPython.NAME, ticket.path("toolName").asText());
+            assertEquals(programName, ticket.path("toolName").asText());
             assertEquals(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-                    .digest(CODE.getBytes(StandardCharsets.UTF_8))), ticket.path("inputSha256").asText());
+                    .digest((programName.equals(TurnPython.NAME) ? CODE : programName + "\0" + CODE).getBytes(StandardCharsets.UTF_8))), ticket.path("inputSha256").asText());
             assertEquals(180000, ticket.get("expiresAt").asLong() - ticket.get("requestedAt").asLong());
             approval = ticket.get("approvalId").textValue();
             var path = previewPath(approval);
@@ -293,6 +404,58 @@ class IsolatedPythonTest {
         assertEquals(List.of(true), offered);
     }
 
+    @ParameterizedTest
+    @CsvSource({"AGENTSCOPE,true", "PI,true", "GOOGLE_ADK,true", "AGENTSCOPE,false", "PI,false", "GOOGLE_ADK,false"})
+    void sequentialCallsHaveFreshApprovalsAndErrorsReachTheNextStep(RuntimeKind kind, boolean execution) throws Exception {
+        scripts = 2;
+        failFirst = true;
+        start(kind, execution);
+        var request = JSON.createObjectNode().put("message","analyze");
+        request.set("scriptContext", grant(id,"confirm").put("stepLimit",6).put("workspace",true));
+        request.putObject("fileContext").put("runId",id).putArray("attachments").addObject()
+                .put("id",uuid()).put("name","input.csv").put("size",10).put("sha256","a".repeat(64));
+        assertEquals(id, post(OWNER,false,request,202).get("runId").asText());
+        var a = await(id, "session.requires_action").payload();
+        sendDecision(OWNER, decision(a,true),200);
+        var b = await(id, "session.requires_action",1).payload();
+        assertNotEquals(a.get("approvalId"), b.get("approvalId"));
+        assertTrue(await(id,"tool.result").payload().path("isError").asBoolean());
+        sendDecision(OWNER, decision(a,true),409);
+        assertEquals(1,attempts.get());
+        sendDecision(OWNER, decision(b,true),200);
+        await(id, "session.run_finished");
+        assertEquals(List.of(true,true,true), offered);
+        assertEquals(2, attempts.get());
+        assertEquals(1,steps.get(0).get("step").asInt());
+        assertEquals(2,steps.get(1).get("step").asInt());
+        assertNotEquals(steps.get(0).get("operationId"),steps.get(1).get("operationId"));
+        assertEquals(a.get("approvalId"),steps.get(0).get("approvalId"));
+        assertEquals(b.get("approvalId"),steps.get(1).get("approvalId"));
+        assertTrue(prompts.get(0).contains("STUDIO_INPUT_0"));
+        assertTrue(prompts.get(0).contains("STUDIO_HISTORY_DIR"));
+        assertFalse(prompts.get(0).contains("a".repeat(64)));
+        if (execution) assertTrue(prompts.get(1).contains("FILE_NOT_FOUND"));
+        assertFalse(await(id,"tool.result",1).payload().path("isError").asBoolean());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"8,6", "4,3"})
+    void scriptsRespectBothTheSharedLimitAndTheAgentModelBudget(int budget, int stepsAllowed) throws Exception {
+        modelBudget = budget;
+        scripts = stepsAllowed;
+        start(RuntimeKind.PI, false);
+        var request = JSON.createObjectNode().put("message","analyze");
+        request.set("scriptContext", grant(id,"full").put("stepLimit",6).put("workspace",false));
+        post(OWNER,false,request,202);
+        await(id,"session.run_finished");
+        assertEquals(Collections.nCopies(stepsAllowed,true), offered.subList(0,stepsAllowed));
+        assertFalse(offered.get(stepsAllowed));
+        assertEquals(stepsAllowed,attempts.get());
+        assertTrue(prompts.get(0).contains("Remaining calls: " + stepsAllowed));
+        assertFalse(prompts.get(0).contains("STUDIO_HISTORY_DIR"));
+        assertFalse(prompts.get(0).contains("STUDIO_INPUT_0"));
+    }
+
     private void serve(HttpExchange exchange) throws IOException {
         try (exchange) {
             String path = exchange.getRequestURI().getPath();
@@ -303,22 +466,28 @@ class IsolatedPythonTest {
             if (path.equals("/v1/chat/completions")) {
                 boolean enabled = false;
                 for (var tool : body.path("tools"))
-                    if (TurnPython.NAME.equals(tool.at("/function/name").asText())) enabled = true;
+                    if (programName.equals(tool.at("/function/name").asText())) enabled = true;
                 offered.add(enabled);
+                prompts.add(body.toString());
                 var message = response.putArray("choices").addObject().putObject("message");
-                if (useTool && offered.size() == 1)
-                    message.putArray("tool_calls").addObject().put("id", "call1").put("type", "function")
-                            .putObject("function").put("name", TurnPython.NAME)
+                if (useTool && offered.size() <= scripts)
+                    message.putArray("tool_calls").addObject().put("id", "call" + offered.size()).put("type", "function")
+                            .putObject("function").put("name", programName)
                             .put("arguments", JSON.createObjectNode().put("code", CODE).toString());
                 else message.put("content", "finished");
             } else if (path.equals("/internal/agent-skills/python")) {
                 attempts.incrementAndGet();
                 received = body;
+                steps.add(body);
                 if (!("Bearer " + script).equals(auth)) errors.add("wrong script identity");
                 if (loseResponse) {
                     status = 503;
                     exchange.getResponseHeaders().set("Retry-After", "0");
-                } else response.put("operationId", id).put("output", OUTPUT);
+                } else {
+                    response.set("operationId", body.get("operationId"));
+                    if (failFirst && attempts.get() == 1) response.put("error", "FILE_NOT_FOUND").put("line", 3);
+                    else response.put("output", OUTPUT);
+                }
             } else {
                 if (!("Bearer " + node).equals(auth)) errors.add("wrong node identity");
                 if (path.equals("/internal/sandbox/ready")) response.put("status", "ready").put("runtime", "runsc");
@@ -327,7 +496,7 @@ class IsolatedPythonTest {
                     if (body.toString().contains(OWNER) || body.has("scriptContext")) errors.add("worker grant leak");
                     response.put("id", body.get("id").asText());
                     if (body.at("/value/toolCalls/0").isObject()) {
-                        response.put("op", "tool").put("name", TurnPython.NAME)
+                        response.put("op", "tool").put("name", programName)
                                 .putObject("arguments").put("code", CODE);
                     } else if (body.at("/value/text").isTextual()) {
                         response.put("op", "done").put("output", "finished");

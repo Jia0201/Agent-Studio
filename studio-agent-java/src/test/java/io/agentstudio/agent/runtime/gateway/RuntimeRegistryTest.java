@@ -28,7 +28,7 @@ class RuntimeRegistryTest {
         assertEquals("2.0.5", RuntimeKind.AGENTSCOPE.version());
         assertEquals("agentscope-service-java-2.0.5", RuntimeKind.AGENTSCOPE.engineId());
         assertEquals(RuntimeKind.AGENTSCOPE, RuntimeKind.parse(RuntimeKind.AGENTSCOPE.engineId()));
-        assertEquals(RuntimeKind.AGENTSCOPE, RuntimeKind.parse("agentscope-service-java-2.0.4"));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () -> RuntimeKind.parse("agentscope-service-java-2.0.4"));
     }
 
     @Test

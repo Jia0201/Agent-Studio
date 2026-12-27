@@ -2,10 +2,45 @@ package io.agentstudio.agent.model;
 
 import static org.junit.jupiter.api.Assertions.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.agentstudio.agent.runtime.spi.RuntimeKind;
+import io.agentstudio.agent.runtime.support.PinnedModelResolver;
+import io.agentstudio.agent.runtime.support.SessionCall;
+import java.io.InterruptedIOException;
+import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 final class SessionModelProxyTest {
     private static final ObjectMapper JSON = new ObjectMapper();
+
+    @Test void pinTimeoutRecordsZeroAttemptsAndCancellationStillWins() {
+        var transport = new SessionCall();
+        var env = Map.of("STUDIO_PLATFORM_RESOURCE_URL", "http://127.0.0.1:1",
+                "STUDIO_PLATFORM_RESOURCE_TOKEN", "x".repeat(32));
+        var resolver = new PinnedModelResolver(Set.of(), env::get);
+        var timing = SessionModelProxy.observe(transport, Long.MAX_VALUE);
+        assertEquals(timing.start + 1, SessionModelProxy.firstDeadline(transport, Long.MAX_VALUE, 1));
+        long expired = System.nanoTime() - 1;
+        var failure = assertThrows(ModelFailure.class, () -> SessionModelProxy.prepare(transport,
+                () -> resolver.resolveForSession("studio:" + "a".repeat(64), RuntimeKind.AGENTSCOPE,
+                        null, transport, expired)));
+        var event = JSON.createObjectNode();
+        timing.writeTo(event);
+        assertEquals("MODEL_RESPONSE_UNAVAILABLE_TIMEOUT", failure.code());
+        assertEquals(failure.code(), event.path("model_failure_code").asText());
+        assertEquals(0, event.path("model_attempts").asInt(-1));
+        assertTrue(event.has("model_elapsed_ms"));
+
+        var cancelled = SessionModelProxy.observe(transport, Long.MAX_VALUE);
+        assertThrows(InterruptedException.class, () -> SessionModelProxy.prepare(transport, () -> {
+            transport.cancel();
+            throw new InterruptedIOException();
+        }));
+        var interrupted = JSON.createObjectNode();
+        cancelled.writeTo(interrupted);
+        assertTrue(interrupted.has("model_elapsed_ms"));
+        assertFalse(interrupted.has("model_failure_code"));
+    }
 
     @Test void mediaGoesOnlyToCurrentUserInEachProviderFormat() throws Exception {
         var media = JSON.createArrayNode();

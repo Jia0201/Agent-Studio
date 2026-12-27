@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.agentstudio.agent.model.ModelRequestPolicy;
 import java.io.IOException;
 import java.net.Proxy;
 import java.net.URI;
@@ -21,24 +22,31 @@ final class SessionNode {
             .enable(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY);
     private static final int LIMIT = 1 << 20;
     private static final Set<String> LOCAL = Set.of("localhost", "127.0.0.1");
-    private final OkHttpClient http = new OkHttpClient.Builder()
-            // The worker can be idle for minutes between steps, longer than a proxy keep-alive.
-            .connectionPool(new okhttp3.ConnectionPool(0, 1, java.util.concurrent.TimeUnit.SECONDS))
-            .proxy(Proxy.NO_PROXY).connectTimeout(Duration.ofSeconds(4))
-            .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
-            .readTimeout(Duration.ofSeconds(330)).build();
+    private final OkHttpClient http;
+    final TurnLimits limits;
     private final URI node;
     private final String token;
     private final URI platform;
     private final String scriptToken;
     private final String fileToken;
     private final String runtime;
+    final ModelRequestPolicy modelPolicy;
+    final LoopGuard.Policy loopPolicy;
 
     static String mode(Map<String,String> env) {
         return env.getOrDefault("STUDIO_SESSION_SANDBOX_MODE", "execution");
     }
 
     SessionNode(Map<String,String> env, String host) {
+        limits = TurnLimits.from(env);
+        http = new OkHttpClient.Builder()
+                .connectionPool(new okhttp3.ConnectionPool(0, 1, java.util.concurrent.TimeUnit.SECONDS))
+                .proxy(Proxy.NO_PROXY).connectTimeout(Duration.ofMillis(limits.connectMs()))
+                .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
+                // The call timeout below includes connection, request and the entire response body.
+                .readTimeout(Duration.ZERO).build();
+        modelPolicy = ModelRequestPolicy.from(env);
+        loopPolicy = LoopGuard.Policy.from(env);
         boolean session = switch (mode(env)) {
             case "required" -> true;
             case "execution" -> false;
@@ -97,11 +105,24 @@ final class SessionNode {
 
     boolean scriptsEnabled() { return scriptToken != null; }
     boolean filesEnabled() { return fileToken != null; }
+    boolean customToolsEnabled() { return fileToken != null; }
+
+    String customTool(ObjectNode request, SessionCall transport) throws IOException {
+        if (!customToolsEnabled()) throw new IOException("Tool service unavailable");
+        var result = exchange(platform.resolve("/internal/agent-tools/execute"), fileToken,
+                "POST", request, limits.customToolMs(), transport);
+        if (!result.path("output").isTextual()) throw new IOException("Invalid tool response");
+        return result.get("output").textValue();
+    }
 
     JsonNode files(ObjectNode request, SessionCall transport) throws IOException {
+        return files(request, transport, Long.MAX_VALUE);
+    }
+
+    JsonNode files(ObjectNode request, SessionCall transport, long deadline) throws IOException {
         if (!filesEnabled()) throw new IOException("File service unavailable");
         return exchange(platform.resolve("/internal/agent-session-files"), fileToken,
-                "POST", request, 45, transport);
+                "POST", request, limits.fileMs(), transport, deadline);
     }
 
     boolean executionOnly() { return node == null; }
@@ -109,7 +130,7 @@ final class SessionNode {
     boolean ready() {
         if (executionOnly()) return true;
         try {
-            var response = exchange(node.resolve("/internal/sandbox/ready"), token, "GET", null, 6);
+            var response = exchange(node.resolve("/internal/sandbox/ready"), token, "GET", null, limits.readyMs());
             return "ready".equals(response.path("status").textValue())
                     && runtime.equals(response.path("runtime").textValue());
         } catch (IOException failure) {
@@ -120,7 +141,7 @@ final class SessionNode {
     JsonNode step(String slot, ObjectNode request, SessionCall transport) throws IOException {
         if (executionOnly()) throw new IllegalStateException("No session container in execution mode");
         var result = exchange(node.resolve("/internal/sandbox/sessions/" + slot + "/step"),
-                token, "POST", request, 75, transport);
+                token, "POST", request, limits.stepMs(), transport);
         if (!result.isObject() || !request.get("id").equals(result.path("id")))
             throw new IOException("Invalid sandbox response");
         return result;
@@ -128,7 +149,7 @@ final class SessionNode {
 
     void destroy(String slot) throws IOException {
         if (executionOnly()) throw new IllegalStateException("No session container in execution mode");
-        var result = exchange(node.resolve("/internal/sandbox/sessions/" + slot), token, "DELETE", null, 20);
+        var result = exchange(node.resolve("/internal/sandbox/sessions/" + slot), token, "DELETE", null, limits.cleanupMs());
         if (!"closed".equals(result.path("status").textValue())) throw new IOException("Cleanup incomplete");
     }
 
@@ -136,13 +157,13 @@ final class SessionNode {
         if (!scriptsEnabled()) throw new IOException("Script tools disabled");
         // The worker's pending callback lease is 300s, including up to 180s waiting for approval.
         return exchange(platform.resolve("/internal/agent-skills/python"), scriptToken,
-                "POST", request, 105, transport);
+                "POST", request, limits.pythonMs(), transport);
     }
 
     JsonNode script(ObjectNode request, SessionCall transport) throws IOException {
         if (!scriptsEnabled()) throw new IOException("Script tools disabled");
         var result = exchange(platform.resolve("/internal/agent-skills/execute"), scriptToken,
-                "POST", request, 325, transport);
+                "POST", request, limits.scriptMs(), transport);
         if (!result.path("output").isTextual()) throw new IOException("Invalid script response");
         return result;
     }
@@ -154,15 +175,25 @@ final class SessionNode {
 
     private JsonNode exchange(URI uri, String secret, String method, ObjectNode payload, int timeout,
             SessionCall transport) throws IOException {
+        return exchange(uri, secret, method, payload, timeout, transport, Long.MAX_VALUE);
+    }
+
+    private JsonNode exchange(URI uri, String secret, String method, ObjectNode payload, int timeout,
+            SessionCall transport, long deadline) throws IOException {
         byte[] data = payload == null ? null : JSON.writeValueAsBytes(payload);
         if (data != null && data.length > LIMIT) throw new IOException("Request too large");
         Request request = new Request.Builder().url(uri.toString())
                 .header("Authorization", "Bearer " + secret)
                 .header("X-Required-Runtime", runtime)
                 .method(method, data == null ? null : SessionCall.once(data)).build();
+        long budget = java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(timeout);
+        if (transport != null) budget = Math.min(budget, transport.remainingNanos());
+        if (deadline != Long.MAX_VALUE) budget = Math.min(budget, deadline - System.nanoTime());
+        if (budget <= 0 || transport != null && transport.cancelled().get())
+            throw new java.io.InterruptedIOException("Tool deadline reached");
         var call = http.newCall(request);
         if (transport != null) transport.watch(call);
-        call.timeout().timeout(timeout, java.util.concurrent.TimeUnit.SECONDS);
+        call.timeout().timeout(budget, java.util.concurrent.TimeUnit.NANOSECONDS);
         try (var response = call.execute()) {
             if (response.code() != 200 || response.body() == null
                     || uri.getPath().endsWith("/step")

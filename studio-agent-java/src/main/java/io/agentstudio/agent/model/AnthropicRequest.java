@@ -16,7 +16,7 @@ final class AnthropicRequest {
     static String encode(ObjectMapper json, JsonNode chat, boolean stream, Set<String> allowed)
             throws IOException {
         var out = json.createObjectNode().put("model", required(chat, "model")).put("stream", stream);
-        for (String key : List.of("temperature", "top_p")) {
+        for (String key : List.of("temperature", "top_p", "top_k")) {
             if (chat.hasNonNull(key)) out.set(key, chat.get(key));
         }
         var limit = chat.hasNonNull("max_completion_tokens")

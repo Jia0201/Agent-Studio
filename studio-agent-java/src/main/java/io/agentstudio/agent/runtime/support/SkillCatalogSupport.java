@@ -19,6 +19,13 @@ public final class SkillCatalogSupport {
 
     private SkillCatalogSupport() {}
 
+    /** A valid optional reference was missing from a published package with a readable entry point. */
+    public static final class MissingAttachment extends IllegalArgumentException {
+        private MissingAttachment() {
+            super("SKILL_FILE_NOT_FOUND: Use SKILL.md and only the files it lists. Do not guess file names.");
+        }
+    }
+
     public static boolean hasSkills(RuntimeAgentSpec spec) {
         return spec != null && !spec.skills().isEmpty();
     }
@@ -43,7 +50,13 @@ public final class SkillCatalogSupport {
             if (i > 0) {
                 desc.append(", ");
             }
-            desc.append(spec.skills().get(i).name());
+            String name = spec.skills().get(i).name();
+            desc.append(name);
+            String prefix = "skills/" + name + "/";
+            if (spec.definitionFiles().containsKey(prefix + "SKILL.md")
+                    && spec.definitionFiles().keySet().stream().noneMatch(
+                            key -> key.startsWith(prefix) && !key.equals(prefix + "SKILL.md")))
+                desc.append(" (SKILL.md only)");
         }
         return new OpenAiCompatibleClient.ToolDefinition(
                 LOAD_SKILL_TOOL_NAME, desc.toString(), schema);
@@ -87,7 +100,10 @@ public final class SkillCatalogSupport {
         String key = "skills/" + skillName + "/" + relativePath;
         Map<String, String> files = spec.definitionFiles();
         if (!files.containsKey(key)) {
-            throw new IllegalArgumentException("Published skill file not found: " + key);
+            if (arguments != null && arguments.path("path").isTextual() && validSelectionPath(relativePath)
+                    && files.containsKey("skills/" + skillName + "/SKILL.md"))
+                throw new MissingAttachment();
+            throw new IllegalArgumentException("Invalid published skill file");
         }
         return files.get(key);
     }

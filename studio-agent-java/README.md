@@ -1,6 +1,6 @@
 # Agent Studio 官方执行集成
 
-默认[仅执行时隔离](../studio-contracts/docs/execution-isolation-v1.md)。网关在 JVM 内运行 AgentScope Java 2.0.5 Harness 和 Google ADK，使用受控 Node 子进程运行 Pi SDK。此模式下对话无需 Docker。AgentScope 多成员团队、固定记忆、计划和预算等配置在此模式下按需接入[官方原生服务](../studio-deploy/BACKENDS.md#agentscope-原生能力)。选择 [整会话隔离](../docs/changes/2026-12-15-session-sandbox.md) 后会话由独立节点执行。手动设置 `off` 则沿用旧的直连配置。会话固定底座、身份和修订，具体开关见[部署说明](../studio-deploy/BACKENDS.md#三底座会话隔离)。
+默认[仅执行时隔离](../studio-contracts/docs/execution-isolation-v1.md)。网关在 JVM 内运行 AgentScope Java 2.0.5 Harness 和 Google ADK，使用受控 Node 子进程运行 Pi SDK。此模式下对话无需 Docker。三套底座均支持[主智能体规划与原生多智能体协作](../docs/changes/2026-12-26-native-teams.md)，主、子智能体共用模型网关。选择 [整会话隔离](../docs/changes/2026-12-15-session-sandbox.md) 后会话由独立节点执行。手动设置 `off` 则沿用旧的直连配置。会话固定底座、身份和修订，具体开关见[部署说明](../studio-deploy/BACKENDS.md#三底座会话隔离)。
 
 本工程适配 AgentScope Java 2.0.5 和完整的 AgentScope Service。控制面、数据面、队列、会话和运行事件由官方 Service 管理。源码版本与补丁见 [组件锁文件](components.lock.json)，本地构建、会话兼容与回退见 [2.0.5 升级记录](../docs/changes/2026-12-13-agentscope-2.0.5.md)。
 
@@ -22,20 +22,39 @@
 
 `requestTimeoutMs` 限制单次模型 HTTP 调用；官方 `GenerateOptions.ExecutionConfig` 设为最多一次尝试。它**不是整次 Agent 运行的总超时**。多个推理轮次和工具调用仍可能使总运行时间超过单次调用限制，不能把此项当作总 Run 预算已实现。
 
+## 执行网关 WebSocket
+
+内部入口 `/internal/isolated/api/turns/ws` 使用 Netty 处理握手、分片和控制帧。平台在同一连接提交消息、接收回执和读取后续事件。网关只在确定未受理时返回[明确拒绝帧](../studio-contracts/docs/gateway-event-socket.md#受理与拒绝)，中断后按已消费序号恢复订阅。仅允许平台经内网访问，沿用已有控制面与数据面身份。
+
+下列配置均为非密整数，使用 [runtime/application.yaml](src/main/resources/runtime/application.yaml) 或同名环境变量，重启执行网关后生效。端口变更需同步平台。
+
+| 配置 | 默认值 | 范围 | 用途 |
+| --- | ---: | --- | --- |
+| `STUDIO_AGENT_EVENT_WS_PORT` | 18208 | 1–65535 | 内部推送监听端口 |
+| `STUDIO_AGENT_EVENT_WS_IO_THREADS` | 2 | 1–128 | Netty 事件循环线程数 |
+| `STUDIO_AGENT_EVENT_WS_LIMIT` | 512 | 1–16384 | 同时保持的连接上限 |
+| `STUDIO_AGENT_EVENT_WS_HANDSHAKE_SECONDS` | 5 | 1–60 | 升级握手超时，秒 |
+| `STUDIO_AGENT_EVENT_WS_IDLE_SECONDS` | 45 | 1–600 | 读空闲与单次写入超时，秒，应大于平台心跳间隔 |
+| `STUDIO_AGENT_EVENT_WS_SHUTDOWN_SECONDS` | 2 | 1–60 | 事件循环停止等待上限，秒 |
+
 ## 构建与运行
 
-要求：JDK 17 及以上、Maven 3.9.11，以及已锁定的官方依赖。
+使用 JDK 17 及以上和 Maven 3.9.11。首次构建先按[从源码构建](../docs/changes/2026-12-13-agentscope-2.0.5.md#从源码构建)应用组件锁中的补丁并安装上游依赖。上游和 Studio 共用默认 Maven 本地仓库。若提示缺少 fixedSubagents，请从已应用项目补丁的上游源码重新执行 install，再构建 Studio。
+
+项目补丁版和仓库发布版的 `agentscope-harness` 都标为 2.0.5。若团队测试编译时找不到 `fixedSubagents`，检查 Maven 实际解析的 JAR。可用 `javap -classpath "$HARNESS_JAR" 'io.agentscope.harness.agent.HarnessAgent$Builder'` 检查该方法。只检查版本号或入口类无法发现该差异。
 
 ```sh
 # 在 project/ 根目录运行
 ./mvnw -pl studio-agent-java -am clean verify
 ```
 
+成员的模型快照可分别设置采样参数、输出长度和文本输入上限，详见[成员模型参数](../studio-contracts/docs/internal-model-pin.md)。使用官方数据面插件时，需同时加载构建生成的 `target/extensions/jtokkit-1.1.0.jar`。执行网关在 `runtime-libs` 加载同一依赖。
+
 产物为 `studio-agent-java/target/studio-agent-java-0.1.0.jar`，需加载到官方 Service 数据面的 classpath；本 JAR 不提供独立替代 ReAct 的启动入口。完整受控栈的本地启动使用 `../studio-deploy` 中的脚本，并保持旧平台关闭。
 
-### 仅执行时隔离下的原生服务
+### 历史 Managed 会话的原生服务
 
-平台按固定配置选择普通运行网关或官方 Managed Service。部署方可[手动配置专用身份](../studio-deploy/BACKENDS.md#手动配置)并预置每个所有者的命名空间授权。运行账号不能使用管理员身份。官方数据面与普通运行网关使用各自的模型回调授权。
+新建会话统一走执行网关。以下配置仅适用于保留的官方 Managed Service 绑定。部署方可[手动配置专用身份](../studio-deploy/BACKENDS.md#手动配置)并预置每个所有者的命名空间授权。运行账号不能使用管理员身份。官方数据面与普通运行网关使用各自的模型回调授权。
 
 本机测试预览还可选择[预览工具](../studio-deploy/BACKENDS.md#本机测试预览工具)，不要与手动方式混用。先准备测试库、官方组件和运行网关，在 `project/` 下执行 `python3 studio-deploy/native_preview.py check` 核对作用域数量。确认范围后运行 `python3 studio-deploy/native_preview.py sync` 预置授权，首次启用时重新加载 `data,platform`。新所有者需要再次同步。已核验的同一账号可执行 `python3 studio-deploy/native_preview.py renew` 热续签，仅更新登录令牌。工具仅用于本机，停用时先排空会话，移开 `.local/v2-runtime/preview-native.enabled` 并重启上述两个组件。
 
@@ -67,11 +86,11 @@ AgentScope 的模型协议包括 OpenAI Chat、Responses 和 [Anthropic Messages
 
 `ModelEvidenceMiddleware` 通过官方 `MiddlewareBase.onModelCall` 观察现有执行流。补丁 `0004-model-evidence.patch` 将它的脱敏数据附加到官方持久化模型 span 事件：请求为 SDK 规范化 messages/tools/显式参数，响应来自实际模型块增量，不是原始 HTTP 报文。事件保留真实 reply ID，并由官方运行管理器关联真实 run ID，仍使用原有 epoch 写入检查。每次调用的请求、响应分别限制为 65536 字符；超出明确标记 truncated。模型报错或取消没有正常 end 时，不伪造完整响应。只有官方数据面重新构建并加载插件后，此采集才会生效，历史日志不会被补造。
 
-## 固定主从团队（默认关闭）
+## 官方 Service 的历史固定主从团队配置
 
 补丁 `0005-fixed-supervisor-teams.patch` 在官方完整 Service 的数据面装配固定团队，仍由官方 `SubagentsMiddleware`、`DefaultAgentManager`、`AgentSpawnTool` 和 ReAct 执行。平台编译 `studio/fixed-team.json`，文件进入官方不可变 Workspace/Agent definition；其中每个成员独立固定模型参数、指令 Skills 和 MCP 绑定。只支持主成员按需选择配置白名单内的叶子成员，未选成员不会执行；顺序/固定并行模板、多层委派明确拒绝。固定注册表不加载 `general-purpose` 或工作目录动态子 Agent。
 
-平台默认拒绝多成员运行，返回 `FIXED_TEAM_RUNTIME_NOT_ENABLED`。仅在官方数据面已应用并重新构建全部补丁、确认实际加载新 JAR 后，才可为 Java 平台设置 `STUDIO_FIXED_TEAM_ENABLED=true`。本机预览工具启用后默认打开该开关，可在启动平台时显式设为 `false`。关闭开关会阻止新的多成员配置准备。停用已有团队消费入口仍需停止派发并等待在途运行终止。
+在非 execution 模式下，平台默认拒绝多成员运行，返回 `FIXED_TEAM_RUNTIME_NOT_ENABLED`。仅在官方数据面已应用并重新构建全部补丁、确认实际加载新 JAR 后，才可为 Java 平台设置 `STUDIO_FIXED_TEAM_ENABLED=true`。本机预览工具启用后默认打开该开关，可在启动平台时显式设为 `false`。关闭开关会阻止新的多成员配置准备。停用已有团队消费入口仍需停止派发并等待在途运行终止。
 
 成员委派强制使用官方同步路径，不允许模型转后台或超时提升后台任务。父子模型/工具调用共用配置的绝对 deadline，超时作用于实际 publisher，不把公开事件流断开当作执行停止；CP 准备、排队及外部副作用撤销不属于该保障。主轮结束会关闭本轮创建的子成员/MCP 客户端，保留官方持久状态和证据。
 
@@ -137,7 +156,7 @@ AgentScope 的模型协议包括 OpenAI Chat、Responses 和 [Anthropic Messages
 
 每轮受理前读取一次开关，已开始的运行保持原设置。关闭后暂停三种底座的新摘要请求，保留已提交的原生检查点及会话原有阈值。再次开启时沿用原配置。每次实际请求摘要时创建一条记录，管理接口仅返回最近 50 条的标识、底座、时间和状态。记录随所属运行提交终态，只有运行成功且新检查点已提交才显示成功。
 
-新库使用 [schema.sql](src/main/resources/db/runtime/schema.sql)。已有五表的专用运行库应停写后由建库账号执行一次 [增量脚本](src/main/resources/db/runtime/upgrade-context-compaction-hook.sql)。运行账号需对两张新增表有 `SELECT` 和 `INSERT` 权限，另对 `runtime_compaction_policy` 授予 `UPDATE`。无需回填历史。数据库明确返回策略表不存在时，原有会话保持底座默认行为，管理接口返回不可用。按表授权的旧库可能先返回权限错误，须先完成迁移和授权再启用新版，权限或连接异常会阻止新运行，避免误开压缩。
+在独立的 MySQL 8 空库使用完整 [schema.sql](src/main/resources/db/runtime/schema.sql) 建立七张表。会话检查点密文只保存在 `runtime_checkpoint`。压缩策略表 `runtime_compaction_policy` 和触发记录表 `runtime_compaction_record` 均为必需，运行账号对两表需有 `SELECT` 和 `INSERT` 权限，对策略表另需 `UPDATE`。只有成功查询策略表且工作空间尚无记录时才采用初始设置。缺表、权限或连接异常会阻止新运行。
 
 ### 启动时选择底座
 
@@ -191,6 +210,7 @@ docker build -f studio-agent-java/Dockerfile --target runtime -t studio-agent-ru
 
 | 开源项目 | 仓库链接 | 版本 | 许可证 | 引入 / 借鉴内容 |
 |---|---|---|---|---|
+| **JTokkit** | https://github.com/knuddelsgmbh/jtokkit | `1.1.0` | MIT | 使用 o200k_base 在本地检查成员的文本输入长度。 |
 | **AgentScope Java** | https://github.com/agentscope-ai/agentscope-java | `v2.0.5` | Apache-2.0 | 官方完整 AgentScope Service 控制面/数据面/调度器/网关及 `ModelProvider`/`MiddlewareBase` SPI 扩展体系 |
 | **Google Agent Development Kit (ADK) for Java** | https://github.com/google/adk-java | `1.16.0` | Apache-2.0 | 通过 Maven 官方依赖 `com.google.adk:google-adk:1.16.0` 直接集成 `LlmAgent`、`InMemoryRunner`、`BaseLlm`、`BaseTool`、`RunConfig` 与事件流运行引擎 |
 | **pi-mono**（Mario Zechner） | https://github.com/badlogic/pi-mono | — | MIT | 借鉴 `pi-agent-core` 极简多轮 Agent Loop、Steering 队列、`beforeToolCall`/`afterToolCall` 工具生命周期钩子与可分支树状 JSONL 会话设计 |
@@ -223,3 +243,5 @@ AgentScope 数据面、Pi 和 Google ADK 的 `platform-version` 均沿用平台�
 ### 首页创建助手的记忆策略
 
 按 [组件锁文件](components.lock.json) 顺序继续应用 [0010](patches/0010-builder-no-memory-hooks.patch)，重建 `service-dataplane`。平台使用独立的创建助手定义保存提案和草稿。数据面只在模型为平台固定引用且定义中包含指定标记时关闭自动记忆提取，避免提案结束后额外请求一次模型。普通 Agent 仍按各自配置使用记忆。验证步骤见[首页创建与团队委派](../docs/changes/2026-12-14-agent-tool-confirmation.md)。
+
+执行网关启动时读入非敏感的会话绑定缓存配置，修改后重启网关。`STUDIO_RUNTIME_BINDING_CACHE_SIZE` 默认 512，范围 0–100000，设 0 关闭缓存。`STUDIO_RUNTIME_BINDING_CACHE_SECONDS` 默认 60，范围 1–3600 秒。缓存命中仍要求数据库会话锁、归属、版本和密文摘要匹配。过期后按原绑定重新校验。

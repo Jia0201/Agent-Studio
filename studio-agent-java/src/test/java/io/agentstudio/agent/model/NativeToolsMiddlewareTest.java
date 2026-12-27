@@ -34,7 +34,23 @@ class NativeToolsMiddlewareTest {
     private final RuntimeContext ctx = RuntimeContext.builder().userId("owner").sessionId(SESSION).build();
     private HttpServer server;
     private NativeToolsMiddleware middleware;
-    private volatile boolean reject;
+    private volatile boolean reject, multiple;
+
+    @Test void aNewGrantAllowsSuccessiveScriptsWithoutSharingAuthorizationWithTheNextTurn() {
+        multiple = true;
+        var count = new AtomicInteger();
+        var agent = agent((messages, tools, options) -> {
+            int round = count.getAndIncrement();
+            assertEquals(round < 3, tools.stream().anyMatch(t -> "studio_python".equals(t.getName())));
+            return response(round < 2 ? tool("studio_python", Map.of("code","print(" + round + ")"))
+                    : TextBlock.builder().text("done").build());
+        });
+        agent.streamEvents(INPUT, ctx).collectList().block(WAIT);
+        agent.streamEvents("next", ctx).collectList().block(WAIT);
+        assertEquals(4, count.get());
+        assertEquals(3, requests.size());
+        assertNotEquals(requests.get(1).get("operationId"), requests.get(2).get("operationId"));
+    }
 
     @BeforeEach void setup() throws Exception {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -50,6 +66,7 @@ class NativeToolsMiddlewareTest {
                 ObjectNode body = JSON.createObjectNode();
                 if ("open".equals(request.path("action").asText())) {
                     body.put("runId", RUN).put("fileAccess", true).put("python", true);
+                    if (multiple) body.put("stepLimit",6).put("workspace",true);
                     var skills = body.putArray("skills");
                     skills.addObject().put("toolName", "analyse").put("description", "Analyse");
                     skills.addObject().put("toolName", "studio_skill_sample").put("description", "Orders")

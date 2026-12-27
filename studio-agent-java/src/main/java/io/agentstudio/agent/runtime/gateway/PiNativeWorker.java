@@ -81,7 +81,7 @@ final class PiNativeWorker implements AutoCloseable {
     synchronized void prewarm() {
         if (closed || standby != null) return;
         try {
-            standby = launch();
+            standby = launch(true);
             standby.process.onExit().thenAccept(this::discardDeadStandby);
         } catch (IOException unavailable) {
             // A future turn can still cold-start. No request data was written.
@@ -110,11 +110,16 @@ final class PiNativeWorker implements AutoCloseable {
             worker.discard();
             worker = null;
         }
-        if (worker == null) worker = launch();
+        if (worker == null) worker = launch(false);
         active.add(worker.process);
         replacedIdle = false;
-        refill.execute(this::prewarm);
         return worker;
+    }
+
+    // Avoid racing the foreground SDK import with a second copy. Overlap the next
+    // unused process with model I/O instead. A failed startup still gets one refill.
+    private synchronized void replenish() {
+        if (!closed && standby == null) refill.execute(this::prewarm);
     }
 
     @Override public void close() {
@@ -140,11 +145,16 @@ final class PiNativeWorker implements AutoCloseable {
     private static final class Worker implements AutoCloseable {
         final Process process;
         final Path home;
+        final boolean prewarmed;
+        final long launchedAt;
+        volatile long readyAt;
         final CompletableFuture<BufferedInputStream> ready = new CompletableFuture<>();
 
-        Worker(Process process, Path home) {
+        Worker(Process process, Path home, boolean prewarmed, long launchedAt) {
             this.process = process;
             this.home = home;
+            this.prewarmed = prewarmed;
+            this.launchedAt = launchedAt;
         }
 
         void watchStartup(long startupMillis) {
@@ -158,6 +168,7 @@ final class PiNativeWorker implements AutoCloseable {
                     var frame = receive(in, 64);
                     if (frame.size() != 1 || !"ready".equals(frame.path("op").textValue()))
                         throw new IOException("PI_WORKER_NOT_READY");
+                    readyAt = System.nanoTime();
                     ready.complete(in);
                 } catch (IOException | RuntimeException failed) {
                     ready.completeExceptionally(failed);
@@ -201,7 +212,7 @@ final class PiNativeWorker implements AutoCloseable {
         }
     }
 
-    private Worker launch() throws IOException {
+    private Worker launch(boolean prewarmed) throws IOException {
         var home = Files.createTempDirectory("studio-pi-",
                 PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------"))).toRealPath();
         Worker worker = null;
@@ -214,7 +225,8 @@ final class PiNativeWorker implements AutoCloseable {
             command.environment().put("TMPDIR", home.toString());
             command.environment().put("PI_OFFLINE", "1");
             command.directory(home.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD);
-            worker = new Worker(launcher.start(command), home);
+            long launchedAt = System.nanoTime();
+            worker = new Worker(launcher.start(command), home, prewarmed, launchedAt);
             worker.watchStartup(startupMillis);
             return worker;
         } catch (IOException | RuntimeException | Error failure) {
@@ -226,6 +238,45 @@ final class PiNativeWorker implements AutoCloseable {
 
     interface Callback { ObjectNode respond(JsonNode frame) throws Exception; }
 
+    // Fixed labels and monotonic intervals only. Never log request IDs, paths or SDK frames.
+    private final class Startup {
+        final Worker worker;
+        final long start;
+        final long acquired = System.nanoTime();
+        final String source;
+        final boolean alreadyReady;
+        long ready;
+        long sent;
+        boolean observed;
+
+        Startup(Worker worker, long start) {
+            this.worker = worker;
+            this.start = start;
+            source = worker.prewarmed ? "standby" : "cold";
+            alreadyReady = worker.ready.isDone() && !worker.ready.isCompletedExceptionally();
+        }
+
+        void callback() {
+            if (observed) return;
+            long received = System.nanoTime();
+            observed = true;
+            replenish();
+            LOG.info("pi_worker_first_callback source={} readyAtAcquire={} acquireMs={} "
+                    + "startupMs={} readyWaitMs={} dispatchMs={} callbackWaitMs={} totalMs={}",
+                    source, alreadyReady, ms(acquired - start), ms(worker.readyAt - worker.launchedAt),
+                    ms(ready - acquired), ms(sent - ready), ms(received - sent), ms(received - start));
+        }
+
+        void finish(boolean cancelled, long deadline) {
+            if (observed) return;
+            long now = System.nanoTime();
+            replenish();
+            LOG.warn("pi_worker_no_callback source={} readyAtAcquire={} acquireMs={} ready={} "
+                    + "cancelled={} deadlineReached={} elapsedWithCleanupMs={}", source, alreadyReady,
+                    ms(acquired - start), worker.readyAt != 0, cancelled, now >= deadline, ms(now - start));
+        }
+    }
+
     ObjectNode turn(ObjectNode request, byte[] saved, Callback callback, AtomicBoolean cancelled,
             long deadline) throws Exception {
         if (saved != null) {
@@ -234,15 +285,19 @@ final class PiNativeWorker implements AutoCloseable {
             request.set("checkpoint", value);
         }
         if (cancelled.get() || System.nanoTime() >= deadline) throw new InterruptedException();
+        long start = System.nanoTime();
         var worker = acquire();
+        var startup = new Startup(worker, start);
         var child = worker.process;
         try (worker) {
             var guard = TIMER.scheduleWithFixedDelay(() -> {
                 if (cancelled.get() || System.nanoTime() >= deadline) terminate(child);
             }, 100, 100, TimeUnit.MILLISECONDS);
             try (var in = worker.awaitReady(); var out = child.getOutputStream()) {
+                startup.ready = System.nanoTime();
                 if (cancelled.get() || System.nanoTime() >= deadline) throw new InterruptedException();
                 send(out, request);
+                startup.sent = System.nanoTime();
                 request.remove("checkpoint");
                 while (!cancelled.get()) {
                     ObjectNode frame = receive(in, MAX_FRAME);
@@ -254,6 +309,7 @@ final class PiNativeWorker implements AutoCloseable {
                             throw new IOException("PI_TURN_INCOMPLETE");
                         return frame;
                     }
+                    startup.callback();
                     send(out,callback.respond(frame));
                 }
                 throw new InterruptedException();
@@ -262,8 +318,11 @@ final class PiNativeWorker implements AutoCloseable {
             }
         } finally {
             synchronized (this) { active.remove(child); }
+            startup.finish(cancelled.get(), deadline);
         }
     }
+
+    private static long ms(long nanos) { return TimeUnit.NANOSECONDS.toMillis(nanos); }
 
     static byte[] checkpoint(ObjectNode result) throws IOException {
         var bytes = JSON.writeValueAsBytes(result.remove("checkpoint"));

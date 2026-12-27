@@ -12,6 +12,9 @@ import io.agentstudio.agent.runtime.support.SessionCall;
 import io.agentstudio.agent.runtime.support.SkillCatalogSupport;
 import io.agentstudio.agent.runtime.support.StudioMcpToolClient;
 import java.net.InetSocketAddress;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -48,6 +51,54 @@ class SkillPathToolTest {
             throws Exception {
         return permissions.invoke(permissions.catalog(spec), spec, OWNER, SESSION, UUID.randomUUID().toString(),
                 new ToolCall("call", name, args.toString()), args, new SessionCall(), new TurnFiles(OWNER, SESSION, null));
+    }
+
+    @Test void skillBuilderCanReadItsPackagedGuidesButNoWorkspaceSkillOrScript() throws Exception {
+        Path root = Path.of("studio-platform-java/src/main/resources/builtin-skills/skill-builder");
+        if (!Files.isDirectory(root)) root = Path.of("..").resolve(root);
+        var references = Map.of("skill-creator", "references/skill-package.md",
+                "verification-before-completion", "references/sandbox-checks.md");
+        var files = new HashMap<String, String>();
+        for (var entry : references.entrySet()) {
+            for (String path : List.of("SKILL.md", entry.getValue())) {
+                String key = entry.getKey() + "/" + path;
+                files.put("skills/" + key, Files.readString(root.resolve(key)));
+            }
+        }
+        // Even an extra package accidentally present in the workspace must remain inaccessible.
+        files.put("skills/user-skill/SKILL.md", "private");
+        var spec = new RuntimeAgentSpec("agent", "tenant", "space", "main", "Skill 创建助手", "model",
+                "Read only", 8, "", references.keySet().stream()
+                        .map(name -> new RuntimeAgentSpec.SkillSpec(name, name, "1")).toList(),
+                List.of(), files, null);
+        var permissions = permissions(1);
+        assertTrue(permissions.catalog(spec).scripts().isEmpty());
+        String reader = SkillCatalogSupport.LOAD_SKILL_TOOL_NAME;
+        for (var entry : references.entrySet()) {
+            var args = JSON.createObjectNode().put("skill_name", entry.getKey());
+            assertTrue(invoke(permissions, spec, reader, args).contains("name: " + entry.getKey()));
+            args.put("path", entry.getValue());
+            assertEquals(files.get("skills/" + entry.getKey() + "/" + entry.getValue()),
+                    invoke(permissions, spec, reader, args));
+        }
+        var other = JSON.createObjectNode().put("skill_name", "user-skill");
+        assertThrows(SecurityException.class, () -> invoke(permissions, spec, reader, other));
+        assertThrows(SecurityException.class, () -> invoke(permissions, spec, TOOL, JSON.createObjectNode()));
+    }
+
+    @Test void onlyMissingAttachmentsOfGrantedSkillsAreRecoverable() throws Exception {
+        var permissions = permissions(1);
+        var spec = spec(binding().put("selectPath", true));
+        var reader = SkillCatalogSupport.LOAD_SKILL_TOOL_NAME;
+        var args = JSON.createObjectNode().put("skill_name", "orders").put("path", "references/unlisted.md");
+        var missing = assertThrowsExactly(SkillCatalogSupport.MissingAttachment.class,
+                () -> invoke(permissions, spec, reader, args));
+        assertFalse(missing.getMessage().contains("unlisted.md"));
+        assertThrows(SecurityException.class, () -> invoke(permissions, spec, reader,
+                args.deepCopy().put("skill_name", "unapproved")));
+        for (String path : List.of("../orders/SKILL.md", "/etc/passwd", ".hidden", "dir\\file", "a//b"))
+            assertThrowsExactly(IllegalArgumentException.class, () -> invoke(permissions, spec, reader,
+                    args.deepCopy().put("path", path)));
     }
 
     @Test void grantsRequireAnExplicitTrueAndOnlyTheDefinedFields() throws Exception {

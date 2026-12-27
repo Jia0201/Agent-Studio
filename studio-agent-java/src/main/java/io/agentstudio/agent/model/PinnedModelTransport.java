@@ -52,6 +52,7 @@ final class PinnedModelTransport {
                 .followRedirects(false)
                 .followSslRedirects(false)
                 .retryOnConnectionFailure(false)
+                .addInterceptor(io.agentstudio.contracts.model.GatewayInterceptor.SHARED)
                 .connectTimeout(Math.min(10000, timeout.toMillis()), TimeUnit.MILLISECONDS)
                 .readTimeout(timeout.toMillis(), TimeUnit.MILLISECONDS)
                 .writeTimeout(Math.min(30000, timeout.toMillis()), TimeUnit.MILLISECONDS)

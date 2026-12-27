@@ -29,6 +29,10 @@ FROM maven:3.9.11-eclipse-temurin-21 AS java-build
 WORKDIR /upstream
 COPY --from=source /upstream ./
 COPY pom.xml /studio/pom.xml
+COPY studio-deploy/application.yaml /studio/studio-deploy/application.yaml
+COPY studio-contracts/pom.xml /studio/studio-contracts/pom.xml
+COPY studio-contracts/schemas /studio/studio-contracts/schemas
+COPY studio-contracts/src/main /studio/studio-contracts/src/main
 COPY studio-agent-java/pom.xml /studio/studio-agent-java/pom.xml
 COPY studio-agent-java/src/main /studio/studio-agent-java/src/main
 # Preserve the locked Studio patches in the two patched Java modules. Check upstream formatting elsewhere.
@@ -36,6 +40,8 @@ RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp -am \
     -pl agentscope-service/service-gateway,agentscope-service/service-dataplane,agentscope-service/service-scheduler,agentscope-extensions/agentscope-extensions-model/agentscope-extensions-model-openai \
     '-DspotlessFiles=^(?!.*(agentscope-harness|service-dataplane)/).*' \
     -Dmaven.test.skip=true -Dgpg.skip=true -Dmaven.javadoc.skip=true install && \
+    mvn -B -ntp -f /studio/pom.xml -N install && \
+    mvn -B -ntp -f /studio/studio-contracts/pom.xml -Dmaven.test.skip=true install && \
     mvn -B -ntp -f /studio/studio-agent-java/pom.xml -Dmaven.test.skip=true package
 
 FROM eclipse-temurin:21.0.9_10-jre-jammy AS java-runtime
@@ -59,6 +65,8 @@ ENTRYPOINT ["/entrypoint","gateway","java","-jar","app.jar"]
 
 FROM java-runtime AS dataplane
 COPY --from=java-build /studio/studio-agent-java/target/studio-agent-java-0.1.0.jar ./extensions/studio-agent.jar
+COPY --from=java-build /studio/studio-agent-java/target/extensions/jtokkit-*.jar ./extensions/
+COPY --from=java-build /studio/studio-agent-java/target/extensions/studio-contracts-0.1.0.jar ./extensions/contracts.jar
 COPY --from=java-build /studio/studio-agent-java/target/extensions/agentscope-extensions-model-openai-2.0.5.jar ./extensions/openai.jar
 COPY --from=java-build /upstream/agentscope-service/service-dataplane/target/service-dataplane-2.0.5.jar ./app.jar
 ENV STUDIO_ENV=production BUILDER_DATA_PORT=18102

@@ -27,6 +27,58 @@ class StudioMcpToolClientTest {
                 Map.of("Authorization", "Bearer " + TOKEN), "PT3S");
     }
 
+    @Test void expiredTurnDoesNotDispatchCallsOrDiscovery() {
+        String origin = "http://127.0.0.1:1";
+        try (var client = new StudioMcpToolClient(origin)) {
+            var binding = server(origin + "/mcp/" + ID + "/5");
+            var turn = new SessionCall();
+            turn.deadline(System.nanoTime() - 1);
+            assertEquals("MCP_TIMEOUT", assertThrows(IllegalStateException.class,
+                    () -> client.callTool(binding, "lookup", JSON.createObjectNode(), turn)).getMessage());
+            assertEquals("MCP_DISCOVERY_FAILED", assertThrows(IllegalStateException.class,
+                    () -> client.discoverTools(List.of(binding), turn)).getMessage());
+        }
+    }
+
+    @Test void cancellationReachesAllPendingOperationsAndReleasesCompletedOnes() throws Exception {
+        var call = new SessionCall();
+        var stopped = new AtomicInteger();
+        var first = call.onCancel(stopped::incrementAndGet);
+        first.close();
+        call.onCancel(stopped::incrementAndGet);
+        call.onCancel(stopped::incrementAndGet);
+        call.cancel();
+        call.cancel();
+        assertEquals(2, stopped.get());
+        call.onCancel(stopped::incrementAndGet);
+        assertEquals(3, stopped.get());
+    }
+
+    @Test void stalledBodyAfterHeadersIsBoundedAndNeverResubmitted() throws Exception {
+        var stub = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var release = new CountDownLatch(1);
+        var attempts = new AtomicInteger();
+        stub.createContext("/", exchange -> {
+            try (exchange) {
+                attempts.incrementAndGet();
+                exchange.sendResponseHeaders(200, 0);
+                exchange.getResponseBody().write(123);
+                exchange.getResponseBody().flush();
+                release.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
+        });
+        stub.start();
+        try {
+            var origin = "http://127.0.0.1:" + stub.getAddress().getPort();
+            var client = new StudioMcpToolClient(origin);
+            var binding = server(origin + "/mcp/" + ID + "/5");
+            var failure = assertThrows(IllegalStateException.class,
+                    () -> client.callTool(binding, "lookup", JSON.createObjectNode(), new SessionCall()));
+            assertEquals("MCP_TIMEOUT", failure.getMessage());
+            assertEquals(1, attempts.get());
+        } finally { release.countDown(); stub.stop(0); }
+    }
+
     @Test
     void rejectsUntrustedBindingsAndAmbiguousToolsetsBeforeNetwork() {
         String origin = "http://127.0.0.1:18105";
@@ -113,11 +165,14 @@ class StudioMcpToolClientTest {
                 else if ("tools/list".equals(input.path("method").asText())) {
                     var tools = reply.putObject("result").putArray("tools");
                     tools.addObject().put("name", "unapproved");
-                    tools.addObject().put("name", "lookup").putObject("inputSchema").put("type", "object");
+                    var lookup = tools.addObject().put("name", "lookup");
+                    lookup.putObject("inputSchema").put("type", "object");
+                    lookup.putObject("annotations").put("readOnlyHint", true);
                 } else {
                     reply.putObject("result").put("isError", mode.get().equals("failed"))
                             .putArray("content").addObject()
                             .put("type", "text").put("text", mode.get().equals("echo") ? TOKEN : "sample");
+                    if ("structured".equals(mode.get())) reply.withObject("/result/structuredContent").put("ok",true);
                 }
                 byte[] bytes = JSON.writeValueAsBytes(reply);
                 exchange.sendResponseHeaders(200, bytes.length);
@@ -129,9 +184,12 @@ class StudioMcpToolClientTest {
             String origin = "http://127.0.0.1:" + http.getAddress().getPort();
             var client = new StudioMcpToolClient(origin);
             var server = server(origin + path);
-            assertEquals(List.of("lookup"), client.discoverTools(List.of(server)).stream()
-                    .map(StudioMcpToolClient.DiscoveredTool::name).toList());
+            var discovered = client.discoverTools(List.of(server));
+            assertEquals(List.of("lookup"), discovered.stream().map(StudioMcpToolClient.DiscoveredTool::name).toList());
+            assertTrue(discovered.get(0).readOnly());
             assertEquals("sample", client.callTool(server, "lookup", JSON.createObjectNode()));
+            mode.set("structured");
+            assertEquals("{\"ok\":true}", client.callTool(server, "lookup", JSON.createObjectNode()));
             for (String error : List.of("failed", "echo", "error")) {
                 mode.set(error);
                 var failure = assertThrows(IllegalStateException.class,
@@ -141,7 +199,7 @@ class StudioMcpToolClientTest {
             var failed = assertThrows(IllegalStateException.class,
                     () -> client.discoverTools(List.of(server)));
             assertEquals("MCP_DISCOVERY_FAILED", failed.getMessage());
-            assertEquals(6, calls.get());
+            assertEquals(7, calls.get());
         } finally {
             http.stop(0);
         }

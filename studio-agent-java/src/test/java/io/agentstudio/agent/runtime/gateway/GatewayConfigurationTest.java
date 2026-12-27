@@ -2,6 +2,7 @@ package io.agentstudio.agent.runtime.gateway;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import io.agentstudio.agent.runtime.gateway.storage.RunLeases;
 import io.agentstudio.agent.runtime.spi.RuntimeKind;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -12,6 +13,74 @@ import java.util.Map;
 
 /** Configuration only. No DataSource, HTTP server, worker or Spring context is started. */
 class GatewayConfigurationTest {
+    @Test void turnLimitsUseOneValidatedSnapshot(@TempDir Path dir) throws Exception {
+        var file = Files.writeString(dir.resolve("runtime.yaml"), """
+                STUDIO_RUNTIME_PREPARE_THREADS: 3
+                STUDIO_RUNTIME_TURN_THREADS: 6
+                STUDIO_RUNTIME_CUSTOM_TOOL_TIMEOUT_MS: 5050
+                """);
+        var limits = TurnLimits.from(GatewayConfiguration.load(Map.of(
+                "SPRING_CONFIG_ADDITIONAL_LOCATION", file.toString(),
+                "STUDIO_RUNTIME_TURN_THREADS", "7")).environment);
+        assertEquals(3, limits.prepareThreads());
+        assertEquals(7, limits.turnThreads());
+        assertEquals(5050, limits.customToolMs());
+        assertThrows(IllegalArgumentException.class, () -> TurnLimits.from(Map.of("STUDIO_RUNTIME_TURN_THREADS","0")));
+        assertThrows(IllegalArgumentException.class, () -> TurnLimits.from(Map.of("STUDIO_RUNTIME_APPROVAL_TIMEOUT_MS","180001")));
+    }
+
+    @Test
+    void leaseTimingAndSchedulerUseOneBoundedPolicy(@TempDir Path dir) throws Exception {
+        var defaults = GatewayConfiguration.load(Map.of()).runLeases();
+        assertEquals(new RunLeases(90, 20, 20, 2), defaults);
+        var file = Files.writeString(dir.resolve("runtime.yaml"), """
+                STUDIO_RUNTIME_LEASE_SECONDS: 120
+                STUDIO_RUNTIME_LEASE_HEARTBEAT_SECONDS: 45
+                STUDIO_RUNTIME_LEASE_SCAN_SECONDS: 17
+                STUDIO_RUNTIME_LEASE_THREADS: 3
+                """);
+        var config = GatewayConfiguration.load(Map.of("SPRING_CONFIG_ADDITIONAL_LOCATION", file.toString(),
+                "STUDIO_RUNTIME_LEASE_SECONDS", "150"));
+        assertEquals(new RunLeases(150, 45, 17, 3), config.runLeases());
+        for (var invalid : Map.of("SECONDS", "9", "HEARTBEAT_SECONDS", "90",
+                "SCAN_SECONDS", "0", "THREADS", "33").entrySet()) {
+            String key = "STUDIO_RUNTIME_LEASE_" + invalid.getKey();
+            var error = assertThrows(IllegalArgumentException.class, () ->
+                    GatewayConfiguration.load(Map.of(key, invalid.getValue())).runLeases());
+            assertEquals("Invalid " + key, error.getMessage());
+        }
+    }
+
+    @Test
+    void sessionNodeBindsTheGatewayModelPolicy() {
+        var config = GatewayConfiguration.load(Map.of("STUDIO_MODEL_FIRST_RESPONSE_TIMEOUT_MS", "1234",
+                "STUDIO_MODEL_MAX_ATTEMPTS", "1", "STUDIO_MODEL_RETRY_JITTER_MS", "0"));
+        var node = new SessionNode(config.environment, "127.0.0.1");
+        assertEquals(1234, node.modelPolicy.firstResponseMs());
+        assertEquals(1, node.modelPolicy.maxAttempts());
+        assertEquals(0, node.modelPolicy.jitterMs());
+        assertEquals(30000, node.modelPolicy.idleMs());
+    }
+
+    @Test
+    void debugMaskingHasAnExplicitBooleanPolicy() {
+        String flag = "STUDIO_OBS_DEBUG_REDACT_PII";
+        assertFalse(GatewayConfiguration.load(Map.of()).debugRedactPii());
+        assertTrue(GatewayConfiguration.load(Map.of(flag, "true")).debugRedactPii());
+        assertThrows(IllegalArgumentException.class, () -> GatewayConfiguration.load(Map.of(flag, "typo")).debugRedactPii());
+    }
+
+    @Test
+    void webSocketSettingsUseBoundedOverrides() {
+        var config = GatewayConfiguration.load(Map.of("STUDIO_AGENT_EVENT_WS_HANDSHAKE_SECONDS", "7"));
+        assertEquals(7, config.eventSettings().handshakeSeconds());
+        assertEquals(2, config.eventSettings().ioThreads());
+        assertThrows(IllegalArgumentException.class, () -> GatewayConfiguration.load(
+                Map.of("STUDIO_AGENT_EVENT_WS_IO_THREADS", "129")).eventSettings());
+        assertThrows(IllegalArgumentException.class, () -> GatewayConfiguration.load(
+                Map.of("STUDIO_AGENT_EVENT_WS_LIMIT", "0")).eventSettings());
+    }
+
     @Test
     void readsPackagedDefaultsWithoutDiscoveringOtherServices() {
         var settings = GatewayConfiguration.load(Map.of(

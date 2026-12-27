@@ -20,6 +20,16 @@ public final class RuntimeDefaults {
         return packaged != null && !packaged.isBlank() ? packaged : fallback;
     }
 
+    public static int number(Map<String, String> environment, String key, int minimum, int maximum) {
+        String raw = environment.get(key);
+        if (raw == null) raw = value(key, "");
+        if (raw.matches("[0-9]{1,9}")) {
+            int n = Integer.parseInt(raw);
+            if (n >= minimum && n <= maximum) return n;
+        }
+        throw new IllegalArgumentException("Invalid " + key);
+    }
+
     private static Map<String, String> load() {
         try (InputStream in = RuntimeDefaults.class.getResourceAsStream(RESOURCE)) {
             if (in == null) return Map.of();

@@ -5,6 +5,8 @@ import io.agentscope.core.model.Model;
 import io.agentscope.core.model.spi.ModelProvider;
 import io.agentscope.extensions.model.openai.OpenAIChatModel;
 import io.agentstudio.agent.runtime.support.ModelPinClient;
+import io.agentstudio.agent.runtime.support.PinnedModelResolver;
+import io.agentstudio.agent.runtime.support.OpenAiCompatibleClient;
 import io.agentstudio.agent.strategy.StrategyModel;
 
 import java.net.URI;
@@ -81,6 +83,11 @@ public final class PinnedModelProvider implements ModelProvider {
             if (parameters.has("temperature"))
                 options.temperature(parameters.path("temperature").doubleValue());
             if (parameters.has("top_p")) options.topP(parameters.path("top_p").doubleValue());
+            if (parameters.has("top_k")) {
+                // The OpenAI SDK adapter serializes extra body fields, not GenerateOptions.topK.
+                options.additionalBodyParam("top_k", OpenAiCompatibleClient.checkedTopK(
+                        protocol, parameters.get("top_k").numberValue()));
+            }
             if (parameters.has("max_tokens"))
                 options.maxTokens(parameters.path("max_tokens").intValue());
             var defaults = options.build();
@@ -92,7 +99,8 @@ public final class PinnedModelProvider implements ModelProvider {
                     .httpTransport(new KnowledgeTransport(exact
                             ? new PinnedEndpointTransport(
                                     transport, endpoint, key, protocol)
-                            : transport, pins, config.has("studioKnowledge") ? fingerprint : null))
+                            : transport, pins, config.has("studioKnowledge") ? fingerprint : null,
+                            PinnedModelResolver.inputLimit(config)))
                     .generateOptions(defaults)
                     .build();
             // ExecutionMiddleware recognizes StrategyModel at the outermost level.

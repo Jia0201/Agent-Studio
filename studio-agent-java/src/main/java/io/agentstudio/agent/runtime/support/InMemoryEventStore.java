@@ -27,7 +27,7 @@ public final class InMemoryEventStore implements RuntimeEventSink {
     private static final class SessionLog {
         final AtomicLong sequence = new AtomicLong(0);
         final List<RuntimeEvent> events = new ArrayList<>();
-        final CopyOnWriteArrayList<Consumer<RuntimeEvent>> listeners = new CopyOnWriteArrayList<>();
+        final CopyOnWriteArrayList<Delivery> listeners = new CopyOnWriteArrayList<>();
     }
 
     private final Map<String, SessionLog> logs = new ConcurrentHashMap<>();
@@ -70,11 +70,12 @@ public final class InMemoryEventStore implements RuntimeEventSink {
                             payload == null ? JSON.createObjectNode() : payload.deepCopy());
             log.events.add(event);
         }
-        for (Consumer<RuntimeEvent> listener : log.listeners) {
+        for (var delivery : log.listeners) {
             try {
-                listener.accept(event);
-            } catch (Exception ignored) {
-                // Disconnected SSE clients are cleaned up by their subscription handles.
+                delivery.drain();
+            } catch (RuntimeException failed) {
+                org.slf4j.LoggerFactory.getLogger(InMemoryEventStore.class)
+                        .warn("runtime_subscription_closed type={}", failed.getClass().getSimpleName());
             }
         }
         return event;
@@ -104,20 +105,57 @@ public final class InMemoryEventStore implements RuntimeEventSink {
     @Override
     public AutoCloseable subscribe(String sessionId, long after, Consumer<RuntimeEvent> listener) {
         SessionLog log = logs.computeIfAbsent(sessionId, k -> new SessionLog());
-        List<RuntimeEvent> replay;
-        synchronized (log.events) {
-            replay = new ArrayList<>();
-            for (RuntimeEvent event : log.events) {
-                if (event.seq() > after) {
-                    replay.add(event);
-                }
+        var delivery = new Delivery(log, after, listener);
+        log.listeners.add(delivery);
+        delivery.drain();
+        return delivery;
+    }
+
+    /** Replay and live notifications share a cursor. A concurrent append can wake only one reader. */
+    private static final class Delivery implements AutoCloseable {
+        private final SessionLog log;
+        private final Consumer<RuntimeEvent> listener;
+        private long cursor;
+        private boolean busy;
+        private boolean closed;
+
+        Delivery(SessionLog log, long after, Consumer<RuntimeEvent> listener) {
+            this.log = log;
+            this.listener = listener;
+            this.cursor = Math.max(0, after);
+        }
+
+        void drain() {
+            synchronized (log.events) {
+                if (busy || closed) return;
+                busy = true;
             }
-            log.listeners.add(listener);
+            try {
+                while (true) {
+                    RuntimeEvent next;
+                    synchronized (log.events) {
+                        if (closed || cursor >= log.events.size()) {
+                            busy = false;
+                            return;
+                        }
+                        // This log starts at sequence 1 and only appends.
+                        next = log.events.get((int) cursor);
+                        cursor = next.seq();
+                    }
+                    listener.accept(next);
+                }
+            } catch (RuntimeException | Error failure) {
+                close();
+                throw failure;
+            }
         }
-        for (RuntimeEvent event : replay) {
-            listener.accept(event);
+
+        @Override public void close() {
+            synchronized (log.events) {
+                closed = true;
+            }
+            log.listeners.remove(this);
         }
-        return () -> log.listeners.remove(listener);
     }
 
     public static ObjectNode toControlPlaneJson(RuntimeEvent event) {

@@ -65,7 +65,14 @@ class GatewayPolicyTest {
     @ParameterizedTest
     @ValueSource(strings = {"required", "off"})
     void onlyScopedControlGetsTheEffectiveStartupPolicy(String mode) throws Exception {
+        // A shared preview may be using the packaged WebSocket port.
+        String socketPort;
+        try (var reserved = new java.net.ServerSocket()) {
+            reserved.bind(new InetSocketAddress(HOST, 0));
+            socketPort = Integer.toString(reserved.getLocalPort());
+        }
         var env = Map.of("STUDIO_ENV", "test", "STUDIO_SESSION_SANDBOX_MODE", mode,
+                "STUDIO_AGENT_EVENT_WS_PORT", socketPort,
                 "STUDIO_AGENT_RUNTIME_TOKEN", control, "STUDIO_AGENT_RUNTIME_INTERNAL_TOKEN", data,
                 "STUDIO_SESSION_SANDBOX_URL", "http://127.0.0.1:1",
                 "STUDIO_SESSION_SANDBOX_TOKEN", UUID.randomUUID().toString(),

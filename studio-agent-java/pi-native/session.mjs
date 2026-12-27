@@ -53,16 +53,20 @@ function validate(request) {
   assert(request.op === 'turn' && request.runtime === 'pi');
   assert(typeof request.id === 'string' && /^[a-f0-9]{32}$/.test(request.id));
   const { init, text } = request;
-  assert(nonempty(text) && keys(init, ['systemPrompt', 'tools', 'maxIters', 'piCompaction', 'contextWindow', 'nativeCompaction']));
+  assert(nonempty(text) && keys(init, ['systemPrompt', 'tools', 'maxIters', 'piCompaction', 'contextWindow', 'nativeCompaction', 'nativeTools']));
   assert(typeof init.systemPrompt === 'string' && Array.isArray(init.tools));
   assert(Number.isInteger(init.maxIters) && init.maxIters > 0 && init.maxIters <= 32);
   assert(init.nativeCompaction === undefined || typeof init.nativeCompaction === 'boolean');
   if (init.piCompaction !== undefined) {
     assert(init.nativeCompaction !== false && keys(init.piCompaction, ['reserveTokens', 'keepRecentTokens']));
-    for (const n of Object.values(init.piCompaction)) assert(Number.isInteger(n) && n >= 0 && n <= 65535);
+    for (const n of Object.values(init.piCompaction)) assert(Number.isInteger(n) && n >= 0 && n <= 2147483646);
   }
   const names = new Set();
-  for (const tool of init.tools) {
+  if (init.nativeTools !== undefined) {
+    assert(Array.isArray(init.nativeTools) && init.nativeTools.length <= 2);
+    assert(init.nativeTools.every(tool => ['subagent', 'update_plan'].includes(tool.name)));
+  }
+  for (const tool of [...init.tools, ...(init.nativeTools ?? [])]) {
     assert(keys(tool, ['name', 'description', 'parametersSchema']) && typeof tool.name === 'string');
     assert(/^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,63}$/.test(tool.name) && !reserved.has(tool.name));
     assert(!names.has(tool.name) && typeof tool.description === 'string' && object(tool.parametersSchema));
@@ -177,7 +181,14 @@ function assistant(api, model, provider) {
 }
 
 // Pi invokes this provider for both agent requests and its own compaction prompts.
-function gateway(init, names, exchange) {
+function gateway(init, names, exchange, tree) {
+  // Pi keeps extension tool results on the selected branch. Recover only this branch's
+  // most recent plan when a session resumes, including after context compaction.
+  const native = new Set((init.nativeTools ?? []).map(tool => tool.name));
+  const previous = native.has('update_plan') && tree.getBranch().findLast(entry =>
+    entry.type === 'message' && entry.message.role === 'toolResult' &&
+    entry.message.toolName === 'update_plan' && entry.message.details?.studioPlan);
+  let plan = previous?.message?.details?.studioPlan;
   let failed = false, complete = false, calls = 0, summaries = 0, compacting = false;
   const issued = new Set(), pending = new Map();
 
@@ -225,7 +236,9 @@ function gateway(init, names, exchange) {
     return stream;
   }
 
-  const customTools = init.tools.map(tool => ({
+  // The gateway restores the selected member's own AgentSession under fresh
+  // grants. This worker never receives another member's transcript or credentials.
+  const customTools = [...init.tools, ...(init.nativeTools ?? [])].map(tool => ({
     name: tool.name, label: tool.name, description: tool.description, parameters: tool.parametersSchema,
     executionMode: 'sequential',
     async execute(id, args) {
@@ -233,10 +246,21 @@ function gateway(init, names, exchange) {
       failed = true;
       assert.deepEqual(pending.get(id), { name: tool.name, args });
       pending.delete(id);
-      const text = await exchange({ op: 'tool', name: tool.name, arguments: args });
+      let text, details;
+      if (native.has(tool.name) && tool.name === 'subagent') {
+        text = await exchange({ op: 'member', key: args.agent_id });
+        assert(nonempty(text));
+      } else if (native.has(tool.name) && tool.name === 'update_plan') {
+        assert(Array.isArray(args.todos) && args.todos.length > 0);
+        plan = { revision: (plan?.revision ?? 0) + 1, todos: structuredClone(args.todos) };
+        details = { studioPlan: plan };
+        text = JSON.stringify(plan);
+      } else {
+        text = await exchange({ op: 'tool', name: tool.name, arguments: args });
+      }
       assert(typeof text === 'string');
       failed = false;
-      return { content: [{ type: 'text', text }], details: undefined };
+      return { content: [{ type: 'text', text }], details };
     },
   }));
 
@@ -257,13 +281,13 @@ export async function run(request, exchange) {
   const names = validate(request);
   const { init } = request;
   const tree = load(request.checkpoint);
-  const port = gateway(init, names, exchange);
+  const port = gateway(init, names, exchange, tree);
   const modelRuntime = await ModelRuntime.create({
     credentials: new InMemoryCredentialStore(), modelsStore: new InMemoryModelsStore(),
     modelsPath: null, allowModelNetwork: false, refreshOnCreate: false,
   });
   const contextWindow = init.contextWindow ?? 65536;
-  assert(Number.isSafeInteger(contextWindow) && contextWindow > 0);
+  assert(Number.isSafeInteger(contextWindow) && contextWindow > 0 && contextWindow <= 2147483647);
   modelRuntime.registerProvider('studio', {
     baseUrl: 'https://studio.invalid', apiKey: randomUUID(), api: 'studio-stdio', streamSimple: port.streamSimple,
     models: [{ id: 'pinned', name: 'Pinned', reasoning: false, input: ['text'],
@@ -271,9 +295,13 @@ export async function run(request, exchange) {
   });
   const model = modelRuntime.getModel('studio', 'pinned');
   assert(model);
+  // Preserve native Pi defaults unless the pinned deployment cannot fit both budgets.
+  const compaction = init.piCompaction ?? (contextWindow <= 16384 + 20000
+    ? { reserveTokens: Math.floor(contextWindow / 4), keepRecentTokens: Math.floor(contextWindow * 20000 / 65536) }
+    : {});
   const settingsManager = SettingsManager.inMemory({
     retry: { enabled: false, maxRetries: 0, provider: { maxRetries: 0 } }, cacheWarming: 'off',
-    compaction: { enabled: init.nativeCompaction ?? true, ...init.piCompaction },
+    compaction: { enabled: init.nativeCompaction ?? true, ...compaction },
   });
   const policy = settingsManager.getCompactionSettings(model);
   assert(!policy.enabled || policy.reserveTokens + policy.keepRecentTokens < contextWindow);

@@ -97,11 +97,10 @@ class PinnedModelProviderTest {
             assertEquals(2, calls.get());
             var denied =
                     new PinnedModelProvider(
-                                Set.of("http://127.0.0.1:18107/v1"),
-                            name ->
-                                    name.equals("STUDIO_PLATFORM_RESOURCE_URL")
-                                            ? values.get(name)
-                                            : "wrong-internal-resource-token-123456");
+                            Set.of("http://127.0.0.1:18107/v1"),
+                            name -> name.equals("STUDIO_PLATFORM_RESOURCE_TOKEN")
+                                    ? "wrong-internal-resource-token-123456"
+                                    : values.get(name));
             assertThrows(IllegalArgumentException.class, () -> denied.create("studio:" + hash));
             assertEquals(3, calls.get());
         } finally {

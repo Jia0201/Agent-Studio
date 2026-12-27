@@ -23,27 +23,55 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
-/** MySQL owns session order and recovery. Redis caches sealed state and wakes cursor readers. */
+/** MySQL owns session order and recovery. Redis wakes cursor readers. */
 final class GatewayPersistence implements RuntimeEventSink, AutoCloseable {
     private static final Logger LOG = LoggerFactory.getLogger(GatewayPersistence.class);
     final RuntimeJournal journal;
     private final HikariDataSource pool;
     private final RedisWakeups redis;
-    private final Set<Reader> active = ConcurrentHashMap.newKeySet();
-    private final ExecutorService readers = new ThreadPoolExecutor(0, 32, 15, TimeUnit.SECONDS,
-            new SynchronousQueue<>(), job -> {
-                var t = new Thread(job, "studio-session-cursor");
-                t.setDaemon(true);
-                return t;
-            });
+    private final ConcurrentMap<String, Set<Reader>> active = new ConcurrentHashMap<>();
+    private final ExecutorService readers;
+    private final ScheduledThreadPoolExecutor leases;
 
     GatewayPersistence(RuntimeJournal journal, HikariDataSource pool, RedisWakeups redis) {
+        int size = pool == null ? 1 : pool.getMaximumPoolSize();
+        readers = new ThreadPoolExecutor(size, size, 15, TimeUnit.SECONDS,
+                new ArrayBlockingQueue<>(GatewayPolicy.HTTP_BACKLOG * size), job -> {
+                    var t = new Thread(job, "studio-session-cursor");
+                    t.setDaemon(true);
+                    return t;
+                });
         this.journal = journal;
         this.pool = pool;
         this.redis = redis;
         if (redis != null) redis.start(this::wake);
+        var policy = journal.leasePolicy();
+        leases = new ScheduledThreadPoolExecutor(policy.threads(), job -> {
+            var t = new Thread(job, "studio-run-lease");
+            t.setDaemon(true);
+            return t;
+        });
+        leases.setRemoveOnCancelPolicy(true);
+        leases.scheduleWithFixedDelay(() -> {
+            try { journal.recoverExpired((session, event) -> committed(event, session)); }
+            catch (RuntimeException unavailable) { LOG.warn("RUNTIME_LEASE_RECOVERY_UNAVAILABLE"); }
+        }, 0, policy.scanSeconds(), TimeUnit.SECONDS);
+    }
+
+    ScheduledFuture<?> heartbeat(String session, String run, BooleanSupplier activeRun, Runnable lost) {
+        int interval = journal.leasePolicy().heartbeatSeconds();
+        return leases.scheduleWithFixedDelay(() -> {
+            if (!activeRun.getAsBoolean()) return;
+            try {
+                if (journal.renew(session, run)) return;
+            } catch (RuntimeException unavailable) {
+                LOG.warn("RUNTIME_LEASE_RENEWAL_UNCONFIRMED");
+            }
+            lost.run();
+        }, interval, interval, TimeUnit.SECONDS);
     }
 
     static boolean acceptsDatabase(String jdbc, String profile) {
@@ -62,6 +90,7 @@ final class GatewayPersistence implements RuntimeEventSink, AutoCloseable {
 
     static GatewayPersistence open(GatewayConfiguration settings) {
         var env = settings.environment;
+        var leasePolicy = settings.runLeases();
         var hc = settings.pool();
         var cfg = config(env.get("STUDIO_RUNTIME_STORAGE_FILE"),
                 Set.of("jdbcUrl", "username", "password", "keyBase64", "workerId"));
@@ -79,9 +108,9 @@ final class GatewayPersistence implements RuntimeEventSink, AutoCloseable {
             pool = new HikariDataSource(hc);
             try (var c = pool.getConnection(); var stmt = c.createStatement()) {
                 if (c.getMetaData().getDatabaseMajorVersion() != 8) throw new IllegalStateException();
-                stmt.executeQuery("SELECT id,session_id,chat_id,owner_hash,binding_cipher,checkpoint_cipher,"
+                stmt.executeQuery("SELECT id,session_id,chat_id,owner_hash,binding_cipher,"
                         + "checkpoint_seq,last_seq,active_run_id,is_closed FROM runtime_session LIMIT 0").close();
-                stmt.executeQuery("SELECT id,session_key,run_id,terminal_type,terminal_seq FROM runtime_run LIMIT 0").close();
+                stmt.executeQuery("SELECT id,session_key,run_id,terminal_type,terminal_seq,update_time FROM runtime_run LIMIT 0").close();
                 stmt.executeQuery("SELECT id,session_key,event_seq,event_id,run_id,event_type,event_cipher FROM runtime_event LIMIT 0").close();
                 stmt.executeQuery("SELECT id,session_key,event_seq,message_type FROM runtime_message LIMIT 0").close();
                 stmt.executeQuery("SELECT id,session_key,checkpoint_seq,checkpoint_cipher FROM runtime_checkpoint LIMIT 0").close();
@@ -89,8 +118,13 @@ final class GatewayPersistence implements RuntimeEventSink, AutoCloseable {
             var shared = new RedisWakeups(env.get("STUDIO_RUNTIME_REDIS_FILE"), env.get("STUDIO_ENV"),
                     settings.redisInitialBackoffMs(), settings.redisMaxBackoffMs());
             try {
-                var orm = new RuntimeOrm(pool, settings.statementTimeoutSeconds());
-                var journal = new RuntimeJournal(orm, key, cfg.get("workerId").intValue(), shared);
+                var orm = new RuntimeOrm(pool, settings.statementTimeoutSeconds(), "test".equals(env.get("STUDIO_ENV")));
+                // Admission already returns the authoritative checkpoint with the session fence.
+                // Redis only wakes other readers. No extra network lookup before each turn.
+                var bindings = com.github.benmanes.caffeine.cache.Caffeine.newBuilder()
+                        .maximumSize(settings.bindingCacheSize())
+                        .expireAfterWrite(java.time.Duration.ofSeconds(settings.bindingCacheSeconds()));
+                var journal = new RuntimeJournal(orm, key, cfg.get("workerId").intValue(), null, bindings, leasePolicy);
                 return new GatewayPersistence(journal, pool, shared);
             } catch (RuntimeException failed) {
                 shared.close();
@@ -143,7 +177,12 @@ final class GatewayPersistence implements RuntimeEventSink, AutoCloseable {
     }
 
     public RuntimeEvent emit(String session, String type, String run, String reply, String source, JsonNode payload) {
-        return committed(journal.emit(session, type, run, reply, source, payload), session);
+        var event = journal.emit(session, type, run, reply, source, payload);
+        var topic = topic(session);
+        var group = active.get(topic);
+        if (group != null) group.forEach(reader -> reader.acceptCommitted(event));
+        if (redis != null) redis.publish(topic);
+        return event;
     }
 
     void startCompaction(String session, String owner, String run, RuntimeKind runtime,
@@ -175,7 +214,11 @@ final class GatewayPersistence implements RuntimeEventSink, AutoCloseable {
 
     private String topic(String session) { return redis == null ? session : redis.topic(session); }
     private void wake(String topic) {
-        for (Reader reader : active) if (topic.equals(reader.topic)) reader.signal.offer(true);
+        if (topic.isEmpty()) active.values().forEach(group -> group.forEach(Reader::signal));
+        else {
+            var group = active.get(topic);
+            if (group != null) group.forEach(Reader::signal);
+        }
     }
 
     @Override public List<RuntimeEvent> list(String id, long after, int limit) {
@@ -188,25 +231,28 @@ final class GatewayPersistence implements RuntimeEventSink, AutoCloseable {
 
     @Override public AutoCloseable subscribe(String session, long after, Consumer<RuntimeEvent> listener) {
         var reader = new Reader(session, after, listener);
-        active.add(reader);
-        try {
-            readers.execute(reader);
-            return reader;
-        } catch (RejectedExecutionException full) {
-            reader.close();
-            throw new IsolatedRuntimeEngine.Unavailable("RUNTIME_STREAM_CAPACITY");
-        }
+        active.compute(reader.topic, (key, existing) -> {
+            Set<Reader> group = existing == null ? ConcurrentHashMap.newKeySet() : existing;
+            group.add(reader);
+            return group;
+        });
+        reader.signal();
+        if (reader.closed()) throw new IsolatedRuntimeEngine.Unavailable("RUNTIME_STREAM_CAPACITY");
+        return reader;
     }
 
     interface Cursor extends AutoCloseable {
         boolean closed();
+        CompletionStage<Void> completion();
     }
 
+    // A quiet subscription owns neither a worker nor a database connection. Register before
+    // replay, and retain a wakeup arriving between the final SELECT and worker release.
     private final class Reader implements Runnable, Cursor {
-        public boolean closed() { return stopped.get(); }
         final String session, topic;
-        final ArrayBlockingQueue<Boolean> signal = new ArrayBlockingQueue<>(1);
-        final AtomicBoolean stopped = new AtomicBoolean();
+        final CompletableFuture<Void> stopped = new CompletableFuture<>();
+        final AtomicBoolean scheduled = new AtomicBoolean();
+        final AtomicBoolean dirty = new AtomicBoolean();
         final Consumer<RuntimeEvent> listener;
         long after;
 
@@ -217,37 +263,90 @@ final class GatewayPersistence implements RuntimeEventSink, AutoCloseable {
             this.listener = listener;
         }
 
-        public void run() {
+        public boolean closed() { return stopped.isDone(); }
+        public CompletionStage<Void> completion() { return stopped; }
+
+        // Only a single committed event can bypass replay. Private events always pass
+        // through the journal projection. On contention a single wake covers the burst.
+        void acceptCommitted(RuntimeEvent event) {
+            if (closed()) return;
+            if (event.payload().has("debugDetails") || !scheduled.compareAndSet(false, true)) {
+                signal();
+                return;
+            }
             try {
-                while (!stopped.get()) {
-                    var page = list(session, after, 16);
-                    if (page.isEmpty()) {
-                        // Cover a dropped notification or disconnected subscriber. No idle global scan.
-                        signal.poll(5, TimeUnit.SECONDS);
-                        continue;
-                    }
-                    for (var event : page) {
-                        if (stopped.get()) return;
+                readers.execute(() -> {
+                    try {
+                        if (closed() || event.seq() <= after) return;
+                        if (event.seq() != after + 1) {
+                            dirty.set(true);
+                            return;
+                        }
                         listener.accept(event);
                         after = event.seq();
+                    } catch (RuntimeException failed) {
+                        fail("direct", failed);
+                    } finally {
+                        release();
                     }
+                });
+            } catch (RejectedExecutionException full) { fail("direct_queue", full); }
+        }
+
+        private void release() {
+            scheduled.set(false);
+            if (dirty.get()) signal();
+        }
+
+        void signal() {
+            dirty.set(true);
+            if (!closed() && scheduled.compareAndSet(false, true)) {
+                try { readers.execute(this); }
+                catch (RejectedExecutionException full) { fail("replay_queue", full); }
+            }
+        }
+
+        @Override public void run() {
+            try {
+                if (closed()) return;
+                dirty.set(false);
+                var page = journal.page(session, after, 64, false);
+                for (var event : page.events()) {
+                    if (closed()) return;
+                    listener.accept(event);
+                    after = event.seq();
                 }
-            } catch (InterruptedException cancelled) {
-                Thread.currentThread().interrupt();
+                if (page.more()) dirty.set(true);
             } catch (RuntimeException failed) {
-                LOG.warn("runtime_event_stream_interrupted type={}", failed.getClass().getSimpleName());
-            } finally { close(); }
+                fail("replay", failed);
+            } finally {
+                release();
+            }
+        }
+
+        private void fail(String stage, RuntimeException cause) {
+            String code = cause instanceof RejectedExecutionException
+                    ? "RUNTIME_STREAM_CAPACITY" : "RUNTIME_STREAM_INTERRUPTED";
+            if (!stopped.completeExceptionally(new IllegalStateException(code, cause))) return;
+            LOG.warn("runtime_event_stream_interrupted stage={} code={}", stage, code);
+            detach();
         }
 
         public void close() {
-            stopped.set(true);
-            active.remove(this);
-            signal.offer(true);
+            if (stopped.complete(null)) detach();
+        }
+
+        private void detach() {
+            active.computeIfPresent(topic, (key, group) -> {
+                group.remove(this);
+                return group.isEmpty() ? null : group;
+            });
         }
     }
 
     @Override public void close() {
-        active.forEach(Reader::close);
+        active.values().forEach(group -> group.forEach(Reader::close));
+        leases.shutdownNow();
         readers.shutdownNow();
         if (redis != null) redis.close();
         journal.close();

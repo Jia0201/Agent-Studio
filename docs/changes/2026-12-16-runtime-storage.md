@@ -11,9 +11,9 @@
 
 ## 消息与当前上下文分开读取
 
-新装包含五张会话表和两张[对话压缩钩子表](2026-12-22-context-compaction-hook.md)。已有五表的库只需安装钩子增量。先期三表测试库只有受控消息。停止写入后，先加密备份原三表并复核行数，执行 [增量安装](../../studio-agent-java/src/main/resources/db/runtime/upgrade-messages-checkpoints.sql)，将消息事件索引和当前恢复点填入新表。对两张新增表授 SELECT、INSERT，对 runtime_checkpoint 另授 UPDATE。保留旧表、原始 ID 和既有行。执行 [四项关联核对](../../studio-agent-java/src/main/resources/db/runtime/verify-messages-checkpoints.sql) 均为零后才允许新服务写入。DDL 独立提交，失败停止并核查。未开始新写入可直接切回原制品，已有新写入需停写，将当前恢复点核对并回填旧列后再回退。
+当前执行网关要求运行库具备完整的五张会话表和两张[对话压缩钩子表](2026-12-22-context-compaction-hook.md)。开发环境在独立空库中使用完整建表脚本，新任务使用新建会话。启动前核对表结构和权限，缺表时停止启用该库。
 
-runtime_message 按会话和顺序号索引用户及智能体消息，正文仅随事件加密保存在 runtime_event。事件还包含部分流式片段、工具事件和运行状态。runtime_checkpoint 每会话保留最近成功的原生状态。该状态用于续聊，用户查看历史不依赖压缩后的模型输入。未决操作保留运行号，不在重启后自动重试。
+`runtime_message` 按会话和顺序号索引用户及智能体消息，正文仅随事件加密保存在 `runtime_event`。事件还包含部分流式片段、工具事件和运行状态。`runtime_session.checkpoint_seq` 指向当前恢复点，检查点密文只存放在 `runtime_checkpoint`。续聊时按会话和顺序号读取最近一次成功提交的原生状态。用户查看历史不依赖压缩后的模型输入。未决操作保留运行号，不在重启后自动重试。
 
 ## 每次对话保留哪些内容
 

@@ -24,7 +24,6 @@ final class RuntimeMappers {
         public String chatId;
         public byte[] ownerHash;
         public byte[] bindingCipher;
-        public byte[] checkpointCipher;
         public Long checkpointSeq;
         public Long lastSeq;
         public String activeRunId;
@@ -116,9 +115,13 @@ final class RuntimeMappers {
                 + "WHERE session_id=#{sessionId} AND owner_hash=#{ownerHash} FOR UPDATE")
         SessionRow lockForClose(@Param("sessionId") String sessionId, @Param("ownerHash") byte[] ownerHash);
 
-        @Select("SELECT id,session_id,chat_id,owner_hash,last_seq FROM runtime_session "
-                + "WHERE session_id=#{sessionId} AND active_run_id=#{runId} AND is_closed=0 FOR UPDATE")
-        SessionRow lockActiveRun(@Param("sessionId") String sessionId, @Param("runId") String runId);
+        @Select("SELECT s.id,s.session_id,s.chat_id,s.owner_hash,s.last_seq FROM runtime_session s"
+                + " JOIN runtime_run r ON r.session_key=s.id AND r.run_id=s.active_run_id"
+                + " WHERE s.session_id=#{sessionId} AND s.active_run_id=#{runId} AND s.is_closed=0"
+                + " AND r.terminal_type IS NULL"
+                + " AND (TIMESTAMPADD(SECOND,#{seconds},r.update_time)<=CURRENT_TIMESTAMP(3))=#{expired} FOR UPDATE")
+        SessionRow lockActiveRun(@Param("sessionId") String sessionId, @Param("runId") String runId,
+                @Param("seconds") int seconds, @Param("expired") boolean expired);
 
         @Select("SELECT s.id FROM runtime_session s JOIN runtime_run r "
                 + "ON r.session_key=s.id AND r.run_id=s.active_run_id "
@@ -130,10 +133,7 @@ final class RuntimeMappers {
                 @Param("runId") String runId);
 
         @Update("UPDATE runtime_session SET binding_cipher=#{bindingCipher} WHERE id=#{id}")
-        int updateBindingSameEngine(@Param("id") long id, @Param("bindingCipher") byte[] bindingCipher);
-
-        @Update("UPDATE runtime_session SET binding_cipher=#{bindingCipher},checkpoint_cipher=NULL WHERE id=#{id}")
-        int updateBindingNewEngine(@Param("id") long id, @Param("bindingCipher") byte[] bindingCipher);
+        int updateBinding(@Param("id") long id, @Param("bindingCipher") byte[] bindingCipher);
 
         @Update("UPDATE runtime_session SET active_run_id=#{runId},last_seq=#{lastSeq} WHERE id=#{id}")
         int reserveRun(@Param("id") long id, @Param("runId") String runId, @Param("lastSeq") long lastSeq);
@@ -148,7 +148,7 @@ final class RuntimeMappers {
         int releaseRun(@Param("id") long id, @Param("lastSeq") long lastSeq);
 
         @Update("UPDATE runtime_session SET last_seq=#{lastSeq},active_run_id=NULL,"
-                + "checkpoint_seq=#{checkpointSeq},checkpoint_cipher=NULL WHERE id=#{id}")
+                + "checkpoint_seq=#{checkpointSeq} WHERE id=#{id}")
         int releaseRunWithCheckpoint(
                 @Param("id") long id,
                 @Param("lastSeq") long lastSeq,
@@ -156,6 +156,19 @@ final class RuntimeMappers {
     }
 
     interface RunMapper extends BaseMapper<RunRow> {
+        String LIVE_HEARTBEAT = " WHERE r.session_key=(SELECT id FROM runtime_session"
+                + " WHERE session_id=#{sessionId} AND active_run_id=#{runId} AND is_closed=0)"
+                + " AND r.run_id=#{runId} AND r.terminal_type IS NULL"
+                + " AND TIMESTAMPADD(SECOND,#{seconds},r.update_time)>CURRENT_TIMESTAMP(3)";
+
+        @Update("UPDATE runtime_run r SET update_time=CURRENT_TIMESTAMP(3)" + LIVE_HEARTBEAT)
+        int heartbeat(@Param("sessionId") String sessionId, @Param("runId") String runId,
+                @Param("seconds") int seconds);
+
+        @Select("SELECT COUNT(*) FROM runtime_run r" + LIVE_HEARTBEAT)
+        int heartbeatLive(@Param("sessionId") String sessionId, @Param("runId") String runId,
+                @Param("seconds") int seconds);
+
         @Update("UPDATE runtime_run SET terminal_type=#{terminalType},terminal_seq=#{terminalSeq} "
                 + "WHERE session_key=#{sessionKey} AND run_id=#{runId} AND terminal_seq IS NULL")
         int markTerminal(

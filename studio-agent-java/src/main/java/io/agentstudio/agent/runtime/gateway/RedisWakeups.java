@@ -50,6 +50,8 @@ final class RedisWakeups implements AutoCloseable, RuntimeJournal.ContextCache {
                 return t;
             });
     private final String channel;
+    // Suppress our own Pub/Sub echo. The tag identifies one process, never a customer.
+    private final String publisher = java.util.UUID.randomUUID() + ":";
     private final JedisSocketFactory sockets;
     private final DefaultJedisClientConfig config;
     private final byte[] key;
@@ -175,7 +177,13 @@ final class RedisWakeups implements AutoCloseable, RuntimeJournal.ContextCache {
         }
     }
 
-    void publish(String topic) { pending.offer(topic); }
+    void publish(String topic) {
+        if (!pending.offer(topic)) {
+            // A saturated queue must not permanently lose a terminal notification.
+            pending.clear();
+            pending.offer("*");
+        }
+    }
     boolean ready() { return subscribed; }
 
     void start(Consumer<String> wake) {
@@ -189,10 +197,14 @@ final class RedisWakeups implements AutoCloseable, RuntimeJournal.ContextCache {
                     client.subscribe(new JedisPubSub() {
                         @Override public void onSubscribe(String name, int count) {
                             subscribed = true;
+                            wake.accept(""); // Catch up active subscriptions once after a Redis reconnect.
                             resetDelay[0] = initialBackoffMs;
                         }
                         @Override public void onMessage(String name, String token) {
-                            if (name.equals(channel) && token.length() == 64) wake.accept(token);
+                            if (!name.equals(channel) || token.startsWith(publisher)) return;
+                            if (token.length() == publisher.length() + 1 && token.endsWith(":*")) wake.accept("");
+                            else if (token.length() == publisher.length() + 64) wake.accept(token.substring(publisher.length()));
+                            else if (token.length() == 64) wake.accept(token);
                         }
                     }, channel);
                     delayMs = resetDelay[0];
@@ -216,7 +228,7 @@ final class RedisWakeups implements AutoCloseable, RuntimeJournal.ContextCache {
                 try (var client = new Jedis(sockets, config)) {
                     while (!workers.isShutdown()) {
                         String token = pending.take();
-                        client.publish(channel, token);
+                        client.publish(channel, publisher + token);
                         delayMs = initialBackoffMs;
                     }
                 } catch (InterruptedException closed) {
@@ -224,6 +236,7 @@ final class RedisWakeups implements AutoCloseable, RuntimeJournal.ContextCache {
                     return;
                 } catch (RuntimeException lost) {
                     if (!workers.isShutdown()) {
+                        publish("*");
                         LOG.warn("runtime_redis_publish_retry type={} backoffMs={}",
                                 lost.getClass().getSimpleName(), delayMs);
                         pause(delayMs);

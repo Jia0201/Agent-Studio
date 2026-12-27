@@ -20,6 +20,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import javax.sql.DataSource;
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 
 /** Spring-managed MyBatis-Plus + TransactionTemplate harness for runtime gateway persistence. */
 public final class RuntimeOrm {
@@ -30,16 +31,20 @@ public final class RuntimeOrm {
     private final TransactionTemplate writes;
 
     public RuntimeOrm(DataSource dataSource, int statementTimeoutSeconds) {
+        this(dataSource, statementTimeoutSeconds, false);
+    }
+
+    public RuntimeOrm(DataSource dataSource, int statementTimeoutSeconds, boolean measureStatements) {
         // Avoid redundant autoCommit=true reset COMMIT roundtrip right before returning/closing a connection
         // after Spring's DataSourceTransactionManager has already committed or rolled back.
-        this.dataSource = elidePostTxAutoCommitReset(dataSource);
+        this.dataSource = elidePostTxAutoCommitReset(dataSource, measureStatements);
         this.sqlSessionFactory = buildSessionFactory(this.dataSource, statementTimeoutSeconds);
         this.sessions = new SqlSessionTemplate(sqlSessionFactory);
         this.transactionManager = new DataSourceTransactionManager(this.dataSource);
         this.writes = new TransactionTemplate(transactionManager);
     }
 
-    private static DataSource elidePostTxAutoCommitReset(DataSource target) {
+    private static DataSource elidePostTxAutoCommitReset(DataSource target, boolean measureStatements) {
         return (DataSource) Proxy.newProxyInstance(
                 DataSource.class.getClassLoader(),
                 new Class<?>[] {DataSource.class},
@@ -47,6 +52,7 @@ public final class RuntimeOrm {
                     Object res = invokeUnwrapped(method, target, args);
                     if ("getConnection".equals(method.getName()) && res instanceof Connection raw) {
                         boolean[] completed = {false};
+                        int[] calls = measureStatements ? new int[1] : null;
                         return Proxy.newProxyInstance(
                                 Connection.class.getClassLoader(),
                                 new Class<?>[] {Connection.class},
@@ -64,10 +70,29 @@ public final class RuntimeOrm {
                                         return null;
                                     }
                                     if ("setAutoCommit".equals(name)) completed[0] = false;
-                                    return invokeUnwrapped(cm, raw, ca);
+                                    Object value = invokeUnwrapped(cm, raw, ca);
+                                    if (calls != null) {
+                                        if ("prepareStatement".equals(name) && value instanceof PreparedStatement stmt)
+                                            return measured(stmt, calls);
+                                        if ("close".equals(name) && calls[0] > 0) {
+                                            org.slf4j.LoggerFactory.getLogger(RuntimeOrm.class)
+                                                    .info("runtime_jdbc dbStatements={}", calls[0]);
+                                            calls[0] = 0;
+                                        }
+                                    }
+                                    return value;
                                 });
                     }
                     return res;
+                });
+    }
+
+    // Test profile only. Count JDBC executions per checkout, never SQL, parameters or result data.
+    private static PreparedStatement measured(PreparedStatement statement, int[] calls) {
+        return (PreparedStatement) Proxy.newProxyInstance(PreparedStatement.class.getClassLoader(),
+                new Class<?>[]{PreparedStatement.class}, (proxy, method, args) -> {
+                    if (method.getName().startsWith("execute")) calls[0]++;
+                    return invokeUnwrapped(method, statement, args);
                 });
     }
 

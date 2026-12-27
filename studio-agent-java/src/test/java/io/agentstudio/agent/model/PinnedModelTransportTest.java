@@ -92,7 +92,7 @@ class PinnedModelTransportTest {
                     }
                 });
         upstream.start();
-        String endpoint = "http://controlled.test:" + upstream.getAddress().getPort();
+        String endpoint = "http://127.0.0.1:" + upstream.getAddress().getPort();
         // Redirect verification includes the first connection and class initialization.
         // It must not use the deadline that intentionally cancels the slow request.
         var redirectClient =

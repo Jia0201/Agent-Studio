@@ -20,6 +20,22 @@ public final class SessionCall {
     private final Map<Class<?>, Attachment<?>> attachments = new ConcurrentHashMap<>();
     private final AtomicBoolean cancelled = new AtomicBoolean();
     private volatile Call current;
+    private volatile long deadline = Long.MAX_VALUE;
+    private final java.util.Set<Runnable> listeners = ConcurrentHashMap.newKeySet();
+
+    public void deadline(long nanos) { deadline = nanos; }
+    public long deadline() { return deadline; }
+    public long remainingNanos() {
+        long end = deadline;
+        return end == Long.MAX_VALUE ? Long.MAX_VALUE : Math.max(0L, end - System.nanoTime());
+    }
+
+    /** Concurrent catalogue requests each own a cancellation handle. Remove before invoking, once. */
+    public AutoCloseable onCancel(Runnable action) {
+        listeners.add(action);
+        if (cancelled.get() && listeners.remove(action)) action.run();
+        return () -> listeners.remove(action);
+    }
 
     @SuppressWarnings("unchecked")
     public <T> T attachment(Class<T> type, Supplier<T> factory, Consumer<T> onCancel) {
@@ -39,6 +55,8 @@ public final class SessionCall {
 
     public void cancel() {
         cancelled.set(true);
+        for (var listener : listeners)
+            if (listeners.remove(listener)) listener.run();
         clearAttachments();
         var pending = current;
         if (pending != null) pending.cancel();

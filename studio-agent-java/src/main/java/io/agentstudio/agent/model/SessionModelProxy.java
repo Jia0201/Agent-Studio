@@ -12,12 +12,52 @@ import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import io.agentstudio.agent.runtime.support.SessionCall;
 
 /** The credential and the destination come only from a freshly resolved platform pin. */
 public final class SessionModelProxy {
     private SessionModelProxy() {}
     private static final ObjectMapper JSON = new ObjectMapper();
+
+    /** Shared by model resolution, context expansion, retries and the first provider response. */
+    public static long firstDeadline(SessionCall transport, long deadline) {
+        return firstDeadline(transport, deadline, Long.MAX_VALUE);
+    }
+
+    public static long firstDeadline(SessionCall transport, long deadline, long modelTimeoutNanos) {
+        return ModelTiming.firstDeadline(transport, deadline, modelTimeoutNanos);
+    }
+
+    /** A failed credential or media lookup belongs to the inference, before its first provider attempt. */
+    public static <T> T prepare(SessionCall transport, Callable<T> lookup) throws Exception {
+        var timing = ModelTiming.current(transport);
+        boolean prepared = false;
+        try {
+            var value = lookup.call();
+            prepared = true;
+            return value;
+        } catch (InterruptedIOException timeout) {
+            throw preparationTimeout(transport, timing);
+        } finally {
+            if (!prepared) timing.stopPreparation(transport);
+        }
+    }
+
+    private static ModelFailure preparationTimeout(SessionCall transport, ModelTiming timing)
+            throws InterruptedException {
+        if (transport.cancelled().get() || Thread.currentThread().isInterrupted() || transport.remainingNanos() <= 0)
+            throw new InterruptedException();
+        var failure = new ModelFailure(System.nanoTime() - timing.start >= timing.firstTimeout
+                ? "FIRST_RESPONSE_TIMEOUT" : "TIMEOUT");
+        timing.failure = failure.code();
+        return failure;
+    }
+
+    /** Observe the next call on this transport, bounded by the active turn's absolute nanoTime deadline. */
+    public static ModelTiming observe(SessionCall transport, long deadline) {
+        return ModelTiming.observe(transport, deadline);
+    }
 
     public static CompletionResult complete(RuntimeModelConfig model, Set<String> approved,
             List<ChatMessage> messages, List<ToolDefinition> tools, SessionCall transport,
@@ -28,6 +68,32 @@ public final class SessionModelProxy {
     public static CompletionResult complete(RuntimeModelConfig model, Set<String> approved,
             List<ChatMessage> messages, List<ToolDefinition> tools, SessionCall transport,
             StreamListener listener, JsonNode media) throws Exception {
+        return complete(model, approved, messages, tools, transport, listener, media, false);
+    }
+
+    /** Only the server-owned proposal builder opts into strict Chat completion checks. */
+    public static CompletionResult complete(RuntimeModelConfig model, Set<String> approved,
+            List<ChatMessage> messages, List<ToolDefinition> tools, SessionCall transport,
+            StreamListener listener, JsonNode media, boolean requireCompleteChat) throws Exception {
+        var timing = ModelTiming.take(transport);
+        try {
+            if (transport.cancelled().get()) throw new InterruptedException();
+            return invoke(model, approved, messages, tools, transport, listener, media, requireCompleteChat, timing);
+        } catch (KnowledgeMessages.Timeout timeout) {
+            throw preparationTimeout(transport, timing);
+        } catch (IOException error) {
+            if (transport.cancelled().get() || Thread.currentThread().isInterrupted()) throw new InterruptedException();
+            var failure = ModelFailure.from(error);
+            timing.failure = failure.code();
+            throw failure;
+        } finally {
+            timing.end = System.nanoTime();
+        }
+    }
+
+    private static CompletionResult invoke(RuntimeModelConfig model, Set<String> approved,
+            List<ChatMessage> messages, List<ToolDefinition> tools, SessionCall transport,
+            StreamListener listener, JsonNode media, boolean requireCompleteChat, ModelTiming timing) throws Exception {
         var codec = "openai-responses".equals(model.protocol())
                 ? new ResponsesCodec(model.apiKey(),
                         transport.attachment(ResponsesTurn.class, ResponsesTurn::new, ResponsesTurn::clear))
@@ -37,34 +103,39 @@ public final class SessionModelProxy {
         boolean stream = !responses || listener != null;
         String url = codec != null || "openai-chat-full".equals(model.protocol()) ? model.baseUrl()
                 : OpenAiCompatibleClient.chatCompletionsUri(model.baseUrl()).toString();
+        var body = OpenAiCompatibleClient.requestBody(model, messages, tools, stream);
+        KnowledgeMessages.apply(body, model, io.agentstudio.agent.runtime.support.ModelPinClient.forCall(
+                transport, timing.deadline(Math.min(model.requestTimeout().toNanos(), timing.firstTimeout))));
+        MemberInputBudget.check(body, (Integer) model.extraParameters().get("studioMaxInputTokens"));
         var http = PinnedModelTransport.client(model.baseUrl(), approved, model.requestTimeout(),
                 name -> List.of(InetAddress.getAllByName(name)));
-        var body = OpenAiCompatibleClient.requestBody(model, messages, tools, stream);
-        KnowledgeMessages.apply(body, model);
+        DebugCapture.request(transport, body, model.apiKey());
         // Anthropic consumes the verified Chat media blocks, Responses uses its own input format.
         boolean attachments = media != null && !media.isEmpty();
         String raw = body.toString();
         if (attachments && !responses) raw = attach(raw, media, false);
         if (codec != null) raw = codec.request(raw, stream);
         if (attachments && responses) raw = attach(raw, media, true);
-        var request = ModelWireCodec.outgoing(model.protocol(), url, model.apiKey(), raw, stream);
+        final String encoded = raw;
         var cancel = transport.cancelled();
-        if (cancel.get()) throw new InterruptedException();
-        var call = http.newCall(request);
-        transport.watch(call);
-        try (var response = call.execute()) {
-            if (response.code() != 200 || response.body() == null) throw new IOException("Model unavailable");
-            var input = new Limited(response.body().byteStream());
-            if (stream && response.header("Content-Type", "").startsWith("text/event-stream")) {
-                if (codec != null) return OpenAiCompatibleClient.parseStream(
-                        model, cancel, listener, input, new ProviderFrames(codec));
-                return OpenAiCompatibleClient.parseStream(model, cancel, listener, input);
-            }
-            String json = new String(input.readAllBytes(), StandardCharsets.UTF_8);
-            if (codec != null) json = codec.complete(json, false);
-            var result = JSON.readTree(json);
-            if (!result.at("/choices/0/message").isObject()) throw new IOException("Invalid model response");
-            return OpenAiCompatibleClient.parseChecked(result, model.apiKey(), listener);
+        try {
+            var completion = ModelAttempts.execute(http,
+                    () -> ModelWireCodec.outgoing(model.protocol(), url, model.apiKey(), encoded, stream),
+                    transport, timing, timing.deadline(model.requestTimeout().toNanos()), listener, (response, progress) -> {
+                boolean sse = stream && response.header("Content-Type", "").startsWith("text/event-stream");
+                var input = new Limited(response.body().byteStream(), progress, sse);
+                if (sse) {
+                    return codec != null
+                            ? OpenAiCompatibleClient.parseStream(model, cancel, progress, input, new ProviderFrames(codec))
+                            : OpenAiCompatibleClient.parseStream(model, cancel, progress, input, requireCompleteChat);
+                }
+                String json = new String(input.readAllBytes(), StandardCharsets.UTF_8);
+                if (codec != null) json = codec.complete(json, false);
+                var result = JSON.readTree(json);
+                if (!result.at("/choices/0/message").isObject()) throw new IOException("Invalid model response");
+                return OpenAiCompatibleClient.parseChecked(result, model.apiKey(), listener, requireCompleteChat && codec == null);
+            });
+            return DebugCapture.response(transport, completion, model.apiKey());
         } finally {
             http.connectionPool().evictAll();
         }
@@ -132,14 +203,24 @@ public final class SessionModelProxy {
 
     private static final class Limited extends FilterInputStream {
         private int remaining = 4 << 20;
-        Limited(InputStream input) { super(input); }
+        private final ModelAttempts.Progress progress;
+        private final boolean sse;
+        Limited(InputStream input, ModelAttempts.Progress progress, boolean sse) {
+            super(input);
+            this.progress = progress;
+            this.sse = sse;
+        }
         @Override public int read(byte[] b, int off, int len) throws IOException {
-            int read = super.read(b, off, Math.min(len, remaining + 1));
+            int read;
+            try { read = super.read(b, off, Math.min(len, remaining + 1)); }
+            catch (IOException interrupted) { throw new ModelFailure("TRUNCATED"); }
+            if (read > 0) progress.bytes(sse);
             if (read > 0 && (remaining -= read) < 0) throw new IOException("Model output too large");
             return read;
         }
         @Override public int read() throws IOException {
             int value = super.read();
+            if (value >= 0) progress.bytes(sse);
             if (value >= 0 && --remaining < 0) throw new IOException("Model output too large");
             return value;
         }
