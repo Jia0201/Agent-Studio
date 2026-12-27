@@ -20,7 +20,7 @@ export function skillErrorText(cause: unknown) {
     const code = cause.code ?? cause.message;
     const problem = environmentProblem(code);
     if (problem) return problem.join('。');
-    if (code === 'SKILL_VALIDATION_FAILED') return '文件校验未通过。请先点击「校验」，按检查结果修改并保存草稿后重新校验。';
+    if (code === 'SKILL_VALIDATION_FAILED') return '文件校验未通过。请检查 SKILL.md 和相关文件，修改并保存草稿后重试。';
     if (code === 'SKILL_DRAFT_VERSION_CONFLICT') return '草稿已被其他人修改或在其他页面保存。请保留本次修改，重新读取最新草稿并核对后再保存。';
     if (code === 'SKILL_CONTENT_CHANGED' || code === 'SKILL_PUBLISHED_VERSION_CHANGED')
       return '当前 Skill 已变更。请保留本次修改，重新读取最新版本并核对后再校验。';

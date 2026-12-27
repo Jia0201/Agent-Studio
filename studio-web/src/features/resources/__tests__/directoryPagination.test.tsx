@@ -9,6 +9,38 @@ import { useResourceLocation } from '../lib/useResourceLocation';
 
 afterEach(() => vi.unstubAllGlobals());
 
+it('恢复登录时跳过缺创建时间的旧 Skills 快照，不影响其他目录', async () => {
+  const client = new QueryClient();
+  const mcp = { items: [], total: 0, page: 1, pageSize: 12 };
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+    actor: { userId: 'actor', workspaceId: 'space' }, mcp,
+    skills: { ...mcp, items: [{ id: 'legacy', updatedAt: '2026-12-01T01:30:00Z' }], total: 1 },
+  })));
+  try {
+    const actor = await restoreWorkbench(client, new AbortController().signal);
+    expect(client.getQueryData(skillsKey(actor))).toBeUndefined();
+    expect(client.getQueryData(mcpKey(actor))).toEqual(mcp);
+  } finally {
+    client.clear();
+  }
+});
+
+it('没有创建时间的旧 MCP 快照不写入首屏缓存', async () => {
+  const client = new QueryClient();
+  const skills = { items: [], total: 0, page: 1, pageSize: 12 };
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+    actor: { userId: 'actor', workspaceId: 'space' }, skills,
+    mcp: { ...skills, items: [{ id: 'old', updatedAt: '2026-12-01T01:30:00Z' }], total: 1 },
+  })));
+  try {
+    const actor = await restoreWorkbench(client, new AbortController().signal);
+    expect(client.getQueryData(mcpKey(actor))).toBeUndefined();
+    expect(client.getQueryData(skillsKey(actor))).toEqual(skills);
+  } finally {
+    client.clear();
+  }
+});
+
 it.each([10, 12, 24, 48])('首屏缓存只复用边界一致的目录快照，收到每页 %i 条', async pageSize => {
   const client = new QueryClient();
   const snapshot = { items: [], total: 0, page: 1, pageSize };

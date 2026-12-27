@@ -1,0 +1,2 @@
+.kb-activity .ka-recall-range { display: grid; gap: 4px; width: min(376px, 100%); }
+.kb-activity .ka-recall-range [role=alert] { font-size: 12px; color: #bb3939; }

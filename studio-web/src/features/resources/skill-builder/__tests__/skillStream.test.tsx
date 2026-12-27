@@ -10,7 +10,7 @@ const records = result.records!;
 const exported: SkillBuilderRecord = fixture.exportRecord;
 const withoutTools = records.filter(record=>record.step!=='read_text' && record.step!=='write_text');
 const attachment = {id:fixture.generate.deploymentId,name:'SKILL.md',size:18,sha256:fixture.source.contentDigest};
-const exportReceipt: SkillBuilderReply = {...result,runId:fixture.source.id,generatedFiles:[attachment],
+const exportReceipt: SkillBuilderReply = {...result,tools:[],runId:fixture.source.id,generatedFiles:[attachment],
   records:[...withoutTools.slice(0,-1),exported,withoutTools.at(-1)!]};
 const done = {type:'done', result};
 const response = (...frames: unknown[]) => new Response(frames.map(f => 'data: '+JSON.stringify(f)+'\n\n').join(''));
@@ -27,9 +27,82 @@ function insert(index:number, ...frames:unknown[]) {
 }
 
 describe('Skill generation receipts', () => {
+  it('按首页步骤合同去重并核对回执，拒绝越界、倒序、冲突或携带私密字段的事件', async () => {
+    const {valid, invalid} = JSON.parse(readFileSync('../studio-contracts/fixtures/agent-builder-steps.json','utf8'));
+    const trace: SkillBuilderReply & {records:SkillBuilderRecord[]} = {...result,
+      records:records.map(r => r.step === 'write_text' ? {...r,step:'read_text'} : r),
+      tools:['studio_read_text'],agentSteps:valid};
+    const frames = (steps: unknown[], receipt = trace) => response(
+      ...trace.records.slice(0,submitted+1).map(progress), ...steps.map(record => ({type:'progress',record})),
+      ...trace.records.slice(submitted+1).map(progress), {type:'done',result:receipt});
+    const updates: LiveUpdate[] = [];
+    expect(await skillReplyStream(frames([valid[0],...valid]),key,u=>updates.push(u))).toEqual(trace);
+    expect(updates.at(-1)?.agentSteps).toEqual(valid);
+    expect(updates).toHaveLength(trace.records.length + valid.length);
+    expect(verifiedReply(trace,key).agentSteps).toEqual(valid);
+    for (const step of invalid) expect(() => verifiedReply({...trace,agentSteps:[step]},key)).toThrow();
+    for (const steps of [[valid[1],valid[0]], [valid[0],{...valid[0],iteration:2}], valid.slice(1), invalid]) {
+      await expect(skillReplyStream(frames(steps),key,()=>{})).rejects.toThrow();
+    }
+    for (const index of [submitted,replied+1])
+      await expect(skillReplyStream(insert(index,{type:'progress',record:valid[0]}),key,()=>{})).rejects.toThrow();
+    expect(() => verifiedReply({...result,agentSteps:valid},key)).toThrow();
+    expect(() => verifiedReply({...trace,agentSteps:[...valid,valid[0]]},key)).toThrow();
+  });
+  it('checks the same confirmation states as the server on JSON and streamed results', async () => {
+    for (const patch of fixture.reviewReceipts) {
+      const receipt = {...result, ...patch};
+      expect(verifiedReply(receipt,key)).toEqual(receipt);
+    }
+    for (const patch of fixture.invalidReviewReceipts) {
+      const receipt = {...result, ...patch};
+      expect(() => verifiedReply(receipt,key)).toThrow();
+      await expect(skillReplyStream(response({type:'done',result:receipt}),key,()=>{})).rejects.toThrow();
+    }
+  });
+  it('rejects unsupported claims on live, replayed and historical receipts', async () => {
+    const {skillRead, invalidEvidence} = fixture;
+    expect(verifiedReply(skillRead, skillRead.requestKey)).toEqual(skillRead);
+    for (const patch of invalidEvidence) {
+      const bad = {...skillRead, ...patch};
+      expect(() => verifiedReply(bad, bad.requestKey)).toThrow('BUILDER_DELIVERY_RESULT_UNKNOWN');
+      await expect(skillReplyStream(response({type:'done',result:bad}),bad.requestKey,()=>{})).rejects.toThrow();
+    }
+    expect(() => verifiedReply({...result,tools:skillRead.tools},key)).toThrow();
+    const extra = records.map(r => ({...r, payload: {}}));
+    const localTime = records.map(r => ({...r, at: '2026-12-16'}));
+    expect(() => verifiedReply({...result,records:localTime},key)).toThrow('BUILDER_DELIVERY_RESULT_UNKNOWN');
+    expect(() => verifiedReply({...result,records:extra},key)).toThrow('BUILDER_DELIVERY_RESULT_UNKNOWN');
+    await expect(skillReplyStream(response(...extra.map(progress),done),key,()=>{}))
+      .rejects.toThrow('BUILDER_DELIVERY_RESULT_UNKNOWN');
+    expect(() => verifiedReply({requestKey:key,reply:'ok',tools:skillRead.tools} as SkillBuilderReply,key)).toThrow();
+    expect(() => verifiedReply({...skillRead,tools:undefined},skillRead.requestKey)).toThrow();
+    expect(verifiedReply({...result,tools:['studio_write_text']},key).records).toEqual(records);
+  });
+  it('only shows observed built-in Skill reads during the active turn, including without file tools', async () => {
+    const read: SkillBuilderRecord = {step:'load_skill', at:records[0].at};
+    const trace = records.map(r => r.step === 'write_text' ? read : r);
+    const receipt = {...result,reply:'待确认',records:trace,tools:['load_skill_through_path']};
+    const body = response(...trace.map(progress), {type:'done',result:receipt});
+    expect(await skillReplyStream(body,key,()=>{})).toEqual(receipt);
+    expect(()=>verifiedReply({...receipt,records:[...trace.slice(0,2),read,...trace.slice(2)]},key)).toThrow();
+    expect(()=>verifiedReply({...receipt,records:[...trace.slice(0,4),read,...trace.slice(4)]},key)).toThrow();
+  });
+  it('does not display a tool event from a different builder before the final receipt', async () => {
+    const updates: LiveUpdate[] = [];
+    const event = {step:'agent', at:records[0].at, seq:'1', kind:'tool_start', tool:'studio_list_mcp'};
+    await expect(skillReplyStream(insert(submitted+1, {type:'progress',record:event}),key,u=>updates.push(u)))
+      .rejects.toThrow('BUILDER_DELIVERY_RESULT_UNKNOWN');
+    expect(updates.some(update=>update.agentSteps?.length)).toBe(false);
+  });
   it('accepts a complete replay without repeating its progress events',async () => {
     expect(await skillReplyStream(response(done), key, () => {throw new Error('duplicate progress');})).toEqual(result);
-    expect(verifiedReply({requestKey:key,reply:'追问'},key).reply).toBe('追问');
+  });
+  it('rejects missing gateway evidence, direct sessions and absent step receipts', () => {
+    for (const receipt of [{requestKey:key,reply:'追问'}, {...result,agentSteps:undefined},
+      {...result,environment:'agentscope'}, {...result,records:records.map(r=>r.step==='runtime' ? {step:r.step,at:r.at} : r)}]) {
+      expect(()=>verifiedReply(receipt as SkillBuilderReply,key)).toThrow('BUILDER_DELIVERY_RESULT_UNKNOWN');
+    }
   });
   it('accepts a checked attachment export after closing the session, without reporting a text tool call',async () => {
     const trace = exportReceipt.records!;
@@ -40,7 +113,23 @@ describe('Skill generation receipts', () => {
     expect(verifiedReply(exportReceipt,key)).toEqual(exportReceipt);
     expect(()=>verifiedReply(exportReceipt,key,withoutTools)).toThrow();
     // Attachments generated directly by a tool keep their own trace.
-    expect(verifiedReply({...exportReceipt,records},key).records).toEqual(records);
+    expect(verifiedReply({...exportReceipt,records,tools:result.tools},key).records).toEqual(records);
+  });
+  it('supports retained sessions for ordinary turns and exports, never mixed with closure',async () => {
+    for (const receipt of [result,exportReceipt]) {
+      const trace = receipt.records.map(record=>record.step==='sandbox_closed' ? fixture.retainedRecord : record);
+      const retained = {...receipt,records:trace};
+      const body = response(...trace.map(progress), {type:'done',result:retained});
+      expect(await skillReplyStream(body,key,()=>{})).toEqual(retained);
+      expect(verifiedReply(retained,key)).toEqual(retained);
+    }
+    const start = records.slice(0,-2);
+    const [closed,validated] = records.slice(-2);
+    const retained = fixture.retainedRecord;
+    for (const invalid of [[...start,closed,retained,validated], [...start,retained,closed,validated],
+      [...start,retained,retained,validated], [...start.slice(0,-1),retained,validated]]) {
+      expect(()=>verifiedReply({...result,records:invalid},key)).toThrow('BUILDER_DELIVERY_RESULT_UNKNOWN');
+    }
   });
   it('rejects exports with missing or invalid attachment metadata or no run identity', () => {
     for (const generatedFiles of [undefined,[],[{...attachment,sha256:'bad'}],[attachment,attachment]]) {
@@ -77,7 +166,7 @@ describe('Skill generation receipts', () => {
     expect(updates[1].records).toEqual([records[0],context]);
     const partial = updates.find(update=>update.reply==='整理中');
     expect(partial?.preview).toEqual({name:'时间提取',files:[{path:'SKILL.md',content:'# 时间',complete:false}]});
-    expect(updates.at(-1)).toEqual({reply:'整理中',records:trace,
+    expect(updates.at(-1)).toEqual({reply:'整理中',records:trace,agentSteps:[],
       preview:{name:'时间提取',files:[{path:'SKILL.md',content:'# 时间提取',complete:true}]}});
     expect(receipt).toEqual(end);
     expect(receipt.document).toBeUndefined();
@@ -124,7 +213,9 @@ describe('Skill generation receipts', () => {
   it('rejects a different final trace, text before submission and incomplete streams', async () => {
     const progress = {type:'progress', record:records[0]};
     for (const body of [response(progress, done),response({type:'delta',text:'过早'},done),response(progress)]) {
-      await expect(skillReplyStream(body,key,()=>{})).rejects.toThrow();
+      await expect(skillReplyStream(body,key,()=>{})).rejects.toMatchObject({
+        status:409, code:'BUILDER_DELIVERY_RESULT_UNKNOWN',
+      });
     }
   });
 });

@@ -1,6 +1,5 @@
 import type {
-  SkillBuilderReply, SkillBuilderRequest,
-  SkillSandboxReceipt, SkillSandboxPreviewRequest, SkillDocument, SkillPreviewValidation,
+  SkillBuilderReply, SkillBuilderRequest, SkillDecision,
 } from '@agent-studio/contracts/skill-workspace';
 import {api, apiResponse, ApiError} from '@/shared/api/client';
 import {skillErrorText} from '../lib/skillExecution';
@@ -23,26 +22,25 @@ export async function generationResult(key: string, signal: AbortSignal) {
   return verifiedReply(await api<SkillBuilderReply>('/skill-builder/requests/' + key, {signal}), key);
 }
 
-const previewPath = '/skill-workspaces/sandbox-preview';
-export function checkPreview(document: SkillDocument, signal: AbortSignal) {
-  return api<SkillPreviewValidation>(previewPath + '/validate', {
-    method:'POST', body:JSON.stringify({document}), signal,
+export async function decide(key: string, action: SkillDecision, signal: AbortSignal) {
+  const response = await api<SkillBuilderReply>('/skill-builder/requests/' + key + '/decision', {
+    ...post(key, {action}, signal),
   });
+  return verifiedReply(response, key);
 }
-export function previewRun(key: string, body: SkillSandboxPreviewRequest, signal: AbortSignal) {
-  return api<SkillSandboxReceipt>(previewPath, post(key, body, signal));
-}
-export const previewResult = (key: string, signal: AbortSignal) =>
-  api<SkillSandboxReceipt>(previewPath + '/' + key, {signal});
 
 export {workspaceResult} from '../api/skillApi';
 
 const errors: Record<string, string> = {
+  INVALID_SKILL_BUILDER_DECISION: '确认请求无效，请重新核对本轮修改。',
+  SKILL_BUILDER_NO_PENDING_CHANGE: '本轮没有待确认的修改。',
   INVALID_SKILL_BUILDER_REQUEST: '请检查输入内容和物料格式。',
   SKILL_BUILDER_MATERIAL_LIMIT: '物料文字总数不能超过 24,000 字。',
   SKILL_BUILDER_SENSITIVE_CONTENT: '检测到可能的凭据，请移除需求、物料或 Skill 中的敏感内容。',
   BUILDER_CONTEXT_TOO_LARGE: '需求、物料和当前 Skill 超出助手的处理上限，请先精简内容。',
+  AGENT_GATEWAY_UNAVAILABLE: 'Agent 执行网关不可用，本次请求未派发。',
   BUILDER_RUNTIME_UNAVAILABLE: '创建助手的运行服务暂不可用。',
+  BUILDER_SKILLS_UNAVAILABLE: 'Skill 创建助手的内置技能不完整，请联系管理员。',
   SKILL_BUILDER_INVALID_PROPOSAL: '助手返回的文件未通过检查。已保留原内容，请补充要求后重新生成。',
   SKILL_PUBLISHED_VERSION_CHANGED: '已有更新的发布版本，请重新打开当前 Skill 核对。',
   SKILL_DRAFT_VERSION_CONFLICT: '草稿已在其他地方修改，请保留本次内容并重新读取。',
@@ -51,13 +49,6 @@ const errors: Record<string, string> = {
   PYTHON_CHECK_NOT_CONFIGURED: 'Python 检查服务尚未配置。可先保存草稿，服务可用后重新校验。',
   PYTHON_CHECK_VERSION_MISMATCH: 'Python 检查工具版本不兼容。请在服务端使用 Ruff 0.14.3 后重新校验。',
   PYTHON_CHECK_FAILED: '服务端 Python 检查未完成，请重新检查。',
-  SKILL_PREVIEW_SCRIPT_FAILED: '脚本运行失败。请检查所选脚本和输入字段，修改后可再次运行。',
-  SKILL_PREVIEW_TIMEOUT: '脚本执行超时。请减少输入或优化脚本后重试。',
-  SKILL_EXECUTION_BUSY: '沙箱正在处理其他任务，本次未派发，请稍后再试。',
-  SKILL_INPUT_TOO_LARGE: '沙箱输入超过 64 KiB，请精简后重试。',
-  USE_CREDENTIAL_REFERENCE: '沙箱输入不得含有凭据，请删除后重试。',
-  SKILL_SCRIPT_REQUIRED: '沙箱验证需要 Python 脚本。',
-  SKILL_EXECUTION_UNKNOWN: '暂时无法确认脚本是否运行，请核对原请求。',
   SKILL_RECEIPT_MISSING: '尚未查到回执，请稍后再核对。',
   SKILL_BUILDER_REQUEST_NOT_FOUND: '尚未查到生成回执，请稍后再核对。',
 };

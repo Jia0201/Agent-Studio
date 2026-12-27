@@ -25,7 +25,7 @@ import { McpDirectory } from './McpDirectory';
 import './styles/resources.css';
 import './styles/mcp.css';
 import { useResourceLocation } from './lib/useResourceLocation';
-import { McpWorkspaceView, mcpConnectionLabel } from './McpWorkspaceView';
+import { McpWorkspaceView } from './McpWorkspaceView';
 import * as service from './api/mcpApi';
 
 type ErrorArea = 'workspace' | 'discover' | 'debug';
@@ -59,6 +59,7 @@ export function McpPage() {
   const route = useResourceLocation();
   const client = useQueryClient();
   const isNew = route.id === 'new';
+  const debugging = !!route.id && !isNew && route.query.get('view') === 'debug';
 
   const detail = useQuery({
     queryKey: ['mcp-workspace', route.id],
@@ -133,23 +134,24 @@ export function McpPage() {
 
   // Auto-select the first enabled (or first available) tool so the detail view opens ready to inspect & debug.
   useEffect(() => {
-    if (selected || !configuration) return;
-    const activeCatalog = historical?.catalog ?? detail.data?.catalog ?? null;
+    if (!configuration) return;
+    const activeCatalog = historical ? historical.catalog : detail.data?.catalog;
+    const activeConfiguration = historical?.configuration ?? configuration;
     const available =
-      configuration.sourceType === 'remote_mcp'
+      activeConfiguration.sourceType === 'remote_mcp'
         ? (activeCatalog?.tools ?? [])
-        : configuration.tools;
-    if (!available.length) return;
+        : activeConfiguration.tools;
+    if (available.some(tool => tool.name === selected)) return;
     const preferred =
-      available.find((t) => configuration.tools.some((cfg) => cfg.name === t.name && cfg.enabled)) ??
+      available.find((t) => activeConfiguration.tools.some((cfg) => cfg.name === t.name && cfg.enabled)) ??
       available[0];
-    if (preferred) setSelected(preferred.name);
-  }, [configuration, detail.data?.catalog, historical?.catalog, selected]);
+    setSelected(preferred?.name ?? '');
+  }, [configuration, detail.data?.catalog, historical, selected]);
 
   const calls = useQuery({
     queryKey: ['mcp-workspace-tests', route.id],
     queryFn: () => service.testHistory(route.id),
-    enabled: !!route.id && !isNew,
+    enabled: debugging && !!detail.data?.capabilities.test,
     retry: false,
     staleTime: 30000,
   });
@@ -264,14 +266,8 @@ export function McpPage() {
       run: (key) => service.discoverMcp(route.id, revision, key),
       after: async () => {
         const value = await refresh();
-        setMessage(
-          value.workspace.connection.status === 'connected'
-            ? '工具目录已更新'
-            : mcpConnectionLabel[value.workspace.connection.status],
-        );
-        if (value.catalog?.tools.length && !selected) {
-          setSelected(value.catalog.tools[0].name);
-        }
+        // The configuration view shows the actual connection outcome next to its action.
+        setMessage(value.workspace.connection.status === 'connected' ? '工具目录已更新' : '');
       },
     });
   };
@@ -310,6 +306,7 @@ export function McpPage() {
       digest: detail.data.draft.configurationDigest,
     };
     test.current = snapshot;
+    setReceipt(null);
     setBusyLabel('调用工具');
     setWorking(true);
     setError('');
@@ -500,6 +497,8 @@ export function McpPage() {
       {route.id &&
         (configuration && (isNew || sourceId === route.id) ? (
           <McpWorkspaceView
+            debugging={debugging}
+            onDebugChange={open => route.change({ view: open ? 'debug' : null }, true)}
             configuration={historical?.configuration ?? configuration}
             historicalVersion={historical?.version}
             onInvalidConfiguration={setConfigurationError}
@@ -511,10 +510,16 @@ export function McpPage() {
                 setMessage('');
               }
             }}
-            catalog={historical?.catalog ?? detail.data?.catalog ?? null}
+            catalog={historical ? historical.catalog ?? null : detail.data?.catalog ?? null}
             selected={selected}
-            onSelect={setSelected}
-            onBack={() => (historical ? setHistorical(null) : route.change({ resource: null }))}
+            onSelect={name => {
+              if (name !== selected) {
+                setReceipt(null);
+                if (errorArea === 'debug') setError('');
+              }
+              setSelected(name);
+            }}
+            onBack={() => (historical ? setHistorical(null) : route.change({ resource: null, view: null }))}
             onSave={save}
             onDiscover={discover}
             onTest={(args) => void send(args)}
@@ -557,7 +562,7 @@ export function McpPage() {
                 retry={() => detail.refetch()}
                 busy={detail.isFetching}
               >
-                <Button variant="ghost" onClick={() => route.change({ resource: null })}>
+                <Button variant="ghost" onClick={() => route.change({ resource: null, view: null })}>
                   返回 MCP
                 </Button>
               </StudioQueryError>

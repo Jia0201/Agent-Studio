@@ -1,10 +1,18 @@
 import {useLayoutEffect, useRef, useState} from 'react';
-import {ArrowUp, FileText, LoaderCircle, Paperclip, X} from 'lucide-react';
+import {ArrowUp, FileText, Hand, LoaderCircle, Paperclip, ShieldCheck, X, Zap} from 'lucide-react';
 import {Button, Dialog, DialogContent, DialogDescription, DialogTitle, Select, Tooltip} from '@/shared/ui';
+import {ModePicker} from '@/shared/ui/ModePicker';
+import {modes} from '@/features/studio/builder/session';
 import {chatModelLabel} from '@/shared/api/modelDefault';
 import {errorText} from '@/shared/api/client';
 import {accept, addMaterials, checkMaterials} from './materials';
 import type {SkillBuilder} from './useSkillBuilder';
+
+const draftModes = {
+  auto: {...modes.auto, icon: Zap},
+  smart: {...modes.smart, icon: ShieldCheck, help: '自动修改普通内容，新增或修改 Python 脚本前先确认'},
+  step: {...modes.step, icon: Hand},
+};
 
 export function SkillComposer({b, initial = false}: {b: SkillBuilder; initial?: boolean}) {
   const file = useRef<HTMLInputElement>(null);
@@ -44,9 +52,11 @@ export function SkillComposer({b, initial = false}: {b: SkillBuilder; initial?: 
           <button type="button" aria-label={'移除物料 ' + m.name} disabled={b.locked}
             onClick={() => {setIssue(''); b.setMaterials(b.materials.filter((_, j) => i !== j));}}><X/></button>
         </span>)}</div>}
-      <textarea ref={input} aria-label="Skill 需求" maxLength={4000} disabled={b.locked} rows={2}
+      <textarea ref={input} autoFocus aria-label="Skill 需求" maxLength={4000} disabled={b.locked} rows={2}
         placeholder={initial ? '例如，根据附件中的报销制度创建一个审核 Skill，列出缺失的材料' :
-          b.live ? '创建助手回复中…' : b.base && !b.turns.length ? '描述想优化的步骤、更新的规则或新版本的要求…' : '继续补充要求，或添加新的物料…'}
+          b.review ? '请先确认或拒绝本轮修改' : b.live ? '创建助手回复中…' :
+          b.turns.length ? '继续补充要求，或添加新的物料…' :
+          b.base ? '描述想优化的步骤、更新的规则或新版本的要求…' : '描述你想创建的 Skill，或添加物料…'}
         value={b.live ? '' : b.input} onChange={e => b.setInput(e.target.value)}
         onKeyDown={e => {
           if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
@@ -56,21 +66,26 @@ export function SkillComposer({b, initial = false}: {b: SkillBuilder; initial?: 
         }}/>
       {issue && !edit && <small role="alert">{issue}</small>}
       {b.reading && <small role="status">正在本地读取物料，图片识别可能需要一些时间…</small>}
-      {!!b.materials.length && <small>点击文件可核对提取的文字。每轮都会提交这些文字，可随时移除。</small>}
       <div className="sb-compose-actions">
         <input type="file" hidden ref={file} accept={accept} multiple aria-label="选择物料"
           onChange={e => {void add(Array.from(e.target.files ?? [])); e.target.value = '';}}/>
-        <Tooltip content="每份最多 10 MiB、16,000 字，最多 6 份，共 24,000 字">
-          <button type="button" className={initial ? undefined : "ab-icon"} aria-label="添加物料" disabled={b.locked || b.materials.length >= 6}
-            onClick={() => file.current?.click()}><Paperclip/>{initial && '添加物料'}</button>
-        </Tooltip>
-        {b.models.length > 0 && <div className="ab-model">
-          <Select aria-label="创建助手模型" value={b.modelId} disabled={b.locked} onValueChange={b.selectModel}>
-            <option value="" disabled>选择模型</option>
-            {b.models.map(m => <option key={m.id} value={m.id}>{chatModelLabel(m.name, m.model)}</option>)}
-          </Select>
-        </div>}
-        <button className="ab-send" type="submit" aria-label={initial ? '一键创建 Skill' : '发送要求'} disabled={!canSend}>
+        <div className="sb-compose-options">
+          <Tooltip content="每份最多 10 MiB、16,000 字，最多 6 份，共 24,000 字">
+            <button type="button" className={initial ? 'sb-attach' : 'ab-icon'} aria-label="添加物料"
+              disabled={b.locked || b.materials.length >= 6} onClick={() => file.current?.click()}>
+              <Paperclip/>{initial && <span>添加物料</span>}
+            </button>
+          </Tooltip>
+          <ModePicker mode={b.mode} onChange={b.selectMode} disabled={b.locked || b.index.isPending}
+            choices={draftModes} title="修改方式" hideTitle/>
+          {b.models.length > 0 && <div className="ab-model">
+            <Select aria-label="创建助手模型" value={b.modelId} disabled={b.locked} onValueChange={b.selectModel}>
+              {!b.modelId && <option value="" disabled>选择模型</option>}
+              {b.models.map(m => <option key={m.id} value={m.id}>{chatModelLabel(m.name, m.model)}</option>)}
+            </Select>
+          </div>}
+        </div>
+        <button className="ab-send" type="submit" aria-label="发送要求" disabled={!canSend}>
           {b.busy === 'generate' ? <LoaderCircle className="sb-spin"/> : <ArrowUp/>}
         </button>
       </div>

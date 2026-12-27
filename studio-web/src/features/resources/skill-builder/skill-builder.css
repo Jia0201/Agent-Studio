@@ -20,8 +20,7 @@
 }
 .sb-page .btn {font-size: 13px; gap: 6px; white-space: nowrap}
 .sb-page .btn svg, .sb-banner > svg {width: 16px; height: 16px; flex: none}
-.sb-page:not(.ab-workspace) .sb-top {padding: 8px 18px 0}
-.sb-top .btn.quiet:first-child {width: auto; padding-inline: 6px; color: #58616d}
+.sb-page .sb-top > strong {padding-left: 0; border-left: 0}
 .sb-top small {color: var(--sb-muted); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap}
 .sb-top small + .rw-spacer {display: none}
 .sb-banner {
@@ -29,31 +28,47 @@
   padding: 8px 14px; margin: 0 0 12px; border-radius: 9px; max-height: 24vh;
   background: #f6f8fb; overflow: auto; overflow-wrap: anywhere;
 }
-.sb-page:not(.ab-workspace) .sb-banner {margin: 8px 20px 0}
 .sb-banner.sb-ok {background: #f2faf6; color: #13704d}
+.sb-page:not(.ab-workspace) .sb-banner {margin: 10px 20px 0}
 .sb-page .sb-problem {color: #a03e2f}
 .sb-banner.sb-problem {background: #fff6ef}
 @keyframes sb-spin {to {transform: rotate(1turn)}}
 .sb-spin {animation: sb-spin 1s linear infinite}
 @media (prefers-reduced-motion:reduce) {.sb-spin {animation: none}}
 
-/* The first screen uses the home composer and the current workspace's Skill rows. */
-.sb-start {min-height: 0; flex: 1; padding-block: 0}
+.sb-start {min-height: 0; flex: 1}
 .sb-start .studio-home-dashboard {height: 100%; display: flex; flex-direction: column}
-.sb-start .ab-hero {flex: none}
+.sb-start .ab-hero {flex: none; container: skill-hero / inline-size}
+/* Reserve the cub's full walking range without adding a row above the composer. */
+.sb-start .ab-hero > p:not(.sb-formats) {max-width: calc(100% - 284px); margin-inline: auto; text-wrap: balance}
+.sb-start .studio-home-hero .creation-scene {margin-top: 0}
+.sb-start .creation-bear[data-home] {left: max(12px, 50% - 352px)}
+.sb-start .creation-bear > svg {width: 100%; height: 100%; flex: none}
+@container skill-hero (max-width: 560px) {
+  .sb-start .ab-hero > p:not(.sb-formats) {max-width: calc(100% - 210px)}
+  .sb-start .creation-bear[data-home] {left: 6px}
+  .sb-start .sb-examples {display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 360px; margin-inline: auto}
+  .sb-start .sb-examples button {justify-content: center}
+}
+@container skill-hero (max-width: 460px) {
+  .sb-start .ab-hero > h1, .sb-start .ab-hero > p:not(.sb-formats) {
+    max-width: none; margin-inline: 104px 0; text-align: left; text-wrap: pretty;
+  }
+}
 .sb-start .sb-formats, .sb-note, .sb-composer small {
   display: block; font-size: 12px; color: var(--sb-muted); margin: 12px auto 0; line-height: 1.6;
 }
-.sb-picker {display: flex; flex-direction: column; flex: 1; min-height: 240px; margin-bottom: 0}
-.sb-picker h2 {flex: none}
+.sb-picker {display: flex; flex-direction: column; flex: 1; min-height: 240px; margin: 0}
+.sb-picker > header {flex-wrap: wrap; gap: 8px}
 .sb-picker .studio-search-field {width: min(260px, 60%)}
 .sb-picker .studio-search-field > svg {pointer-events: none}
 .sb-picker-results {min-height: 0; flex: 1; overflow: auto; scrollbar-width: thin; padding-bottom: 16px}
-.sb-picker-list {display: grid; grid-template-columns: repeat(2, minmax(0, 1fr))}
+.sb-picker-list {display: grid; grid-template-columns: minmax(0, 1fr)}
 .sb-picker .studio-resource-icon, .sb-picker .studio-resource-status {flex: none}
 .sb-picker .studio-resource-row {min-width: 0}
 .sb-picker .directory-pagination {padding-inline: 0}
 @container sb (min-width: 791px) {
+  .sb-picker-list {grid-template-columns: repeat(2, minmax(0, 1fr))}
   .sb-picker-list > button:nth-child(2) {border-top: 0}
   .sb-picker-list > button:nth-child(even) {border-left: 1px solid var(--studio-divider)}
   .sb-picker-list > button:only-child {grid-column: 1 / -1}
@@ -61,10 +76,17 @@
 
 .sb-composer.sb-drag {border-color:#4383cd;background:#f5faff}
 .sb-composer textarea {outline:0;color:#262931;display:block}
-.sb-composer .sb-compose-actions {flex-wrap:wrap}
-.sb-composer .ab-model {order:0;width:auto;max-width:calc(100% - 86px)}
-.sb-start .sb-composer .ab-model {max-width:calc(100% - 145px)}
-.sb-composer .ab-model .select-trigger {font-size:12px}
+.sb-composer {container: skill-composer / inline-size}
+.sb-composer .sb-compose-actions {display: grid; grid-template-columns: minmax(0, 1fr) auto}
+.sb-compose-options {display: flex; align-items: center; flex-wrap: wrap; gap: 4px; min-width: 0}
+.sb-compose-options > button {flex: none; white-space: nowrap}
+.sb-composer .ab-model {order: 0; width: fit-content; max-width: min(100%, 188px)}
+.sb-composer .ab-send {align-self: end}
+@container skill-composer (max-width: 360px) {
+  .sb-composer .sb-attach {width: 30px; padding: 0; justify-content: center}
+  .sb-attach > span {display: none}
+}
+.sb-composer .ab-model .select-trigger {width:auto; font-size:12px}
 .sb-composer small {margin:5px 4px}
 .sb-composer .sb-files {padding:0;gap:6px;flex-wrap:wrap;margin-bottom:8px;max-height:104px;overflow:auto}
 .sb-files>span {display:flex;align-items:center;background:#f4f6f8;border-radius:8px;min-width:0;max-width:100%}
@@ -79,32 +101,26 @@
   margin: 10px 0; font: 13px/1.6 ui-monospace,monospace;
 }
 
-/* Skill actions sit inside the same split view and tab bar as the Agent builder. */
+/* Share the split view with the Agent builder. */
 .sb-grid .sb-chat > header {display: flex}
 .sb-messages > .sb-examples {justify-content: flex-start; margin-top: 14px}
 .sb-messages .sb-examples button {display: inline-flex; align-items: center; gap: 6px}
-.sb-examples svg, .sb-review svg {width: 14px; height: 14px; flex: none}
+.sb-examples svg {width: 14px; height: 14px; flex: none}
 .sb-messages .sb-user {white-space: pre-wrap}
 .sb-chat .sb-note {text-align: center; font-size: 11px; margin: 9px 14px 12px}
-.sb-chat .sb-composer {max-height: 56%; overflow: auto; scrollbar-width: thin}
+.sb-chat .sb-composer {margin-bottom: 14px; max-height: 56%; overflow: auto; scrollbar-width: thin}
 .sb-checked-view:not([hidden]) {display: contents}
 .sb-output .ab-state {white-space: nowrap}
 .sb-output footer {
   display: flex; align-items: center; flex: none; gap: 8px; flex-wrap: wrap;
   border-top: 1px solid var(--sb-edge); padding: 11px 15px;
 }
-.sb-review {
-  display: inline-flex; align-items: center; align-self: flex-start; gap: 7px;
-  padding: 9px 16px; font-size: 12px; color: #285f93; text-align: left;
-}
 .sb-empty {margin: auto; text-align: center; color: var(--sb-muted); padding: 24px}
 .sb-empty svg {display: inline-block; width: 28px; height: 28px; margin-bottom: 12px}
 .sb-live-heading strong, .sb-live-heading small {display: flex; align-items: center; gap: 6px}
 .sb-live-heading strong {font-weight: 600}
-.sb-live-heading small {color: var(--sb-muted); font-weight: 400; text-align: right}
+.sb-live-heading small:not(.ab-state) {color: var(--sb-muted); font-weight: 400; text-align: right}
 @container sb (max-width: 790px) {
-  .sb-picker-list {grid-template-columns: minmax(0, 1fr)}
-  .sb-page:not(.ab-workspace) .sb-top {padding-inline: 10px}
   .sb-mobile {display: flex; margin: 0 0 10px; padding: 3px; background: #f3f4f6; border-radius: 9px}
   .sb-mobile button {flex: 1; padding: 5px; color: #697380}
   .sb-mobile [aria-pressed=true] {color: #202226; background: white; border-radius: 7px; box-shadow: 0 1px 3px #20222612}
@@ -117,20 +133,15 @@
   .sb-page .btn {font-size: 12px}
   .sb-live-heading small {font-size: 11px; line-height: 1.25}
 }
-@container sb (max-width: 560px) {
-  .sb-start .sb-examples {display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 360px; margin-inline: auto}
-  .sb-start .sb-examples button {justify-content: center}
-  .sb-start .sb-formats {max-width: 32em; text-wrap: balance}
-}
 @media (max-height: 600px) {
   .sb-page {overflow: auto}
   .sb-grid {min-height: 385px}
-  .sb-start {flex: none}
 }
 
-.sb-user small,.sb-produced li,.sb-wait {display:flex;align-items:center;gap:6px;font-size:12px;color:var(--sb-muted)}
+.sb-user small,.sb-produced li,.sb-file-progress {display:flex;align-items:center;gap:6px;font-size:12px;color:var(--sb-muted)}
 .sb-user small {margin-top:3px}
-.sb-user svg,.sb-wait svg,.sb-produced svg {width:14px;height:14px;flex:none}
+.sb-user svg,.sb-produced svg,.sb-file-progress svg {width:14px;height:14px;flex:none}
+.sb-file-progress bdi {min-width:0;overflow-wrap:anywhere}
 .sb-summary {background:#fbfcfd}
 .sb-summary strong {display:block;font-weight:600;color:#272f39;margin-bottom:8px}
 .sb-summary svg {flex:none}

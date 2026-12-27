@@ -1,7 +1,6 @@
 import {useLayoutEffect, useRef, useState} from 'react';
 import {FileCode2, FileText, LoaderCircle} from 'lucide-react';
 import {Select} from '@/shared/ui';
-import {liveStatus} from './SkillRun';
 import type {SkillBuilder} from './useSkillBuilder';
 
 type LiveTurn = NonNullable<SkillBuilder['live']>;
@@ -38,7 +37,8 @@ export function LiveSkillPreview({live, original, onOriginal}: {
         <button aria-pressed={!original} onClick={() => onOriginal(false)}><FileCode2/>实时预览</button>
         <button aria-pressed={original} onClick={() => onOriginal(true)}><FileText/>原文件</button>
       </div> : <strong><FileCode2/>实时预览</strong>}
-      <small><LoaderCircle className="sb-spin"/>{liveStatus(live)}</small>
+      <small><LoaderCircle className="sb-spin"/>{live.records.some(r => r.step === 'reply') ? '正在核对结果' :
+        active ? '正在接收文件内容' : preview ? '正在生成预览' : '等待文件'}</small>
     </header>
     {!original && <section className="skill-preview sb-live-preview" aria-label="生成中的 Skill" aria-busy="true">
       {metadata.some(([,value]) => value) && <dl className="skill-preview-meta">

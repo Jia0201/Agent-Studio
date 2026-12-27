@@ -122,8 +122,9 @@ const historyItems = [
   },
 ];
 
-test('MCP 详情页在 1440px 与 1920px 下布局完整、无横向裁剪并支持直接调试', async ({ page }) => {
+test('MCP 默认展示配置，独立调试保留参数，宽屏并列、窄屏上下滚动', async ({ page }) => {
   await uiFixture(page);
+  const calls: unknown[] = [];
   await page.route('**/api/studio/mcp-**', async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === `/api/studio/mcp-workspaces/${id}`) {
@@ -131,6 +132,7 @@ test('MCP 详情页在 1440px 与 1920px 下布局完整、无横向裁剪并支
     }
     if (url.pathname === `/api/studio/mcp-workspaces/${id}/test-calls`) {
       if (route.request().method() === 'POST') {
+        calls.push(route.request().postDataJSON());
         return route.fulfill({ json: historyItems[0] });
       }
       return route.fulfill({ json: { items: historyItems, nextCursor: '' } });
@@ -150,40 +152,95 @@ test('MCP 详情页在 1440px 与 1920px 下布局完整、无横向裁剪并支
   await page.goto(`/mcp?resource=${id}`);
 
   const workspace = page.getByRole('region', { name: 'MCP 配置与调试' });
+  const enter = workspace.getByRole('button', { name: '进入调试', exact: true });
+  const back = workspace.getByRole('button', { name: '返回配置', exact: true });
+  const address = workspace.getByLabel('MCP 服务地址', { exact: true });
+  const debug = page.getByRole('region', { name: 'MCP 真实调试' });
+  const request = debug.getByRole('region', { name: '调试请求' });
+  const result = debug.getByRole('region', { name: '调试结果' });
+  const send = page.getByRole('button', { name: '发送请求', exact: true });
+  const lat = request.getByLabel('$.lat', { exact: true });
+  const lon = request.getByLabel('$.lon', { exact: true });
+  const zoom = request.getByLabel('$.zoom', { exact: true });
+
+  async function expectNoOverflow() {
+    await expect.poll(() => workspace.evaluate(element => {
+      const nodes = [document.documentElement, element, ...element.querySelectorAll(
+        'header, [aria-label="MCP 配置"], [aria-label="MCP 真实调试"], [aria-label="调试请求"], [aria-label="调试结果"]',
+      )];
+      return nodes.filter(node => {
+        const box = node.getBoundingClientRect();
+        return node.scrollWidth > node.clientWidth + 1 || box.left < -1 || box.right > window.innerWidth + 1;
+      }).map(node => node.getAttribute('aria-label') ?? node.tagName);
+    })).toEqual([]);
+  }
+
+  async function expectConfiguration() {
+    await expect(address).toBeVisible();
+    await expect(enter).toBeInViewport({ ratio: 1 });
+    await expect(debug).toBeHidden();
+    await expect(send).toBeHidden();
+    await expectNoOverflow();
+  }
+
   await expect(workspace).toBeVisible();
-  await expect(workspace.locator('h1')).toHaveText('OpenStreetMap · 地图查询');
+  await expect(workspace.locator('h1')).toHaveText(mcpDetail.workspace.name);
+  await expectConfiguration();
+  await expect(workspace.getByRole('button', { name: '发布', exact: true })).toBeInViewport({ ratio: 1 });
+  await enter.click();
+  await expect(address).toBeHidden();
+  await expect(debug.getByLabel('当前调试工具', { exact: true })).toBeVisible();
+  await expect(debug.getByText('包含', { exact: true })).toHaveCount(0);
+  await expect(debug.getByRole('checkbox', { name: /包含/ })).toHaveCount(0);
 
-  // Verify publish button is completely within the viewport (never clipped on the right)
-  const publishBtn = workspace.getByRole('button', { name: '发布', exact: true });
-  await expect(publishBtn).toBeVisible();
-  const box = await publishBtn.boundingBox();
-  expect(box).not.toBeNull();
-  expect(box!.x + box!.width).toBeLessThanOrEqual(1440);
-
-  // Verify no horizontal overflow on root or header
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  expect(overflow).toBeLessThanOrEqual(1);
-
-  // Verify inline red input validation when submitting empty required fields
-  await workspace.getByRole('button', { name: '发送请求' }).click();
-  await expect(page.getByLabel('$.lat', { exact: true })).toHaveAttribute('aria-invalid', 'true');
-  await expect(page.getByLabel('$.lon', { exact: true })).toHaveAttribute('aria-invalid', 'true');
+  await send.click();
+  await expect(lat).toHaveAttribute('aria-invalid', 'true');
+  await expect(lon).toHaveAttribute('aria-invalid', 'true');
+  expect(calls).toHaveLength(0);
   const shotDir = process.env.MCP_SHOT_DIR;
   if (shotDir) {
     await page.screenshot({ path: `${shotDir}/mcp-v2-invalid.png` });
   }
 
-  // Fill required inputs and run a controlled test call to inspect populated debug results
-  await page.getByLabel('$.lat', { exact: true }).fill('39.9042');
-  await page.getByLabel('$.lon', { exact: true }).fill('116.4074');
-  await workspace.getByRole('button', { name: '发送请求' }).click();
-  await expect(workspace.getByText('已返回')).toBeVisible();
+  await lat.fill('39.9042');
+  await lon.fill('116.4074');
+  await zoom.fill('15');
+  await back.click();
+  await expectConfiguration();
+  await enter.click();
+  await expect(lat).toHaveValue('39.9042');
+  await expect(lon).toHaveValue('116.4074');
+  await expect(zoom).toHaveValue('15');
+  await send.click();
+  const outcome = result.getByText('已返回', { exact: true });
+  await expect(outcome).toBeVisible();
+  expect(calls).toEqual([expect.objectContaining({
+    tool: historyItems[0].tool, arguments: { lat: 39.9042, lon: 116.4074, zoom: 15 },
+  })]);
 
-  if (shotDir) {
-    await page.screenshot({ path: `${shotDir}/mcp-detail-1440.png` });
-    await page.setViewportSize({ width: 1920, height: 1080 });
-    await page.screenshot({ path: `${shotDir}/mcp-detail-1920.png` });
-    await page.setViewportSize({ width: 600, height: 900 });
-    await page.screenshot({ path: `${shotDir}/mcp-detail-600.png` });
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 1920, height: 1080 }, { width: 600, height: 600 }]) {
+    await page.setViewportSize(viewport);
+    await expectNoOverflow();
+    await expect.poll(async () => {
+      const [input, output] = await Promise.all([request.boundingBox(), result.boundingBox()]);
+      if (!input || !output) return false;
+      return viewport.width === 600
+        ? input.y + input.height <= output.y + 1 && Math.abs(input.x - output.x) <= 1
+        : input.x + input.width <= output.x + 1 && Math.abs(input.y - output.y) <= 1;
+    }, `调试请求与结果布局 ${viewport.width}px`).toBe(true);
+    if (shotDir) await page.screenshot({ path: `${shotDir}/mcp-detail-${viewport.width}.png` });
   }
+  const canScroll = await result.evaluate(panel => {
+    for (let node = panel.parentElement; node; node = node.parentElement) {
+      if (/^(auto|scroll)$/.test(getComputedStyle(node).overflowY) && node.scrollHeight > node.clientHeight) return true;
+    }
+    return false;
+  });
+  expect(canScroll).toBe(true);
+  await outcome.scrollIntoViewIfNeeded();
+  await expect(outcome).toBeInViewport();
+  await lat.scrollIntoViewIfNeeded();
+  await expect(lat).toBeInViewport();
+  await back.click();
+  await expectConfiguration();
 });

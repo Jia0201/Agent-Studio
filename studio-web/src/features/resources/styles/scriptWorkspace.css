@@ -15,14 +15,25 @@
   container: skill-detail / inline-size;
   color: var(--studio-ink, #202226);
 }
-.rw-skill-detail :is(.rw-workspace-header, .rw-workspace-footer) {
-  padding: 12px var(--skill-inset);
+.rw-skill-detail .rw-workspace-header {
+  justify-content: space-between;
+  padding: 12px var(--skill-inset) 16px;
   gap: 8px;
   border: 0;
 }
-.rw-skill-detail .rw-workspace-header {justify-content: space-between; padding-bottom: 16px}
 .rw-skill-identity, .rw-skill-tools, .rw-skill-actions {display: flex; align-items: center; gap: 8px}
-.rw-skill-identity {min-width: 0; gap: 10px}
+.rw-skill-identity {min-width: 0; max-width: 100%; gap: 8px; flex: 1}
+.rw-skill-identity > .btn, .rw-skill-identity .rw-status {flex: none}
+.rw-skill-identity h1 .name-text {display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis}
+.rw-skill-detail .rw-skill-identity .rw-title-pencil {
+  width: 26px; height: 26px; min-height: 26px; padding: 0; margin-inline: -4px 0;
+  color: var(--skill-muted); border-radius: 6px;
+}
+.rw-skill-identity .rw-title-pencil svg {width: 14px; height: 14px}
+.rw-skill-identity .rw-title-pencil:hover {color: var(--studio-ink); background: var(--studio-soft, #f6f7f8)}
+.rw-skill-identity .rw-title-input {
+  width: 260px; min-width: 0; height: 34px; padding-inline: 9px; font-size: 15px; font-weight: 600;
+}
 .rw-skill-identity .btn {padding-inline: 6px}
 .rw-skill-identity .studio-resource-icon {flex: none}
 .rw-skill-identity .studio-resource-icon svg {width: 18px; height: 18px}
@@ -30,7 +41,10 @@
 .rw-skill-detail .rw-status {border: 0; border-radius: 20px; padding: 3px 8px; line-height: 1.5}
 .rw-skill-detail .rw-status[data-status=published] {background: #eaf8f1; color: #087a53}
 .rw-skill-detail .rw-status[data-status=modified] {background: #fff6e6; color: #946115}
-.rw-skill-tools {flex-wrap: wrap}
+.rw-skill-tools {flex: none}
+.rw-skill-actions :is(.rw-skill-edit, .rw-skill-save) {min-width: calc(2em + 26px)}
+.rw-skill-actions .rw-skill-save {color: #fff}
+.rw-skill-actions .rw-skill-save:disabled {opacity: 1; cursor: not-allowed}
 .rw-skill-detail .rw-feedback {
   margin: 0 var(--skill-inset) 12px;
   border: 0;
@@ -39,20 +53,14 @@
   overflow-wrap: anywhere;
 }
 .rw-skill-detail .rw-split {
-  margin-inline: var(--skill-inset);
-  grid-template-columns: minmax(0, min(var(--rw-left), 45%)) 14px minmax(0, 1fr);
+  margin: 0 var(--skill-inset) 12px;
+  grid-template-columns: 250px minmax(0, 1fr);
+  gap: 14px;
 }
 .rw-skill-detail :is(.rw-split-left, .rw-split-right) {
   border: 1px solid var(--studio-card-line, #e9edf3);
   border-radius: var(--studio-radius, 12px);
 }
-.rw-skill-detail .rw-resizer {
-  display: grid; place-items: center; background: transparent; border: 0;
-}
-.rw-skill-detail .rw-resizer::after {
-  content: ''; width: 3px; height: 32px; border-radius: 2px; background: #dce1e9;
-}
-.rw-skill-detail .rw-resizer:is(:hover,:focus-visible)::after {background: #8491a5}
 .rw-skill-detail .rw-file-sidebar > header {
   display: flex; align-items: center; justify-content: space-between; gap: 4px;
   padding: 8px 10px 8px 14px; flex-wrap: wrap; border-color: var(--skill-edge);
@@ -83,111 +91,69 @@
 .rw-skill-limits dd {margin: 0; color: #313741; font-variant-numeric: tabular-nums}
 .rw-skill-limits .help-trigger {display: inline-flex; color: inherit; padding: 1px}
 .rw-skill-limits .help-trigger svg {width: 13px; height: 13px}
-.rw-skill-detail .rw-metadata {
-  max-height: 55%; overflow-y: auto; scrollbar-width: thin;
-  border-color: var(--skill-edge); padding: 12px 16px 14px;
+.rw-skill-summary {
+  flex: none; padding: 12px 14px; border-bottom: 1px solid var(--skill-edge);
 }
-.rw-skill-detail .rw-metadata summary {
-  display: flex; align-items: center; gap: 6px; list-style: none;
-  font-size: 13px; font-weight: 600; color: #232d3b;
+.rw-skill-summary .field {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start;
+  gap: 12px; margin: 0;
 }
-.rw-skill-detail .rw-metadata summary::-webkit-details-marker {display: none}
-.rw-skill-detail .rw-metadata[open] summary svg {transform: rotate(90deg)}
-.rw-skill-detail .rw-metadata .rw-form-grid {margin-top: 10px; gap: 8px 14px}
-.rw-skill-detail .rw-metadata .field {gap: 4px; grid-column: 1 / -1}
-.rw-skill-detail .rw-metadata .field > span:first-child {font-size: 12px; color: #536177}
-.rw-skill-detail .rw-metadata :is(.input, .textarea, .select-trigger):not(:focus, [aria-expanded=true]) {
-  border-color: var(--studio-field-line, #e4e9f0);
+.rw-skill-summary .field > span:first-child {
+  padding-block: 7px; color: #536177; font-size: 13px; font-weight: 550; line-height: 21px;
 }
-.rw-skill-detail .rw-metadata :disabled {
-  opacity: 1; color: #455468; -webkit-text-fill-color: currentColor;
-  background: var(--studio-field-bg, #f8fafc);
+.rw-skill-summary .textarea {
+  display: block; min-width: 0; width: 100%; height: auto; min-height: 36px;
+  field-sizing: content; max-height: min(126px, 20vh); overflow-y: auto; scrollbar-width: thin;
+  padding: 7px 10px; resize: none; font: inherit; font-size: 13px; line-height: 21px;
+  overflow-wrap: anywhere; border-radius: 8px; color: #354154;
 }
-.rw-skill-detail .rw-metadata textarea {
-  width: 100%; display: block; min-height: 56px; max-height: 140px;
-  padding: 8px 11px; resize: vertical; font: inherit; font-size: 13px; line-height: 1.55;
+.rw-skill-summary .textarea:not(:focus) {
+  border-color: var(--studio-field-line, #e4e9f0); background: var(--studio-field-bg, #f8fafc);
 }
-.rw-modal.rw-skill-runtime {width: min(500px, calc(100vw - 28px))}
-.rw-skill-runtime .sb-checks {padding: 0; max-height: 63vh; overflow: auto}
-.rw-skill-detail .rw-editor-main {container-type: inline-size; min-width:0}
-.rw-editor-body, .rw-file-pane {
-  display: flex; flex: 1; min-width: 0; min-height: 0; overflow: hidden;
+.rw-skill-summary .textarea:enabled:not(:read-only):hover:not(:focus) {border-color: #bdc7d6}
+@supports not (field-sizing: content) {
+  .rw-skill-summary .textarea {min-height: 58px}
 }
-.rw-file-pane {flex-direction: column}
+.rw-file-pane {
+  display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; overflow: hidden;
+}
 .rw-skill-detail .rw-file-header {padding-block: 6px; border-color: var(--skill-edge)}
 .rw-skill-detail .rw-file-header strong {min-width: 0; overflow-wrap: anywhere; max-height: 3em; overflow: auto}
 .rw-skill-detail .rw-segmented {border-radius: 8px; padding: 2px; background: var(--studio-soft, #f6f7f8)}
 .rw-skill-detail .rw-segmented .btn {font-size: 12px; min-height: 28px; height: 28px; border-radius: 6px}
-.rw-skill-detail .rw-workspace-footer .rw-muted {color: var(--skill-muted)}
 .rw-file-pane .rw-binary {flex: 1; min-height: 0}
 .rw-file-pane .rw-code-footer {flex: none}
-.rw-skill-checks {
-  display: flex; flex-direction: column; min-height: 0; min-width: 0;
-  flex: 0 0 clamp(280px, 30%, 350px); border-left: 1px solid var(--skill-edge);
-  background: #fafbfc; overflow-wrap: anywhere; font-size: 13px;
-}
-.rw-skill-checks header, .rw-check-state {display: flex; align-items: center; gap: 7px}
-.rw-skill-checks header {padding: 8px 10px 8px 16px; justify-content: space-between; flex: none}
-.rw-skill-checks header strong {font-size: 14px; font-weight: 600}
-.rw-check-list {overflow: auto; min-height: 0; padding: 0 14px 16px; scrollbar-width: thin}
-.rw-check-state {margin: 0 0 12px; font-size: 12px; flex-wrap: wrap}
-.rw-check-state span {margin-left: auto; color: var(--skill-muted)}
-.rw-check-state[data-state=success] {color: #14714e}
-.rw-check-state[data-state=error], .rw-check-item b, .rw-check-item summary > svg:first-child {color: #b83636}
-.rw-check-item {background: white; border: 1px solid #e1e4e9; border-radius: 9px; line-height: 1.55}
-.rw-check-item + .rw-check-item {margin-top: 10px}
-.rw-check-item summary {
-  padding: 12px; display: flex; gap: 8px; cursor: pointer; align-items: flex-start; list-style: none;
-}
-.rw-check-item summary::-webkit-details-marker {display: none}
-.rw-check-item summary svg {margin-top: 2px}
-.rw-check-item summary svg:last-child {margin-left: auto; color: var(--skill-muted)}
-.rw-check-item[open] summary svg:last-child {transform: rotate(90deg)}
-.rw-check-item summary span {min-width: 0}
-.rw-check-item b {font-size: 12px; margin-right: 7px; font-weight: 600}
-.rw-check-item[data-level=warning] :is(b, summary > svg:first-child) {color: #986112}
-.rw-check-item small {display: block; color: var(--skill-muted); margin-top: 5px; font-size: 12px}
-.rw-check-item > div {border-top: 1px solid #f0f1f3; margin: 0 12px; padding: 10px 0}
-.rw-check-item p {margin: 4px 0; white-space: pre-wrap}
-.rw-check-item code {color: var(--skill-muted); font-size: 11px}
-.rw-check-item .btn {padding-inline: 3px; margin-top: 4px}
-@container (max-width: 675px) {
-  .rw-editor-body {flex-direction: column}
-  .rw-skill-checks {flex-basis: 46%; border: 0; border-top: 1px solid var(--skill-edge)}
-  .rw-skill-checks header {padding-block: 3px}
-}
 @container skill-detail (max-width: 1040px) {
   .rw-skill-tools .rw-skill-tool {width: 35px; padding: 0}
   .rw-skill-tools .rw-skill-tool span {display: none}
   .rw-skill-detail .rw-workspace-header h1 {font-size: 15px}
 }
 @container skill-detail (max-width: 760px) {
-  .rw-skill-detail :is(.rw-workspace-header, .rw-workspace-footer, .rw-split, .rw-feedback) {--skill-inset: 14px}
-  .rw-skill-detail .rw-workspace-header, .rw-skill-detail .rw-workspace-footer {gap: 6px; padding-block: 9px}
-  .rw-skill-detail .rw-workspace-footer > .rw-muted {width: 100%}
-  .rw-skill-detail .rw-workspace-footer .btn, .rw-skill-actions .btn {padding-inline: 8px}
+  .rw-skill-detail :is(.rw-workspace-header, .rw-split, .rw-feedback) {--skill-inset: 14px}
+  .rw-skill-detail .rw-workspace-header {gap: 6px; padding-block: 9px}
+  .rw-skill-actions .btn {padding-inline: 8px}
   .rw-skill-detail .rw-split {
     grid-template-columns: minmax(0,1fr);
     grid-template-rows: max-content minmax(580px,1fr);
     gap: 10px; overflow-y: auto;
   }
-  .rw-skill-detail .rw-resizer {display: none}
   .rw-skill-detail .rw-file-list {flex: auto; padding: 4px 8px; max-height: 114px}
   .rw-skill-detail .rw-file-sidebar > header {padding-block: 5px}
   .rw-skill-limits {display: grid; grid-template-columns: 1.24fr 1fr 1fr; font-size: 11px; padding: 6px}
   .rw-skill-limits div {flex-direction: column; gap: 0}
   .rw-skill-limits div + div {margin: 0; border-left: 1px solid var(--skill-edge)}
-  .rw-skill-detail .rw-metadata {max-height: none; padding: 12px}
-  .rw-skill-detail .rw-metadata .rw-form-grid {grid-template-columns: minmax(0, 1fr) 124px; gap: 8px}
+  .rw-skill-summary {padding: 10px 12px}
 }
-@container skill-detail (max-width: 620px) {
-  .rw-skill-identity, .rw-skill-tools {width: 100%; gap: 6px}
+@container skill-detail (max-width: 700px) {
+  .rw-skill-identity, .rw-skill-tools {flex: 0 0 100%; width: 100%; gap: 6px}
   .rw-skill-identity .rw-status {margin-left: auto}
+  .rw-skill-identity .studio-resource-icon {display: none}
   .rw-skill-actions {gap: 6px; margin-right: auto}
-  .rw-skill-detail .rw-workspace-header .btn, .rw-skill-detail .rw-workspace-footer .btn {
+  .rw-skill-detail .rw-workspace-header .btn {
     padding-inline: 6px; gap: 4px; font-size: 12px;
   }
   .rw-skill-detail .rw-workspace-header .rw-skill-tool {width: 32px}
+  .rw-skill-actions :is(.rw-skill-edit, .rw-skill-save) {min-width: calc(2em + 14px)}
 }
 
 .rw-modal.rw-skill-publish {width: min(440px, calc(100vw - 32px)); overflow-wrap: anywhere}

@@ -1,55 +1,73 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { DirectoryPagination } from '@/shared/ui/DirectoryPagination';
-import { usePromptDirectory } from './usePromptDirectory';
+import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import * as HoverText from '@radix-ui/react-tooltip';
+import { Copy, MessageSquareText, Pencil, Plus, Search, TextQuote, Trash2 } from 'lucide-react';
 import {
-  AudioLines, Bot, Braces, Clock3, Copy, FileText, Image, ImagePlus, MessageSquareText,
-  MoreHorizontal, Pencil, Plus, ScanText, Search, Settings2, Sparkles, Trash2, Video,
-} from 'lucide-react';
-import { Button, Dialog, DialogContent, DialogTitle, DialogDescription, ErrorMessage, StudioQueryError, Input, Select, Popover, PopoverTrigger, PopoverContent, Tooltip, ActionStatus, RefreshButton } from '@/shared/ui';
-import { api, errorText, formatDate, type Actor } from '@/shared/api/client';
-import { PromptTemplateEditorDialog } from './PromptTemplateEditorDialog';
-import { promptOperations, type PromptTemplate } from '@/shared/lib/promptTypes';
+  Button, Dialog, DialogContent, DialogTitle, DialogDescription, ErrorMessage, StudioQueryError,
+  Input, Select,
+} from '@/shared/ui';
+import { api, errorText, type Actor } from '@/shared/api/client';
+import { CardCreatedTime } from '@/shared/ui/CardCreatedTime';
+import { DirectoryPagination } from '@/shared/ui/DirectoryPagination';
+import { canEditPrompt, promptHref, type PromptTemplate } from '@/shared/lib/promptTypes';
+import { PromptTemplateEditor } from './PromptTemplateEditor';
+import { usePromptDirectory } from './usePromptDirectory';
 import '@/shared/styles/prompts.css';
 
-export function PromptTemplates({actor}:{actor:Actor}) {
-  const returnFocus=useRef<HTMLElement|null>(null),detailRequest=useRef(0);
-  const [opening,setOpening]=useState<PromptTemplate|null>(null);
-  useEffect(()=>()=>{detailRequest.current++;},[]);
-  const cancelOpening=()=>{detailRequest.current++;setOpening(null);};
-  const restoreFocus=()=>requestAnimationFrame(()=>(returnFocus.current?.isConnected?returnFocus.current:document.querySelector<HTMLElement>('[data-new-template]'))?.focus());
-  const client=useQueryClient();const [search,setSearch]=useState(''),[category,setCategory]=useState(''),[operation,setOperation]=useState(''),[sort,setSort]=useState('updated'),[editor,setEditor]=useState<{template?:PromptTemplate;copy?:boolean;readOnly?:boolean}|null>(null),[deleting,setDeleting]=useState<PromptTemplate|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
-  const { query, pagination, resetPage } = usePromptDirectory({ search, category, operation, sort });
-  const categories=useMemo(()=>[...new Set([category,...(query.data?.items.map(item=>item.category)??[])].filter(Boolean))],[category,query.data]);
-  const refresh=async()=>{await Promise.all([client.invalidateQueries({queryKey:['prompt-templates']}),client.invalidateQueries({queryKey:['prompt-versions']})]);};
-  const open=async(template:PromptTemplate,mode:'view'|'edit'|'copy'|'delete',trigger?:HTMLElement)=>{const request=++detailRequest.current;returnFocus.current=trigger??(document.activeElement as HTMLElement);setOpening(template);setError('');try{const detail=await api<PromptTemplate>(`/prompt-templates/${template.id}`);if(request!==detailRequest.current)return;if(mode==='delete')setDeleting(detail);else setEditor({template:detail,copy:mode==='copy',readOnly:mode==='view'});}catch(err){if(request===detailRequest.current)setError(errorText(err));}finally{if(request===detailRequest.current)setOpening(null);}};
-  const remove=async()=>{if(!deleting)return;setBusy(true);setError('');try{await api(`/prompt-templates/${deleting.id}`,{method:'DELETE'});await refresh();setDeleting(null);}catch(err){setError(errorText(err));}finally{setBusy(false);}};
-  const filtered = search || category || operation;
+export function PromptTemplates({ actor, onHref }: { actor: Actor; onHref: (href: string) => void }) {
+  const client = useQueryClient();
+  const [params] = useSearchParams();
+  const mode = params.get('mode');
+  const id = params.get('id') ?? '';
+  const editing = mode === 'new' || mode === 'detail' || mode === 'edit' || mode === 'copy';
+  const [search, setSearch] = useState('');
+  const [sort, setSort] = useState('updated');
+  const [deleting, setDeleting] = useState<PromptTemplate | null>(null);
+  const deletePending = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const { query, pagination, resetPage } = usePromptDirectory({ search, sort, enabled: !editing });
+  const returnId = useRef('');
+  useEffect(() => {
+    if (editing || query.isPending || !returnId.current) return;
+    const target = document.getElementById(returnId.current) ?? document.querySelector<HTMLElement>('[data-new-template]');
+    target?.focus();
+    returnId.current = '';
+  }, [editing, query.isPending]);
+
+  if (editing) return <PromptTemplateEditor key={mode + '/' + id} mode={mode} id={id} actor={actor} onHref={onHref}/>;
+
+  const remove = async () => {
+    if (!deleting || deletePending.current) return;
+    deletePending.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      await api('/prompt-templates/' + encodeURIComponent(deleting.id), { method: 'DELETE' });
+      await client.invalidateQueries({ queryKey: ['prompt-templates'] });
+      setDeleting(null);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      deletePending.current = false;
+      setBusy(false);
+    }
+  };
   return <section className="studio-directory prompts-page" aria-label="提示词">
-    <ErrorMessage message={error}/>
     <div className="studio-content-toolbar prompt-toolbar">
       <label className="studio-search-field">
         <Search/>
-        <Input type="search" aria-label="搜索提示词" placeholder="搜索提示词…"
+        <Input type="search" aria-label="搜索提示词" placeholder="搜索提示词…" maxLength={200}
           value={search} onChange={e => {setSearch(e.target.value); resetPage();}}/>
       </label>
-      <Select aria-label="提示词场景筛选" value={operation} onValueChange={value => {setOperation(value); resetPage();}}>
-        <option value="">全部场景</option>
-        {Object.entries(promptOperations).map(([value,label]) => <option key={value} value={value}>{label}</option>)}
-      </Select>
-      <Select aria-label="提示词分类筛选" value={category} onValueChange={value => {setCategory(value); resetPage();}}>
-        <option value="">全部分类</option>
-        {categories.map(value => <option key={value} value={value}>{value}</option>)}
-      </Select>
       <Select aria-label="提示词排序" value={sort} onValueChange={value => {setSort(value); resetPage();}}>
         <option value="updated">最近更新</option>
         <option value="created">最近创建</option>
         <option value="name">名称</option>
       </Select>
       <div className="prompt-toolbar-actions">
-        <RefreshButton iconOnly aria-label="刷新提示词" busy={query.isFetching} onRefresh={refresh}/>
-        <Button data-new-template variant="default" onClick={event => {returnFocus.current=event.currentTarget; setEditor({});}}>
+        <Button data-new-template variant="default" onClick={() => {returnId.current = "new-prompt"; onHref(promptHref("new"));}} id="new-prompt">
           <Plus/>新建提示词
         </Button>
       </div>
@@ -65,27 +83,37 @@ export function PromptTemplates({actor}:{actor:Actor}) {
         <HoverText.Provider delayDuration={220}>
           <div className="studio-app-grid prompt-card-grid">
             {query.data.items.map(template => <PromptTemplateCard key={template.id} template={template}
-              canEdit={template.canEdit ?? (actor.role==='admin' || actor.userId===template.createdByUserId)}
-              onAction={(mode,trigger) => void open(template,mode,trigger)}/>)}
+              canEdit={canEditPrompt(template, actor)}
+              onAction={action => {
+                if (action === 'delete') { setError(''); setDeleting(template); return; }
+                returnId.current = 'prompt-' + template.id;
+                onHref(promptHref(action, template.id));
+              }}/>)}
           </div>
         </HoverText.Provider>
       ) : (
         <div className="studio-empty-inline prompt-empty">
-          {filtered ? <Search/> : <MessageSquareText/>}
-          <h2>{filtered ? '没有找到符合条件的提示词' : '还没有提示词'}</h2>
-          {filtered ? <Button onClick={() => {setSearch(''); setCategory(''); setOperation(''); resetPage();}}>清除筛选</Button>
-            : <p>点击「新建提示词」，保存常用指令和变量。</p>}
+          {search ? <Search/> : <MessageSquareText/>}
+          <h2>{search ? '没有找到符合条件的提示词' : '还没有提示词'}</h2>
+          {search ? <Button onClick={() => {setSearch(''); resetPage();}}>清除筛选</Button>
+            : <p>点击「新建提示词」，保存常用指令。</p>}
         </div>
       )}
     </div>
-    <DirectoryPagination {...pagination}/>
-    <Dialog open={Boolean(opening)} onOpenChange={value=>{if(!value)cancelOpening();}}><DialogContent className="prompt-confirm-dialog" onCloseAutoFocus={event=>{event.preventDefault();if(!editor&&!deleting)restoreFocus();}}><DialogTitle>{opening?.name}</DialogTitle><DialogDescription>正在读取提示词详情…</DialogDescription><ActionStatus active label="读取中…"/><Button onClick={cancelOpening}>取消</Button></DialogContent></Dialog>{editor&&<PromptTemplateEditorDialog {...editor} onClose={()=>{setEditor(null);restoreFocus();}} onSaved={refresh}/>}<Dialog open={!!deleting} onOpenChange={value=>{if(!value&&!busy)setDeleting(null);}}><DialogContent className="prompt-confirm-dialog" onCloseAutoFocus={event=>{event.preventDefault();restoreFocus();}}><DialogTitle>删除“{deleting?.name}”？</DialogTitle><DialogDescription>{deleting?.usageCount===undefined?'尚未采集使用次数。':`该提示词已被使用 ${deleting.usageCount} 次。`}删除不会影响历史运行记录，已有版本仍将保留。</DialogDescription><ErrorMessage message={error}/><footer className="prompt-dialog-footer"><Button disabled={busy} onClick={()=>setDeleting(null)}>取消</Button><Button className="prompt-danger" loading={busy} loadingLabel="删除中…" disabled={busy} onClick={()=>void remove()}>{busy?'正在删除…':'确认删除'}</Button></footer></DialogContent></Dialog></section>;
+    {!query.isError && <DirectoryPagination {...pagination}/>}
+    <Dialog open={!!deleting} onOpenChange={open => { if (!open && !busy) setDeleting(null); }}>
+      <DialogContent className="prompt-confirm-dialog">
+        <DialogTitle>删除“{deleting?.name}”？</DialogTitle>
+        <DialogDescription>删除后，空间内所有成员都将无法再选择此模板。历史版本和运行记录会保留。</DialogDescription>
+        <ErrorMessage message={error}/>
+        <footer className="dialog-actions">
+          <Button disabled={busy} onClick={() => setDeleting(null)}>取消</Button>
+          <Button className="prompt-danger" loading={busy} loadingLabel="删除中…" onClick={remove}>确认删除</Button>
+        </footer>
+      </DialogContent>
+    </Dialog>
+  </section>;
 }
-
-const sceneIcons: Record<string, typeof FileText> = {
-  chat: MessageSquareText, text: ScanText, image: Image, 'image-edit': ImagePlus,
-  video: Video, tts: AudioLines, system: Settings2, agent: Bot, skill: Sparkles,
-};
 
 // Keep the full text in the DOM. Measure the rendered line only when a tooltip is requested.
 function PromptLine({text, className}: {text:string; className:string}) {
@@ -118,50 +146,31 @@ function PromptLine({text, className}: {text:string; className:string}) {
 export function PromptTemplateCard({template,canEdit,onAction}:{
   template:PromptTemplate;
   canEdit:boolean;
-  onAction:(mode:'view'|'edit'|'copy'|'delete',trigger?:HTMLElement)=>void;
+  onAction:(mode:'detail'|'edit'|'copy'|'delete')=>void;
 }) {
-  const trigger = useRef<HTMLButtonElement>(null);
-  const [menu, setMenu] = useState(false);
-  const scene = template.supportedOperations[0];
-  const Icon = sceneIcons[scene] ?? FileText;
-  const scenes = template.supportedOperations.map(value =>
-    promptOperations[value as keyof typeof promptOperations] ?? value).join(' / ');
-  const choose = (mode:'edit'|'copy'|'delete') => {
-    setMenu(false);
-    onAction(mode, trigger.current ?? undefined);
-  };
-
   return <article className="studio-app-card prompt-card">
-    <button type="button" className="prompt-card-main" onClick={event => onAction('view', event.currentTarget)}>
+    <button type="button" className="prompt-card-main" id={'prompt-' + template.id} onClick={() => onAction('detail')}>
       <span className="studio-card-identity">
-        <span className="studio-application-icon" data-scene={scene}><Icon aria-hidden="true"/></span>
+        <span className="studio-application-icon"><TextQuote aria-hidden="true"/></span>
         <span className="studio-card-title-wrap">
           <PromptLine className="prompt-card-name" text={template.name}/>
-          <span className="prompt-card-tags">
-            {template.category && <PromptLine className="prompt-card-category" text={template.category}/>}
-            {scenes && <PromptLine className="prompt-card-scenes" text={scenes}/>}
-          </span>
         </span>
+        {template.currentVersion > 0 && <span className="prompt-card-version" title={'版本 ' + template.currentVersion}>
+          v{template.currentVersion}
+        </span>}
       </span>
       <PromptLine className="prompt-card-description" text={template.description || '暂无描述'}/>
-      <span className="prompt-card-meta">
-        <span><Braces aria-hidden="true"/>{template.variables.length} 个变量</span>
-        <span><Clock3 aria-hidden="true"/>{formatDate(template.updatedAt)}</span>
-      </span>
     </button>
-    <Popover open={menu} onOpenChange={setMenu}>
-      <Tooltip content="更多提示词操作">
-        <PopoverTrigger asChild>
-          <Button ref={trigger} className="prompt-card-more" size="icon" variant="ghost" aria-label={template.name + '的更多操作'}>
-            <MoreHorizontal/>
-          </Button>
-        </PopoverTrigger>
-      </Tooltip>
-      <PopoverContent className="prompt-card-menu" align="end">
-        {canEdit && <Button variant="ghost" onClick={() => choose('edit')}><Pencil/>编辑</Button>}
-        <Button variant="ghost" onClick={() => choose('copy')}><Copy/>复制提示词</Button>
-        {canEdit && <Button variant="ghost" className="prompt-danger" onClick={() => choose('delete')}><Trash2/>删除</Button>}
-      </PopoverContent>
-    </Popover>
+    <footer className="directory-card-footer directory-card-footer--timed prompt-card-meta">
+      <CardCreatedTime value={template.createdAt} />
+      <div className="studio-card-quick-actions">
+        <button type="button" className="studio-card-icon-btn" onClick={() => onAction('copy')}
+          aria-label={'复制提示词 · ' + template.name} title="复制提示词"><Copy aria-hidden="true"/></button>
+        {canEdit && <button type="button" className="studio-card-icon-btn" onClick={() => onAction('edit')}
+          aria-label={'编辑提示词 · ' + template.name} title="编辑提示词"><Pencil aria-hidden="true"/></button>}
+        <button type="button" className="studio-card-icon-btn studio-card-icon-btn--danger" onClick={() => onAction('delete')}
+          aria-label={'删除提示词 · ' + template.name} title="删除提示词"><Trash2 aria-hidden="true"/></button>
+      </div>
+    </footer>
   </article>;
 }

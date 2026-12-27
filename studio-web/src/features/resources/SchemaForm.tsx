@@ -5,9 +5,20 @@ import { Button, Input, Select, Textarea } from '@/shared/ui';
 import { pretty } from '@/shared/api/client';
 import { isObject, schemaProperties, schemaTypes } from './lib/schemaValues';
 
+function ParameterDescription({ text }: { text: string }) {
+  if (text.length <= 160) return <p className="mcp-param-desc">{text}</p>;
+  return (
+    <details className="mcp-param-desc">
+      <summary>参数说明</summary>
+      {text}
+    </details>
+  );
+}
+
 export function JsonValueEditor({
   value,
   onChange,
+  onClear,
   onInvalid,
   label,
   readOnly = false,
@@ -15,6 +26,7 @@ export function JsonValueEditor({
 }: {
   value: McpJson | undefined;
   onChange: (v: McpJson) => void;
+  onClear?: () => void;
   onInvalid: (s: string) => void;
   label: string;
   readOnly?: boolean;
@@ -37,9 +49,17 @@ export function JsonValueEditor({
         spellCheck={false}
         rows={4}
         onChange={(e) => {
-          setText(e.target.value);
+          const next = e.target.value;
+          if (onClear && !next.trim()) {
+            setText('');
+            setError('');
+            onInvalid('');
+            onClear();
+            return;
+          }
+          setText(next);
           try {
-            const parsed = JSON.parse(e.target.value) as McpJson;
+            const parsed = JSON.parse(next) as McpJson;
             setError('');
             onInvalid('');
             onChange(parsed);
@@ -94,6 +114,7 @@ export function SchemaForm({
 
   const renderField = (key: string, definition: McpSchema) => {
     const types = schemaTypes(definition);
+    const nullable = types.includes('null');
     const primary = types.find((t) => t !== 'null');
     const present = Object.hasOwn(value, key);
     const isRequired = required.includes(key);
@@ -105,148 +126,123 @@ export function SchemaForm({
 
     return (
       <div key={key} className="mcp-param-field" data-invalid={!!fieldError || undefined}>
-        <div className="mcp-param-head">
-          <div className="mcp-param-identity">
-            <code className="mcp-param-key">{key}</code>
-            <span className="mcp-type-tag">{types.join(' | ') || 'any'}</span>
-            {isRequired && <span className="mcp-req-tag">必填</span>}
-          </div>
-          <label className="mcp-inline-check">
-            <input
-              type="checkbox"
-              aria-label={`包含 ${label}`}
-              checked={present}
-              disabled={disabled}
-              onChange={(e) => {
-                set(
-                  key,
-                  e.target.checked
-                    ? primary === 'object'
-                      ? {}
-                      : primary === 'array'
-                        ? []
-                        : primary === 'boolean'
-                          ? false
-                          : primary === 'number' || primary === 'integer'
-                            ? 0
-                            : ''
-                    : undefined,
-                );
-                if (!e.target.checked) onInvalid(label, '');
-              }}
-            />
-            <span>包含</span>
-          </label>
+        <div className="mcp-param-identity">
+          <code className="mcp-param-key">{key}</code>
+          <span className="mcp-type-tag">{types.join(' | ') || 'any'}</span>
+          {isRequired && <span className="mcp-req-tag">必填</span>}
         </div>
 
         {typeof definition.description === 'string' && definition.description.trim() && (
-          <p className="mcp-param-desc">{definition.description}</p>
+          <ParameterDescription text={definition.description} />
         )}
 
-        {(isRequired || present) && (
-          <fieldset className="mcp-param-control" disabled={disabled}>
-            {types.includes('null') && (
-              <label className="mcp-inline-check mcp-null-check">
-                <input
-                  type="checkbox"
-                  aria-label={`${label} 设为 null`}
-                  checked={value[key] === null}
-                  onChange={(e) => set(key, e.target.checked ? null : undefined)}
-                />
-                <span>null</span>
-              </label>
-            )}
+        <fieldset className="mcp-param-control" disabled={disabled}>
+          {nullable && (
+            <label className="mcp-inline-check mcp-null-check">
+              <input
+                type="checkbox"
+                aria-label={`${label} 设为 null`}
+                checked={value[key] === null}
+                onChange={(e) => {
+                  onInvalid(label, '');
+                  set(key, e.target.checked ? null : undefined);
+                }}
+              />
+              <span>null</span>
+            </label>
+          )}
 
-            {value[key] !== null &&
-              (Array.isArray(definition.enum) ? (
-                <Select
-                  aria-label={label}
-                  className={fieldError ? 'is-invalid' : undefined}
-                  value={present ? JSON.stringify(value[key]) : ''}
-                  onValueChange={(v) => set(key, JSON.parse(v))}
-                >
-                  <option value="">选择值</option>
-                  {definition.enum.map((v, i) => (
-                    <option key={i} value={JSON.stringify(v)}>
-                      {JSON.stringify(v)}
-                    </option>
-                  ))}
-                </Select>
-              ) : primary === 'object' && depth < 8 ? (
-                <div className="mcp-nested-schema">
-                  <SchemaForm
-                    schema={definition}
-                    value={isObject(value[key]) ? (value[key] as Record<string, McpJson>) : {}}
-                    onChange={(next) => set(key, next)}
-                    onInvalid={onInvalid}
-                    fieldErrors={fieldErrors}
-                    path={label}
-                    depth={depth + 1}
-                  />
-                </div>
-              ) : primary === 'boolean' ? (
-                <Select
-                  aria-label={label}
-                  className={fieldError ? 'is-invalid' : undefined}
-                  value={typeof value[key] === 'boolean' ? String(value[key]) : ''}
-                  onValueChange={(v) => set(key, v === 'true')}
-                >
-                  <option value="">选择值</option>
-                  <option value="true">true</option>
-                  <option value="false">false</option>
-                </Select>
-              ) : primary === 'number' || primary === 'integer' ? (
-                <Input
-                  type="number"
-                  step={primary === 'integer' ? 1 : 'any'}
-                  aria-label={label}
-                  aria-invalid={!!fieldError || undefined}
-                  placeholder={placeholder}
-                  value={typeof value[key] === 'number' ? value[key] : ''}
-                  onChange={(e) => {
-                    if (e.target.validity.badInput) {
-                      onInvalid(label, '数值无效');
-                      return;
-                    }
-                    onInvalid(label, '');
-                    set(key, e.target.value === '' ? undefined : Number(e.target.value));
-                  }}
+          {(!nullable || value[key] !== null) &&
+            (Array.isArray(definition.enum) ? (
+              <Select
+                aria-label={label}
+                className={fieldError ? 'is-invalid' : undefined}
+                value={present ? JSON.stringify(value[key]) : ''}
+                onValueChange={(v) => set(key, v === '' ? undefined : JSON.parse(v))}
+              >
+                <option value="">选择值</option>
+                {definition.enum.map((v, i) => (
+                  <option key={i} value={JSON.stringify(v)}>
+                    {JSON.stringify(v)}
+                  </option>
+                ))}
+              </Select>
+            ) : primary === 'object' && depth < 8 && schemaProperties(definition).length > 0 ? (
+              <div className="mcp-nested-schema">
+                <SchemaForm
+                  schema={definition}
+                  value={isObject(value[key]) ? (value[key] as Record<string, McpJson>) : {}}
+                  onChange={(next) => set(key, Object.keys(next).length ? next : undefined)}
+                  onInvalid={onInvalid}
+                  disabled={disabled}
+                  fieldErrors={fieldErrors}
+                  path={label}
+                  depth={depth + 1}
                 />
-              ) : primary === 'string' ? (
-                <Input
-                  aria-label={label}
-                  aria-invalid={!!fieldError || undefined}
-                  placeholder={placeholder}
-                  value={typeof value[key] === 'string' ? value[key] : ''}
-                  onChange={(e) => set(key, e.target.value)}
-                />
-              ) : (
-                <JsonValueEditor
-                  label={label}
-                  value={value[key]}
-                  invalid={!!fieldError}
-                  onChange={(next) => set(key, next)}
-                  onInvalid={(error) => onInvalid(label, error)}
-                />
-              ))}
+              </div>
+            ) : primary === 'boolean' ? (
+              <Select
+                aria-label={label}
+                className={fieldError ? 'is-invalid' : undefined}
+                value={typeof value[key] === 'boolean' ? String(value[key]) : ''}
+                onValueChange={(v) => set(key, v === '' ? undefined : v === 'true')}
+              >
+                <option value="">选择值</option>
+                <option value="true">true</option>
+                <option value="false">false</option>
+              </Select>
+            ) : primary === 'number' || primary === 'integer' ? (
+              <Input
+                type="number"
+                step={primary === 'integer' ? 1 : 'any'}
+                aria-label={label}
+                aria-invalid={!!fieldError || undefined}
+                placeholder={placeholder}
+                value={typeof value[key] === 'number' ? value[key] : ''}
+                onChange={(e) => {
+                  if (e.target.validity.badInput) {
+                    onInvalid(label, '数值无效');
+                    return;
+                  }
+                  onInvalid(label, '');
+                  set(key, e.target.value === '' ? undefined : Number(e.target.value));
+                }}
+              />
+            ) : primary === 'string' ? (
+              <Input
+                aria-label={label}
+                aria-invalid={!!fieldError || undefined}
+                placeholder={placeholder}
+                value={typeof value[key] === 'string' ? value[key] : ''}
+                onChange={(e) => set(key, e.target.value.trim() ? e.target.value : undefined)}
+              />
+            ) : (
+              <JsonValueEditor
+                label={label}
+                value={value[key]}
+                invalid={!!fieldError}
+                onChange={(next) => set(key, next)}
+                onClear={() => set(key, undefined)}
+                onInvalid={(error) => onInvalid(label, error)}
+              />
+            ))}
 
-            {fieldError && (
-              <p className="mcp-field-error" role="alert">
-                {fieldError}
-              </p>
-            )}
+          {fieldError && (
+            <p className="mcp-field-error" role="alert">
+              {fieldError}
+            </p>
+          )}
 
-            {Object.hasOwn(definition, 'examples') && (
-              <details className="mcp-disclosure mcp-disclosure--compact">
-                <summary>
-                  <ChevronRight aria-hidden="true" />
-                  <span>示例</span>
-                </summary>
-                <pre className="mcp-json">{pretty(definition.examples)}</pre>
-              </details>
-            )}
-          </fieldset>
-        )}
+          {Object.hasOwn(definition, 'examples') && (
+            <details className="mcp-disclosure mcp-disclosure--compact">
+              <summary>
+                <ChevronRight aria-hidden="true" />
+                <span>示例</span>
+              </summary>
+              <pre className="mcp-json">{pretty(definition.examples)}</pre>
+            </details>
+          )}
+        </fieldset>
       </div>
     );
   };
@@ -277,6 +273,7 @@ export function SchemaForm({
         <JsonValueEditor
           label={`${path} JSON 参数`}
           value={value}
+          onClear={() => onChange({})}
           invalid={!!fieldErrors[path]}
           onChange={(next) => {
             if (isObject(next)) {
@@ -340,7 +337,7 @@ export function SchemaDefinition({
               {readOnly &&
                 typeof definition.description === 'string' &&
                 definition.description.trim() && (
-                  <p className="mcp-param-desc">{definition.description}</p>
+                  <ParameterDescription text={definition.description} />
                 )}
 
               {!readOnly && (

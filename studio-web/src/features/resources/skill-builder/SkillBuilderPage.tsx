@@ -1,12 +1,12 @@
-import {useEffect, useLayoutEffect, useRef, useState, type RefObject} from 'react';
+import {useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject} from 'react';
 import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {
-  ArrowLeft, ArrowRight, BookOpenCheck, Braces, Check, ChevronRight, FileCode2, FileText,
-  FlaskConical, GitCompareArrows, ListChecks, LoaderCircle, MessageSquareText, Plus, Search, Upload, Workflow,
+  ArrowRight, BookOpenCheck, Braces, Check, ChevronRight, FileCode2, FileText,
+  GitCompareArrows, ListChecks, LoaderCircle, MessageSquareText, Plus, Search, Upload, Workflow,
 } from 'lucide-react';
 import {Button, Dialog, DialogContent, DialogDescription, DialogTitle, Input, StudioQueryError} from '@/shared/ui';
 import {defaultPageSize, DirectoryPagination} from '@/shared/ui/DirectoryPagination';
-import {LiveSkillTurn, SkillTurn} from './SkillRun';
+import {SkillTurn} from './SkillRun';
 import {skillStatus, skillSubtitle} from '../lib/skillPresentation';
 import {errorText} from '@/shared/api/client';
 import {studioHref} from '@/router';
@@ -37,10 +37,8 @@ const improvements = [
 function Suggestions({b, onOptimize}: {b: SkillBuilder; onOptimize?: () => void}) {
   return <div className="studio-home-suggestions sb-examples">
     {(onOptimize ? examples : improvements).map(([Icon, label, prompt]) =>
-      <button type="button" key={label} disabled={b.locked} onClick={() => {
-        b.setInput(prompt);
-        document.querySelector<HTMLTextAreaElement>('.sb-composer textarea')?.focus();
-      }}><Icon/>{label}</button>)}
+      <button type="button" key={label} disabled={b.shortcutBlocked} onClick={() => b.send(prompt)}
+        title={b.materials.length ? '请先发送或移除物料' : '直接发送「' + prompt + '」'}><Icon/>{label}</button>)}
     {onOptimize && <button type="button" disabled={b.locked} onClick={onOptimize}><Workflow/>优化已有 Skill</button>}
   </div>;
 }
@@ -96,17 +94,17 @@ function Start({b}: {b: SkillBuilder}) {
   return <div className="studio-home sb-start">
     <div className="studio-home-dashboard">
       <section className="studio-home-hero ab-hero" aria-label="新建 Skill">
-        <h1>创建 Skill</h1>
-        <p>描述任务或添加物料，在对话中完善并验证 Skill。</p>
+        <h1>Skill 创建助手</h1>
+        <p>描述任务或添加物料，生成新 Skill，也可以通过对话优化已有 Skill。</p>
         <div className="creation-stage">
-          <div className="creation-scene"><CreationOrbit home/><CreationBear home/></div>
+          <div className="creation-scene"><CreationOrbit home/><CreationBear home maxTravel={32}/></div>
           <SkillComposer b={b} initial/>
         </div>
         <Suggestions b={b} onOptimize={() => {
           search.current?.focus();
-          search.current?.scrollIntoView?.({block: 'center'});
+          search.current?.scrollIntoView?.({block:'center'});
         }}/>
-        <p className="sb-formats">支持文本、代码、DOCX、XLSX、PDF、图片和 ZIP。需求和物料文字会发送给所选模型。</p>
+        <p className="sb-formats">支持文本、代码、DOCX、XLSX、PDF、图片和 ZIP。</p>
       </section>
       <SkillPicker b={b} input={search}/>
     </div>
@@ -116,61 +114,71 @@ function Start({b}: {b: SkillBuilder}) {
 function Conversation({b}: {b: SkillBuilder}) {
   const log = useRef<HTMLDivElement>(null);
   const assistant = b.models.find(model => model.id === b.modelId);
+  const following = useRef(true);
+  const followReply = useCallback(() => {
+    if (log.current && following.current) log.current.scrollTop = log.current.scrollHeight;
+  }, []);
   useLayoutEffect(() => {
-    if (log.current) log.current.scrollTop = log.current.scrollHeight;
-  }, [b.turns.length, b.busy, b.mobileView, b.live?.key, b.live?.reply, b.live?.records]);
+    if (b.live?.key) following.current = true;
+  }, [b.live?.key]);
+  const latestFile = b.live?.preview?.files.at(-1);
+  useLayoutEffect(followReply, [followReply, b.turns, b.mobileView, b.live?.key, b.live?.records, b.live?.agentSteps,
+    latestFile?.path, latestFile?.complete]);
+  // Keep the same keyed row when the verified receipt replaces a streaming preview.
+  const turns = b.live ? [...b.turns, b.live] : b.turns;
   return <section className="sb-chat ab-panel ab-chat" aria-label="创建对话">
     <header><MessageSquareText/>需求沟通
       <small title={assistant?.model}>创建助手 · {assistant?.name ?? '未选择模型'}</small>
     </header>
-    <div className="sb-messages ab-log" ref={log} role="log">
-      {b.base && !b.turns.length && !b.live && <>
-        <p>已读取「{b.base.name}」{b.base.status === 'published' ? '的发布版本 v' + b.base.publishedRevision : '的当前草稿'}。
-          想改进哪一步？可以直接告诉我，或附上新规则和样例。</p>
-        <Suggestions b={b}/>
-      </>}
-      {b.turns.map(turn => <SkillTurn key={turn.requestKey} turn={turn}/>)}
-      <LiveSkillTurn b={b}/>
+    <div className="sb-messages ab-log" ref={log} role="log" onScroll={({currentTarget: el}) => {
+      following.current = el.scrollHeight - el.clientHeight - el.scrollTop < 40;
+    }}>
+      {b.base && !b.turns.length && !b.live && <Suggestions b={b}/>}
+      {turns.map(turn => <SkillTurn key={'requestKey' in turn ? turn.requestKey : turn.key} turn={turn}
+        paused={turn === b.live && !!b.pending} onReveal={followReply}/>)}
     </div>
     <SkillComposer b={b}/>
-    <p className="sb-note">需求、物料文字和当前 Skill 的相关文本会发给所选模型。</p>
   </section>;
 }
 
 function Workspace({b, onHref}: {b: SkillBuilder; onHref: (href: string) => void}) {
-  const {doc, base, proposal} = b;
+  const {base, proposal, review} = b;
+  const doc = review?.document ?? b.doc;
   const live = b.pending || b.live?.failed ? undefined : b.live;
   const [view, setView] = useState<{key:string; original:boolean}>();
   const original = !!doc && !!live && (view?.key === live.key ? view.original : !live.preview);
   const published = base && /^[1-9][0-9]*$/.test(base.publishedRevision) ? base.publishedRevision : '';
-  const label = proposal ? '待确认' : base?.status === 'published' ? '已发布 v' + base.publishedRevision : '已保存草稿';
+  const label = review ? '待确认修改' : proposal ? '待保存' : base?.status === 'published' ? '已发布 v' + base.publishedRevision : '已保存草稿';
   return <>
     <div className="ab-switch sb-mobile">
       <button aria-pressed={b.mobileView === 'chat'} onClick={() => b.setMobileView('chat')}>对话</button>
-      <button aria-pressed={b.mobileView === 'preview'} onClick={() => b.setMobileView('preview')}>预览与验证</button>
+      <button aria-pressed={b.mobileView === 'preview'} onClick={() => b.setMobileView('preview')}>预览</button>
     </div>
     <div className="sb-grid ab-split" data-view={b.mobileView}>
       <Conversation b={b}/>
       <section className="sb-output ab-panel ab-editor" aria-label="Skill 草稿">
         {live && <LiveSkillPreview key={live.key} live={live} original={original}
           onOriginal={doc ? show => setView({key:live.key,original:show}) : undefined}/>}
-        {!doc && !live && <div className="sb-empty">
-          <FileText/>
-          <p>{b.live?.failed ? '本轮生成未完成，修改需求后可再次发送。' : b.pending ? '核对原请求后再显示预览' :
-            b.turns.length ? '补充对话中的问题后，生成的文件会显示在这里。' : '等待生成文件'}</p>
-        </div>}
+        {!doc && !live && <>
+          <header className="sb-live-heading ab-editor-head"><strong><FileCode2/>实时预览</strong></header>
+          <div className="sb-empty">
+            <FileText/>
+            <p>{b.live?.failed ? '本轮生成未完成，修改需求后可再次发送。' : b.pending ? '核对原请求后再显示预览' :
+              b.turns.length ? '补充对话中的问题后，生成的文件会显示在这里。' : '等待生成文件'}</p>
+          </div>
+        </>}
         {doc && <div className="sb-checked-view" hidden={!!live && !original}>
-          <header className="ab-editor-head">
-            <div className="ab-tabs">
-              <button aria-pressed={!b.testing} onClick={() => b.setTesting(false)}><FileText/>文件预览</button>
-              <button aria-pressed={b.testing} onClick={() => b.setTesting(true)}><FlaskConical/>沙箱验证</button>
-            </div>
-            <small className="ab-state" data-dirty={!!proposal}>{label}</small>
+          <header className="sb-live-heading ab-editor-head">
+            <strong><FileText/>文件预览</strong>
+            <small className="ab-state" data-dirty={!!proposal || !!review}>{label}</small>
           </header>
-          {b.testing ? <SkillChecks b={b}/> : <SkillPreview document={doc} baseline={proposal && base}/>}
-          {!!b.validation && !b.testing && !b.validation.valid &&
-            <button className="sb-problem sb-review" onClick={() => b.setTesting(true)}>查看文件检查与发布条件 <ArrowRight/></button>}
-          <footer>
+          <SkillPreview document={doc} baseline={review ? b.doc : proposal && base}/>
+          {!review && b.validation?.valid === false && <SkillChecks b={b}/>}
+          {review ? <footer>
+            <span className="rw-spacer"/>
+            <Button disabled={b.blocked} onClick={() => b.decide('reject')}>拒绝</Button>
+            <Button variant="default" disabled={b.blocked} onClick={() => b.decide('approve')}><Check/>确认修改</Button>
+          </footer> : <footer>
             {base && <Button size="sm" variant="ghost" disabled={b.locked}
               onClick={() => onHref(studioHref('P13', {resource:base.id}))}>查看详情</Button>}
             {base && published && <Button size="sm" variant="ghost" disabled={b.locked}
@@ -182,7 +190,7 @@ function Workspace({b, onHref}: {b: SkillBuilder; onHref: (href: string) => void
             {proposal && <Button variant="default" disabled={b.locked} onClick={b.save}><Check/>确认保存草稿</Button>}
             {!proposal && base?.status !== 'published' && <Button variant="default" disabled={b.locked || !b.canPublish}
               onClick={() => b.setPublishOpen(true)}><Upload/>发布新版本</Button>}
-          </footer>
+          </footer>}
         </div>}
       </section>
     </div>
@@ -196,7 +204,7 @@ function Workspace({b, onHref}: {b: SkillBuilder; onHref: (href: string) => void
   </>;
 }
 
-const actions = {read:'读取 Skill', generate:'生成预览', save:'保存草稿并检查', publish:'发布版本', validate:'检查文件'};
+const actions = {decide:'核对修改', read:'读取 Skill', generate:'生成预览', save:'保存草稿并检查', publish:'发布版本', validate:'检查文件'};
 type PageProps = {onHref: (href: string) => void};
 
 function ConversationPage({onHref, reset}: PageProps & {reset: () => void}) {
@@ -210,13 +218,12 @@ function ConversationPage({onHref, reset}: PageProps & {reset: () => void}) {
     if (window.dispatchEvent(new CustomEvent('studio:before-navigate', {cancelable:true, detail:{proceed: reset}}))) reset();
   }
   return <section className={active ? 'sb-page ab-workspace' : 'sb-page'} aria-label="智能创建 Skill">
-    <header className="sb-top ab-toolbar">
-      <Button variant="ghost" onClick={() => onHref('/skills')}><ArrowLeft/>返回 Skills</Button>
-      {active && <strong>智能创建</strong>}
+    {active && <header className="sb-top ab-toolbar">
+      <strong>智能创建</strong>
       {b.base && <small>{b.base.name}{b.base.publishedRevision !== '0' && ' · v' + b.base.publishedRevision}</small>}
       <span className="rw-spacer"/>
-      {active && <Button disabled={b.locked} onClick={restart}><Plus/>新对话</Button>}
-    </header>
+      <Button disabled={b.locked} onClick={restart}><Plus/>新对话</Button>
+    </header>}
     {b.busy && (b.busy !== 'generate' || b.pending) && <div className="sb-banner" role="status"><LoaderCircle className="sb-spin"/>
       {b.pending ? '正在核对原请求…' : '正在' + actions[b.busy] + '…'}</div>}
     {b.notice && <div className="sb-banner sb-ok" role="status"><Check/>{b.notice}</div>}

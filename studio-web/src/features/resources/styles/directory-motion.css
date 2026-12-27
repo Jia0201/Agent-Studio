@@ -1,0 +1,114 @@
+/* Keep a single mark per resource, with the same ink in table and card views. */
+.mcp-directory .mcp-grid .studio-application-icon[data-source],
+.mcp-directory .studio-table .studio-application-icon[data-source],
+.skill-directory .studio-app-card .studio-resource-icon,
+.tt-card .tt-icon[data-kind], .tt-kinds .tt-icon[data-kind], .tt-row .tt-icon[data-kind] {
+  color: #292b30;
+  background: linear-gradient(145deg, #fafafb, #ebedf0);
+  box-shadow: inset 0 0 0 1px #2125290d, inset 0 -2px 2px #11182705;
+}
+.mcp-directory .mcp-grid .studio-application-icon[data-source="remote_mcp"] {
+  color: white;
+  background: linear-gradient(145deg, #5a5f65, #25272b);
+}
+.skill-directory .studio-app-card .studio-resource-icon {
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1px #21252914, 2px -2px #fff, 3px -3px #d9dbe0;
+}
+.mcp-directory .mcp-empty-link {
+  width: 84px;
+  height: 44px;
+  color: var(--studio-ink);
+}
+.mcp-directory .studio-empty-inline h2 { color: var(--studio-ink); }
+.mcp-directory .mcp-check [data-state] { display: inline-flex; align-items: center; gap: 5px; }
+.mcp-directory .mcp-check [data-state]::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.mcp-directory .mcp-check time, .mcp-directory .mcp-observation,
+.tt-start button small, .tt-grid .tt-card-function, .tt-welcome > p { color: #4c5056; }
+.mcp-directory .mcp-card-body strong, .tt-page .tt-grid .tt-card strong, .tt-page .tt-row:hover,
+.skill-directory .studio-app-card h2 { color: var(--studio-ink); }
+
+/* Stretch the title's hit area, leaving footer hover and focus local to each action. */
+:is(.mcp-directory, .tt-page, .skill-directory) .studio-app-card { position: relative; }
+.mcp-directory .mcp-card-body::after, .tt-grid .tt-card::after, .skill-directory .studio-app-card h2 button::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+}
+.mcp-card-body > *, .tt-grid .tt-card > *, .skill-directory .studio-app-card h2 button > * {
+  position: relative;
+  z-index: 1;
+}
+:is(.tt-grid, .skill-directory) .studio-app-card > p,
+:is(.mcp-directory, .tt-page, .skill-directory) .studio-app-card footer > span {
+  position: relative;
+  z-index: 1;
+  cursor: text;
+  user-select: text;
+}
+:is(.mcp-directory, .tt-page) .studio-table-scroll { border: 0; }
+:is(.mcp-directory, .tt-page) .studio-table th { color: #383a3e; font-weight: 550; }
+:is(.mcp-directory, .tt-page) .studio-table td { border-top: 0; color: #323439; }
+:is(.mcp-directory, .tt-page) .studio-table tr:is(:hover, :focus-within) td { background: #f6f6f7; }
+
+/* Empty tools and the creation dialog share the same four choices. */
+.tt-start .tt-kinds button:enabled:is(:hover, :focus-visible), .tt-start .tt-drop:enabled:is(:hover, :focus-visible) {
+  border-color: #c4c6ca;
+  background-color: #fafafb;
+  box-shadow: 0 5px 16px -8px #25282e24;
+}
+.tt-start button:enabled:is(:hover, :focus-visible) > svg { color: #1f2126; }
+.tt-start .tt-drop:disabled { cursor: progress; }
+
+.mcp-loading-host .rw-state[role="status"]::before, .rw-workspace > .rw-state[role="status"]::before,
+.tt-page > .studio-empty-inline > span[role="status"]::before {
+  content: '';
+  display: block;
+  width: 20px;
+  height: 20px;
+  margin-inline: auto;
+  border: 2px solid #e1e2e5;
+  border-top-color: #40434a;
+  border-radius: 50%;
+  animation: interaction-spin 800ms linear infinite;
+}
+.tt-page > .studio-empty-inline > span[role="status"]::before { margin-bottom: 10px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-studio-motion="off"]) {
+    :is(.mcp-directory .studio-application-icon, .skill-directory .studio-resource-icon, .tt-icon, .tt-start button > svg) {
+      transition: transform var(--motion-enter) var(--motion-spring), color var(--motion-fast);
+    }
+    :is(.mcp-directory, .skill-directory, .tt-page) :is(.studio-app-card, tbody tr):is(:hover, :focus-within)
+      :is(.studio-application-icon, .studio-resource-icon, .tt-icon),
+    .tt-kinds button:enabled:is(:hover, :focus-visible) .tt-icon {
+      transform: translateY(-2px) rotate(-5deg);
+    }
+    .tt-start button:enabled {
+      transition: transform var(--motion-panel) var(--motion-ease), background-color var(--motion-panel),
+        box-shadow var(--motion-panel), border-color var(--motion-panel);
+    }
+    .tt-kinds button:enabled:is(:hover, :focus-visible) { transform: translateY(-2px); }
+    .tt-kinds button:enabled:is(:hover, :focus-visible) > svg { transform: translateX(3px); }
+    .tt-start .tt-drop:enabled:is(:hover, :focus-visible) > svg { transform: translateY(-3px); }
+    .tt-start button:enabled:active { transform: scale(.99); }
+    :is(.mcp-directory, .tt-page) .studio-table td,
+    .mcp-detail .mcp-tool-item { transition: background-color var(--motion-fast), box-shadow var(--motion-panel); }
+    .tt-kinds button, .tt-page > .tt-editor, .mcp-page .mcp-detail, .rw-workspace > .rw-skill-detail,
+    .mcp-detail .mcp-tool-inspector {
+      animation: interaction-fade var(--motion-panel) var(--motion-ease) backwards;
+    }
+    .mcp-empty-link > path { animation: mcp-link-trace 460ms var(--motion-ease); }
+    .tt-kinds button:nth-child(2) { animation-delay: 25ms; }
+    .tt-kinds button:nth-child(3) { animation-delay: 50ms; }
+    .tt-kinds button:nth-child(4) { animation-delay: 75ms; }
+  }
+}
+@keyframes mcp-link-trace { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }

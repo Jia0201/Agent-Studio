@@ -39,7 +39,7 @@ async function prepare(page: Page, readOnly = false, extraBases: (typeof base & 
     if (path === '/' + baseId + '/documents') { state.documents.push(document); return result(document); }
     if (path === '/' + baseId + '/search') {
       state.searches.push(body);
-      return result({mode:body.mode,tookMs:4,hits:[{documentId:docId,name:document.name,revision:'1',chunk:chunks[1],
+      return result({mode:body.mode==='auto'?'hybrid':body.mode,tookMs:4,hits:[{documentId:docId,name:document.name,revision:'1',chunk:chunks[1],
         score:1,bm25:1.45,similarity:0.5,lexicalRank:1,characterRank:1,exact:true}]});
     }
     const sourcePath = '/' + baseId + '/documents/' + docId;
@@ -89,7 +89,7 @@ test('知识库卡片和列表在宽窄屏均可筛选、切换并打开详情',
   await expect(cards.last()).toContainText('只读');
   for (const [width,height] of [[1920,1080],[1440,900],[1024,768],[390,844]]) {
     await shot(page,'cards',width,height);
-    for (const control of [search,button('知识库权限'),button('新建知识库'),button('刷新知识库'),button('知识库列表视图')]) {
+    for (const control of [search,button('知识库权限'),button('新建知识库'),button('知识库列表视图')]) {
       await expect(control).toBeInViewport({ratio:1});
     }
     await button('知识库列表视图').click();
@@ -142,8 +142,14 @@ test('同租户建库、导入、检索、定位、分析与删除', async ({pag
   await shot(page,'create',1440,900);
   await shot(page,'create',390,844);
   await button('创建').click();
+  const picking = page.waitForEvent('filechooser');
   await button('导入文档').click();
-  await expect(page.getByText(/每份不超过 50 MiB/)).toBeVisible();
+  const chooser = await picking;
+  await expect(page.getByRole('heading',{name:'导入文档'})).toHaveCount(0);
+  const buffer = Buffer.from(chunks.map(c=>c.text).join('\n'));
+  await chooser.setFiles({name:document.name,mimeType:'text/markdown',buffer});
+  await expect(page.getByRole('heading',{name:'导入文档'})).toBeVisible();
+  await expect(page.locator('.kb-plan-files')).toContainText(document.name);
   await page.getByRole('textbox',{name:'文档目录'}).fill('  ' + document.folder + '  ');
   const chooseSize = (size:number) => page.getByLabel('导入文档文件').evaluate((input:HTMLInputElement, bytes) => {
     const selection = new DataTransfer();
@@ -154,10 +160,10 @@ test('同租户建库、导入、检索、定位、分析与删除', async ({pag
   await chooseSize(50 * 1024 * 1024 + 1);
   await expect(button('开始导入')).toBeDisabled();
   await expect(page.getByRole('alert')).toContainText('超过 50 MiB');
+  await button('移除 手册.pdf').click();
   await chooseSize(50 * 1024 * 1024);
   await expect(button('开始导入')).toBeEnabled();
-  const buffer = Buffer.from(chunks.map(c=>c.text).join('\n'));
-  await page.getByLabel('导入文档文件').setInputFiles({name:document.name, mimeType:'text/markdown', buffer});
+  await button('移除 手册.pdf').click();
   await shot(page,'import',390,844);
   await shot(page,'import',1440,900);
   await button('开始导入').click();
@@ -168,8 +174,8 @@ test('同租户建库、导入、检索、定位、分析与删除', async ({pag
   await button('检索测试').click();
   await page.getByLabel('检索词').fill('退货');
   await button('检索').click();
-  await expect(page.locator('.kb-hit')).toContainText('RRF');
-  expect(state.searches).toEqual([{mode:'hybrid',limit:5,query:'退货'}]);
+  await expect(page.locator('.kb-results')).toContainText('RRF');
+  expect(state.searches).toEqual([{mode:'auto',query:'退货'}]);
   await shot(page,'search',1440,900);
   await shot(page,'search',390,844);
   await page.locator('.kb-hit').click();

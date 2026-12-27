@@ -14,13 +14,15 @@ export type Entry={actor:Actor;skills:SkillWorkspacePage;mcp:McpWorkspacePage;ho
 const readEntry=(signal?:AbortSignal)=>api<Entry>('/studio/resource-entry',{signal});
 
 // Never reuse a snapshot with different page boundaries under the default query key.
-function firstPage(value: SkillWorkspacePage | McpWorkspacePage) {
-  return value?.page === 1 && value.pageSize === defaultPageSize && value.items.length <= defaultPageSize;
+function completeFirstPage(value: SkillWorkspacePage | McpWorkspacePage) {
+  // Older snapshots may have page data without resource creation dates.
+  return value?.page === 1 && value.pageSize === defaultPageSize && value.items.length <= defaultPageSize
+    && value.items.every(item => Number.isFinite(Date.parse(item.createdAt)));
 }
 
 export function seedEntry(client:QueryClient,entry:Entry) {
-  if(firstPage(entry.skills))client.setQueryData(skillsKey(entry.actor),entry.skills);
-  if(firstPage(entry.mcp))client.setQueryData(mcpKey(entry.actor),entry.mcp);
+  if(completeFirstPage(entry.skills))client.setQueryData(skillsKey(entry.actor),entry.skills);
+  if(completeFirstPage(entry.mcp))client.setQueryData(mcpKey(entry.actor),entry.mcp);
   if(entry.homes)client.setQueryData(homeListKey(entry.actor),entry.homes);
 }
 
@@ -46,8 +48,8 @@ export function warmAfterLogin(client:QueryClient,actor:Actor) {
   });
   // Navigation and prefetch share these in-flight queries.
   void client.prefetchQuery({...skillsQuery(client),queryFn:({signal})=>read().then(entry=>
-    firstPage(entry.skills) ? entry.skills : listSkills('', 1, defaultPageSize, signal))});
+    completeFirstPage(entry.skills) ? entry.skills : listSkills('', 1, defaultPageSize, signal))});
   void client.prefetchQuery({...mcpQuery(client),queryFn:({signal})=>read().then(entry=>
-    firstPage(entry.mcp) ? entry.mcp : listMcp('', 'all', 'all', 1, defaultPageSize, signal))});
+    completeFirstPage(entry.mcp) ? entry.mcp : listMcp('', 'all', 'all', 1, defaultPageSize, signal))});
   void client.prefetchQuery({...homeList(client),queryFn:({signal})=>read().then(entry=>entry.homes??loadHomeList(signal))});
 }

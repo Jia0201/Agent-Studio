@@ -1,26 +1,26 @@
 import {useEffect, useRef, useState} from 'react';
 import {useQuery, useQueryClient} from '@tanstack/react-query';
 import type {
-  SkillBuilderReply, SkillBuilderRequest, SkillDocument, SkillDraftSaved,
+  SkillBuilderReply, SkillBuilderRequest, SkillDecision, SkillDocument, SkillDraftMode, SkillDraftSaved,
   SkillMaterial, SkillPublication, SkillValidation, SkillWorkspaceDetail,
 } from '@agent-studio/contracts/skill-workspace';
 import {api, ApiError, type Actor} from '@/shared/api/client';
 import {clientUuid} from '@/shared/lib/uuid';
 import {sessionsPath, type SessionIndex} from '@/features/studio/builder/session';
 import {draftDocument} from '../lib/skillFiles';
-import {useSkillTrial} from './useSkillTrial';
 import {getSkill, publishSkill, saveSkill, validateSkill} from '../api/skillApi';
 import type {LiveUpdate} from './skillStream';
 import * as service from './service';
 
-export type CreationTurn = Omit<SkillBuilderReply,'document'> & {
+export type CreationTurn = Omit<SkillBuilderReply,'document'|'pendingDocument'> & {
   input: string;
   materials: string[];
   changedFields: string[];
-  changedFiles: {path:string; created:boolean}[];
+  changedFiles: {path:string; created:boolean; needsReview:boolean}[];
 };
 type InFlight = LiveUpdate & {failed?:boolean; input:string; materials:string[]; key:string};
-type Action = 'generate'|'save'|'publish'|'validate'|'read';
+type Review = {key:string; mode:SkillDraftMode; document:SkillDocument};
+type Action = 'generate'|'decide'|'save'|'publish'|'validate'|'read';
 type Operation = {
   action: Action;
   key: string;
@@ -33,15 +33,19 @@ export function useSkillBuilder() {
   const actor = client.getQueryData<Actor>(['actor']);
   const index = useQuery({
     queryKey: ['agent-builder', 'sessions', actor?.userId, actor?.workspaceId],
-    queryFn: ({signal}) => api<SessionIndex>(sessionsPath, {signal}), retry: false,
+    queryFn: ({signal}) => api<SessionIndex>(sessionsPath + '?includeHistory=false', {signal}), retry: false,
   });
   const [selectedModel, selectModel] = useState('');
+  const [selectedMode, selectMode] = useState<SkillDraftMode>();
+  const mode = selectedMode ?? index.data?.preference ?? 'smart';
+  const [review, setReview] = useState<Review>();
   const models = index.data?.models ?? [];
   const selection = selectedModel || index.data?.defaultDeploymentId || (models.length === 1 ? models[0].id : '');
   const modelId = models.some(m => m.id === selection) ? selection : '';
   const [input, setInput] = useState('');
   const [materials, setMaterials] = useState<SkillMaterial[]>([]);
   const [turns, setTurns] = useState<CreationTurn[]>([]);
+  const conversation = useRef<{modelId: string; id: string} | null>(null);
   const [started, setStarted] = useState(false);
   const [live, setLive] = useState<InFlight>();
   const [base, setBase] = useState<SkillWorkspaceDetail>();
@@ -53,14 +57,13 @@ export function useSkillBuilder() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [reload, setReload] = useState('');
-  const [testing, setTesting] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
   const [reading, setReading] = useState(false);
   const [mobileView, setMobileView] = useState<'chat'|'preview'>('chat');
   const doc = proposal ?? base;
-  const trial = useSkillTrial(doc, testing);
-  const locked = !!(busy || pending || reading || reload || trial.busy || trial.pending);
-  const dirty = !!proposal || !!pending || !!busy || !!trial.pending || trial.busy || reading ||
+  const blocked = !!(busy || pending || reading || reload);
+  const locked = blocked || !!review;
+  const dirty = !!review || !!proposal || !!pending || !!busy || reading ||
     !!input.trim() || !!materials.length || (!base && !!turns.length);
   const saved = !!base && !proposal && base.draftRevision !== '0' && !reload;
   const canPublish = saved && base.status !== 'published' && validation?.valid !== false;
@@ -106,21 +109,39 @@ export function useSkillBuilder() {
   }
 
   function open(id: string) {
+    if (review) return;
     void execute({action: 'read', key: '', submit: async signal => {
       const detail = await getSkill(id, signal);
       if (signal.aborted) return;
       if (!detail.canEdit || detail.id !== id) throw new Error('当前 Skill 不可编辑。');
       loadDetail(detail);
-      setTesting(false);
     }});
   }
 
-  function send() {
-    const goal = input.trim() || (materials.length ? (doc ? '根据物料优化当前 Skill。' : '根据物料创建一个可复用的 Skill。') : '');
-    if (!goal || locked || !modelId || index.isError) return;
+  function applyDocument(document: SkillDocument) {
+    const next = draftDocument(document);
+    const changed = !base || JSON.stringify(next) !== JSON.stringify(draftDocument(base));
+    propose(changed ? next : undefined);
+    setValidation(undefined);
+  }
+
+  const shortcutBlocked = locked || !modelId || index.isError || materials.length > 0;
+  function send(shortcut?: string) {
+    if (active.current || locked || !modelId || index.isError || (shortcut !== undefined && materials.length)) return;
+    const goal = shortcut?.trim() ?? (input.trim() || (materials.length ? (doc ? '根据物料优化当前 Skill。' : '根据物料创建一个可复用的 Skill。') : ''));
+    if (!goal) return;
+    // This hook belongs to one keyed editor. Model changes open a new chat,
+    // while each turn still owns its own receipt, files and idempotency key.
+    if (conversation.current?.modelId !== modelId) {
+      if (!globalThis.crypto?.getRandomValues) {
+        setError('浏览器无法生成安全的会话标识。');
+        return;
+      }
+      conversation.current = {modelId,id:clientUuid()};
+    }
     const key = clientUuid();
     const request: SkillBuilderRequest = {
-      deploymentId: modelId, input: goal, materials, history: turns.slice(-6).map(({input,reply}) => ({input,reply})),
+      mode, deploymentId: modelId, conversationId: conversation.current.id, input: goal, materials,
       ...(base ? {source: {id: base.id, contentDigest: base.contentDigest}} : {}),
       ...(proposal ? {draft: draftDocument(proposal)} : {}),
     };
@@ -131,29 +152,32 @@ export function useSkillBuilder() {
     setLive({input: goal, materials:names, key, reply:'', records:[]});
     function receive(result: SkillBuilderReply, signal: AbortSignal) {
       if (signal.aborted) return;
-      if (result.requestKey !== key || typeof result.reply !== 'string' || !result.reply.trim()) {
-        throw new Error('生成回执不匹配。');
-      }
+      if (result.requestKey !== key || result.mode !== mode || !result.state)
+        throw new Error('生成回执与草稿修改方式不匹配。');
+      const {document, pendingDocument, ...receipt} = result;
+      const candidate = pendingDocument ?? document;
       const prior = new Map(doc?.files.map(file => [file.path, file.contentBase64]));
-      const changedFiles = (result.document?.files ?? [])
+      const accepted = new Map((document ?? doc)?.files.map(file => [file.path, file.contentBase64]));
+      const changedFiles = (candidate?.files ?? [])
         .filter(file => prior.get(file.path) !== file.contentBase64)
-        .map(file => ({path:file.path, created:!prior.has(file.path)}));
+        .map(file => ({path:file.path, created:!prior.has(file.path),
+          needsReview:!!pendingDocument && accepted.get(file.path) !== file.contentBase64}));
       const changedFields: string[] = [];
-      if (result.document) {
-        const candidate = result.document;
+      if (candidate) {
         if (candidate.name !== doc?.name) changedFields.push('名称 → ' + candidate.name);
         if (candidate.description !== doc?.description) changedFields.push('更新摘要');
-        const next = draftDocument(result.document);
-        const changed = !base || JSON.stringify(next) !== JSON.stringify(draftDocument(base));
-        propose(changed ? next : undefined);
-        setTesting(false);
         setMobileView('preview');
-        setValidation(undefined);
       }
-      const {document: _document, ...receipt} = result;
+      if (document) applyDocument(document);
+      if (pendingDocument) setReview({key, mode, document:pendingDocument});
+      selectMode(mode);
+      void client.invalidateQueries({queryKey:['agent-builder','sessions',actor?.userId,actor?.workspaceId], refetchType:'none'});
       setTurns(t => [...t, {...receipt, input:goal, materials:names, changedFields, changedFiles}]);
       setLive(undefined);
-      setInput('');
+      // The runtime already has the reviewed material for this conversation.
+      // Keep it editable while delivery is uncertain, or if an older server closed the chat.
+      if (receipt.records.some(record => record.step === 'session_retained')) setMaterials([]);
+      if (shortcut === undefined) setInput('');
     }
     void execute({action: 'generate', key,
       submit: async signal => receive(await service.generate(key, request, signal, progress => {
@@ -161,6 +185,35 @@ export function useSkillBuilder() {
       }), signal),
       lookup: async signal => receive(await service.generationResult(key, signal), signal),
     });
+  }
+
+  function decide(action: SkillDecision) {
+    if (!review || blocked) return;
+    const {key, mode} = review;
+    function receive(result: SkillBuilderReply, signal: AbortSignal) {
+      if (signal.aborted) return;
+      if (result.requestKey !== key || result.mode !== mode ||
+          !['pending', 'approved', 'rejected'].includes(result.state ?? ''))
+        throw new Error('确认回执与本轮修改不匹配。');
+      if (result.state === 'pending') return;
+      if (result.document) applyDocument(result.document);
+      else if (!doc) setMobileView('chat');
+      setTurns(turns => turns.map(turn => turn.requestKey !== key ? turn : {
+        ...turn, state:result.state,
+        changedFields:result.state === 'rejected' && mode === 'step' ? [] : turn.changedFields,
+        changedFiles:turn.changedFiles.filter(file => result.state !== 'rejected' || !file.needsReview),
+      }));
+      setReview(undefined);
+    }
+    const lookup = async (signal: AbortSignal) => receive(await service.generationResult(key, signal), signal);
+    void execute({action:'decide', key, lookup, submit: async signal => {
+      try {
+        receive(await service.decide(key, action, signal), signal);
+      } catch (cause) {
+        if (!(cause instanceof ApiError) || cause.code !== 'IDEMPOTENCY_CONFLICT') throw cause;
+        await lookup(signal);
+      }
+    }});
   }
 
   async function check(current: SkillWorkspaceDetail, signal: AbortSignal) {
@@ -192,8 +245,7 @@ export function useSkillBuilder() {
       if (detail.id !== result.id || detail.draftRevision !== result.draftRevision
         || detail.contentDigest !== result.contentDigest) throw new Error('工作区出现更新，请重新读取。');
       loadDetail(detail);
-      if (published) setTesting(false);
-      else await check(detail, signal);
+      if (!published) await check(detail, signal);
     } catch (cause) {
       if (!signal.aborted) setError('操作已完成，后续读取或检查失败。' + service.messageFor(cause));
     }
@@ -219,20 +271,15 @@ export function useSkillBuilder() {
     });
   }
   return {
-    started, live, base, proposal, doc, trial, saved, canPublish, locked, dirty, busy, pending, error, notice, reload,
+    started, live, base, proposal, doc, canPublish, locked, dirty, busy, pending, error, notice, reload,
+    mode, selectMode, review, decide, blocked,
     index, models, modelId, selectModel, input, setInput, turns, materials, setMaterials, reading, setReading,
-    testing, setTesting, validation, open, send, save, publish, publishOpen, setPublishOpen,
+    validation, open, send, shortcutBlocked, save, publish, publishOpen, setPublishOpen,
     mobileView, setMobileView,
     reconcile: () => pending && void execute(pending, true),
-    validate: () => doc && void execute({action: 'validate', key: '', submit: async signal => {
-      if (saved) await check(base, signal);
-      else {
-        const result = await service.checkPreview(draftDocument(doc), signal);
-        if (signal.aborted) return;
-        if (typeof result.valid !== 'boolean' || !Array.isArray(result.issues)) throw new Error('文件检查结果不完整。');
-        setValidation(result);
-      }
-    }}),
+    validate: () => !locked && saved && void execute({
+      action: 'validate', key: '', submit: signal => check(base, signal),
+    }),
   };
 }
 

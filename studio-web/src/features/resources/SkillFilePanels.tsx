@@ -1,8 +1,5 @@
-import {AlertTriangle, ArrowRight, ChevronRight, CircleAlert, CircleCheck, LoaderCircle, X} from 'lucide-react';
-import type {SkillDiagnostic, SkillDocument, SkillValidation, SkillWorkspaceLimits} from '@agent-studio/contracts/skill-workspace';
-import {Button} from '@/shared/ui';
+import type {SkillWorkspaceLimits} from '@agent-studio/contracts/skill-workspace';
 import {HelpTooltip} from '@/shared/ui/HelpTooltip';
-import {environmentProblem} from './lib/skillExecution';
 
 function capacity(bytes: number) {
   if (bytes % 1048576 === 0) return bytes / 1048576 + ' MiB';
@@ -22,66 +19,4 @@ export function SkillLimits({limits}: {limits?: SkillWorkspaceLimits}) {
     <div><dt>单个文件最大</dt><dd>{capacity(limits.maxFileBytes)}</dd></div>
     <div><dt>最大文件数量</dt><dd>{limits.maxFiles} 个</dd></div>
   </dl>;
-}
-
-const reasons: Record<string, [string,string]> = {
-  F401: ['导入的模块未使用', '移除未使用的导入，或确认代码中是否漏掉了相关调用。'],
-  F821: ['变量未定义', '检查变量名拼写、定义位置和导入语句。'],
-  PYTHON_ENTRY_REQUIRED: ['未选择试跑脚本', '在运行设置里选择本次试跑的 Python 文件。'],
-  PYTHON_TARGET_REQUIRED: ['未选择 Python 版本', '在运行设置里选择试跑版本。'],
-  PYTHON_CHECK_UNAVAILABLE: ['Python 检查服务不可用', '可先保存草稿，待 Python 检查服务恢复后再校验。'],
-  SKILL_REQUIRED: ['缺少 SKILL.md', '请在根目录创建 SKILL.md 并填写使用说明。'],
-  SKILL_INSTRUCTIONS_REQUIRED: ['Skill 说明不完整', '请补充 SKILL.md 的正文，并检查内容长度。'],
-  UTF8_REQUIRED: ['文件编码不符合要求', '请转换为 UTF-8 后再上传。'],
-};
-
-export function SkillDiagnostics({validation, checking, files, onClose, onNavigate, onSettings}: {
-  validation?: SkillValidation | null;
-  checking: boolean;
-  files: SkillDocument['files'];
-  onClose: () => void;
-  onNavigate: (issue: SkillDiagnostic) => void;
-  onSettings?: () => void;
-}) {
-  const issues = validation?.issues ?? [];
-  const errors = issues.filter(issue => issue.severity === 'error').length;
-  const warnings = issues.length - errors;
-  const StateIcon = checking ? LoaderCircle : validation?.valid ? CircleCheck : CircleAlert;
-  return <section className="rw-skill-checks" aria-label="Skill 校验结果">
-    <header><strong>校验结果</strong>
-      <Button variant="ghost" size="icon" aria-label="关闭校验结果" onClick={onClose}><X/></Button>
-    </header>
-    <div className="rw-check-list">
-      <div className="rw-check-state" role="status" data-state={checking ? 'busy' : validation?.valid ? 'success' : 'error'}>
-        <StateIcon/><strong>{checking ? '正在校验…' : validation?.valid ? '校验通过' : '校验未通过'}</strong>
-        {!checking && !!issues.length && <span>{errors} 个错误 · {warnings} 个警告</span>}
-      </div>
-      {!checking && !issues.length && <p className="rw-muted">{validation?.valid
-        ? '未发现文件问题。静态校验不会运行脚本。' : '未返回具体原因，请重新校验。'}</p>}
-      {!checking && issues.map((issue, index) => {
-        const warning = issue.severity === 'warning';
-        const Icon = warning ? AlertTriangle : CircleAlert;
-        const environment = environmentProblem(issue.rule);
-        const known = environment ?? (Object.hasOwn(reasons, issue.rule) ? reasons[issue.rule] : undefined);
-        const canLocate = files.some(file => file.path === issue.path);
-        const showSettings = onSettings && (environment || issue.rule === 'PYTHON_ENTRY_REQUIRED');
-        return <details className="rw-check-item" key={index} data-level={issue.severity}>
-          <summary>
-            <Icon/>
-            <span><b>{warning ? '警告' : '未通过'}</b>{known?.[0] ?? issue.rule}
-              {issue.path && <small>{issue.path}{canLocate && !showSettings && ' · 第 ' + issue.line + ' 行'}</small>}
-            </span>
-            <ChevronRight/>
-          </summary>
-          <div>
-            {known && !environment && <code>{issue.rule}</code>}
-            {!environment && <p>{issue.message}</p>}
-            {known && <p className="rw-muted">{known[1]}</p>}
-            {showSettings ? <Button size="sm" variant="ghost" onClick={onSettings}>运行设置<ArrowRight/></Button> :
-              canLocate && <Button size="sm" variant="ghost" onClick={() => onNavigate(issue)}>定位到文件<ArrowRight/></Button>}
-          </div>
-        </details>;
-      })}
-    </div>
-  </section>;
 }

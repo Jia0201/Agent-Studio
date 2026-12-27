@@ -1,7 +1,7 @@
 import { BookOpenText, ChevronRight } from 'lucide-react';
 import { Button } from '@/shared/ui';
 import { BindingPicker } from '@/shared/ui/BindingPicker';
-import { message, useCatalog, type Pin } from './api';
+import { message, scopeLabel, useCatalog, type Pin } from './api';
 import './knowledge.css';
 
 const same = (a: Pin, b: Pin) => a.id === b.id && a.revision === b.revision;
@@ -25,7 +25,7 @@ export function KnowledgeBinding({value = [], onChange, locked, blocked, manage,
       key: b.id,
       name: b.name,
       label: '挂载 ' + b.name,
-      detail: b.documentCount + ' 份文档 · 全租户可读',
+      detail: b.documentCount + ' 份文档 · ' + scopeLabel(b),
       checked,
       disabled: locked || (!checked && (blocked || value.length >= 8 || value.some(p => p.id === b.id))),
       toggle: () => onChange(checked ? value.filter(pin => !same(pin, b)) : [...value, {id: b.id, revision: b.revision}]),

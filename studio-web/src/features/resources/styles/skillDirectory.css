@@ -12,6 +12,8 @@
 .skill-directory .studio-app-card h2 button {display: block; max-width: 100%; text-align: left}
 .skill-directory .studio-app-card h2 button:hover {text-decoration: underline}
 .skill-directory .studio-app-card > p {overflow-wrap: anywhere}
+.dialog-content.skill-delete-dialog {width: min(420px, calc(100vw - 32px)); overflow-wrap: anywhere}
+.skill-delete-dialog > p {margin-block: 12px; color: #53565b}
 .skill-directory-actions {display: flex; gap: inherit; margin-left: auto; align-items: center}
 .skill-directory .skill-directory-actions .btn {min-height: 36px}
 .skill-directory-actions .studio-refresh {width: 36px}
