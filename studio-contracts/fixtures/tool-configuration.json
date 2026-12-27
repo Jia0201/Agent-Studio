@@ -1,0 +1,14 @@
+{
+  "name": "查询订单",
+  "functionName": "query_order",
+  "description": "按订单编号查询订单状态和商品数量",
+  "kind": "http",
+  "method": "GET",
+  "url": "https://orders.example.invalid/orders",
+  "inputSchema": {
+    "type": "object",
+    "properties": {"orderId": {"type": "string", "description": "订单编号"}},
+    "required": ["orderId"],
+    "additionalProperties": false
+  }
+}

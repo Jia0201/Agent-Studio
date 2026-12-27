@@ -28,6 +28,47 @@
       {"search":"1234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901"}
     ]
   },
+  "previewQuery": {
+    "valid": [
+      {"page":1,"pageSize":12},
+      {"page":2},
+      {"pageSize":24},
+      {"page":100000,"pageSize":100}
+    ],
+    "invalid": [
+      {"page":0},
+      {"page":100001},
+      {"pageSize":0},
+      {"pageSize":101},
+      {"page":"01"},
+      {"pageSize":""},
+      {"ownerId":"other"},
+      {"status":"all"}
+    ]
+  },
+  "previewPage": {
+    "valid": [
+      {"items":[{"sessionId":"exec_0123456789abcdef0123456789abcdef","createdAt":"2026-12-26T07:00:00Z","experienceVersion":"0"}],"total":13,"page":2,"pageSize":12},
+      {"items":[{"sessionId":"22222222-2222-4222-8222-222222222222","createdAt":"2026-12-26T07:00:00Z","experienceVersion":"0"}],"total":13,"page":2,"pageSize":12},
+      {"items":[],"total":1,"page":3,"pageSize":12}
+    ],
+    "invalid": [
+      {"items":[{"sessionId":"exec_123","createdAt":"2026-12-26T07:00:00Z","experienceVersion":"0"}],"total":1,"page":1,"pageSize":12},
+      {"items":[],"page":1,"pageSize":12},
+      {"items":[],"total":-1,"page":1,"pageSize":12},
+      {"items":[{"sessionId":"bad","createdAt":"2026-12-26T07:00:00Z","experienceVersion":"0"}],"total":1,"page":1,"pageSize":12}
+    ]
+  },
+  "previewRun": {
+    "valid": [
+      {"sessionId":"22222222-2222-4222-8222-222222222222","id":"33333333-3333-4333-8333-333333333333","status":"succeeded","traceId":"1234567890abcdef1234567890abcdef","durationMs":30290,"hasActions":false},
+      {"sessionId":"22222222-2222-4222-8222-222222222222","id":"historical-run","status":"running"}
+    ],
+    "invalid": [
+      {"sessionId":"22222222-2222-4222-8222-222222222222","id":"33333333-3333-4333-8333-333333333333","status":"running","traceId":"33333333-3333-4333-8333-333333333333"},
+      {"sessionId":"22222222-2222-4222-8222-222222222222","id":"historical-run","status":"succeeded","durationMs":-1}
+    ]
+  },
   "homePage": {
     "valid": [
       {"items":[],"total":0,"page":1,"pageSize":12,"templateCount":5},

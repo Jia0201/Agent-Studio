@@ -11,6 +11,8 @@ test('knowledge context is resolved by a scoped model and delivery only', () => 
   for (const row of read('fixtures/model-knowledge.json')) assert.equal(check(row.request), row.valid);
   const result = ajv.compile(schema.$defs.result);
   assert.ok(result({context:'test'}));
+  assert.ok(result({context:'test',retrySuggested:true}));
+  assert.ok(!result({context:'test',retrySuggested:'true'}));
   assert.ok(!result({context:'test',prompt:'unsafe'}));
 });
 

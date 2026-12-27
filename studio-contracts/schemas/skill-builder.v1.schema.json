@@ -5,9 +5,12 @@
   "additionalProperties": false,
   "required": ["deploymentId", "input"],
   "properties": {
+    "mode": {"enum": ["auto", "smart", "step"]},
     "deploymentId": {"$ref": "#/$defs/uuid"},
+    "conversationId": {"$ref": "#/$defs/uuid"},
     "input": {"$ref": "#/$defs/message"},
     "history": {
+      "description": "Compatibility context for requests without conversationId. A bound conversation uses its runtime history.",
       "type": "array", "maxItems": 6,
       "items": {
         "type": "object", "required": ["input", "reply"], "additionalProperties": false,

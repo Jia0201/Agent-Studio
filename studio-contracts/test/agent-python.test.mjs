@@ -16,6 +16,8 @@ test('approval preview has a closed shape and exact source digest', () => {
 });
 test('agent Python accepts a scoped script request in both modes', () => {
   assert.equal(validate(fixture.valid), true);
+  assert.ok(validate({...fixture.valid,...fixture.nextStep}));
+  assert.ok(validate({...fixture.valid,...fixture.nextStep,step:6}));
   const sessions = read('fixtures/execution-isolation-v1.json');
   for (const {sessionId} of sessions.valid)
     assert.equal(validate({...fixture.valid, officialRuntimeSessionId:sessionId}), true);
@@ -29,4 +31,11 @@ test('agent Python rejects caller authority, invalid text and unsafe references'
     delete request[field];
     assert.equal(validate(request), false);
   }
+});
+
+test('only approved language names, no caller-selected workspace or command', () => {
+  for (const language of ['python','node','java','shell'])
+    assert.ok(validate({...fixture.valid,language}));
+  for (const override of [{language:'bash'}, {workspaceKey:'a'.repeat(64)}, {command:'python'}])
+    assert.equal(validate({...fixture.valid,...override}),false);
 });

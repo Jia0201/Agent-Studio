@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:agent-studio:experience-consumer:home-preview:1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "homeId": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
+    "applicationId": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
+    "audienceOrigin": { "type": "string", "maxLength": 500, "pattern": "^https?://[^/?#@]+$" }
+  },
+  "required": ["homeId", "audienceOrigin"]
+}

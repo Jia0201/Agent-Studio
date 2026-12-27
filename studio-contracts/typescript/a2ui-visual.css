@@ -1,5 +1,4 @@
-/* Studio visuals are siblings of the SDK surface so the Basic shadow trees
-   and their events stay intact in both hosts. */
+/* Studio visuals are siblings of the SDK surface in both hosts. */
 .studio-card:has(> .sv-hero:not(:empty)) {
   container: studio-card / inline-size;
   --sv-brand: var(--a2ui-color-primary);
@@ -7,9 +6,9 @@
   --sv-ink: color-mix(in srgb, var(--sv-brand) 42%, #08152b);
   --sv-secondary: color-mix(in srgb, var(--sv-brand) 28%, #35445b);
   --sv-pad: var(--a2ui-card-padding);
-  border-radius: calc(var(--a2ui-border-radius) + 6px);
-  border: 1px solid color-mix(in srgb, var(--sv-brand) 13%, #edf0f6);
-  box-shadow: 0 10px 38px -14px color-mix(in srgb, var(--sv-brand) 22%, transparent), 0 1px 3px #17264208;
+  border-radius: var(--sv-shell-radius, calc(var(--a2ui-border-radius) + 6px));
+  border: 1px solid var(--sv-shell-border, color-mix(in srgb, var(--sv-brand) 13%, #edf0f6));
+  box-shadow: var(--sv-shell-shadow, 0 10px 38px -14px color-mix(in srgb, var(--sv-brand) 22%, transparent), 0 1px 3px #17264208);
   background: white;
   overflow: clip;
 }
@@ -22,6 +21,17 @@
   --a2ui-textfield-border-radius: 10px;
 }
 .sv-hero:empty { display: none; }
+.studio-card .a2ui-card[data-sv-gap] > :is(a2ui-basic-row, a2ui-basic-column) { gap: inherit; }
+.studio-card [data-sv-weight] .a2ui-text > :is(h1,h2,h3,h4,h5,h6),
+.studio-card .a2ui-text[data-sv-weight] > :is(h1,h2,h3,h4,h5,h6),
+.studio-card .sv-hero[data-sv-weight] .sv-value { font-weight: inherit; }
+.studio-card .sv-hero[data-sv-size] .sv-value { font-size: inherit; }
+.studio-card .sv-hero[data-sv-ink] :is(.sv-value,.sv-detail,.sv-axis,.sv-steps li) {
+  color: var(--sv-ink);
+}
+.studio-card .sv-hero[data-sv-ink] .sv-chart {
+  color: color-mix(in srgb, var(--sv-ink) 65%, var(--sv-accent));
+}
 .sv-hero {
   position: relative;
   padding: var(--sv-pad);
@@ -31,7 +41,7 @@
   font-variant-numeric: tabular-nums;
   text-align: left;
 }
-.sv-copy { display: flex; flex-direction: column; gap: 5px; }
+.sv-copy { display: flex; flex-direction: column; gap: var(--sv-copy-gap, 5px); }
 .sv-hero:is([data-visual=delivery],[data-visual=receipt],[data-visual=spotlight],
   [data-visual=calendar],[data-visual=ticket],[data-visual=notice]) .sv-copy {
   justify-content: center;
@@ -119,7 +129,7 @@
   border: 5px solid var(--sv-brand);
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--sv-brand) 14%, transparent);
 }
-.sv-hero[data-visual=trend] .sv-copy { display: flex; flex-flow: row wrap; align-items: center; gap: 5px 14px; }
+.sv-hero[data-visual=trend] .sv-copy { display: flex; flex-flow: row wrap; align-items: center; gap: var(--sv-copy-gap, 5px 14px); }
 .sv-hero[data-visual=trend] .sv-label { width: 100%; }
 .sv-hero[data-visual=trend] .sv-value { font-size: clamp(29px, 7.8cqi, 38px); }
 .sv-hero[data-visual=trend] .sv-detail {

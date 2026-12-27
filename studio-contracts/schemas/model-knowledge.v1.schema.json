@@ -5,14 +5,18 @@
   "required":["turnId","questionSha256"],
   "properties":{
     "turnId":{"type":"string","pattern":"^[0-9a-f]{64}$"},
-    "questionSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"}
+    "questionSha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},
+    "retry":{"const":true}
   },
   "$defs":{
     "result":{
       "type":"object",
       "required":["context"],
       "additionalProperties":false,
-      "properties":{"context":{"type":"string","minLength":1,"maxLength":32768}}
+      "properties":{
+        "context":{"type":"string","minLength":1,"maxLength":32768},
+        "retrySuggested":{"const":true}
+      }
     }
   }
 }

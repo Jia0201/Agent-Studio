@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Private debug details v1",
+  "$defs": {
+    "text": {"type": "string", "maxLength": 16000},
+    "captureOption": {"type": "boolean"},
+    "readOption": {"type": "string", "const": "1"},
+    "run": {"type": "string", "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$"},
+    "model": {
+      "type": "object", "minProperties": 1, "additionalProperties": false,
+      "properties": {
+        "model": {"$ref": "#/$defs/text"}, "modelTruncated": {"const": true},
+        "request": {"$ref": "#/$defs/text"}, "requestTruncated": {"const": true},
+        "response": {"$ref": "#/$defs/text"}, "responseTruncated": {"const": true}
+      }
+    },
+    "input": {
+      "type": "object", "minProperties": 1, "additionalProperties": false,
+      "properties": {"input": {"$ref": "#/$defs/text"}, "inputTruncated": {"const": true}}
+    },
+    "output": {
+      "type": "object", "minProperties": 1, "additionalProperties": false,
+      "properties": {"output": {"$ref": "#/$defs/text"}, "outputTruncated": {"const": true}}
+    }
+  },
+  "oneOf": [{"$ref": "#/$defs/model"}, {"$ref": "#/$defs/input"}, {"$ref": "#/$defs/output"}]
+}

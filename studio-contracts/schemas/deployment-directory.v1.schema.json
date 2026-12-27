@@ -10,7 +10,7 @@
         "page": {"$ref": "#/$defs/page"},
         "pageSize": {"$ref": "#/$defs/pageSize"},
         "search": {"type": "string", "maxLength": 120, "default": ""},
-        "capability": {"enum": ["", "chat", "image", "image-edit", "video", "tts", "decision"], "default": ""}
+        "capability": {"enum": ["", "chat", "image", "image-edit", "video", "tts", "embedding", "rerank", "decision"], "default": ""}
       }
     },
     "deployment": {
@@ -26,6 +26,7 @@
           "type": "object",
           "required": ["model", "capabilities"],
           "properties": {
+            "contextWindow": {"type":"integer","minimum":1,"maximum":2147483647},
             "model": {"type": "string"},
             "capabilities": {
               "type": "object", "required": ["operations"],

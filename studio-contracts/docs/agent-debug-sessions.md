@@ -6,7 +6,7 @@
 
 `GET /api/agent-applications/{applicationId}/sessions?page=1&pageSize=12` 按会话创建时间倒序分页，同一时间按会话 ID 倒序。每页默认 12 条，工作台可选 12、24、48，接口接受 1 到 100。访问范围限当前租户、当前空间、本人和当前应用，必须有服务端记录的个人调试来源。发布渠道和无法确认来源的旧记录不参与分页。
 
-`GET /api/agent-debug/sessions?page=1&pageSize=12` 沿用相同的分页及个人调试范围，覆盖当前空间内本人发起的会话。列表项另外返回 `agentId`。工作台可在当前页按会话标题或标识筛选，按 Trace ID 或 Session ID 直接定位时使用[观测与 Debug 定位接口](observability-access.md)。
+`GET /api/agent-debug/sessions?page=1&pageSize=12` 沿用相同的分页及个人调试范围，覆盖当前空间内本人发起的会话。列表项另外返回 `agentId`。普通应用使用 UUID。首页创建助手固定使用 `studio-internal-builder-v2`，只读项返回 `canDelete=false` 和 `deleteBlockedReason=BUILDER_SESSION_READ_ONLY`。标题先过滤敏感内容再截为最多 60 个 Unicode 字符，空标题使用“新建 Agent”。工作台可在当前页按会话标题或标识筛选，按 Trace ID 或 Session ID 直接定位时使用[观测与 Debug 定位接口](observability-access.md)。
 
 ## Agent 广场
 

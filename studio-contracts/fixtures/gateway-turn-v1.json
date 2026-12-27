@@ -1,0 +1,29 @@
+{
+  "valid": [
+    {"op":"submit","chatId":"chat_abc","turn":{"message":"保留名字加后缀","expectedAgentId":"agent-a",
+      "builderContext":{"draft":{"name":"订单","deploymentId":null,"systemPrompt":"","skillVersionIds":[],"mcpConnectionIds":[]},"history":[{"input":"创建订单助手","reply":"已拟好"}]}}},
+    {"op":"submit","chatId":"chat_abc","turn":{"message":"你好"}},
+    {"op":"submit","chatId":"chat_abc","turn":{"message":"执行","expectedAgentId":"agent-a","debugCapture":true,
+      "fileContext":{"runId":"00000000-1111-2222-3333-444444444444","write":false,"attachments":[]},
+      "scriptContext":{"grantId":"00000000-1111-2222-3333-444444444444","requestKey":"demo","mode":"auto","languages":["shell"],"stepLimit":6,"workspace":true}}},
+    {"op":"subscribe","sessionId":"exec_0123456789abcdef0123456789abcdef","after":"27"}
+  ],
+  "invalid": [
+    {"op":"submit","chatId":"chat_abc","turn":{"message":"继续","expectedAgentId":"agent-a","builderContext":{"draft":{"name":"订单","deploymentId":null,"systemPrompt":"","skillVersionIds":[],"mcpConnectionIds":[],"apiKey":"invalid"},"history":[]}}},
+    {"op":"submit","chatId":"chat_abc","turn":{"message":"继续","expectedAgentId":"agent-a","builderContext":{"draft":{"apiKey":"invalid"},"history":[]}}},
+    {"op":"submit","chatId":"chat_abc","turn":{"message":"继续","builderContext":{"draft":{"name":"订单","deploymentId":null,"systemPrompt":"","skillVersionIds":[],"mcpConnectionIds":[]},"history":[]}}},
+    {"op":"submit","chatId":"chat_abc","turn":{"message":"继续","expectedAgentId":"agent-a","builderContext":{"draft":{"name":"订单","deploymentId":null,"systemPrompt":"","skillVersionIds":[],"mcpConnectionIds":[]},"history":[{"input":"hi","reply":"ok","runId":"hidden"}]}}},
+    {"op":"submit","chatId":1,"turn":{"message":"你好"}},
+    {"op":"submit","chatId":"chat_abc","turn":{"message":false}},
+    {"op":"submit","chatId":"chat_abc","turn":{"message":"  "}},
+    {"op":"submit","chatId":"chat_abc","turn":{"message":"hi","other":true}},
+    {"op":"submit","chatId":"chat_abc","turn":{"message":"hi","debugCapture":true}},
+    {"op":"subscribe","sessionId":"exec_demo","after":1},
+    {"op":"subscribe","sessionId":"exec_demo","after":"-1"},
+    {"op":"subscribe","sessionId":"exec_demo","after":"0","turn":{}}
+  ],
+  "rejected":{
+    "valid":[{"accepted":false,"code":"SANDBOX_SESSION_BUSY"},{"accepted":false,"code":"SANDBOX_AT_CAPACITY"}],
+    "invalid":[{"accepted":true,"code":"SANDBOX_AT_CAPACITY"},{"accepted":false,"code":"SANDBOX_ADMISSION_UNKNOWN"},{"accepted":false,"code":"RUNTIME_RUN_DUPLICATE"}]
+  }
+}

@@ -1,0 +1,5 @@
+{
+  "agent":{"agent_id":"support","agent_name":"客服助手","calls":3,"errors":1,"last_seen_ms":400,"llm_calls":5,"tool_calls":2},
+  "call":{"trace_id":"11111111111111111111111111111111","agent_id":"support","agent_name":"客服助手","session_id":"test-session","root_span_name":"invoke_agent","status":"ok","start_time_ms":100,"duration_ms":50,"span_count":3,"anomaly_count":0,"input_preview":"查询订单状态"},
+  "child":{"trace_id":"11111111111111111111111111111111","span_id":"2222222222222222","parent_span_id":"3333333333333333","session_id":"test-session","run_id":"test-run","name":"execute_tool lookup","kind":"tool","tool_name":"lookup","service_name":"studio-agent-java","status":"ok","start_time_ms":100,"end_time_ms":120}
+}

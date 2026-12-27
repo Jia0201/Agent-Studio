@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Internal execution gateway WebSocket command",
+  "oneOf": [{"$ref":"#/$defs/submit"},{"$ref":"#/$defs/subscribe"}],
+  "$defs": {
+    "id": {"type":"string","pattern":"^[a-zA-Z0-9_-]{1,128}$"},
+    "uuid": {"type":"string","pattern":"^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"},
+    "submit": {
+      "type":"object","additionalProperties":false,"required":["op","chatId","turn"],
+      "properties":{"op":{"const":"submit"},"chatId":{"$ref":"#/$defs/id"},"turn":{"$ref":"#/$defs/turn"}}
+    },
+    "subscribe": {
+      "type":"object","additionalProperties":false,"required":["op","sessionId","after"],
+      "properties":{"op":{"const":"subscribe"},"sessionId":{"$ref":"#/$defs/id"},"after":{"type":"string","pattern":"^[0-9]{1,18}$"}}
+    },
+    "turn": {
+      "type":"object","additionalProperties":false,"required":["message"],
+      "dependentRequired":{"applicationVersionId":["expectedAgentId"],"debugCapture":["expectedAgentId"],"builderContext":["expectedAgentId"]},
+      "if":{"required":["builderContext"]},
+      "then":{"properties":{"applicationVersionId":false,"debugCapture":false,"scriptContext":false}},
+      "properties":{
+        "message":{"type":"string","minLength":1,"maxLength":131072,"pattern":"\\S"},
+        "expectedAgentId":{"$ref":"#/$defs/id"},
+        "debugCapture":{"type":"boolean"},
+        "applicationVersionId":{"$ref":"#/$defs/uuid"},
+        "builderContext":{"$ref":"#/$defs/builderContext"},
+        "fileContext":{"$ref":"#/$defs/files"},
+        "scriptContext":{"$ref":"#/$defs/script"}
+      }
+    },
+    "builderContext": {
+      "type":"object","additionalProperties":false,"required":["draft","history"],
+      "properties":{
+        "draft":{"type":"object","description":"GatewayTurnProtocol also validates every value against agent-builder.v1 draft.",
+          "additionalProperties":false,
+          "required":["name","deploymentId","systemPrompt","skillVersionIds","mcpConnectionIds"],
+          "properties":{
+            "runtime":true,"name":true,"deploymentId":true,"systemPrompt":true,
+            "skillVersionIds":true,"knowledgeBindings":true,"mcpConnectionIds":true,
+            "a2uiEnabled":true,"a2uiCardIds":true,
+            "execution":{"type":"object","properties":{"modelRoles":false}}
+          }},
+        "history":{"type":"array","maxItems":6,"items":{
+          "type":"object","additionalProperties":false,"required":["input","reply"],
+          "properties":{"input":{"type":"string","maxLength":4000},"reply":{"type":"string","maxLength":2000}}
+        }}
+      }
+    },
+    "files": {
+      "type":"object","additionalProperties":false,"required":["runId","attachments"],
+      "properties":{
+        "runId":{"$ref":"#/$defs/uuid"},"write":{"type":"boolean"},
+        "attachments":{"type":"array","maxItems":8,"items":{
+          "type":"object","additionalProperties":false,"required":["id","name","size","sha256"],
+          "properties":{"id":{"$ref":"#/$defs/uuid"},"name":{"type":"string","pattern":"\\S","maxLength":256},
+            "size":{"type":"integer","minimum":0,"maximum":1048576},"sha256":{"type":"string","pattern":"^[0-9a-f]{64}$"}}
+        }}
+      }
+    },
+    "script": {
+      "type":"object","additionalProperties":false,"required":["grantId","requestKey","mode"],
+      "dependentRequired":{"stepLimit":["workspace"],"workspace":["stepLimit"]},
+      "properties":{
+        "grantId":{"$ref":"#/$defs/uuid"},"requestKey":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,64}$"},
+        "mode":{"enum":["auto","confirm","full"]},"stepLimit":{"const":6},"workspace":{"type":"boolean"},
+        "languages":{"type":"array","minItems":1,"maxItems":4,"uniqueItems":true,
+          "items":{"enum":["python","node","java","shell"]}}
+      }
+    },
+    "rejected": {
+      "type":"object","additionalProperties":false,"required":["accepted","code"],
+      "properties":{"accepted":{"const":false},"code":{"enum":[
+        "INVALID_GATEWAY_TURN","GATEWAY_SCOPE_DENIED","SANDBOX_SESSION_BUSY","SANDBOX_SESSION_CLOSED",
+        "SANDBOX_AT_CAPACITY","SESSION_FILES_DISABLED","RUNTIME_SESSION_BUSY","RUNTIME_SESSION_CLOSED","RUNTIME_BINDING_MISMATCH"
+      ]}}
+    }
+  }
+}

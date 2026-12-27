@@ -24,7 +24,7 @@ test('gateway and official evidence must use the exact source and engine pair', 
     'pi-coding-agent-1.10.0', 'google-adk-java-1.16.0']) {
     assert.ok(validate({ ...example, evidence: { ...gatewayEvidence, engine } }));
   }
-  assert.ok(validate({ ...example, evidence: { ...officialEvidence, engine: 'agentscope-service-java-2.0.4' } }));
+  assert.ok(!validate({ ...example, evidence: { ...officialEvidence, engine: 'agentscope-service-java-2.0.4' } }));
   for (const override of [...invalidSourceEnginePairs, ...invalidEvidenceOverrides]) {
     assert.equal(validate({ ...example, evidence: { ...gatewayEvidence, ...override } }), false);
   }

@@ -252,6 +252,7 @@
                   "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                 }
               },
+              "customToolVersionIds": {"type":"array","maxItems":0},
               "toolIds": {
                 "maxItems": 1,
                 "type": "array",
@@ -275,6 +276,11 @@
                   "off",
                   "append_reply"
                 ]
+              },
+              "maxInputTokens": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2147483647
               },
               "parameterSettings": {
                 "type": "object",

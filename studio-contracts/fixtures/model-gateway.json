@@ -1,0 +1,7 @@
+{
+  "valid":{"policy":{"revision":0,"rps":100,"rpm":1000,"concurrency":50,"timeoutSeconds":600},
+    "metrics":{"calls":45,"failures":2,"limited":1,"tokens":12800,"reported":36,"active":2,"minuteCalls":4}},
+  "invalid":[["rps",-1],["rps",0],["rps",101],["rps",1.2],["rps","50"],["rps",null],
+    ["rpm",-1],["rpm",0],["rpm",1001],["concurrency",0],["concurrency",101],["timeoutSeconds",601],
+    ["timeoutSeconds",1.5],["rpm","10"],["revision",null],["endpoint","https://untrusted.invalid"]]
+}

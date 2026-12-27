@@ -20,6 +20,36 @@
 
 路径参数使用平台小写 UUID，所有接口都禁止查询参数。三个入口均要求 `Authorization: Bearer <API Key>`。在自己的服务端存放密钥并发起调用，勿将密钥写入网页、日志或 URL。工作台登录态不能代替密钥。密钥必须在当前空间获授该应用。继续会话和下载文件必须使用建立会话的原密钥。绑定了需核验成员身份的知识库时，外部密钥调用返回 403 `KNOWLEDGE_VERIFIED_MEMBER_REQUIRED`。
 
+## API Key 管理与请求上限
+
+工作台使用已登录用户和当前空间管理本人的密钥。以下路径均相对 `/api/agent-api-keys`。密钥 ID 使用平台小写 UUID。[管理合同](../schemas/agent-api-key-directory.v1.schema.json)和[共享样例](../fixtures/agent-api-key-directory.json)约定分页、公开字段和请求回执。
+
+| 方法和路径 | 行为 |
+| --- | --- |
+| GET / | 按密钥名称或授权的智能体名称搜索。可选 `status` 为 `active`、`expired` 或 `revoked`。每条记录的 `applicationNames` 按应用 ID 提供名称，缺失时展示 ID。 |
+| GET /options | 按智能体名称搜索当前用户可授权的应用。 |
+| GET /{id} | 返回密钥的当前公开信息。找不到返回 404 `RESOURCE_NOT_FOUND`。 |
+| [POST /](../schemas/agent-api-key-create.v1.schema.json) | 创建成功返回 201，只有这次包含一次性密钥 `secret`。每秒请求上限 `requestsPerSecond` 为正整数，省略时按 30 处理。 |
+| [PUT /{id}](../schemas/agent-api-key-update.v1.schema.json) | 提交当前修订号 `revision`、名称、授权应用 ID 列表和请求上限，可选更新期限。保留原密钥，返回新修订的公开信息。 |
+| [PUT /{id}/rate-limit](../schemas/agent-api-key-limit.v1.schema.json) | 仅限有效密钥。提交当前修订号 `revision` 与新上限。成功后返回新修订的公开信息。 |
+| DELETE /{id} | 撤销授权，密钥保留在已撤销列表中，撤销后不能恢复调用。 |
+| DELETE /{id}/record | 删除本人任一状态的密钥。授权立即失效，列表及详情移除此记录，历史修订与审计保留。成功返回 `{"id":"…","deleted":true}`。 |
+| GET /requests/{requestKey}?operation={operation} | `operation` 可选 `create`、`update`、`rate-limit`。按原操作和请求标识查非敏感回执。404 `KEY_REQUEST_NOT_FOUND` 表示尚未查到回执，须保留请求标识继续核对，不能据此判定操作失败或自动重发。 |
+
+创建须指定 `expiresInDays`，可选 7、30、90、365 天或 0（长期，返回 `expiresAt: null`）。编辑时省略该字段保留原到期时间，指定天数从本次保存起算。已过期的密钥可通过编辑指定新期限续期。授权应用必须全部属于当前用户和空间。修改授权后，调用方继续使用原密钥，新请求按新范围鉴权。修改名称、应用范围或期限会使已打开的流在下次核验时失效。仅修改频率不会中断流。
+
+两个列表都支持 `page`（1 到 100000，默认 1）、`pageSize`（12、24、48，默认 12）、`search`（至多 128 个字符），返回 `items`、`total`、`page` 和 `pageSize`。超出末页返回空数组并保留请求页码和实际总数。非法参数返回 400 `INVALID_QUERY`。
+
+创建和修改均须提供单个 `Idempotency-Key` 请求头，值为 1 至 64 位英文字母、数字、短横线或下划线。缺失或非法返回 400 `IDEMPOTENCY_KEY_REQUIRED`。同一用户、空间及操作下，同键同内容返回 200 和原公开回执，不含密钥原文。内容不同返回 409 `IDEMPOTENCY_CONFLICT`。提交超时须按原标识查回执。若已创建但未收到密钥原文，应撤销该密钥后再创建。
+
+已撤销的记录允许通过 `PUT /{id}` 修改名称、有效期和请求上限。`applicationIds` 必须原样提交，改动将返回 409 `API_KEY_SCOPE_LOCKED`。撤销时间保持不变，即便改为长期也不能再调用智能体。
+
+上限非法返回 400 `INVALID_KEY_RATE_LIMIT`，有效期非法返回 400 `INVALID_KEY_EXPIRY`。修订过期返回 409 `KEY_REVISION_CONFLICT`，保留输入并读取当前修订，核对后手动提交。对已过期且未撤销的密钥编辑时未指定新期限，或对无效密钥使用单独修改限额接口，返回 409 `API_KEY_INACTIVE`。请求不能提交密钥原文、摘要或撤销状态。
+
+同一把密钥授权的所有智能体共用额度。按自然秒计数，发消息、重连、附件请求和审批均消耗额度，响应增量不重复计数。超限返回 HTTP 429 `RATE_LIMITED` 和 `Retry-After: 1`。已有的同时连接数限制单独生效。
+
+限额保存在平台 MySQL 的 API Key 记录中，修改后下一次鉴权读取新值。当秒用量由平台实例计数，实例重启只清空当秒计数。多实例独立计数，如需全局上限，需确保同一把 Key 在同一秒内只由一个实例受理。
+
 ## 发送和重连
 
 POST 使用 `Content-Type: application/json` 与必填的 `Idempotency-Key`。每一轮生成新键，取 1 至 120 个英文字母、数字或 `._:-`。从「版本与发布 → 开放接口」复制 POST 地址。下例使用服务端环境变量，密钥变量为 `AGENT_API_KEY`，`REQUEST_ID` 在这轮消息的所有重连中保持不变。

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { sessionFileInputShape } from './sandbox';
 import { mobileHomeSchema } from './design-documents';
 import type { AgentRunView } from './executions';
+export { attachmentsVisible } from '../../h5-control';
 
 export type MobileHome = z.infer<typeof mobileHomeSchema>;
 export const mobilePresentationSchema = z.object({

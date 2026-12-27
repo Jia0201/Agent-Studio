@@ -58,11 +58,24 @@
     "valid": true
   },
   {
-    "name": "customer-loopback",
+    "name": "removed-mode-rejected",
     "schema": "publish",
     "input": {
       "expectedRevision": "1",
       "accessMode": "customer",
+      "embedOrigins": [
+        "http://127.0.0.1:5180"
+      ]
+    },
+    "wireValid": false,
+    "valid": false
+  },
+  {
+    "name": "public-loopback",
+    "schema": "publish",
+    "input": {
+      "expectedRevision": "1",
+      "accessMode": "public",
       "embedOrigins": [
         "http://127.0.0.1:5180"
       ]

@@ -6,6 +6,7 @@
       {"pageSize": 10},
       {"page": 100000, "pageSize": 24, "search": "模型_100%!"},
       {"pageSize": 48, "capability": "tts"},
+      {"capability": "embedding"}, {"capability": "rerank"},
       {"capability": "image-edit"}
     ],
     "invalid": [

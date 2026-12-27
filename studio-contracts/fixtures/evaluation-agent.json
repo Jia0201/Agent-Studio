@@ -1,8 +1,24 @@
 {
+  "offline_experiments":[
+    {"suite_id":"suite-1"},
+    {"suite_version_id":"sver-1","candidate_target":{"runner":"trace_replay"},"emit_to_observability":false},
+    {"suite_id":"suite-1","suite_version_id":"sver-1","trials":20,"candidate_version_id":"v2","baseline_version_id":"v1","baseline_target":{"runner":"local_simulator","simulated_profile":"regressed"}}
+  ],
+  "invalid_offline_fields":[
+    {"trials":0},{"trials":21},{"trials":"1"},{"trials":null},{"trials":1.5},
+    {"emit_to_observability":"false"},{"candidate_target":null},{"baseline_target":{"runner":"trace_replay"}},
+    {"model":"override"},{"judge_deployment_id":"external"},{"observations":[]}
+  ],
+  "offline_targets":[{"runner":"local_simulator","simulated_profile":"balanced"},{"runner":"trace_replay"}],
+  "rejected_targets":[{"runner":"studio_platform"},{"runner":"openai_compatible"},{"runner":"local_simulator","model":"custom"},{"runner":"trace_replay","base_url":"https://example.invalid"},{"runner":"trace_replay","simulated_profile":"balanced"}],
   "job":{"suite_id":"suite-1","suite_version_id":"sver-1","candidate_version_id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","trials":1,"judge_deployment_id":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","confirmed_run_count":1},
-  "generation":{"stage":"seed","scenario":"订单查询","criteria":"按接口定义说明状态","deployment_id":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","materials":[{"name":"订单.md","content":"不存在的订单返回 404"}],"count":1},
+  "generation":{"stage":"seed","conversation_id":"cccccccc-cccc-4ccc-8ccc-cccccccccccc","scenario":"订单查询","criteria":"按接口定义说明状态","deployment_id":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","materials":[{"name":"订单.md","content":"不存在的订单返回 404"}],"count":1},
   "generated":{"items":[{"input":"查不到订单如何处理？","expected_text":"返回 404","rubrics":["说明状态码"]}]},
   "verdict":{"score":0.9,"meaningful":true,"needs_review":false,"explanation":"说明了状态码"},
   "observation":{"case_id":"case-1","version_label":"candidate","trial_index":0,"transcript":{"status":"completed","run_id":"run-1","session_id":"ses-1","output_text":"返回 404","tool_calls":[],"outcome":{},"latency_ms":42},"judge":{"score":0.9,"threshold":0.7,"meaningful":true,"needs_review":false,"explanation":"说明了状态码","label":"good_case","run_id":"judge-1"}},
-  "invalid":{"job":{"observations":[]},"verdict":{"score":1.1},"generation":{"stage":"expand","confirmed_seeds":false}}
+  "batch":{"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","offset":0,"count":100,"total":10000},
+  "assemble":{"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","parts":["part-test"]},
+  "knowledgeSuite":{"name":"召回验证","base_id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","cases":[{"input":"如何查询订单","expected_text":"订单详情"}]},
+  "checkJob":{"kind":"knowledge","suite_id":"suite-demo","revision":1,"confirmed_run_count":1},
+  "invalid":{"knowledgeSuite":{"cases":[]},"checkJob":{"kind":"agent"},"batch":{"offset":-1},"assemble":{"parts":[]},"job":{"observations":[]},"verdict":{"score":1.1},"generation":{"stage":"expand","confirmed_seeds":false}}
 }

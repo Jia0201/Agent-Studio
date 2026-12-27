@@ -1,0 +1,302 @@
+package io.agentstudio.knowledge.service;
+
+import static io.agentstudio.knowledge.KnowledgeSupport.JSON;
+import static io.agentstudio.knowledge.KnowledgeSupport.fail;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+import io.agentstudio.contracts.KnowledgeProtocol.Callback;
+import io.agentstudio.knowledge.elastic.KnowledgeElastic;
+import io.agentstudio.knowledge.elastic.KnowledgeElastic.Scope;
+import io.agentstudio.knowledge.engine.KnowledgeEngine;
+import io.agentstudio.knowledge.engine.KnowledgeEngine.Chunk;
+import io.agentstudio.knowledge.engine.KnowledgeEngine.Entry;
+import io.agentstudio.knowledge.service.KnowledgeStore.Snapshot;
+
+import java.util.*;
+import java.util.concurrent.*;
+
+/** Knowledge data plane. No access to platform SQL, user sessions or model credentials. */
+public final class KnowledgeOperations implements AutoCloseable {
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(KnowledgeOperations.class);
+    private final KnowledgeElastic elastic;
+    private final PlatformCallbacks callbacks;
+    private final Executor workers;
+    private final String instance = java.util.UUID.randomUUID().toString();
+    private volatile boolean stopping;
+    private final KnowledgeIndexes indexes = new KnowledgeIndexes();
+    private final KnowledgeVectors vectors = new KnowledgeVectors();
+    private final Semaphore searches = new Semaphore(4);
+
+    public KnowledgeOperations(Map<String, String> config, KnowledgeElastic elastic) {
+        this.elastic = Objects.requireNonNull(elastic);
+        callbacks = new PlatformCallbacks(config);
+        int threads = Integer.parseInt(config.get("STUDIO_KNOWLEDGE_WORKERS"));
+        int queue = Integer.parseInt(config.get("STUDIO_KNOWLEDGE_QUEUE"));
+        workers = new ThreadPoolExecutor(threads, threads, 30, TimeUnit.SECONDS,
+                new ArrayBlockingQueue<>(queue), new ThreadPoolExecutor.AbortPolicy());
+    }
+
+    /** In-memory contract transport for integration tests. */
+    public KnowledgeOperations(KnowledgeElastic elastic, Executor workers) {
+        this.elastic = elastic;
+        this.workers = workers;
+        callbacks = null;
+    }
+
+    @Override public void close() {
+        stopping = true;
+        if (workers instanceof ExecutorService service) {
+            // Waiting builds remain durable at the platform. Don't start another file during shutdown.
+            service.shutdownNow();
+            try {
+                service.awaitTermination(5, TimeUnit.SECONDS);
+            } catch (InterruptedException interrupted) {
+                service.shutdownNow();
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    public JsonNode handle(String action, String tenant, String space, String user, JsonNode body)
+            throws Exception {
+        if (action.equals("recalls") || action.equals("record"))
+            return elastic.journal(tenant, space, action.equals("record"), body);
+        Callback callback = null;
+        if (Set.of("build", "document", "search", "preview").contains(action)) {
+            try {
+                callback = callbacks.grant(tenant, space, user, body.path("ticket").asText());
+            } catch (IllegalArgumentException invalid) {
+                throw fail(403, "KNOWLEDGE_SCOPE_DENIED");
+            }
+        }
+        return run(action, tenant, body, callback);
+    }
+
+    public JsonNode run(String action, String tenant, JsonNode input, Callback callback) throws Exception {
+        var processing = new KnowledgeProcessing(callback, elastic, vectors);
+        try {
+            return switch (action) {
+                case "settings" -> JSON.createObjectNode().put("elasticConfigured", elastic.configured()).put("workerId", instance);
+                case "parse" -> parse(input);
+                case "preview" -> preview(input, processing);
+                case "build" -> {
+                    workers.execute(() -> processing.build(tenant, instance, () -> stopping));
+                    yield JSON.createObjectNode().put("accepted", true).put("workerId", instance);
+                }
+                case "remove" -> {
+                    remove(tenant, input);
+                    yield JSON.createObjectNode().put("accepted", true);
+                }
+                case "search", "document" -> {
+                    var snapshot = JSON.treeToValue(input.path("snapshot"), Snapshot.class);
+                    if (!tenant.equals(snapshot.base().tenant())) throw fail(403, "KNOWLEDGE_SCOPE_DENIED");
+                    if (action.equals("document")) yield document(snapshot, processing);
+                    if (!searches.tryAcquire()) throw fail(429, "KNOWLEDGE_INDEX_BUSY");
+                    try {
+                        var query = input.path("query").asText();
+                        var image = input.path("imageDataUrl").asText();
+                        if (!image.isEmpty()) image = KnowledgePictures.query(image);
+                        String mode = input.path("mode").asText();
+                        int limit = input.path("limit").asInt();
+                        if (limit < 1 || limit > 20 || !Set.of("text", "hybrid", "vector").contains(mode)
+                                || query.length() > 2048 || (image.isEmpty() == query.isBlank())
+                                || !image.isEmpty() && !"vector".equals(mode))
+                            throw fail(400, "KNOWLEDGE_INVALID_REQUEST");
+                        var response = search(snapshot, processing, query,
+                                input.path("previousQuestion").asText(""), image, mode, limit);
+                        if (input.path("capture").asBoolean()) response.set("_trace", processing.trace);
+                        yield response;
+                    } finally {
+                        searches.release();
+                    }
+                }
+                default -> throw fail(404, "KNOWLEDGE_ROUTE_NOT_FOUND");
+            };
+        } catch (RejectedExecutionException busy) {
+            throw fail(429, "KNOWLEDGE_INDEX_BUSY");
+        }
+    }
+
+    private ObjectNode search(Snapshot snapshot, KnowledgeProcessing processing, String query, String previous, String image,
+            String mode, int limit) throws Exception {
+        var profile = snapshot.base().profile();
+        var settings = profile.path("enrichment");
+        long start = System.nanoTime();
+        if (previous.length() > 1024) throw fail(400, "KNOWLEDGE_INVALID_REQUEST");
+        if (!image.isEmpty() || settings.has("queryPolicy") && !(settings.path("queryRewrite").asBoolean()
+                && "context".equals(settings.at("/queryPolicy/rewrite").asText()))) previous = "";
+        String context = previous.isBlank() ? query : previous + " " + query;
+        if (context.length() > 2048) context = query;
+        // Keep the original question as an independent route. Generated alternatives
+        // carry their origin and can fail independently without cancelling recall.
+        var variants = new LinkedHashMap<String, String>();
+        boolean failed = false;
+        if (profile.path("enabled").asBoolean() && profile.has("generation") && image.isEmpty()) {
+            boolean separate = settings.has("queryPolicy");
+            for (String flag : separate ? List.of("queryRewrite","queryExpand","queryDecompose") : List.of("all")) {
+                if (separate && !settings.path(flag).asBoolean()) continue;
+                String origin = switch (flag) {
+                    case "queryRewrite" -> "query_rewrite";
+                    case "queryExpand" -> "query_expand";
+                    case "queryDecompose" -> "query_decompose";
+                    default -> "query";
+                };
+                if (!separate && !settings.path("queryRewrite").asBoolean()
+                        && !settings.path("queryExpand").asBoolean() && !settings.path("queryDecompose").asBoolean()) continue;
+                var step = processing.trace.withArray("preparation").addObject().put("stage", origin);
+                var generated = step.putArray("output");
+                long stepStart = System.nanoTime();
+                JsonNode selected = settings;
+                if (separate) selected = JSON.createObjectNode().put(flag, true).set("queryPolicy", settings.get("queryPolicy"));
+                try {
+                    String source = !separate || "queryRewrite".equals(flag) ? context : query;
+                    for (String term : KnowledgeEnrichment.queries(processing.callback, source, selected)) {
+                        generated.add(term);
+                        if (!term.equalsIgnoreCase(query.strip())
+                                && variants.keySet().stream().noneMatch(term::equalsIgnoreCase)) variants.put(term, origin);
+                    }
+                } catch (InterruptedException interrupted) {
+                    throw interrupted;
+                } catch (Exception unavailable) {
+                    failed = true;
+                    step.put("failed", true);
+                } finally {
+                    step.put("ms", (System.nanoTime() - stepStart) / 1_000_000);
+                }
+            }
+        }
+        if (!previous.isBlank() && variants.isEmpty() && !context.equals(query) && context.length() <= 512)
+            variants.put(context, "context");
+        long prepared = System.nanoTime();
+        var engine = indexes.index(snapshot, processing);
+        long indexed = System.nanoTime();
+        var result = new KnowledgeRetrieval(processing, snapshot, engine).search(query, image, mode, limit, List.copyOf(variants.keySet()));
+        var routes = result.path("stages");
+        var stages = result.putArray("stages");
+        if (!previous.isBlank()) stages.add("context");
+        if (!variants.isEmpty()) {
+            result.set("queryVariants", JSON.valueToTree(variants.keySet()));
+            result.set("queryOrigins", JSON.valueToTree(variants.values()));
+            for (String origin : new LinkedHashSet<>(variants.values())) {
+                if ("query".equals(origin)) {
+                    if (settings.path("queryRewrite").asBoolean()) stages.add("query_rewrite");
+                    if (settings.path("queryExpand").asBoolean()) stages.add("query_expand");
+                    if (settings.path("queryDecompose").asBoolean()) stages.add("query_decompose");
+                } else if (!"context".equals(origin)) stages.add(origin);
+            }
+        }
+        if (failed) result.withArray("warnings").add("KNOWLEDGE_QUERY_EXPANSION_FAILED");
+        if (engine.entries().stream().anyMatch(e -> e.enrichment() != null)) stages.add("enrichment");
+        for (var stage : routes) stages.add(stage);
+        result.withObject("/timings").put("query", (prepared - start) / 1_000_000)
+                .put("index", (indexed - prepared) / 1_000_000)
+                .put("search", (System.nanoTime() - indexed) / 1_000_000);
+        return result;
+    }
+
+    private static ObjectNode parse(JsonNode input) throws Exception {
+        String name = input.path("name").asText();
+        byte[] bytes = input.has("chunks") ? new byte[0] : input.path("content").binaryValue();
+        if (bytes == null || name.isBlank() || name.length() > 150) throw fail(400, "KNOWLEDGE_FILE_INVALID");
+        if (bytes.length > KnowledgeEngine.MAX_FILE_BYTES) throw fail(413, "KNOWLEDGE_FILE_TOO_LARGE");
+        String mime = KnowledgePictures.mime(name);
+        List<Chunk> chunks;
+        var parents = input.path("parentChild").asBoolean() ? new ArrayList<Integer>() : null;
+        try {
+            if (input.has("chunks")) {
+                if (!mime.isEmpty() || !input.path("chunks").isArray()) throw fail(400, "KNOWLEDGE_INVALID_REQUEST");
+                chunks = List.of(JSON.treeToValue(input.get("chunks"), Chunk[].class));
+            } else if (mime.isEmpty()) chunks = KnowledgeEngine.parse(name, bytes, input.path("chunking"), parents);
+            else {
+                String dimensions = KnowledgePictures.prepare(bytes, mime, false);
+                chunks = List.of(new Chunk(0, 0, 1, 1, name, name + " " + dimensions));
+            }
+        } catch (IllegalArgumentException e) {
+            String code = e.getMessage();
+            if (code == null || !code.matches("KNOWLEDGE_[A-Z_]+")) code = "KNOWLEDGE_FILE_INVALID";
+            throw fail(code.endsWith("TOO_LARGE") || code.equals("KNOWLEDGE_INDEX_LIMIT") ? 413 : 422, code);
+        }
+        var engine = KnowledgeIndexes.build(chunks.stream().map(c -> new Entry("new", name, c)).toList());
+        var result = JSON.createObjectNode().put("mimeType", mime).put("terms", engine.termCount())
+                .put("postings", engine.postingCount()).put("normalizedLength", engine.normalizedLength());
+        if (parents != null && !parents.isEmpty()) result.set("parentStarts", JSON.valueToTree(parents));
+        result.set("chunks", JSON.valueToTree(chunks));
+        return result;
+    }
+
+    private static ObjectNode preview(JsonNode input, KnowledgeProcessing processing) throws Exception {
+        var parsed = parse(input);
+        String name = input.path("name").asText();
+        ObjectNode config = input.path("chunking").deepCopy();
+        if (parsed.has("parentStarts")) config.set("parentStarts", parsed.get("parentStarts"));
+        var pieces = JSON.treeToValue(parsed.path("chunks"), Chunk[].class);
+        List<Entry> entries = Arrays.stream(pieces).map(chunk -> new Entry("new", name, chunk)).toList();
+        boolean image = !parsed.path("mimeType").asText().isBlank();
+        if (!image) entries = KnowledgeSegmentation.merge(entries, config, processing, input.path("batchSize").asInt(10));
+        var output = JSON.createObjectNode().put("chunkCount", entries.size())
+                .put("chunkMode", config.path("mode").asText("auto"));
+        var sample = output.putArray("chunks");
+        var data = JSON.createObjectNode().put("parentChild", !image && input.path("parentChild").asBoolean());
+        data.set("chunking", config);
+        var doc = new KnowledgeStore.Doc("new", "0", "0", data, JSON.createObjectNode());
+        var base = new KnowledgeStore.Base("new", "preview", JSON.createObjectNode());
+        var layout = new KnowledgeChunks(new Snapshot(base, List.of(doc)), entries);
+        for (var entry : entries.subList(0, Math.min(entries.size(), 8))) sample.add(layout.view(doc, entry));
+        return output;
+    }
+
+    private static ObjectNode document(Snapshot snapshot, KnowledgeProcessing processing) throws Exception {
+        if (snapshot.files().size() != 1) throw fail(400, "KNOWLEDGE_INVALID_REQUEST");
+        var doc = snapshot.files().get(0);
+        var entries = processing.entries(doc);
+        var spans = new KnowledgeChunks(snapshot, entries);
+        var out = JSON.createObjectNode();
+        var chunks = out.putArray("chunks");
+        for (var entry : entries) chunks.add(spans.view(doc, entry));
+        return out;
+    }
+
+    private void remove(String tenant, JsonNode input) {
+        String base = input.path("base").textValue();
+        var generations = input.path("generations");
+        if (base == null || !base.matches("[a-zA-Z0-9_-]{1,128}")
+                || input.has("deleteBase") && !input.path("deleteBase").isBoolean()
+                || input.has("generations") && !generations.isArray())
+            throw fail(400, "KNOWLEDGE_INVALID_REQUEST");
+        if (input.path("deleteBase").asBoolean()) {
+            if (!generations.isEmpty()) throw fail(400, "KNOWLEDGE_INVALID_REQUEST");
+            if (elastic.configured()) workers.execute(() -> {
+                try {
+                    elastic.removeBase(tenant, base);
+                } catch (InterruptedException stopped) {
+                    Thread.currentThread().interrupt();
+                } catch (Exception unavailable) {
+                    LOG.warn("Knowledge base projection cleanup failed");
+                }
+            });
+            return;
+        }
+        if (!generations.isArray() || generations.isEmpty()) throw fail(400, "KNOWLEDGE_INVALID_REQUEST");
+        var groups = new HashMap<Scope, List<String>>();
+        for (var state : generations) {
+            var scope = KnowledgeProcessing.scope(tenant, base, state);
+            groups.computeIfAbsent(scope, ignored -> new ArrayList<>()).add(state.path("generation").asText());
+        }
+        workers.execute(() -> cleanup(groups));
+    }
+
+    private void cleanup(Map<Scope, List<String>> groups) {
+        for (var batch : groups.entrySet()) {
+            try {
+                elastic.removeAll(batch.getKey(), List.copyOf(batch.getValue()));
+            } catch (InterruptedException stopped) {
+                Thread.currentThread().interrupt();
+                return;
+            } catch (Exception unavailable) {
+                LOG.warn("Retired knowledge projection cleanup failed");
+            }
+        }
+    }
+}

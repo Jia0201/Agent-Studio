@@ -40,6 +40,7 @@ export const frozenAgentSnapshotSchema = z.object({
     key: z.string().min(1).max(80), name: z.string().min(1).max(80), systemPrompt: z.string().max(50_000),
     model: frozenAgentModelSchema, tools: z.array(z.unknown()).max(32),
     skillVersionIds: z.array(z.uuid()).max(32), mcpConnectionIds: z.array(z.uuid()).max(32),
+    customToolVersionIds: z.array(z.uuid()).max(32).optional(),
     memoryResourceIds: z.array(z.uuid()).max(8).optional(),
     memoryWrite: z.enum(['off', 'append_reply']).optional(),
     allowTargets: z.array(z.string().min(1).max(80)).max(31).optional(),

@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Workspace tool configuration",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "functionName", "description", "kind", "inputSchema"],
+  "properties": {
+    "name": {"type": "string", "pattern": "\\S", "maxLength": 80},
+    "functionName": {"type": "string", "pattern": "^(?!studio_|agent_)[a-zA-Z_][a-zA-Z0-9_]{0,63}$"},
+    "description": {"type": "string", "pattern": "\\S", "maxLength": 1000},
+    "kind": {"enum": ["http", "java", "python", "node"]},
+    "inputSchema": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {"type": {"const": "object"}},
+      "allOf": [{"$ref": "#/$defs/field"}]
+    },
+    "method": {"enum": ["GET", "POST", "PUT", "DELETE"]},
+    "contentType": {"enum": ["application/json", "multipart/form-data", "application/x-www-form-urlencoded"]},
+    "fileField": {
+      "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$",
+      "description": "Multipart field name reserved for files. The server rejects conflicts with inputSchema.properties and URL path parameter names."
+    },
+    "url": {
+      "type": "string", "maxLength": 2048,
+      "pattern": "^(https://[a-zA-Z0-9_.:-]+|http://127\\.0\\.0\\.1(:[0-9]+)?)(?:/(?:[a-zA-Z0-9_.~-]+|\\{[A-Za-z_][A-Za-z0-9_-]{0,63}\\}))*/?$",
+      "description": "Use {name} as a whole path segment. Each distinct name requires a pathArgument. The server checks declared scalar types and adds missing parameters as required strings for agents. Connection rules match the original template."
+    },
+    "source": {"type": "string", "pattern": "\\S", "maxLength": 16384}
+  },
+  "if": {"properties": {"kind": {"const": "http"}}},
+  "then": {
+    "required": ["method", "url"],
+    "properties": {"source": false},
+    "if": {"properties": {"method": {"const": "POST"}}},
+    "then": {
+      "dependentSchemas": {
+        "fileField": {"required": ["contentType"], "properties": {"contentType": {"const": "multipart/form-data"}}}
+      }
+    },
+    "else": {"properties": {"contentType": false, "fileField": false}}
+  },
+  "else": {"required": ["source"], "properties": {"method": false, "url": false, "contentType": false, "fileField": false}},
+  "$defs": {
+    "expectedRevision": {"type": "string", "pattern": "^[1-9][0-9]{0,18}$"},
+    "pathArgument": {
+      "description": "Value for one URL parameter before UTF-8 path segment encoding. The server checks each distinct template key and removes it from the query or body.",
+      "anyOf": [
+        {"type": "number"},
+        {"type": "boolean"},
+        {
+          "type": "string", "pattern": "\\S",
+          "not": {"pattern": "^\\s*\\.{1,2}\\s*$|[%/\\\\\\u0000-\\u001f\\u007f-\\u009f]"}
+        }
+      ]
+    },
+    "testRequest": {
+      "description": "POST /test for a revision without fileField.",
+      "type": "object", "additionalProperties": false, "required": ["expectedRevision", "arguments"],
+      "properties": {"expectedRevision": {"$ref": "#/$defs/expectedRevision"}, "arguments": {"type": "object"}}
+    },
+    "fileTestRequest": {
+      "description": "POST /test for a revision with fileField. The server checks the reserved argument name, unique case-insensitive filenames, file types, canonical Base64 and decoded byte limits.",
+      "type": "object", "additionalProperties": false, "required": ["expectedRevision", "arguments", "files"],
+      "properties": {
+        "expectedRevision": {"$ref": "#/$defs/expectedRevision"},
+        "arguments": {"type": "object"},
+        "files": {
+          "type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": true,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["name", "contentBase64"],
+            "properties": {
+              "name": {"$ref": "#/$defs/fileName"},
+              "contentBase64": {"type":"string","maxLength":1398104,"pattern":"^(?:[a-zA-Z0-9+/]{4})*(?:[a-zA-Z0-9+/]{2}==|[a-zA-Z0-9+/]{3}=)?$"}
+            }
+          }
+        }
+      }
+    },
+    "agentFileSelection": {
+      "description": "Required argument added at the configured fileField key for agent calls. Only current-turn input attachments are eligible.",
+      "type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": true,
+      "items": {"$ref": "#/$defs/fileName"}
+    },
+    "fileName": {
+      "type":"string","maxLength":128,
+      "pattern":"^[^.\\s][^\\r\\n]*\\.[a-zA-Z0-9]+$",
+      "not":{"pattern":"[\\\\/:\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]"}
+    },
+    "field": {
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"enum": ["object", "array", "string", "number", "integer", "boolean", "null"]},
+        "description": {"type": "string"}, "title": {"type": "string"},
+        "properties": {
+          "type": "object", "maxProperties": 100,
+          "propertyNames": {"pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$"},
+          "additionalProperties": {"$ref": "#/$defs/field"}
+        },
+        "required": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+        "additionalProperties": {"type": "boolean"},
+        "items": {"$ref": "#/$defs/field"},
+        "enum": {"type": "array", "minItems": 1},
+        "default": true,
+        "minimum": {"type": "number"}, "maximum": {"type": "number"},
+        "minLength": {"type": "integer", "minimum": 0}, "maxLength": {"type": "integer", "minimum": 0},
+        "minItems": {"type": "integer", "minimum": 0}, "maxItems": {"type": "integer", "minimum": 0}
+      }
+    }
+  }
+}

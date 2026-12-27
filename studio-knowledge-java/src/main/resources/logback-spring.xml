@@ -1,0 +1,17 @@
+<configuration>
+  <springProperty name="level" source="studio.log.level" defaultValue="INFO"/>
+  <!-- The standalone container has a read-only root. Rotation belongs to its log driver. -->
+  <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder>
+      <charset>UTF-8</charset>
+      <pattern>%date{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level [%thread] requestId=%X{requestId:-none} %logger{42} %replace(%msg){'[&#13;&#10;]+',' '}%nopex%n</pattern>
+    </encoder>
+  </appender>
+  <logger name="io.agentstudio.knowledge" level="${level}"/>
+  <logger name="studio.access" level="INFO"/>
+  <logger name="okhttp3" level="WARN"/>
+  <logger name="org.apache.pdfbox" level="ERROR"/>
+  <root level="INFO">
+    <appender-ref ref="CONSOLE"/>
+  </root>
+</configuration>

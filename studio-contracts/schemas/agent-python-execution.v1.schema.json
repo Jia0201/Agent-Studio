@@ -27,7 +27,9 @@
     "requestKey":{"$ref":"#/$defs/key"},
     "grantId":{"$ref":"#/$defs/uuid"},
     "operationId":{"$ref":"#/$defs/uuid"},
+    "step":{"type":"integer","minimum":1,"maximum":6},
     "approvalId":{"$ref":"#/$defs/uuid"},
+    "language":{"enum":["python","node","java","shell"]},
     "code":{"$ref":"#/$defs/source"}
   }
 }

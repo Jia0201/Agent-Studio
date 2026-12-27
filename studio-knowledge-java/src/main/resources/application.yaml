@@ -1,0 +1,17 @@
+spring:
+  config:
+    import: classpath:/studio-deploy/application.yaml
+  profiles:
+    active: "${STUDIO_ENV:default}"
+
+# The listener port is shared deployment configuration. Supply the service token
+# and optional ES credentials externally. No secrets are interpolated here.
+STUDIO_KNOWLEDGE_BIND: 127.0.0.1
+STUDIO_PLATFORM_RESOURCE_URL: http://127.0.0.1:18100
+STUDIO_KNOWLEDGE_WORKERS: 2
+STUDIO_KNOWLEDGE_QUEUE: 32
+STUDIO_KNOWLEDGE_CALLBACK_TIMEOUT_MS: 125000
+STUDIO_KNOWLEDGE_ES_INDEX_PREFIX: studio-knowledge
+STUDIO_KNOWLEDGE_ES_CONNECT_TIMEOUT_MS: 3000
+STUDIO_KNOWLEDGE_ES_TIMEOUT_MS: 15000
+STUDIO_KNOWLEDGE_ES_MAX_RESPONSE_BYTES: 2097152

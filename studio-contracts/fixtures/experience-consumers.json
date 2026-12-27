@@ -15,60 +15,9 @@
       "valid": false
     },
     {
-      "name": "customer backend ticket",
-      "schema": "customer-ticket",
-      "input": {
-        "externalUserId": "customer-account-1",
-        "nonce": "controlled-nonce-123456",
-        "audienceOrigin": "http://127.0.0.1:5181"
-      },
-      "valid": true
-    },
-    {
-      "name": "nonce mandatory",
-      "schema": "customer-ticket",
-      "input": {
-        "externalUserId": "customer-account-1",
-        "audienceOrigin": "http://127.0.0.1:5181"
-      },
-      "valid": false
-    },
-    {
-      "name": "caller cannot inject tenant",
-      "schema": "customer-ticket",
-      "input": {
-        "externalUserId": "customer-account-1",
-        "nonce": "controlled-nonce-123456",
-        "audienceOrigin": "http://127.0.0.1:5181",
-        "tenantId": "another"
-      },
-      "valid": false
-    },
-    {
-      "name": "short nonce rejected",
-      "schema": "customer-ticket",
-      "input": {
-        "externalUserId": "customer-account-1",
-        "nonce": "short",
-        "audienceOrigin": "http://127.0.0.1:5181"
-      },
-      "valid": false
-    },
-    {
-      "name": "blank customer user rejected",
-      "schema": "customer-ticket",
-      "input": {
-        "externalUserId": " ",
-        "nonce": "controlled-nonce-123456",
-        "audienceOrigin": "http://127.0.0.1:5181"
-      },
-      "valid": false
-    },
-    {
       "name": "preview pins shown draft revision",
-      "schema": "preview-ticket",
+      "schema": "preview-access",
       "input": {
-        "nonce": "controlled-nonce-123456",
         "audienceOrigin": "http://127.0.0.1:5181",
         "expectedRevision": "2"
       },
@@ -76,9 +25,8 @@
     },
     {
       "name": "numeric revision rejected",
-      "schema": "preview-ticket",
+      "schema": "preview-access",
       "input": {
-        "nonce": "controlled-nonce-123456",
         "audienceOrigin": "http://127.0.0.1:5181",
         "expectedRevision": 2
       },
@@ -86,55 +34,58 @@
     },
     {
       "name": "missing revision rejected",
-      "schema": "preview-ticket",
+      "schema": "preview-access",
       "input": {
-        "nonce": "controlled-nonce-123456",
         "audienceOrigin": "http://127.0.0.1:5181"
       },
       "valid": false
     },
     {
-      "name": "one use exchange",
-      "schema": "exchange",
+      "name": "preview no longer accepts ticket fields",
+      "schema": "preview-access",
       "input": {
-        "ticket": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "nonce": "controlled-nonce-123456"
-      },
-      "valid": true
-    },
-    {
-      "name": "ticket query format rejected",
-      "schema": "exchange",
-      "input": {
-        "ticket": "https://x.invalid/?token=secret",
-        "nonce": "controlled-nonce-123456"
-      },
-      "valid": false
-    },
-    {
-      "name": "exchange cannot change audience",
-      "schema": "exchange",
-      "input": {
-        "ticket": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "nonce": "controlled-nonce-123456",
-        "audienceOrigin": "https://evil.invalid"
+        "audienceOrigin": "http://127.0.0.1:5181",
+        "expectedRevision": "2"
       },
       "valid": false
     },
     {
-      "name": "integration key named",
-      "schema": "integration-key",
+      "name": "published home preview",
+      "schema": "home-preview",
       "input": {
-        "name": "Customer backend"
+        "homeId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "audienceOrigin": "http://127.0.0.1:5181"
       },
       "valid": true
     },
     {
-      "name": "cannot supply own integration key",
-      "schema": "integration-key",
+      "name": "explicit agent preview",
+      "schema": "home-preview",
       "input": {
-        "name": "Customer backend",
-        "integrationKey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        "homeId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "audienceOrigin": "http://127.0.0.1:5181",
+        "applicationId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+      },
+      "valid": true
+    },
+    {
+      "name": "home preview rejects caller identity",
+      "schema": "home-preview",
+      "input": {
+        "homeId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "audienceOrigin": "http://127.0.0.1:5181",
+        "userId": "forged"
+      },
+      "valid": false
+    },
+    {
+      "name": "home preview rejects old nonce",
+      "schema": "home-preview",
+      "input": {
+        "homeId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "audienceOrigin": "http://127.0.0.1:5181",
+        "nonce": "obsolete"
       },
       "valid": false
     }

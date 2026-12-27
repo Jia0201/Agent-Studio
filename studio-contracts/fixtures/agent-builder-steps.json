@@ -1,0 +1,42 @@
+{
+  "draftProgress": {
+    "valid": [
+      {"step":"draft","at":"2026-12-27T09:09:04Z","field":"systemPrompt"},
+      {"step":"draft","at":"2026-12-27T09:09:08Z","field":"execution","members":1},
+      {"step":"draft","at":"2000-02-29T23:59:59.123456789Z","field":"name"},
+      {"step":"draft","at":"2024-02-29T00:00:00.1Z","field":"runtime"}
+    ],
+    "invalid": [
+      {"step":"draft","at":"2026-12-27T09:09:04Z","field":"systemPrompt","value":"private"},
+      {"step":"draft","at":"2026-12-27T09:09:04Z","field":"unknown"},
+      {"step":"draft","at":"2026-12-27T09:09:04Z","field":"name","members":1},
+      {"step":"draft","at":"2026-12-27T09:09:04Z","field":"execution","members":16},
+      {"step":"draft","at":"2026-12-27T09:09:04Z","field":"execution","members":0},
+      {"step":"draft","at":"2026-13-27T09:09:04Z","field":"name"},
+      {"step":"draft","at":"2026-02-31T09:09:04Z","field":"name"},
+      {"step":"draft","at":"2026-04-31T09:09:04Z","field":"name"},
+      {"step":"draft","at":"1900-02-29T09:09:04Z","field":"name"},
+      {"step":"draft","at":"2026-02-29T09:09:04Z","field":"name"},
+      {"step":"draft","at":"2026-12-27T24:00:00Z","field":"name"},
+      {"step":"draft","at":"2026-12-27T09:09:04+00:00","field":"name"}
+    ]
+  },
+  "valid": [
+    {"step":"agent","seq":"9007199254740992","kind":"model_start","at":"2026-12-26T01:02:03Z","iteration":1},
+    {"step":"agent","seq":"9007199254740993","kind":"model_end","at":"2026-12-26T01:02:04Z"},
+    {"step":"agent","seq":"9007199254740995","kind":"tool_start","at":"2026-12-26T01:02:05Z","tool":"studio_read_text"},
+    {"step":"agent","seq":"9007199254740996","kind":"tool_end","at":"2026-12-26T01:02:06Z","tool":"studio_read_text"},
+    {"step":"agent","seq":"9007199254740997","kind":"model_start","at":"2026-12-26T01:02:07Z","iteration":2},
+    {"step":"agent","seq":"9007199254740998","kind":"model_end","at":"2026-12-26T01:02:08Z"}
+  ],
+  "directory": [
+    {"step":"agent","seq":"9007199254740999","kind":"tool_start","at":"2026-12-26T01:02:09Z","tool":"studio_list_skills"},
+    {"step":"agent","seq":"9007199254741000","kind":"tool_end","at":"2026-12-26T01:02:10Z","tool":"studio_list_skills"}
+  ],
+  "invalid": [
+    {"step":"agent","seq":1,"kind":"model_start","at":"2026-12-26T01:02:03Z"},
+    {"step":"agent","seq":"2","kind":"model_start","at":"2026-12-26T01:02:03Z","reasoning":"private"},
+    {"step":"agent","seq":"3","kind":"tool_start","at":"2026-12-26T01:02:03Z","tool":"unknown"},
+    {"step":"agent","seq":"4","kind":"tool_end","at":"2026-12-26T01:02:03Z","tool":"studio_read_text","output":"private"}
+  ]
+}

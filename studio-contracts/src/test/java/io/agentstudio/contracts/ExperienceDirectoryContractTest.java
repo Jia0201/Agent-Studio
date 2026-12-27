@@ -14,13 +14,15 @@ class ExperienceDirectoryContractTest {
         var document = new ContractValidator("legacy-mobile-home.schema.json");
         try (var input = getClass().getResourceAsStream("/fixtures/experience-directory-v1.json")) {
             var cases = new ObjectMapper().readTree(input);
-            for (String name : List.of("homeQuery", "experienceQuery", "homePage")) {
+            for (String name : List.of("homeQuery", "experienceQuery", "homePage",
+                    "previewQuery", "previewPage", "previewRun")) {
                 var check = new ContractValidator("experience-directory.v1.schema.json", name);
                 var group = cases.path(name);
                 assertFalse(group.path("valid").isEmpty(), name);
                 assertFalse(group.path("invalid").isEmpty(), name);
                 for (var sample : group.path("valid")) {
                     assertTrue(check.valid(sample), name);
+                    if (!name.equals("homePage")) continue;
                     for (var item : sample.path("items")) {
                         assertTrue(document.valid(item.path("document")));
                         ((ObjectNode) item).put("builtinTemplateKey", "doubao");

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-studio.local/schemas/agent-api-key-create.v1.schema.json",
+  "title": "Create a workspace Agent API key",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "applicationIds", "expiresInDays"],
+  "properties": {
+    "name": {"type":"string","minLength":1,"maxLength":80,"pattern":"\\S"},
+    "applicationIds": {
+      "type":"array","minItems":1,"maxItems":100,"uniqueItems":true,
+      "items":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,64}$"}
+    },
+    "expiresInDays": {"enum":[0,7,30,90,365],"description":"Zero grants a key without a scheduled expiry."},
+    "requestsPerSecond": {"type":"integer","minimum":1,"maximum":2147483647,"default":30}
+  }
+}

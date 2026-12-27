@@ -1,0 +1,151 @@
+{
+  "valid": [
+    {
+      "schemaVersion": "agent-event/0.1.0", "eventType": "agent.output.delta",
+      "runId": "10000000-0000-4000-8000-000000000001", "eventId": "e1",
+      "eventSequence": "9007199254740992", "occurredAt": "2026-12-26T01:02:03Z",
+      "payload": {"reply_id": "answer", "delta": "你"}
+    },
+    {
+      "schemaVersion": "agent-event/0.1.0", "eventType": "agent.output.delta",
+      "runId": "10000000-0000-4000-8000-000000000001", "eventId": "e2",
+      "eventSequence": "9007199254740993", "occurredAt": "2026-12-26T01:02:04Z",
+      "payload": {"reply_id": "answer", "delta": "好"}
+    }
+  ],
+  "validStates": [
+    {
+      "sessionId": "exec_0123456789abcdef0123456789abcdef",
+      "runId": "10000000-0000-4000-8000-000000000001",
+      "nextCursor": "9007199254740994",
+      "run": {
+        "id": "10000000-0000-4000-8000-000000000001",
+        "sessionId": "exec_0123456789abcdef0123456789abcdef",
+        "status": "succeeded",
+        "result": {
+          "text": "你好"
+        }
+      }
+    },
+    {
+      "sessionId": "20000000-0000-4000-8000-000000000001",
+      "runId": "10000000-0000-4000-8000-000000000001",
+      "nextCursor": "9007199254740994",
+      "run": {
+        "id": "10000000-0000-4000-8000-000000000001",
+        "sessionId": "20000000-0000-4000-8000-000000000001",
+        "status": "succeeded",
+        "result": {
+          "text": "你好"
+        }
+      }
+    },
+    {
+      "sessionId": "exec_0123456789abcdef0123456789abcdef",
+      "runId": "10000000-0000-4000-8000-000000000001",
+      "nextCursor": "9007199254740994",
+      "run": {
+        "id": "10000000-0000-4000-8000-000000000001",
+        "sessionId": "exec_0123456789abcdef0123456789abcdef",
+        "status": "failed", "failureReason": "approval_timeout", "result": null
+      }
+    },
+    {
+      "sessionId": "exec_0123456789abcdef0123456789abcdef",
+      "runId": "10000000-0000-4000-8000-000000000001",
+      "nextCursor": "9007199254740994",
+      "run": {
+        "id": "10000000-0000-4000-8000-000000000001",
+        "sessionId": "exec_0123456789abcdef0123456789abcdef",
+        "status": "failed", "failureReason": "unconfirmed", "result": null
+      }
+    }
+  ],
+  "invalidStates": [
+    {
+      "sessionId": "exec_0123456789abcdef0123456789abcdef",
+      "runId": "10000000-0000-4000-8000-000000000001",
+      "nextCursor": "9007199254740994",
+      "run": {
+        "id": "10000000-0000-4000-8000-000000000001",
+        "sessionId": "exec_0123456789abcdef0123456789abcdef",
+        "status": "running", "failureReason": "incomplete"
+      }
+    },
+    {
+      "sessionId": "exec_0123456789abcdef0123456789abcdef",
+      "runId": "10000000-0000-4000-8000-000000000001",
+      "nextCursor": "9007199254740994",
+      "run": {
+        "id": "10000000-0000-4000-8000-000000000001",
+        "sessionId": "exec_0123456789abcdef0123456789abcdef",
+        "status": "failed", "failureReason": "RUNTIME_TOOL_UNKNOWN"
+      }
+    },
+    {
+      "sessionId": "exec_wrong",
+      "runId": "10000000-0000-4000-8000-000000000001",
+      "nextCursor": "9007199254740994",
+      "run": {
+        "id": "10000000-0000-4000-8000-000000000001",
+        "sessionId": "exec_wrong",
+        "status": "succeeded",
+        "result": {
+          "text": "你好"
+        }
+      }
+    },
+    {
+      "sessionId": "20000000-0000-4000-8000-000000000001",
+      "runId": "10000000-0000-4000-8000-000000000001",
+      "nextCursor": "-1",
+      "run": {
+        "id": "10000000-0000-4000-8000-000000000001",
+        "sessionId": "20000000-0000-4000-8000-000000000001",
+        "status": "succeeded",
+        "result": {
+          "text": "你好"
+        }
+      }
+    },
+    {
+      "sessionId": "20000000-0000-4000-8000-000000000001",
+      "runId": "10000000-0000-4000-8000-000000000001",
+      "nextCursor": "9007199254740994",
+      "run": {
+        "id": "10000000-0000-4000-8000-000000000001",
+        "sessionId": "20000000-0000-4000-8000-000000000001",
+        "status": "succeeded",
+        "result": {
+          "text": "你好"
+        },
+        "reasoning": "hidden"
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "schemaVersion": "agent-event/0.1.0", "eventType": "agent.output.delta",
+      "runId": "10000000-0000-4000-8000-000000000001", "eventId": "e3",
+      "eventSequence": "9", "occurredAt": "2026-12-26T01:02:05Z",
+      "payload": {"reply_id": "answer", "delta": "字", "reasoning": "hidden"}
+    },
+    {
+      "schemaVersion": "agent-event/0.1.0", "eventType": "agent.output.delta",
+      "runId": "10000000-0000-4000-8000-000000000001", "eventId": "e4",
+      "occurredAt": "2026-12-26T01:02:05Z", "payload": {"reply_id": "answer", "delta": "字"}
+    },
+    {
+      "schemaVersion": "agent-event/0.1.0", "eventType": "agent.output.delta",
+      "runId": "10000000-0000-4000-8000-000000000001", "eventId": "e5",
+      "eventSequence": 10, "occurredAt": "2026-12-26T01:02:05Z",
+      "payload": {"reply_id": "answer", "delta": "字"}
+    },
+    {
+      "schemaVersion": "agent-event/0.1.0", "eventType": "agent.output.delta",
+      "runId": "10000000-0000-4000-8000-000000000001", "eventId": "e6",
+      "eventSequence": "11", "occurredAt": "2026-12-26T01:02:05Z",
+      "payload": {"reply_id": "", "delta": "字"}
+    }
+  ]
+}

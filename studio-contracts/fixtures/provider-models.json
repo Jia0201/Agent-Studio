@@ -11,5 +11,9 @@
   {"kind":"liveImport","valid":false,"input":{"source":"live","profileId":"default","apiKey":"","modelIds":[],"idempotencyKey":"sample-key"}},
   {"kind":"liveImport","valid":false,"input":{"source":"live","profileId":"default","apiKey":"","modelIds":["model","model"],"idempotencyKey":"sample-key"}},
   {"kind":"result","valid":true,"input":{"models":[{"id":"sample-next","operations":["chat"]}]}},
+  {"kind":"result","valid":true,"input":{"models":[{"id":"text-embedding-next","operations":["embedding"]},{"id":"gte-rerank-next","operations":["rerank"]},{"id":"voice","operations":["tts","asr"]},{"id":"other","operations":[]}]}},
+  {"kind":"result","valid":false,"input":{"models":[{"id":"other","operations":["bogus"]}]}},
+  {"kind":"liveImport","valid":true,"input":{"source":"live","profileId":"default","apiKey":"","modelIds":["other"],"routeChoices":{"other":"chat"},"idempotencyKey":"sample-key"}},
+  {"kind":"liveImport","valid":false,"input":{"source":"live","profileId":"default","apiKey":"","modelIds":["other"],"routeChoices":{"other":"https://bad.invalid"},"idempotencyKey":"sample-key"}},
   {"kind":"result","valid":false,"input":{"models":[],"apiKey":""}}
 ]

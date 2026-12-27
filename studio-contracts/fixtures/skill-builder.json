@@ -1,16 +1,43 @@
 {
+  "reviewReceipts": [
+    {"mode":"step","state":"answered"},
+    {"mode":"step","state":"pending","pendingDocument":{}},
+    {"mode":"step","state":"approved","document":{}},
+    {"mode":"smart","state":"pending","document":{},"pendingDocument":{}},
+    {"mode":"smart","state":"rejected","document":{}},
+    {"mode":"auto","state":"applied","document":{}}
+  ],
+  "invalidReviewReceipts": [
+    {"mode":"step","state":"pending","pendingDocument":{},"document":{}},
+    {"mode":"step","state":"applied","document":{}},
+    {"mode":"step","state":"rejected","document":{}},
+    {"mode":"smart","state":"pending"},
+    {"mode":"smart","state":"answered","document":{}},
+    {"mode":"auto","state":"pending","pendingDocument":{}},
+    {"pendingDocument":{}},{"mode":"smart"},{"state":"approved"}
+  ],
+  "modes": ["auto", "smart", "step"],
+  "invalidModes": ["", "admin", "AUTO", null, 1, true],
+  "decisions": [{"action":"approve"}, {"action":"reject"}],
+  "invalidDecisions": [{}, {"action":"save"}, {"action":"publish"}, {"action":"approve","document":{}}, {"action":"approve","mode":"auto"}],
   "generate": {
     "deploymentId": "10000000-0000-4000-9000-000000000001",
     "input": "按样例补充字段校验",
     "materials": [{"name":"订单.csv","content":"id,total\n1,0"}],
     "history": [{"input":"创建订单检查","reply":"需要校验哪些字段？"}]
   },
+  "continue": {
+    "deploymentId":"10000000-0000-4000-9000-000000000001",
+    "conversationId":"10000000-0000-4000-9000-000000000005",
+    "input":"只校验订单号和金额，其他规则不变。"
+  },
+  "retainedRecord": {"step":"session_retained","at":"2026-12-16T00:00:06Z"},
   "source": {"id":"10000000-0000-4000-9000-000000000002","contentDigest":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"},
   "run": {"expectedRevision":"3","contentDigest":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","input":{"total":0}},
   "stream": {
     "requestKey": "10000000-0000-4000-9000-000000000003",
     "reply": "已整理规则",
-    "environment": "execution",
+    "environment": "execution", "agentSteps":[], "tools":["studio_write_text"], "scripts":[],
     "runner": "harness",
     "records": [
       {"step":"accepted","at":"2026-12-16T00:00:00Z"},
@@ -23,6 +50,34 @@
       {"step":"validated","at":"2026-12-16T00:00:07Z"}
     ]
   },
+  "skillRead": {
+    "requestKey":"10000000-0000-4000-8000-000000000004",
+    "reply":"已核对规范",
+    "environment":"execution","runner":"harness","agentSteps":[],
+    "tools":["load_skill_through_path"],"scripts":[],
+    "records":[
+      {"step":"accepted","at":"2026-12-16T00:00:00Z"},
+      {"step":"runtime","at":"2026-12-16T00:00:01Z","environment":"execution","runner":"harness"},
+      {"step":"submitted","at":"2026-12-16T00:00:02Z"},
+      {"step":"model","at":"2026-12-16T00:00:03Z"},
+      {"step":"load_skill","at":"2026-12-16T00:00:04Z"},
+      {"step":"reply","at":"2026-12-16T00:00:05Z"},
+      {"step":"sandbox_closed","at":"2026-12-16T00:00:06Z"},
+      {"step":"validated","at":"2026-12-16T00:00:07Z"}
+    ]
+  },
+  "invalidEvidence": [
+    {"environment":"sandbox"},
+    {"agentSteps":[{"step":"agent","seq":"5","kind":"tool_start","tool":"studio_write_text","at":"2026-12-16T00:00:04Z"}]},
+    {"tools":[]},
+    {"tools":"load_skill_through_path"},
+    {"tools":["load_skill_through_path","load_skill_through_path"]},
+    {"tools":["load_skill_through_path","studio_read_text"]},
+    {"tools":["load_skill_through_path","studio_write_text"]},
+    {"tools":["load_skill_through_path","unknown"]},
+    {"scripts":["example.py"]},
+    {"scripts":"example.py"}
+  ],
   "exportRecord": {"step":"exported","at":"2026-12-16T00:00:06Z"},
   "previewPatches": [
     {"field":"name","value":"时间提取"},
@@ -41,6 +96,6 @@
     {"records":[]},
     {"generatedFiles":[{"name":"unknown.txt"}]}
   ],
-  "invalidGenerate": [{"input":" "},{"userId":"other"},{"materials":[{"name":"../a.py","content":"invalid"}]},{"source":{"id":"unscoped"}},{"draft":{"expectedRevision":"3"}}],
+  "invalidGenerate": [{"input":" "},{"userId":"other"},{"conversationId":"exec_0123"},{"conversationId":null},{"runtimeSessionId":"exec_0123"},{"materials":[{"name":"../a.py","content":"invalid"}]},{"source":{"id":"unscoped"}},{"draft":{"expectedRevision":"3"}}],
   "invalidRun": [{"input":[]},{"expectedRevision":"0"},{"contentDigest":"old"},{"approved":true},{"entrypoint":"run.py"}]
 }

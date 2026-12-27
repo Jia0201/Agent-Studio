@@ -1,0 +1,18 @@
+{
+  "valid": [
+    {"revision":1,"name":"订单服务","applicationIds":["demo-order"],"requestsPerSecond":50},
+    {"revision":2,"name":"长期服务","applicationIds":["demo-service"],"requestsPerSecond":1,"expiresInDays":0},
+    {"revision":3,"name":"试用服务","applicationIds":["demo-service","demo-order"],"requestsPerSecond":30,"expiresInDays":7}
+  ],
+  "invalid": [
+    {"revision":0,"name":"订单服务","applicationIds":["demo-order"],"requestsPerSecond":30},
+    {"revision":1,"name":"订单服务","applicationIds":[],"requestsPerSecond":30},
+    {"revision":1,"name":"订单服务","applicationIds":["demo-order","demo-order"],"requestsPerSecond":30},
+    {"revision":1,"name":"订单服务","applicationIds":["demo-order"],"requestsPerSecond":0},
+    {"revision":1,"name":"订单服务","applicationIds":["demo-order"],"requestsPerSecond":30,"expiresInDays":null},
+    {"revision":1,"name":"订单服务","applicationIds":["demo-order"],"requestsPerSecond":30,"expiresInDays":-1},
+    {"revision":1,"name":"订单服务","applicationIds":["demo-order"],"requestsPerSecond":30,"secret":"x"},
+    {"revision":1,"name":"订单服务","applicationIds":["demo-order"],"requestsPerSecond":30,"secretHash":"x"},
+    {"revision":1,"name":"订单服务","applicationIds":["demo-order"],"requestsPerSecond":30,"revokedAt":null}
+  ]
+}

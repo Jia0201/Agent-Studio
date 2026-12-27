@@ -1,0 +1,9 @@
+{
+  "valid": [{"reply":"这张卡片供顾客查进度，还是供员工审批？"}],
+  "invalid": [
+    {"reply":" "},
+    {"reply":"还需确认用途","a2uiJsonl":"unexpected"},
+    {"reply":"还需确认用途","agentSteps":[]},
+    {"reply":"<script>alert(1)</script>"}
+  ]
+}

@@ -18,11 +18,36 @@
 | 权限 | HTTP 路由 |
 | --- | --- |
 | 无 | GET `/healthz`、`/readyz`，仅服务状态 |
-| read | GET `/v1/traces`、`/v1/traces/{trace_id}`、`/v1/runs/{run_id}`、`/v1/anomalies`、`/v1/evaluations`、`/v1/metrics/overview`、`/v1/pipeline/status`、`/v1/config/otlp-snippets` |
+| read | GET `/v1/agents`、`/v1/calls`、`/v1/traces`、`/v1/traces/{trace_id}`、`/v1/runs/{run_id}`、`/v1/anomalies`、`/v1/evaluations`、`/v1/metrics/overview`、`/v1/pipeline/status`、`/v1/config/otlp-snippets` |
 | ingest | POST `/v1/traces`、`/v1/logs`、`/v1/metrics`、`/v1/spans`、`/v1/ingest/studio-events`、`/v1/evaluations` |
 | admin | `/v1/alerts` 和全部子路由。没有隐含 read 或 ingest 权限 |
 
 MySQL 下拒绝通过 `/v1/sync/platform-session` 借用全局平台凭据拉取证据。由该空间的采集身份推送事件。SQLite 仅供本机兼容测试，不可经代理提供多租户服务。它不提供已验证范围响应头。
+
+## 智能体与执行链路
+
+工作台通过 `/api/observability` 只读代理访问下列接口。各层独立校验身份和工作空间，普通读取签名不能读取或搜索调试正文。
+
+| 触发操作 | GET 路径 | 查询范围 |
+| --- | --- | --- |
+| 进入链路观测、翻页或按 ID 和名称搜索 | `/v1/agents?limit=12&offset=0` | 当前工作空间按根智能体分组，最近调用时间降序、ID 升序。仅返回当前页的标识、名称、次数、异常数、模型和工具调用数及最近调用时间。无正文、Span 或告警明细。 |
+| 点选智能体 | `/v1/calls?agent_id=support&limit=12&offset=0` | 每行一次调用，含 Trace ID、Session ID、状态、时间、Span 和告警数量及最多 512 字符的授权提问摘要。缺失 ID 传 `missing_agent=true`，与 `agent_id` 互斥。主动选择全部调用时省略二者。 |
+| 点选对话或通过 Trace ID 直达 | `/v1/traces/{trace_id}` | 仅所选链路的 Span 树、授权正文、推理、评测和告警。 |
+| 打开概览 | `/v1/metrics/overview` | 独立读取全局统计。 |
+
+两种分页均接受 `q`、`limit` 和 `offset`，默认 12 条，分页约束和响应字段同下方 Trace 列表。智能体按名称或 ID 字面匹配。对话另外支持 `status`、`has_anomalies`，仅显式关键词检索时才匹配工具及已授权的回复内容，响应不包含回复。示例和字段约束见[执行记录契约](../schemas/observability-execution.v1.schema.json)。
+
+- 平台在同一批次按父节点在前的顺序发送根和已配对的模型、工具、成员执行跨度，最多 500 个。带正文的批次只允许首项有 `turn_preview`，原始请求整体签名。其余项必须同 Trace、会话、运行和服务，时间落在直接父节点内，ID 唯一。归属冲突或夹带正文时整批拒绝。原有单根记录保持兼容。详见[字段约束](../schemas/observability-execution.v1.schema.json)和[示例](../fixtures/observability-execution.json)。
+
+## Trace 列表分页
+
+兼容接口 `GET /api/observability/v1/traces` 保留原有响应，平台原样签名转发到 `GET /v1/traces`。可选的 `limit` 为 1 到 200，默认 50，`offset` 为从 0 开始的匹配记录偏移量，默认 0，上限 2147483647。两个参数各限一个十进制整数。响应包含 `items`、匹配总数 `total`、`limit` 和 `offset`。先限定租户、工作空间和筛选条件，再按开始时间、Trace ID 依次降序排列。关键词搜索在既有扫描上限内匹配授权内容，只对命中项计数和分页。
+
+| 请求示例 | 预期 |
+| --- | --- |
+| 有 76 条匹配记录，`?limit=12&offset=72` | 200，返回最后 4 条，total 为 76 |
+| 有 76 条匹配记录，`?limit=12&offset=76` | 200，items 为空，total 仍为 76 |
+| `?limit=0`、`?limit=201`、`?offset=-1`、空值、重复值或非整数 | 观测服务返回 422，工作台代理返回 400 |
 
 ## 平台签名
 

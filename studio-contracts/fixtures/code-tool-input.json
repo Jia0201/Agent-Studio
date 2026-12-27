@@ -1,0 +1,13 @@
+{
+  "valid": [
+    {"toolArguments": {}},
+    {"toolArguments": {"name": "李华", "active": false, "values": [0, 1, 2]}}
+  ],
+  "invalid": [
+    {"toolArguments": null},
+    {"toolArguments": ["one"]},
+    {"toolArguments": {}, "path": "/tmp/override"},
+    {"toolArguments": {}, "image": "another"},
+    {"toolArguments": {}, "source": "not accepted"}
+  ]
+}

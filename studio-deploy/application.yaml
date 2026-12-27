@@ -1,4 +1,10 @@
-# Shared transport contract imported by both Spring Boot applications.
+# Shared transport contract imported by the Spring Boot applications.
 # Credentials, user content and model selections never belong here.
 STUDIO_EVAL_PORT: 18117
-STUDIO_EVAL_MAX_REQUEST_BYTES: 2097152
+STUDIO_EVAL_MAX_REQUEST_BYTES: 16777216
+
+# Internal model traffic stays on the shared loopback interface. Never publish this port.
+STUDIO_MODEL_GATEWAY_PORT: 18118
+
+# Only the platform calls the knowledge service on this private listener.
+STUDIO_KNOWLEDGE_PORT: 18119

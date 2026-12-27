@@ -10,7 +10,7 @@ const ajv = new Ajv2020();
 ajv.addFormat('uuid', new RegExp(schema.$defs.id.pattern, 'i'));
 const document = ajv.compile(read('schemas/legacy-mobile-home.schema.json'));
 
-for (const name of ['homeQuery', 'experienceQuery', 'homePage']) {
+for (const name of ['homeQuery', 'experienceQuery', 'homePage', 'previewQuery', 'previewPage', 'previewRun']) {
   test('experience directory / ' + name, () => {
     const check = ajv.compile({$defs: schema.$defs, $ref: '#/$defs/' + name});
     const {valid, invalid} = fixtures[name];
@@ -21,7 +21,8 @@ for (const name of ['homeQuery', 'experienceQuery', 'homePage']) {
     }
     for (const sample of valid) {
       assert.equal(check(sample), true, ajv.errorsText(check.errors));
-      for (const item of sample.items ?? []) {
+      if (name !== 'homePage') continue;
+      for (const item of sample.items) {
         assert.equal(document(item.document), true, ajv.errorsText(document.errors));
         assert.equal(check({...sample, items: [{...item, builtinTemplateKey: 'doubao'}]}), false);
       }

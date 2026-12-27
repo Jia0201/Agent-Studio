@@ -5,9 +5,11 @@
   "required": ["deploymentId", "scenario"],
   "properties": {
     "deploymentId": {"type": "string", "format": "uuid"},
+    "conversationId": {"type": "string", "format": "uuid", "description": "当前卡片设计对话的业务标识，同一对话各轮相同。省略时仅执行单轮。"},
     "name": {"type": "string", "maxLength": 64},
     "category": {"enum": ["order", "approval", "analytics", "form", "general"]},
     "scenario": {"type": "string", "pattern": "\\S", "maxLength": 1500},
+    "referenceBrief": {"type": "string", "pattern": "\\S", "maxLength": 3500},
     "sampleData": {"type": "object", "description": "可选的脱敏业务样例，序列化后最多 32768 UTF-8 字节。"},
     "currentJsonl": {"type": "string", "pattern": "\\S", "maxLength": 65536},
     "instruction": {"type": "string", "pattern": "\\S", "maxLength": 1500},
@@ -15,6 +17,28 @@
   },
   "dependentRequired": {"instruction": ["currentJsonl"]},
   "$defs": {
+    "dialogue": {
+      "type": "object", "additionalProperties": false, "required": ["reply"],
+      "properties": {"reply": {"type": "string", "pattern": "\\S", "maxLength": 500}}
+    },
+    "color": {"type": "string", "pattern": "^#[a-fA-F0-9]{6}$"},
+    "elementStyle": {
+      "type": "object", "additionalProperties": false, "minProperties": 1,
+      "properties": {
+        "background": {"$ref": "#/$defs/color"},
+        "gradientTo": {"$ref": "#/$defs/color"},
+        "color": {"$ref": "#/$defs/color"},
+        "borderColor": {"$ref": "#/$defs/color"},
+        "angle": {"type": "integer", "minimum": 0, "maximum": 360},
+        "radius": {"type": "integer", "minimum": 0, "maximum": 48},
+        "padding": {"type": "integer", "minimum": 0, "maximum": 48},
+        "gap": {"type": "integer", "minimum": 0, "maximum": 40},
+        "fontSize": {"type": "integer", "minimum": 10, "maximum": 64},
+        "fontWeight": {"enum": [400, 500, 600, 700, 800]},
+        "align": {"enum": ["left", "center", "right"]},
+        "shadow": {"enum": ["none", "soft", "raised"]}
+      }
+    },
     "design": {
       "type": "object",
       "additionalProperties": false,
@@ -23,7 +47,12 @@
         "accentColor": {"type": "string", "pattern": "^#[a-fA-F0-9]{6}$"},
         "visual": {"enum": ["delivery", "receipt", "trend", "spotlight", "plain", "calendar", "ticket", "profile", "progress", "bars", "notice"]},
         "layout": {"enum": ["stack", "split", "metrics"]},
-        "leftPercent": {"enum": [30, 40, 50, 60, 70]}
+        "leftPercent": {"type": "integer", "minimum": 10, "maximum": 90},
+        "styles": {
+          "type": "object", "maxProperties": 64,
+          "propertyNames": {"pattern": "^[a-zA-Z_][a-zA-Z0-9_]{0,63}$", "not": {"enum": ["__proto__", "constructor", "prototype"]}},
+          "additionalProperties": {"$ref": "#/$defs/elementStyle"}
+        }
       },
       "if": {"required": ["leftPercent"]},
       "then": {"required": ["layout"], "properties": {"layout": {"const": "split"}}}

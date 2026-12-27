@@ -90,9 +90,6 @@
         "publicVisitor": {
           "type": "boolean"
         },
-        "customerIdentity": {
-          "type": "boolean"
-        },
         "floating": {
           "const": false
         }
@@ -102,7 +99,6 @@
         "preview",
         "publish",
         "publicVisitor",
-        "customerIdentity",
         "floating"
       ]
     }

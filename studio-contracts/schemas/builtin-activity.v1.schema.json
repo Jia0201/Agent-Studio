@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Agent builder operation detail",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["sessionId", "action", "status", "createdAt", "finishedAt", "steps"],
+  "properties": {
+    "sessionId": {"type":"string","pattern":"^[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$"},
+    "action": {"enum":["start","message","approve","reject","edit","mode","save","undo"]},
+    "status": {"enum":["processing","succeeded","failed"]},
+    "createdAt": {"$ref":"#/$defs/time"},
+    "finishedAt": {"anyOf":[{"$ref":"#/$defs/time"},{"type":"null"}]},
+    "result": {"enum":["applied","answered","pending"]},
+    "steps": {
+      "type":"array", "maxItems":8,
+      "items":{
+        "type":"object","additionalProperties":false,"required":["step","at"],
+        "properties":{
+          "step":{"enum":["accepted","catalog","runtime","submitted","model","reply","sandbox_closed","session_retained","validated"]},
+          "at":{"$ref":"#/$defs/time"}
+        }
+      }
+    }
+  },
+  "if":{"properties":{"status":{"const":"succeeded"},"action":{"enum":["start","message"]}}},
+  "else":{"properties":{"result":false,"steps":{"maxItems":0}}},
+  "$defs":{"time":{"type":"string","pattern":"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,9})?Z$"}}
+}

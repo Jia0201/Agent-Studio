@@ -1,0 +1,17 @@
+{
+  "valid": [
+    {"files":["订单报告.csv"],"members":["member_audit"]},
+    {"receipts":[{"tool":"save","pointer":"/data/ok","equals":true},{"tool":"inspect","pointer":"/items/0/count","equals":0}]},
+    {"requirePlanCompletion":true}
+  ],
+  "invalid": [
+    {}, {"members":[]}, {"files":["a","a"]}, {"files":["dir/report.csv"]},
+    {"files":["dir\\report.csv"]}, {"files":["  "]}, {"files":["name\n.csv"]},
+    {"receipts":[{"tool":"x","pointer":"/","equals":null}]},
+    {"receipts":[{"tool":"save","pointer":"/ok","equals":" "}]},
+    {"autoComplete":true}, {"requirePlanCompletion":false}
+  ],
+  "invalidSemantic": [
+    {"receipts":[{"tool":"save","pointer":"/ok","equals":true},{"tool":"save","pointer":"/count","equals":1}]}
+  ]
+}

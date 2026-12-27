@@ -58,7 +58,7 @@
       "required": ["sessionId", "title", "createdAt", "updatedAt", "lastRunId", "traceId", "canDelete"],
       "properties": {
         "sessionId": {"$ref": "#/$defs/sessionId"},
-        "agentId": {"$ref": "#/$defs/sessionId"},
+        "agentId": {"oneOf": [{"$ref": "#/$defs/sessionId"}, {"const": "studio-internal-builder-v2"}]},
         "title": {"type": "string", "minLength": 1, "maxLength": 60},
         "createdAt": {"$ref": "#/$defs/time"},
         "updatedAt": {"$ref": "#/$defs/time"},
@@ -66,9 +66,14 @@
         "traceId": {"type": ["string", "null"], "pattern": "^[a-f0-9]{32}$"},
         "canDelete": {"type": "boolean"},
         "summaryPending": {"type": "boolean"},
-        "deleteBlockedReason": {"enum": ["SESSION_ACTIVE", "SESSION_STATE_UNKNOWN"]}
+        "deleteBlockedReason": {"enum": ["SESSION_ACTIVE", "SESSION_STATE_UNKNOWN", "BUILDER_SESSION_READ_ONLY"]}
       },
       "allOf": [
+        {
+          "if": {"required": ["agentId"], "properties": {"agentId": {"const": "studio-internal-builder-v2"}}},
+          "then": {"properties": {"canDelete": {"const": false}, "deleteBlockedReason": {"const": "BUILDER_SESSION_READ_ONLY"}}},
+          "else": {"properties": {"deleteBlockedReason": {"enum": ["SESSION_ACTIVE", "SESSION_STATE_UNKNOWN"]}}}
+        },
         {
           "if": {"properties": {"canDelete": {"const": true}}},
           "then": {"properties": {"deleteBlockedReason": false}},

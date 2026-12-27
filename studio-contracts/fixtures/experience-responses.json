@@ -39,7 +39,6 @@
       "preview": false,
       "publish": false,
       "publicVisitor": false,
-      "customerIdentity": false,
       "floating": false
     }
   },

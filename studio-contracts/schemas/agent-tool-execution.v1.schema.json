@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:agent-studio:contracts:agent-tool-execution:1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["tenantId","workspaceId","userId","officialRuntimeSessionId","memberKey","resourceVersionId","name","runId","operationId","input"],
+  "$defs": {
+    "uuid": {"type":"string","pattern":"^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"}
+  },
+  "properties": {
+    "tenantId":{"$ref":"#/$defs/uuid"},
+    "workspaceId":{"$ref":"#/$defs/uuid"},
+    "userId":{"$ref":"#/$defs/uuid"},
+    "officialRuntimeSessionId":{"type":"string","pattern":"^(?:exec|sbx)_[a-f0-9]{32}$"},
+    "memberKey":{"type":"string","pattern":"^[a-zA-Z][a-zA-Z0-9_-]{0,63}$"},
+    "resourceVersionId":{"$ref":"#/$defs/uuid"},
+    "name":{"type":"string","pattern":"^[a-zA-Z_][a-zA-Z0-9_]{0,63}$"},
+    "runId":{"$ref":"#/$defs/uuid"},
+    "operationId":{"$ref":"#/$defs/uuid"},
+    "input":{"type":"object"}
+  }
+}

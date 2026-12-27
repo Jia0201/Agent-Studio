@@ -46,6 +46,18 @@
     "valid": [{}, {"pageSize": 24}, {"pageSize": 48}, {"pageSize": 10}, {"pageSize": 20}, {"pageSize": 50}, {"pageSize": 100}, {"page": 2, "pageSize": 12, "deploymentId": "00000000-0000-4000-8100-000000000003"}],
     "invalid": [{"pageSize": 101}, {"deploymentId": ""}, {"deploymentId": "not-a-uuid"}, {"page": 0}, {"userId": "other"}]
   },
+  "session": {
+    "valid": [
+      {"sessionId": "00000000-0000-4000-8100-000000000001", "agentId": "studio-internal-builder-v2", "title": "新建 Agent", "createdAt": "1970-01-01T00:00:00.001Z", "updatedAt": "2026-12-17T10:20:00Z", "lastRunId": null, "traceId": null, "canDelete": false, "deleteBlockedReason": "BUILDER_SESSION_READ_ONLY"}
+    ],
+    "invalid": [
+      {"sessionId": "00000000-0000-4000-8100-000000000001", "agentId": "00000000-0000-4000-8100-000000000001", "title": "新建 Agent", "createdAt": "1970-01-01T00:00:00.001Z", "updatedAt": "2026-12-17T10:20:00Z", "lastRunId": null, "traceId": null, "canDelete": false, "deleteBlockedReason": "BUILDER_SESSION_READ_ONLY"},
+      {"sessionId": "00000000-0000-4000-8100-000000000001", "agentId": "other-internal", "title": "新建 Agent", "createdAt": "1970-01-01T00:00:00.001Z", "updatedAt": "2026-12-17T10:20:00Z", "lastRunId": null, "traceId": null, "canDelete": false, "deleteBlockedReason": "BUILDER_SESSION_READ_ONLY"},
+      {"sessionId": "00000000-0000-4000-8100-000000000001", "agentId": "studio-internal-builder-v2", "title": "新建 Agent", "createdAt": "1970-01-01T00:00:00.001Z", "updatedAt": "2026-12-17T10:20:00Z", "lastRunId": null, "traceId": null, "canDelete": false, "deleteBlockedReason": "SESSION_ACTIVE"},
+      {"sessionId": "00000000-0000-4000-8100-000000000001", "agentId": "studio-internal-builder-v2", "title": "长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长", "createdAt": "1970-01-01T00:00:00.001Z", "updatedAt": "2026-12-17T10:20:00Z", "lastRunId": null, "traceId": null, "canDelete": false, "deleteBlockedReason": "BUILDER_SESSION_READ_ONLY"},
+      {"sessionId": "00000000-0000-4000-8100-000000000001", "agentId": "studio-internal-builder-v2", "title": "新建 Agent", "createdAt": "1970-01-01T00:00:00.001Z", "updatedAt": "2026-12-17T10:20:00Z", "lastRunId": null, "traceId": null, "canDelete": true}
+    ]
+  },
   "page": {
     "valid": [
       {

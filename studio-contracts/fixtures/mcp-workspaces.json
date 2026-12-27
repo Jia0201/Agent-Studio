@@ -1,6 +1,18 @@
 {
   "cases": [
     {
+      "name": "workspace deleted",
+      "schema": "delete",
+      "input": { "deleted": true },
+      "valid": true
+    },
+    {
+      "name": "failed removal cannot be acknowledged",
+      "schema": "delete",
+      "input": { "deleted": false },
+      "valid": false
+    },
+    {
       "name": "incomplete HTTP draft is savable",
       "schema": "configuration",
       "input": {
@@ -36,6 +48,7 @@
           "status": "draft",
           "toolsEnabled": 1,
           "publishedVersion": null,
+          "createdAt": "2026-11-01T00:00:00Z",
           "updatedAt": "2026-11-02T00:00:00Z",
           "connection": {
             "status": "not_checked",
@@ -90,6 +103,7 @@
             "status": "draft",
             "toolsEnabled": 1,
             "publishedVersion": null,
+            "createdAt": "2026-11-01T00:00:00Z",
             "updatedAt": "2026-11-02T00:00:00Z",
             "connection": {
               "status": "not_checked",
@@ -199,6 +213,7 @@
           "status": "draft",
           "toolsEnabled": 1,
           "publishedVersion": null,
+          "createdAt": "2026-11-01T00:00:00Z",
           "updatedAt": "2026-11-02T00:00:00Z",
           "connection": {
             "status": "not_checked",
@@ -564,6 +579,7 @@
             "status": "draft",
             "toolsEnabled": 1,
             "publishedVersion": null,
+            "createdAt": "2026-11-01T00:00:00Z",
             "updatedAt": "2026-11-02T00:00:00Z",
             "connection": {
               "status": "not_checked",
@@ -605,6 +621,7 @@
           "status": "draft",
           "toolsEnabled": 1,
           "publishedVersion": null,
+          "createdAt": "2026-11-01T00:00:00Z",
           "updatedAt": "2026-11-02T00:00:00Z",
           "connection": {
             "status": "not_checked",

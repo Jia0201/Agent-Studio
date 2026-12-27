@@ -43,7 +43,7 @@
         {
           "properties": {
             "observation_source": {"const": "official_run_window"},
-            "engine": {"enum": ["agentscope-service-java-2.0.4", "agentscope-service-java-2.0.5"]}
+            "engine": {"enum": ["agentscope-service-java-2.0.5"]}
           }
         },
         {

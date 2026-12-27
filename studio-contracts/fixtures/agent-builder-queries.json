@@ -1,0 +1,25 @@
+{
+  "sessionIndexQuery": {
+    "valid": ["", "?includeHistory=true", "?includeHistory=false", "?includeHistory=false&queuePage=2&queuePageSize=12", "?queuePage=100000&queuePageSize=48"],
+    "invalid": {
+      "INVALID_QUERY": ["?includeHistory=", "?includeHistory", "?includeHistory=False", "?includeHistory=0", "?includeHistory=true%20", "?workspaceId=other", "?page=1"],
+      "INVALID_PAGE_CURSOR": ["?queuePage=0", "?queuePage=100001", "?queuePageSize=13"],
+      "DUPLICATE_QUERY_PARAMETER": ["?includeHistory=true&includeHistory=false", "?queuePage=1&queue%50age=1"]
+    }
+  },
+  "historyQuery": {
+    "valid": ["", "?page=1&pageSize=12", "?page=2&pageSize=24", "?page=100000&pageSize=48"],
+    "invalid": {
+      "INVALID_QUERY": ["?userId=other", "?page=1&includeHistory=false", "?queuePage=1"],
+      "INVALID_PAGINATION": ["?page=0", "?page=100001", "?pageSize=13"],
+      "DUPLICATE_QUERY_PARAMETER": ["?page=1&page=2", "?pageSize=12&page%53ize=12"]
+    }
+  },
+  "debugQuery": {
+    "valid": [""],
+    "invalid": {
+      "INVALID_QUERY": ["?userId=other", "?page=1", "?builder=1"],
+      "DUPLICATE_QUERY_PARAMETER": ["?page=1&page=1"]
+    }
+  }
+}

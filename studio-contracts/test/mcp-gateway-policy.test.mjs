@@ -21,3 +21,16 @@ for (const [path, value] of invalid) {
     assert.equal(validate(input), false);
   });
 }
+
+test('only the global MCP rate may be changed with an explicit revision', () => {
+  const { updates, invalidUpdates } = read('../fixtures/mcp-gateway-policy.json');
+  const { $defs } = read('../schemas/mcp-gateway-policy.v1.schema.json');
+  const check = new Ajv2020().compile($defs.rateLimitUpdate);
+  for (const update of updates) {
+    assert.ok(check(update));
+    const enabled = update.requestsPerSecond > 0;
+    assert.ok(validate({ ...valid, rateLimit: { enabled, ...update } }));
+    assert.ok(!validate({ ...valid, rateLimit: { enabled: !enabled, ...update } }));
+  }
+  for (const update of invalidUpdates) assert.ok(!check(update));
+});

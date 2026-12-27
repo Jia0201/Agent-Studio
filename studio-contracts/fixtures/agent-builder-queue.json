@@ -1,0 +1,49 @@
+{
+  "immediate": {
+    "valid": [
+      {"action":"dispatch","revision":0,"enqueue":{"action":"start","input":"创建客服","mode":"smart","builderDeploymentId":"04b97be7-3e90-49d3-bbe5-32f8f4ce1f09"}},
+      {"action":"dispatch","revision":2,"enqueue":{"action":"message","input":"换成 Pi","fileAccess":true}}
+    ],
+    "invalid": [
+      {"action":"dispatch","revision":0,"enqueue":{"action":"message","input":"跳过首轮"}},
+      {"action":"dispatch","revision":1,"enqueue":{"action":"start","input":"覆盖","mode":"auto","builderDeploymentId":"04b97be7-3e90-49d3-bbe5-32f8f4ce1f09"}},
+      {"action":"dispatch","revision":2,"enqueue":{"action":"remove"}},
+      {"action":"dispatch","revision":2,"enqueue":{"action":"message","input":"覆盖","builderDeploymentId":"04b97be7-3e90-49d3-bbe5-32f8f4ce1f09"}},
+      {"action":"approve","revision":2,"enqueue":{"action":"message","input":"绕过确认"}}
+    ]
+  },
+  "follow": {
+    "valid": [
+      {"action":"follow","runningKey":"qb-6482a8d1-af41-4233-b312-bc2e9c5acb13","waitMs":100000},
+      {"action":"follow","runningKey":"pending_edit","waitMs":5000}
+    ],
+    "invalid": [
+      {"action":"follow","waitMs":1000},
+      {"action":"follow","runningKey":"other/session","waitMs":1000},
+      {"action":"follow","runningKey":"p","waitMs":100001},
+      {"action":"follow","runningKey":"p","waitMs":0},
+      {"action":"follow","runningKey":"p","waitMs":5000,"input":"改动草稿"},
+      {"action":"follow","runningKey":"p","waitMs":5000,"builderDeploymentId":"override"},
+      {"action":"dispatch","runningKey":"p","waitMs":5000}
+    ]
+  },
+  "valid": [
+    {"action":"start","mode":"smart","builderDeploymentId":"04b97be7-3e90-49d3-bbe5-32f8f4ce1f09","input":"创建客服助手"},
+    {"action":"message","input":"换成 Pi","attachments":[{"name":"note.txt","contentBase64":"YQ=="}]},
+    {"action":"remove"},
+    {"action":"retry","previous":"6482a8d1-af41-4233-b312-bc2e9c5acb13"}
+  ],
+  "invalid": [
+    {"action":"start","input":"缺少配置"},
+    {"action":"message","input":"覆盖版本","revision":3},
+    {"action":"message","input":"替换草稿","draft":{}},
+    {"action":"message","input":"   "},
+    {"action":"message","input":"修改权限","mode":"auto"},
+    {"action":"message","input":"替换会话模型","builderDeploymentId":"04b97be7-3e90-49d3-bbe5-32f8f4ce1f09"},
+    {"action":"message","input":"读取文件","attachments":[{"path":"file.txt"}]},
+    {"action":"remove","input":"多余字段"},
+    {"action":"retry","previous":"1-2-3-4-5"},
+    {"action":"retry","previous":null},
+    {"action":"dispatch"}
+  ]
+}

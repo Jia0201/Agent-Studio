@@ -5,18 +5,29 @@
   "required":["action","revision"],
   "additionalProperties":false,
   "properties":{
-    "action":{"enum":["start","message","edit","approve","reject","mode","undo","save"]},
+    "action":{"enum":["start","message","dispatch","edit","approve","reject","mode","undo","save"]},
     "revision":{"type":"integer","minimum":0,"maximum":2147483646},
-    "mode":{"enum":["auto","smart","step"]},
-    "input":{"type":"string","minLength":1,"maxLength":4000,"pattern":"\\S"},
+    "mode":{"$ref":"#/$defs/mode"},
+    "input":{"$ref":"#/$defs/input"},
+    "enqueue":{"$ref":"#/$defs/queueCommand"},
     "fileAccess":{"const":true},
-    "attachments":{"type":"array","maxItems":8,"items":{"type":"object","additionalProperties":false,"required":["name","contentBase64"],"properties":{"name":{"type":"string","minLength":1,"maxLength":128},"contentBase64":{"type":"string","maxLength":1398104}}}},
+    "attachments":{"$ref":"#/$defs/attachments"},
     "builderDeploymentId":{"$ref":"#/$defs/id"},
     "draft":{"$ref":"#/$defs/draft"}
   },
   "if":{"properties":{"action":{"enum":["start","message"]}}},
   "else":{"properties":{"fileAccess":false,"attachments":false}},
+  "allOf":[{
+    "if":{"required":["enqueue"]},
+    "then":{
+      "properties":{"action":{"const":"dispatch"}},
+      "if":{"properties":{"revision":{"const":0}}},
+      "then":{"properties":{"enqueue":{"properties":{"action":{"const":"start"}}}}},
+      "else":{"properties":{"enqueue":{"properties":{"action":{"const":"message"}}}}}
+    }
+  }],
   "oneOf":[
+    {"properties":{"action":{"const":"dispatch"},"input":false,"mode":false,"builderDeploymentId":false},"if":{"properties":{"revision":{"const":0}}},"then":{"properties":{"draft":false}}},
     {"properties":{"action":{"const":"start"},"revision":{"const":0},"input":{"maxLength":500},"draft":false},"required":["input","builderDeploymentId","mode"]},
     {"properties":{"action":{"const":"message"},"revision":{"minimum":1},"builderDeploymentId":false,"mode":false},"required":["input"]},
     {"properties":{"action":{"const":"mode"},"revision":{"minimum":1},"input":false,"draft":false,"builderDeploymentId":false},"required":["mode"]},
@@ -25,6 +36,83 @@
     {"properties":{"action":{"enum":["approve","reject","undo"]},"revision":{"minimum":1},"input":false,"mode":false,"draft":false,"builderDeploymentId":false}}
   ],
   "$defs":{
+    "queryPage":{"type":"string","pattern":"^([1-9][0-9]{0,4}|100000)$","default":"1"},
+    "queryPageSize":{"enum":["12","24","48"],"default":"12"},
+    "sessionIndexQuery":{
+      "type":"object","additionalProperties":false,
+      "properties":{
+        "includeHistory":{"enum":["true","false"],"default":"true"},
+        "queuePage":{"$ref":"#/$defs/queryPage"},
+        "queuePageSize":{"$ref":"#/$defs/queryPageSize"}
+      }
+    },
+    "historyQuery":{
+      "type":"object","additionalProperties":false,
+      "properties":{"page":{"$ref":"#/$defs/queryPage"},"pageSize":{"$ref":"#/$defs/queryPageSize"}}
+    },
+    "debugQuery":{"type":"object","additionalProperties":false},
+    "draftProgress":{
+      "type":"object","additionalProperties":false,"required":["step","at","field"],
+      "properties":{
+        "step":{"const":"draft"},
+        "at":{
+          "type":"string",
+          "pattern":"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]{1,9})?Z$",
+          "not":{"pattern":"-(02-3[01]|(04|06|09|11)-31)T"},
+          "$comment":"February 29 requires a multiple of four, excluding centuries unless divisible by 400.",
+          "if":{"pattern":"-02-29T"},
+          "then":{"pattern":"^([0-9]{2}(0[48]|[2468][048]|[13579][26])|([02468][048]|[13579][26])00)-"}
+        },
+        "field":{"enum":["name","systemPrompt","execution","runtime","deploymentId","a2uiEnabled","a2uiCardIds","skillVersionIds","mcpConnectionIds","knowledgeBindings"]},
+        "members":{"type":"integer","minimum":1,"maximum":15}
+      },
+      "if":{"required":["members"]},"then":{"properties":{"field":{"const":"execution"}}}
+    },
+    "agentStep":{
+      "type":"object","additionalProperties":false,"required":["step","kind","at","seq"],
+      "properties":{
+        "step":{"const":"agent"},
+        "seq":{"type":"string","pattern":"^[1-9][0-9]{0,17}$"},
+        "kind":{"enum":["model_start","model_end","tool_start","tool_end"]},
+        "at":{"type":"string","pattern":"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,9})?Z$"},
+        "tool":{"enum":["studio_read_text","studio_write_text","load_skill_through_path","studio_list_skills","studio_list_mcp","studio_list_prompts","studio_list_models"]},
+        "iteration":{"type":"integer","minimum":1,"maximum":2147483647},
+        "failed":{"type":"boolean"}
+      },
+      "allOf":[
+        {"if":{"properties":{"kind":{"enum":["tool_start","tool_end"]}}},"then":{"required":["tool"]},"else":{"properties":{"tool":false}}},
+        {"if":{"properties":{"kind":{"enum":["model_start","tool_start"]}}},"then":{"properties":{"failed":false}}}
+      ]
+    },
+    "follow":{
+      "type":"object","required":["action","runningKey","waitMs"],"additionalProperties":false,
+      "properties":{
+        "action":{"const":"follow"},
+        "runningKey":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,64}$"},
+        "waitMs":{"type":"integer","minimum":1,"maximum":100000}
+      }
+    },
+    "queueCommand":{
+      "type":"object","required":["action"],"additionalProperties":false,
+      "properties":{
+        "action":{"enum":["start","message","remove","retry"]},
+        "input":{"$ref":"#/$defs/input"},
+        "builderDeploymentId":{"$ref":"#/$defs/id"},
+        "mode":{"$ref":"#/$defs/mode"},
+        "attachments":{"$ref":"#/$defs/attachments"},
+        "fileAccess":{"const":true},
+        "previous":{"$ref":"#/$defs/id"}
+      },
+      "oneOf":[
+        {"properties":{"action":{"const":"start"},"input":{"maxLength":500},"previous":false},"required":["input","builderDeploymentId","mode"]},
+        {"properties":{"action":{"const":"message"},"mode":false,"builderDeploymentId":false,"previous":false},"required":["input"]},
+        {"properties":{"action":{"const":"remove"}},"maxProperties":1},
+        {"properties":{"action":{"const":"retry"}},"required":["previous"],"maxProperties":2}
+      ]
+    },
+    "mode":{"enum":["auto","smart","step"]},
+    "attachments":{"type":"array","maxItems":8,"items":{"type":"object","additionalProperties":false,"required":["name","contentBase64"],"properties":{"name":{"type":"string","minLength":1,"maxLength":128},"contentBase64":{"type":"string","maxLength":1398104}}}},
+    "input":{"type":"string","minLength":1,"maxLength":4000,"pattern":"\\S"},
     "id":{"type":"string","pattern":"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"},
     "ids":{"type":"array","maxItems":32,"uniqueItems":true,"items":{"$ref":"#/$defs/id"}},
     "execution":{
@@ -53,7 +141,7 @@
         "steps": {"anyOf":[{"type":"integer","minimum":1,"maximum":100},{"const":""}]},
         "harnessCompaction": {"type":"object","additionalProperties":false,"required":["triggerMessages"],"properties":{"triggerMessages":{"anyOf":[{"const":0},{"type":"integer","minimum":21,"maximum":4096}]}}},
         "adkCompaction": {"type":"object","additionalProperties":false,"required":["compactionInterval","overlapSize"],"properties":{"compactionInterval":{"type":"integer","minimum":1,"maximum":100},"overlapSize":{"type":"integer","minimum":0,"maximum":99}}},
-        "piCompaction": {"type":"object","additionalProperties":false,"required":["reserveTokens","keepRecentTokens"],"properties":{"reserveTokens":{"type":"integer","minimum":0,"maximum":65535},"keepRecentTokens":{"type":"integer","minimum":0,"maximum":65535}}},
+        "piCompaction": {"type":"object","additionalProperties":false,"required":["reserveTokens","keepRecentTokens"],"properties":{"reserveTokens":{"type":"integer","minimum":0,"maximum":2147483646},"keepRecentTokens":{"type":"integer","minimum":0,"maximum":2147483646}}},
         "replans": {"anyOf":[{"type":"integer","minimum":0,"maximum":20},{"const":""}]},
         "parallelism": {"anyOf":[{"type":"integer","minimum":1,"maximum":8},{"const":""}]},
         "rounds": {"anyOf":[{"type":"integer","minimum":1,"maximum":10},{"const":""}]},
@@ -63,7 +151,7 @@
     },
     "draft":{
       "type":"object","additionalProperties":false,
-      "required":["name","deploymentId","systemPrompt","skillVersionIds","mcpConnectionIds","memoryResourceIds"],
+      "required":["name","deploymentId","systemPrompt","skillVersionIds","mcpConnectionIds"],
       "properties":{
         "runtime":{"enum":["agentscope","pi","google-adk"]},
         "name":{"type":"string","maxLength":80},
@@ -73,6 +161,8 @@
         "knowledgeBindings":{"type":"array","maxItems":8,"uniqueItems":true,"items":{"type":"object","required":["id","revision"],"additionalProperties":false,"properties":{"id":{"type":"string","pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},"revision":{"type":"string","pattern":"^[1-9][0-9]{0,18}$"}}}},
         "mcpConnectionIds":{"$ref":"#/$defs/ids"},
         "memoryResourceIds":{"$ref":"#/$defs/ids","maxItems":8},
+        "a2uiEnabled":{"type":"boolean"},
+        "a2uiCardIds":{"type":"array","maxItems":12,"uniqueItems":true,"items":{"$ref":"#/$defs/id"}},
         "execution":{"$ref":"#/$defs/execution"}
       }
     }

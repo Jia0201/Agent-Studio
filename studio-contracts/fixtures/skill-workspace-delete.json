@@ -1,0 +1,4 @@
+{
+  "valid": { "ok": true },
+  "invalid": [{}, { "ok": false }, { "ok": "true" }, { "ok": true, "ownerId": "other" }]
+}

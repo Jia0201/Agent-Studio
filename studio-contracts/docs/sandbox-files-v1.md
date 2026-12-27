@@ -35,6 +35,8 @@
 | `/api/mobile/experience-channel/runs` | `/api/mobile/experience-channel/agent-session-files` |
 | `/agent/chat_stream/{spaceId}/{applicationId}` | `/agent/chat_stream/{spaceId}/{applicationId}/agent-session-files` |
 
+手机端按需读取文件能力。普通文字省略 `fileAccess` 和 `attachments`。选择附件时附带文件并开启本轮文件能力，移除最后一个附件后恢复纯文本。无附件时可在回形针菜单选择「本轮生成文件」，仅该次提交带 `fileAccess:true`。发送成功或切换会话后清除选择。明确拒绝时保留选择，未知结果的核对沿用原请求。
+
 直接 GET 前缀返回 `{enabled,scriptFiles}`。追加 `/{sessionId}/{runId}/{fileId}` 下载二进制附件，禁止查询参数、路径别名和跨渠道访问。移动入口重新验证当前消费者和会话绑定，体验入口同时验证原发布授权，外部 API 限定原 API Key 和应用。下载响应使用 `attachment`、`nosniff` 和私有禁止缓存策略。
 
 发布体验的受理响应保留固定的 `applicationVersionId`，`receipt.studio.requestKey` 对应客户端提交的原始幂等键。透传执行端提供的 `receipt.inputEventSeq` 和 `receipt.inputEventId`，缺失时不推测。各渠道 Run 和外部 SSE 终态仅附带 `attachments`、`generatedFiles` 元数据，不包含文件字节或宿主路径。

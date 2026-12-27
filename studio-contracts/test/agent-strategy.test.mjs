@@ -12,18 +12,26 @@ for (const sample of cases)
   });
 test('the builder model proposes only scoped references and no commands', () => {
   const propose = new Ajv2020({strict:false}).compile(load('schemas/agent-builder-plan.v1.schema.json'));
-  const member = {name:'审核',role:'复核证据',id:'reviewer',deploymentId:'model2'};
+  const member = {name:'审核',role:'复核证据',id:'reviewer',deploymentId:'00000000-0000-4000-8000-000000000002'};
   const valid = execution => propose({reply:'调整',changes:{execution}});
   assert.ok(valid({mode:'plan',members:[member]}));
   assert.equal(valid({members:[{...member,deploymentId:'external'}]}),false);
   assert.equal(valid({resources:{skill:[]}}),false);
   assert.equal(valid({autoApprove:true}),false);
-  assert.ok(valid({modelRoles:{decisionType:'llm',decisionDeploymentId:'model2',orchestrationDeploymentId:'model1'}}));
+  // Role pins are a frozen compatibility field. The builder cannot propose them.
+  assert.equal(valid({modelRoles:{decisionType:'llm',decisionDeploymentId:member.deploymentId,
+    orchestrationDeploymentId:member.deploymentId}}),false);
   assert.equal(valid({modelRoles:{decisionType:'jev',decisionDeploymentId:'model3'}}),false);
   assert.equal(valid({modelRoles:{decisionType:'llm',decisionDeploymentId:'decision1'}}),false);
   assert.equal(valid({modelRoles:{decisionType:'jev'}}),false);
   const draft = load('schemas/agent-builder.v1.schema.json').$defs.execution;
   for (const [key, definition] of Object.entries(schema.$defs.execution.properties)) {
+    if (key === 'nativeExecution') {
+      assert.equal(definition.const, true);
+      assert.equal(draft.properties[key], undefined);
+      assert.equal(valid({nativeExecution:true}), false);
+      continue;
+    }
     if (key === 'modelRoles') {
       const {decisionPin,orchestrationPin,...editable} = definition.properties;
       assert.deepEqual(decisionPin,{$ref:'#/$defs/modelPin'});
@@ -51,9 +59,16 @@ test('the execution pin carries the same policy and only the frozen root targets
   const pin = load('schemas/model-pin.v1.schema.json').properties.studioExecution;
   const {entryMemberKey, allowTargets, ...policy} = pin.properties;
   // The managed Service pin must never carry settings meant for a different runner.
-  const {harnessCompaction, adkCompaction, piCompaction, modelRoles, ...managed} = schema.$defs.execution.properties;
+  const {harnessCompaction, adkCompaction, piCompaction, modelRoles, nativeExecution, ...managed} = schema.$defs.execution.properties;
   assert.deepEqual(policy, managed);
   assert.deepEqual(pin.required,[...schema.$defs.execution.required,'entryMemberKey','allowTargets']);
   assert.equal(allowTargets.uniqueItems, true);
   assert.deepEqual(entryMemberKey,schema.$defs.key);
+});
+
+test('execution completion checks accept bounded delivery conditions only', () => {
+  const check = new Ajv2020({strict:true}).compile({$defs:schema.$defs, ...schema.properties.completionPolicy});
+  const fixtures = load('fixtures/completion-policy-v1.json');
+  for (const policy of fixtures.valid) assert.ok(check(policy));
+  for (const policy of fixtures.invalid) assert.equal(check(policy), false);
 });

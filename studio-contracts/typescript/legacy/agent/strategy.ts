@@ -24,7 +24,7 @@ export const agentExecutionSchema = z.object({
     compactionInterval: z.number().int().min(1).max(100), overlapSize: z.number().int().min(0).max(99),
   }).strict().optional(),
   piCompaction: z.object({
-    reserveTokens: z.number().int().min(0).max(65535), keepRecentTokens: z.number().int().min(0).max(65535),
+    reserveTokens: z.number().int().min(0).max(2147483646), keepRecentTokens: z.number().int().min(0).max(2147483646),
   }).strict().optional(),
   replans: executionNumber(0, 20), parallelism: executionNumber(1, 8), rounds: executionNumber(1, 10),
 }).strict();

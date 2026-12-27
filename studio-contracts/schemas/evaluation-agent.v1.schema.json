@@ -7,6 +7,31 @@
     "run": {"type":"string","pattern":"^[A-Za-z0-9_.:@-]{1,128}$"},
     "text": {"type":"string","maxLength":4000,"pattern":"\\S"},
     "ratio": {"type":"number","minimum":0,"maximum":1},
+    "offline_experiment": {
+      "type":"object","additionalProperties":false,
+      "anyOf":[{"required":["suite_id"]},{"required":["suite_version_id"]}],
+      "dependentRequired":{"baseline_target":["baseline_version_id"]},
+      "properties":{
+        "suite_id":{"$ref":"#/$defs/id"},
+        "suite_version_id":{"$ref":"#/$defs/id"},
+        "name":{"$ref":"#/$defs/text"},
+        "trials":{"type":"integer","minimum":1,"maximum":20},
+        "emit_to_observability":{"type":"boolean"},
+        "candidate_version_id":{"$ref":"#/$defs/run"},
+        "baseline_version_id":{"$ref":"#/$defs/run"},
+        "candidate_target":{"$ref":"#/$defs/offline_target"},
+        "baseline_target":{"$ref":"#/$defs/offline_target"}
+      }
+    },
+    "offline_target": {
+      "type":"object","additionalProperties":false,"required":["runner"],
+      "properties":{
+        "runner":{"enum":["local_simulator","trace_replay"]},
+        "simulated_profile":{"enum":["balanced","strict","regressed","unsafe"]}
+      },
+      "if":{"required":["simulated_profile"]},
+      "then":{"properties":{"runner":{"const":"local_simulator"}}}
+    },
     "approval": {
       "type":"object","required":["suite_id","suite_version_id"],"additionalProperties":false,
       "properties":{"suite_id":{"$ref":"#/$defs/id"},"suite_version_id":{"$ref":"#/$defs/id"}}
@@ -18,8 +43,40 @@
         "suite_id":{"$ref":"#/$defs/id"},"suite_version_id":{"$ref":"#/$defs/id"},
         "candidate_version_id":{"$ref":"#/$defs/uuid"},"baseline_version_id":{"$ref":"#/$defs/uuid"},
         "judge_deployment_id":{"$ref":"#/$defs/uuid"},"trials":{"type":"integer","minimum":1,"maximum":5},
-        "confirmed_run_count":{"type":"integer","minimum":1,"maximum":50}
+        "confirmed_run_count":{"type":"integer","minimum":1,"maximum":2147483647},
+        "confirmed_turn_count":{"type":"integer","minimum":1,"maximum":2147483647},
+        "context_mode":{"enum":["continue","single"]}
       }
+    },
+    "knowledgeSuite":{
+      "type":"object","additionalProperties":false,"required":["name","base_id","cases"],
+      "properties":{
+        "name":{"type":"string","pattern":"\\S","maxLength":120},"base_id":{"$ref":"#/$defs/uuid"},
+        "cases":{"type":"array","minItems":1,"items":{"type":"object","additionalProperties":false,
+          "required":["input","expected_text"],"properties":{
+            "input":{"type":"string","pattern":"\\S","maxLength":500},"expected_text":{"$ref":"#/$defs/text"}
+          }}}
+      }
+    },
+    "checkJob":{
+      "type":"object","additionalProperties":false,"required":["kind","suite_id","revision","confirmed_run_count"],
+      "properties":{
+        "kind":{"enum":["skill","knowledge"]},"suite_id":{"$ref":"#/$defs/id"},
+        "revision":{"type":"integer","minimum":1,"maximum":2147483647},
+        "confirmed_run_count":{"type":"integer","minimum":1,"maximum":2147483647}
+      }
+    },
+    "contextQueries":{"type":"array","maxItems":20,"items":{"$ref":"#/$defs/text"}},
+    "batch":{
+      "type":"object","additionalProperties":false,"required":["id","offset","count","total"],
+      "properties":{
+        "id":{"$ref":"#/$defs/uuid"},"offset":{"type":"integer","minimum":0,"maximum":2147483647},
+        "count":{"type":"integer","minimum":1,"maximum":2147483647},"total":{"type":"integer","minimum":1,"maximum":2147483647}
+      }
+    },
+    "assemble":{
+      "type":"object","additionalProperties":false,"required":["id","parts"],
+      "properties":{"id":{"$ref":"#/$defs/uuid"},"parts":{"type":"array","minItems":1,"items":{"$ref":"#/$defs/id"}}}
     },
     "sample": {
       "type":"object","required":["input","expected_text","rubrics"],"additionalProperties":false,
@@ -35,6 +92,7 @@
       "required":["stage","deployment_id","scenario","criteria","count","materials"],
       "properties":{
         "stage":{"enum":["seed","expand"]},"deployment_id":{"$ref":"#/$defs/uuid"},
+        "conversation_id":{"$ref":"#/$defs/uuid"},
         "scenario":{"$ref":"#/$defs/text"},"criteria":{"$ref":"#/$defs/text"},
         "count":{"type":"integer","minimum":1,"maximum":20},
         "materials":{"type":"array","maxItems":6,"items":{
@@ -67,6 +125,10 @@
             "trace_id":{"$ref":"#/$defs/run"},"output_text":{"type":"string","pattern":"\\S","maxLength":32768},
             "latency_ms":{"type":"number","minimum":0},"total_tokens":{"type":"integer","minimum":0},
             "cost_usd":{"type":"number","minimum":0},"outcome":{"type":"object"},
+            "context_turns":{"type":"array","maxItems":20,"items":{
+              "type":"object","additionalProperties":false,"required":["input","output_text","run_id"],
+              "properties":{"input":{"$ref":"#/$defs/text"},"output_text":{"type":"string","minLength":1,"maxLength":32768},"run_id":{"$ref":"#/$defs/run"}}
+            }},
             "tool_calls":{"type":"array","maxItems":128,"items":{
               "type":"object","additionalProperties":false,"required":["name","status","arguments"],
               "properties":{"name":{"type":"string","minLength":1,"maxLength":256},"status":{"type":"string"},"arguments":{"type":"object"}}
@@ -91,7 +153,8 @@
         "suite_id":{"$ref":"#/$defs/id"},"suite_version_id":{"$ref":"#/$defs/id"},
         "candidate_version_id":{"$ref":"#/$defs/uuid"},"baseline_version_id":{"$ref":"#/$defs/uuid"},
         "judge_deployment_id":{"$ref":"#/$defs/uuid"},"trials":{"type":"integer","minimum":1,"maximum":5},
-        "observations":{"type":"array","minItems":1,"maxItems":50,"items":{"$ref":"#/$defs/observation"}}
+        "batch":{"$ref":"#/$defs/batch"},"context_mode":{"enum":["continue","single"]},
+        "observations":{"type":"array","minItems":1,"items":{"$ref":"#/$defs/observation"}}
       }
     }
   }

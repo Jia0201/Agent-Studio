@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Skill generation receipt evidence (subset of the JSON or SSE result)",
+  "type": "object",
+  "$defs": {
+    "agentStep":{
+      "type":"object","additionalProperties":false,"required":["step","kind","at","seq"],
+      "properties":{
+        "step":{"const":"agent"},
+        "seq":{"type":"string","pattern":"^[1-9][0-9]{0,17}$"},
+        "kind":{"enum":["model_start","model_end","tool_start","tool_end"]},
+        "at":{"type":"string","pattern":"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,9})?Z$"},
+        "tool":{"enum":["studio_read_text","studio_write_text","load_skill_through_path"]},
+        "iteration":{"type":"integer","minimum":1,"maximum":2147483647},
+        "failed":{"type":"boolean"}
+      },
+      "allOf":[
+        {"if":{"properties":{"kind":{"enum":["tool_start","tool_end"]}}},"then":{"required":["tool"]},"else":{"properties":{"tool":false}}},
+        {"if":{"properties":{"kind":{"enum":["model_start","tool_start"]}}},"then":{"properties":{"failed":false}}}
+      ]
+    }
+  },
+  "required":["environment","runner","agentSteps","records","tools","scripts"],
+  "properties": {
+    "environment":{"enum":["execution","sandbox"]},
+    "runner":{"const":"harness"},
+    "mode": {"enum":["auto","smart","step"]},
+    "state": {"enum":["answered","pending","applied","approved","rejected"]},
+    "document": {"type":"object"},
+    "pendingDocument": {"type":"object"},
+    "agentSteps": {"type":"array","items":{"$ref":"#/$defs/agentStep"}},
+    "records": {
+      "type": "array", "minItems": 6, "maxItems": 12,
+      "allOf":[
+        {"contains":{"properties":{"step":{"const":"accepted"}}},"maxContains":1},
+        {"contains":{"properties":{"step":{"const":"runtime"}}},"maxContains":1},
+        {"contains":{"properties":{"step":{"const":"submitted"}}},"maxContains":1},
+        {"contains":{"properties":{"step":{"const":"reply"}}},"maxContains":1},
+        {"contains":{"properties":{"step":{"enum":["sandbox_closed","session_retained"]}}},"maxContains":1},
+        {"contains":{"properties":{"step":{"const":"validated"}}},"maxContains":1}
+      ],
+      "items": {
+        "type": "object", "required": ["step","at"], "additionalProperties":false,
+        "properties": {
+          "step": {"enum":["accepted","context","runtime","submitted","model","load_skill","read_text","write_text","reply","sandbox_closed","session_retained","exported","validated"]},
+          "at":{"$ref":"#/$defs/agentStep/properties/at"},
+          "environment":{"enum":["execution","sandbox"]}, "runner":{"const":"harness"},
+          "materials":{"type":"integer","minimum":0,"maximum":6},
+          "files":{"type":"integer","minimum":0,"maximum":128}
+        },
+        "allOf":[
+          {"if":{"properties":{"step":{"const":"runtime"}}},"then":{"required":["environment","runner"]},
+            "else":{"properties":{"environment":false,"runner":false}}},
+          {"if":{"properties":{"step":{"const":"context"}}},"then":{"required":["materials","files"]},
+            "else":{"properties":{"materials":false,"files":false}}}
+        ]
+      }
+    },
+    "tools": {"type":"array","uniqueItems":true,"items":{"enum":["load_skill_through_path","studio_read_text","studio_write_text"]}},
+    "scripts": {"type":"array","maxItems":0}
+  },
+  "allOf": [
+    {
+      "if":{"properties":{"environment":{"const":"execution"}}},
+      "then":{"properties":{"records":{"items":{"properties":{"environment":{"const":"execution"}}}}}},
+      "else":{"properties":{"records":{"items":{"properties":{"environment":{"const":"sandbox"}}}}}}
+    },
+    {
+      "if":{"properties":{"agentSteps":{"contains":{"properties":{"kind":{"enum":["model_start","model_end"]}}}}}},
+      "then":{"properties":{"records":{"contains":{"properties":{"step":{"const":"model"}}}}}}
+    },
+    {
+      "if":{"properties":{"agentSteps":{"contains":{"required":["tool"],"properties":{"tool":{"const":"load_skill_through_path"}}}}}},
+      "then":{"properties":{"tools":{"contains":{"const":"load_skill_through_path"}}}}
+    },
+    {
+      "if":{"properties":{"agentSteps":{"contains":{"required":["tool"],"properties":{"tool":{"const":"studio_read_text"}}}}}},
+      "then":{"properties":{"tools":{"contains":{"const":"studio_read_text"}}}}
+    },
+    {
+      "if":{"properties":{"agentSteps":{"contains":{"required":["tool"],"properties":{"tool":{"const":"studio_write_text"}}}}}},
+      "then":{"properties":{"tools":{"contains":{"const":"studio_write_text"}}}}
+    },
+    {
+      "if": {"anyOf":[{"required":["mode"]},{"required":["state"]},{"required":["pendingDocument"]}]},
+      "then": {
+        "required":["mode","state"],
+        "oneOf":[
+          {"properties":{"state":{"const":"answered"},"document":false,"pendingDocument":false}},
+          {"properties":{"state":{"const":"applied"},"mode":{"enum":["auto","smart"]},"pendingDocument":false},"required":["document"]},
+          {"properties":{"state":{"const":"pending"},"mode":{"enum":["smart","step"]}},"required":["pendingDocument"]},
+          {"properties":{"state":{"const":"approved"},"mode":{"enum":["smart","step"]},"pendingDocument":false},"required":["document"]},
+          {"properties":{"state":{"const":"rejected"},"mode":{"enum":["smart","step"]},"pendingDocument":false}}
+        ],
+        "if":{"properties":{"mode":{"const":"step"},"state":{"enum":["pending","rejected"]}}},
+        "then":{"properties":{"document":false}}
+      }
+    },
+    {
+      "if": {"required":["records"],"properties":{"records":{"contains":{"properties":{"step":{"const":"load_skill"}}}}}},
+      "then": {"required":["tools"],"properties":{"tools":{"contains":{"const":"load_skill_through_path"}}}},
+      "else": {"properties":{"tools":{"not":{"contains":{"const":"load_skill_through_path"}}}}}
+    },
+    {
+      "if": {"required":["tools"],"properties":{"tools":{"contains":{"const":"studio_read_text"}}}},
+      "then": {"required":["records"],"properties":{"records":{"contains":{"properties":{"step":{"const":"read_text"}}}}}}
+    },
+    {
+      "if": {"required":["tools"],"properties":{"tools":{"contains":{"const":"studio_write_text"}}}},
+      "then": {"required":["records"],"properties":{"records":{"contains":{"properties":{"step":{"const":"write_text"}}}}}}
+    },
+    {
+      "if": {"required":["tools","records"],"properties":{"records":{"contains":{"properties":{"step":{"const":"read_text"}}}}}},
+      "then": {"properties":{"tools":{"contains":{"const":"studio_read_text"}}}}
+    },
+    {
+      "if": {"required":["tools","records"],"properties":{"records":{"contains":{"properties":{"step":{"const":"write_text"}}}}}},
+      "then": {"properties":{"tools":{"contains":{"const":"studio_write_text"}}}}
+    }
+  ]
+}

@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/delta",
+  "$defs": {
+    "sessionId": {"anyOf": [{"$ref": "#/$defs/id"}, {"type": "string", "pattern": "^exec_[a-f0-9]{32}$"}]},
+    "id": {"type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},
+    "sequence": {"type": "string", "pattern": "^[1-9][0-9]{0,17}$"},
+    "file": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "name", "size", "sha256"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"}, "name": {"type": "string"},
+        "size": {"type": "integer", "minimum": 0}, "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+      }
+    },
+    "state": {
+      "type": "object", "additionalProperties": false,
+      "required": ["sessionId", "runId", "nextCursor", "run"],
+      "properties": {
+        "sessionId": {"$ref": "#/$defs/sessionId"},
+        "runId": {"$ref": "#/$defs/id"},
+        "nextCursor": {"$ref": "#/$defs/sequence"},
+        "run": {
+          "type": "object", "required": ["id", "sessionId", "status"], "additionalProperties": false,
+          "dependentSchemas": {
+            "failureReason": {"properties": {"status": {"const": "failed"}}}
+          },
+          "properties": {
+            "id": {"$ref": "#/$defs/id"}, "sessionId": {"$ref": "#/$defs/sessionId"},
+            "status": {"enum": ["running", "waiting_input", "waiting_tool_confirmation", "cancel_requested", "succeeded", "failed", "cancelled", "timed_out", "unknown"]},
+            "createdAt": {"type": "string"}, "lastSequence": {"$ref": "#/$defs/sequence"},
+            "failureReason": {"enum":["timeout","approval_timeout","stalled","unconfirmed","incomplete","context","model"]},
+            "result": {"oneOf": [{"type": "null"}, {
+              "type": "object", "additionalProperties": false, "required": ["text"],
+              "properties": {"text": {"type": "string"}}
+            }]},
+            "attachments": {"type": "array", "items": {"$ref": "#/$defs/file"}},
+            "generatedFiles": {"type": "array", "items": {"$ref": "#/$defs/file"}},
+            "scriptApproval": {
+              "type": "object", "additionalProperties": false,
+              "required": ["approvalId", "language", "inputSha256", "expiresAt"],
+              "properties": {
+                "approvalId": {"$ref": "#/$defs/id"}, "language": {"type": "string"},
+                "inputSha256": {"type": "string"}, "expiresAt": {"type": "string"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "delta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "eventId", "eventType", "runId", "eventSequence", "occurredAt", "payload"],
+      "properties": {
+        "schemaVersion": {"const": "agent-event/0.1.0"},
+        "eventId": {"type": "string", "minLength": 1, "maxLength": 128},
+        "eventType": {"const": "agent.output.delta"},
+        "runId": {"$ref": "#/$defs/id"},
+        "eventSequence": {"$ref": "#/$defs/sequence"},
+        "occurredAt": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?Z$"},
+        "payload": {
+          "type": "object", "additionalProperties": false,
+          "required": ["reply_id", "delta"],
+          "properties": {
+            "reply_id": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "\\S"},
+            "delta": {"type": "string", "minLength": 1, "maxLength": 65536}
+          }
+        }
+      }
+    }
+  }
+}

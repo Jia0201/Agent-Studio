@@ -1,7 +1,7 @@
 // A small DOM adapter shared by the two A2UI hosts. Only the Studio extension
 // is painted here. The Basic catalog still owns all controls and events.
 import { z } from 'zod';
-import { a2uiCardDesignSchema } from './a2ui.ts';
+import { a2uiCardDesignSchema, type A2uiElementStyle } from './a2ui.ts';
 import { cardArtwork } from './a2ui-artwork.ts';
 
 export { cardArtwork };
@@ -193,9 +193,175 @@ interface DataSource {
   subscribe(path: string, change: (value: unknown) => void): { value: unknown; unsubscribe(): void };
 }
 
+const shadows = {
+  none: 'none',
+  soft: '0 3px 12px #10244213',
+  raised: '0 10px 26px -4px #10244229, 0 2px 5px #1024420d',
+};
+
+// Pick foreground by the less legible end of the gradient when no ink was specified.
+function luminance(hex: string) {
+  const [r, g, b] = [1, 3, 5].map(index => {
+    const channel = parseInt(hex.slice(index, index + 2), 16) / 255;
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  return r * 0.2126 + g * 0.7152 + b * 0.0722;
+}
+
+function inkFor(from: string, to = from) {
+  const a = luminance(from), b = luminance(to);
+  const white = 1.05 / (Math.max(a, b) + 0.05);
+  const black = (Math.min(a, b) + 0.05) / 0.05;
+  return white >= black ? '#ffffff' : '#000000';
+}
+
+// Only explicit, validated fields are mapped to CSS. Never pass the design through
+// as a style object, selector, or stylesheet. The SDK keeps its own event handlers.
+function paint(node: HTMLElement, value: A2uiElementStyle, kind: string, shell = false) {
+  const { background, gradientTo, radius, shadow, borderColor, padding, align, gap, fontSize, fontWeight } = value;
+  const style = node.style;
+  const fill = background ?? gradientTo;
+  const ink = value.color ?? (fill && inkFor(fill, gradientTo));
+  if (fill) style.background = background && gradientTo
+    ? `linear-gradient(${value.angle ?? 135}deg, ${background}, ${gradientTo})` : fill;
+  if (ink) {
+    style.color = ink;
+    style.setProperty('--a2ui-text-color-text', ink);
+    style.setProperty('--a2ui-text-caption-color', ink);
+    style.setProperty('--a2ui-icon-color', ink);
+    if (kind === 'Button') {
+      style.setProperty('--a2ui-color-on-primary', ink);
+      style.setProperty('--a2ui-color-on-secondary', ink);
+    }
+    if (kind === 'Hero') {
+      style.setProperty('--sv-ink', ink);
+      style.setProperty('--sv-secondary', ink);
+      node.dataset.svInk = '';
+    }
+  }
+  if (!shell) {
+    if (radius !== undefined) {
+      style.borderRadius = radius + 'px';
+      // Full-bleed child backgrounds must follow the Card's outer corners.
+      if (kind === 'Card' && radius > 0) style.overflow = 'clip';
+    }
+    if (shadow) style.boxShadow = shadows[shadow];
+    if (borderColor) style.border = '1px solid ' + borderColor;
+  } else {
+    // The hero and body share a single outer frame, including its rounded corners.
+    style.borderRadius = '0';
+  }
+  if (padding !== undefined) style.padding = padding + 'px';
+  if (gap !== undefined) {
+    style.gap = gap + 'px';
+    if (kind === 'Hero') style.setProperty('--sv-copy-gap', gap + 'px');
+    if (kind === 'Card') node.dataset.svGap = '';
+  }
+  if (align) {
+    style.textAlign = align;
+    if (kind === 'Row' || kind === 'Column') {
+      const flex = { left: 'flex-start', center: 'center', right: 'flex-end' };
+      style.setProperty(kind === 'Row' ? 'justify-content' : 'align-items', flex[align]);
+    }
+  }
+  if (fontSize !== undefined) {
+    style.fontSize = fontSize + 'px';
+    for (const size of ['xs', 's', 'm', 'l', 'xl', '2xl']) style.setProperty('--a2ui-font-size-' + size, fontSize + 'px');
+    if (kind === 'Icon') style.setProperty('--a2ui-icon-size', fontSize + 'px');
+    if (kind === 'Hero') node.dataset.svSize = '';
+  }
+  if (fontWeight !== undefined) {
+    style.fontWeight = String(fontWeight);
+    node.dataset.svWeight = '';
+  }
+  if (kind === 'Text' && (align || fill || padding !== undefined || borderColor)) style.display = 'block';
+  if (kind === 'Row' || kind === 'Column') {
+    style.minWidth = '0';
+    style.boxSizing = 'border-box';
+  }
+}
+
+type BasicElement = HTMLElement & {
+  node?: { componentId: string; type: string };
+  context?: { componentModel?: { id: string; type: string } };
+  updateComplete?: Promise<boolean>;
+  addController?: (controller: { hostUpdated(): void }) => void;
+};
+
+function componentId(element: BasicElement) {
+  return element.node?.componentId ?? element.context?.componentModel?.id;
+}
+
+function paintComponent(element: BasicElement, style: A2uiElementStyle, hasHeader: boolean) {
+  const kind = element.node?.type ?? element.context?.componentModel?.type;
+  if (!kind) return;
+  const target = kind === 'TextField' ? element.querySelector(':scope > input, :scope > textarea')
+    : ['Card', 'Text', 'Button', 'List', 'Tabs', 'Image', 'Divider'].includes(kind)
+      ? element.firstElementChild : element;
+  if (!(target instanceof HTMLElement)) return;
+  // Lit can reuse an existing node for another tab with the same tag. Preserve
+  // SDK-owned flex weights and any styles it updates independently of the paint.
+  const prior = new Map(Array.from(target.style, key => [key, target.style.getPropertyValue(key)] as const));
+  paint(target, style, kind, hasHeader && kind === 'Card' && componentId(element) === 'root');
+  const changed = Array.from(target.style).filter(key => target.style.getPropertyValue(key) !== prior.get(key));
+  return () => {
+    for (const key of changed) target.style.setProperty(key, prior.get(key) ?? '');
+    delete target.dataset.svWeight;
+    delete target.dataset.svGap;
+  };
+}
+
+/** The Basic catalog uses light DOM. Its flex containers own their own layout,
+ * while leaf components render a semantic child (notably Text is display:contents).
+ * Subscribe on one surface so repeated template rows and late tab contents work. */
+export function bindComponentStyles(raw: unknown, connectedEvent: string) {
+  const styles = a2uiCardDesignSchema.safeParse(raw).data?.styles ?? {};
+  return (host: HTMLDivElement | null) => {
+    if (!host) return;
+    let active = true;
+    const seen = new WeakSet<BasicElement>();
+    function connect(element: BasicElement) {
+      if (!element.localName.startsWith('a2ui-') || element.closest('.studio-card') !== host) return;
+      if (seen.has(element) || !componentId(element)) return;
+      seen.add(element);
+      let previous: string | undefined;
+      let restore: (() => void) | undefined;
+      const apply = () => {
+        const id = componentId(element);
+        if (!active || !id || id === previous) return;
+        previous = id;
+        restore?.();
+        restore = undefined;
+        element.dataset.studioComponentId = id;
+        if (!Object.hasOwn(styles, id)) return;
+        // The connection event may precede the initial Lit render.
+        Promise.resolve(element.updateComplete).then(() => {
+          if (!active || componentId(element) !== id || element.closest('.studio-card') !== host) return;
+          const hasHeader = !!host?.querySelector(':scope > .sv-hero:not(:empty)');
+          if (id !== 'hero' || !hasHeader) restore = paintComponent(element, styles[id], hasHeader);
+        }, () => { /* The SDK reports component errors through Surface.onError. */ });
+      };
+      apply();
+      if (element.closest('[role=tabpanel]')) element.addController?.({ hostUpdated: apply });
+    }
+    const connected = (event: Event) => {
+      const element = event.composedPath()[0];
+      if (element instanceof HTMLElement) connect(element);
+    };
+    host.addEventListener(connectedEvent, connected);
+    // A ref can mount after the root's first connection, including React StrictMode.
+    host.querySelectorAll<BasicElement>('*').forEach(connect);
+    return () => {
+      active = false;
+      host.removeEventListener(connectedEvent, connected);
+    };
+  };
+}
+
 /** Bind once per surface, independently of React render cycles and A2UI form edits. */
 export function bindCardVisual(raw: unknown, model: DataSource) {
-  const visual = a2uiCardDesignSchema.safeParse(raw).data?.visual;
+  const design = a2uiCardDesignSchema.safeParse(raw).data;
+  const visual = design?.visual;
   if (!visual) return;
   return (node: HTMLDivElement | null) => {
     if (!node) return;
@@ -217,12 +383,19 @@ export function bindCardVisual(raw: unknown, model: DataSource) {
     }
     const subscription = model.subscribe('/studioVisual', draw);
     draw(subscription.value);
+    node.dataset.studioComponentId = 'hero';
+    if (design.styles?.hero) paint(node, design.styles.hero, 'Hero');
     return () => subscription.unsubscribe();
   };
 }
 
 export function artworkStyle(design: unknown, variables: Record<string, string>) {
-  const visual = a2uiCardDesignSchema.safeParse(design).data?.visual;
+  const card = a2uiCardDesignSchema.safeParse(design).data;
+  const visual = card?.visual;
+  const root = card?.styles?.root;
+  if (root?.radius !== undefined) variables['--sv-shell-radius'] = root.radius + 'px';
+  if (root?.borderColor) variables['--sv-shell-border'] = root.borderColor;
+  if (root?.shadow) variables['--sv-shell-shadow'] = shadows[root.shadow];
   if (visual && visual !== 'progress' && visual !== 'bars' && visual !== 'plain' && visual !== 'trend') {
     variables['--sv-art'] = cardArtwork(visual, variables['--a2ui-color-primary'], variables['--a2ui-color-accent']);
   }

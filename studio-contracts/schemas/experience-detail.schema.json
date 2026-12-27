@@ -139,10 +139,7 @@
           "pattern": "^[0-9a-f]{64}$"
         },
         "accessMode": {
-          "enum": [
-            "public",
-            "customer"
-          ]
+          "const": "public"
         },
         "embedOrigins": {
           "type": "array",
@@ -197,6 +194,11 @@
                   ],
                   "format": "uuid"
                 },
+                "iconAssetId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
                 "style": {
                   "enum": [
                     "chatgpt",
@@ -231,8 +233,11 @@
                 "showHistory": {
                   "type": "boolean"
                 },
+                "inputsVersion": {
+                  "const": 1
+                },
                 "showAttachments": {
-                  "const": false
+                  "type": "boolean"
                 },
                 "showVoice": {
                   "const": false

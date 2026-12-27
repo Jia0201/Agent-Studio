@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Arguments of one approved offline code tool",
+  "type": "object",
+  "required": ["toolArguments"],
+  "properties": {
+    "toolArguments": { "type": "object", "description": "At most 16384 bytes as compact UTF-8 JSON" }
+  },
+  "additionalProperties": false
+}

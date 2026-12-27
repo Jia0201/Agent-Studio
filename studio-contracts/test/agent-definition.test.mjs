@@ -27,3 +27,20 @@ test('application and member icons share the same builtins in saved definitions 
     assert.ok(validate({kind: 'upload', assetId: '90b20db3-35d3-4083-8bb2-8a22091b3676'}));
   }
 });
+
+test('member input budgets are separate from generation settings and supported in application templates', () => {
+  const read = file => JSON.parse(readFileSync(new URL('../schemas/' + file, import.meta.url)));
+  const member = read('agent-definition.v1.schema.json').$defs.member.properties;
+  const template = read('legacy-application-template.schema.json').properties.definition.properties.members.items.properties;
+  const ajv = new Ajv2020({strict: true});
+  assert.ok(member.maxInputTokens);
+  assert.deepEqual(member.maxInputTokens, read('model-pin.v1.schema.json').properties.maxInputTokens);
+  assert.deepEqual(member.maxInputTokens, template.maxInputTokens);
+  const budget = ajv.compile(member.maxInputTokens);
+  assert.ok(budget(1) && budget(2147483647));
+  for (const value of [0, -1, 2.5, 2147483648, null, '120']) assert.ok(!budget(value));
+  const sampling = ajv.compile(member.parameters);
+  assert.ok(sampling({temperature:0, top_k:0, top_p:0.8, max_tokens:256}));
+  for (const value of [-1, 1.5, 1000001, '5']) assert.ok(!sampling({top_k:value}));
+  assert.ok(!sampling({maxInputTokens:512}));
+});

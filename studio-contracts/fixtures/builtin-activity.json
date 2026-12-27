@@ -1,0 +1,13 @@
+{
+  "sessionId": "00000000-0000-4000-8000-000000000001",
+  "action": "message",
+  "status": "succeeded",
+  "createdAt": "2026-12-26T01:02:03Z",
+  "finishedAt": "2026-12-26T01:02:06.300Z",
+  "result": "pending",
+  "steps": [
+    {"step":"accepted","at":"2026-12-26T01:02:03Z"},
+    {"step":"reply","at":"2026-12-26T01:02:06.253Z"},
+    {"step":"validated","at":"2026-12-26T01:02:06.299Z"}
+  ]
+}

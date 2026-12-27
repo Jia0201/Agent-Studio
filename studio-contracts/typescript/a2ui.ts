@@ -186,12 +186,34 @@ export interface A2uiWorkspaceSettingsRecord {
 }
 
 const cardColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, '请输入六位十六进制色值');
+const styleTarget = z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/)
+  .refine(key => !['__proto__', 'constructor', 'prototype'].includes(key));
+export const a2uiElementStyleSchema = z.object({
+  background: cardColor.optional(),
+  gradientTo: cardColor.optional(),
+  color: cardColor.optional(),
+  borderColor: cardColor.optional(),
+  angle: z.int().min(0).max(360).optional(),
+  radius: z.int().min(0).max(48).optional(),
+  padding: z.int().min(0).max(48).optional(),
+  gap: z.int().min(0).max(40).optional(),
+  fontSize: z.int().min(10).max(64).optional(),
+  fontWeight: z.literal([400, 500, 600, 700, 800]).optional(),
+  align: z.enum(['left', 'center', 'right']).optional(),
+  shadow: z.enum(['none', 'soft', 'raised']).optional(),
+}).strict().refine(value => Object.values(value).some(v => v !== undefined));
+export type A2uiElementStyle = z.infer<typeof a2uiElementStyleSchema>;
+
 export const a2uiCardDesignSchema = z.object({
   primaryColor: cardColor.optional(),
   accentColor: cardColor.optional(),
   visual: z.enum(['delivery', 'receipt', 'trend', 'spotlight', 'plain', 'calendar', 'ticket', 'profile', 'progress', 'bars', 'notice']).optional(),
   layout: z.enum(['stack', 'split', 'metrics']).optional(),
-  leftPercent: z.literal([30, 40, 50, 60, 70]).optional(),
+  leftPercent: z.int().min(10).max(90).optional(),
+  // Validate raw keys before z.record strips __proto__ from the parsed output.
+  styles: z.unknown().refine(raw => !!raw && typeof raw === 'object' &&
+    !Object.hasOwn(raw, '__proto__') && Object.keys(raw).length <= 64)
+    .pipe(z.record(styleTarget, a2uiElementStyleSchema)).optional(),
 }).strict().refine(value => value.leftPercent === undefined || value.layout === 'split',
   '只有双栏布局可以指定数据比例');
 
@@ -200,9 +222,11 @@ export type A2uiCardDesign = z.infer<typeof a2uiCardDesignSchema>;
 export const a2uiGenerateCardRequestSchema = z
   .object({
     deploymentId: z.uuid(),
+    conversationId: z.uuid().optional(),
     name: z.string().trim().max(64).optional(),
     category: z.enum(A2UI_CARD_CATEGORIES).optional(),
     scenario: z.string().trim().min(1, '请描述业务场景和期望的交互按钮').max(1500),
+    referenceBrief: z.string().trim().min(1).max(3500).optional(),
     sampleData: z
       .record(z.string(), z.unknown())
       .refine((value) => new TextEncoder().encode(JSON.stringify(value)).length <= 32768, '业务样例 JSON 最多 32KB')

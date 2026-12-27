@@ -1,0 +1,34 @@
+{
+  "keyQuery": {
+    "valid":[{},{"page":1,"pageSize":12,"search":"客服","status":"active"},{"status":"revoked"},{"page":2,"pageSize":24,"status":"expired"}],
+    "invalid":[{"page":0},{"page":100001},{"pageSize":10},{"status":"inactive"},{"extra":true}]
+  },
+  "optionQuery": {
+    "valid":[{},{"page":1,"pageSize":48,"search":"订单"}],
+    "invalid":[{"page":-1},{"pageSize":10},{"status":"active"}]
+  },
+  "requestKey": {"valid":["req-1","req_2"],"invalid":["","key.with.dot","不合法"]},
+  "receiptQuery": {"valid":[{"operation":"create"},{"operation":"rate-limit"},{"operation":"update"}],"invalid":[{},{"operation":"delete"}]},
+  "deletedKey": {
+    "valid":[{"id":"e1a9ea78-d33a-4fc7-87d8-ffffb7067c24","deleted":true}],
+    "invalid":[{"id":"e1a9ea78-d33a-4fc7-87d8-ffffb7067c24","deleted":false}, {"deleted":true}]
+  },
+  "keyId":{"valid":["e1a9ea78-d33a-4fc7-87d8-ffffb7067c24"],"invalid":["example","E1A9EA78-D33A-4FC7-87D8-FFFFB7067C24"]},
+  "keyPage": {
+    "valid":[
+      {"items":[{"id":"e1a9ea78-d33a-4fc7-87d8-ffffb7067c24","name":"售后","applicationIds":["demo-service"],
+        "applicationNames":{"demo-service":"物流助手"},"revision":1,"requestsPerSecond":30,
+        "createdAt":"2026-01-01T00:00:00Z","expiresAt":"2030-01-01T00:00:00Z","revokedAt":null,"lastUsedAt":null}],
+        "page":1,"pageSize":12,"total":1},
+      {"items":[],"page":4,"pageSize":48,"total":7},
+      {"items":[{"id":"e1a9ea78-d33a-4fc7-87d8-ffffb7067c24","name":"长期","applicationIds":["demo-service"],
+        "revision":1,"requestsPerSecond":30,"createdAt":"2026-01-01T00:00:00Z","expiresAt":null,"revokedAt":null,"lastUsedAt":null}],
+        "page":1,"pageSize":12,"total":1}
+    ],
+    "invalid":[{"items":[]},{"items":[],"page":1,"pageSize":10,"total":0},{"items":[{"id":"example"}],"page":1,"pageSize":12,"total":1}]
+  },
+  "optionPage": {
+    "valid":[{"items":[{"id":"demo-order","name":"订单助手"},{"id":"demo-service","name":"物流助手"}],"page":1,"pageSize":12,"total":2}],
+    "invalid":[{"items":[],"page":1,"pageSize":12},{"items":[{"id":"","name":"订单"}],"page":1,"pageSize":12,"total":1}]
+  }
+}

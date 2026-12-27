@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-studio.local/schemas/agent-api-key-directory.v1.schema.json",
+  "$ref": "#/$defs/keyPage",
+  "$defs": {
+    "page": {"type":"integer","minimum":1,"maximum":100000,"default":1},
+    "pageSize": {"type":"integer","enum":[12,24,48],"default":12},
+    "search": {"type":"string","maxLength":128},
+    "keyQuery": {
+      "type":"object","additionalProperties":false,
+      "properties": {
+        "page":{"$ref":"#/$defs/page"},"pageSize":{"$ref":"#/$defs/pageSize"},
+        "search":{"$ref":"#/$defs/search"},"status":{"enum":["active","expired","revoked"]}
+      }
+    },
+    "optionQuery": {
+      "type":"object","additionalProperties":false,
+      "properties": {
+        "page":{"$ref":"#/$defs/page"},"pageSize":{"$ref":"#/$defs/pageSize"},
+        "search":{"$ref":"#/$defs/search"}
+      }
+    },
+    "requestKey": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,64}$"},
+    "receiptQuery": {
+      "type":"object","additionalProperties":false,"required":["operation"],
+      "properties":{"operation":{"enum":["create","update","rate-limit"]}}
+    },
+    "keyId": {"type":"string","pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},
+    "applicationId": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,64}$"},
+    "time": {"type":"string","minLength":1},
+    "publicKey": {
+      "type":"object","additionalProperties":false,
+      "required":["id","name","applicationIds","revision","requestsPerSecond","createdAt","expiresAt","revokedAt","lastUsedAt"],
+      "properties": {
+        "id":{"$ref":"#/$defs/keyId"},"name":{"type":"string","minLength":1,"maxLength":80,"pattern":"\\S"},
+        "applicationIds":{"type":"array","uniqueItems":true,"minItems":1,"maxItems":100,"items":{"$ref":"#/$defs/applicationId"}},
+        "applicationNames":{"type":"object","propertyNames":{"$ref":"#/$defs/applicationId"},"additionalProperties":{"type":"string"}},
+        "requestsPerSecond":{"type":"integer","minimum":1,"maximum":2147483647},
+        "revision":{"type":"integer","minimum":1,"maximum":9007199254740991},
+        "createdAt":{"$ref":"#/$defs/time"},"expiresAt":{"anyOf":[{"$ref":"#/$defs/time"},{"type":"null"}]},"updatedAt":{"$ref":"#/$defs/time"},
+        "revokedAt":{"anyOf":[{"$ref":"#/$defs/time"},{"type":"null"}]},
+        "lastUsedAt":{"anyOf":[{"$ref":"#/$defs/time"},{"type":"null"}]},
+        "versionId":{"type":"string"},"createdByUserId":{"type":"string"},"mask":{"type":"string"}
+      }
+    },
+    "deletedKey": {
+      "type":"object","additionalProperties":false,"required":["id","deleted"],
+      "properties":{"id":{"$ref":"#/$defs/keyId"},"deleted":{"const":true}}
+    },
+    "keyPage": {
+      "type":"object","additionalProperties":false,"required":["items","total","page","pageSize"],
+      "properties": {
+        "items":{"type":"array","maxItems":48,"items":{"$ref":"#/$defs/publicKey"}},
+        "total":{"type":"integer","minimum":0},"page":{"$ref":"#/$defs/page"},"pageSize":{"$ref":"#/$defs/pageSize"}
+      }
+    },
+    "optionPage": {
+      "type":"object","additionalProperties":false,"required":["items","total","page","pageSize"],
+      "properties": {
+        "items":{"type":"array","maxItems":48,"items":{
+          "type":"object","additionalProperties":false,"required":["id","name"],
+          "properties":{"id":{"$ref":"#/$defs/applicationId"},"name":{"type":"string"}}
+        }},
+        "total":{"type":"integer","minimum":0},"page":{"$ref":"#/$defs/page"},"pageSize":{"$ref":"#/$defs/pageSize"}
+      }
+    }
+  }
+}

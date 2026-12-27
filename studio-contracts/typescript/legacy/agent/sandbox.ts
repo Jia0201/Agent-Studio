@@ -173,7 +173,8 @@ export function isSessionFileUrl(value: string) {
 }
 
 export function sessionFilePath(sessionId: string, runId: string, id: string) {
-  if (![sessionId, runId, id].every(value => typeof value === 'string' && fileId.test(value))) {
+  if (typeof sessionId !== 'string' || (!fileId.test(sessionId) && !gatewaySessionMatches('execution', sessionId))
+      || ![runId, id].every(value => typeof value === 'string' && fileId.test(value))) {
     throw new Error('文件标识无效，请重新读取会话。');
   }
   return '/agent-session-files/' + sessionId + '/' + runId + '/' + id;

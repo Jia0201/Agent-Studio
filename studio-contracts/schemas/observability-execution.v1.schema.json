@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:agent-studio:observability-execution:v1",
+  "oneOf": [{"$ref":"#/$defs/agent"}, {"$ref":"#/$defs/child"}, {"$ref":"#/$defs/page"}],
+  "$defs": {
+    "count": {"type":"integer","minimum":0},
+    "spanId": {"type":"string","pattern":"^[0-9a-f]{16}$"},
+    "agent": {
+      "type":"object", "additionalProperties":false,
+      "required":["agent_id","agent_name","calls","errors","last_seen_ms","llm_calls","tool_calls"],
+      "properties":{
+        "agent_id":{"type":["string","null"]}, "agent_name":{"type":["string","null"]},
+        "calls":{"type":"integer","minimum":1}, "errors":{"$ref":"#/$defs/count"},
+        "last_seen_ms":{"$ref":"#/$defs/count"}, "llm_calls":{"$ref":"#/$defs/count"}, "tool_calls":{"$ref":"#/$defs/count"}
+      }
+    },
+    "page": {
+      "type":"object", "additionalProperties":false,
+      "required":["items","total","limit","offset"],
+      "properties":{
+        "total":{"$ref":"#/$defs/count"},
+        "limit":{"type":"integer","minimum":1,"maximum":200},
+        "offset":{"type":"integer","minimum":0,"maximum":2147483647},
+        "items":{"type":"array","maxItems":200,"anyOf":[
+          {"type":"array","items":{"$ref":"#/$defs/agent"}},
+          {"type":"array","items":{"$ref":"#/$defs/call"}}
+        ]}
+      }
+    },
+    "call": {
+      "type":"object","additionalProperties":false,
+      "required":["trace_id","session_id","agent_id","agent_name","root_span_name","status",
+        "start_time_ms","duration_ms","span_count","anomaly_count","input_preview"],
+      "properties":{
+        "trace_id":{"type":"string","minLength":1,"maxLength":128},
+        "session_id":{"type":["string","null"]}, "agent_id":{"type":["string","null"]},
+        "agent_name":{"type":["string","null"]}, "root_span_name":{"type":"string"},
+        "status":{"enum":["ok","error","unset","running"]},
+        "start_time_ms":{"$ref":"#/$defs/count"}, "duration_ms":{"type":"number","minimum":0},
+        "span_count":{"$ref":"#/$defs/count"}, "anomaly_count":{"$ref":"#/$defs/count"},
+        "input_preview":{"type":["string","null"],"maxLength":512}
+      }
+    },
+    "child": {
+      "type":"object","additionalProperties":false,
+      "required":["trace_id","span_id","parent_span_id","session_id","run_id","name","kind","status","start_time_ms","end_time_ms","service_name"],
+      "properties":{
+        "trace_id":{"type":"string","pattern":"^[0-9a-f]{32}$"},
+        "span_id":{"$ref":"#/$defs/spanId"},"parent_span_id":{"$ref":"#/$defs/spanId"},
+        "session_id":{"type":"string","minLength":1},"run_id":{"type":"string","minLength":1},
+        "kind":{"enum":["agent","llm","tool"]},"status":{"enum":["ok","error","unset"]},
+        "service_name":{"const":"studio-agent-java"},
+        "start_time_ms":{"$ref":"#/$defs/count"},"end_time_ms":{"$ref":"#/$defs/count"},
+        "name":{"type":"string","minLength":1,"maxLength":180},
+        "model":{"type":"string","maxLength":128},"tool_name":{"type":"string","maxLength":128}
+      }
+    }
+  }
+}

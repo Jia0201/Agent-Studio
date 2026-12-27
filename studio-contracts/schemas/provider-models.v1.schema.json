@@ -27,6 +27,11 @@
       "required": ["source", "modelIds", "idempotencyKey"],
       "properties": {
         "source": {"const": "live"},
+        "routeChoices": {
+          "type": "object", "minProperties": 1, "maxProperties": 100,
+          "propertyNames": {"$ref": "#/$defs/modelId"},
+          "additionalProperties": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,63}$"}
+        },
         "modelIds": {"type": "array", "items": {"$ref": "#/$defs/modelId"}, "minItems": 1, "maxItems": 100, "uniqueItems": true},
         "idempotencyKey": {"type": "string", "pattern": "^[a-zA-Z0-9_-]{8,100}$"}
       },
@@ -40,7 +45,7 @@
           "type": "object", "required": ["id", "operations"], "additionalProperties": false,
           "properties": {
             "id": {"$ref": "#/$defs/modelId"},
-            "operations": {"type": "array", "uniqueItems": true, "items": {"enum": ["chat", "image", "image-edit", "video"]}}
+            "operations": {"type": "array", "uniqueItems": true, "items": {"enum": ["chat", "image", "image-edit", "video", "tts", "asr", "embedding", "rerank", "decision"]}}
           }
         }}
       },

@@ -3,13 +3,24 @@
     {"deploymentId":"11111111-1111-4111-8111-111111111111","scenario":"生成订单卡，显示预计送达时间"},
     {"deploymentId":"11111111-1111-4111-8111-111111111111","scenario":"展示本周营业情况","design":{"visual":"spotlight","primaryColor":"#154d69","accentColor":"#007756","layout":"split","leftPercent":60},"sampleData":{"sales":809,"count":32},"currentJsonl":"{\"version\":\"1.0\",\"createSurface\":{\"surfaceId\":\"s\",\"catalogId\":\"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json\",\"components\":[{\"id\":\"root\",\"component\":\"Text\",\"text\":\"周报\"}]}}","instruction":"左侧突出营业额，右侧显示订单量"},
     {"deploymentId":"11111111-1111-4111-8111-111111111111","scenario":"比较各地区销售额","design":{"visual":"bars"}},
-    {"deploymentId":"11111111-1111-4111-8111-111111111111","scenario":"展示项目当前阶段","design":{"visual":"progress"}}
+    {"deploymentId":"11111111-1111-4111-8111-111111111111","scenario":"展示项目当前阶段","design":{"visual":"progress"}},
+    {"deploymentId":"11111111-1111-4111-8111-111111111111","scenario":"里程账户，支持查看明细","referenceBrief":"左侧深色背景，右侧青色大字","design":{"layout":"split","leftPercent":37,"styles":{"root":{"background":"#172030","gradientTo":"#355082","angle":141,"padding":16,"radius":20,"shadow":"soft"},"miles":{"fontSize":36,"fontWeight":700,"align":"right","color":"#7BEBDD"}}}},
+    {"deploymentId":"11111111-1111-4111-8111-111111111111","scenario":"清除区块样式","design":{"styles":{}}},
+    {"deploymentId":"11111111-1111-4111-8111-111111111111","conversationId":"22222222-2222-4222-8222-222222222222","scenario":"设计一张订单卡"},
+    {"deploymentId":"11111111-1111-4111-8111-111111111111","conversationId":"22222222-2222-4222-8222-222222222222","scenario":"给顾客查询物流进度"}
   ],
   "invalid": [
+    {"deploymentId":"11111111-1111-4111-8111-111111111111","scenario":"测试","conversationId":"not-a-uuid"},
+    {"deploymentId":"11111111-1111-4111-8111-111111111111","scenario":"测试","runtimeSessionId":"exec_other"},
     {"deploymentId":"11111111-1111-4111-8111-111111111111","scenario":"测试","design":{"visual":"custom-html"}},
     {"deploymentId":"11111111-1111-4111-8111-111111111111","scenario":"测试","design":{"primaryColor":"red"}},
     {"deploymentId":"11111111-1111-4111-8111-111111111111","scenario":"测试","design":{"layout":"stack","leftPercent":60}},
-    {"deploymentId":"11111111-1111-4111-8111-111111111111","scenario":"测试","design":{"layout":"split","leftPercent":90}},
+    {"deploymentId":"11111111-1111-4111-8111-111111111111","scenario":"测试","design":{"layout":"split","leftPercent":91}},
+    {"deploymentId":"11111111-1111-4111-8111-111111111111","scenario":"测试","referenceBrief":"  "},
+    {"deploymentId":"11111111-1111-4111-8111-111111111111","scenario":"测试","design":{"styles":{"__proto__":{"background":"#ff0000"}}}},
+    {"deploymentId":"11111111-1111-4111-8111-111111111111","scenario":"测试","design":{"styles":{"root":{"background":"url(https://example.org)"}}}},
+    {"deploymentId":"11111111-1111-4111-8111-111111111111","scenario":"测试","design":{"styles":{"root":{"fontSize":65}}}},
+    {"deploymentId":"11111111-1111-4111-8111-111111111111","scenario":"测试","design":{"styles":{"root":{"css":"position: fixed"}}}},
     {"deploymentId":"11111111-1111-4111-8111-111111111111","scenario":"测试","instruction":"修改"},
     {"deploymentId":"11111111-1111-4111-8111-111111111111","scenario":"测试","agentId":"outside"},
     {"deploymentId":"11111111-1111-4111-8111-111111111111","scenario":"测试","sampleData":[]}

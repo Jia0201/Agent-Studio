@@ -1,0 +1,14 @@
+[
+  {"name":"model","valid":true,"input":{"model":"example","request":"{\"messages\":[]}","response":"{\"text\":\"ok\"}"}},
+  {"name":"task","valid":true,"input":{"input":"lookup"}},
+  {"name":"tool output","valid":true,"input":{"output":"{}"}},
+  {"name":"budget","valid":true,"input":{"outputTruncated":true}},
+  {"name":"partial","valid":true,"input":{"model":"example","request":"{","requestTruncated":true}},
+  {"name":"empty","valid":false,"input":{}},
+  {"name":"unapproved field","valid":false,"input":{"input":"a","headers":{}}},
+  {"name":"internal reasoning","valid":false,"input":{"model":"example","reasoning":"internal"}},
+  {"name":"wrong type","valid":false,"input":{"response":{"text":"hello"}}},
+  {"name":"mixed phases","valid":false,"input":{"input":"a","output":"b"}},
+  {"name":"misleading flag","valid":false,"input":{"requestTruncated":false}},
+  {"name":"null","valid":false,"input":null}
+]

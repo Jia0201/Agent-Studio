@@ -1,0 +1,16 @@
+{
+  "valid": [
+    {},
+    {"iconAssetId": "90b20db3-35d3-4083-8bb2-8a22091b3676"}
+  ],
+  "invalid": [
+    {"iconAssetId": null},
+    {"iconAssetId": ""},
+    {"iconAssetId": "invalid-uuid"},
+    {"iconAssetId": "90b20db3-35d3-0083-8bb2-8a22091b3676"},
+    {"iconAssetId": "https://example.com/icon.png"},
+    {"iconAssetId": "data:image/png;base64,AAAA"},
+    {"iconAssetId": {"kind": "upload", "assetId": "90b20db3-35d3-4083-8bb2-8a22091b3676"}},
+    {"iconUrl": "https://example.com/icon.png"}
+  ]
+}

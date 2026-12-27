@@ -1,8 +1,13 @@
 {
   "$schema":"https://json-schema.org/draft/2020-12/schema",
-  "title":"Frozen gateway model roles v1",
+  "title":"Frozen execution policy v1 (legacy model references are optional)",
   "type":"object","additionalProperties":false,
-  "required":["version","decisionType","decisionModel","orchestrationModel","entryMemberKey","collaboration","mode","timeoutMs","steps"],
+  "required":["version","entryMemberKey","collaboration","mode","timeoutMs","steps"],
+  "dependentRequired":{
+    "decisionType":["decisionModel","orchestrationModel"],
+    "decisionModel":["decisionType","orchestrationModel"],
+    "orchestrationModel":["decisionType","decisionModel"]
+  },
   "properties":{
     "version":{"const":1},
     "decisionType":{"const":"llm"},

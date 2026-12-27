@@ -8,10 +8,12 @@
   <name>Agent Studio Backend</name>
   <modules>
     <module>studio-contracts</module>
+    <module>studio-model-gateway</module>
     <module>studio-platform-java</module>
     <module>studio-mcp</module>
     <module>studio-agent-java</module>
     <module>studio-eval-java</module>
+    <module>studio-knowledge-java</module>
     <module>studio-observability</module>
   </modules>
   <properties>
@@ -19,16 +21,29 @@
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <junit.version>6.0.2</junit.version>
     <agentscope.version>2.0.5</agentscope.version>
+    <agentscope.okhttp.version>5.3.2</agentscope.okhttp.version>
     <spring-boot.version>4.0.4</spring-boot.version>
     <spring-framework.version>7.0.6</spring-framework.version>
     <mybatis-spring.version>4.0.0</mybatis-spring.version>
     <mybatis-plus.version>3.5.12</mybatis-plus.version>
     <mcp.sdk.version>2.1.0</mcp.sdk.version>
     <jedis.version>7.4.1</jedis.version>
+    <elasticsearch-rest-client.version>8.19.26</elasticsearch-rest-client.version>
+    <bucket4j.version>8.14.0</bucket4j.version>
     <eval.jackson.version>2.18.9</eval.jackson.version>
   </properties>
   <dependencyManagement>
     <dependencies>
+      <dependency>
+        <groupId>org.elasticsearch.client</groupId>
+        <artifactId>elasticsearch-rest-client</artifactId>
+        <version>${elasticsearch-rest-client.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.bucket4j</groupId>
+        <artifactId>bucket4j_jdk17-core</artifactId>
+        <version>${bucket4j.version}</version>
+      </dependency>
       <dependency>
         <groupId>redis.clients</groupId>
         <artifactId>jedis</artifactId>
@@ -115,6 +130,21 @@
         <version>3.12.0</version>
       </dependency>
       <dependency>
+        <groupId>org.apache.poi</groupId>
+        <artifactId>poi-ooxml</artifactId>
+        <version>5.5.1</version>
+      </dependency>
+      <dependency>
+        <groupId>org.apache.poi</groupId>
+        <artifactId>poi-scratchpad</artifactId>
+        <version>5.5.1</version>
+      </dependency>
+      <dependency>
+        <groupId>org.apache.commons</groupId>
+        <artifactId>commons-csv</artifactId>
+        <version>1.14.1</version>
+      </dependency>
+      <dependency>
         <groupId>org.apache.pdfbox</groupId>
         <artifactId>pdfbox</artifactId>
         <version>3.0.7</version>
@@ -127,6 +157,32 @@
       <dependency>
         <groupId>io.agentstudio</groupId>
         <artifactId>studio-contracts</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.agentstudio</groupId>
+        <artifactId>studio-model-gateway</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.java-websocket</groupId>
+        <artifactId>Java-WebSocket</artifactId>
+        <version>1.6.0</version>
+      </dependency>
+      <dependency>
+        <groupId>com.squareup.okhttp3</groupId>
+        <artifactId>okhttp</artifactId>
+        <version>4.12.0</version>
+      </dependency>
+      <dependency>
+        <groupId>com.squareup.okhttp3</groupId>
+        <artifactId>okhttp-jvm</artifactId>
+        <version>${agentscope.okhttp.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.agentstudio</groupId>
+        <artifactId>studio-model-gateway</artifactId>
+        <type>test-jar</type>
         <version>${project.version}</version>
       </dependency>
       <dependency>

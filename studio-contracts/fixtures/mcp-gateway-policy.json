@@ -112,5 +112,43 @@
       "listener.connectionTimeoutMs",
       0
     ]
+  ],
+  "updates": [
+    {
+      "requestsPerSecond": 50,
+      "revision": 0
+    },
+    {
+      "requestsPerSecond": 0,
+      "revision": 1
+    }
+  ],
+  "invalidUpdates": [
+    {},
+    {
+      "requestsPerSecond": -1,
+      "revision": 0
+    },
+    {
+      "requestsPerSecond": 1000001,
+      "revision": 0
+    },
+    {
+      "requestsPerSecond": 1,
+      "revision": -1
+    },
+    {
+      "requestsPerSecond": 1.5,
+      "revision": 0
+    },
+    {
+      "requestsPerSecond": "10",
+      "revision": 1
+    },
+    {
+      "requestsPerSecond": 50,
+      "revision": 0,
+      "endpoint": "invalid"
+    }
   ]
 }

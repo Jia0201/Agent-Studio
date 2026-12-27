@@ -118,6 +118,16 @@
   },
   {
     "schema": "prompt",
+    "name": "Plain prompt without scene metadata",
+    "valid": true,
+    "input": {
+      "name": "通用模板",
+      "description": "",
+      "content": "你好 {{name}}"
+    }
+  },
+  {
+    "schema": "prompt",
     "name": "Unicode template",
     "valid": true,
     "input": {

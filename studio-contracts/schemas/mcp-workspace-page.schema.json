@@ -44,6 +44,9 @@
               }
             ]
           },
+          "createdAt": {
+            "type": "string"
+          },
           "updatedAt": {
             "type": "string"
           },
@@ -91,6 +94,7 @@
           "status",
           "toolsEnabled",
           "publishedVersion",
+          "createdAt",
           "updatedAt",
           "connection"
         ],

@@ -12,7 +12,7 @@
 
 2026-12-19 新增[卡片设计助手与单卡视觉扩展](docs/a2ui-card-generation.md)，包含生成、修改、只读核对和跨端图表数据。
 
-Agent 操场和 Agent 广场的[历史会话](docs/agent-debug-sessions.md)支持分页、最近一轮链路标识和会话软删除。个人调试和当前发布版本的广场会话分别查询。
+Agent 操场和 Agent 广场的[历史会话](docs/agent-debug-sessions.md)支持分页、最近一轮链路标识和会话软删除。个人调试和当前发布版本的广场会话分别查询。[个人 Debug 执行详情](docs/debug-execution-details.md)定义模型、工具和成员事件的可选正文、读取范围及兼容规则。
 
 工作台的[评测访问与链路导入](docs/evaluation-access.md)和[观测签名读取](docs/observability-access.md)共用当前登录会话。服务间凭据只由后端管理。
 
@@ -35,6 +35,8 @@ Agent 操场和 Agent 广场的[历史会话](docs/agent-debug-sessions.md)支�
 2026-12-15 新增[仅执行时隔离](docs/execution-isolation-v1.md)，平台和网关默认采用 execution。[会话模式正反例](fixtures/execution-isolation-v1.json)覆盖两种受控模式的回执和会话 ID 校验。
 
 2026-12-15 新增[个人 Agent 对话的 Python 分析工具](docs/agent-python-v1.md)。[执行和预览协议](schemas/agent-python-execution.v1.schema.json)及[共享样例](fixtures/agent-python-execution.json)覆盖按轮授权与单次确认，文件沿用[会话附件](docs/sandbox-files-v1.md)。
+
+[独立知识服务与平台回调](docs/knowledge-internal-v1.md)约定了内部身份、文件和模型调用范围。
 
 2026-12-15 新增 [工作台知识库](docs/knowledge-v1.md)和[模型单轮知识上下文](docs/model-knowledge.md)。[知识库契约](schemas/knowledge.v1.schema.json)与[正反例](fixtures/knowledge-v1.json)由 Java 和 Node 共同验证。
 
@@ -86,7 +88,7 @@ legacy 类型目前由旧合同提取，后续修改必须维护兼容性，不�
 | GET /api/me/sessions | 当前账号的有效会话。旧会话的 device_id 可能为空，不返回令牌及摘要 |
 | DELETE /api/me/sessions/{sessionId} | 仅撤销自己的指定会话，标识来自 session_id。撤销当前会话后需要重新认证 |
 
-scope 为 platform、tenant 或 space。菜单仅用于导航，其他接口独立鉴权。自定义接口许可包括平台租户列表、租户成员列表和本空间成员列表。prompt.edit 仅允许修改列表中的当前空间提示词，不能授权删除或读取凭据。已停用成员和角色不授予访问权限。
+scope 为 platform、tenant 或 space。菜单仅用于导航，其他接口独立鉴权。自定义接口许可包括平台租户列表、租户成员列表和本空间成员列表。prompt.edit 仅授予指定提示词的编辑权限，不授予凭据读取权限。空间内所有有效成员均可删除该空间的[共享提示词](docs/prompt-templates.md)。已停用成员和角色不授予访问权限。
 
 `GET /api/iam/roles/{scope}/review` 需要该层级的 `{scope}.roles.review`。只返回[角色名称及权限代码](schemas/iam-review.v1.schema.json)，不返回分配、用户或资源标识。
 
@@ -104,3 +106,5 @@ scope 为 platform、tenant 或 space。菜单仅用于导航，其他接口独�
 ```json
 {"scope":"space","name":"发布审阅","permissions":["space.agent.summary.read"],"resourceIds":[],"resourceGrants":{"agent":["10000000-0000-4000-9000-000000000001"]}}
 ```
+
+[内部模型网关](docs/model-gateway.md)由 Studio 服务端调用。管理策略、统计的 [Schema](schemas/model-gateway.v1.schema.json) 和 [正反例](fixtures/model-gateway.json) 由 [model-gateway.test.mjs](test/model-gateway.test.mjs) 校验。

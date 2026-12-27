@@ -2,6 +2,152 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:agent-studio:contracts:knowledge:1",
   "$defs": {
+    "resume": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["generation", "revision"],
+      "properties": {
+        "generation": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$"
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,18}$"
+        }
+      }
+    },
+    "tasks": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "baseId": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$"
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000
+            },
+            "status": {
+              "enum": [
+                "pending",
+                "paused",
+                "processing",
+                "ready",
+                "failed",
+                "outdated"
+              ]
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 100
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "baseId": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$"
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$"
+            }
+          },
+          "required": [
+            "baseId",
+            "id"
+          ]
+        }
+      ]
+    },
+    "recallTime": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4102415999999
+    },
+    "recalls": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "baseId": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$"
+            },
+            "month": {
+              "type": "string",
+              "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$"
+            },
+            "from": {"$ref": "#/$defs/recallTime"},
+            "to": {"$ref": "#/$defs/recallTime"},
+            "source": {
+              "enum": [
+                "test",
+                "agent"
+              ]
+            },
+            "status": {
+              "enum": [
+                "hit",
+                "empty",
+                "failed"
+              ]
+            },
+            "cursor": {
+              "type": "string",
+              "pattern": "^[0-9]{13}_[a-f0-9-]{36}$"
+            },
+            "query": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            }
+          },
+          "oneOf": [
+            {
+              "properties": {"month": true, "from": false, "to": false},
+              "required": ["month"]
+            },
+            {
+              "properties": {"from": true, "to": true, "month": false, "status": false},
+              "required": ["from", "to"]
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "baseId": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$"
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$"
+            },
+            "month": {
+              "type": "string",
+              "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$"
+            }
+          },
+          "required": [
+            "baseId",
+            "id",
+            "month"
+          ]
+        }
+      ]
+    },
     "create": {
       "type": "object",
       "required": [
@@ -18,6 +164,39 @@
           "type": "string",
           "minLength": 0,
           "maxLength": 500
+        },
+        "visibility": {
+          "enum": [
+            "workspace",
+            "tenant"
+          ]
+        },
+        "knowledgeId": {
+          "type": "string",
+          "maxLength": 80
+        }
+      }
+    },
+    "edit": {
+      "type": "object",
+      "required": [
+        "name",
+        "description",
+        "revision"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "revision": {
+          "$ref": "#/$defs/revision"
         }
       }
     },
@@ -43,17 +222,58 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 69905068
+        },
+        "chunkMode": {
+          "$ref": "#/$defs/chunkMode"
+        },
+        "processing": {
+          "$ref": "#/$defs/fileProcessing"
+        },
+        "profileRevision": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,17})$"
+        }
+      }
+    },
+    "retrievalDraft": {
+      "type": "object",
+      "minProperties": 1,
+      "$ref": "#/$defs/retrieval"
+    },
+    "saveRetrieval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["profileRevision", "retrieval"],
+      "properties": {
+        "profileRevision": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,17})$"
+        },
+        "retrieval": {
+          "$ref": "#/$defs/retrievalDraft"
         }
       }
     },
     "search": {
       "type": "object",
-      "required": [
-        "query"
-      ],
       "additionalProperties": false,
+      "dependentRequired": {
+        "retrieval": ["profileRevision"],
+        "profileRevision": ["retrieval"]
+      },
       "properties": {
+        "profileRevision": {
+          "$ref": "#/$defs/saveRetrieval/properties/profileRevision"
+        },
+        "retrieval": {
+          "$ref": "#/$defs/retrievalDraft"
+        },
         "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "previousQuestion": {
           "type": "string",
           "minLength": 1,
           "maxLength": 500
@@ -67,10 +287,62 @@
           "enum": [
             "text",
             "hybrid",
-            "auto"
+            "auto",
+            "vector"
+          ]
+        },
+        "imageDataUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1398130,
+          "pattern": "^data:image/(png|jpeg);base64,[A-Za-z0-9+/]+=*$"
+        },
+        "documentIds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          },
+          "minItems": 1,
+          "maxItems": 256,
+          "uniqueItems": true
+        },
+        "folder": {
+          "type": "string",
+          "maxLength": 180
+        }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "query": true
+          },
+          "required": [
+            "query"
+          ],
+          "not": {
+            "properties": {
+              "imageDataUrl": true
+            },
+            "required": [
+              "imageDataUrl"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "imageDataUrl": true,
+            "query": false,
+            "previousQuestion": false,
+            "mode": {
+              "const": "vector"
+            }
+          },
+          "required": [
+            "imageDataUrl",
+            "mode"
           ]
         }
-      }
+      ]
     },
     "analyze": {
       "type": "object",
@@ -193,6 +465,29 @@
               "type": "string",
               "minLength": 0,
               "maxLength": 200
+            },
+            "kind": {
+              "enum": [
+                "image",
+                "text"
+              ]
+            },
+            "parentIndex": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2047
+            },
+            "imageUrl": {
+              "type": "string",
+              "pattern": "^/api/knowledge-bases/[0-9a-f-]{36}/documents/[0-9a-f-]{36}/original$"
+            },
+            "imageUrls": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^/api/knowledge-bases/[0-9a-f-]{36}/documents/[0-9a-f-]{36}/images/[0-9]{1,3}$"
+              },
+              "maxItems": 64
             }
           }
         }
@@ -200,6 +495,8 @@
     },
     "chunk": {
       "type": "object",
+      "if": {"required": ["table"], "properties": {"table": {"const": true}}},
+      "else": {"properties": {"text": {"type": "string", "maxLength": 5000}}},
       "required": [
         "index",
         "page",
@@ -210,6 +507,9 @@
       ],
       "additionalProperties": false,
       "properties": {
+        "table": {"type": "boolean"},
+        "matchStart": {"type": "integer", "minimum": 0, "maximum": 1638399},
+        "matchLength": {"type": "integer", "minimum": 1, "maximum": 5000},
         "index": {
           "type": "integer",
           "minimum": 0,
@@ -238,7 +538,113 @@
         "text": {
           "type": "string",
           "minLength": 1,
+          "maxLength": 1638400
+        },
+        "kind": {
+          "enum": [
+            "image",
+            "text"
+          ]
+        },
+        "parentIndex": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2047
+        },
+        "parentText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 6000
+        },
+        "caption": {
+          "type": "string",
+          "minLength": 1,
           "maxLength": 800
+        },
+        "imageUrl": {
+          "type": "string",
+          "pattern": "^/api/knowledge-bases/[0-9a-f-]{36}/documents/[0-9a-f-]{36}/original$"
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "entities": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "maxItems": 12
+        },
+        "keywords": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "maxItems": 12
+        },
+        "faq": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "question": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "answer": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240
+              },
+              "evidence": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240
+              }
+            },
+            "required": [
+              "question",
+              "answer"
+            ]
+          },
+          "maxItems": 2
+        },
+        "imageUrls": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^/api/knowledge-bases/[0-9a-f-]{36}/documents/[0-9a-f-]{36}/images/[0-9]{1,3}$"
+          },
+          "maxItems": 64
+        },
+        "imageCaptions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 800
+          },
+          "maxItems": 64
+        },
+        "enrichmentError": {
+          "const": "KNOWLEDGE_MODEL_RESPONSE"
+        },
+        "chunkId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:[1-9][0-9]{0,3}$"
+        },
+        "times": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 48
+          }
         }
       }
     },
@@ -270,6 +676,9 @@
         "revision": {
           "$ref": "#/$defs/revision"
         },
+        "editRevision": {
+          "$ref": "#/$defs/revision"
+        },
         "name": {
           "type": "string",
           "minLength": 1,
@@ -281,7 +690,10 @@
           "maxLength": 500
         },
         "visibility": {
-          "const": "tenant"
+          "enum": [
+            "workspace",
+            "tenant"
+          ]
         },
         "canManage": {
           "type": "boolean"
@@ -294,6 +706,10 @@
         "updatedAt": {
           "type": "integer",
           "minimum": 0
+        },
+        "knowledgeId": {
+          "type": "string",
+          "maxLength": 80
         }
       }
     },
@@ -339,6 +755,68 @@
         "updatedAt": {
           "type": "integer",
           "minimum": 0
+        },
+        "mimeType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "indexStatus": {
+          "enum": [
+            "unconfigured",
+            "pending",
+            "paused",
+            "processing",
+            "ready",
+            "outdated",
+            "failed"
+          ]
+        },
+        "indexError": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "chunkMode": {
+          "$ref": "#/$defs/chunkMode"
+        },
+        "indexStage": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "indexProgress": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "dimensions": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4096
+        },
+        "processingMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "manual": {
+          "type": "boolean"
+        },
+        "usage": {
+          "$ref": "#/$defs/usage"
+        },
+        "chunkRevision": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "enrichmentFailures": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2048
+        },
+        "processing": {
+          "$ref": "#/$defs/fileProcessing"
         }
       }
     },
@@ -405,6 +883,9 @@
             "$ref": "#/$defs/document"
           },
           "maxItems": 256
+        },
+        "processing": {
+          "$ref": "#/$defs/processing"
         }
       }
     },
@@ -471,6 +952,16 @@
           "type": "number",
           "minimum": 0
         },
+        "bm25Relative": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "elasticRelative": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
         "similarity": {
           "type": "number",
           "minimum": 0,
@@ -486,6 +977,59 @@
         },
         "exact": {
           "type": "boolean"
+        },
+        "rrfScore": {
+          "type": "number"
+        },
+        "rerankScore": {
+          "type": "number"
+        },
+        "vectorScore": {
+          "type": "number"
+        },
+        "elasticScore": {
+          "type": "number"
+        },
+        "vectorRank": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "elasticRank": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "mimeType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "fusionScore": {
+          "type": "number"
+        },
+        "fusionRank": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "faqRank": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "faqScore": {
+          "type": "number",
+          "minimum": 0
+        },
+        "entityRank": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "entityScore": {
+          "type": "number",
+          "minimum": 0
+        },
+        "chunkRevision": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
         }
       }
     },
@@ -501,7 +1045,8 @@
         "mode": {
           "enum": [
             "hybrid",
-            "text"
+            "text",
+            "vector"
           ]
         },
         "tookMs": {
@@ -514,6 +1059,143 @@
             "$ref": "#/$defs/hit"
           },
           "maxItems": 20
+        },
+        "stages": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "maxItems": 32
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "maxItems": 32
+        },
+        "queryVariants": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "maxItems": 6
+        },
+        "queryOrigins": {
+          "type": "array",
+          "items": { "enum": ["query_rewrite", "query_expand", "query_decompose", "context", "query"] },
+          "maxItems": 6
+        },
+        "timings": {
+          "type": "object",
+          "maxProperties": 24,
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "usage": {
+          "$ref": "#/$defs/usage"
+        },
+        "counts": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "bm25": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "character": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "vector": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "faq": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "entity": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "unique": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "fused": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "ranked": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "confirmed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "returned": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "bm25",
+            "character",
+            "vector",
+            "faq",
+            "entity",
+            "unique",
+            "fused",
+            "ranked",
+            "confirmed",
+            "returned"
+          ]
+        },
+        "thresholds": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "bm25Min": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "vectorMin": {
+              "type": "number",
+              "minimum": -1,
+              "maximum": 1
+            },
+            "rerankMin": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "faqMin": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "entityMin": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1000
+            },
+            "fusionMin": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          }
         }
       }
     },
@@ -545,8 +1227,650 @@
         },
         "folder": {
           "$ref": "#/$defs/upload/properties/folder"
+        },
+        "chunkMode": {
+          "$ref": "#/$defs/chunkMode"
+        },
+        "processing": {
+          "$ref": "#/$defs/fileProcessing"
+        },
+        "profileRevision": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,17})$"
         }
       }
+    },
+    "modelRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "version"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        }
+      }
+    },
+    "modelOption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "version",
+        "name",
+        "embedding",
+        "rerank",
+        "vision",
+        "multimodal"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "embedding": {
+          "type": "boolean"
+        },
+        "rerank": {
+          "type": "boolean"
+        },
+        "vision": {
+          "type": "boolean"
+        },
+        "multimodal": {
+          "type": "boolean"
+        },
+        "chat": {
+          "type": "boolean"
+        }
+      }
+    },
+    "configure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "revision",
+        "shareWithTenant",
+        "multimodal",
+        "elastic",
+        "parentChild"
+      ],
+      "properties": {
+        "revision": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,17})$"
+        },
+        "embedding": {
+          "$ref": "#/$defs/modelRef"
+        },
+        "vision": {
+          "$ref": "#/$defs/modelRef"
+        },
+        "rerank": {
+          "$ref": "#/$defs/modelRef"
+        },
+        "multimodal": {
+          "type": "boolean"
+        },
+        "elastic": {
+          "type": "boolean"
+        },
+        "parentChild": {
+          "type": "boolean"
+        },
+        "shareWithTenant": {
+          "type": "boolean"
+        },
+        "chunking": {
+          "$ref": "#/$defs/chunking"
+        },
+        "vector": {
+          "$ref": "#/$defs/vector"
+        },
+        "enrichment": {
+          "$ref": "#/$defs/enrichment"
+        },
+        "retrieval": {
+          "$ref": "#/$defs/retrieval"
+        },
+        "generation": {
+          "$ref": "#/$defs/modelRef"
+        }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "shareWithTenant": {
+              "const": true
+            },
+            "embedding": {
+              "$ref": "#/$defs/modelRef"
+            }
+          },
+          "required": [
+            "embedding"
+          ]
+        },
+        {
+          "properties": {
+            "shareWithTenant": {
+              "const": false
+            },
+            "embedding": false,
+            "rerank": false,
+            "vision": false,
+            "multimodal": {
+              "const": false
+            },
+            "elastic": {
+              "const": false
+            }
+          }
+        }
+      ]
+    },
+    "processing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "revision",
+        "multimodal",
+        "elastic",
+        "parentChild",
+        "enabled",
+        "elasticConfigured",
+        "canConfigure",
+        "models"
+      ],
+      "properties": {
+        "revision": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,17})$"
+        },
+        "embedding": {
+          "$ref": "#/$defs/modelRef"
+        },
+        "vision": {
+          "$ref": "#/$defs/modelRef"
+        },
+        "rerank": {
+          "$ref": "#/$defs/modelRef"
+        },
+        "multimodal": {
+          "type": "boolean"
+        },
+        "elastic": {
+          "type": "boolean"
+        },
+        "parentChild": {
+          "type": "boolean"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "elasticConfigured": {
+          "type": "boolean"
+        },
+        "canConfigure": {
+          "type": "boolean"
+        },
+        "modelRerank": {
+          "type": "boolean"
+        },
+        "models": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/modelOption"
+          }
+        },
+        "chunking": {
+          "$ref": "#/$defs/chunking"
+        },
+        "vector": {
+          "$ref": "#/$defs/vector"
+        },
+        "enrichment": {
+          "$ref": "#/$defs/enrichment"
+        },
+        "retrieval": {
+          "$ref": "#/$defs/retrieval"
+        },
+        "generation": {
+          "$ref": "#/$defs/modelRef"
+        },
+        "nativeImage": {
+          "type": "boolean"
+        }
+      }
+    },
+    "reindex": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "resplit": {
+          "type": "boolean"
+        },
+        "processing": {
+          "$ref": "#/$defs/fileProcessing"
+        },
+        "revision": {
+          "$ref": "#/$defs/revision"
+        },
+        "profileRevision": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,17})$"
+        }
+      }
+    },
+    "accepted": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "accepted"
+      ],
+      "properties": {
+        "accepted": {
+          "const": true
+        }
+      }
+    },
+    "saved": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "saved"
+      ],
+      "properties": {
+        "saved": {
+          "const": true
+        }
+      }
+    },
+    "chunkMode": {
+      "enum": [
+        "auto",
+        "paragraph",
+        "fixed",
+        "semantic",
+        "qa"
+      ]
+    },
+    "chunking": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/chunkMode"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 5000
+        },
+        "overlap": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 200
+        },
+        "parentSize": {
+          "type": "integer",
+          "minimum": 800,
+          "maximum": 6000
+        },
+        "separator": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "semanticThreshold": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "minSize": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2500
+        },
+        "headingLevel": {"type": "integer", "minimum": 1, "maximum": 6},
+        "tableMode": {"enum": ["whole", "rows"]},
+        "rowsPerChunk": {"type": "integer", "minimum": 1, "maximum": 1000},
+        "cleanWhitespace": {
+          "type": "boolean"
+        },
+        "parentSeparator": {
+          "type": "string",
+          "maxLength": 32
+        }
+      }
+    },
+    "vector": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "batchSize": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "includeTitle": {
+          "type": "boolean"
+        },
+        "includeSummary": {
+          "type": "boolean"
+        },
+        "includeFaq": {
+          "type": "boolean"
+        },
+        "includeEntities": {
+          "type": "boolean"
+        },
+        "strategy": {
+          "enum": [
+            "combined",
+            "multi"
+          ]
+        }
+      }
+    },
+    "enrichment": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "chunkSummary": {
+          "type": "boolean"
+        },
+        "entities": {
+          "type": "boolean"
+        },
+        "keywords": {
+          "type": "boolean"
+        },
+        "faq": {
+          "type": "boolean"
+        },
+        "queryPolicy": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "rewrite": { "enum": ["normalize", "keywords", "context"] },
+            "expand": { "enum": ["synonyms", "aliases", "domain"] },
+            "limit": { "type": "integer", "minimum": 1, "maximum": 3 },
+            "vocabulary": { "type": "string", "maxLength": 500 }
+          }
+        },
+        "queryRewrite": {
+          "type": "boolean"
+        },
+        "queryExpand": {
+          "type": "boolean"
+        },
+        "queryDecompose": {
+          "type": "boolean"
+        },
+        "semanticConfirm": {
+          "type": "boolean"
+        },
+        "times": {
+          "type": "boolean"
+        }
+      }
+    },
+    "retrieval": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "recallDepth": {
+          "default": 20,
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 100
+        },
+        "semanticWeight": {
+          "default": 0.75,
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "bm25Min": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "vectorMin": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "rerankDepth": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "rerankMin": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "rrfK": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "topK": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        },
+        "mode": {
+          "enum": [
+            "text",
+            "vector",
+            "hybrid"
+          ]
+        },
+        "fusion": {
+          "enum": [
+            "rrf",
+            "weighted"
+          ]
+        },
+        "faqMin": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "entityMin": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "fusionMin": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    },
+    "editChunk": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "revision": {
+          "$ref": "#/$defs/revision"
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 1638400,
+          "minLength": 1
+        },
+        "chunkRevision": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "faq": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "question": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "answer": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240
+              },
+              "evidence": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240
+              }
+            },
+            "required": [
+              "question",
+              "answer"
+            ]
+          },
+          "maxItems": 2
+        }
+      },
+      "required": [
+        "revision",
+        "chunkRevision"
+      ],
+      "oneOf": [
+        {
+          "properties": { "text": true },
+          "required": [
+            "text"
+          ]
+        },
+        {
+          "properties": { "summary": true },
+          "required": [
+            "summary"
+          ]
+        },
+        {
+          "properties": { "faq": true },
+          "required": [
+            "faq"
+          ]
+        }
+      ]
+    },
+    "usage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "calls",
+        "tokens",
+        "reported",
+        "elapsedMs"
+      ],
+      "properties": {
+        "calls": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reported": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "elapsedMs": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "fileProcessing": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "segmentation": {
+          "$ref": "#/$defs/modelRef"
+        },
+        "vision": {
+          "$ref": "#/$defs/modelRef"
+        },
+        "generation": {
+          "$ref": "#/$defs/modelRef"
+        },
+        "chunking": {
+          "$ref": "#/$defs/chunking"
+        },
+        "vector": {
+          "$ref": "#/$defs/vector"
+        },
+        "parentChild": {
+          "type": "boolean"
+        },
+        "multimodal": {
+          "type": "boolean"
+        },
+        "enrichment": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "chunkSummary": {
+              "type": "boolean"
+            },
+            "keywords": {
+              "type": "boolean"
+            },
+            "faq": {
+              "type": "boolean"
+            },
+            "entities": {
+              "type": "boolean"
+            },
+            "times": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "chunkSummary",
+            "keywords",
+            "faq",
+            "entities"
+          ]
+        }
+      },
+      "required": [
+        "chunking",
+        "vector",
+        "parentChild",
+        "multimodal",
+        "enrichment"
+      ]
     }
   },
   "oneOf": [
@@ -558,6 +1882,9 @@
     },
     {
       "$ref": "#/$defs/search"
+    },
+    {
+      "$ref": "#/$defs/saveRetrieval"
     },
     {
       "$ref": "#/$defs/analyze"
@@ -591,6 +1918,24 @@
     },
     {
       "$ref": "#/$defs/analysisResult"
+    },
+    {
+      "$ref": "#/$defs/configure"
+    },
+    {
+      "$ref": "#/$defs/accepted"
+    },
+    {
+      "$ref": "#/$defs/saved"
+    },
+    {
+      "$ref": "#/$defs/resume"
+    },
+    {
+      "$ref": "#/$defs/reindex"
+    },
+    {
+      "$ref": "#/$defs/processing"
     }
   ]
 }

@@ -1,0 +1,15 @@
+{
+  "valid": [
+    {"name":"订单查询","applicationIds":["demo-order"],"expiresInDays":30,"requestsPerSecond":5},
+    {"name":"客服","applicationIds":["demo-order","demo-service"],"expiresInDays":7,"requestsPerSecond":1},
+    {"name":"历史客户端","applicationIds":["demo-order"],"expiresInDays":90},
+    {"name":"长期","applicationIds":["demo-order"],"expiresInDays":0}
+  ],
+  "invalid": [
+    {"name":"客服","applicationIds":["demo-order"],"expiresInDays":7,"requestsPerSecond":-1},
+    {"name":"客服","applicationIds":["demo-order"],"expiresInDays":7,"requestsPerSecond":1.5},
+    {"name":"客服","applicationIds":["demo-order"],"expiresInDays":7,"requestsPerSecond":"5"},
+    {"name":"客服","applicationIds":["demo-order"],"expiresInDays":7,"requestsPerSecond":null},
+    {"name":"客服","applicationIds":["demo-order"],"expiresInDays":7,"requestsPerSecond":2147483648}
+  ]
+}

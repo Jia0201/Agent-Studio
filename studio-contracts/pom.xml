@@ -10,6 +10,11 @@
   <artifactId>studio-contracts</artifactId>
   <dependencies>
     <dependency>
+      <groupId>com.squareup.okhttp3</groupId>
+      <artifactId>okhttp</artifactId>
+      <optional>true</optional>
+    </dependency>
+    <dependency>
       <groupId>com.networknt</groupId>
       <artifactId>json-schema-validator</artifactId>
     </dependency>
@@ -28,6 +33,11 @@
       <resource>
         <directory>schemas</directory>
         <targetPath>schemas</targetPath>
+      </resource>
+      <resource>
+        <directory>../studio-deploy</directory>
+        <includes><include>application.yaml</include></includes>
+        <targetPath>io/agentstudio/contracts/model</targetPath>
       </resource>
     </resources>
     <testResources>

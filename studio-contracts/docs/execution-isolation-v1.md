@@ -1,17 +1,21 @@
 # 执行时隔离 v1
 
+默认 execution 网关的模型窗口、成员摘要、重复调用拦截、completionPolicy 与运行租约见[执行可靠性及升级步骤](../../docs/changes/2026-12-27-harness-reliability.md)。
+
 平台和多运行时网关使用相同的 STUDIO_SESSION_SANDBOX_MODE。省略配置采用 execution。显式空值和未知值拒绝启动。模式由部署方决定，客户端不可更改。
 
 | 配置 | 底座目录 sessionIsolation | 会话 isolation | 会话 ID | 执行方式 |
 | --- | --- | --- | --- | --- |
 | execution | execution | execution | exec_ 加 32 位小写十六进制 | Harness 和 ADK 在 JVM 执行，Pi 使用受控 Node 子进程。用户脚本只在独立沙箱执行 |
-| execution 的 AgentScope 原生能力 | execution | 原生回执不含此字段 | 原生 ID | 独立连接到官方 Managed Service，平台会话返回 runner=managed |
+| 历史 AgentScope Managed 会话 | execution | 原生回执不含此字段 | 原生 ID | 独立连接到官方 Managed Service，平台会话返回 runner=managed |
 | required | required | session | sbx_ 加 32 位小写十六进制 | 整会话在隔离节点执行，脚本另用一次性沙箱 |
 | off | off | 沿用原生服务 | 原生 ID | 沿用原生服务，关闭这两种受控会话能力 |
 
-## execution 下的 AgentScope 原生能力
+## execution 下的原生协作与历史 Managed 会话
 
-普通单成员对话使用网关，即使旧草稿保留无子成员的主从协作标记。单成员须无委派目标。真实多成员、固定记忆或高级策略（计划、团队、预算）的 AgentScope 配置由平台按固定修订预先选择官方 Managed Service。此路径通过平台专属 STUDIO_AGENT_NATIVE_INTEGRATION_FILE 接入，使用独立的 baseUrl、runtimeBaseUrl、token 和 internalToken，按所有者动态分配命名空间。原功能开关及版本校验继续生效。STUDIO_AGENT_NATIVE_RESOURCE_TOKEN 用于模型、知识及下述受限的本轮回调，不能直接调用网关文件或脚本执行接口。
+新会话统一使用执行网关。主智能体使用执行模型规划和选择授权成员，底座原生工具执行子任务，模型请求复用模型网关。详见[三底座原生协作](../../docs/changes/2026-12-26-native-teams.md)和[成员续聊及互通](../../docs/changes/2026-12-27-team-conversations.md)。主从协作和 AI Teams 均支持在同一聊天内复用成员历史和共享结构化任务记录。仅 AI Teams 允许已授权成员互相询问，主智能体负责对外回复。团队保留工具名包括 agent_send、team_state_get、team_state_put 和 sendMessage。
+
+以下说明仅适用于原有 Managed Service 绑定。此路径通过平台专属 STUDIO_AGENT_NATIVE_INTEGRATION_FILE 接入，使用独立的 baseUrl、runtimeBaseUrl、token 和 internalToken，按所有者动态分配命名空间。原功能开关及版本校验继续生效。STUDIO_AGENT_NATIVE_RESOURCE_TOKEN 用于模型、知识及下述受限的本轮回调，不能直接调用网关文件或脚本执行接口。
 
 平台返回的该类会话增加 `runner=managed`，原生服务签发会话与 Run 标识。缺少原生配置时返回 `AGENTSCOPE_NATIVE_UNAVAILABLE`。仅服务端决定执行位置，禁止静默切换。required 继续使用隔离网关。
 
@@ -53,8 +57,18 @@ GET /healthz 与 GET /api/v1/runtimes 的 sessionIsolation 一致。目录中 ex
 
 | 参数 | 约束与语义 |
 | --- | --- |
-| `harnessCompaction.triggerMessages` | 0 关闭按消息数触发，或 21 至 4096。省略沿用锁定 SDK 的默认值 50。其他触发条件由 Harness 处理。 |
+| `harnessCompaction.triggerMessages` | 0 关闭按消息数触发，或 21 至 4096。省略沿用锁定 SDK 的默认值 50。Harness 按该成员的模型窗口计算 Token 触发阈值和保留量，仅在有可压缩历史时生成摘要。 |
 | `adkCompaction.compactionInterval`、`overlapSize` | 间隔为 1 至 100，重叠量为 0 至间隔减 1。网关默认值依次为 8、0。 |
-| `piCompaction.reserveTokens`、`keepRecentTokens` | 各为 0 至 65535，总和小于 65536。此处的窗口是代理的配置上限，未探测厂商实际窗口。 |
+| `piCompaction.reserveTokens`、`keepRecentTokens` | 均为非负整数，总和小于每个执行成员的模型窗口。窗口来自部署版本，未配置时沿用 65536。 |
 
 这些配置仅影响同一会话的模型输入。新会话不继承旧会话的恢复点或工具授权。
+
+## 会话编程扩展
+
+Agent 定义的 sandbox 对象携带 languages、mode、workspace、read、write、skills。平台和部署管理员共同限定允许列表。既有无此对象的版本保留原有调试权限。工具名为 studio_python、studio_java、studio_node、studio_shell。Python 延用原始 UTF-8 源码的 SHA-256。其他语言对工具名、一个零字节和原始 UTF-8 源码组合计算摘要。审批只对当前会话、运行、工具和代码有效。批准时平台再次校验账号、策略、配置、有效期及回执。
+
+API Key 入口 POST /agent/chat_stream/{space}/{app} 的流式响应以 run.requires_action 提示确认，非流式返回同一结构。status 为 waiting_tool_confirmation，带 sessionId、runId 和 scriptApproval，后者含 language、approvalId、inputSha256、expiresAt、code。客户端只在可信的交互界面展示预览，不将源码写入日志或历史。用同一 API Key 向原路径追加 /approval/{sessionId}/{runId} 发起 POST，正文为 {"approvalId":"当前确认单 UUID","decision":"approve"} 或将 decision 改为 reject。省略 decision 可重新读取待确认代码。使用原始请求正文、原幂等键和最新游标继续观察，无需重新发起一轮。密钥、应用或会话不匹配、已失效确认、换语言和篡改代码一律拒绝。
+
+工作区键只由平台按租户、空间、实际调用主体和运行会话派生，客户端不得指定。节点仅接受预先批准的镜像及固定入口。离线镜像部署及文件生命周期见 [沙箱运维说明](../../studio-sandbox/OPERATIONS.md)。
+
+同一轮允许连续多步自主编程。每步都须在当前运行预算、文件权限和语言授权范围内。客户端应以 sessionId、runId、approvalId 共同识别一次确认。收到新的 run.requires_action 要展示新单，不能把上一单的决定复用给下一段代码。详见[逐步执行合同](agent-python-v1.md#同一轮的多次调用)。

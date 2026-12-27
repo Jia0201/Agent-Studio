@@ -87,6 +87,12 @@
     "execution": {
       "description": "Frozen platform payload. The node checks the package and file digests, decoded sizes, path conflicts, entrypoint membership and image approval.",
       "type": "object", "additionalProperties": false,
+      "allOf":[
+        {"if":{"properties":{"entrypoint":{"const":"main.sh"}}},"then":{"properties":{"files":{"type":"array","maxItems":1,"items":{"type":"object","properties":{"path":{"const":"main.sh"}}}},"network":{"type":"object","properties":{"maxRequests":{"const":0}}}}}},
+        {"if":{"properties":{"entrypoint":{"const":"main.cjs"}}},"then":{"properties":{"files":{"type":"array","maxItems":1,"items":{"type":"object","properties":{"path":{"const":"main.cjs"}}}},"network":{"type":"object","properties":{"maxRequests":{"const":0}}}}}},
+        {"if":{"properties":{"entrypoint":{"const":"Main.java"}}},"then":{"properties":{"files":{"type":"array","maxItems":1,"items":{"type":"object","properties":{"path":{"const":"Main.java"}}}},"network":{"type":"object","properties":{"maxRequests":{"const":0}}}}}},
+        {"if":{"properties":{"workspaceKey":{}},"required":["workspaceKey"]},"then":{"properties":{"entrypoint":{"enum":["main.sh","main.cjs","Main.java","main.py"]},"files":{"type":"array","maxItems":1},"network":{"type":"object","properties":{"maxRequests":{"const":0}}}}}}
+      ],
       "dependentRequired":{"attachments":["collectArtifacts"],"collectArtifacts":["attachments"]},
       "required": ["schemaVersion", "executionId", "operationId", "leaseEpoch", "tenantId", "workspaceId",
         "ownerUserId", "runId", "memberKey", "resourceVersionId", "packageHash", "environmentVersionId",
@@ -105,12 +111,13 @@
         "packageHash": {"$ref": "#/$defs/hash"},
         "environmentVersionId": {"$ref": "#/$defs/uuid"},
         "image": {"type": "string", "maxLength": 300},
-        "entrypoint": {"$ref": "#/$defs/path", "type": "string", "pattern": "\\.py$"},
+        "entrypoint": {"$ref": "#/$defs/path", "type": "string", "pattern": "(?:\\.py$|^(?:main\\.cjs|Main\\.java|main\\.sh)$)"},
         "files": {"type": "array", "minItems": 1, "maxItems": 128, "uniqueItems": true, "items": {"$ref": "#/$defs/file"}},
         "input": {"$ref": "#/$defs/input"},
         "timeoutSeconds": {"type": "integer", "minimum": 1, "maximum": 300},
         "maxOutputBytes": {"type": "integer", "minimum": 1024, "maximum": 1048576},
         "attachments": {"type":"array","maxItems":8,"items":{"$ref":"#/$defs/attachment"}},
+        "workspaceKey":{"type":"string","pattern":"^[0-9a-f]{64}$"},
         "collectArtifacts": {"const":true},
         "network": {"$ref": "#/$defs/network"}
       }

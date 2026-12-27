@@ -1,5 +1,83 @@
 [
   {
+    "part": "tasks",
+    "value": {"status": "paused"},
+    "valid": true
+  },
+  {
+    "part": "resume",
+    "value": {"generation": "00000000-0000-4000-b000-000000000001", "revision": "3"},
+    "valid": true
+  },
+  {
+    "part": "resume",
+    "value": {"generation": "00000000-0000-4000-b000-000000000001"},
+    "valid": false
+  },
+  {
+    "part": "tasks",
+    "value": {
+      "status": "pending",
+      "offset": 0
+    },
+    "valid": true
+  },
+  {
+    "part": "tasks",
+    "value": {
+      "tenantId": "other"
+    },
+    "valid": false
+  },
+  {
+    "part": "recalls",
+    "value": {"from": 1796054399999, "to": 1796054400000, "query": "AX-700", "source": "test"},
+    "valid": true
+  },
+  {
+    "part": "recalls",
+    "value": {"from": 1796054399999, "to": 1796054399999, "cursor": "1796054399999_00000000-0000-4000-b000-000000000001"},
+    "valid": true
+  },
+  {
+    "part": "recalls",
+    "value": {"month": "2026-12", "from": 1796054400000},
+    "valid": false
+  },
+  {
+    "part": "recalls",
+    "value": {"to": 1796054400000},
+    "valid": false
+  },
+  {
+    "part": "recalls",
+    "value": {"from": -1, "to": 1796054400000},
+    "valid": false
+  },
+  {
+    "part": "recalls",
+    "value": {
+      "month": "2026-12",
+      "source": "agent"
+    },
+    "valid": true
+  },
+  {
+    "part": "recalls",
+    "value": {
+      "month": "2026-13"
+    },
+    "valid": false
+  },
+  {
+    "part": "recalls",
+    "value": {
+      "month": "2026-12",
+      "space": "other"
+    },
+    "valid": false
+  },
+  {
     "part": "create",
     "value": {
       "name": "技术手册",
@@ -13,6 +91,16 @@
       "name": "x",
       "tenantId": "a2e99693-8b5b-42f0-a8ad-d9b96bb910fe"
     },
+    "valid": false
+  },
+  {
+    "part": "edit",
+    "value": {"name": "售后政策", "description": "现行版本", "revision": "1"},
+    "valid": true
+  },
+  {
+    "part": "edit",
+    "value": {"name": "售后政策", "description": "", "revision": "1", "visibility": "tenant"},
     "valid": false
   },
   {
@@ -251,5 +339,145 @@
       "tenantId": "a2e99693-8b5b-42f0-a8ad-d9b96bb910fe"
     },
     "valid": false
-  }
+  },
+  {
+    "part": "configure",
+    "value": {
+      "revision": "0",
+      "embedding": {
+        "id": "df530a7c-5174-4a95-88d5-06173287baef",
+        "version": 1
+      },
+      "parentChild": true,
+      "elastic": true,
+      "multimodal": true,
+      "shareWithTenant": true
+    },
+    "valid": true
+  },
+  {
+    "part": "configure",
+    "value": {
+      "revision": "0",
+      "embedding": {
+        "id": "df530a7c-5174-4a95-88d5-06173287baef",
+        "version": 1
+      },
+      "parentChild": true,
+      "elastic": true,
+      "multimodal": true,
+      "shareWithTenant": false
+    },
+    "valid": false
+  },
+  {
+    "part": "configure",
+    "value": {
+      "revision": "0",
+      "embedding": {
+        "id": "df530a7c-5174-4a95-88d5-06173287baef",
+        "version": 1
+      },
+      "parentChild": true,
+      "elastic": true,
+      "multimodal": true,
+      "shareWithTenant": true,
+      "tenantId": "bad"
+    },
+    "valid": false
+  },
+  {
+    "part": "configure",
+    "value": {
+      "revision": "0",
+      "embedding": "arbitrary",
+      "parentChild": true,
+      "elastic": true,
+      "multimodal": true,
+      "shareWithTenant": true
+    },
+    "valid": false
+  },
+  {
+    "part": "reindex",
+    "value": {},
+    "valid": true
+  },
+  {
+    "part": "reindex",
+    "value": {
+      "userId": "bad"
+    },
+    "valid": false
+  },
+  {
+    "part": "search",
+    "value": {
+      "mode": "vector",
+      "imageDataUrl": "data:image/png;base64,YWJj"
+    },
+    "valid": true
+  },
+  {
+    "part": "search",
+    "value": {
+      "mode": "vector",
+      "imageDataUrl": "https://example.org/x"
+    },
+    "valid": false
+  },
+  {
+    "part": "search",
+    "value": {
+      "imageDataUrl": "data:image/png;base64,YWJj",
+      "query": "x",
+      "mode": "vector"
+    },
+    "valid": false
+  },
+  {
+    "part": "create",
+    "valid": true,
+    "value": {
+      "name": "团队知识库",
+      "visibility": "workspace"
+    }
+  },
+  {
+    "part": "create",
+    "valid": true,
+    "value": {
+      "name": "团队知识库",
+      "visibility": "tenant"
+    }
+  },
+  {
+    "part": "create",
+    "valid": false,
+    "value": {
+      "name": "团队知识库",
+      "visibility": "public"
+    }
+  },
+  {"part":"chunking","value":{"mode":"paragraph","size":5000,"headingLevel":2,"tableMode":"whole"},"valid":true},
+  {"part":"chunking","value":{"mode":"paragraph","size":5001},"valid":false},
+  {"part":"chunking","value":{"mode":"paragraph","headingLevel":7},"valid":false},
+  {"part":"chunking","value":{"tableMode":"rows","rowsPerChunk":12},"valid":true},
+  {"part":"chunking","value":{"tableMode":"rows","rowsPerChunk":0},"valid":false},
+  {"part":"chunking","value":{"mode":"paragraph","size":500,"overlap":60,"parentSize":1800},"valid":true},
+  {"part":"retrieval","value":{"semanticWeight":1.1},"valid":false},
+  {"part":"retrieval","value":{"semanticWeight":0.75,"recallDepth":20,"entityMin":0.25},"valid":true},
+  {"part":"retrieval","value":{"faqMin":0.1},"valid":true},
+  {"part":"retrieval","value":{"bm25Min":0.76,"vectorMin":-0.15},"valid":true},
+  {"part":"retrieval","value":{"bm25Min":1.01},"valid":false},
+  {"part":"retrieval","value":{"vectorMin":-1.01},"valid":false},
+  {"part":"vector","value":{"batchSize":0},"valid":false},
+  {"part":"enrichment","value":{"faq":true,"entities":true,"queryRewrite":true},"valid":true},
+  {"part":"search","value":{"query":"它在哪里","previousQuestion":"什么是库位"},"valid":true},
+  {"part":"enrichment","value":{"queryRewrite":true,"queryExpand":true,"queryPolicy":{"rewrite":"context","expand":"domain","limit":3,"vocabulary":"库位 = 存放位置"}},"valid":true},
+  {"part":"enrichment","value":{"queryPolicy":{"limit":4}},"valid":false},
+  {"part":"editChunk","value":{"text":"新内容","revision":"1","chunkRevision":"c1"},"valid":true},
+  {"part":"editChunk","value":{"text":"新内容","revision":"1"},"valid":false},
+  {"part":"editChunk","value":{"text":"新内容","summary":"重复操作","revision":"1","chunkRevision":"c1"},"valid":false},
+  {"part":"editChunk","value":{"text":"未指定版本"},"valid":false}
 ]

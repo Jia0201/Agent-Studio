@@ -1,3 +1,6 @@
+import { z } from 'zod';
+import configurationSchema from '../../schemas/mcp-workspace-configuration.schema.json';
+
 /** Backend-owned MCP workspace contract. Revisions are decimal strings, never browser numbers. */
 export type McpSourceType = 'remote_mcp' | 'http';
 export type McpConfigurationStatus = 'draft' | 'published' | 'modified';
@@ -30,9 +33,11 @@ export interface McpConnectionEvidence {
   status: 'not_checked' | 'connected' | 'failed' | 'configuration_validated';
   configurationDigest: string; observedAt?: string; catalogHash?: string; errorCode?: string; outdated: boolean;
 }
+/** DELETE /studio/mcp-workspaces/{id} requires If-Match and Idempotency-Key. */
+export interface McpWorkspaceDeleteReceipt { deleted: true }
 export interface McpWorkspaceSummary {
   id: string; name: string; sourceType: McpSourceType; status: McpConfigurationStatus;
-  toolsEnabled: number; publishedVersion: string | null; updatedAt: string;
+  toolsEnabled: number; publishedVersion: string | null; createdAt: string; updatedAt: string;
   connection: McpConnectionEvidence;
 }
 export interface McpToolCatalog {
@@ -86,6 +91,14 @@ export interface McpWorkspaceExport {
   /** Template only: credential references are removed; rebind before validating/importing. */
   mcpConfigurationTemplate: McpSchema;
   requiredCredentialBindings: {path: string; type: 'bearer' | 'header'; headerName?: string}[];
+}
+
+// Validate imported templates against the same JSON schema as the management endpoint.
+let configurationValidator: z.ZodType | undefined;
+export function isMcpWorkspaceConfiguration(value: unknown): value is McpWorkspaceConfiguration {
+  // JSON modules widen nested literal types (e.g. "object") to string at compile time.
+  configurationValidator ??= z.fromJSONSchema(configurationSchema as unknown as z.core.JSONSchema.JSONSchema);
+  return configurationValidator.safeParse(value).success;
 }
 
 export interface McpWorkspaceVersion { version: string; configuration: McpWorkspaceConfiguration; catalog: McpToolCatalog; publication: NonNullable<McpWorkspaceDetail['publication']>; readOnly: true }
