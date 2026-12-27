@@ -2,7 +2,6 @@ import {describe, expect, it, vi} from 'vitest';
 import {isSessionFileUrl, sessionFileAccept, sessionFileInput, verifiedSessionFile} from '@agent-studio/contracts/legacy/agent/sandbox';
 import {ChannelClient} from '../channel';
 
-const session = '12345678-1234-4321-8123-000000000001';
 const run = '12345678-1234-4321-8123-000000000002';
 const file = {id:'12345678-1234-4321-8123-000000000003',name:'report.txt',size:3,
   sha256:'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'};
@@ -24,23 +23,28 @@ describe('mobile session files', () => {
   });
 
   it.each(['preview-legacy', 'experience'] as const)('uses the bound %s identity for every file request', async mode => {
+    const session = mode === 'experience' ? 'exec_' + 'a'.repeat(32) : crypto.randomUUID();
     const prefix = mode === 'experience' ? '/api/mobile/experience-channel' : '/api/mobile/channel';
     const accessToken = crypto.randomUUID();
-    const transport = vi.fn()
-      .mockResolvedValueOnce(Response.json({accessToken,expiresAt:'2099-01-01T00:00:00Z',presentation:{}}))
+    const transport = vi.fn();
+    const initial = {accessToken,expiresAt:'2099-01-01T00:00:00Z',presentation:{}};
+    if(mode === 'experience') transport.mockResolvedValueOnce(Response.json(initial));
+    transport
       .mockResolvedValueOnce(Response.json({enabled:true,scriptFiles:false}))
       .mockResolvedValueOnce(Response.json({accepted:true,sessionId:session}))
       .mockResolvedValueOnce(binary('abc'));
     const client = new ChannelClient(transport,mode);
-    await client.exchange('synthetic','nonce');
+    if(mode === 'experience') await client.guest(crypto.randomUUID());
+    else client.connectPreview(initial as Parameters<ChannelClient['connectPreview']>[0]);
+    transport.mockClear();
     const access = await client.fileAccess();
     const payload = await sessionFileInput([new File(['abc'],'input.txt')],access);
     await client.send({input:'test',...payload},'first');
-    expect(JSON.parse(transport.mock.calls[2][1].body)).toEqual({
+    expect(JSON.parse(transport.mock.calls[1][1].body)).toEqual({
       input:'test',fileAccess:true,attachments:[{name:'input.txt',contentBase64:'YWJj'}],
     });
     expect(await (await client.download(session,run,file)).text()).toBe('abc');
-    const calls = transport.mock.calls.slice(1);
+    const calls = transport.mock.calls;
     expect(calls.map(([path]) => path)).toEqual([
       prefix+'/agent-session-files',prefix+'/runs',prefix+'/agent-session-files/'+[session,run,file.id].join('/'),
     ]);
@@ -54,7 +58,7 @@ describe('mobile session files', () => {
     await expect(client.download(session,run,{...file,id:'https://example.com'})).rejects.toThrow('标识无效');
     client.clear();
     await expect(client.download(session,run,file)).rejects.toMatchObject({code:'CHANNEL_EXPIRED'});
-    expect(transport).toHaveBeenCalledTimes(4);
+    expect(transport).toHaveBeenCalledTimes(3);
   });
 
   it('requires attachment disposition, size and digest before presenting bytes', async () => {

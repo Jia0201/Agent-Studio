@@ -11,14 +11,14 @@ describe('per-experience HTTP frame policy',()=>{
   const res=await fetch(`${base}/e/${id}?parentOrigin=https://attacker.test`);expect(res.status).toBe(200);expect(res.headers.get('content-security-policy')).toBe('frame-ancestors https://customer.example');expect(res.headers.get('cache-control')).toBe('no-store');expect(String(transport.mock.calls[0][0])).toBe(`http://internal.test:18100/api/mobile/experiences/${id}/entry`);
  });
  it('fails closed for service failure, malformed policy, and unpublished entries',async()=>{
-  for(const response of [new Response('{}',{status:503}),new Response('{}',{status:404}),new Response(JSON.stringify({experienceId:id,accessMode:'public',embedOrigins:['*']})),new Response(JSON.stringify({experienceId:'other',accessMode:'public',embedOrigins:[]}))]){
+  for(const response of [new Response(JSON.stringify({experienceId:id,accessMode:'customer',embedOrigins:[]})),new Response('{}',{status:503}),new Response('{}',{status:404}),new Response(JSON.stringify({experienceId:id,accessMode:'public',embedOrigins:['*']})),new Response(JSON.stringify({experienceId:'other',accessMode:'public',embedOrigins:[]}))]){
    const base=await server(vi.fn().mockResolvedValue(response)),res=await fetch(`${base}/e/${id}`);expect(res.status).toBeGreaterThanOrEqual(400);expect(res.headers.get('content-security-policy')).toBe("frame-ancestors 'none'");
    expect(res.headers.get('content-type')).toBe('text/plain; charset=utf-8');
    expect(await res.text()).toBe(response.status===404?'体验链接无效或已下线，请确认链接。':'服务暂时不可用，请稍后再试～');
   }
  });
  it('permits top-level only without embeds and keeps preview on its own allowlist',async()=>{
-  const transport=vi.fn().mockResolvedValue(new Response(JSON.stringify({experienceId:id,accessMode:'customer',embedOrigins:[]}))),base=await server(transport);
+  const transport=vi.fn().mockResolvedValue(new Response(JSON.stringify({experienceId:id,accessMode:'public',embedOrigins:[]}))),base=await server(transport);
   expect((await fetch(`${base}/e/${id}`)).headers.get('content-security-policy')).toBe("frame-ancestors 'none'");
   expect((await fetch(`${base}/preview/${id}`)).headers.get('content-security-policy')).toBe('frame-ancestors https://studio.example');expect(transport).toHaveBeenCalledTimes(1);
  });

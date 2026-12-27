@@ -54,6 +54,25 @@ describe('consumer A2UI dynamic card presentation', () => {
     expect(fallback).toContain('--a2ui-color-primary:#2563eb');
   });
 
+  it('isolates the custom frame of a published card and rejects arbitrary CSS', () => {
+    const original = A2UI_DEMO_PRESETS[0].jsonl;
+    const [head, ...messages] = original.split('\n');
+    const create = JSON.parse(head);
+    const frame = { radius: 26, borderColor: '#005a6d', shadow: 'soft' };
+    create.createSurface.metadata.extensions.studioCard.styles = { root: frame, title: { fontWeight: 700 } };
+    const render = () => renderToStaticMarkup(<RunReply text={
+      [JSON.stringify(create), ...messages, original.replaceAll('order-card', 'other-card')].join('\n')
+    } />);
+    const html = render();
+    expect(html).toContain('--sv-shell-border:#005a6d');
+    expect(html).toContain('--sv-shell-radius:26px');
+    expect(html.split('data-surface-id="other-card"')[1]).not.toContain('--sv-shell');
+    frame.borderColor = 'url(unsafe)';
+    const invalid = render();
+    expect(invalid).not.toContain('url(unsafe)');
+    expect(invalid).not.toContain('--sv-shell');
+  });
+
   it('resolves the old order card and preserves the business id and split weights', () => {
     const text = A2UI_DEMO_PRESETS[0].jsonl.replaceAll('card_body', 'card-body');
     const processor = new MessageProcessor([basicCatalog]);

@@ -21,7 +21,7 @@ export function entryHeaders(apiTarget:string,previewOrigins:Set<string>,transpo
       if(!match)return denyEntry(res,404);
       try{const response=await transport(new URL(`/api/mobile/experiences/${match[1]}/entry`,target),{headers:{Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(10000)});
         if(!response.ok)return denyEntry(res,response.status);
-        const policy=await response.json();if(policy.experienceId!==match[1]||!['public','customer'].includes(policy.accessMode)||!Array.isArray(policy.embedOrigins)||policy.embedOrigins.some((v:unknown)=>typeof v!=='string'))throw new Error('Invalid entry policy');
+        const policy=await response.json();if(policy.experienceId!==match[1]||policy.accessMode!=='public'||!Array.isArray(policy.embedOrigins)||policy.embedOrigins.some((v:unknown)=>typeof v!=='string'))throw new Error('Invalid entry policy');
         origins=allowedParentOrigins(policy.embedOrigins.join(','));if(origins.size!==new Set(policy.embedOrigins).size)throw new Error('Invalid entry origins');
       }catch{return denyEntry(res,503);}
     }

@@ -6,6 +6,17 @@ import {expect,it} from 'vitest';
 it('built H5 serves publication CSP and proxies only consumer APIs without Studio cookies',async()=>{
  const id='a1234567-1234-1234-1234-123456789abc';let observed:Record<string,unknown>={};
  const upstream=createServer((req,res)=>{
+  if (req.headers.accept === 'image/png') {
+   observed={cookie:req.headers.cookie,authorization:req.headers.authorization,path:req.url};
+   res.writeHead(200, {'Content-Type':'image/png','Cache-Control':'private, no-store'});
+   res.end(Uint8Array.of(137,80,78,71));
+   return;
+  }
+  if (req.headers.accept === 'text/event-stream') {
+   res.writeHead(200, {'Content-Type':'text/event-stream; charset=utf-8'});
+   res.end(': connected\n\n');
+   return;
+  }
   res.setHeader('Content-Type','application/json');
   if(req.url===`/api/mobile/experiences/${id}/entry`)res.end(JSON.stringify({experienceId:id,accessMode:'public',embedOrigins:['https://customer.example']}));
   else {observed={cookie:req.headers.cookie,authorization:req.headers.authorization,origin:req.headers.origin,path:req.url};res.setHeader('Set-Cookie','should-not-reach-consumer=1');res.end('{"items":[]}');}
@@ -18,7 +29,18 @@ it('built H5 serves publication CSP and proxies only consumer APIs without Studi
   const base=`http://127.0.0.1:${port}`,page=await fetch(`${base}/e/${id}?parentOrigin=https://attacker.test`);
   expect(page.status).toBe(200);expect(page.headers.get('content-security-policy')).toBe('frame-ancestors https://customer.example');expect(await page.text()).toContain('<div id="root">');
   const result=await fetch(base+'/api/mobile/experience-channel/sessions',{headers:{Cookie:'studio_session=must-not-forward',Authorization:'Bearer controlled-consumer',Origin:'http://h5.example'}});
+  const events=await fetch(base+'/api/mobile/experience-channel/sessions/'+id+'/events?runId='+id+'&after=0',{headers:{Accept:'text/event-stream'}});
+  expect(events.headers.get('x-accel-buffering')).toBe('no');
+  expect(events.headers.get('cache-control')).toContain('no-store');
+  expect(await events.text()).toBe(': connected\n\n');
   expect(result.status).toBe(200);expect(result.headers.get('set-cookie')).toBeNull();expect(observed).toEqual({cookie:undefined,authorization:'Bearer controlled-consumer',origin:'http://h5.example',path:'/api/mobile/experience-channel/sessions'});
+  for (const path of ['/api/mobile/experience-channel/icon', '/api/mobile/channel/sessions/'+id+'/icon']) {
+    const icon = await fetch(base+path, {headers:{Accept:'image/png', Cookie:'studio_session=must-not-forward',Authorization:'Bearer controlled-consumer'}});
+    expect(icon.headers.get('content-type')).toBe('image/png');
+    expect(icon.headers.get('cache-control')).toContain('no-store');
+    expect(new Uint8Array(await icon.arrayBuffer())).toEqual(Uint8Array.of(137,80,78,71));
+    expect(observed).toEqual({cookie:undefined,authorization:'Bearer controlled-consumer',path});
+  }
   expect((await fetch(base+'/api/auth/me')).status).toBe(404);expect((await fetch(base+'/server.mjs')).status).toBe(404);
  } finally {if(child.exitCode===null){child.kill('SIGTERM');await once(child,'exit');}await new Promise<void>(r=>upstream.close(()=>r()));}
 },15000);

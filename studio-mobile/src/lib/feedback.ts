@@ -2,8 +2,14 @@ export const serviceUnavailable = '服务暂时不可用，请稍后再试～';
 export const experienceNotFound = '体验链接无效或已下线，请确认链接。';
 export const connectionExpired = '连接已过期，请重新授权。';
 
+// The gateway rejected the session before a turn could be submitted.
+export function rejectedBeforeSend(status: number, code: string) {
+  return status === 503 && code === 'GRANTED_REGISTRATION_UNAVAILABLE';
+}
+
 // Only display local copy. The same failure may come from a proxy, the API or a model.
 export function channelMessage(status: number, code: string) {
+  if (rejectedBeforeSend(status, code)) return '消息未发送，智能体暂时不可用，请稍后再试。';
   if (status >= 500) return serviceUnavailable;
   if (status === 401) return connectionExpired;
   if (status === 429) return '操作过于频繁，请稍后再试。';
@@ -16,8 +22,6 @@ export function channelMessage(status: number, code: string) {
       return '知识库或访问权限已变更，请检查智能体绑定的知识库。';
     case 'WORKSPACE_FORBIDDEN':
       return '当前账号无权访问此工作空间，请确认所选空间。';
-    case 'EXPERIENCE_CUSTOMER_IDENTITY_REQUIRED':
-      return '此体验需要客户身份，请从已登录的应用中打开。';
     case 'EXPERIENCE_AUDIENCE_DENIED':
     case 'EXPERIENCE_ORIGIN_REQUIRED':
     case 'EXPERIENCE_BROWSER_REQUEST_REQUIRED':
@@ -30,12 +34,9 @@ export function channelMessage(status: number, code: string) {
       return experienceNotFound;
     case 'MOBILE_PRESENTATION_CHANGED':
     case 'MOBILE_APPLICATION_MISMATCH':
-    case 'MOBILE_TICKET_BINDING_MISMATCH':
     case 'EXPERIENCE_SCOPE_CHANGED':
-    case 'EXPERIENCE_TICKET_BINDING_MISMATCH':
     case 'EXPERIENCE_ACCESS_MODE_MISMATCH':
     case 'EXPERIENCE_ACCESS_MODE_CHANGED':
-    case 'MOBILE_TICKET_CONSUMED':
       return '体验配置或授权已变更，请重新连接。';
     case 'EXPERIENCE_SESSION_NOT_FOUND':
     case 'MOBILE_SESSION_NOT_FOUND':

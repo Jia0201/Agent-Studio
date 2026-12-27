@@ -1,8 +1,9 @@
 .channel-file-notice { margin: 0 6px 7px; color: #657184; font-size: 11px; line-height: 1.6; }
 .channel-files { display: flex; flex-wrap: wrap; min-width: 0; gap: 6px; padding: 6px 0; }
-.user-message .channel-files { justify-content: flex-end; }
+.sent-files { justify-content: flex-end; padding: 8px 0 0; }
 .channel-file-notice .channel-files { max-height: 100px; overflow-y: auto; }
-.channel-files button {
+.channel-files .file-chip { border: 1px solid #e5e7eb; border-radius: 9px; }
+.channel-files button, .channel-files .file-chip {
   display: flex; gap: 7px; align-items: center; min-width: 0; max-width: 100%;
   color: var(--accent); font-size: 12px; line-height: 1.5; white-space: nowrap; padding: 8px 10px;
 }
@@ -14,3 +15,16 @@
 }
 .composer:has(.channel-picker) { padding-left: 12px; gap: 8px; }
 .composer:has(.channel-picker) textarea { min-width: 0; }
+
+.file-options {
+  position: fixed; inset: auto auto 86px max(22px, calc(50% - 350px)); margin: 0;
+  min-width: 142px; padding: 5px; color: #232a34; background: #fff;
+  border: 1px solid #e5e7eb; border-radius: 14px; box-shadow: 0 5px 22px #162a441c;
+}
+@supports (position-area: top span-right) {
+  .file-options { inset: auto; position-area: top span-right; margin-bottom: 10px; }
+}
+.file-options button, .file-options span {
+  display: block; text-align: left; width: 100%; padding: 11px 13px; font-size: 14px; border: 0;
+}
+.file-options button:is(:hover, :focus-visible) { background: #f1f4f8; }

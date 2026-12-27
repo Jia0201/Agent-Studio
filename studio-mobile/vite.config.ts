@@ -1,5 +1,6 @@
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { defineConfig, loadEnv, type Plugin } from 'vite';
+import { defineConfig, loadEnv, normalizePath, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { entryHeaders } from './src/lib/entry-headers.ts';
 import { allowedParentOrigins } from './src/lib/protocol.ts';
@@ -7,7 +8,22 @@ import { allowedParentOrigins } from './src/lib/protocol.ts';
 const rootDir = fileURLToPath(new URL('.', import.meta.url));
 const srcDir = fileURLToPath(new URL('./src', import.meta.url));
 
-export default defineConfig(({ mode }) => {
+const contractsDir = normalizePath(fileURLToPath(new URL('../studio-contracts/typescript', import.meta.url)));
+
+// Watch the same local contracts as the workbench. A file: dependency can retain stale Vite exports.
+const contractDependencies: Plugin = {
+  name: 'studio-contract-dependencies',
+  apply: 'serve',
+  enforce: 'pre',
+  resolveId(id, importer) {
+    if (id === 'zod' && importer?.startsWith(contractsDir + '/')) {
+      const entry = createRequire(import.meta.url).resolve('@agent-studio/contracts/legacy');
+      return this.resolve(id, entry, { skipSelf: true });
+    }
+  },
+};
+
+export default defineConfig(({ mode, command }) => {
   const env = loadEnv(mode, rootDir, '');
   const parents = allowedParentOrigins(
     env.VITE_STUDIO_PARENT_ORIGINS ?? 'http://127.0.0.1:5180'
@@ -34,13 +50,16 @@ export default defineConfig(({ mode }) => {
 
   return {
     root: rootDir,
+    optimizeDeps: { exclude: ['@agent-studio/contracts'] },
     resolve: {
       alias: {
         '@': srcDir,
+        ...(command === 'serve' ? { '@agent-studio/contracts': contractsDir } : {}),
       },
     },
-    plugins: [react(), policy],
+    plugins: [contractDependencies, react(), policy],
     server: {
+      fs: { allow: [rootDir, contractsDir] },
       host: '127.0.0.1',
       port: 5181,
       strictPort: true,
@@ -70,8 +89,13 @@ export default defineConfig(({ mode }) => {
               },
               {
                 name: 'vendor-contracts',
-                test: /[\\/]node_modules[\\/](@agent-studio[\\/]contracts|zod)[\\/]|[\\/]studio-contracts[\\/]/,
+                test: /[\\/]node_modules[\\/]zod[\\/]|[\\/]typescript[\\/](?:legacy|h5-control)/,
                 priority: 20,
+              },
+              {
+                name: 'vendor-card-contracts',
+                test: /[\\/]typescript[\\/]a2ui(?:-visual)?\.(?:ts|css)/,
+                priority: 15,
               },
             ],
           },

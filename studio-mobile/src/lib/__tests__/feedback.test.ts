@@ -20,11 +20,19 @@ describe('手机对话错误提示', () => {
       .mockResolvedValueOnce(new Response(diagnostic, { status: 502 }));
     const client = new ChannelClient(transport, 'experience');
     await expect(client.guest(id)).rejects.toMatchObject({ message: fallback, status: 503 });
-    await client.exchange('test-only', 'nonce');
+    await client.guest(crypto.randomUUID());
     const failure = await client.send({ input: 'test' }, 'single').catch(cause => cause);
     expect(message(failure)).toBe(fallback);
     expect(submissionUnknown(failure)).toBe(true);
     expect(transport).toHaveBeenCalledTimes(3);
+  });
+
+  it('仅在网关明确拒绝创建会话时恢复输入，不将其他 503 当作未投递', () => {
+    const rejected = new ChannelError(503, 'GRANTED_REGISTRATION_UNAVAILABLE', diagnostic);
+    expect(submissionUnknown(rejected)).toBe(false);
+    expect(message(rejected)).toContain('未发送');
+    expect(submissionUnknown(new ChannelError(503, 'UNKNOWN', diagnostic))).toBe(true);
+    expect(submissionUnknown(new ChannelError(503, 'DELIVERY_RESULT_UNKNOWN', diagnostic))).toBe(true);
   });
 
   it.each([

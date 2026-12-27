@@ -2,7 +2,8 @@ import { Component, type CSSProperties, type ReactNode, useEffect, useMemo, useR
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import { isSessionFileUrl } from '@agent-studio/contracts/legacy/agent/sandbox';
 import remarkGfm from 'remark-gfm';
-import { artworkStyle, bindCardVisual } from '@agent-studio/contracts/a2ui-visual';
+import { artworkStyle, bindCardVisual, bindComponentStyles } from '@agent-studio/contracts/a2ui-visual';
+import { A2UI_ELEMENT_CONNECTED_EVENT } from '@a2ui/web_core/universal/host';
 import '@agent-studio/contracts/a2ui-visual.css';
 import {
   A2uiSurface,
@@ -51,7 +52,13 @@ class SurfaceBoundary extends Component<{ children: ReactNode; onError: () => vo
   render() { return this.state.failed ? null : this.props.children; }
 }
 
-type SurfaceHost = { id: string; design?: unknown; model?: SurfaceModel; bind?: ReturnType<typeof bindCardVisual> };
+type SurfaceHost = {
+  id: string;
+  design?: unknown;
+  model?: SurfaceModel;
+  bind?: ReturnType<typeof bindCardVisual>;
+  styleRef?: ReturnType<typeof bindComponentStyles>;
+};
 type SurfaceState = { signature: string; surfaces: SurfaceHost[]; error: boolean };
 
 export function A2uiMobileSurfaceBlock({
@@ -101,6 +108,7 @@ export function A2uiMobileSurfaceBlock({
       setState({
         signature, error,
         surfaces: surfaces.map((model) => ({ id: model.id, design: model.extensions?.studioCard, model,
+          styleRef: bindComponentStyles(model.extensions?.studioCard, A2UI_ELEMENT_CONNECTED_EVENT),
           bind: bindCardVisual(model.extensions?.studioCard, model.dataModel), })),
       });
     } catch {
@@ -131,6 +139,7 @@ export function A2uiMobileSurfaceBlock({
             key={index}
             className="a2ui-mobile-surface a2ui-light studio-card"
             data-surface-id={surface.id}
+            ref={surface.styleRef}
             style={artworkStyle(surface.design, a2uiThemeCssVars(undefined, surface.design)) as CSSProperties}
           >
             {surface.bind && <div className="sv-hero" ref={surface.bind} />}

@@ -1,6 +1,6 @@
 # Agent Studio Mobile
 
-独立 React H5 消费端。工作台仅承载 iframe / popup 和票据授权；本工程不导入 `studio-web` 源码，不包含管理、Debug 或资源配置接口。
+独立 React H5 消费端。工作台仅承载 iframe / popup 和预览授权；本工程不导入 `studio-web` 源码，不包含管理、Debug 或资源配置接口。
 
 ## 构建与启动
 
@@ -25,43 +25,42 @@ node studio-mobile/node_modules/vite/bin/vite.js --config studio-mobile/vite.con
 
 ## 宿主握手
 
-允许来源由 `VITE_STUDIO_PARENT_ORIGINS` 控制，逗号分隔完整 origin，默认 `http://127.0.0.1:5180`。生产构建时显式设置。URL 可通过 `?parentOrigin=<允许的 origin>` 选择宿主，但不能扩大允许范围；URL 不接受令牌或票据。
+`VITE_STUDIO_PARENT_ORIGINS` 按逗号列出完整来源，开发默认 `http://127.0.0.1:5180`。生产构建显式设置。查询参数 `parentOrigin` 只能选择已允许的宿主。预览窗口须保留可信 parent 或 opener。
 
-1. H5 选择 `parent !== self ? parent : opener` 作为宿主，无宿主则拒绝直接进入。
-2. H5 向精确允许来源发送 `{type:'agent-studio.h5.ready',protocolVersion:1,nonce:<UUID>}`。
-3. 宿主向对应 H5 窗口发送 `{type:'agent-studio.h5.bootstrap',protocolVersion:1,nonce,ticket}`。
-4. H5 同时校验 `event.source`、origin、协议版本、nonce；每个 nonce 只交换一次票据。
-5. POST `/api/mobile/channel/exchange`，请求 `{ticket,nonce}`，响应 `{accessToken,expiresAt,presentation}`。
-6. 成功后回复 `{type:'agent-studio.h5.connected',protocolVersion:1,nonce}`；失败回复 `agent-studio.h5.error` 和不含凭据的短提示。保持可信宿主引用，用于后续会话控制；每条消息继续验证 source、origin 与 nonce。
+1. 工作台加载 H5，同时请求[预览访问接口](../studio-platform-java/EXPERIENCE-CONSUMERS.md)。同一页面新建会话复用有效授权。
+2. H5 向宿主精确来源发送 `agent-studio.h5.ready`，携带协议版本 1、随机 nonce 和适用的体验 ID。
+3. 宿主校验来源与窗口后发送 `agent-studio.h5.preview-access`，携带同一 nonce 和 `access`。H5 校验窗口、来源、协议、nonce、体验标识、截止时间和首页结构后直接使用授权，回复 `connected` 或 `error`。
+4. 消费凭证只在内存保存。消费请求使用 `credentials:'omit'`，URL、日志和浏览器存储均不得包含凭证。后续控制消息仍须验证来源、窗口和 nonce。
 
-popup 初次打开必须保留可信 opener（不能使用 `noopener`），且宿主/H5 不可设置会切断跨端口 opener 的 `COOP: same-origin`。凭据过期后从工作台重新授权打开。iframe 可使用 `sandbox="allow-scripts allow-same-origin allow-forms"`，宿主应按来源和 source 严格验证消息。
+## 体验入口
 
-访问令牌只存于客户端实例内存，不存 Cookie、localStorage、sessionStorage 或 URL；刷新后重新握手。所有消费 fetch 都使用 `credentials:'omit'`。令牌不能用于任意 URL、管理接口或 Debug。
-
-## 体验应用入口与身份
-
-- `/preview/{experienceId}?parentOrigin=...` 使用管理端签发的一次性预览票据，消费者身份与管理身份分离。
-- `/e/{publicId}` 是固定公开入口。公开访客直接通过 Java 签发独立消费身份，不要求工作台登录；客户身份由接入方后端凭集成密钥换取一次性票据。
-- 公开访客令牌仍仅存内存；刷新或过期后重新授权会成为新访客，不声称可恢复旧匿名身份。客户会话通过相同已验证客户身份恢复。
-- 新体验的消费路径为 `/api/mobile/experience-channel`；旧已发布渠道兼容路径仍为 `/api/mobile/channel`。二者不会自动混用。
-- 新会话使用最新发布快照，已有会话保持绑定版本；下线或撤销授权后停止访问。
-- 宿主控制协议来自 `@agent-studio/contracts/h5-control`，支持 new-session、select-session、ack、session-changed、run-changed 和 authorization-expired，不在消息中传消费 token 或 Debug 资料。
+- `/preview/{experienceId}` 由工作台打开，使用登录预览授权。公开入口 `/e/{publicId}` 使用独立访客身份，刷新重新授权后成为新访客。
+- 智能体验走 `/api/mobile/experience-channel`，单独的对话首页走 `/api/mobile/channel`。控制消息来自 `@agent-studio/contracts/h5-control`。
 
 ## 消费接口
 
-|方法|路径（均位于 `/api/mobile/channel`）|用途|
+|方法|路径（相对于对应渠道入口）|用途|
 |---|---|---|
-|POST|`/exchange`|一次性票据换内存令牌|
 |GET|`/presentation`|当前渠道发布展示配置|
+|GET|`/icon`|当前首页图标，只返回渠道授权的 PNG|
+|GET|`/sessions/:id/icon`|历史会话绑定的首页图标|
 |GET|`/sessions`|此消费者的会话历史|
 |GET|`/sessions/:id`|固定 presentation 和真实 runs|
-|GET|`/sessions/:id/events?runId=...&after=...`|安全事件与真实 Run 投影|
+|GET|`/sessions/:id/events?runId=...&after=...`|使用消费令牌和 `Accept: text/event-stream` 订阅 SSE|
 |POST|`/runs`|`{input,sessionId?}`，携带 `Idempotency-Key`|
 |POST|`/sessions/:id/cancel?runId=...`|提交取消请求，等待真实终态|
 
-POST 均携带 `X-Studio-Request:1`，Origin 必须与后端签发的渠道 audience 匹配。公开事件仅消费状态与 `agent.output.completed.payload.output`，不展示原始工具、模型输入输出或 Debug 日志。
+POST 均携带 `X-Studio-Request:1`，Origin 必须与后端签发的渠道 audience 匹配。智能体验的登录预览和已授权访客按[主回复增量合同](../studio-contracts/docs/experience-reply-delta.md)消费各自会话的公开正文。所有入口均排除原始工具、推理及调试数据。
 
-接收回执允许 `run:null`；页面按 5 秒串行读取会话，直到官方真实 Run 出现。活跃 Run 仅有一条 5 秒事件读取链；终态停止轮询。历史、新会话使用明确 GET，没有后台全局轮询。未知提交不自动重发，用户“核对原提交”保持原正文和幂等键。取消并不意味着外部副作用已撤回。附件和语音未开放，页面不提供可用入口。
+- 页头和首屏共用一个图标。配置 `iconAssetId` 后用渠道凭证读取，资产标识仅用于本次授权的内存缓存。没有图标时不请求，读取失败时保留默认标志。
+- 新首页默认显示附件入口，`inputsVersion: 1` 时遵循首页的 `showAttachments` 开关。旧首页继续显示原有入口。关闭后隐藏上传和本轮生成文件选项，已提交的附件仍按原会话授权下载。
+- 普通文字不申请文件权限。点回形针时才读取文件能力，上传附件或选择「本轮生成文件」后仅对该轮开启，发送成功或切换会话后清除。
+- 发送后立即显示本轮文字和独立附件。明确拒绝时恢复输入与文件，结果未知时保留原正文和幂等键，只有用户点击“核对原提交”才再次提交同一请求。下载仅使用服务端确认的文件标识，校验附件响应、大小和摘要。
+- 收到有效的运行回执后立即订阅 SSE。仅使用本轮受理回执中的 `lastSequence` 作为首次订阅的起点，缺失时用 `0`。历史会话恢复从 `0` 回放，避免把历史快照中的最新序号误作已经显示的正文。收到 `run:null` 时只读一次会话，未找到运行时保留消息供用户点击“继续查询”。
+- 各入口以 `state` 帧取得所属运行的状态、授权确认和最终文本。智能体验接收 `delta` 帧，按运行和十进制字符串序号去重，同一回复的增量按序拼接，最终正文整体替换。取消请求后等待正式终态。
+- 智能体验只对当前轮已收到的正文逐字显示。长片段按帧加速追赶，最终正文修订已显示内容时直接更新。已完成的历史回复、结构化卡片和系统开启「减少动态效果」时均直接展示。显示进度不影响订阅游标和终态。
+- 每次只保持一条运行订阅。断开后按最后已处理的序号最多重新订阅三次，不轮询、不重发消息。鉴权失败、终态或切换会话即停止订阅。生产 H5 代理向上游保留 `Accept`，向反向代理返回 `X-Accel-Buffering: no`，避免缓存合并正文片段。
+- 登录预览中，工作台与手机上的新建操作都使用当前授权时的首页，清空原对话。配置变更由工作台重新授权。访客及单独的手机渠道新建时仍读取当前发布配置，选择历史会话时始终读取其固定版本。手机历史列表在打开时加载，打开期间创建会话时刷新，续聊时保持不变。卡片和 Markdown 在有消息时按需加载。
 
 ## 生产反向代理
 

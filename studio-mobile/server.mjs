@@ -64,7 +64,13 @@ async function handle(req, res) {
         (response) => {
           const outgoing = { ...response.headers };
           for (const name of HOP_BY_HOP_RESPONSE_HEADERS) delete outgoing[name];
+          const streaming = /^text\/event-stream(?:;|$)/i.test(outgoing['content-type'] ?? '');
+          if (streaming) {
+            outgoing['x-accel-buffering'] = 'no';
+            outgoing['cache-control'] = 'private, no-store, no-transform';
+          }
           res.writeHead(response.statusCode ?? 502, outgoing);
+          if (streaming) res.flushHeaders();
           response.pipe(res);
         }
       );
