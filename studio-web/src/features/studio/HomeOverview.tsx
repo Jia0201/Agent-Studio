@@ -1,8 +1,10 @@
 import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
 import { ArrowRight, ChevronRight, FileText, PlugZap } from 'lucide-react';
 import { Button, RefreshButton, StudioQueryError } from '@/shared/ui';
 import {homeList} from '@/features/experience/api/mobileHomeQueries';
 import { api } from '@/shared/api/client';
+import { workbenchScope } from '@/shared/api/workbenchServices';
 import { studioHref, type StudioPageId } from '@/router';
 import { A2UI_BASIC_CATALOG_ENTRIES } from '@agent-studio/contracts/a2ui';
 import type { HomeTotals, StudioActivity } from './contracts';
@@ -12,13 +14,32 @@ import { skillsQuery, mcpQuery } from '@/features/resources/api/directoryQueries
 type PublishedRecord = { id: string; publishedVersionId: string | null };
 const statusLabels = { draft: '草稿', published: '已发布', modified: '有未发布修改' };
 
-export function HomeOverview({ active, overview, onNavigate, onHref }: { active: boolean; overview: UseQueryResult<StudioActivity>; onNavigate: (page: StudioPageId) => void; onHref: (href: string) => void }) {
+export function HomeOverview({ active, overview, index, children, onNavigate, onHref }: {
+  active: boolean;
+  overview: UseQueryResult<StudioActivity>;
+  index?: UseQueryResult<unknown>;
+  children?: (unavailable: boolean) => ReactNode;
+  onNavigate: (page: StudioPageId) => void;
+  onHref: (href: string) => void;
+}) {
   // 与管理页面共享查询键。保存、发布及切换空间后沿用既有缓存失效逻辑。
   const client=useQueryClient();
   const homes=useQuery({...homeList(client),enabled:active});
-  const totals = useQuery({ queryKey: ['studio-overview','totals'], queryFn: () => api<HomeTotals>('/studio/overview?section=totals'), enabled: active });
+  const totals = useQuery({
+    queryKey: ['studio-overview', 'totals', ...workbenchScope(client)],
+    queryFn: ({ signal }) => api<HomeTotals>('/studio/overview?section=totals', { signal }),
+    enabled: active,
+  });
   const skills = useQuery({ ...skillsQuery(client), enabled: active });
   const mcp = useQuery({ ...mcpQuery(client), enabled: active });
+  // 两张卡共用 totals。保留查询订阅，重试时只读每个失败的接口一次。
+  const queries = [index, overview, homes, totals, skills, mcp];
+  const unavailable = queries.every(query => query?.isError || (query?.isPending && query.errorUpdatedAt > 0));
+  if (unavailable) return <>
+    {children?.(true)}
+    <StudioQueryError error={index?.error ?? overview.error} busy={queries.some(query => query?.isFetching)}
+      retry={() => Promise.all(queries.map(query => query?.refetch({cancelRefetch:false})))}/>
+  </>;
   const directories = [
     { title: 'Skills', page: 'P13', query: skills },
     { title: 'MCP', page: 'P15', query: mcp },
@@ -38,6 +59,7 @@ export function HomeOverview({ active, overview, onNavigate, onHref }: { active:
     { id: 'P20' as const, art: 'monitor' as const, title: '运行观测', detail: '查看运行与会话记录', stats: [['最近记录', data?.recentRunsError?undefined:data?.recentRuns.length], ['其中失败', data?.recentRunsError?undefined:data?.recentRuns.filter(run => run.status === 'failed').length]] as const, query: overview },
   ];
   return <>
+    {children?.(false)}
     <section className="studio-home-links" aria-label="管理入口">
       {quickLinks.map(item => <article className="studio-home-link" data-art={item.art} key={item.id}>
         <button className="studio-home-link-head" type="button" onClick={() => onNavigate(item.id)}>
@@ -49,7 +71,7 @@ export function HomeOverview({ active, overview, onNavigate, onHref }: { active:
           {item.stats.map(([label, value]) => <div key={label}><b>{value ?? '—'}</b><span>{label}</span></div>)}
         </div>
         {item.query.isError && <div className="studio-home-card-error">
-          <span>统计加载失败</span><RefreshButton label="重试" aria-label={"刷新"+item.title+"统计"} busy={item.query.isFetching} onRefresh={() => item.query.refetch()} />
+          <span>统计加载失败</span><RefreshButton label="重试" aria-label={"刷新"+item.title+"统计"} busy={item.query.isFetching} onRefresh={() => item.query.refetch({cancelRefetch:false})} />
         </div>}
       </article>)}
     </section>

@@ -113,7 +113,7 @@ export function ExternalAgentDialog({
 
   return (
     <Dialog open onOpenChange={open => { if (!open) handleClose(); }}>
-      <DialogContent className="as-external-modal">
+      <DialogContent presentation="sheet" className="as-external-modal">
         <header className="as-external-modal__head">
           <div className="as-external-modal__title">
             <span className="as-external-modal__icon" aria-hidden="true">

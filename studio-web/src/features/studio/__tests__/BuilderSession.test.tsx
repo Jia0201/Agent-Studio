@@ -92,21 +92,22 @@ describe('首页对话创建的独立示例预览', () => {
     history.replaceState(null,'','/settings?tab=builtin-agents');
     const render = (platformAdmin:boolean) => {
       const client = new QueryClient();
-      client.setQueryData(['studio-contexts'], {platformAdmin});
+      client.setQueryData(['studio-contexts', 'admin', 'workspace'], {platformAdmin, currentWorkspaceId:'workspace'});
       client.setQueryData(['actor'], {userId:'admin', workspaceId:'workspace'});
       client.setQueryData(['agent-builder', 'builtin', 'admin', 'workspace'], {
-        name: '创建助手', engine: 'Engine A', version: '1', systemPrompt: '系统角色说明', tools:['更新草稿'],
-        activity: [{sessionId:'session', action:'save', status:'成功', createdAt:'2026-12-14T00:00:00Z'}],
+        agents: [{id:'agent-builder', name:'创建助手', systemPrompt:'系统角色说明', tools:['更新草稿']}],
+        activity: [{sessionId:'session', action:'save', status:'succeeded', createdAt:'2026-12-14T00:00:00Z'}],
         models: [{id:'1',name:'助手模型',model:'test'}], defaultDeploymentId:'1',
       });
       return renderToStaticMarkup(<QueryClientProvider client={client}>
-        <StudioSettings preferences={{motion:true,density:'compact'}} onPreferences={()=>{}}/>
+        <StudioSettings/>
       </QueryClientProvider>);
     };
     expect(render(false)).not.toContain('内置智能体');
     const html = render(true);
     expect(html).toContain('Agent Builder');
     expect(html).toContain('仅查看');
-    for (const item of ['Engine A', '系统角色说明', '助手模型', '更新草稿', '会话 session']) expect(html).toContain(item);
+    expect(html).not.toMatch(/Engine A|助手模型|会话权限|沙箱范围/);
+    for (const item of ['系统角色说明', '更新草稿', '会话 session']) expect(html).toContain(item);
     expect(html).not.toMatch(/<input|<textarea|<select|删除智能体|编辑配置/);  });
 });

@@ -3,8 +3,6 @@ import { KnowledgeBinding } from '@/features/knowledge/KnowledgeBinding';
 import {
   Check,
   Copy,
-  ChevronDown,
-  Gauge,
   PanelsTopLeft,
   GitBranch,
   Plus,
@@ -18,7 +16,6 @@ import {
   DialogContent,
   DialogDescription,
   DialogTitle,
-  Input,
   Select,
   Tooltip,
 } from '@/shared/ui';
@@ -27,36 +24,37 @@ import type { AgentRuntimeCatalog } from '@/shared/api/runtimeApi';
 import { useQuery } from '@tanstack/react-query';
 import { a2uiCardsQueryKey, fetchPublishedA2uiCards } from '@/shared/api/a2uiApi';
 import { A2UI_CARD_CATEGORY_LABELS } from '@agent-studio/contracts/a2ui';
-import { chatModelLabel } from '@/shared/api/modelDefault';
 import { clientUuid } from '@/shared/lib/uuid';
 import type {
   AgentDraftDefinition,
   AgentDraftMember,
 } from '@/features/agents/types';
+import { SandboxSettings } from './SandboxSettings';
 import { ResourceBinding } from './ResourceBinding';
 import { AgentAvatar, AgentIconPicker } from './AgentIconPicker';
 import { NameText } from '@/shared/ui/NameText';
 import { MemberParameters } from './MemberParameters';
-import { RuntimeEngineSelector } from './RuntimeEngineSelector';
+import { MemberFields } from './MemberFields';
 import { AGENT_SYSTEM_PROMPT_LIMIT } from '@agent-studio/contracts/legacy/agent/applications';
 import { ExecutionLimits, ExecutionSettings } from '../creation/ExecutionSettings';
 import { NativeContextSettings } from '../creation/NativeContextSettings';
-import { clearCompaction, existingContextScope, type ContextScope } from '../creation/nativeContext';
+import { existingContextScope, type ContextScope } from '../creation/nativeContext';
 import {
   executionFromDefinition,
   singleMemberDraft,
   withExecution,
   type ExecutionDraft,
 } from '../creation/execution';
-import { ModelRoleFields } from '../creation/ModelRoleFields';
-import { chatDeployments, roleChoices } from '../creation/modelRoles';
+import { memberIcon } from '../creation/draftSettings';
+import { chatDeployments } from '../creation/modelChoices';
 
-export type ConfigTab = 'config' | 'skill' | 'mcp' | 'knowledge' | 'advanced';
+export type ConfigTab = 'config' | 'skill' | 'mcp' | 'tool' | 'knowledge' | 'advanced';
 
 const TAB_LABELS: Record<ConfigTab, string> = {
   config: 'Agent 配置',
   skill: 'Skills',
   mcp: 'MCP 工具',
+  tool: '工具',
   knowledge: '知识库',
   advanced: '高级设置',
 };
@@ -90,8 +88,10 @@ export function MemberConfiguration({
   definition,
   publicationStatus,
   applicationNameField,
+  applicationGoalField,
   selectedKey,
   deployments,
+  defaultId,
   deploymentsError,
   deploymentsLoading,
   reloadDeployments,
@@ -108,10 +108,12 @@ export function MemberConfiguration({
   applicationId?: string | null;
   isolation?: ContextScope['isolation'];
   applicationNameField?: ReactNode;
+  applicationGoalField?: ReactNode;
   publicationStatus?: string;
   definition: AgentDraftDefinition;
   selectedKey?: string;
   deployments: Deployment[];
+  defaultId?: string;
   onSelect: (key: string) => void;
   onChange: (definition: AgentDraftDefinition) => void;
   onSave: () => void;
@@ -157,7 +159,7 @@ export function MemberConfiguration({
   }
 
   const execution = executionFromDefinition(definition);
-  const scope = existingContextScope(definition, isolation);
+  const scope = existingContextScope(definition, isolation, deployments, defaultId);
   const restricted = isolation === 'required' ||
     (!!definition.runtime && definition.runtime !== 'agentscope' && isolation !== 'execution');
   const isTeam = execution.collaboration === 'teams';
@@ -176,9 +178,11 @@ export function MemberConfiguration({
     }
   };
 
+  const entry = member.key === definition.members[0].key;
   const change = (patch: Partial<AgentDraftMember>) =>
     onChange({
       ...definition,
+      ...(entry && definition.kind === 'multi' && patch.icon ? {icon:patch.icon} : {}),
       members: definition.members.map((item) =>
         item.key === member.key ? { ...item, ...patch } : item
       ),
@@ -225,12 +229,6 @@ export function MemberConfiguration({
     onSelect(key);
   };
 
-  const entry = member.key === definition.members[0].key;
-  const policy =
-    member.executionPolicy ??
-    (entry
-      ? { maxTurns: 8, timeoutSeconds: 120 }
-      : { maxTurns: 20, timeoutSeconds: 300 });
   const showDelegation =
     definition.templateKey === 'supervisor' &&
     member.key === definition.members[0].key;
@@ -238,6 +236,7 @@ export function MemberConfiguration({
   const tabCount = (key: ConfigTab) => {
     if (key === 'skill') return member.skillVersionIds.length;
     if (key === 'mcp') return member.mcpConnectionIds.length;
+    if (key === 'tool') return member.customToolVersionIds?.length ?? 0;
     if (key === 'knowledge') return member.knowledgeBindings?.length ?? 0;
     return 0;
   };
@@ -252,34 +251,6 @@ export function MemberConfiguration({
     }
     setTimeout(() => setCopiedPrompt(''), 1700);
   };
-
-  const executionSelect = (
-    <Select
-      aria-label={creating && entry ? 'Agent 模型' : '成员模型配置'}
-      disabled={saving}
-      value={member.deploymentId ?? ''}
-      onValueChange={(value) =>
-        change({ deploymentId: value || null })
-      }
-    >
-      <option value="">
-        {deploymentsLoading
-          ? '正在读取模型…'
-          : chatModels.length
-            ? execution.modelRoles ? '使用默认模型' : creating ? '选择模型（可稍后配置）' : '选择对话模型'
-            : '暂无可用对话模型'}
-      </option>
-      {chatModels.map((item) => (
-        <option key={item.id} value={item.id}>
-          {chatModelLabel(item.name, item.config.model)}
-        </option>
-      ))}
-      {member.deploymentId &&
-        !chatModels.some((m) => m.id === member.deploymentId) && (
-          <option value={member.deploymentId}>原模型暂不可用</option>
-        )}
-    </Select>
-  );
 
   return (
     <div className="as-member-config as-member-config--page as-member-builder">
@@ -326,7 +297,7 @@ export function MemberConfiguration({
               onClick={() => onSelect(item.key)}
             >
               <span className="as-member-avatar">
-                <AgentAvatar icon={item.icon} />
+                <AgentAvatar icon={memberIcon(definition, item)} />
               </span>
               <span>
                 <strong>
@@ -395,43 +366,13 @@ export function MemberConfiguration({
         <div className="as-member-editor__content" key={`${member.key}:${tab}`}>
           {tab === 'config' && (
             <div className="as-builder-panel">
-              {applicationNameField}
-
-              <div className="as-builder-fields">
-                <label className="as-builder-field">
-                  <span>成员名称</span>
-                  <Input
-                    id="member-name"
-                    required
-                    value={member.name}
-                    maxLength={80}
-                    placeholder="填写成员名称"
-                    disabled={saving}
-                    onChange={(event) => change({ name: event.target.value })}
-                  />
-                </label>
-                {entry ? (
-                  <RuntimeEngineSelector
-                    catalog={runtimeCatalog}
-                    agentId={applicationId}
-                    editor
-                    value={definition.runtime ?? 'agentscope'}
-                    onChange={(runtime) => onChange({
-                      ...definition, runtime,
-                      execution:definition.execution && clearCompaction(definition.execution),
-                    })}
-                    disabled={saving}
-                  />
-                ) : (
-                  <div className="as-builder-field">
-                    <span>执行模型</span>
-                    {executionSelect}
-                  </div>
-                )}
-              </div>
-
-              {entry && <ModelRoleFields value={execution} models={roleChoices(chatModels)} onChange={updateExecution}
-                disabled={saving} loading={deploymentsLoading} isolation={isolation} executionModel={executionSelect}/>}
+              <MemberFields
+                applicationNameField={applicationNameField} definition={definition} member={member}
+                applicationId={applicationId} runtimeCatalog={runtimeCatalog} isolation={isolation}
+                saving={saving} creating={creating} deploymentsLoading={deploymentsLoading}
+                chatModels={chatModels} change={change} onChange={onChange}
+              />
+              {applicationGoalField}
               {deploymentsError && (
                 <p role="alert" className="as-error as-builder-alert">
                   {deploymentsError}{' '}
@@ -495,24 +436,18 @@ export function MemberConfiguration({
                 disabled={saving}
                 onChange={updateExecution}
               />
-              <NativeContextSettings {...scope} value={execution} disabled={saving} onChange={updateExecution}/>
-
               {blockedLeader && !!definition.members[0].knowledgeBindings?.length &&
                 <p role="alert">请先移除「{definition.members[0].name}」的知识库挂载，再切换团队负责人。</p>}
-              <details className="as-builder-option as-builder-limits">
-                <summary>
-                  <Gauge aria-hidden="true" />
-                  执行限制
-                  <ChevronDown aria-hidden="true" className="as-builder-limits__chevron" />
-                </summary>
-                <ExecutionLimits
-                  value={execution}
-                  runtime={definition.runtime}
-                  isolation={isolation}
-                  disabled={saving}
-                  onChange={updateExecution}
-                />
-              </details>
+              <div className="as-builder-runtime">
+                <NativeContextSettings {...scope} value={execution} disabled={saving} onChange={updateExecution}/>
+                <section aria-label="执行限制">
+                  <strong>执行限制</strong>
+                  <ExecutionLimits value={execution} runtime={definition.runtime} isolation={isolation}
+                    disabled={saving} onChange={updateExecution}/>
+                </section>
+              </div>
+              <SandboxSettings value={definition.sandbox} disabled={saving}
+                onChange={sandbox => onChange({...definition, sandbox})}/>
 
               {showDelegation && (
                 <section className="as-builder-card">
@@ -563,13 +498,8 @@ export function MemberConfiguration({
                     onChange={(event) => change({ a2uiEnabled: event.target.checked })}
                   />
                 </label>
-                <p className="as-builder-card__desc">开启后，智能体可以把订单、查询结果等工具数据展示为交互卡片。</p>
                 {member.a2uiEnabled && (
-                  <div className="as-builder-a2ui-guides">
-                    <div className="as-builder-a2ui-guides__head">
-                      <span>挂载已发布卡片（可选，已选 {member.a2uiCardIds?.length ?? 0} / 12）</span>
-                      <small>选择后，智能体会参考已发布卡片的布局，使用实际业务数据生成回复。</small>
-                    </div>
+                  <div className="as-builder-a2ui-guides" role="group" aria-label="可选卡片，最多选择 12 张">
                     {unavailableCardIds?.map(id => (
                       <div key={id} className="as-builder-card__desc">
                         原有卡片（尾号 {id.slice(-6)}）不在当前发布列表中。
@@ -618,7 +548,6 @@ export function MemberConfiguration({
                   </div>
                 )}
               </section>
-
             </div>
           )}
 
@@ -631,6 +560,11 @@ export function MemberConfiguration({
               onChange={ids => change(tab === 'skill' ? { skillVersionIds: ids } : { mcpConnectionIds: ids })}
             />
           )}
+          {tab === 'tool' && (
+            <ResourceBinding editor locked={saving} type="tool"
+              selected={member.customToolVersionIds ?? []}
+              onChange={customToolVersionIds => change({ customToolVersionIds })} />
+          )}
           {tab === 'knowledge' && (
             <KnowledgeBinding editor value={member.knowledgeBindings} locked={saving} blocked={!entry}
               onChange={knowledgeBindings => change({ knowledgeBindings })} />
@@ -638,7 +572,7 @@ export function MemberConfiguration({
 
           {tab === 'advanced' && (
             <div className="as-builder-advanced">
-              <section className="as-builder-card">
+              <section className="as-builder-card as-builder-identity">
                 <header className="as-builder-card__head">
                   <h4>
                     <SlidersHorizontal />
@@ -648,7 +582,8 @@ export function MemberConfiguration({
                 <div className="as-builder-identity-grid">
                   <AgentIconPicker
                     key={member.key}
-                    value={member.icon}
+                    label={definition.kind === 'multi' ? (entry ? '应用图标' : '成员图标') : '智能体图标'}
+                    value={memberIcon(definition, member)}
                     onChange={(icon) => change({ icon })}
                   />
                   <div className="as-field">
@@ -662,7 +597,6 @@ export function MemberConfiguration({
                     />
                   </div>
                 </div>
-
               </section>
 
               <section className="as-builder-card">
@@ -671,6 +605,8 @@ export function MemberConfiguration({
                 </header>
                 <MemberParameters
                   hideSave={saveInHeader}
+                  defaultId={defaultId}
+                  contextWindow={chatModels.find(model => model.id === (member.deploymentId ?? defaultId))?.config.contextWindow}
                   onChooseModel={() => setTab('config')}
                   key={member.key}
                   member={member}
@@ -678,81 +614,6 @@ export function MemberConfiguration({
                   onSave={onSave}
                   saving={saving}
                 />
-              </section>
-
-              <section className="as-builder-card">
-                <header className="as-builder-card__head">
-                  <h4>上下文与运行限制</h4>
-                </header>
-                <div className="as-policy-grid">
-                  {(!entry || !definition.execution) && (
-                    <>
-                      <div className="as-field">
-                        <label htmlFor="member-turns">最大轮次</label>
-                        <input
-                          id="member-turns"
-                          type="number"
-                          min={1}
-                          max={entry ? 32 : 100}
-                          value={policy.maxTurns}
-                          onChange={(event) =>
-                            change({
-                              executionPolicy: {
-                                ...policy,
-                                maxTurns: Number(event.target.value),
-                              },
-                            })
-                          }
-                        />
-                      </div>
-                      <div className="as-field">
-                        <label htmlFor="member-timeout">超时（秒）</label>
-                        <input
-                          id="member-timeout"
-                          type="number"
-                          min={1}
-                          max={entry ? 300 : 3600}
-                          value={policy.timeoutSeconds}
-                          onChange={(event) =>
-                            change({
-                              executionPolicy: {
-                                ...policy,
-                                timeoutSeconds: Number(event.target.value),
-                              },
-                            })
-                          }
-                        />
-                      </div>
-                    </>
-                  )}
-                  {member.contextPolicy && <small className="as-policy-grid__full as-muted">
-                    历史配置仅供查看，触发比例 {member.contextPolicy.triggerRatio}，保留比例 {member.contextPolicy.reserveRatio}。
-                    当前压缩参数由执行底座决定。
-                  </small>}
-                </div>
-                <label className="as-checkbox-row">
-                  <input
-                    type="checkbox"
-                    checked={
-                      member.toolIds?.includes('application_context') ?? false
-                    }
-                    onChange={(event) =>
-                      change({
-                        toolIds: event.target.checked
-                          ? [
-                              ...new Set([
-                                ...(member.toolIds ?? []),
-                                'application_context' as const,
-                              ]),
-                            ]
-                          : (member.toolIds ?? []).filter(
-                              (id) => id !== 'application_context'
-                            ),
-                      })
-                    }
-                  />
-                  <span>允许读取当前应用上下文</span>
-                </label>
               </section>
             </div>
           )}

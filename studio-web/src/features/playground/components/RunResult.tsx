@@ -26,10 +26,10 @@ import {
   ErrorMessage,
   Field,
   Input,
-  MarkdownMessage,
   Textarea,
 } from '@/shared/ui';
 import { AssetResults, StructuredResult } from './AssetResults';
+import { ChatReply } from './ChatReply';
 
 export function RunResult({
   run,
@@ -276,20 +276,18 @@ export function RunResult({
             <span>转写文本</span>
             {run.text ? (
               <div className="message-text">{run.text}</div>
-            ) : !run.error && (
-              <p className="hint">
-                {isActive(run.status)
-                  ? '正在识别音频…'
-                  : '无转写文本'}
+            ) : !run.error && (active ? (
+              <p className="muted generating" role="status">
+                <span className="pulse-dot" />正在识别音频…
               </p>
-            )}
+            ) : <p className="hint">无转写文本</p>)}
           </div>
         ) : (
           <div className="audio-preview">
             <span>音频输出</span>
             {assets}
             {isActive(run.status) && (
-              <p className="muted generating">
+              <p className="muted generating" role="status">
                 <span className="pulse-dot" />
                 正在合成语音…
               </p>
@@ -311,16 +309,15 @@ export function RunResult({
     >
       {header}
       <div className="answer-body">
-        {run.text ? (
-          <MarkdownMessage text={run.text} />
-        ) : isActive(run.status) ? (
+        <ChatReply key={run.attemptId} run={run} />
+        {!run.text && (active ? (
           <p className="muted generating">
             <span className="pulse-dot" />
             正在等待模型响应…
           </p>
         ) : !run.error && !resultOnly && !run.artifacts?.length ? (
           <p className="hint">无文本回复</p>
-        ) : null}
+        ) : null)}
         {resultOnly && <StructuredResult run={run} />} {assets}
         <ErrorMessage message={run.error} />
       </div>

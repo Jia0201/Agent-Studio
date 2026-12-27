@@ -79,10 +79,19 @@ describe('主从成员编辑', () => {
   function fill(label: string, value: string) {
     const input = field(label)!;
     act(() => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')!.set!.call(input, value);
       input.dispatchEvent(new Event('input', {bubbles:true}));
     });
   }
+
+  it('子智能体职责以多行文本展示和编辑，保留换行及字数限制', () => {
+    mount(supervisor);
+    const role = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="子智能体 1 职责"]')!;
+    expect(role.maxLength).toBe(240);
+    const content = '接收主助手分派的订单查询任务。\n' + '核实订单信息，区分物流和退换货问题。'.repeat(8);
+    fill('子智能体 1 职责', content);
+    expect(current.members[0].role).toBe(content);
+  });
 
   it('可增加多个子智能体，单独指定模型，删除后保留其他配置', () => {
     mount(initialExecution());
@@ -128,13 +137,13 @@ describe('主从成员编辑', () => {
     expect(field('子智能体 1 名称')).toBeNull();
   });
 
-  it.each(['pi','google-adk','agentscope'] as const)('%s 的模型分工支持团队和计划，不显示尚不可用的团队参数', runtime => {
-    mount({...initialExecution(),modelRoles:{decisionType:'llm'}},{...builder,isolation:'execution',runtime});
+  it.each(['pi','google-adk','agentscope'] as const)('%s 支持团队和计划，不显示尚不可用的团队参数', runtime => {
+    mount({...initialExecution()},{...builder,isolation:'execution',runtime});
     click('计划执行');
     click('AI Teams');
     click('添加成员');
     fill('成员 1 名称','复核');
-    expect(current).toMatchObject({mode:'plan',steps:16,collaboration:'teams',leader:'',modelRoles:{decisionType:'llm'}});
+    expect(current).toMatchObject({mode:'plan',steps:16,collaboration:'teams',leader:''});
     expect(field('成员 1 模型')?.textContent).toBe('使用默认模型');
     expect(field('允许成员讨论')).toBeNull();
     expect(field('团队负责人')).toBeNull();

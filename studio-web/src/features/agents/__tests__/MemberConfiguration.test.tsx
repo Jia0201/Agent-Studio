@@ -1,7 +1,9 @@
-import {createElement} from 'react';
+// @vitest-environment jsdom
+import {act,createElement} from 'react';
+import {createRoot} from 'react-dom/client';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
-import {describe,it,expect} from 'vitest';
+import {describe,it,expect,vi} from 'vitest';
 import {createAgentApplicationSchema,patchAgentDraftSchema} from '@agent-studio/contracts/legacy/agent/applications';
 import {MemberConfiguration,MemberConfigSection} from '@/features/agents/components/MemberConfiguration';
 import {singleMemberDraft} from '../creation/execution';
@@ -50,6 +52,64 @@ describe('成员配置渐进披露',()=>{
   expect(html).toContain('尾号 819620');
   expect(html).not.toContain('private-old-id');
   expect(html.match(/移除此引用/g)).toHaveLength(1);
+  expect(html).not.toMatch(/开启后，智能体可以把|挂载已发布卡片|选择后，智能体会参考/);
+ });
+ it('已选 12 张卡片时仍能取消选择，空列表仍给出发布提示',()=>{
+  const client=new QueryClient();
+  const items=Array.from({length:13},(_,i)=>({id:String(i),document:{name:'卡片'+i,category:'order'}}));
+  const member={key:'main',name:'客服',role:'assistant',systemPrompt:'',deploymentId:null,skillVersionIds:[],
+   mcpConnectionIds:[],a2uiEnabled:true,a2uiCardIds:items.slice(0,12).map(card=>card.id)};
+  const render=()=>renderToStaticMarkup(<QueryClientProvider client={client}>
+   <MemberConfiguration definition={{kind:'single',templateKey:'single',members:[member]}} deployments={[]}
+    onSelect={vi.fn()} onChange={vi.fn()} onSave={vi.fn()} saving={false} dirty={false}/>
+  </QueryClientProvider>);
+  client.setQueryData(['studio-a2ui','cards','published'],{items});
+  const panel=document.createElement('div');
+  panel.innerHTML=render();
+  const cards=panel.querySelectorAll<HTMLInputElement>('.as-builder-a2ui-guides input');
+  expect(cards).toHaveLength(13);
+  expect(cards[0].checked).toBe(true);
+  expect(cards[0].disabled).toBe(false);
+  expect(cards[12].disabled).toBe(true);
+  client.setQueryData(['studio-a2ui','cards','published'],{items:[]});
+  expect(render()).toContain('当前空间暂无已发布的卡片');
+ });
+ it('高级设置仅保留成员身份和模型参数，修改职责时保留历史运行策略和上下文工具',async()=>{
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
+  vi.stubGlobal('ResizeObserver',class {observe(){} unobserve(){} disconnect(){}});
+  const client=new QueryClient();
+  const host=document.createElement('div');
+  const root=createRoot(host);
+  const onChange=vi.fn();
+  const definition:AgentDraftDefinition={kind:'single',templateKey:'single',members:[{
+   key:'main',name:'客服',role:'咨询',systemPrompt:'',deploymentId:null,skillVersionIds:[],mcpConnectionIds:[],
+   executionPolicy:{maxTurns:6,timeoutSeconds:90},toolIds:['application_context'],
+   contextPolicy:{triggerRatio:0.8,reserveRatio:0.3,toolResultLimit:8192},
+  }]};
+  try {
+   await act(async()=>root.render(<QueryClientProvider client={client}>
+    <MemberConfiguration definition={definition} deployments={[]} onSelect={vi.fn()} onChange={onChange}
+     onSave={vi.fn()} saving={false} dirty={false}/>
+   </QueryClientProvider>));
+   expect(host.querySelector('[aria-label="上下文压缩"]')).not.toBeNull();
+   expect(host.querySelector('[aria-label="执行限制"]')).not.toBeNull();
+   const advanced=[...host.querySelectorAll('button')].find(el=>el.textContent==='高级设置')!;
+   await act(async()=>advanced.click());
+   expect([...host.querySelectorAll('.as-builder-advanced h4')].map(el=>el.textContent)).toEqual(['成员身份','模型参数']);
+   expect(host.querySelector('.as-icon-picker-trigger')).not.toBeNull();
+   expect(host.querySelector('#member-turns, #member-timeout')).toBeNull();
+   expect(host.textContent).not.toMatch(/允许读取当前应用上下文|历史配置仅供查看/);
+   const role=host.querySelector<HTMLInputElement>('#member-role')!;
+   await act(async()=>{
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(role,'售后支持');
+    role.dispatchEvent(new Event('input',{bubbles:true}));
+   });
+   expect(onChange).toHaveBeenCalledWith({...definition,members:[{...definition.members[0],role:'售后支持'}]});
+  } finally {
+   await act(async()=>root.unmount());
+   client.clear();
+   vi.unstubAllGlobals();
+  }
  });
  it('折叠区域不预先挂载其参数或资源内容',()=>{
   const html=renderToStaticMarkup(createElement(MemberConfigSection,{label:'MCP 工具',children:createElement('p',null,'资源详情只在展开后显示')}));

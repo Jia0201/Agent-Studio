@@ -92,7 +92,6 @@ export function useApplicationDirectory(active: boolean, actor: Actor | undefine
     onPageSize: (size: number) => filter('pageSize', size),
     setSource: (value: string) => filter('source', value === 'all' ? null : value),
     setStatus: (value: string) => filter('status', value === 'all' ? null : value),
-    setSort: (value: string) => filter('sort', value === 'updated' ? null : value),
     clear: () => {
       setInput('');
       changeLocation({page:null, source:null, status:null, search:null}, navigate);

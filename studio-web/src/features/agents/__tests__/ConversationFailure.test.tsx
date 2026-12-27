@@ -9,9 +9,17 @@ const failed: AgentRunView = {
 };
 
 it.each([
-  ['ROUTE_DECISION_FAILED', '决策模型', '成员或工具选择'],
+  ['MODEL_RESPONSE_UNAVAILABLE_INPUT_TOKEN_LIMIT', '输入超过成员的 Token 上限', '最大输入 Token'],
+  ['ROUTE_DECISION_FAILED', '成员或工具选择失败', '核对可用成员和工具权限'],
   ['ORCHESTRATION_FAILED', '任务编排', '生成计划或汇总结果'],
   ['TEAM_EXECUTION_TIMEOUT', '团队执行超时', '已执行的步骤'],
+  ['RUNTIME_APPROVAL_TIMEOUT', '等待脚本审批超时', '本次脚本未执行'],
+  ['RUNTIME_LOOP_STALLED', '任务没有进展', '停止重复调用'],
+  ['RUNTIME_TOOL_TIMEOUT', '执行结果尚未确认', '避免重复操作'],
+  ['RUNTIME_RUN_INTERRUPTED', '执行结果尚未确认', '核对执行记录'],
+  ['RUNTIME_ACCEPTANCE_FAILED', '交付条件', '工具回执'],
+  ['MODEL_RESPONSE_UNAVAILABLE_IDLE_TIMEOUT', '等待模型响应超时', '执行记录'],
+  ['MODEL_RESPONSE_UNAVAILABLE_GATEWAY_BUSY', '模型网关繁忙', '限流'],
   ['RUNTIME_CONTEXT_LIMIT', '上下文限制', '新建会话'],
 ])('按 %s 显示失败环节和排查建议，兼容嵌套和包装的错误码', (code, title, action) => {
   const result = conversationFailure({ ...failed, errorCode: code, safeMessage: '上游异常原文' });

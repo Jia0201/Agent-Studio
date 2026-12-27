@@ -59,7 +59,7 @@ const button = (label: string) => Array.from(document.querySelectorAll('button')
 
 it('发布仅显示当前配置和线上版本，未保存禁止发布，发送当前修订和部署修订', async () => {
   await render('publish', true);
-  expect(host.textContent).not.toMatch(/查看手机体验|正式版本记录|版本对比|chat_stream/);
+  expect(host.textContent).not.toMatch(/查看手机体验|正式版本记录|版本对比|chat_stream|刷新|重新读取版本/);
   expect(host.textContent).toContain('v2');
   expect(button('发布智能体').disabled).toBe(true);
   expect(request).not.toHaveBeenCalled();
@@ -99,6 +99,7 @@ it.each([
   await act(async () => button('发布智能体').click());
   const message = host.querySelector('[role=alert]')?.textContent;
   expect(message).toMatch(hint);
+  expect(button('重新读取版本').disabled).toBe(false);
   expect(message).not.toContain(code);
   expect(request).toHaveBeenCalledTimes(1);
   await render('api');
@@ -149,6 +150,7 @@ it.each([
   await render('api');
   expect(host.querySelector('[aria-label="开放接口地址"]')).toBeNull();
   expect(host.textContent).toContain(message);
+  expect(host.textContent?.includes('重新读取地址')).toBe(message !== '未启用');
 });
 
 it('历史页根据部署识别生效版本，先确认再按正式发布 ID 回退', async () => {

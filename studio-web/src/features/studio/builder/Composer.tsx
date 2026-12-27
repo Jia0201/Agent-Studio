@@ -1,7 +1,7 @@
-import { useLayoutEffect, useRef, useState } from 'react';
-import { ArrowUp, FileInput, Hand, Paperclip, ShieldCheck, Zap } from 'lucide-react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { ArrowUp, FileInput, Hand, History, Paperclip, ShieldCheck, Zap } from 'lucide-react';
 import { SessionFileNotice, SessionFilePicker, type SessionFileDraft } from '@/shared/ui/SessionFiles';
-import { Tooltip } from '@/shared/ui';
+import { DialogTrigger, Tooltip } from '@/shared/ui';
 import { ModePicker } from '@/shared/ui/ModePicker';
 import { modes, type Mode } from './session';
 
@@ -11,7 +11,8 @@ const draftModes = {
   step: { ...modes.step, icon: Hand },
 };
 
-export function Composer({ initial, value, onValue, mode, onMode, onSend, disabled, focusToken, saving, generating, blocked, files }: {
+export function Composer({ initial, value, onValue, mode, onMode, onSend, disabled, focusToken, saving, generating, blocked, files, children }: {
+  children?: ReactNode;
   files?: SessionFileDraft;
   generating?: boolean;
   blocked?: boolean; initial?: boolean; value: string; onValue: (value: string) => void; mode: Mode;
@@ -44,11 +45,13 @@ export function Composer({ initial, value, onValue, mode, onMode, onSend, disabl
   }
   return <form className={'ab-composer' + (initial ? ' ab-initial' : '')} onSubmit={event => {
     event.preventDefault();
-    if (!disabled && !blocked && !reading && !files?.reading && value.trim()) { setError(''); onSend(value.trim()); }
+    if (disabled || blocked || reading || files?.reading) return;
+    const text = value.trim();
+    if (text && text.length <= limit) { setError(''); onSend(text); }
   }}>
-    <SessionFileNotice draft={files} disabled={disabled || reading} showGuidance={!initial}/>
+    <SessionFileNotice draft={files} disabled={disabled || reading} showGuidance={false}/>
     <textarea ref={input} aria-label={initial ? '描述 Agent 创建需求' : '补充 Agent 创建要求'}
-      placeholder={saving ? '正在保存…' : generating ? '创建助手回复中…' : initial ? '例如：创建能查询订单和物流的客服 Agent' : disabled ? '请先处理上方的变更…' : '继续补充要求，或直接编辑配置…'}
+      placeholder={saving ? '正在保存…' : generating ? '继续补充要求，发送后排队…' : initial ? '例如：创建能查询订单和物流的客服 Agent' : disabled ? '请先处理上方的变更…' : '继续补充要求，或直接编辑配置…'}
       rows={2} maxLength={limit} value={value} disabled={disabled || reading}
       onChange={event => { setError(''); onValue(event.target.value); }}
       onKeyDown={event => {
@@ -66,8 +69,18 @@ export function Composer({ initial, value, onValue, mode, onMode, onSend, disabl
       <Tooltip content={'将 TXT / Markdown 内容填入输入框，最多 ' + limit + ' 字'}>
         <button type="button" className="ab-icon" aria-label="导入需求文本" disabled={disabled || reading} onClick={() => file.current?.click()}>{files?.enabled ? <FileInput/> : <Paperclip/>}</button>
       </Tooltip>
-      <ModePicker disabled={disabled || saving} mode={mode} onChange={onMode} choices={draftModes}
-        prefix="草稿" title="草稿修改方式" footer="仅控制助手怎样修改草稿，不影响 Agent 运行。新会话沿用上次选择。"/>
+      <ModePicker disabled={disabled || saving || generating} mode={mode} onChange={onMode} choices={draftModes}
+        prefix={initial ? undefined : '草稿'} title="草稿修改方式" hideTitle/>
+      <div className={initial ? 'ab-model' : 'ab-history-action'}>
+        {children}
+        <Tooltip content="创建会话历史">
+          <DialogTrigger asChild>
+            <button className="ab-icon" type="button" aria-label="创建会话历史" disabled={reading}>
+              <History aria-hidden="true"/>
+            </button>
+          </DialogTrigger>
+        </Tooltip>
+      </div>
       <button className="ab-send" type="submit" aria-label={initial ? '创建 Agent' : '发送补充要求'} disabled={disabled || blocked || reading || files?.reading || !value.trim()}><ArrowUp/></button>
     </div>
   </form>;

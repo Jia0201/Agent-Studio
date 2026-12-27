@@ -47,6 +47,7 @@ export type AgentMemberSummary = {
   modelLabel?: string | null;
   skillCount: number;
   mcpCount: number;
+  toolCount?: number;
   validation?: 'valid' | 'invalid' | 'unknown';
   allowTargets?: string[];
 };

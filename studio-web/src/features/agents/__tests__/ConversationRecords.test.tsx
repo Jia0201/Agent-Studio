@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -92,6 +92,33 @@ describe('对话执行记录展开和回放',()=>{
     client.clear();
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+  it.each([false,true])('点击开场白直接发送纯文本，保留草稿并防止误发附件（体验模式 %s）', async experienceMode=>{
+    const sendText=vi.fn(), sendDraft=vi.fn(), changeDraft=vi.fn();
+    const welcome=(patch: Partial<ComponentProps<typeof AgentConversationWorkspace>>={})=>
+      act(async()=>root.render(<QueryClientProvider client={client}>
+        <AgentConversationWorkspace mode="web" experienceMode={experienceMode} state="ready"
+          messages={[]} sessionId="" draft="已编辑草稿" onDraftChange={changeDraft}
+          onSend={sendDraft} onSendText={sendText} onModeChange={()=>{}} {...patch}/>
+      </QueryClientProvider>));
+    const starter=()=>host.querySelector<HTMLButtonElement>('.as-chat-starter-chip')!;
+    await welcome();
+    const prompt=starter().textContent;
+    act(()=>starter().click());
+    expect(sendText).toHaveBeenCalledWith(prompt);
+    expect(host.querySelector('textarea')?.value).toBe('已编辑草稿');
+
+    await welcome({submitting:true});
+    expect(starter().disabled).toBe(true);
+    await welcome({onReconcile:vi.fn()});
+    expect(starter().disabled).toBe(true);
+    await welcome({files:{enabled:true,scriptFiles:false,files:[new File(['草稿'],'draft.txt')],
+      payload:{},clear:vi.fn(),clearSubmitted:vi.fn(),replace:vi.fn(),error:undefined,reading:false,managedDebug:false}});
+    expect(starter().disabled).toBe(true);
+    act(()=>starter().click());
+    expect(sendText).toHaveBeenCalledTimes(1);
+    expect(changeDraft).not.toHaveBeenCalled();
+    expect(sendDraft).not.toHaveBeenCalled();
   });
   const show = (current:AgentRunView, events:AgentEvent[], historyRuns:AgentRunView[]=[], experienceMode=false) => {
     const runs=[...historyRuns,current];

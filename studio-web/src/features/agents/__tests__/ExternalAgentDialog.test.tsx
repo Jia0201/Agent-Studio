@@ -99,6 +99,11 @@ it('只在选中外部接入时列出草稿，创建与编辑带幂等键，不�
   expect(request.mock.calls[1][0]).toBe(firstPage);
   expect(host.textContent).toContain('未验证');
   expect(host.querySelector('[aria-label="删除 订单客服"]')).toBeNull();
+  const footer = host.querySelector('.as-app-card .directory-card-footer')!;
+  expect(footer.querySelectorAll('button')).toHaveLength(1);
+  expect(footer.querySelector('.studio-card-quick-actions .studio-card-icon-btn')?.getAttribute('aria-label'))
+    .toBe('修改连接 订单客服');
+  expect(footer.firstElementChild?.querySelector('time')?.dateTime).toBe(saved.updatedAt);
   await click('编辑连接草稿 订单客服');
   expect(field('goal').value).toBe(configuration.goal);
   await act(async () => fill('goal', '查询物流'));

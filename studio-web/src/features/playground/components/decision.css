@@ -8,10 +8,6 @@
   background: #fff;
 }
 
-.decision-page .playground-pickers > .btn {
-  height: 36px;
-}
-
 .decision-split {
   flex: 1;
   min-height: 0;
@@ -52,10 +48,12 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
+.decision-fields > .field,
 .decision-choice .field {
   gap: 9px;
 }
 
+.decision-fields > .field > span:first-child,
 .decision-choice .field > span:first-child {
   color: #18181b;
   font-weight: 600;

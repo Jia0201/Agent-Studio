@@ -32,9 +32,10 @@ const choices = () => Array.from(host.querySelectorAll<HTMLInputElement>('input[
 
 it('操场首次创建可逐个配置多个成员，点击创建才提交完整编排', async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
-  const skill = crypto.randomUUID(), mcp = crypto.randomUUID();
+  const skill = crypto.randomUUID(), mcp = crypto.randomUUID(), custom = crypto.randomUUID();
   client.setQueryData(['agent-resources'], [
     { type:'skill', id:'skill', versionId:skill, name:'说明', currentRevision:1 },
+    { type:'tool', id:'order', versionId:custom, name:'订单详情', currentRevision:2 },
     { type:'mcp', id:'tool', versionId:mcp, name:'查询', currentRevision:1 },
   ]);
   const submitted: AgentCreateValue[] = [];
@@ -55,10 +56,12 @@ it('操场首次创建可逐个配置多个成员，点击创建才提交完整�
   });
   expect(host.textContent).not.toContain('仅执行时隔离');
   const tabs = Array.from(host.querySelectorAll('[aria-label="配置分类"] button'),item=>item.textContent?.trim());
-  expect(tabs).toEqual(['Agent 配置','Skills','MCP 工具','知识库','高级设置']);
+  expect(tabs).toEqual(['Agent 配置','Skills','MCP 工具','工具','知识库','高级设置']);
   await press('Skills');
   await click('input[type="checkbox"]');
   await click('button[aria-label="添加成员"]');
+  await press('工具');
+  await click('input[type="checkbox"]');
   await press('MCP 工具');
   await click('input[type="checkbox"]');
   await click('button[aria-label="添加成员"]');
@@ -69,7 +72,9 @@ it('操场首次创建可逐个配置多个成员，点击创建才提交完整�
   const [main,first,second] = definition.members;
   expect(definition.execution.collaboration).toBe('supervisor');
   expect(main).toMatchObject({skillVersionIds:[skill],mcpConnectionIds:[],allowTargets:[first.key,second.key]});
-  expect(first).toMatchObject({skillVersionIds:[],mcpConnectionIds:[mcp]});
+  expect(first).toMatchObject({skillVersionIds:[],mcpConnectionIds:[mcp],customToolVersionIds:[custom]});
+  expect(main.customToolVersionIds ?? []).toEqual([]);
+  expect(second.customToolVersionIds ?? []).toEqual([]);
   expect(second).toMatchObject({skillVersionIds:[],mcpConnectionIds:[]});
   expect(second.name).not.toBe(first.name);
 });
@@ -83,7 +88,7 @@ async function search(text: string) {
   await click('[aria-label="搜索"]');
 }
 
-it.each(['skill', 'mcp'] as const)('%s 在全部版本中搜索，翻页保留已选版本', async type => {
+it.each(['skill', 'mcp', 'tool'] as const)('%s 在全部版本中搜索，翻页保留已选版本', async type => {
   const items = Array.from({ length: 27 }, (_, i) => ({
     type, id: 'id-' + i, name: 'Order-' + i, versionId: 'v-' + i, currentRevision: 3,
   }));

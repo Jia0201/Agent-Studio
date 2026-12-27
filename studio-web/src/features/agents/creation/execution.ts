@@ -1,9 +1,13 @@
-import type { CreateAgentApplication } from '@agent-studio/contracts/legacy/agent/applications';
+import { patchAgentDraftSchema, type CreateAgentApplication } from '@agent-studio/contracts/legacy/agent/applications';
+import { editorDefinition } from './draftSettings';
 import type { AgentDraftDefinition } from '../types';
-import type { SessionIsolationMode } from '@agent-studio/contracts/legacy/agent/sandbox';
-import { editableRoles } from './modelRoles';
 
 export type ExecutionDraft = NonNullable<CreateAgentApplication['execution']>;
+
+export function validateDraftSave(draft: AgentDraftDefinition, applicationName: string) {
+  const definition = draft.execution ? {...draft, execution:executionPolicy(draft.execution)} : draft;
+  return patchAgentDraftSchema.safeParse({definition:editorDefinition(definition), ...(draft.kind === 'multi' ? {applicationName} : {})});
+}
 export type TeamMember = ExecutionDraft['members'][number];
 export const maxExtraMembers = 15;
 
@@ -27,10 +31,10 @@ export function initialExecution(): ExecutionDraft {
   };
 }
 
-export function newApplicationExecution(value: ExecutionDraft, isolation?: SessionIsolationMode): ExecutionDraft {
-  return isolation === 'execution' && !value.modelRoles
-    ? {...value,modelRoles:{decisionType:'llm'}}
-    : value;
+// Historical drafts may contain retired role choices. Never resubmit them on edit.
+export function executionPolicy<T extends {modelRoles?: ExecutionDraft['modelRoles']}>(value: T) {
+  const {modelRoles: _retired, ...policy} = value;
+  return policy;
 }
 
 export const executionLimits = {
@@ -45,6 +49,7 @@ export const executionLimits = {
 
 // Legacy supervisor templates don't expose a roster. Never submit hidden members.
 export function creationExecution(value: ExecutionDraft, options?: {allowSupervisorMembers?: boolean}): ExecutionDraft {
+  value = executionPolicy(value);
   if (value.collaboration === 'teams') return value;
   const keepMembers = value.collaboration === 'supervisor' && options?.allowSupervisorMembers;
   return {...value, members: keepMembers ? value.members : [], leader: ''};
@@ -88,11 +93,11 @@ export function executionFromDefinition(definition: AgentDraftDefinition): Execu
   const members = definition.members.filter(m => m.key !== 'main').map(m => ({
     id: m.key.replace(/^member_/, ''), name: m.name, role: m.systemPrompt, deploymentId: m.deploymentId ?? '',
   }));
-  return {...policy, members, ...(policy.modelRoles ? {modelRoles:editableRoles(policy.modelRoles)} : {})};
+  return {...executionPolicy(policy), members};
 }
 
 export function withExecution(definition: AgentDraftDefinition, value: ExecutionDraft): AgentDraftDefinition {
-  const { members: _members, resources: _resources, ...policy } = value;
+  const { members: _members, resources: _resources, ...policy } = executionPolicy(value);
   const leaderChanged = policy.leader !== (definition.execution?.leader ?? '');
   const key = policy.leader ? 'member_' + policy.leader : 'main';
   const leader = leaderChanged ? definition.members.find(m => m.key === key) : definition.members[0];

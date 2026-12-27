@@ -3,7 +3,7 @@ import { createAgentFromDraftSchema, patchAgentDraftSchema, type AgentDraftDefin
 import { blankApplication, createRequestBody } from '../components/ApplicationCreate';
 import { executionError, executionFromDefinition, initialExecution, withExecution, type ExecutionDraft } from '../creation/execution';
 import { runtimeSettingError } from '../creation/nativeContext';
-import { editableRoles, fitsRuntime, modelRoleError } from '../creation/modelRoles';
+import { fitsRuntime } from '../creation/modelChoices';
 
 const model = '00000000-0000-4000-8000-000000000100';
 const skill = '00000000-0000-4000-8000-000000000200';
@@ -23,13 +23,13 @@ describe('Agent 操场创建的执行设置', () => {
     expect(JSON.parse(createRequestBody({...draft, goal})).goal).toBe(goal);
     expect(() => createRequestBody({...draft, goal: goal+'一'})).toThrow();
   });
-  it.each(['agentscope','pi','google-adk'] as const)('%s 可在执行时隔离中创建主从和团队，模型分工写入应用',runtime=>{
+  it.each(['agentscope','pi','google-adk'] as const)('%s 可在执行时隔离中创建主从和团队，只保存成员的执行模型',runtime=>{
     const draft = blankApplication(model,'execution');
     draft.definition.members[0].name = '售后';
     draft.definition.runtime = runtime;
     const single=createAgentFromDraftSchema.parse(JSON.parse(createRequestBody(draft)));
     expect(single.name).toBe('售后');
-    expect(single.definition.execution?.modelRoles).toEqual({decisionType:'llm'});
+    expect(single.definition.execution?.modelRoles).toBeUndefined();
     for (const collaboration of ['teams','supervisor'] as const) {
       const execution = {...team,collaboration,leader:'',modelRoles:{
         decisionType:'llm' as const,decisionDeploymentId:model,orchestrationDeploymentId:skill,
@@ -43,7 +43,7 @@ describe('Agent 操场创建的执行设置', () => {
       const result = createAgentFromDraftSchema.parse(JSON.parse(createRequestBody({...draft,name:'售后团队',definition})));
       expect(result.definition).toEqual(patchAgentDraftSchema.parse({definition}).definition);
       expect(result.definition.members).toEqual(definition.members);
-      expect(result.definition.execution?.modelRoles).toEqual(execution.modelRoles);
+      expect(result.definition.execution?.modelRoles).toBeUndefined();
       expect(runtimeSettingError(execution,{runtime,isolation:'execution'})).toBe('');
       expect(runtimeSettingError(execution,{runtime,isolation:'required'})).toContain('执行时隔离');
       expect(runtimeSettingError({...execution,maxTokens:10},{runtime,isolation:'execution'})).toContain('Token');
@@ -51,13 +51,12 @@ describe('Agent 操场创建的执行设置', () => {
       expect(runtimeSettingError(execution,{runtime,isolation:'execution',memory:true})).toContain('记忆');
     }
   });
-  it('编辑时仅提交模型连接 ID，清空恢复默认，不回传后端固定的部署版本',()=>{
-    const stored = {decisionType:'llm' as const,decisionDeploymentId:model,orchestrationDeploymentId:'',
-      decisionPin:{id:'x'},orchestrationPin:{id:'y'}};
-    const value=editableRoles(stored);
-    expect(value).toEqual({decisionType:'llm',decisionDeploymentId:model});
-    expect(modelRoleError(value,[])).toContain('决策模型');
-    expect(modelRoleError(value,[{id:model,name:'决策',model:'A'}])).toBe('');
+  it('旧草稿再次保存时移除决策和编排引用',()=>{
+    const draft=blankApplication(model,'execution');
+    const policy={...draft.definition.execution!, modelRoles:{decisionType:'llm' as const, decisionDeploymentId:model}};
+    const next=withExecution(draft.definition, {...policy, members:[]});
+    expect(next.execution).not.toHaveProperty('modelRoles');
+    expect(next.members[0].deploymentId).toBe(model);
   });
   it.each(['pi','google-adk'] as const)('%s 在受控运行环境支持完整 OpenAI Chat URL', runtime=>{
     const deployment = {protocol:'openai',config:{endpointConfig:{chat:{adapter:'openai',addressMode:'full-url'}}}} as Parameters<typeof fitsRuntime>[1];

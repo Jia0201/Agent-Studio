@@ -88,8 +88,8 @@ export function conversationRecords(run: AgentRunView, source: AgentEvent[]): Re
         // Only resolve an explicitly selected member from the frozen deployment, never print arguments.
         const targetName = typeof target === 'string' ? members.get(target) : prior?.target;
         const delegation = tool === 'agent_spawn';
-        const command = ['studio_python','execute_command','run_command','shell'].includes(tool);
-        const detail = [member, delegation ? targetName : tool === 'studio_python' ? 'Python' : tool]
+        const command = ['studio_python','studio_node','studio_java','studio_shell','execute_command','run_command','shell'].includes(tool);
+        const detail = [member, delegation ? targetName : ({studio_python:'Python',studio_java:'Java',studio_node:'JavaScript',studio_shell:'Shell'} as Record<string,string>)[tool] ?? tool]
           .filter(Boolean).join(delegation ? ' → ' : ' · ');
         const action = delegation ? '委派成员' : command ? '执行命令' : '调用工具';
         const ready = event.eventType === 'tool.operation.arguments_ready';

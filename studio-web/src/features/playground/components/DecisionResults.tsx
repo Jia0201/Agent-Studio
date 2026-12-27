@@ -122,7 +122,7 @@ export function DecisionResults({result, busy, choice}: {
       ) : (
         <div className="decision-placeholder" role="status">
           <GitBranch aria-hidden="true" />
-          <span className="sr-only">{busy ? '正在决策…' : '暂无结果'}</span>
+          {busy ? <span className="decision-pending">正在决策…</span> : <span className="sr-only">暂无结果</span>}
         </div>
       )}
     </section>

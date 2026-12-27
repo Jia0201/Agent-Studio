@@ -8,7 +8,6 @@ import {
   GitCompareArrows,
   History,
   Pencil,
-  RefreshCw,
   Rocket,
   RotateCcw,
 } from 'lucide-react';
@@ -23,6 +22,7 @@ import {
 import { api, type Actor } from '@/shared/api/client';
 import { clientUuid } from '@/shared/lib/uuid';
 import type { AgentDraftDefinition } from '@/features/agents/types';
+import { applicationIcon, memberIcon } from '../creation/draftSettings';
 import { AgentAvatar } from './AgentIconPicker';
 import { NameText } from '@/shared/ui/NameText';
 import { teamTemplateLabels } from '@/features/agents/lib/orchestrationLayout';
@@ -242,9 +242,16 @@ export function ReleaseWorkspace({
         <div role="alert" className="as-release-banner as-release-banner--err">
           <AlertCircle />
           <span>{activeQuery.error ? publicationErrorText(activeQuery.error, 'read') : publishError}</span>
-          {activeQuery.isError && (
+          {activeQuery.isError ? (
             <Button size="sm" disabled={busy} onClick={() => void activeQuery.refetch()}>
               重新加载
+            </Button>
+          ) : (
+            <Button size="sm" disabled={busy || activeQuery.isFetching} onClick={() => {
+              setPublishError('');
+              void refresh();
+            }}>
+              重新读取版本
             </Button>
           )}
         </div>
@@ -266,14 +273,6 @@ export function ReleaseWorkspace({
               {dirty && <span className="as-release-bar__hint">请先返回编排保存修改。</span>}
             </div>
             <div className="as-release-bar__actions">
-              <Button
-                variant="ghost"
-                disabled={busy}
-                onClick={() => void refresh()}
-              >
-                <RefreshCw />
-                刷新
-              </Button>
               <Button variant="outline" disabled={busy} onClick={onEdit}>
                 <Pencil />
                 返回编排
@@ -300,13 +299,7 @@ export function ReleaseWorkspace({
                 <header className="as-release-card__head">
                   <div className="as-release-identity">
                     <span className="as-member-avatar">
-                      <AgentAvatar
-                        icon={
-                          configuration.kind === 'single'
-                            ? configuration.members[0]?.icon
-                            : configuration.icon
-                        }
-                      />
+                      <AgentAvatar icon={applicationIcon(configuration)} />
                     </span>
                     <div>
                       <h3>
@@ -355,7 +348,7 @@ export function ReleaseWorkspace({
                     {configuration.members.map((member) => (
                       <span key={member.key} className="as-release-member-chip">
                         <span className="as-member-avatar">
-                          <AgentAvatar icon={member.icon} />
+                          <AgentAvatar icon={memberIcon(configuration, member)} />
                         </span>
                         <NameText name={member.name} />
                       </span>
@@ -444,9 +437,12 @@ export function ReleaseWorkspace({
           <PublishedApiGuide streamUrl={streamUrl} published={!!pointer} />
         ) : (
           <div className="as-release-empty-box">
-            <p>{!releases.data.channels?.external
-              ? '当前未启用开放接口。'
-              : '未获取到有效的开放接口地址。请刷新后重试。'}</p>
+            {releases.data.channels?.external ? <>
+              <p>未获取到有效的开放接口地址。</p>
+              <Button size="sm" disabled={busy || releases.isFetching} onClick={() => void releases.refetch()}>
+                重新读取地址
+              </Button>
+            </> : <p>当前未启用开放接口。</p>}
           </div>
         )
       )}

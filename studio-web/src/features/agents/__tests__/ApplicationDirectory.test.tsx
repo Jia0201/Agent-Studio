@@ -57,6 +57,16 @@ it('仅请求当前页，删除末页最后一项后自动回到有效页', asyn
   request.mockResolvedValueOnce(page(1, 13, '第一项')).mockResolvedValueOnce(page(2, 13, '末项'));
   await render();
   await visible('共 13 项');
+  const toolbar = host.querySelector('.as-app-filters')!;
+  expect([...toolbar.children].map(control => control.getAttribute('aria-label') ?? control.className))
+    .toEqual(['as-search', '应用状态', '应用来源', 'as-app-actions']);
+  expect(toolbar.querySelector('input[type="search"]')).not.toBeNull();
+  expect(toolbar.querySelector('[aria-label*="刷新"]')).toBeNull();
+  const footer = host.querySelector('.as-app-card .directory-card-footer')!;
+  expect([...footer.querySelectorAll('.studio-card-quick-actions .studio-card-icon-btn')].map(btn =>
+    btn.getAttribute('aria-label'))).toEqual(['复制 第一项 的智能体 ID', '修改 第一项', '删除 第一项']);
+  expect(footer.querySelector('.studio-card-icon-btn--danger')?.getAttribute('aria-label')).toBe('删除 第一项');
+  expect(footer.firstElementChild?.querySelector('time')?.dateTime).toBe('2026-12-20T00:00:00Z');
   expect(request.mock.calls.map(([url]) => url)).toEqual([path + '?page=1&pageSize=12&sort=updated']);
   await click('Agent 操场下一页');
   await visible('末项');
@@ -93,6 +103,7 @@ it('地址中的筛选发给服务端，搜索防抖并回到首页，切换来�
   request.mockResolvedValueOnce(page(2, 30, '平台应用')).mockResolvedValueOnce(page(1, 0));
   await render();
   await visible('平台应用');
+  expect(host.querySelector('[aria-label="应用排序"]')).toBeNull();
   const query = (index:number) => Object.fromEntries(new URL(String(request.mock.calls[index][0]), window.location.href).searchParams);
   expect(query(0)).toEqual({page:'2', pageSize:'12', sort:'name', source:'native', status:'published'});
   const input = host.querySelector('input')!;

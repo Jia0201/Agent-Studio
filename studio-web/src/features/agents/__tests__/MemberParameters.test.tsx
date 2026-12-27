@@ -29,6 +29,16 @@ const data = {
   deploymentId: member.deploymentId, operation: 'chat', definitions: [temperature, effort],
   personalDefaults: { reasoning_effort: { mode: 'custom', value: 'low' } },
 };
+const sampling = {
+  ...data,
+  definitions: [
+    temperature,
+    { key: 'max_tokens', type: 'integer', support: 'supported', min: 1, max: 4096, advanced: true },
+    { key: 'top_p', type: 'number', support: 'supported', min: 0, exclusiveMin: true, max: 1, step: 0.01 },
+    { key: 'top_k', type: 'integer', support: 'supported', min: 0, max: 100, advanced: true },
+  ],
+  resolvedParameters: { temperature: 0.6 },
+};
 
 let root: Root;
 let host: HTMLDivElement;
@@ -36,16 +46,31 @@ let client: QueryClient;
 const change = vi.fn();
 const chooseModel = vi.fn();
 
-async function render(settings?: ParameterSettings, deploymentId = member.deploymentId) {
+async function render(settings?: ParameterSettings, deploymentId = member.deploymentId,
+  options: { defaultId?: string; contextWindow?: number; maxInputTokens?: number; key?: string } = {}) {
   await act(async () => root.render(
     <QueryClientProvider client={client}>
-      <MemberParameters member={{ ...member, deploymentId, parameterSettings: settings }}
+      <MemberParameters key={options.key} defaultId={options.defaultId} contextWindow={options.contextWindow}
+        member={{ ...member, key: options.key ?? member.key, deploymentId, parameterSettings: settings,
+          maxInputTokens: options.maxInputTokens }}
         change={change} onChooseModel={chooseModel} onSave={vi.fn()} saving={false} hideSave />
     </QueryClientProvider>,
   ));
   await act(async () => {
     await vi.waitFor(() => expect(client.isFetching()).toBe(0));
     await new Promise(resolve => setTimeout(resolve, 0));
+  });
+}
+
+function input(id: string) {
+  return host.querySelector<HTMLInputElement>('#member-' + id)!;
+}
+
+function edit(id: string, value: string) {
+  const field = input(id);
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, value);
+    field.dispatchEvent(new Event('input', { bubbles: true }));
   });
 }
 
@@ -75,9 +100,101 @@ describe('Agent 编排模型参数', () => {
       expect.objectContaining({ signal: expect.any(AbortSignal) }));
     expect(host.querySelector<HTMLInputElement>('[aria-label="温度数值"]')?.value).toBe('');
     expect(host.querySelector('[aria-label="思考强度来源"]')).toBeNull();
-    expect(host.querySelector('details')?.textContent).toContain('思考强度');
+    expect(host.querySelectorAll('input[type=number]')).toHaveLength(5);
+    expect(host.querySelector('details, [role=slider]')).toBeNull();
+    expect(host.textContent).not.toMatch(/思考强度|未开放参数/);
+    expect(input('top-k').disabled).toBe(true);
+    expect(input('top-k').placeholder).toContain('不支持');
     expect(host.querySelector('[role="alert"]')).toBeNull();
     expect(host.textContent).not.toContain('未填写的自定义项');
+    expect(change).not.toHaveBeenCalled();
+  });
+
+  it('默认模型与显式选择共用短期能力缓存，切换成员不沿用上一个成员的数值', async () => {
+    vi.mocked(api).mockResolvedValue(sampling);
+    const defaultId = member.deploymentId!;
+    await render({ top_k: { mode: 'custom', value: 0 } }, null,
+      { defaultId, key: 'main', maxInputTokens: 8192, contextWindow: 32768 });
+    expect(api).toHaveBeenCalledWith('/deployments/' + defaultId + '/parameter-settings?operation=chat',
+      expect.objectContaining({ signal: expect.any(AbortSignal) }));
+    expect(input('max-input-tokens').max).toBe('32768');
+    expect(input('max-input-tokens').value).toBe('8192');
+    expect(input('top-k').value).toBe('0');
+    expect(input('max-tokens').max).toBe('4096');
+    expect(input('top-p').min).toBe('0.01');
+    expect(input('top-p').step).toBe('0.01');
+    await render({ temperature: { mode: 'inherit' } }, defaultId, { defaultId: 'other', key: 'worker' });
+    expect(api).toHaveBeenCalledTimes(1);
+    expect(input('max-input-tokens').value).toBe('');
+    expect(input('top-k').value).toBe('');
+    expect(input('temperature').value).toBe('');
+    expect(change).not.toHaveBeenCalled();
+  });
+
+  it('输入上限独立保存，输出及采样使用原生键名，清空仅删除当前覆盖值', async () => {
+    vi.mocked(api).mockResolvedValue(sampling);
+    const settings: ParameterSettings = { temperature: { mode: 'custom', value: 0 }, top_p: { mode: 'inherit' } };
+    await render(settings);
+    expect(input('max-input-tokens').min).toBe('1');
+    expect(input('max-input-tokens').max).toBe('2147483647');
+    edit('max-input-tokens', '8192');
+    expect(change).toHaveBeenLastCalledWith({ maxInputTokens: 8192 });
+    edit('max-tokens', '128');
+    expect(change).toHaveBeenLastCalledWith({ parameterSettings: { ...settings, max_tokens: { mode: 'custom', value: 128 } } });
+    edit('top-k', '0');
+    expect(change).toHaveBeenLastCalledWith({ parameterSettings: { ...settings, top_k: { mode: 'custom', value: 0 } } });
+    edit('top-p', '0.95');
+    expect(change).toHaveBeenLastCalledWith({ parameterSettings: { ...settings, top_p: { mode: 'custom', value: 0.95 } } });
+    edit('temperature', '');
+    expect(change).toHaveBeenLastCalledWith({ parameterSettings: { top_p: { mode: 'inherit' } } });
+    await render(settings, member.deploymentId, { maxInputTokens: 8192 });
+    edit('max-input-tokens', '');
+    expect(change).toHaveBeenLastCalledWith({ maxInputTokens: undefined });
+    act(() => host.querySelector<HTMLButtonElement>('.parameter-actions button')!.click());
+    expect(change).toHaveBeenLastCalledWith({ maxInputTokens: undefined, parameterSettings: {} });
+  });
+
+  it('禁用与当前生效选项冲突的参数，只清理旧的不兼容覆盖值', async () => {
+    const disabledWhen = [{ key: 'reasoning_effort', equals: 'low', reason: '参数冲突' }];
+    vi.mocked(api).mockResolvedValueOnce({ ...data, resolvedParameters: { reasoning_effort: 'low' },
+      definitions: [{ ...temperature, disabledWhen }, effort,
+        { key: 'top_k', type: 'integer', support: 'unverified' },
+        { key: 'top_p', type: 'number', support: 'supported', disabledReason: '当前模式不可用' }] });
+    await render({ temperature: { mode: 'custom', value: 0 } });
+    expect(input('temperature').disabled).toBe(true);
+    expect(input('top-p').disabled).toBe(true);
+    expect(input('top-k').disabled).toBe(true);
+    expect(host.textContent).toContain('参数冲突');
+    expect(host.textContent).toContain('当前模式不可用');
+    act(() => host.querySelector<HTMLButtonElement>('[role=alert] button')!.click());
+    expect(change).toHaveBeenCalledWith({ parameterSettings: {} });
+  });
+
+  it('成员输入上限超过模型窗口时在原位提示，保留未提交的数值', async () => {
+    await render(undefined, member.deploymentId, { contextWindow: 8192, maxInputTokens: 16384 });
+    const field = input('max-input-tokens');
+    expect(field.value).toBe('16384');
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    expect(field.parentElement?.querySelector('[role=alert]')?.textContent).toContain('8192');
+    expect(change).not.toHaveBeenCalled();
+  });
+
+  it('切换模型时中止旧请求，迟到的响应不会替换当前成员的能力和参数', async () => {
+    let finish!: (result: typeof data) => void;
+    vi.mocked(api).mockReturnValueOnce(new Promise<typeof data>(resolve => { finish = resolve; }));
+    await act(async () => root.render(
+      <QueryClientProvider client={client}>
+        <MemberParameters member={member} change={change} onSave={vi.fn()} saving={false} hideSave/>
+      </QueryClientProvider>,
+    ));
+    const signal = vi.mocked(api).mock.calls[0][1]?.signal;
+    const other = '22222222-2222-4222-8222-222222222222';
+    vi.mocked(api).mockResolvedValueOnce({ ...sampling, deploymentId: other });
+    await render({ top_k: { mode: 'custom', value: 5 } }, other, { key: 'worker' });
+    expect(signal?.aborted).toBe(true);
+    await act(async () => finish(data));
+    expect(input('top-k').disabled).toBe(false);
+    expect(input('top-k').value).toBe('5');
     expect(change).not.toHaveBeenCalled();
   });
 

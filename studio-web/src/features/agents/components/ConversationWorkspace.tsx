@@ -11,12 +11,11 @@ import { AgentAvatar } from './AgentIconPicker';
 import {
   ArrowUp,
   Monitor,
-  RefreshCw,
   Smartphone,
   Sparkles,
   Square,
 } from 'lucide-react';
-import { ErrorMessage, StudioQueryError, Tooltip } from '@/shared/ui';
+import { ErrorMessage, StudioQueryError } from '@/shared/ui';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { ReplyText } from './ReplyText';
 import { A2uiMessage } from '@/shared/ui/A2uiMessage';
@@ -162,11 +161,8 @@ export function AgentConversationWorkspace({
     }
   };
 
-  const pickStarter = (text: string) => {
-    onDraftChange(text);
-    textarea.current?.focus();
-  };
-
+  // A first send starts a session, which resets the file picker for the previous draft.
+  const hasPendingFiles = Boolean(files?.files.length);
   const showWelcome =
     !run && messages.length === 0 && (state === 'empty' || state === 'ready');
   const activity = mode === 'web' && (!experienceMode || history) && state === 'ready' ? execution : undefined;
@@ -238,18 +234,6 @@ export function AgentConversationWorkspace({
             disabled={Boolean(active) || submitting}
             onEngineChanged={() => onNewSession?.()}
           />}
-          {!history && onRefresh && (
-            <Tooltip content="刷新运行状态">
-              <button
-                className="as-chat-tool-btn"
-                type="button"
-                aria-label="刷新运行状态"
-                onClick={onRefresh}
-              >
-                <RefreshCw />
-              </button>
-            </Tooltip>
-          )}
           {onNewSession && <NewSessionButton disabled={submitting} onClick={onNewSession}/>}
         </div>
       </div>}
@@ -288,20 +272,21 @@ export function AgentConversationWorkspace({
                     ? '当前正在体验已发布的正式版本，输入你的问题或任务即可开始对话。'
                     : '使用当前已保存配置进行实时对话调试，不会影响线上已发布的正式版本。'}
               </p>
-              <div className="as-chat-starters" role="group" aria-label="快捷开场白">
+              {onSendText && <div className="as-chat-starters" role="group" aria-label="快捷开场白">
                 {STARTER_PROMPTS.map((prompt) => (
                   <button
                     key={prompt}
                     type="button"
                     className="as-chat-starter-chip"
-                    disabled={blocked}
-                    onClick={() => pickStarter(prompt)}
+                    disabled={blocked || hasPendingFiles}
+                    title={hasPendingFiles ? '请先发送或移除待发附件' : undefined}
+                    onClick={() => onSendText(prompt)}
                   >
                     <Sparkles aria-hidden="true" />
                     <span>{prompt}</span>
                   </button>
                 ))}
-              </div>
+              </div>}
             </div>
           )}
 
@@ -403,9 +388,9 @@ export function AgentConversationWorkspace({
             </div>
           )}
 
-          {waiting && mode === 'web' && state !== 'error' && (
+          {waiting && state !== 'error' && (
             <ToolConfirmationPanel
-              scriptAuthorized={!!scriptControl && !experienceMode}
+              scriptAuthorized={!!scriptControl || experienceMode}
               review={
                 toolReview?.sessionId === sessionId &&
                 toolReview.runId === run.id

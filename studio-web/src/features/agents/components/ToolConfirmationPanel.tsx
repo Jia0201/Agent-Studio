@@ -18,24 +18,26 @@ export function ToolConfirmationPanel({review, cancelling, onRefresh, scriptAuth
     {review?.items.length ? <>
       <p>每项决定只适用于本次调用。拒绝工具不会取消整轮对话。本次运行提前结束时，审批单随即失效。</p>
       {review.items.map(({ticket, outcome, expired}) => {
+        const language = new Map([['studio_python','Python'],['studio_java','Java'],
+          ['studio_node','JavaScript (Node.js)'],['studio_shell','Shell']]).get(ticket.toolName);
         const reason = outcome ? messages[outcome] : expired ? '确认单已过期。' :
           cancelling ? '正在取消运行。' : !ticket.canDecide ? '当前不可提交决定。' : '';
         return <article key={ticket.id} aria-label={ticket.toolName}>
           <div className="as-tool-review__tool">
-            {ticket.toolName === 'studio_python' ? <strong>运行 Python 脚本</strong> :
+            {language ? <strong>运行 {language} 脚本</strong> :
               ticket.targetMemberName?.trim() ?
               <strong>委派给 {ticket.targetMemberName} <code>{ticket.toolName}</code></strong> :
               <strong>{ticket.toolName}</strong>}
             <time dateTime={ticket.expiresAt}>审批单到期 {new Date(ticket.expiresAt).toLocaleString('zh-CN')}</time>
           </div>
-          {ticket.toolName === 'studio_python' &&
-            <p>仅批准本次脚本在独立禁网沙箱中运行，允许读取本轮附件。拒绝后脚本不会执行。</p>}
+          {language &&
+            <p>仅批准本次脚本在独立禁网沙箱中运行，可访问已授权的文件和会话工作区。拒绝后脚本不会执行。</p>}
           <details>
             <summary>调用标识</summary>
             <p>确认单 <code>{ticket.id}</code></p>
-            {ticket.inputSha256 && <p>{ticket.toolName === 'studio_python' ? '脚本摘要' : '入参摘要'} SHA-256 <code>{ticket.inputSha256}</code></p>}
+            {ticket.inputSha256 && <p>{language ? '脚本摘要' : '入参摘要'} SHA-256 <code>{ticket.inputSha256}</code></p>}
           </details>
-          {reason ? <p role="status">{reason}</p> : ticket.toolName === 'studio_python' ?
+          {reason ? <p role="status">{reason}</p> : language ?
             <ScriptApprovalActions review={review} ticket={ticket} authorized={scriptAuthorized}
               key={JSON.stringify([review.sessionId,review.runId,ticket.id,ticket.inputSha256,ticket.expiresAt,scriptAuthorized])}/> :
             <div className="as-inline-actions">

@@ -16,6 +16,9 @@ export const nativeServiceErrors = {
 
 const reasons: Record<string, string> = {
   ...nativeServiceErrors,
+  DUPLICATE_TOOL_NAME: '同一成员下有重名的工具函数，请检查工具和 MCP 的绑定。',
+  TOOL_VERSION_NOT_FOUND: '找不到已绑定的工具版本，请在成员配置中重新选择。',
+  CUSTOM_TOOL_GATEWAY_REQUIRED: '当前运行环境未开启工具网关，请检查运行环境后重试。',
   CHAT_ACCESS_CHANGED: '会话权限或发布版本已变更。请刷新页面，确认仍能访问该智能体后重试。',
   CHAT_DISPATCH_BUSY: '提交服务正忙，本条消息未发送，请稍后重试。',
   CHAT_PREPARATION_FAILED: '会话准备失败，本条消息未发送，请检查底座连接和智能体配置后重试。',
@@ -51,7 +54,7 @@ const reasons: Record<string, string> = {
   MODEL_DEPLOYMENT_UNAVAILABLE: '模型连接已失效，请在编排中重新选择可用模型并保存。',
   MODEL_CREDENTIAL_UNAVAILABLE: '模型凭据已失效，请在模型管理中检查连接。',
   TEAM_DELEGATION_CONFIRMATION_UNSUPPORTED: '当前团队不支持委派前确认，请检查委派授权。',
-  MODEL_ROLES_REQUIRE_EXECUTION: '独立的决策和编排模型需要「仅执行时隔离」运行环境。',
+  MODEL_ROLES_REQUIRE_EXECUTION: '当前执行配置需要「仅执行时隔离」运行环境。',
   MODEL_ROLES_TOKEN_BUDGET_UNSUPPORTED: '当前执行方式不支持单独设置 Token 上限，请清空后保存。',
   MODEL_ROLES_LEADER_UNSUPPORTED: '当前执行方式仅支持主智能体作为团队负责人。',
   MODEL_ROLES_MEMORY_UNSUPPORTED: '当前执行方式不支持外部记忆，请移除记忆绑定。',

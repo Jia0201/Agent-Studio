@@ -5,7 +5,7 @@ import {
   Button, Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger,
 } from '@/shared/ui';
 import { AGENT_BUILTIN_ICONS, type AgentIcon } from '@agent-studio/contracts/legacy/agent/applications';
-import { api, errorText } from '@/shared/api/client';
+import { useIconUpload } from '@/shared/lib/useIconUpload';
 
 export function AgentAvatar({ icon }: { icon?: AgentIcon }) {
   if (icon?.kind === 'upload') return <img src={`/api/agent-icons/${icon.assetId}`} alt="智能体图标"/>;
@@ -18,39 +18,19 @@ export function AgentIconPicker({ value, onChange, label = '智能体图标' }: 
   label?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const fileInput = useRef<HTMLInputElement>(null);
+  const {busy, error, clearError, choose, input} = useIconUpload(icon => {
+    onChange(icon);
+    setOpen(false);
+  });
   const selectedButton = useRef<HTMLButtonElement>(null);
   const selected = value?.kind === 'upload' ? null : value?.name ?? 'bot';
   const current = selected ? mascots[selected]?.label ?? '智能助手' : '自定义图片';
-
-  const upload = async (file?: File) => {
-    if (!file || busy) return;
-    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) {
-      setError('请选择不超过 5MB 的 PNG、JPEG 或 WebP 图片');
-      return;
-    }
-    setBusy(true);
-    setError('');
-    try {
-      const body = new FormData();
-      body.append('file', file);
-      const icon = await api<AgentIcon>('/agent-icons', { method: 'POST', body });
-      onChange(icon);
-      setOpen(false);
-    } catch (cause) {
-      setError(errorText(cause));
-    } finally {
-      setBusy(false);
-    }
-  };
 
   return (
     <div className="as-field as-icon-picker">
       <span className="as-field-label">{label}</span>
       <Dialog open={open} onOpenChange={next => {
-        if (!busy) { setOpen(next); setError(''); }
+        if (!busy) { setOpen(next); clearError(); }
       }}>
         <DialogTrigger asChild>
           <button type="button" className="as-icon-picker-trigger" aria-label={`选择${label}，当前为${current}`}>
@@ -88,14 +68,10 @@ export function AgentIconPicker({ value, onChange, label = '智能体图标' }: 
             })}
           </div>
           <footer>
-            <Button onClick={() => fileInput.current?.click()} disabled={busy}>
+            <Button onClick={choose} disabled={busy}>
               <Upload />{busy ? '正在上传…' : '上传图片'}
             </Button>
-            <input ref={fileInput} hidden type="file" aria-label="上传智能体图标" disabled={busy}
-              accept="image/png,image/jpeg,image/webp" onChange={event => {
-                void upload(event.target.files?.[0]);
-                event.target.value = '';
-              }} />
+            <input {...input} aria-label="上传智能体图标" />
             <DialogDescription>PNG、JPEG 或 WebP，最大 5MB</DialogDescription>
             {error && <p role="alert">{error}</p>}
           </footer>

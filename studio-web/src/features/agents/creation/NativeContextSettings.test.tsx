@@ -2,9 +2,9 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createAgentFromDraftSchema, patchAgentDraftSchema } from '@agent-studio/contracts/legacy/agent/applications';
+import { agentDraftDefinitionSchema, createAgentFromDraftSchema, patchAgentDraftSchema } from '@agent-studio/contracts/legacy/agent/applications';
 import { NativeContextSettings } from './NativeContextSettings';
-import { clearCompaction, existingContextScope, nativeContextError, runtimeSettingError, type ContextScope } from './nativeContext';
+import { clearCompaction, existingContextScope, modelWindows, nativeContextError, runtimeSettingError, type ContextScope } from './nativeContext';
 import { executionFromDefinition, initialExecution, withExecution, type ExecutionDraft } from './execution';
 import { createRequestBody } from '../components/ApplicationCreate';
 import type { AgentDraftDefinition } from '../types';
@@ -27,7 +27,8 @@ describe('底座上下文参数', () => {
     const definition = withExecution({...single, runtime}, execution);
     const request = createRequestBody({name:'订单助手', goal:'', definition});
     expect(createAgentFromDraftSchema.parse(JSON.parse(request)).definition).toEqual(definition);
-    const restored = patchAgentDraftSchema.parse({definition}).definition;
+    const patch = patchAgentDraftSchema.parse({definition});
+    const restored = agentDraftDefinitionSchema.parse(patch.definition);
     expect(executionFromDefinition(restored)).toEqual(execution);
     expect(clearCompaction(executionFromDefinition(restored))).toEqual(initialExecution());
   });
@@ -76,6 +77,24 @@ describe('上下文编辑', () => {
   }
   const error = () => host.querySelector('[role=alert]')?.textContent;
 
+  it('模型版本窗口决定原生触发提示，团队共享参数受最小成员窗口限制', () => {
+    const models = [{id:'main', contextWindow:131072}, {id:'child', config:{contextWindow:8192}}];
+    const scope = modelWindows([null, 'child'], models, 'main');
+    const hint = () => host.querySelector('.sr-only')?.textContent;
+    mount({runtime:'agentscope', ...scope});
+    expect(hint()).toContain('111,072 Token');
+    mount({runtime:'pi', ...scope});
+    expect(hint()).toContain('6,144 Token');
+    expect(hint()).toContain('最小窗口');
+    expect(inputs().map(i => i.value)).toEqual(['2048', '2500']);
+    edit(0, '5692');
+    expect(error()).toContain('8192');
+    mount({runtime:'pi', ...modelWindows(['main'], models)});
+    edit(0, '70000');
+    expect(error()).toBeUndefined();
+    expect(hint()).toContain('61,072 Token');
+  });
+
   it('问号按底座和当前参数说明触发规则，错误仍然直接显示', () => {
     const hint = () => host.querySelector('.sr-only')?.textContent;
     mount({runtime:'agentscope'});
@@ -91,6 +110,7 @@ describe('上下文编辑', () => {
     expect(hint()).toContain('末尾的 2 轮');
     mount({runtime:'pi'});
     expect(hint()).toContain('49,152 Token');
+    expect(hint()).toContain('未配置窗口');
     edit(0,'0');
     expect(hint()).toContain('超过 65,536 Token');
     edit(0,'65535');

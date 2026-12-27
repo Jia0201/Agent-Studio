@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { FileCode2, Plug } from 'lucide-react';
+import { FileCode2, Plug, Wrench } from 'lucide-react';
 import { api } from '@/shared/api/client';
 import { StudioQueryError } from '@/shared/ui/QueryFeedback';
 import { BindingPicker } from '@/shared/ui/BindingPicker';
@@ -8,9 +8,10 @@ import { AgentDataState, AgentSkeleton } from './AgentState';
 export type RuntimeResource = {
   id: string;
   name: string;
-  type: 'skill' | 'memory' | 'mcp';
+  type: 'skill' | 'memory' | 'mcp' | 'tool';
   currentRevision: number;
   versionId: string;
+  manifest?: { functionName?: string };
 };
 
 export function useAgentResources() {
@@ -46,7 +47,7 @@ export function ResourceBindingPanel({
     return {
       key,
       name: item.name,
-      detail: '版本 ' + item.currentRevision,
+      detail: (type === 'tool' && item.manifest?.functionName ? item.manifest.functionName + ' · ' : '') + '版本 ' + item.currentRevision,
       checked,
       disabled: locked || (!checked && selected.length >= limit),
       toggle: () => onChange(checked ? selected.filter(id => id !== key) : [...selected, key]),
@@ -63,10 +64,21 @@ export function ResourceBindingPanel({
     </div>
   );
   if (editor && type !== 'memory') {
-    return <BindingPicker key={type} title={type === 'skill' ? 'Skills' : 'MCP 工具'}
-      icon={type === 'skill' ? <FileCode2 aria-hidden="true"/> : <Plug aria-hidden="true"/>}
+    return <BindingPicker key={type} title={type === 'skill' ? 'Skills' : type === 'tool' ? '工具' : 'MCP 工具'}
+      icon={type === 'skill' ? <FileCode2 aria-hidden="true"/> : type === 'tool' ? <Wrench aria-hidden="true"/> : <Plug aria-hidden="true"/>}
       choices={choices} limit={limit} selectedCount={selected.length} state={state}>
-      {warning}
+      {type === 'tool' && resources.isSuccess && !items.length && (
+        <p className="as-muted">先在「资源 → 工具」发布工具，再回来选择版本。</p>
+      )}
+      {type === 'tool' && resources.isSuccess && missing.length ? (
+        <div className="binding-picker__warning">
+          以下绑定不在最新发布列表中。可保留原版本，或移除后选择新版。
+          {missing.map(id => <button key={id} type="button" className="as-button" title={id}
+            disabled={locked || resources.isFetching} onClick={() => onChange(selected.filter(key => key !== id))}>
+            移除版本 {id.slice(0, 8)}
+          </button>)}
+        </div>
+      ) : warning}
     </BindingPicker>;
   }
   return <>

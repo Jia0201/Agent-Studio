@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
 import { act } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { AgentApplicationCreate, blankApplication } from '../components/ApplicationCreate';
+import { validateDraftSave } from '../creation/execution';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AGENT_BUILTIN_ICONS, agentIconSchema, type AgentIcon } from '@agent-studio/contracts/legacy/agent/applications';
@@ -54,4 +57,46 @@ it('自定义图片不选中任何内置图标，上传错误或关闭时保留�
   await act(async () => dialog.querySelector<HTMLButtonElement>('button[aria-label="关闭"]')!.click());
   expect(change).not.toHaveBeenCalled();
   expect(host.querySelector('img')!.getAttribute('src')).toContain('/api/agent-icons/');
+});
+
+it('多智能体只在高级设置选择图标，入口同步应用，成员可以单独修改', async () => {
+  const client = new QueryClient();
+  const draft = blankApplication();
+  draft.name = '服务团队';
+  const main = {...draft.definition.members[0], name:'主智能体', icon:{kind:'builtin',name:'shield'} as const};
+  draft.definition = {...draft.definition, kind:'multi', templateKey:'supervisor', icon:{kind:'builtin',name:'chart'},
+    members:[main, {...main, name:'客服', key:'worker'}]};
+  const render = () => act(async () => root.render(<QueryClientProvider client={client}>
+    <AgentApplicationCreate value={draft} onChange={next => Object.assign(draft, next)}
+      onSubmit={vi.fn()} onCancel={vi.fn()} isolation="execution"/>
+  </QueryClientProvider>));
+  const click = (selector: string) => act(async () => host.querySelector<HTMLButtonElement>(selector)!.click());
+  const pick = async () => {
+    await click('.as-icon-picker-trigger');
+    const choice = [...document.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')].find(el => el.textContent === '智能助手')!;
+    await act(async () => choice.click());
+  };
+  await render();
+  expect(host.querySelector('.as-icon-picker')).toBeNull();
+  expect(host.querySelector('.as-builder-fields #agent-application-name')).toBeTruthy();
+  expect(host.querySelector('.as-builder-fields [aria-label="Agent 模型"]')).toBeTruthy();
+  expect(host.querySelector('.as-builder-panel [aria-label="执行限制"]')?.parentElement)
+    .toBe(host.querySelector('.as-builder-panel [aria-label="上下文压缩"]')?.parentElement);
+  const advanced = [...host.querySelectorAll('button')].find(el => el.textContent === '高级设置')!;
+  await act(async () => advanced.click());
+  expect(host.querySelector('.as-icon-picker-trigger')?.textContent).toContain('数据分析');
+  await pick();
+  const bot = {kind:'builtin',name:'bot'};
+  const saved = validateDraftSave(draft.definition, draft.name).data?.definition;
+  expect(saved?.icon).toEqual(bot);
+  expect(saved?.members[0].icon).toEqual(bot);
+  expect(saved?.members[1].icon).toEqual(main.icon);
+  await render();
+  await click('.as-member-list .as-pane-scroll button:nth-child(2)');
+  await click('.as-icon-picker-trigger');
+  const chart = [...document.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')].find(el => el.textContent === '数据分析')!;
+  await act(async () => chart.click());
+  expect(draft.definition.icon).toEqual(bot);
+  expect(draft.definition.members[0].icon).toEqual(bot);
+  expect(draft.definition.members[1].icon).toEqual({kind:'builtin',name:'chart'});
 });

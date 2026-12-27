@@ -6,7 +6,6 @@ import { clientUuid } from '@/shared/lib/uuid';
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Select } from '@/shared/ui';
 import { creationExecution, executionError, executionLimits, initialExecution, maxExtraMembers, type ExecutionDraft, type TeamMember } from './execution';
 import { contextSummary, type ContextScope } from './nativeContext';
-import { roleChoices, roleSummary } from './modelRoles';
 import './execution.css';
 
 const strategies = [
@@ -43,7 +42,7 @@ export function ExecutionSettings({ value: v = initialExecution(), onChange, mod
   const teams = v.collaboration === 'teams';
   const independent = !!runtime && runtime !== 'agentscope';
   const restricted = independent && isolation !== 'execution';
-  const routed = !!v.modelRoles || (independent && !restricted);
+  const routed = isolation === 'execution';
   const manualSupervisor = allowSupervisorMembers && !existing && supervisorOptions == null;
   const memberLabel = teams ? '成员' : '子智能体';
   const change = (patch: Partial<ExecutionDraft>) => onChange({ ...v, ...patch });
@@ -144,17 +143,17 @@ export function ExecutionSettings({ value: v = initialExecution(), onChange, mod
             return <div className="exe-member" key={id}>
               <input placeholder={memberLabel+'名称'} aria-label={label+' 名称'} maxLength={80} value={name}
                 onChange={e => editMember(id, {name:e.target.value})}/>
-              <input placeholder="负责的工作" aria-label={label+' 职责'} maxLength={240} value={role}
-                onChange={e => editMember(id, {role:e.target.value})}/>
               <Select aria-label={label+' 模型'} disabled={disabled} value={deploymentId}
                 onValueChange={deploymentId => editMember(id, {deploymentId})}>
                 <option value="">{routed ? '使用默认模型' : '沿用入口执行模型'}</option>
                 {models.map(m => <option key={m.id} value={m.id}>{chatModelLabel(m.name, m.config.model)}</option>)}
                 {deploymentId && !models.some(m => m.id === deploymentId) && <option value={deploymentId}>原模型不可用</option>}
               </Select>
-              <button type="button" aria-label={'移除'+label} onClick={() => change({
+              <button type="button" className="exe-member-remove" aria-label={'移除'+label} onClick={() => change({
                 members:v.members.filter(m => m.id !== id), leader: v.leader === id ? '' : v.leader,
               })}><Trash2/></button>
+              <textarea placeholder="负责的工作" rows={4} aria-label={label+' 职责'} maxLength={240} value={role}
+                onChange={e => editMember(id, {role:e.target.value})}/>
             </div>;
           })}
         </>}
@@ -185,7 +184,7 @@ export function ExecutionSettings({ value: v = initialExecution(), onChange, mod
 export function ExecutionLimits({ value: v = initialExecution(), disabled, onChange, runtime, isolation }: Pick<Props, 'value'|'onChange'|'disabled'|'runtime'|'isolation'>) {
   const limits = ['maxIterations', 'timeoutSeconds', 'maxTokens'] as const;
   const independent = !!runtime && runtime !== 'agentscope';
-  const tokenUnsupported = independent || !!v.modelRoles;
+  const tokenUnsupported = independent || isolation === 'execution';
   return <div className="exe-limits">
     {limits.map(key => key === 'maxTokens' && tokenUnsupported && v[key] === '' ? null : <label key={key}>{executionLimits[key][2]}
       <input type="number" disabled={disabled || (independent && isolation !== 'execution' && key === 'timeoutSeconds' && v[key] === '')}
@@ -195,15 +194,14 @@ export function ExecutionLimits({ value: v = initialExecution(), disabled, onCha
   </div>;
 }
 
-export function ExecutionPreview({ name, value: v = initialExecution(), open, onClose, models = [], modelId, resources }: {
+export function ExecutionPreview({ name, value: v = initialExecution(), open, onClose, models = [], modelId, resources, routed = false }: {
   name: string; value?: ExecutionDraft; open: boolean; onClose: () => void;
-  models?: Deployment[]; modelId?: string | null;
+  models?: Deployment[]; modelId?: string | null; routed?: boolean;
   resources?: ExecutionDraft['resources'];
 }) {
   const lead = v.members.find(m => m.id === v.leader)?.name || '主智能体';
   const modelName = (id: string) => models.find(m => m.id === id)?.config.model ?? '模型不可用';
   const selected = resources ?? v.resources;
-  const roles = roleSummary(v.modelRoles,roleChoices(models));
   return <Dialog open={open} onOpenChange={next => { if (!next) onClose(); }}>
     <DialogContent className="exe-preview">
       <header><DialogTitle>配置预览</DialogTitle>
@@ -211,25 +209,21 @@ export function ExecutionPreview({ name, value: v = initialExecution(), open, on
       <DialogDescription>仅在当前页面预览，未保存到工作台，也不会启动任务。</DialogDescription>
       <dl>
         <div><dt>智能体</dt><dd>{name.trim() || '未命名智能体'}</dd></div>
-        {v.modelRoles && <>
-          <div><dt>决策模型</dt><dd>{roles.decision}</dd></div>
-          <div><dt>编排模型</dt><dd>{roles.orchestration}</dd></div>
-        </>}
         <div><dt>执行模型</dt><dd>{modelId ? modelName(modelId) : '使用默认模型'}</dd></div>
         <div><dt>任务执行</dt><dd>{v.mode === 'plan' ? '计划执行 · Plan' : '自主执行 · ReAct'}</dd></div>
-        {v.mode === 'plan' && v.modelRoles && <div><dt>执行规则</dt><dd>最多 {Math.min(16,v.steps || 16)} 步</dd></div>}
-        {v.mode === 'plan' && !v.modelRoles && <>
+        {v.mode === 'plan' && routed && <div><dt>执行规则</dt><dd>最多 {Math.min(16,v.steps || 16)} 步</dd></div>}
+        {v.mode === 'plan' && !routed && <>
           <div><dt>执行规则</dt><dd>最多 {v.steps || 20} 步。调试时，收到工具确认单后可逐项同意或拒绝。</dd></div>
           <div><dt>动态调整</dt><dd>{v.replan ? '最多重新规划 ' + (v.replans === '' ? 3 : v.replans) + ' 次' : '关闭'}</dd></div>
           <div><dt>用户进度</dt><dd>{v.showProgress ? '展示' : '隐藏'}</dd></div>
         </>}
         <div><dt>协作方式</dt><dd>{formats.find(f => f.id === v.collaboration)?.title}</dd></div>
         {v.collaboration !== 'single' && <>
-          {v.collaboration === 'teams' && !v.modelRoles && <div><dt>负责人</dt><dd>{lead}分配任务并汇总结果</dd></div>}
+          {v.collaboration === 'teams' && !routed && <div><dt>负责人</dt><dd>{lead}分配任务并汇总结果</dd></div>}
           <div><dt>协作成员</dt><dd>{v.members.length ? v.members.map(m =>
-            <div className="exe-review-member" key={m.id}><b>{m.name}</b> · {m.deploymentId ? modelName(m.deploymentId) : v.modelRoles ? '使用默认模型' : '沿用入口执行模型'}
+            <div className="exe-review-member" key={m.id}><b>{m.name}</b> · {m.deploymentId ? modelName(m.deploymentId) : routed ? '使用默认模型' : '沿用入口执行模型'}
               {m.role && <small>{m.role}</small>}</div>) : '待添加'}</dd></div>
-          {v.collaboration === 'teams' && !v.modelRoles && <div><dt>团队规则</dt><dd>{rules.filter(([k]) => v[k]).map(([,label]) =>
+          {v.collaboration === 'teams' && !routed && <div><dt>团队规则</dt><dd>{rules.filter(([k]) => v[k]).map(([,label]) =>
             <span key={label}><Check/>{label}</span>)}最多并行 {v.parallelism || 4} 项任务{v.discussion && '，最多讨论 ' + (v.rounds || 3) + ' 轮'}</dd></div>}
         </>}
         {selected && <div><dt>关联资源</dt><dd>Skills {selected.skill?.length ?? 0} · MCP {selected.mcp?.length ?? 0}</dd></div>}

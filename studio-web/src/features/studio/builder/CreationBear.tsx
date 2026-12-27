@@ -3,7 +3,7 @@ import { CubFace, CubPalette, CubPaw, CubScarf } from './HomeCub';
 import { cubPose } from './cubMotion';
 import './CreationBear.css';
 
-export const CreationBear = memo(function CreationBear({ home = false }: { home?: boolean }) {
+export const CreationBear = memo(function CreationBear({ home = false, maxTravel = 108 }: { home?: boolean; maxTravel?: number }) {
   const ref = useRef<HTMLButtonElement>(null);
   const headRef = useRef<SVGGElement>(null);
   const id = useId();
@@ -34,7 +34,7 @@ export const CreationBear = memo(function CreationBear({ home = false }: { home?
       if (!width || !bear.offsetWidth) return;
       scale = bear.offsetWidth / 88;
       const travel = width <= 560 ? Math.min(72, width * .18) : Math.min(108, width / 2 - 242);
-      distance = travel / scale;
+      distance = Math.min(maxTravel, travel) / scale;
     };
     const paint = (seconds: number) => {
       const pose = cubPose(seconds, distance);
@@ -118,7 +118,7 @@ export const CreationBear = memo(function CreationBear({ home = false }: { home?
       reduced.removeEventListener('change', sync);
       document.removeEventListener('visibilitychange', sync);
     };
-  }, [home]);
+  }, [home, maxTravel]);
 
   const fur = 'url(#' + id + '-fur)';
   const farPaw = <g className="cub-paw cub-paw-far">

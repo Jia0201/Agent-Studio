@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowUp, CircleAlert, Cpu, Image as ImageIcon, Mic, Paperclip, RotateCcw, Save, SlidersHorizontal, Sparkles, TextQuote, Video, Volume2, X } from 'lucide-react';
 import { Button, Dialog, DialogContent, DialogTitle, DialogDescription, ErrorMessage, Field, Input, Textarea, Tooltip } from '@/shared/ui';
 import { isActive, operationLabels, parametersSchema, type ArtifactView, type ParameterSettings, type Parameters, type RunView, type Submit, type Operation } from '@agent-studio/contracts/legacy/index';
@@ -16,18 +16,21 @@ import { DualConversation } from './DualConversation';
 import { clientUuid } from '@/shared/lib/uuid';
 import {SubmissionFeedback,submissionMayHaveBeenAccepted,type LocalSubmission} from '@/shared/ui/SubmissionFeedback';
 import {useNavigationGuard} from '@/features/studio/useNavigationGuard';
-import { PROMPT_SCENE_OPERATION, type PromptOperation } from '@/shared/lib/promptTypes';
+import { promptReference, type PromptSnapshot } from '@/shared/lib/promptTypes';
 import { ParameterFields } from './components/ParameterFields';
 import { AssetResults } from './components/AssetResults';
 import { RunResult } from './components/RunResult';
+import { AttachmentImage, UserMessage } from './components/UserMessage';
+import { MAX_IMAGE_BYTES } from './useAttachmentImage';
 import './components/media-studio.css';
 import './components/model-workbench.css';
+import './components/playground-motion.css';
 
 export { AssetResults, ParameterFields };
 
 type Side = 'A' | 'B';
-type ChatRetry = { draft: string; input: Submit };
-type PendingTurn = LocalSubmission & { route: Route; retry?: ChatRetry };
+type ChatRetry = { draft: string; input: Submit; keepDraft: boolean };
+type PendingTurn = LocalSubmission & { route: Route; attachments: string[]; retry?: ChatRetry };
 type Props = { modalities?:ReactNode; route: Route; visible: boolean; isAdmin: boolean; sidebarOpen:boolean; onOpenSidebar:()=>void; environment:string; role:string; mockEnabled:boolean; deployments: Deployment[]; credentials?: Credential[]; providers?: Provider[]; runs: RunView[]; upsert: (runs: RunView[]) => void; reconnecting: string[]; notify: (message: string) => void; restore?: { conversationId: string; runs: RunView[]; nonce: number }; replay?: { snapshot: Submit; nonce: number }; inspect?: { run: RunView; attemptId?: string; nonce: number }; onConfigure: () => void };
 const routeOperation = (route: Route): Operation => route === 'image' ? 'image' : route === 'audio' ? 'tts' : route === 'video' ? 'video' : route === 'decision' ? 'decision' : route === 'vector' ? 'embedding' : 'chat';
 const IMAGE_RATIOS: { value: string; label: string; frame: string }[] = [
@@ -57,12 +60,10 @@ const MEDIA_INSPIRATIONS: Record<'image' | 'image-edit' | 'video' | 'tts', { lab
     { label: '温柔旁白', prompt: '夜色渐浓，窗外细雨轻敲玻璃，泡一杯热茶，让思绪在安静的时光里慢慢沉淀。' },
   ],
 };
-const promptOperationFor=(route:Route,operation:Operation):PromptOperation=>route==='text'?PROMPT_SCENE_OPERATION.vision:operation==='image-edit'?PROMPT_SCENE_OPERATION.image_edit:operation==='tts'?PROMPT_SCENE_OPERATION.speech:operation==='image'?PROMPT_SCENE_OPERATION.image:operation==='video'?PROMPT_SCENE_OPERATION.video:operation==='chat'?PROMPT_SCENE_OPERATION.language:PROMPT_SCENE_OPERATION.vision;
-
 export function Workbench(props: Props) {
   const { route, deployments, credentials = [], providers = [], runs, upsert, notify } = props;
   const [templateTarget,setTemplateTarget]=useState<'input'|'A'|'B'|null>(null);
-  const [templateUses,setTemplateUses]=useState<Record<string,{templateId:string;templateVersion:number;variables:Record<string,string>}>>({});
+  const [templateUses,setTemplateUses]=useState<Record<string, PromptSnapshot>>({});
   const selection=useRef({start:0,end:0});
   const [operation, setOperation] = useState<Operation>(routeOperation(route));
   const [dual, setDual] = useState(false), [modelA, setModelA] = useState(''), [modelB, setModelB] = useState('');
@@ -133,13 +134,37 @@ export function Workbench(props: Props) {
   useEffect(() => { if (!props.restore) return; viewEpoch.current++;setLocalSubmissions(items=>items.filter(item=>item.route!==route)); setConversationId(props.restore.conversationId); const latestA = props.restore.runs.filter(run => run.side === 'A').at(-1), latestB = props.restore.runs.filter(run => run.side === 'B').at(-1); setModelA(latestA?.snapshot.deploymentId ?? ''); setModelB(latestB?.snapshot.deploymentId ?? ''); setDual(Boolean(latestB)); setDebugSide('A'); setAssetSessionId(latestA?.snapshot.assetSessionId); setAttachments([]); setParameters({A:{},B:{}});setParameterSettings({A:{},B:{}}); }, [props.restore]);
   useEffect(() => { if (!props.replay) return; viewEpoch.current++;setLocalSubmissions(items=>items.filter(item=>item.route!==route)); const snapshot = props.replay.snapshot; setOperation(snapshot.operation); setReplaySnapshot(snapshot); setDrafts(previous => ({...previous,[snapshot.operation]:snapshot.input})); setDocuments(snapshot.documents?.join('\n') ?? ''); setModelA(snapshot.variants[0].deploymentId); setModelB(snapshot.variants[1]?.deploymentId ?? ''); setDual(snapshot.variants.length === 2); setDebugSide('A'); setParameters({A:snapshot.variants[0].parameters,B:snapshot.variants[1]?.parameters ?? {}});setParameterSettings({A:snapshot.variants[0].parameterSettings??{},B:snapshot.variants[1]?.parameterSettings??{}}); setResultIds([]); setAttachments([]); setAssetSessionId(snapshot.assetSessionId); }, [props.replay]);
   useEffect(() => { if (!props.inspect) return; viewEpoch.current++;setLocalSubmissions(items=>items.filter(item=>item.route!==route)); const run=props.inspect.run;setOperation(run.snapshot.operation);setResultIds([run.id]);setConversationId(run.conversationId??undefined);setAssetSessionId(run.snapshot.assetSessionId);setModelA(run.snapshot.deploymentId);setDual(false);setAttachments([]);setReplaySnapshot(undefined);setDrafts(previous=>({...previous,[run.snapshot.operation]:run.snapshot.input}));setDocuments(run.snapshot.documents?.join('\n')??'');setLastSubmission({input:{idempotencyKey:clientUuid(),mode:'experiment',operation:run.snapshot.operation,input:run.snapshot.input,attachments:run.snapshot.attachments,assetSessionId:run.snapshot.assetSessionId,documents:run.snapshot.documents,variants:[{side:run.side as Side,deploymentId:run.snapshot.deploymentId,parameters:run.snapshot.parameters}]},runIds:[run.id]});setDebugRunId(run.id); setDebugSide(run.side as Side); setDebugAttemptId(props.inspect.attemptId ?? ''); setDebugTab('响应'); setDebugOpen(true); }, [props.inspect]);
-  useEffect(() => { if (!debugOpen) return; const close = (event:KeyboardEvent) => { if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('[data-radix-popper-content-wrapper]')) { setDebugOpen(false); debugTrigger.current?.focus(); } }; window.addEventListener('keydown',close); return () => window.removeEventListener('keydown',close); }, [debugOpen]);
+  const workarea = useRef<HTMLDivElement>(null);
+  const [debugDrawer, setDebugDrawer] = useState(false);
+  const debugVisible = props.visible && route !== 'decision' && debugOpen;
+  const closeDebug = () => { setDebugOpen(false); debugTrigger.current?.focus(); };
+  useLayoutEffect(() => {
+    const area = workarea.current;
+    if (!debugVisible || !area) return;
+    // Measure the actual workbench, including when the Studio sidebar changes width.
+    const layout = () => setDebugDrawer(area.clientWidth < 1060);
+    layout();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(layout);
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, [debugVisible]);
+  useEffect(() => {
+    if (!debugVisible || templateTarget || newConfirm) return;
+    const close = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('[data-radix-popper-content-wrapper]')) closeDebug();
+    };
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, [debugVisible, templateTarget, newConfirm]);
   const openDebug = (run:RunView) => { setDebugRunId(run.id); setDebugSide(run.side as Side); setDebugAttemptId(''); setDebugTab('响应'); setDebugOpen(true); };
   const ensureAssetSession = async () => { if (assetSessionId) return assetSessionId; const epoch=viewEpoch.current; const session = await post<{id:string}>('/asset-sessions',{kind:isChat?'conversation':'experiment'}); if(epoch===viewEpoch.current)setAssetSessionId(session.id); return session.id; };
   const chooseTemplate=()=>{selection.current={start:inputRef.current?.selectionStart??draft.length,end:inputRef.current?.selectionEnd??draft.length};setTemplateTarget('input');};
   const isEmptyConversation = !isMedia && groups.length === 0 && visibleSubmissions.length === 0;
-  const submit = async (event?: FormEvent, retry?: ChatRetry) => {
-    event?.preventDefault();
+  const pendingFiles = attachments.length > 0 && operation !== 'image-edit' && !requiresFrame;
+  const shortcutBlocked = busy || running || uploading || uncertainSubmission || !deploymentA || !!replaySnapshot || pendingFiles;
+  const submit = async (shortcut?: string, retry?: ChatRetry) => {
+    if (shortcut !== undefined && shortcutBlocked) return;
     if (submissionLock.current || busy || running || uploading || uncertainSubmission) return;
     if (!ENABLE_VECTOR && isVectorOperation(operation)) {
       setError('当前版本暂未开放向量实验');
@@ -162,7 +187,8 @@ export function Workbench(props: Props) {
       setError('请改用 PNG 或 JPEG 图片');
       return;
     }
-    const submittedDraft = retry?.draft ?? draft;
+    const submittedDraft = retry?.draft ?? shortcut ?? draft;
+    const keepDraft = retry?.keepDraft ?? (shortcut !== undefined);
     if (!submittedDraft.trim() && operation !== 'asr') { inputRef.current?.focus(); return; }
     if ((operation === 'asr' || operation === 'image-edit' || requiresFrame) && !attachments.length && !replaySnapshot?.attachments.length) {
       setError(operation === 'asr' ? '请上传音频' : requiresFrame ? '请上传首帧图片' : '请上传参考图');
@@ -174,14 +200,15 @@ export function Workbench(props: Props) {
     const text = submittedDraft.trim() || '识别上传的音频';
     const variant = (side: Side, deployment: Deployment) => ({
       side, deploymentId: deployment.id, parameters: parameters[side],
-      parameterSettings: parameterSettings[side], systemPromptTemplate: templateUses['system' + side],
+      parameterSettings: parameterSettings[side], systemPromptTemplate: promptReference(templateUses['system' + side], parameters[side].system),
     });
     // Retry the original request. The composer may already contain another draft.
     const request: Submit = retry?.input ?? (replaySnapshot
       ? { ...replaySnapshot, idempotencyKey: localId, mode: 'experiment', conversationId: undefined }
       : {
         parameterBase: 'provider-default', idempotencyKey: localId,
-        mode: isChat ? 'conversation' : 'experiment', operation, promptTemplate: templateUses[draftKey],
+        mode: isChat ? 'conversation' : 'experiment', operation,
+        promptTemplate: shortcut === undefined ? promptReference(templateUses[draftKey], text) : undefined,
         input: text, attachments: attachments.map(asset => asset.id),
         conversationId: isChat ? conversationId : undefined,
         documents: operation === 'rerank' || operation === 'embedding'
@@ -194,9 +221,9 @@ export function Workbench(props: Props) {
     setBusy(true);
     setLocalSubmissions(items => [
       ...items.filter(item => item.route !== route || item.phase !== 'failed'),
-      { id: localId, text, phase: 'preparing', route },
+      { id: localId, text, phase: 'preparing', route, attachments: request.attachments },
     ]);
-    if (isChat) setDrafts(previous => ({ ...previous, [submittedKey]: previous[submittedKey] === submittedDraft ? '' : previous[submittedKey] ?? '' }));
+    if (isChat && !keepDraft) setDrafts(previous => ({ ...previous, [submittedKey]: previous[submittedKey] === submittedDraft ? '' : previous[submittedKey] ?? '' }));
     let dispatched = false;
     try {
       const input: Submit = { ...request, assetSessionId: await ensureAssetSession() };
@@ -207,7 +234,14 @@ export function Workbench(props: Props) {
       upsert(created);
       if(currentRoute.current!==route||viewEpoch.current!==epoch){setLocalSubmissions(items=>items.filter(item=>item.id!==localId));return;}
       setResultIds(created.map(run=>run.id));
-      if(isChat){setConversationId(created[0]?.conversationId??undefined);setTemplateUses(previous=>{const next={...previous};if(next[submittedKey]===templateUses[submittedKey])delete next[submittedKey];return next;});}
+      if (isChat) {
+        setConversationId(created[0]?.conversationId ?? undefined);
+        if (!keepDraft) setTemplateUses(previous => {
+          const next = {...previous};
+          if (next[submittedKey] === templateUses[submittedKey]) delete next[submittedKey];
+          return next;
+        });
+      }
       setLocalSubmissions(items=>items.filter(item=>item.id!==localId));
       setLastSubmission({input,runIds:created.map(run=>run.id)});
       setAttachments(items=>items.filter(asset=>!input.attachments.includes(asset.id)));
@@ -217,10 +251,10 @@ export function Workbench(props: Props) {
       setLocalSubmissions(items => items.map(item => item.id !== localId ? item : {
         ...item, phase: unknown ? 'unknown' : 'failed',
         error: unknown ? `请求编号 ${localId}` : message,
-        retry: (isChat || isVision) && !unknown ? { draft: submittedDraft, input: request } : undefined,
+        retry: (isChat || isVision) && !unknown ? { draft: submittedDraft, input: request, keepDraft } : undefined,
       }));
       if(currentRoute.current!==route||viewEpoch.current!==epoch)return;
-      if(isChat&&!unknown)setDrafts(previous=>({...previous,[submittedKey]:previous[submittedKey]||submittedDraft}));
+      if (isChat && !unknown && !keepDraft) setDrafts(previous=>({...previous,[submittedKey]:previous[submittedKey]||submittedDraft}));
       if (isMedia && !unknown) setError(message);
     } finally{submissionLock.current=false;setBusy(false);}
   };
@@ -237,7 +271,7 @@ export function Workbench(props: Props) {
       setError(operation === 'asr' ? '请上传音频' : acceptsWebp ? '请上传 PNG、JPEG 或 WebP 图片' : '请上传 PNG 或 JPEG 图片');
       return;
     }
-    if (operation !== 'asr' && [...attachments, ...selected].reduce((total, file) => total + file.size, 0) > 32 * 1024 * 1024) {
+    if (operation !== 'asr' && [...attachments, ...selected].reduce((total, file) => total + file.size, 0) > MAX_IMAGE_BYTES) {
       setError('图片总大小不能超过 32 MB');
       return;
     }
@@ -276,10 +310,10 @@ export function Workbench(props: Props) {
   const uploadDisabled = !attachmentsAllowed || busy || uploading || running || Boolean(replaySnapshot) || uncertainSubmission;
   const attachmentInput = <input ref={fileRef} className="sr-only" type="file" aria-label="选择附件"
     multiple={maxAttachments > 1} disabled={uploadDisabled} accept={acceptedFiles} onChange={event => void upload(event.target.files)} />;
-  const attachmentChips = attachments.length > 0 && <div className="attachments">
+  const attachmentChips = attachments.length > 0 && !(operation === 'chat' && (busy || uncertainSubmission)) && <div className="attachments">
     {attachments.map(asset => <span key={asset.id}>
       {asset.mime.startsWith('image/')
-        ? <img className="attachment-thumb" alt="" src={`/api/artifacts/${asset.id}`} />
+        ? <AttachmentImage id={asset.id} label={asset.name} compact />
         : <Paperclip />}
       <span className="attachment-name" title={asset.name}>{asset.name}</span>
       <button type="button" disabled={busy} aria-label={`移除附件 ${asset.name}`} onClick={() => {
@@ -294,9 +328,7 @@ export function Workbench(props: Props) {
     const feedback = !item.retry && <SubmissionFeedback phase={item.phase} error={item.error} />;
     return (
       <section className="pending-user-turn" key={item.id} data-client-message-id={item.id}>
-        <div className="user-line">
-          <div className="user-message">{item.text}{!announceOnly && feedback}</div>
-        </div>
+        <UserMessage attachments={item.attachments}>{item.text}{!announceOnly && feedback}</UserMessage>
         {announceOnly && <div className="sr-only">{feedback}</div>}
       </section>
     );
@@ -304,6 +336,7 @@ export function Workbench(props: Props) {
   const mediaIcon = route === 'image' ? <ImageIcon /> : route === 'video' ? <Video /> : operation === 'asr' ? <Mic /> : <Volume2 />;
   const mediaInspirations = (operation === 'image' || operation === 'image-edit' || operation === 'video' || operation === 'tts') ? MEDIA_INSPIRATIONS[operation] : [];
   const selectedRatio = String(parameters.A.size ?? '');
+  const mediaSubmitting = visibleSubmissions.some(item => item.phase === 'preparing' || item.phase === 'sending');
   const mediaResults = (
     <div className={`media-results ${operation==='image'||operation==='image-edit'?'image-results':''}`}>
       {visibleSubmissions.filter(item => item.phase === 'unknown').map(item =>
@@ -315,7 +348,7 @@ export function Workbench(props: Props) {
           presentation={route==='image'?'image':route==='audio'?'audio':'video'} />
       ))}
       {!shownRuns.length && !uncertainSubmission && (
-        <div className="media-empty">
+        <div className="media-empty" aria-busy={mediaSubmitting}>
           {available.length ? <span className="media-empty-icon" aria-hidden="true">{mediaIcon}</span>
             : <Button variant="default" onClick={props.onConfigure}>配置模型</Button>}
         </div>
@@ -356,7 +389,6 @@ export function Workbench(props: Props) {
             }}
             modalities={props.modalities}
             deployments={deployments}
-            onConfigure={props.onConfigure}
           />
         </section>
       </div>
@@ -366,7 +398,8 @@ export function Workbench(props: Props) {
     : route === 'audio' ? ['tts', 'asr']
     : route === 'vector' ? ['embedding', 'rerank'] : [];
 
-  return <div className={`workarea ${debugOpen ? 'panel-open' : ''}`} data-testid="workarea"><section className="workbench-main"><div className={`chat-page ${isMedia?'media-page':'conversation-page'} ${dual?'dual-mode':''}`}>
+  return <section className="workbench-main playground-shell">
+    <div className={`chat-page ${isMedia?'media-page':'conversation-page'} ${dual?'dual-mode':''}`} data-modality={route}>
     <ChatTopbar
       ref={debugTrigger}
       modalities={props.modalities}
@@ -410,10 +443,12 @@ export function Workbench(props: Props) {
         }}><Save />保存实验</Button>
       )}
     />
+    <div ref={workarea} className={`workarea ${debugOpen ? 'panel-open' : ''}`} data-testid="workarea" data-drawer={debugDrawer}>
+    <div className="playground-canvas" inert={debugOpen && debugDrawer}>
     {replaySnapshot && <div className="inline-note">快照重放中，输入和参数已锁定。<Button variant="ghost" onClick={()=>setReplaySnapshot(undefined)}>改为新实验</Button></div>}
     {saveOpen && <form className="inline-form" onSubmit={async event=>{event.preventDefault();if(!lastSubmission)return;setSaveBusy(true);try{await post('/experiments',{name:experimentName,snapshot:lastSubmission.input,runIds:lastSubmission.runIds});notify('实验快照已保存，可从历史记录重放');setSaveOpen(false);}catch(err){notify(errorText(err));}finally{setSaveBusy(false);}}}><Input aria-label="实验名称" value={experimentName} required maxLength={120} onChange={event=>setExperimentName(event.target.value)} /><Button type="submit" variant="default" loading={saveBusy} loadingLabel="保存中…" disabled={saveBusy}>保存快照</Button><Button size="icon" aria-label="取消保存实验" onClick={()=>setSaveOpen(false)}><X /></Button></form>}
-    {isMedia ? <div className={`media-studio media-split media-${route}`}>
-      <form className="media-controls" onSubmit={event=>void submit(event)}>
+    {isMedia ? <div className={`media-studio media-split media-${route}`} data-operation={operation}>
+      <form className="media-controls" onSubmit={event => { event.preventDefault(); void submit(); }}>
         <div className="media-control-fields">
           <div className="media-section-card">
             <div className="media-section-header">
@@ -426,7 +461,7 @@ export function Workbench(props: Props) {
             <div className="media-section-header">
               <span className="media-section-title"><Paperclip />{operation==='asr'?'待识别音频':requiresFrame?'首帧图片':'参考图像'}</span>
             </div>
-            {attachmentsAllowed && attachments.length < maxAttachments && <button type="button" className="media-upload" onClick={()=>fileRef.current?.click()} disabled={uploadDisabled}>
+            {attachmentsAllowed && attachments.length < maxAttachments && <button type="button" className="media-upload" aria-busy={uploading} onClick={()=>fileRef.current?.click()} disabled={uploadDisabled}>
               <span className="media-upload-icon" aria-hidden="true"><Paperclip/></span>
               <span className="media-upload-copy">
                 <span>{uploading?'正在上传…':operation==='asr'?'上传音频':requiresFrame?'上传首帧':'添加参考图'}</span>
@@ -452,12 +487,21 @@ export function Workbench(props: Props) {
               {operation!=='asr'&&<Tooltip content="选择提示词模板"><Button type="button" size="icon" variant="ghost" aria-label="选择提示词" disabled={Boolean(replaySnapshot)} onClick={chooseTemplate}><TextQuote/></Button></Tooltip>}
             </div>
             <Textarea ref={inputRef} data-testid="chat-input" aria-label={operation==='asr'?'识别提示（可选）':'输入内容'} value={draft} readOnly={Boolean(replaySnapshot)} onChange={event=>setDraft(event.target.value)} rows={attachmentsAllowed ? 3 : 5}/>
-            {mediaInspirations.length>0&&!replaySnapshot&&<div className="media-prompt-chips">{mediaInspirations.map(item=><button key={item.label} type="button" className="media-prompt-chip" onClick={()=>{setDraft(item.prompt);requestAnimationFrame(()=>inputRef.current?.focus());}}>{item.label}</button>)}</div>}
+            {mediaInspirations.length > 0 && !replaySnapshot && <div className="media-prompt-chips">
+              {mediaInspirations.map(item => <button key={item.label} type="button" className="media-prompt-chip"
+                disabled={shortcutBlocked} onClick={() => void submit(item.prompt)}
+                title={pendingFiles ? '请先发送或移除附件' : (attachments.length ? '使用已选参考图发送「' : '直接发送「') + item.prompt + '」'}>
+                {item.label}
+              </button>)}
+            </div>}
           </div>
         </div>
         <div className="media-run-bar">
           <ErrorMessage message={error}/>
-          <Button className="full media-run" type="submit" variant="default" disabled={busy||running||uncertainSubmission||uploading||!deploymentA||(!draft.trim()&&operation!=='asr')} aria-label="运行"><ArrowUp />{busy?'提交中…':operation==='asr'?'开始识别':operation==='tts'?'生成语音':operation==='video'?'生成视频':operation==='image-edit'?'开始编辑图像':'生成图像'}</Button>
+          <Button className="full media-run" type="submit" variant="default" loading={mediaSubmitting} loadingLabel="提交中…"
+            disabled={busy||running||uncertainSubmission||uploading||!deploymentA||(!draft.trim()&&operation!=='asr')} aria-label="运行">
+            <ArrowUp />{operation==='asr'?'开始识别':operation==='tts'?'生成语音':operation==='video'?'生成视频':operation==='image-edit'?'开始编辑图像':'生成图像'}
+          </Button>
         </div>
       </form>
       <section className="media-output">
@@ -475,7 +519,19 @@ export function Workbench(props: Props) {
       return <div className={`chat-stage ${isEmptyConversation ? 'is-empty' : 'is-active'}`}>
         {!isEmptyConversation && (dual
           ? <DualConversation groups={groups} pending={pendingTurns.length?pendingTurns:undefined} renderRun={run=><RunResult key={run.id} run={run} update={upsert} debug={openDebug} notify={notify} isAdmin={props.isAdmin} reconnecting={props.reconnecting.includes(run.id)}/>}/>
-          : <div className="chat-scroll" ref={scrollRef} data-testid="chat-scroll"><div className="conversation">{groups.map(group=><section className="turn" key={group[0].turnId}><div className="user-line"><div className="user-message">{group[0].snapshot.input}{group[0].snapshot.attachments.length>0&&<div className="hint">包含 {group[0].snapshot.attachments.length} 个附件</div>}</div></div><div className="answer-scroll"><div className={`answer-grid ${group.length===1?'single':''}`}>{group.map(run=><RunResult key={run.id} run={run} update={upsert} debug={openDebug} notify={notify} isAdmin={props.isAdmin} reconnecting={props.reconnecting.includes(run.id)} />)}</div></div></section>)}{pendingTurns}</div></div>)}
+          : <div className="chat-scroll" ref={scrollRef} data-testid="chat-scroll">
+              <div className="conversation">
+                {groups.map(group => (
+                  <section className="turn" key={group[0].turnId}>
+                    <UserMessage attachments={group[0].snapshot.attachments}>{group[0].snapshot.input}</UserMessage>
+                    <div className="answer-scroll">
+                      <div className={`answer-grid ${group.length===1?'single':''}`}>{group.map(run=><RunResult key={run.id} run={run} update={upsert} debug={openDebug} notify={notify} isAdmin={props.isAdmin} reconnecting={props.reconnecting.includes(run.id)} />)}</div>
+                    </div>
+                  </section>
+                ))}
+                {pendingTurns}
+              </div>
+            </div>)}
         {isEmptyConversation && <div className="chat-empty-header" data-testid="chat-scroll">
           <h1 className="chat-empty-title">{available.length ? '有什么可以帮你？' : isVision ? '暂无可用视觉模型' : '暂无可用模型'}</h1>
           {!available.length && <div className="chat-empty-cta"><Button variant="default" onClick={props.onConfigure}>配置模型</Button></div>}
@@ -493,14 +549,21 @@ export function Workbench(props: Props) {
             {operation==='rerank'&&<Field label="待重排文档（每行一条）"><Textarea aria-label="待重排文档" rows={3} value={documents} readOnly={Boolean(replaySnapshot)} onChange={event=>setDocuments(event.target.value)} placeholder="第一条候选文档\n第二条候选文档" required /></Field>}
           </FloatingComposer>
         </div>}
-        {isEmptyConversation && isChat && available.length > 0 && <div className="chat-empty-chips">{quickPrompts.map(text => <button key={text} type="button" onClick={() => { setDraft(text); requestAnimationFrame(() => inputRef.current?.focus()); }}>{text}</button>)}</div>}
+        {isEmptyConversation && isChat && available.length > 0 && !replaySnapshot && <div className="chat-empty-chips">
+          {quickPrompts.map(text => <button key={text} type="button" disabled={shortcutBlocked}
+            title={pendingFiles ? '请先发送或移除附件' : '直接发送这条消息'} onClick={() => void submit(text)}>{text}</button>)}
+        </div>}
       </div>;
     })()}
-    </div></section>
+    </div>
+    {debugOpen && debugDrawer && <button type="button" className="playground-debug-backdrop" tabIndex={-1}
+      aria-label="收起调试面板" onClick={closeDebug}/>}
     {submissionGuard}
-    {templateTarget&&<PromptTemplatePickerDialog open onOpenChange={open=>{if(!open){setTemplateTarget(null);requestAnimationFrame(()=>inputRef.current?.focus());}}} operation={templateTarget!=='input'?PROMPT_SCENE_OPERATION.system_prompt:promptOperationFor(route,operation)} currentValue={templateTarget==='input'?draft:parameters[templateTarget].system??''} selectionStart={selection.current.start} selectionEnd={selection.current.end} system={templateTarget!=='input'} onApply={(value,snapshot)=>{const key=templateTarget==='input'?draftKey:`system${templateTarget}`;setTemplateUses(previous=>({...previous,[key]:{templateId:snapshot.promptTemplateId,templateVersion:snapshot.promptTemplateVersion,variables:snapshot.promptTemplateVariables}}));if(templateTarget==='input')setDraft(value);else{setParameters(previous=>({...previous,[templateTarget]:{...previous[templateTarget],system:value}}));setParameterSettings(previous=>({...previous,[templateTarget]:{...previous[templateTarget],system:{mode:'custom',value}}}));}setTemplateTarget(null);requestAnimationFrame(()=>{if(key===draftKey)inputRef.current?.focus();else document.querySelector<HTMLTextAreaElement>('[aria-label="系统提示词"]')?.focus();});}}/>}
+    {templateTarget&&<PromptTemplatePickerDialog open onOpenChange={open=>{if(!open){setTemplateTarget(null);requestAnimationFrame(()=>inputRef.current?.focus());}}} currentValue={templateTarget==='input'?draft:parameters[templateTarget].system??''} selectionStart={selection.current.start} selectionEnd={selection.current.end} system={templateTarget!=='input'} onApply={(value,snapshot)=>{const key=templateTarget==='input'?draftKey:`system${templateTarget}`;setTemplateUses(previous=>({...previous,[key]:snapshot}));if(templateTarget==='input')setDraft(value);else{setParameters(previous=>({...previous,[templateTarget]:{...previous[templateTarget],system:value}}));setParameterSettings(previous=>({...previous,[templateTarget]:{...previous[templateTarget],system:{mode:'custom',value}}}));}setTemplateTarget(null);requestAnimationFrame(()=>{if(key===draftKey)inputRef.current?.focus();else document.querySelector<HTMLTextAreaElement>('[aria-label="系统提示词"]')?.focus();});}}/>}
     <DebugPanel dual={dual} modelNames={{ A: deploymentA?.name ?? '', B: deploymentB?.name ?? '' }}
-      key={debugSide + ':' + (selectedDeployment?.id ?? '') + ':' + operation} onSystemTemplate={()=>setTemplateTarget(debugSide)} open={debugOpen} side={debugSide} tab={debugTab} operation={operation} deployment={selectedDeployment} parameterSettings={parameterSettings[debugSide]} selectedRun={selectedRun} selectedAttempt={selectedAttempt} candidates={debugCandidates} onClose={()=>{setDebugOpen(false);debugTrigger.current?.focus();}} onSide={side=>{const current=debugRunId?runs.find(run=>run.id===debugRunId):undefined;const paired=current?runs.find(run=>run.turnId===current.turnId&&run.side===side):undefined;const latest=[...shownRuns].reverse().find(run=>run.side===side);setDebugSide(side);setDebugRunId(paired?.id??latest?.id??'');setDebugAttemptId('');}} onTab={setDebugTab} onParameters={next=>{setParameters(previous=>({...previous,[debugSide]:next}));if(!next.system)setTemplateUses(previous=>{const copy={...previous};delete copy[`system${debugSide}`];return copy;});}} onParameterSettings={next=>setParameterSettings(previous=>({...previous,[debugSide]:next}))} onRun={id=>{setDebugRunId(id);setDebugAttemptId('');}} onAttempt={setDebugAttemptId} notify={notify}/>
+      key={debugSide + ':' + (selectedDeployment?.id ?? '') + ':' + operation} onSystemTemplate={()=>setTemplateTarget(debugSide)} open={debugOpen} side={debugSide} tab={debugTab} operation={operation} deployment={selectedDeployment} parameterSettings={parameterSettings[debugSide]} selectedRun={selectedRun} selectedAttempt={selectedAttempt} candidates={debugCandidates} onClose={closeDebug} onSide={side=>{const current=debugRunId?runs.find(run=>run.id===debugRunId):undefined;const paired=current?runs.find(run=>run.turnId===current.turnId&&run.side===side):undefined;const latest=[...shownRuns].reverse().find(run=>run.side===side);setDebugSide(side);setDebugRunId(paired?.id??latest?.id??'');setDebugAttemptId('');}} onTab={setDebugTab} onParameters={next=>{setParameters(previous=>({...previous,[debugSide]:next}));if(!next.system)setTemplateUses(previous=>{const copy={...previous};delete copy[`system${debugSide}`];return copy;});}} onParameterSettings={next=>setParameterSettings(previous=>({...previous,[debugSide]:next}))} onRun={id=>{setDebugRunId(id);setDebugAttemptId('');}} onAttempt={setDebugAttemptId} notify={notify}/>
+    </div>
     <Dialog open={newConfirm} onOpenChange={setNewConfirm}><DialogContent><DialogTitle>新建对话？</DialogTitle><DialogDescription>{uncertainSubmission?'原提交结果仍未知，请先记录消息上的请求编号并在模型记录核对。新对话不会重发原请求；当前输入与附件选择将清空。':'未发送的内容和附件将清空。正在运行的请求会继续。'}</DialogDescription><div className="dialog-actions"><Button onClick={()=>setNewConfirm(false)}>取消</Button><Button variant="default" disabled={busy} onClick={()=>{newConversation();setNewConfirm(false);}}>确认新建</Button></div></DialogContent></Dialog>
-  </div>;
+    </div>
+  </section>;
 }

@@ -1,6 +1,9 @@
 import { api } from '@/shared/api/client';
 import { defaultPageSize } from '@/shared/lib/pagination';
 
+export const builderAgentId = 'studio-internal-builder-v2';
+const builderReadOnly = 'BUILDER_SESSION_READ_ONLY';
+
 export type DebugSession = {
   agentId?: string;
   sessionId: string;
@@ -11,7 +14,7 @@ export type DebugSession = {
   traceId: string | null;
   summaryPending?: boolean;
   canDelete: boolean;
-  deleteBlockedReason?: 'SESSION_ACTIVE' | 'SESSION_STATE_UNKNOWN';
+  deleteBlockedReason?: 'SESSION_ACTIVE' | 'SESSION_STATE_UNKNOWN' | typeof builderReadOnly;
 };
 
 export type SessionPage = { items: DebugSession[]; page: number; pageSize: number; total: number };
@@ -20,9 +23,18 @@ const sessionPath = (applicationId: string, sessionId: string, deploymentId?: st
   path(applicationId) + '/' + encodeURIComponent(sessionId)
     + (deploymentId ? '?deploymentId=' + encodeURIComponent(deploymentId) : '');
 
+function validBuilderSummary(item: DebugSession) {
+  if (item.agentId !== builderAgentId) return item.deleteBlockedReason !== builderReadOnly;
+  // Older receipts lacked a reason. They may only be read when deletion was explicitly disabled.
+  return item.canDelete === false &&
+    (item.deleteBlockedReason === undefined || item.deleteBlockedReason === builderReadOnly) &&
+    item.title.length > 0 && Array.from(item.title).length <= 60;
+}
+
 function validateSession(item: DebugSession) {
   if (!item || typeof item.sessionId !== 'string' || !item.sessionId
-    || typeof item.title !== 'string' || !Number.isFinite(Date.parse(item.createdAt))
+    || typeof item.title !== 'string' || !validBuilderSummary(item)
+    || !Number.isFinite(Date.parse(item.createdAt))
     || typeof item.updatedAt !== 'string' || !Number.isFinite(Date.parse(item.updatedAt))
     || (item.summaryPending !== undefined && typeof item.summaryPending !== 'boolean')
     || !(item.lastRunId === null || (typeof item.lastRunId === 'string' && item.lastRunId))) {

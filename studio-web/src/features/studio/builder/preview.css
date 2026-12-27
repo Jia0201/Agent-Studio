@@ -20,9 +20,6 @@
 .ab-preview .ab-preview-body > * + * { margin-top:14px; }
 .ab-preview-note { background:#fff6e6; color:#875812; border-radius:7px; padding:8px 12px; }
 .ab-preview-body section .ab-preview-note { margin-top:12px; }
-.ab-role-summary { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr)); gap:12px; }
-.ab-role-summary dt { color:var(--quiet, #657186); font-size:12px; }
-.ab-role-summary dd { font-weight:500; }
 .ab-preview svg { width:16px; height:16px; flex:none; }
 .ab-roster { padding:0; list-style:none; }
 .ab-roster li {

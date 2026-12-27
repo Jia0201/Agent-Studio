@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import {
-  RefreshCw,
   Check,
   Copy,
   Info,
@@ -31,7 +30,6 @@ export function DebugInspectorPanel({
   submissionUnknown,
   submitting,
   onCloseSandbox,
-  onRefresh,
   onClose,
 }: {
   run?: AgentRunView | null;
@@ -48,7 +46,6 @@ export function DebugInspectorPanel({
   submissionUnknown: boolean;
   submitting: boolean;
   onCloseSandbox?: () => void;
-  onRefresh?: () => void;
   onClose?: () => void;
 }) {
   const [copiedKey, setCopiedKey] = useState('');
@@ -85,11 +82,6 @@ export function DebugInspectorPanel({
             <span className="as-debug-idle-pill">待命</span>
           )}
         </div>
-        {onRefresh && <Tooltip content="刷新运行状态">
-          <button type="button" className="as-icon-button" aria-label="刷新运行状态" onClick={onRefresh}>
-            <RefreshCw />
-          </button>
-        </Tooltip>}
         {onClose && (
           <Tooltip content="收起执行详情">
             <button

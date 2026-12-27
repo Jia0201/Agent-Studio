@@ -16,7 +16,10 @@ export function NativeContextSettings({value = initialExecution(), onChange, dis
   const unavailable = contextUnavailable(value, scope);
   const error = runtimeSettingError(value, scope);
   const adk = value.adkCompaction ?? {compactionInterval:8, overlapSize:0};
-  const pi = value.piCompaction ?? {reserveTokens:16384, keepRecentTokens:20000};
+  const piWindow = scope.piWindow ?? scope.contextWindow ?? 65536;
+  const pi = value.piCompaction ?? (piWindow <= 16384 + 20000
+    ? {reserveTokens:Math.floor(piWindow / 4), keepRecentTokens:Math.floor(piWindow * 20000 / 65536)}
+    : {reserveTokens:16384, keepRecentTokens:20000});
   function field(title: string, n: number, min: number, max: number, apply: (v: number) => void) {
     return <label>{title}
       <input aria-label={title} aria-describedby={hintId} type="number" inputMode="numeric" required min={min} max={max} step={1}
@@ -30,13 +33,20 @@ export function NativeContextSettings({value = initialExecution(), onChange, dis
       return `启用后，每新增 ${adk.compactionInterval} 轮对话生成一次摘要。${overlap}当前按轮次触发，无额外的 Token 阈值。`;
     }
     if (runtime === 'pi') {
-      const threshold = (65536 - pi.reserveTokens).toLocaleString('zh-CN');
+      const threshold = (piWindow - pi.reserveTokens).toLocaleString('zh-CN');
       const keep = pi.keepRecentTokens.toLocaleString('zh-CN');
-      return `启用后，估算用量超过 ${threshold} Token 时尝试压缩，约保留最近 ${keep} Token 的消息。触发阈值为网关上下文窗口（65,536）减去预留 Token。`;
+      const fallback = (scope.hasUnknownWindow ?? !scope.contextWindow) ? '未配置窗口的模型按 65,536 Token 计算。' : '';
+      const team = scope.multipleModels ? '成员各用自己的窗口，此处以最小窗口为准。' : '';
+      return `估算用量超过 ${threshold} Token 时尝试压缩，约保留最近 ${keep} Token 的消息。窗口（${piWindow.toLocaleString('zh-CN')}）减去预留值即触发阈值。${fallback}${team}`;
     }
-    const trigger = messages ? `累计 ${messages} 条消息（含工具调用）或达到 Token 阈值时压缩，先到先触发。填 0 只关闭消息数触发。`
+    const trigger = messages ? `累计 ${messages} 条消息（含工具调用）或达到 Token 阈值时尝试压缩，先到先触发。填 0 只关闭消息数触发。`
       : '已关闭按消息数触发。达到 Token 阈值时仍会触发压缩。';
-    return `${trigger}未获取模型窗口大小时，默认阈值为估算用量 160,000 Token。通常保留最近 20 条消息。`;
+    const window = scope.contextWindow;
+    const threshold = window && (window > 20000 ? window - 20000 : Math.max(1, Math.floor(window / 2)));
+    const rule = threshold ? '入口模型的触发阈值为 ' + threshold.toLocaleString('zh-CN') + ' Token。'
+      : '未获取模型窗口大小时，默认阈值为估算用量 160,000 Token。';
+    const team = scope.multipleModels ? '成员按各自模型计算。' : '';
+    return trigger + rule + team + (window ? '按窗口动态保留最近的消息。' : '通常保留最近 20 条消息。');
   }
   const hint = error || unavailable || rule();
   return <fieldset className="exe-context" disabled={disabled} aria-label="上下文压缩">
@@ -52,9 +62,9 @@ export function NativeContextSettings({value = initialExecution(), onChange, dis
         {field('重叠轮数', adk.overlapSize, 0, 99, overlapSize =>
           onChange({...value, adkCompaction:{...adk, overlapSize}}))}
       </> : runtime === 'pi' ? <>
-        {field('预留 Token', pi.reserveTokens, 0, 65535, reserveTokens =>
+        {field('预留 Token', pi.reserveTokens, 0, piWindow - 1, reserveTokens =>
           onChange({...value, piCompaction:{...pi, reserveTokens}}))}
-        {field('保留最近消息 Token', pi.keepRecentTokens, 0, 65535, keepRecentTokens =>
+        {field('保留最近消息 Token', pi.keepRecentTokens, 0, piWindow - 1, keepRecentTokens =>
           onChange({...value, piCompaction:{...pi, keepRecentTokens}}))}
       </> : field('触发消息数', messages, 0, 4096,
         triggerMessages => onChange({...value, harnessCompaction:{triggerMessages}}))}

@@ -1,7 +1,7 @@
 import type { AgentRuntimeId } from '@/shared/api/runtimeApi';
 import { Select } from '@/shared/ui';
 import type { Draft } from './session';
-export { fitsRuntime } from '@/features/agents/creation/modelRoles';
+export { fitsRuntime } from '@/features/agents/creation/modelChoices';
 
 export const runtimeNames = { agentscope:'AgentScope', pi:'Pi', 'google-adk':'Google ADK' } as const;
 

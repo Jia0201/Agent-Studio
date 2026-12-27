@@ -164,7 +164,7 @@ export function agentRunMessages(runs:(AgentRunView & Pick<AgentMessageView, 'ci
   });
 }
 
-type InputReceipt={inputEventSeq:string;inputEventId?:string;sessionId:string;applicationVersionId:string};
+type InputReceipt={runId?:string;inputEventSeq:string;inputEventId?:string;sessionId:string;applicationVersionId:string};
 type PendingSubmission={
   applicationId:string;deploymentId?:string|null;key:string;url?:string;body:{applicationVersionId?:string;sessionId?:string;input:string;scriptMode?:ScriptMode};
   receipt?:InputReceipt;
@@ -191,7 +191,7 @@ export function nextAgentSubmission({applicationId,key,input,sessionId,newSessio
 type RunSubmission={
   state?:'submitting'|'rejected'|'failed_before_start';requestKey?:string;code?:string;
   run:AgentRunView|null;accepted?:boolean;sessionId?:string;applicationVersionId?:string;
-  receipt?:{studio?:{requestKey?:string};inputEventSeq?:string;inputEventId?:string};
+  receipt?:{runId?:string;studio?:{requestKey?:string};inputEventSeq?:string;inputEventId?:string};
 };
 
 // Only an explicit "rejected" status proves that a ticket was not dispatched.
@@ -212,20 +212,13 @@ export async function awaitAdmission(request:PendingSubmission, ticket:RunSubmis
     (request.body.sessionId && request.body.sessionId!==sessionId))
     throw new Error('提交信息与当前会话不符，请核对历史会话。');
   const path=submissionPath(request,sessionId);
-  for(let i=0;i<30&&!signal.aborted;i++){
-    const start=Date.now();
-    const result=await api<RunSubmission>(path,{signal}).catch(()=>{
-      // A failed status read says nothing about whether the original message ran.
-      throw new Error('暂时无法核对提交结果。请稍后查看历史会话。');
-    });
-    if(result.requestKey!==request.key || result.sessionId!==sessionId)break;
-    if(result.state==='rejected')
-      throw new AdmissionRejected('消息未发送，请检查智能体配置后重试。',422,result.code);
-    if(result.applicationVersionId !== undefined && result.applicationVersionId !== applicationVersionId) break;
-    if(result.accepted===true)return {...result,applicationVersionId};
-    if(result.state!=='submitting')break;
-    // A different server may have handled the POST. Bound the read rate on fast responses.
-    if(Date.now()-start<200)await new Promise(resolve=>setTimeout(resolve,Math.min(200+i*100,1000)));
+  const result=await api<RunSubmission>(path,{signal}).catch(()=>{
+    throw new Error('暂时无法核对提交结果。请稍后查看历史会话。');
+  });
+  if(result.requestKey===request.key && result.sessionId===sessionId) {
+    if(result.state==='rejected') throw new AdmissionRejected('消息未发送，请检查智能体配置后重试。',422,result.code);
+    if(result.accepted===true && (result.applicationVersionId===undefined || result.applicationVersionId===applicationVersionId))
+      return {...result,applicationVersionId};
   }
   throw new Error('提交结果尚未确认。请稍后核对历史会话。');
 }
@@ -243,7 +236,8 @@ export function confirmedInput(request:PendingSubmission, response:RunSubmission
     || (request.body.sessionId && request.body.sessionId!==sessionId) || receipt?.studio?.requestKey!==request.key
     || typeof receipt.inputEventSeq!=='string' || !/^[1-9]\d{0,18}$/.test(receipt.inputEventSeq)
     || (receipt.inputEventId!==undefined && (typeof receipt.inputEventId!=='string' || !receipt.inputEventId.trim()))) return;
-  return {sessionId,applicationVersionId,inputEventSeq:receipt.inputEventSeq,inputEventId:receipt.inputEventId};
+  return {sessionId,applicationVersionId,inputEventSeq:receipt.inputEventSeq,inputEventId:receipt.inputEventId,
+    ...(receipt.runId ? {runId:receipt.runId} : {})};
 }
 
 // A session may be shared by clients submitting identical input. Only the persisted
@@ -251,7 +245,7 @@ export function confirmedInput(request:PendingSubmission, response:RunSubmission
 export function matchInputRun(receipt:InputReceipt,runs:AgentRunView[]) {
   const matches=runs.filter(item=>item.sessionId===receipt.sessionId &&
     item.applicationVersionId===receipt.applicationVersionId && item.inputEventSeq===receipt.inputEventSeq);
-  if(matches.length===1 && matches[0].id && matches[0].inputEventId===receipt.inputEventId) return matches[0];
+  if(matches.length===1 && matches[0].id && (!receipt.runId || matches[0].id===receipt.runId) && matches[0].inputEventId===receipt.inputEventId) return matches[0];
 }
 
 function sessionRunsPath(applicationId:string, sessionId:string, deploymentId?:string|null) {
@@ -346,8 +340,8 @@ export function useAgentDebug(applicationId:string|null,revision:number,deployme
       const {items}=await api<{items:AgentRunView[]}>(`/agent-applications/${applicationId}/runs`,{signal});
       return items;
     },
-    enabled:observed&&!!applicationId&&!emptySession&&!(explicitSession && polling), retry:false,
-    refetchInterval:query=>query.state.data?.some(item=>!usesPlatformPollingEngine(item.engine)&&isAgentRunActive(item.status))?5000:false,
+    enabled:observed&&!!applicationId&&!emptySession&&!(explicitSession && pending?.receipt?.sessionId===explicitSession && !selected.runId), retry:false,
+    staleTime:query=>query.state.data?.some(item=>isAgentRunActive(item.status)) ? Infinity : 0,
   });
   const hideRuns=emptySession || !!linkedRun && runsQuery.isError;
   const orderedRuns=useMemo(()=>hideRuns?[]:[...(runsQuery.data??[])].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)),[hideRuns,runsQuery.data]);
@@ -371,7 +365,7 @@ export function useAgentDebug(applicationId:string|null,revision:number,deployme
       if (detail.id !== selectedRunId || detail.sessionId !== sessionId) throw new Error('运行与当前会话不匹配，请重新读取。');
       return latestRunView(client.getQueryData(['agent-run',selectedRunId]),detail);
     },
-    refetchInterval:query=>query.state.data&&!usesPlatformPollingEngine(query.state.data.engine)&&isAgentRunActive(query.state.data.status)?5000:false,
+
   });
   const run=listed ? latestRunView(runQuery.data,listed) : runQuery.data;
   const active=Boolean(run&&isAgentRunActive(run.status));
@@ -383,16 +377,13 @@ export function useAgentDebug(applicationId:string|null,revision:number,deployme
   const [preview,setPreview]=useState<{sessionId:string;value:ReplyPreview}>();
   const platformPolling = usesPlatformPollingEngine(run?.engine);
   const needEvents=options.inspectEvents || !(combined && listed?.status==='succeeded' && listed.hasActions===false);
+  const liveInput=typeof EventSource!=='undefined' && options.scopedSessions && active && run?.status!=='waiting_tool_confirmation' &&
+    run?.status!=='waiting_input' ? run?.inputEventSeq : undefined;
+  const pushRunId=polling?.receipt?.runId ?? (liveInput ? selectedRunId : undefined);
+  const pushInput=polling?.receipt?.inputEventSeq ?? liveInput;
   const eventsQuery = useQuery<AgentEvent[]>({
-    queryKey:['agent-events',selectedRunId], enabled:observed && !!selectedRunId && needEvents, retry:false,
-    refetchInterval:query=>{
-      if(!active) return false;
-      if(!platformPolling || (deploymentId && !options.scopedSessions) || run?.status!=='running' || query.state.error) return 5000;
-      const latest=query.state.data?.at(-1);
-      const streaming=preview?.sessionId===sessionId && preview?.value.runId===selectedRunId ||
-        latest?.eventType==='agent.output.delta' && latest.runId===selectedRunId;
-      return streaming ? 250 : 500;
-    },
+    queryKey:['agent-events',selectedRunId], enabled:observed && !!selectedRunId && needEvents &&
+      !pushRunId && (!run || scannedTerminal.current!==terminalKey(run)), retry:false,
     queryFn: async ({signal}) => {
       const runId=selectedRunId!;
       const eventsKey=['agent-events',runId];
@@ -454,11 +445,6 @@ export function useAgentDebug(applicationId:string|null,revision:number,deployme
     runQuery.isSuccess && runQuery.isFetchedAfterMount && !eventsQuery.isError &&
     runQuery.data.id===selectedRunId && runQuery.data.sessionId===sessionId ? runQuery.data : undefined);
   const refresh=useCallback(()=>{if(applicationId)void client.invalidateQueries({queryKey:['agent-runs',applicationId]});if(selectedRunId){void client.invalidateQueries({queryKey:['agent-run',selectedRunId]});void client.invalidateQueries({queryKey:['agent-events',selectedRunId]});}},[applicationId,selectedRunId,client]);
-  useEffect(()=>{if(!observed||!selectedRunId||!active||typeof EventSource==='undefined'||usesPlatformPollingEngine(run?.engine))return;let closed=false;const known=client.getQueryData<AgentEvent[]>(['agent-events',selectedRunId])??[];const cursor=known.at(-1)?.eventSequence??'0';const source=new EventSource(`/api/agent-runs/${selectedRunId}/stream?after=${cursor}`);
-    const eventHandler=(message:MessageEvent<string>)=>{if(closed)return;try{const parsed=agentEventSchema.safeParse(JSON.parse(message.data));if(!parsed.success||parsed.data.runId!==selectedRunId||!parsed.data.eventSequence)return;client.setQueryData<AgentEvent[]>(['agent-events',selectedRunId],current=>mergeAgentEvents(current??[],[parsed.data],selectedRunId));setDisconnectedRunId(null);if(parsed.data.eventType.startsWith('run.')){void client.invalidateQueries({queryKey:['agent-run',selectedRunId]});void client.invalidateQueries({queryKey:['agent-runs',applicationId]});}}catch{refresh();}};
-    source.addEventListener('agent.event',eventHandler as EventListener);source.onopen=()=>{if(!closed){setDisconnectedRunId(null);refresh();}};source.onerror=()=>{if(!closed){setDisconnectedRunId(selectedRunId);refresh();}};
-    return()=>{closed=true;source.close();}; // 关闭观察连接不等于取消模型运行。
-  },[observed,selectedRunId,active,applicationId,client,refresh,run?.engine]);
   useEffect(()=>{const sync=()=>{if(readStudioLocation(currentPathname(),window.location.search).route!=='agent')return;const params=currentSearchParams();if(params.get('application')===applicationId)setSelection({applicationId,deploymentId:params.get('deployment'),sessionId:selectedAgentSession(params),runId:params.get('run')});};sync();return subscribeLocationChange(sync);},[applicationId]);
   const selectSession=(id:string,runId:string|null)=>{
     setSelection({applicationId,deploymentId,sessionId:id,runId});
@@ -503,25 +489,68 @@ export function useAgentDebug(applicationId:string|null,revision:number,deployme
     return false;
   };
   useEffect(()=>{
-    if(!polling)return;
-    const controller=new AbortController();
-    const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(15000)]);
-    const waits=[200,400,1000,2500,4000];
-    let timer:ReturnType<typeof setTimeout>|undefined;
-    const poll=async(attempt:number)=>{
-      if(controller.signal.aborted || pendingByScope.current.get(scope)!==polling)return;
-      const match=await lookupInputRun(polling,signal,attempt===waits.length).catch(()=>undefined);
-      if(controller.signal.aborted || !isCurrent() || pendingByScope.current.get(scope)!==polling)return;
-      if(match){resolveLookup(polling,match);return;}
-      if(!signal.aborted && attempt<waits.length){
-        timer=setTimeout(()=>void poll(attempt+1),waits[attempt]);
-        return;
-      }
-      updateLocal(polling.key,{phase:'unknown',error:acceptedWithoutRun});
+    if (!observed || !sessionId || !applicationId) return;
+    const candidate=pendingByScope.current.get(scope);
+    const request=candidate?.receipt?.sessionId===sessionId ? candidate : undefined;
+    if (!pushRunId || !pushInput || typeof EventSource==='undefined') {
+      if (!polling || !request?.receipt || request.receipt.sessionId!==sessionId) return;
+      const abort=new AbortController();
+      void lookupInputRun(request,abort.signal,true).catch(()=>undefined).then(match=>{
+        if (abort.signal.aborted || !isCurrent() || pendingByScope.current.get(scope)!==request) return;
+        if (match) resolveLookup(request,match);
+        else updateLocal(request.key,{phase:'unknown',error:acceptedWithoutRun});
+      });
+      return ()=>abort.abort();
+    }
+    const runId=pushRunId;
+    const key=['agent-events',runId];
+    const after=client.getQueryData<AgentEvent[]>(key)?.at(-1)?.eventSequence ?? '0';
+    const params=new URLSearchParams({sessionId,inputEventSeq:pushInput,after});
+    const source=new EventSource('/api/agent-runs/'+encodeURIComponent(runId)+'/stream?'+params);
+    let closed=false, failures=0;
+    const close=()=>{closed=true;source.close();};
+    const fail=()=>{
+      close();
+      if(!isCurrent())return;
+      setDisconnectedRunId(runId);
+      if(request && pendingByScope.current.get(scope)===request)
+        updateLocal(request.key,{phase:'unknown',error:acceptedWithoutRun});
+      else setError('执行连接已断开，请重新打开历史会话查看结果。');
     };
-    void poll(0);
-    return()=>{controller.abort();clearTimeout(timer);};
-  },[polling]);
+    source.addEventListener('agent.turn',((message:MessageEvent<string>)=>{
+      if(closed || !isCurrent())return;
+      try{
+        const packet=JSON.parse(message.data) as {item?:AgentEvent;run?:AgentRunView};
+        const snapshot=packet.run;
+        if(snapshot && (snapshot.id!==runId || snapshot.sessionId!==sessionId ||
+            snapshot.inputEventSeq!==pushInput || snapshot.agentId && snapshot.agentId!==applicationId))return fail();
+        if(request && pendingByScope.current.get(scope)===request){
+          if(!request.receipt || !snapshot || !matchInputRun(request.receipt,[snapshot]))return fail();
+          acceptRun(snapshot,request);
+        }
+        if(packet.item) {
+          const parsed=agentEventSchema.safeParse(packet.item);
+          if(!parsed.success || parsed.data.runId!==runId || !parsed.data.eventSequence)return fail();
+          client.setQueryData<AgentEvent[]>(key,current=>mergeAgentEvents(current??[],[parsed.data],runId));
+        }
+        setDisconnectedRunId(null);
+        if(!snapshot)return;
+        if(!isAgentRunActive(snapshot.status)){
+          scannedTerminal.current=terminalKey(snapshot);
+          close();
+        }else if(snapshot.status==='waiting_tool_confirmation'||snapshot.status==='waiting_input')close();
+        client.setQueryData<AgentRunView>(['agent-run',runId],current=>latestRunView(current,snapshot));
+        client.setQueriesData<AgentRunView[]>({queryKey:['agent-runs',applicationId]},current=>current?.map(item=>
+          item.id===runId && item.sessionId===sessionId ? latestRunView(item,snapshot) : item));
+      }catch{fail();}
+    }) as EventListener);
+    source.onerror=()=>{
+      if(closed)return;
+      if(source.readyState===EventSource.CLOSED || ++failures>2)fail();
+      else setDisconnectedRunId(runId);
+    };
+    return close;
+  },[observed,scope,sessionId,pushRunId,pushInput,applicationId,client]);
 
   const postPending=async(request:PendingSubmission, files:SessionFileInput)=>{
     try{

@@ -52,7 +52,7 @@ const project: AgentCreateValue = {
       systemPrompt:'你是项目负责人。根据用户需求拆分任务，让相关成员讨论并交叉审核。汇总交付成果，标出尚待确认的事项。' },
       ...team.members.map(member=>({key:'member_'+member.id,name:member.name,role:member.role,systemPrompt:member.role,
         deploymentId:member.deploymentId,skillVersionIds:[],mcpConnectionIds:[]}))],
-  },{...team, members:[...team.members], modelRoles:initial.definition.execution?.modelRoles}),
+  },{...team, members:[...team.members]}),
 };
 const request = startSession('smart', '创建一个研发项目组，使用计划执行和 AI Teams，动态调整计划，共享进度并互审。');
 request.draft.deploymentId = '1';
@@ -95,6 +95,13 @@ function builderSession(id: string, init?: RequestInit) {
     next = { ...before, saved: before.draft, undo: undefined, application: { application: { id: 'demo' } } as Session['application'] };
   } else if (body.action === 'edit') next = { ...before, undo: undefined };
   else next = resolveTurn(before, body.action === 'approve' ? 'applied' : body.action === 'reject' ? 'rejected' : 'undone');
+  if (body.action === 'start' || body.action === 'message') {
+    const environment = {environment: isolation === 'execution' ? 'execution' : 'sandbox', runner: 'harness'};
+    const records = ['accepted','runtime','submitted','model','reply','sandbox_closed','validated']
+      .map((step,i) => ({step, at:new Date(Date.UTC(2026,11,15,1,2,3+i)).toISOString(),
+        ...(step === 'runtime' ? environment : {})}));
+    Object.assign(next.turns.at(-1)!, environment, {records});
+  }
   next.revision = body.revision + 1;
   next.lastRequestKey = new Headers(init.headers).get('Idempotency-Key') ?? undefined;
   sessions.set(id, next);
@@ -117,7 +124,7 @@ window.fetch = async (url, init) => {
     })), preference, ...options, sandboxMode:preview.get('isolation') === 'execution' ? 'execution' : undefined,
   });
   if (path.startsWith('/agent-builder/sessions/')) return builderSession(path.split('/').pop()!, init);
-  if (path === '/me/contexts') return Response.json({platformAdmin,items:[]});
+  if (path === '/me/contexts') return Response.json({platformAdmin,currentWorkspaceId:'example',items:[]});
   if (path === '/settings/hooks/context-compaction') {
     if (!platformAdmin) return Response.json({code:'PLATFORM_ADMIN_REQUIRED'},{status:403});
     if (init?.method === 'PUT') {
@@ -127,7 +134,7 @@ window.fetch = async (url, init) => {
     }
     return Response.json({...compression,records:triggers});
   }
-  if (path === '/me') return Response.json({displayName:'预览用户',workspace:{name:'示例空间'}});
+  if (path === '/me') return Response.json({id:'preview-builder',displayName:'预览用户',phone:'',avatar:null,role:'member',workspace:{id:'example',name:'示例空间'}});
   if (path === '/agent-resources') return Response.json({ items: resources });
   if (path === '/deployments') return Response.json(models);
   if (path.includes('section=totals')) return Response.json({applications:{total:6,published:4,draft:2},cards:{total:3,published:2}});
@@ -186,7 +193,7 @@ function Preview() {
           <AgentApplicationCreate previewOnly value={draft} deployments={models as Deployment[]} isolation={isolation}
             onChange={setDraft} onSubmit={() => {}} onCancel={() => {setDraft(initial);go('P00');}}/>
         </div>}
-        {settings && <StudioSettings preferences={{motion:true,density:'comfortable'}} onPreferences={() => {}}/>}
+        {settings && <StudioSettings/>}
       </div>
     </div>
   </div>;

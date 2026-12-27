@@ -6,13 +6,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Operation, RunView, Submit } from '@agent-studio/contracts/legacy/index';
 import type { Deployment } from '@/shared/api/client';
 import { Workbench } from '@/features/playground/Workbench';
-
-vi.mock('@/features/playground/DebugPanel', () => ({ DebugPanel: () => null }));
+import { UserMessage } from '@/features/playground/components/UserMessage';
 
 const sessionId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const artifactId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const runId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const artifactPath = '/api/artifacts?sessionId=' + sessionId;
+const imagePath = '/api/artifacts/' + artifactId;
+const imageResponse = () => new Response('test-image-content', { headers: { 'Content-Type': 'image/png' } });
 const image = new File(['test-image-content'], 'reference.png', { type: 'image/png' });
 const json = (body: unknown) => Response.json(body);
 
@@ -36,7 +37,7 @@ function wan(mode: 'i2v' | 't2v') {
   };
   return model;
 }
-type View = 'chat' | 'text' | 'image' | 'video';
+type View = 'chat' | 'text' | 'image' | 'video' | 'audio';
 
 function run(input: Submit, model: Deployment, status: RunView['status']): RunView {
   const baseUrl = 'https://not-contacted.example.test';
@@ -62,10 +63,17 @@ beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(0), 0));
   vi.stubGlobal('cancelAnimationFrame', clearTimeout);
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL = vi.fn(() => 'blob:' + crypto.randomUUID());
+    static revokeObjectURL = vi.fn();
+  });
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
   client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  // In the workbench App keeps the current actor query mounted throughout the session.
+  client.setQueryDefaults(['actor'], { gcTime: Infinity });
+  client.setQueryData(['actor'], { workspaceId: 'space-1', userId: 'user-1', role: 'member' });
 });
 afterEach(async () => {
   await act(async () => root.unmount());
@@ -83,6 +91,20 @@ async function mount(route: View, deployments: Deployment[]) {
   }
   window.history.replaceState(null, '', '/playground/' + route);
   await act(async () => root.render(<QueryClientProvider client={client}><Harness /></QueryClientProvider>));
+}
+
+async function renderMessage(ids: string[]) {
+  await act(async () => root.render(
+    <QueryClientProvider client={client}>
+      <UserMessage attachments={ids}>查看图片</UserMessage>
+    </QueryClientProvider>
+  ));
+  await flushImages();
+}
+
+async function flushImages() {
+  // React Query batches notifications until the next task.
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
 }
 
 function button(label: string) {
@@ -112,6 +134,67 @@ function expectSingleStop() {
 }
 
 describe('模型广场视觉附件', () => {
+  it.each([
+    ['chat','chat'], ['text','chat'], ['image','image'], ['video','video'], ['audio','tts'],
+  ] as const)('%s 调试仅占用工具栏下方工作区，窄屏切换抽屉不重建输入框', async (route, operation) => {
+    let resize = () => {};
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private notify: () => void) {}
+      observe(target: HTMLElement) { if (target.dataset.testid === 'workarea') resize = this.notify; }
+      unobserve() {}
+      disconnect() {}
+    });
+    const fetch = vi.fn(async () => json({definitions:[]}));
+    vi.stubGlobal('fetch', fetch);
+    await mount(route, [deployment('模型一', operation, true), deployment('模型二', operation, true)]);
+    if (operation === 'chat') await act(async () => button('双模型').click());
+    const area = host.querySelector<HTMLElement>('[data-testid="workarea"]')!;
+    let width = 1200;
+    Object.defineProperty(area, 'clientWidth', {get: () => width});
+    const toolbar = host.querySelector('[data-testid="chat-topbar"]')!;
+    const editor = host.querySelector<HTMLTextAreaElement>('[data-testid="chat-input"]')!;
+    const trigger = button('调试');
+    await act(async () => trigger.click());
+    expect(toolbar.nextElementSibling).toBe(area);
+    expect(area.querySelector('#debug-panel')?.getAttribute('aria-hidden')).toBe('false');
+    expect(area.dataset.drawer).toBe('false');
+    expect(!!editor.closest('[inert]')).toBe(false);
+    if (operation === 'chat') expect(toolbar.querySelectorAll('.model-picker-trigger')).toHaveLength(2);
+    width = 390;
+    await act(async () => resize());
+    expect(area.dataset.drawer).toBe('true');
+    expect(editor.closest('[inert]')).not.toBeNull();
+    expect(trigger.closest('[inert]')).toBeNull();
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape'})); });
+    expect(document.activeElement).toBe(trigger);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(editor.closest('[inert]')).toBeNull();
+    expect(host.querySelector('[data-testid="chat-input"]')).toBe(editor);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['image','image','极简产品摄影','一款磨砂白智能音箱放在浅灰水泥台面上，清晨柔和侧光，极简工业设计，商业静物摄影，8K 高清细节'],
+    ['video','video','航拍海边日落','无人机缓慢向前航拍，金色夕阳洒在平静海面上，海浪轻拍礁石，电影级暖色调，稳定流畅运镜'],
+    ['audio','tts','温柔旁白','夜色渐浓，窗外细雨轻敲玻璃，泡一杯热茶，让思绪在安静的时光里慢慢沉淀。'],
+  ] as const)('%s 灵感直接提交完整描述，等待期间不可重复提交', async (route, operation, label, input) => {
+    const model = deployment('测试模型', operation);
+    const requests: Submit[] = [];
+    vi.stubGlobal('fetch', async (url: RequestInfo | URL, init?: RequestInit) => {
+      if (url === '/api/asset-sessions') return json({id:sessionId});
+      if (url !== '/api/runs') throw new Error('Unexpected request: ' + url);
+      const body = JSON.parse(String(init?.body));
+      requests.push(body);
+      return json([run(body, model, 'running')]);
+    });
+    await mount(route, [model]);
+    const shortcut = button(label);
+    await act(async () => { shortcut.click(); shortcut.click(); });
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({operation, input, attachments:[], mode:'experiment'});
+    expect(button(label).disabled).toBe(true);
+  });
+
   it('视觉页默认选中多模态模型，并从列表中过滤纯文本模型', async () => {
     await mount('text', [plain, vision]);
     const picker = host.querySelector<HTMLButtonElement>('.model-picker-trigger')!;
@@ -122,13 +205,14 @@ describe('模型广场视觉附件', () => {
     expect(list.textContent).not.toContain(plain.name);
   });
 
-  it.each(['text', 'video'] as const)('%s 先上传文件，再仅用同一会话的附件 ID 提交', async route => {
-    const model = route === 'text' ? vision : wan('i2v');
+  it.each(['chat', 'text', 'video'] as const)('%s 先上传文件，再仅用同一会话的附件 ID 提交', async route => {
+    const model = route === 'video' ? wan('i2v') : vision;
     const fetch = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
       if (url === '/api/asset-sessions') return json({ id: sessionId });
       if (url === artifactPath) return json({
         id: artifactId, name: image.name, mime: image.type, size: image.size, status: 'ready',
       });
+      if (url === imagePath) return imageResponse();
       if (url === '/api/runs') return json([run(JSON.parse(String(init?.body)), model, 'running')]);
       throw new Error('Unexpected request: ' + url);
     });
@@ -136,25 +220,139 @@ describe('模型广场视觉附件', () => {
     await mount(route, [model]);
     const field = host.querySelector<HTMLInputElement>('input[aria-label="选择附件"]')!;
     expect(field.disabled).toBe(false);
-    if (route === 'text') expect(button('添加附件').disabled).toBe(false);
+    if (route !== 'video') expect(button('添加附件').disabled).toBe(false);
     await act(async () => {
       Object.defineProperty(field, 'files', { value: [image] });
       field.dispatchEvent(new Event('change', { bubbles: true }));
     });
     expect(host.textContent).toContain(image.name);
+    if (route === 'chat') {
+      const shortcut = button('帮我总结这份技术方案的核心要点');
+      expect(shortcut.disabled).toBe(true);
+      await act(async () => shortcut.click());
+      expect(fetch.mock.calls.some(([url]) => url === '/api/runs')).toBe(false);
+    }
     if (route === 'video') expect(host.querySelector('.media-upload')).toBeNull();
     await send();
-    expect(fetch.mock.calls.map(([path, init]) => [path, init?.method])).toEqual([
+    await flushImages();
+    expect(fetch.mock.calls.filter(([, init]) => init?.method === 'POST').map(([path, init]) => [path, init?.method])).toEqual([
       ['/api/asset-sessions', 'POST'], [artifactPath, 'POST'], ['/api/runs', 'POST'],
     ]);
     const upload = fetch.mock.calls[1][1]?.body as FormData;
     expect(upload.get('file')).toBe(image);
-    const body = String(fetch.mock.calls[2][1]?.body);
+    const body = String(fetch.mock.calls.find(([path]) => path === '/api/runs')![1]?.body);
     expect(JSON.parse(body)).toMatchObject({
-      operation: route === 'text' ? 'chat' : 'video', assetSessionId: sessionId, attachments: [artifactId],
+      operation: route === 'video' ? 'video' : 'chat', assetSessionId: sessionId, attachments: [artifactId],
       variants: [{ deploymentId: model.id }],
     });
     expect(body).not.toMatch(/reference\.png|data:image|test-image-content/);
+    if (route !== 'video') {
+      const bubble = host.querySelector('.user-message')!;
+      expect(bubble.textContent).toBe('测试画面');
+      const thumbnail = bubble.previousElementSibling!.querySelector('img')!;
+      expect(thumbnail.getAttribute('src')).toMatch(/^blob:/);
+      expect(fetch).toHaveBeenCalledWith(imagePath, expect.objectContaining({
+        credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal: expect.anything(),
+      }));
+      await act(async () => button('预览图片 1').click());
+      expect(document.querySelector('[role="dialog"] img')?.getAttribute('src')).toBe(thumbnail.getAttribute('src'));
+      await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="关闭预览"]')!.click());
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+    }
+  });
+
+  it('双模型发送期间和受理后均按原顺序显示两张图片，同一图片只读一次', async () => {
+    const ids = [artifactId, crypto.randomUUID()];
+    let uploaded = 0;
+    let admit!: () => void;
+    const fetch = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      if (url === '/api/asset-sessions') return json({ id: sessionId });
+      if (url === artifactPath) return json({ id: ids[uploaded++], name: image.name, mime: image.type, status: 'ready' });
+      if (ids.some(id => url === '/api/artifacts/' + id)) return imageResponse();
+      if (url === '/api/runs') {
+        const input = JSON.parse(String(init?.body));
+        const first = run(input, vision, 'running');
+        return new Promise<Response>(resolve => {
+          admit = () => resolve(json([first, { ...first, id: crypto.randomUUID(), side: 'B' }]));
+        });
+      }
+      throw new Error('Unexpected request');
+    });
+    vi.stubGlobal('fetch', fetch);
+    await mount('chat', [vision, deployment('视觉模型二', 'chat', true)]);
+    await act(async () => button('双模型').click());
+    const field = host.querySelector<HTMLInputElement>('input[aria-label="选择附件"]')!;
+    await act(async () => {
+      Object.defineProperty(field, 'files', { value: [image, image] });
+      field.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await flushImages();
+    await send();
+    const checkBranches = () => {
+      expect(host.querySelector('.attachments')).toBeNull();
+      for (const side of ['A', 'B']) {
+        const row = host.querySelector(`[data-testid="branch-scroll-${side}"] .user-line`)!;
+        expect([...row.querySelectorAll('img')].map(img => img.alt)).toEqual(['图片 1', '图片 2']);
+        expect(row.lastElementChild?.textContent).toBe('测试画面');
+      }
+    };
+    await flushImages();
+    checkBranches();
+    await act(async () => admit());
+    await flushImages();
+    checkBranches();
+    for (const id of ids) expect(fetch.mock.calls.filter(([url]) => url === '/api/artifacts/' + id)).toHaveLength(1);
+    expect(fetch.mock.calls.filter(([url]) => url === '/api/runs')).toHaveLength(1);
+  });
+
+  it.each([[401, '登录已过期'], [403, '无权查看'], [404, '图片不可用']] as const)(
+    '图片读取 %i 显示对应状态，不透传服务端内容或重试', async (status, label) => {
+      const expired = vi.fn();
+      window.addEventListener('studio:session-expired', expired);
+      try {
+        const fetch = vi.fn(async () => Response.json({ message: '服务端详情' }, { status }));
+        vi.stubGlobal('fetch', fetch);
+        await renderMessage([artifactId]);
+        expect(host.textContent).toContain(label);
+        expect(host.textContent).not.toContain('服务端详情');
+        expect(host.querySelector('.message-images button')).toBeNull();
+        expect(expired).toHaveBeenCalledTimes(status === 401 ? 1 : 0);
+        expect(fetch).toHaveBeenCalledTimes(1);
+      } finally {
+        window.removeEventListener('studio:session-expired', expired);
+      }
+    },
+  );
+
+  it('读取失败只重试图片，不重发消息，退出后释放预览地址', async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(new Response(null, { status: 503 })).mockResolvedValueOnce(imageResponse());
+    vi.stubGlobal('fetch', fetch);
+    await renderMessage([artifactId]);
+    expect(host.textContent).toContain('加载失败');
+    await act(async () => button('重试加载图片 1').click());
+    await flushImages();
+    const url = host.querySelector('img')?.getAttribute('src');
+    expect(url).toMatch(/^blob:/);
+    expect(fetch.mock.calls.map(([path]) => path)).toEqual([imagePath, imagePath]);
+    await renderMessage([]);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith(url);
+  });
+
+  it('切换空间取消未完成的图片读取，丢弃旧响应并拒绝非图片内容', async () => {
+    let finish!: (response: Response) => void;
+    const fetch = vi.fn().mockReturnValueOnce(new Promise<Response>(resolve => { finish = resolve; }))
+      .mockResolvedValueOnce(new Response('invalid', { headers: { 'Content-Type': 'text/html' } }));
+    vi.stubGlobal('fetch', fetch);
+    await renderMessage([artifactId]);
+    expect(host.querySelector('[aria-busy="true"]')).toBeTruthy();
+    client.setQueryData(['actor'], { workspaceId: 'space-2', userId: 'user-1', role: 'member' });
+    await renderMessage([artifactId]);
+    expect(fetch.mock.calls[0][1].signal.aborted).toBe(true);
+    await act(async () => finish(imageResponse()));
+    await flushImages();
+    expect(host.querySelector('img')).toBeNull();
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+    expect(host.textContent).toContain('图片不可用');
   });
 
   it('万相文生视频不显示上传入口，切换到图生视频后要求一张 PNG 或 JPEG 首帧', async () => {
@@ -171,6 +369,9 @@ describe('模型广场视觉附件', () => {
     const field = host.querySelector<HTMLInputElement>('input[aria-label="选择附件"]')!;
     expect(field.multiple).toBe(false);
     expect(field.accept.split(',')).toEqual(['image/png', 'image/jpeg']);
+    await act(async () => button('航拍海边日落').click());
+    expect(host.textContent).toContain('请上传首帧图片');
+    expect(fetch).not.toHaveBeenCalled();
     await send();
     expect(host.textContent).toContain('请上传首帧图片');
     await act(async () => {

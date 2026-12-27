@@ -78,6 +78,23 @@ export function AgentApplicationList({
   return (
     <div className="as-page">
       <div className="as-toolbar as-app-filters">
+        <label className="as-search">
+          <Search aria-hidden="true" />
+          <span className="sr-only">搜索应用</span>
+          <input
+            type="search"
+            value={directory.input}
+            maxLength={120}
+            onChange={(event) => directory.setInput(event.target.value)}
+            placeholder="搜索应用名称或业务目标"
+          />
+        </label>
+        <Select aria-label="应用状态" value={status} onValueChange={directory.setStatus}>
+          <option value="all">全部状态</option>
+          <option value="pending_publish">{source === 'external' ? '草稿及等待发布' : '等待发布'}</option>
+          <option value="published">已发布</option>
+          <option value="archived">已归档</option>
+        </Select>
         <div className="as-segment" role="group" aria-label="应用来源">
           {[
             ['all', '全部'],
@@ -95,26 +112,6 @@ export function AgentApplicationList({
             </button>
           ))}
         </div>
-        <label className="as-search">
-          <Search aria-hidden="true" />
-          <span className="sr-only">搜索应用</span>
-          <input
-            value={directory.input}
-            maxLength={120}
-            onChange={(event) => directory.setInput(event.target.value)}
-            placeholder="搜索应用名称或业务目标"
-          />
-        </label>
-        <Select aria-label="应用状态" value={status} onValueChange={directory.setStatus}>
-          <option value="all">全部状态</option>
-          <option value="pending_publish">{source === 'external' ? '草稿及等待发布' : '等待发布'}</option>
-          <option value="published">已发布</option>
-          <option value="archived">已归档</option>
-        </Select>
-        <Select aria-label="应用排序" value={sort} onValueChange={directory.setSort}>
-          <option value="updated">最近更新</option>
-          <option value="name">名称顺序</option>
-        </Select>
         {actions && <div className="as-app-actions">{actions}</div>}
       </div>
       <div className="as-page__scroll" key={JSON.stringify([page, pageSize, source, status, sort, directory.search])}>
@@ -189,19 +186,19 @@ export function AgentApplicationList({
                     {application.goal || '未填写应用目标'}
                   </span>
                 </button>
-                <footer className="as-app-card__footer">
+                <footer className="directory-card-footer directory-card-footer--timed">
                   <span className="as-app-card__time">
+                    <time dateTime={application.updatedAt}>
+                      {formatDate(application.updatedAt)}
+                    </time>
                     {application.publishedVersion ? (
                       <span className="as-app-card__version">
                         v{application.publishedVersion}
                       </span>
                     ) : null}
-                    <time dateTime={application.updatedAt}>
-                      {formatDate(application.updatedAt)}
-                    </time>
                   </span>
                   <div
-                    className="as-app-card__actions"
+                    className="studio-card-quick-actions"
                     role="group"
                     aria-label={`${application.name} 快捷操作`}
                   >
@@ -214,7 +211,7 @@ export function AgentApplicationList({
                     >
                       <button
                         type="button"
-                        className="as-card-action-btn"
+                        className="studio-card-icon-btn"
                         aria-label={`复制 ${application.name} 的智能体 ID`}
                         onClick={() => void copyId(application.id)}
                       >
@@ -228,7 +225,7 @@ export function AgentApplicationList({
                     <Tooltip content="修改智能体">
                       <button
                         type="button"
-                        className="as-card-action-btn"
+                        className="studio-card-icon-btn"
                         aria-label={`修改 ${application.name}`}
                         onClick={() => onOpen(application.id)}
                       >
@@ -239,7 +236,7 @@ export function AgentApplicationList({
                       <Tooltip content="删除智能体">
                         <button
                           type="button"
-                          className="as-card-action-btn as-card-action-btn--danger"
+                          className="studio-card-icon-btn studio-card-icon-btn--danger"
                           aria-label={`删除 ${application.name}`}
                           onClick={() => {
                             setDeleteError('');
@@ -339,12 +336,17 @@ function ConnectionCard({draft, onOpen}: {
         </span>
         <span className="as-app-card__goal" title={goal}>{goal}</span>
       </button>
-      <footer className="as-app-card__footer">
+      <footer className="directory-card-footer directory-card-footer--timed">
         <span className="as-app-card__time">
-          修订 {draft.revision} · <time dateTime={draft.updatedAt}>{formatDate(draft.updatedAt)}</time>
+          <time dateTime={draft.updatedAt}>{formatDate(draft.updatedAt)}</time>
+          <span>修订 {draft.revision}</span>
         </span>
-        <button type="button" className="as-card-action-btn" onClick={() => onOpen(draft)}
-          aria-label={'修改连接 ' + name}><Pencil /></button>
+        <div className="studio-card-quick-actions" role="group" aria-label={name + ' 快捷操作'}>
+          <Tooltip content="修改连接">
+            <button type="button" className="studio-card-icon-btn" onClick={() => onOpen(draft)}
+              aria-label={'修改连接 ' + name}><Pencil /></button>
+          </Tooltip>
+        </div>
       </footer>
     </article>
   );

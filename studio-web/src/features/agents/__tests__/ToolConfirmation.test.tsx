@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { AgentRunView, ToolConfirmationView } from '@agent-studio/contracts/legacy/agent/executions';
 import { pendingToolTickets, type ToolReview } from '../hooks/useToolConfirmations';
-import { eventLabels } from '../components/ExecutionEvidence';
+import { eventLabels, ExecutionEvidence } from '../components/ExecutionEvidence';
 import { AgentConversationWorkspace } from '../components/ConversationWorkspace';
 
 const ticket: ToolConfirmationView = {
@@ -22,6 +22,18 @@ const render=(override: Partial<ToolReview>={},current=run)=>renderToStaticMarku
 );
 
 describe('工作台工具确认',()=>{
+  it('正常对话和执行证据不展示手动刷新，错误和过期确认保留恢复操作', () => {
+    expect(render()).not.toContain('刷新运行状态');
+    expect(render({ items: [{ ticket, expired: true }] })).toContain('刷新确认状态');
+    const evidence = (error?: string) => renderToStaticMarkup(
+      <ExecutionEvidence mode="context" events={[]} runs={[run]} run={run} loading={false}
+        error={error} onSelectRun={noop} onRefresh={noop} onContext={noop} />
+    );
+    const markup = evidence();
+    expect(markup).not.toContain('刷新');
+    expect(markup.indexOf('上下文视图')).toBeLessThan(markup.indexOf('独立 Debug'));
+    expect(evidence('读取失败')).toContain('重新读取');
+  });
   it('展示已记录的确认事件，不把用户决定误写成工具执行成功',()=>{
     expect(eventLabels['session.requires_action']).toBe('工具请求确认');
     expect(eventLabels['session.status_requires_action']).toBe('等待工具确认');

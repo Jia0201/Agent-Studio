@@ -14,13 +14,18 @@ export type ModelOption = {
 type Props = {
   side: 'A' | 'B';
   showSide?: boolean;
+  showModelId?: boolean;
+  placeholder?: string;
   value?: string;
   options: ModelOption[];
   disabled?: boolean;
   onChange: (id: string) => void;
 };
 
-export function ModelPicker({ side, showSide = true, value, options, disabled, onChange }: Props) {
+export function ModelPicker({
+  side, showSide = true, showModelId = false, placeholder = '选择模型配置',
+  value, options, disabled, onChange,
+}: Props) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const search = useRef<HTMLInputElement>(null);
@@ -56,7 +61,7 @@ export function ModelPicker({ side, showSide = true, value, options, disabled, o
     enabled[index < 0 ? first : (index + step + enabled.length) % enabled.length].focus();
   };
 
-  const display = selected?.name || selected?.model || '选择模型配置';
+  const display = selected?.name || selected?.model || placeholder;
   const details = selected && selected.model !== display ? `${display} · ${selected.model}` : display;
 
   return (
@@ -66,7 +71,7 @@ export function ModelPicker({ side, showSide = true, value, options, disabled, o
           <Button className="model-picker-trigger" aria-label={label} aria-haspopup="listbox"
             title={details} disabled={disabled}>
             {showSide ? <span className="side-tag" aria-hidden="true">{side}</span> : <Box aria-hidden="true" />}
-            <span className="model-picker-name">{display}</span>
+            <span className="model-picker-name">{showModelId ? details : display}</span>
             <ChevronDown aria-hidden="true" />
           </Button>
         </PopoverTrigger>

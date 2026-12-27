@@ -69,7 +69,6 @@ function HistoricalRecords({run,children}: {run: AgentRunView;children?:ReactNod
     enabled: open || isAgentRunActive(run.status),
     retry: false,
     staleTime: query => isAgentRunActive(query.state.data?.snapshot?.status ?? run.status) ? 0 : 60000,
-    refetchInterval: query => open && isAgentRunActive(latestRunView(query.state.data?.snapshot,run).status) ? 5000 : false,
     queryFn: ({signal}) => readRunEvents(run.id,run.sessionId,signal),
   });
   return <Records run={latestRunView(query.data?.snapshot,run)} onOpen={setOpen}

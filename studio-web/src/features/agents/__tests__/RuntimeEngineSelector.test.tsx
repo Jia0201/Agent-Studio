@@ -47,12 +47,12 @@ describe('RuntimeEngineSelector & runtimeApi', () => {
     await act(async () => root.unmount());
   });
 
-  it('uses 2.0.5 for new AgentScope sessions and recognizes historical 2.0.4 runs', () => {
+  it('uses 2.0.5 for new AgentScope sessions and rejects retired 2.0.4 runs', () => {
     expect(FALLBACK_RUNTIMES.runtimes.find(item => item.id === 'agentscope')).toMatchObject({
       version: '2.0.5',
       engineId: 'agentscope-service-java-2.0.5',
     });
-    expect(isAgentScopeEngine('agentscope-service-java-2.0.4')).toBe(true);
+    expect(isAgentScopeEngine('agentscope-service-java-2.0.4')).toBe(false);
     expect(isAgentScopeEngine('agentscope-service-java-2.0.5')).toBe(true);
     expect(isAgentScopeEngine('pi-agent-java-0.1.0')).toBe(false);
     expect(isAgentScopeEngine(undefined)).toBe(false);

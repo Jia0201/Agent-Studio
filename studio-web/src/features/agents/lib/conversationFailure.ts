@@ -21,10 +21,17 @@ export const failureMessage = ({title,action}: Failure) => action ? `${title}。
 // the user's Studio login status, and carries no proof of a particular cause.
 function modelFailure(category?: string): Failure {
   switch (category) {
+    case 'INPUT_TOKEN_LIMIT':
+      return failure('输入超过成员的 Token 上限', '请缩短输入、新建会话，或在成员高级设置中调高最大输入 Token。');
     case 'HTTP_401':
       return failure('模型服务未通过身份验证', '请在「模型管理」中检查当前模型连接使用的凭据是否有效。');
     case 'HTTP_403':
       return failure('模型服务拒绝了本次请求', '请在「模型管理」中检查当前凭据是否有权调用所选模型，或联系管理员核对模型服务的访问限制。');
+    case 'GATEWAY_RATE_LIMIT':
+    case 'GATEWAY_BUSY':
+      return failure('模型网关繁忙', '请稍后再试，或联系管理员检查并发和限流设置。');
+    case 'OUTCOME_UNKNOWN':
+      return failure('模型请求结果未确认', '请先核对本轮执行记录，避免重复操作。');
     case 'HTTP_429':
       return failure('模型服务限制了本次请求', '请检查模型的调用频率限制和可用额度，稍后再试。');
     case 'HTTP_404':
@@ -34,6 +41,8 @@ function modelFailure(category?: string): Failure {
       return failure('模型服务未接受请求内容', '请检查当前模型支持的输入类型、参数和工具配置。');
     case 'HTTP_408':
     case 'HTTP_504':
+    case 'FIRST_RESPONSE_TIMEOUT':
+    case 'IDLE_TIMEOUT':
     case 'TIMEOUT':
       return failure('等待模型响应超时', '请先核对本轮执行记录，再检查模型服务的响应时间和运行超时设置。');
     case 'DNS':
@@ -78,9 +87,19 @@ export function conversationFailure(run?: AgentRunView | null): Failure | undefi
   if (values.includes('SANDBOX_CLEANUP_UNCONFIRMED'))
     return failure('无法确认沙箱已关闭', '请联系管理员核对沙箱状态和本轮执行记录。');
   if (values.includes('ROUTE_DECISION_FAILED'))
-    return failure('决策模型未能完成选择', '请查看本轮执行记录，核对成员或工具选择步骤和决策模型配置。');
+    return failure('成员或工具选择失败', '请查看本轮执行记录，核对可用成员和工具权限。');
   if (values.includes('ORCHESTRATION_FAILED'))
-    return failure('任务编排失败', '请查看编排模型在生成计划或汇总结果时的执行记录。');
+    return failure('任务编排失败', '请查看主智能体生成计划或汇总结果时的执行记录。');
+  if (values.includes('RUNTIME_APPROVAL_TIMEOUT'))
+    return failure('等待脚本审批超时', '本次脚本未执行。请重新发起请求并及时确认。');
+  if (values.includes('RUNTIME_LOOP_STALLED'))
+    return failure('任务没有进展', '已停止重复调用，请核对已有结果或补充任务条件。');
+  if (values.some(code => ['RUNTIME_TOOL_TIMEOUT', 'RUNTIME_TOOL_UNKNOWN', 'RUNTIME_RUN_INTERRUPTED'].includes(code)))
+    return failure('执行结果尚未确认', '请先核对执行记录和实际业务结果，避免重复操作。');
+  if (values.some(code => ['RUNTIME_BUDGET_EXHAUSTED', 'RUNTIME_MEMBER_LIMIT'].includes(code)))
+    return failure('达到本轮执行上限', '请核对本轮已完成的步骤，再调整执行计划或调用上限。');
+  if (values.includes('RUNTIME_ACCEPTANCE_FAILED'))
+    return failure('交付条件尚未满足', '请核对本轮的文件、成员结果和工具回执。');
   if (values.includes('TEAM_EXECUTION_TIMEOUT'))
     return failure('团队执行超时', '请先核对已执行的步骤，再检查团队的超时设置。');
   if (values.includes('RUNTIME_CONTEXT_LIMIT'))

@@ -143,7 +143,8 @@ async function flow() {
     await button('草稿修改方式，逐步确认').waitFor();
     const input='创建计划团队';
     await page.getByLabel('描述 Agent 创建需求',{exact:true}).fill(input);
-    check(await button('创建助手模型').count()===0,'builder-model-picker-present');
+    check(await button('创建助手模型').isVisible() && (await button('创建助手模型').innerText()).includes(model.name),
+      'builder-model-picker-default');
     step='builder-proposal';
     const {result:proposed,submitted}=await command('创建 Agent','start');
     check(submitted.input===input && submitted.mode==='step' && submitted.builderDeploymentId===model.id &&

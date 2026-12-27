@@ -6,6 +6,36 @@ import { expect, it, vi } from 'vitest';
 import { StudioGallery } from '../StudioDirectory';
 import { TemplatesPage } from '../TemplatesPage';
 
+it('Agent 广场只保留打开应用，点击卡片和打开按钮各跳转一次，简介可选择', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const client = new QueryClient({defaultOptions: {queries: {staleTime: Infinity}}});
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const onHref = vi.fn();
+  client.setQueryData(['studio-gallery'], {items: [
+    {id: 'one', name: '应用', goal: '可选择的简介', memberCount: 1, deploymentId: 'model', releaseId: 'v1'},
+  ]});
+  try {
+    await act(async () => root.render(<QueryClientProvider client={client}>
+      <StudioGallery onHref={onHref}/>
+    </QueryClientProvider>));
+    const card = host.querySelector<HTMLElement>('.studio-app-card')!;
+    card.querySelector('p')!.click();
+    expect(onHref).not.toHaveBeenCalled();
+    card.click();
+    card.querySelector<HTMLButtonElement>('.studio-card-open-btn')!.click();
+    expect(onHref).toHaveBeenCalledTimes(2);
+    expect(onHref.mock.calls[0]).toEqual(onHref.mock.calls[1]);
+    expect(Array.from(card.querySelectorAll('button'), button => button.textContent?.trim()))
+      .toEqual(['打开应用']);
+    expect(card.querySelector('.studio-card-quick-actions')).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    client.clear();
+    vi.unstubAllGlobals();
+  }
+});
+
 it.each([
   { key: 'studio-gallery', label: 'Agent 广场', Page: StudioGallery },
   { key: 'studio-templates', label: '应用模板', Page: TemplatesPage },

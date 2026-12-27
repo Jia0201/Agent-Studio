@@ -19,7 +19,8 @@ async function verifiedPreview(review: ToolReview, ticket: Ticket, signal: Abort
       !source.code.trim() || source.code.length > 16384 || source.code.includes('\0')) return;
   const bytes = new TextEncoder().encode(source.code);
   if (bytes.length > 16384) return;
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  const digest = await crypto.subtle.digest('SHA-256', ticket.toolName === 'studio_python' ? bytes :
+    new TextEncoder().encode(ticket.toolName + '\0' + source.code));
   const hex = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
   if (hex === source.inputSha256.toLowerCase() && Date.parse(ticket.expiresAt) > Date.now())
     return source.code;

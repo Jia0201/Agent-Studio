@@ -40,6 +40,29 @@ function modelRun(input:Record<string,any>):RunView{return {id:'eeeeeeee-eeee-4e
 async function mount(node:React.ReactNode){await flush(()=>root.render(createElement(QueryClientProvider,{client},node)));await flush();}
 
 describe('model submission feedback before admission',()=>{
+ it('快捷问题直接发送一次，保留原草稿和提交期间的新编辑',async()=>{
+  const answer=deferred<Response>();
+  const fetch=vi.fn(async(url:RequestInfo|URL,init?:RequestInit)=>{
+   if(url==='/api/asset-sessions')return json({id:sessionId});
+   if(url==='/api/runs')return answer.promise;
+   throw new Error('Unexpected controlled request '+url);
+  });
+  vi.stubGlobal('fetch',fetch);
+  await mount(createElement(ModelHarness));
+  const input=await fill('保留这条草稿');
+  const prompt='写一条统计近 7 天活跃用户的 SQL';
+  const shortcut=button(prompt);
+  await flush(()=>{shortcut.click();shortcut.click();});
+  expect(input.value).toBe('保留这条草稿');
+  expect(host.querySelector('.user-message')?.textContent).toBe(prompt);
+  const requests=fetch.mock.calls.filter(([url])=>url==='/api/runs');
+  expect(requests).toHaveLength(1);
+  const submitted=JSON.parse(String(requests[0][1]?.body));
+  expect(submitted).toMatchObject({mode:'conversation',operation:'chat',input:prompt,attachments:[]});
+  await fill('继续编辑');
+  await flush(()=>answer.resolve(json([modelRun(submitted)])));
+  expect(input.value).toBe('继续编辑');
+ });
  it('shows the message before asset/session and Run responses, locks a same-frame double click, then replaces it without clearing the next draft',async()=>{
   const asset=deferred<Response>(),run=deferred<Response>();let sent:Record<string,any>={};
   const fetch=vi.fn((url:RequestInfo|URL,init?:RequestInit)=>{if(String(url)==='/api/asset-sessions')return asset.promise;if(String(url)==='/api/runs'){sent=JSON.parse(init!.body as string);return run.promise;}throw new Error('Unexpected controlled request '+url);});vi.stubGlobal('fetch',fetch);
@@ -389,25 +412,34 @@ describe('Agent feedback and safe reconciliation',()=>{
   expect(host.querySelector('.submission-notice')).toBeNull();
   expect(f.fetch.mock.calls.some(([url])=>url===scopedPath)).toBe(false);
  });
- it('waits for admitted input on the session-scoped GET, preserving later typing without another POST',async()=>{
+ it('follows the admitted input on one stream, preserving later typing without polling or another POST',async()=>{
+  const streams:TestFeed[]=[];
+  class TestFeed extends EventTarget{
+   close=vi.fn();
+   constructor(readonly url:string){super();streams.push(this);}
+   send(run:AgentRunView){this.dispatchEvent(new MessageEvent('agent.turn',{data:JSON.stringify({run})}));}
+  }
+  vi.stubGlobal('EventSource',TestFeed);
   const {f,receipt}=await startAccepted();
-  const other={...admitted,id:'unrelated',inputEventSeq:'9007199254740992',result:{text:'其他客户端'}};
-  f.setRuns([other]);
-  await flush(()=>f.submit.resolve(json({accepted:true,sessionId,receipt,run:null})));await flush();
+  f.setRuns([{...admitted,id:'unrelated',inputEventSeq:'9007199254740992',result:{text:'其他客户端'}}]);
+  await flush(()=>f.submit.resolve(json({accepted:true,sessionId,receipt:{...receipt,runId:admitted.id},run:null})));
   expect(host.querySelector('.as-message--user .submission-notice')).toBeNull();
   expect(host.querySelector('.as-message--assistant')?.textContent).toContain('正在思考');
   expect(host.textContent).not.toContain('其他客户端');
+  expect(streams).toHaveLength(1);
+  expect(streams[0].url).toBe('/api/agent-runs/'+admitted.id+'/stream?'+new URLSearchParams({sessionId,inputEventSeq:receipt.inputEventSeq,after:'0'}));
   const input=await fill('下一条草稿','给 Agent 发送消息');
-  f.setRuns([admitted,other]);
-  await act(async()=>{await new Promise(resolve=>setTimeout(resolve,500));});await flush();
+  f.setRuns([admitted]);
+  await flush(()=>streams[0].send(admitted));await flush();
+  expect(streams[0].close).toHaveBeenCalled();
   expect(input.value).toBe('下一条草稿');
   expect(host.querySelector('.as-conversation')?.getAttribute('data-run-id')).toBe(admitted.id);
   expect(host.textContent).toContain('受控结果');
   expect(host.querySelector('.submission-notice')).toBeNull();
-  expect(f.fetch.mock.calls.filter(([url])=>url===scopedPath).length).toBeGreaterThanOrEqual(2);
+  expect(f.fetch.mock.calls.filter(([url])=>url===scopedPath)).toHaveLength(0);
   expect(f.fetch.mock.calls.filter(([url,init])=>url==='/api/agent-runs'&&init?.method==='POST')).toHaveLength(1);
  });
- it('limits GET attempts on ambiguous matches and allows exact manual reconciliation later',async()=>{
+ it('reads once on ambiguous matches and allows exact manual reconciliation later',async()=>{
   const {f,receipt}=await startAccepted();
   f.setRuns([admitted,{...admitted,id:'duplicate'}]);
   vi.useFakeTimers({toFake:['setTimeout','clearTimeout']});
@@ -416,16 +448,16 @@ describe('Agent feedback and safe reconciliation',()=>{
     await act(async()=>{await vi.advanceTimersByTimeAsync(20000);});
     expect(host.querySelector('.submission-notice')?.getAttribute('data-state')).toBe('unknown');
     expect(host.querySelector('.as-conversation')?.getAttribute('data-run-id')).toBeNull();
-    expect(f.fetch.mock.calls.filter(([url])=>url===scopedPath)).toHaveLength(6);
+    expect(f.fetch.mock.calls.filter(([url])=>url===scopedPath)).toHaveLength(1);
     expect(f.fetch.mock.calls.some(([url])=>String(url).includes('checkStart='))).toBe(false);
   }finally{vi.useRealTimers();}
   f.setRuns([admitted]);
   await flush(()=>button('核对本次提交').click());await flush();
   expect(host.querySelector('.as-conversation')?.getAttribute('data-run-id')).toBe(admitted.id);
-  expect(f.fetch.mock.calls.filter(([url])=>url===scopedPath)).toHaveLength(7);
+  expect(f.fetch.mock.calls.filter(([url])=>url===scopedPath)).toHaveLength(2);
   expect(f.fetch.mock.calls.filter(([url,init])=>url==='/api/agent-runs'&&init?.method==='POST')).toHaveLength(1);
  });
- it('checks a missing start once after polling and resolves an admitted failure with one standard alert',async()=>{
+ it('checks a missing start once without polling and resolves an admitted failure with one standard alert',async()=>{
   const {f,receipt:original}=await startAccepted();
   const receipt={...original,inputEventId:'evt_'+'1'.repeat(32)};
   const requestKey=receipt.studio.requestKey;
@@ -437,10 +469,8 @@ describe('Agent feedback and safe reconciliation',()=>{
   vi.useFakeTimers({toFake:['setTimeout','clearTimeout']});
   try{
    await act(async()=>{f.submit.resolve(json({accepted:true,sessionId,receipt,run:null}));});
-   await act(async()=>{await vi.advanceTimersByTimeAsync(8099);});
-   expect(f.fetch.mock.calls.some(([url])=>url===checkPath)).toBe(false);
    await act(async()=>{await vi.advanceTimersByTimeAsync(20000);});
-   expect(f.fetch.mock.calls.filter(([url])=>url===scopedPath)).toHaveLength(6);
+   expect(f.fetch.mock.calls.filter(([url])=>url===scopedPath)).toHaveLength(1);
    expect(f.fetch.mock.calls.filter(([url])=>url===checkPath)).toHaveLength(1);
    expect(host.querySelectorAll('.form-error--service[role="alert"]')).toHaveLength(1);
    expect(host.textContent?.split(serviceUnavailable)).toHaveLength(2);
@@ -524,7 +554,11 @@ describe('Agent feedback and safe reconciliation',()=>{
   const f=agentFixture();f.compile.resolve(json({versionId,version:1,sourceDraftRevision:1}));await mountAgent();await fill('Agent 输入','给 Agent 发送消息');await flush(()=>button('发送消息').click());
   await flush(()=>f.submit.resolve(json({run:null,accepted:true,sessionId,receipt:{studio:{requestKey:submittedAgentKey(f),beforeSequence:'10'}}})));await flush();
   // B uses the same session, version and even input. Its only Run starts after A's watermark.
-  const other={...agentRun,id:'cccccccc-cccc-4ccc-8ccc-cccccccccccc',status:'succeeded' as const,result:{text:'客户端 B 的结果'},engine:'agentscope-service-java-2.0.4'};f.setRuns([other]);await flush(()=>button('刷新运行状态').click());await flush();
+  const other={...agentRun,id:'cccccccc-cccc-4ccc-8ccc-cccccccccccc',status:'succeeded' as const,result:{text:'客户端 B 的结果'},engine:'agentscope-service-java-2.0.4'};
+  f.setRuns([other]);
+  await act(async()=>{await client.invalidateQueries({queryKey:['agent-runs',appId]});});
+  await flush();
+  expect(client.getQueryData(['agent-runs',appId])).toEqual([other]);
   expect(host.querySelector('.submission-notice')).not.toBeNull();expect(host.textContent).not.toContain(submittedAgentKey(f));expect(host.querySelectorAll('.submission-notice')).toHaveLength(1);expect(host.querySelector('.as-conversation')?.getAttribute('data-run-id')).toBeNull();expect(host.textContent).not.toContain('客户端 B 的结果');expect(host.querySelector('[aria-label="请求取消运行"]')).toBeNull();
   await flush(()=>button('核对本次提交').click());await flush();expect(host.querySelector('.submission-notice')).not.toBeNull();expect(f.fetch.mock.calls.filter(([url,init])=>String(url)==='/api/agent-runs'&&init?.method==='POST')).toHaveLength(1);
  });

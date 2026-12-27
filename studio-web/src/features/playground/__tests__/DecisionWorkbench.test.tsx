@@ -133,7 +133,8 @@ async function flush(action?: () => void) {
   });
 }
 
-function renderWorkbench(route: 'chat' | 'image' | 'audio' | 'video' | 'decision') {
+function renderWorkbench(route: 'chat' | 'image' | 'audio' | 'video' | 'decision',
+  deployments: Deployment[] = [chatDeployment, jevDeployment]) {
   return flush(() =>
     root.render(
       createElement(
@@ -148,7 +149,7 @@ function renderWorkbench(route: 'chat' | 'image' | 'audio' | 'video' | 'decision
           environment: '',
           role: '成员',
           mockEnabled: false,
-          deployments: [chatDeployment, jevDeployment],
+          deployments,
           providers,
           credentials,
           runs: [],
@@ -162,7 +163,60 @@ function renderWorkbench(route: 'chat' | 'image' | 'audio' | 'video' | 'decision
   );
 }
 
+async function selectDecisionModel(model = jevDeployment.config.model) {
+  await flush(() => host.querySelector<HTMLButtonElement>('.decision-fields .model-picker-trigger')!.click());
+  const option = [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')]
+    .find(item => item.textContent?.includes(model));
+  expect(option).toBeDefined();
+  await flush(() => option!.click());
+}
+
 describe('Session Assets removal, Media Studio UI, and JEV Decision Testbench', () => {
+  it('keeps the JEV picker above Query and never runs an unselected or removed version', async () => {
+    const next = { ...jevDeployment, id: '33333333-3333-4333-8333-333333333333',
+      config: { ...jevDeployment.config, model: 'jev-next' } };
+    const request = vi.fn(async () => json({deploymentId: next.id, answers: {decision: {choice: 'option_1'}}}));
+    vi.stubGlobal('fetch', request);
+    const run = () => host.querySelector<HTMLButtonElement>('.decision-run-btn')!;
+    const picker = () => host.querySelector<HTMLButtonElement>('.decision-fields .model-picker-trigger')!;
+    await renderWorkbench('decision', [
+      chatDeployment,
+      { ...jevDeployment, available: false },
+      { ...jevDeployment, id: 'no-key', apiKeyConfigured: false },
+      { ...jevDeployment, id: 'mock', protocol: 'mock' },
+    ]);
+    expect(host.textContent).not.toContain('配置 JEV 模型');
+    expect(picker().disabled).toBe(true);
+    expect(picker().textContent).toBe('');
+    expect(run().disabled).toBe(true);
+    await renderWorkbench('decision', [chatDeployment, jevDeployment, next]);
+    expect(host.textContent).not.toContain('配置模型');
+    expect(picker().textContent).toBe('');
+    expect(picker().disabled).toBe(false);
+    expect(picker().compareDocumentPosition(host.querySelector('[aria-label="用户 Query"]')!)
+      & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await flush(() => [...host.querySelectorAll('button')].find(b => b.textContent === '填入示例')!.click());
+    expect(run().disabled).toBe(true);
+    await flush(() => run().click());
+    expect(request).not.toHaveBeenCalled();
+    await selectDecisionModel(next.config.model);
+    expect(picker().textContent).toContain('jev-next');
+    await flush(() => run().click());
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith('/api/decision/run', expect.objectContaining({
+      body: expect.stringContaining(next.id),
+    }));
+    await renderWorkbench('decision', [jevDeployment]);
+    expect(run().disabled).toBe(true);
+    expect(picker().textContent).toBe('');
+    expect(host.querySelector('.decision-winner')).toBeNull();
+    await renderWorkbench('decision', [jevDeployment, next]);
+    expect(picker().textContent).toBe('');
+    expect(run().disabled).toBe(true);
+    await flush(() => run().click());
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
   it('rejects incomplete and overlapping advanced rules before object keys can overwrite each other', () => {
     const {questions} = instantiateScenario(SCENARIOS[0]);
     const [route, score] = questions;
@@ -179,6 +233,7 @@ describe('Session Assets removal, Media Studio UI, and JEV Decision Testbench', 
       deploymentId:jevDeployment.id, answers:{decision:{choice:'missing'}},
     })));
     await renderWorkbench('decision');
+    await selectDecisionModel();
     await flush(() => [...host.querySelectorAll('button')].find(b => b.textContent === '填入示例')!.click());
     await flush(() => host.querySelector<HTMLButtonElement>('.decision-run-btn')!.click());
     expect(host.querySelector('[role="alert"]')?.textContent).toContain('没有返回有效的候选项');
@@ -225,6 +280,7 @@ describe('Session Assets removal, Media Studio UI, and JEV Decision Testbench', 
       [...host.querySelectorAll('button')].find(button => button.textContent?.trim() === text)!.click());
     expect(host.querySelectorAll('.decision-option')).toHaveLength(2);
     expect(host.querySelector('[aria-label="问题标识"]')).toBeNull();
+    await selectDecisionModel();
     await click('运行决策');
     expect(host.querySelector('[role="alert"]')?.textContent).toContain('用户 Query');
     expect(request).not.toHaveBeenCalled();
@@ -281,8 +337,9 @@ describe('Session Assets removal, Media Studio UI, and JEV Decision Testbench', 
     vi.stubGlobal('fetch', fetchMock);
 
     await renderWorkbench('decision');
-    expect(host.querySelector('.model-picker-name')?.textContent).toBe(jevDeployment.name);
+    expect(host.querySelector<HTMLButtonElement>('.decision-run-btn')!.disabled).toBe(true);
     await flush(() => [...host.querySelectorAll('button')].find(b => b.textContent === '高级模式')!.click());
+    await selectDecisionModel();
     expect(host.querySelector('.topbar-mode-label')).toBeNull();
     expect(host.textContent).not.toContain('会话资产');
 

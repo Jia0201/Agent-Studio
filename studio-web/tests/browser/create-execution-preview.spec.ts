@@ -57,6 +57,7 @@ async function openConfigurationPreview(page: Page) {
   await page.getByRole('button', { name: /^预览(配置)?$/ }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByText('配置预览', { exact: true })).toBeVisible();
+  await expect(dialog.getByText(/编排模型|决策模型/)).toHaveCount(0);
   await expect(dialog).toContainText('计划执行');
   await expect(dialog).toContainText('AI Teams');
   await expect(dialog).toContainText('订单专员');
@@ -70,7 +71,8 @@ test('操场创建从空表单开始，按计划组织团队并预览配置', as
   await expect(name).toHaveValue('');
   await expect(page.locator('.as-member-list .as-pane-scroll button')).toHaveText(['主智能体']);
   await expect(page.locator('.as-sandbox-badge,.lucide-cpu')).toHaveCount(0);
-  await expect(page.locator('.agent-role-fields .select-trigger')).toHaveCount(3);
+  await expect(page.locator('.agent-execution-field .select-trigger')).toHaveCount(1);
+  await expect(page.getByText(/编排模型|决策模型/)).toHaveCount(0);
   await name.fill('售后服务助手');
   await page.getByRole('button', {name:'添加成员'}).click();
   await name.fill('订单专员');
@@ -83,6 +85,16 @@ test('操场创建从空表单开始，按计划组织团队并预览配置', as
   await page.getByText('计划执行',{exact:true}).click();
   await page.getByText('AI Teams',{exact:true}).click();
   await openConfigurationPreview(page);
+  expect(writes).toEqual([]);
+});
+
+test('首页统一执行模式只保留主智能体及成员执行模型', async ({ page }) => {
+  const writes = await preventWrites(page);
+  await page.goto(preview + '?view=plan&isolation=execution');
+  await expect(page.getByRole('button',{name:'首页 Agent 模型连接'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'成员 2 模型'})).toBeVisible();
+  await expect(page.getByText(/编排模型|决策模型/)).toHaveCount(0);
+  await expectNoHorizontalOverflow(page);
   expect(writes).toEqual([]);
 });
 
@@ -101,6 +113,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     }
     const name = page.getByRole('textbox', { name: 'Agent 名称' });
     await expect(name).not.toHaveValue('');
+    await expect(page.getByText(/编排模型|决策模型/)).toHaveCount(0);
     await configureTeam(page);
     await openConfigurationPreview(page);
     expect(writes).toEqual([]);

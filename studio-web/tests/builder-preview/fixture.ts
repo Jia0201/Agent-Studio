@@ -45,10 +45,11 @@ export function propose(session: Session, input: string, resources: RuntimeResou
     const names = command[2].replace(/[。！]$/, '').split(/[、，,]|和/).map(value => value.trim());
     for (const r of resources) {
       if (!r.name || !names.includes(r.name) || resources.filter(item => item.name === r.name).length !== 1) continue;
+      if (r.type !== 'skill' && r.type !== 'mcp') continue;
       const field = resourceFields[r.type];
       const ids = patch[field] ?? session.draft[field];
       const id = resourceId(r);
-      if (ids.includes(id) !== removing || (!removing && ids.length >= (r.type === 'memory' ? 8 : 32))) continue;
+      if (ids.includes(id) !== removing || (!removing && ids.length >= 32)) continue;
       patch[field] = removing ? ids.filter(value => value !== id) : [...ids, id];
       summary.push((removing ? '移除' : '关联') + '「' + r.name + '」');
       sensitive ||= r.type !== 'skill' || removing;

@@ -4,7 +4,56 @@ import { modelId, uiFixture } from './ui-fixtures';
 const output = 'output/playground-toolbar';
 const toolbar = (page: Page) => page.getByTestId('chat-topbar');
 
-test('决策和语言来回切换时导航位置稳定，未配置模型时保留配置入口', async ({page}) => {
+test('调试面板始终在工具栏下方，展开时双模型选择器和各类型操作不移位', async ({page}) => {
+  await uiFixture(page);
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.goto('/playground/chat');
+  const bar = toolbar(page);
+  const trigger = bar.getByRole('button', {name:'调试', exact:true});
+  const panel = page.getByRole('complementary', {name:'调试', exact:true});
+  const input = page.getByTestId('chat-input');
+  const geometry = () => bar.locator('nav, .segment, .model-picker-trigger, .topbar-actions > button')
+    .evaluateAll(nodes => nodes.map(node => {
+      const {x,y,width,height} = node.getBoundingClientRect();
+      return {x,y,width,height};
+    }));
+  await bar.getByRole('button',{name:'双模型', exact:true}).click();
+  await input.fill('保留我的消息');
+  for (const width of [1920,1440,1120,820,390]) {
+    await page.setViewportSize({width,height:width === 1920 ? 1080 : 900});
+    await expect(bar.getByRole('button',{name:'模型 B',exact:true})).toBeInViewport();
+    const before = await geometry();
+    await trigger.click();
+    await expect(panel.getByRole('tab',{name:'参数'})).toBeInViewport();
+    await expect.poll(geometry).toEqual(before);
+    const header = (await bar.boundingBox())!;
+    const area = (await page.getByTestId('workarea').boundingBox())!;
+    const debug = (await panel.boundingBox())!;
+    expect(header.width).toBeCloseTo(area.width, 0);
+    expect(debug.y).toBeGreaterThanOrEqual(header.y + header.height - 1);
+    expect(debug.x + debug.width).toBeLessThanOrEqual(header.x + header.width + 1);
+    await expect.poll(() => page.locator('.chat-topbar, .workarea, .debug-body')
+      .evaluateAll(nodes => nodes.every(node => node.scrollWidth <= node.clientWidth + 1))).toBe(true);
+    if (width >= 1440) {
+      const field = (await input.boundingBox())!;
+      expect(field.x + field.width).toBeLessThanOrEqual(debug.x);
+    }
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+    await expect(input).toHaveValue('保留我的消息');
+  }
+  await page.setViewportSize({width:1440,height:900});
+  for (const label of ['视觉','图像','音频','视频']) {
+    await bar.getByRole('button',{name:label,exact:true}).click();
+    const before = await geometry();
+    await trigger.click();
+    await expect(panel).toBeInViewport();
+    await expect.poll(geometry).toEqual(before);
+    await panel.getByRole('button',{name:'关闭调试'}).click();
+  }
+});
+
+test('决策和语言来回切换时导航位置稳定，未配置决策模型时选择为空且无法运行', async ({page}) => {
   await uiFixture(page);
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.goto('/playground/chat');
@@ -24,7 +73,12 @@ test('决策和语言来回切换时导航位置稳定，未配置模型时保�
     expect.soft(await decision.boundingBox(), '宽度 ' + width).toEqual(before);
     expect.soft(await search.boundingBox()).toEqual(searchBefore);
     expect.soft(await toolbar(page).boundingBox()).toEqual(topbarBefore);
-    await expect(page.getByRole('button',{name:'配置 JEV 模型',exact:true})).toBeInViewport();
+    await expect(toolbar(page).getByRole('button',{name:/配置.*模型/})).toHaveCount(0);
+    const picker = page.locator('.decision-fields .model-picker-trigger');
+    await expect(picker).toBeInViewport();
+    await expect(picker).toBeDisabled();
+    await expect(picker).toHaveText('');
+    await expect(page.getByRole('button',{name:'运行决策'})).toBeDisabled();
     await page.screenshot({path: `${output}/decision-empty-${width}.png`, animations:'disabled'});
     await language.click();
     await expect(language).toHaveAttribute('aria-current','page');
@@ -55,6 +109,9 @@ test('单选决策按 Query、描述和候选项录入，展示所选文字并�
   const button = (name:string) => page.getByRole('button',{name,exact:true});
   const input = (name:string) => page.getByRole('textbox',{name,exact:true});
   const run = button('运行决策');
+  await expect(run).toBeDisabled();
+  await button('模型').click();
+  await page.getByRole('option',{name:/jev-latest/}).click();
   await expect(run).toBeEnabled();
   await expect(page.locator('.decision-choice textarea, .decision-choice input')
     .evaluateAll(elements => elements.map(el => el.getAttribute('aria-label')))).resolves

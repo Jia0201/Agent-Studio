@@ -1,8 +1,8 @@
-import { useMemo, useState, type ReactNode } from 'react';
-import { FileText, Play, RotateCcw, Settings2 } from 'lucide-react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { FileText, Play, RotateCcw } from 'lucide-react';
 import { WorkbenchTopbar, type WorkbenchTopbarProps } from '@/layout/WorkbenchTopbar';
 import { errorText, post, type Deployment } from '@/shared/api/client';
-import { Button, ErrorMessage } from '@/shared/ui';
+import { Button, ErrorMessage, Field } from '@/shared/ui';
 import { ModelPicker, type ModelOption } from './ModelPicker';
 import { DecisionAdvanced } from './components/DecisionAdvanced';
 import { choiceQuestion, DecisionChoice, emptyChoice, exampleChoice } from './components/DecisionChoice';
@@ -14,20 +14,20 @@ export function DecisionWorkbench({
   topbar,
   modalities,
   deployments,
-  onConfigure,
 }: {
   topbar: WorkbenchTopbarProps;
   modalities?: ReactNode;
   deployments: Deployment[];
-  onConfigure: () => void;
 }) {
   const decisionModels = useMemo(
     () =>
       deployments.filter(
         (item) =>
           (item.available ?? true) &&
-          (item.protocol === 'jev' ||
-            item.config.capabilities.operations.includes('decision'))
+          item.apiKeyConfigured !== false &&
+          item.protocol !== 'mock' &&
+          item.config.model?.trim() &&
+          (item.protocol === 'jev' || item.config.capabilities.operations.includes('decision'))
       ),
     [deployments]
   );
@@ -40,8 +40,15 @@ export function DecisionWorkbench({
   const [error, setError] = useState('');
   const [result, setResult] = useState<DecisionResponse>();
 
-  const selectedDeployment =
-    decisionModels.find((item) => item.id === deploymentId) ?? decisionModels[0];
+  const selectedDeployment = decisionModels.find((item) => item.id === deploymentId);
+
+  useEffect(() => {
+    if (deploymentId && !selectedDeployment) {
+      setDeploymentId('');
+      setResult(undefined);
+      setError('');
+    }
+  }, [deploymentId, selectedDeployment]);
 
   const decisionModelOptions: ModelOption[] = useMemo(
     () =>
@@ -121,24 +128,9 @@ export function DecisionWorkbench({
                 </button>
               ))}
             </div>
-            <div className="playground-pickers">
-              {selectedDeployment ? (
-                <ModelPicker side="A" showSide={false} value={selectedDeployment.id}
-                  options={decisionModelOptions} disabled={busy}
-                  onChange={id => {
-                    if (id !== selectedDeployment.id) resetFeedback();
-                    setDeploymentId(id);
-                  }} />
-              ) : (
-                <Button onClick={onConfigure}><Settings2 />配置 JEV 模型</Button>
-              )}
-            </div>
           </>
         }
       >
-        {selectedDeployment && (
-          <Button onClick={onConfigure} disabled={busy}><Settings2 />配置模型</Button>
-        )}
         {advanced ? (
           <Button disabled={busy} onClick={() => {
             resetFeedback();
@@ -155,6 +147,15 @@ export function DecisionWorkbench({
       <div className="decision-split">
         <div className="decision-builder">
           <fieldset className="decision-fields" disabled={busy}>
+            <Field label="模型">
+              <ModelPicker side="A" showSide={false} showModelId value={selectedDeployment?.id}
+                placeholder=""
+                options={decisionModelOptions} disabled={busy || !decisionModelOptions.length}
+                onChange={id => {
+                  if (id !== deploymentId) resetFeedback();
+                  setDeploymentId(id);
+                }} />
+            </Field>
             {advanced ? (
               <DecisionAdvanced draft={scenario} model={selectedDeployment?.config.model}
                 onChange={value => { resetFeedback(); setScenario(value); }} />
@@ -165,7 +166,6 @@ export function DecisionWorkbench({
           <div className="decision-run-footer">
             <ErrorMessage message={error} />
             <Button variant="default" className="decision-run-btn" loading={busy} loadingLabel="决策中…"
-              title={selectedDeployment ? undefined : '请先配置 JEV 模型'}
               disabled={busy || !selectedDeployment} onClick={() => void runDecision()}>
               <Play />运行决策
             </Button>

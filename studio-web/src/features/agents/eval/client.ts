@@ -17,6 +17,7 @@ export interface GraderSpec {
 }
 
 export interface EvalCaseItem {
+  context_queries?: string[];
   id: string;
   name: string;
   input: string;
@@ -79,6 +80,7 @@ export interface TrialResultItem {
   failures: string[];
   grader_results: GraderResultItem[];
   transcript: {
+    context_turns?: {input:string;output_text:string;run_id:string}[];
     run_id?: string | null;
     session_id?: string | null;
     trace_id?: string | null;
@@ -114,6 +116,7 @@ export interface CaseSummaryStat {
 }
 
 export interface ExperimentRecord {
+  parts?: {id:string;offset:number;count:number;passed:number}[];
   runner?: EvalRunnerType;
   judge_deployment_id?: string;
   id: string;
@@ -225,8 +228,9 @@ export function mineEvalSuiteFromTraces(params: {
   application_id: string;
   suite_name: string;
   trace_ids: string[];
-}) {
+},key?:string) {
   return evalFetch<EvalSuiteRecord>('/v1/datasets/from-traces', {
+    key,
     method: 'POST',
     body: JSON.stringify({
       ...params,
@@ -243,16 +247,22 @@ export function listEvalExperiments(applicationId?: string) {
   return evalFetch<{ items: ExperimentRecord[] }>(`/v1/experiments${qs}`);
 }
 
-export function startEvalExperiment(payload: {
-  suite_id: string;
-  suite_version_id?: string;
-  candidate_version_id: string;
-  baseline_version_id?: string;
-  trials: number;
-  candidate_target: { runner: EvalRunnerType; simulated_profile?: string };
-  baseline_target?: { runner: EvalRunnerType; simulated_profile?: string };
+type OfflineTarget =
+  | { runner: 'trace_replay'; simulated_profile?: never }
+  | { runner: 'local_simulator'; simulated_profile?: 'balanced' | 'strict' | 'regressed' | 'unsafe' };
+
+type OfflineExperiment =
+  ({ suite_id: string; suite_version_id?: string } | { suite_id?: string; suite_version_id: string }) &
+  ({ baseline_version_id: string; baseline_target?: OfflineTarget } |
+    { baseline_version_id?: never; baseline_target?: never }) & {
+  name?: string;
+  candidate_version_id?: string;
+  trials?: number;
+  candidate_target?: OfflineTarget;
   emit_to_observability?: boolean;
-}) {
+};
+
+export function startEvalExperiment(payload: OfflineExperiment) {
   return evalFetch<ExperimentRecord>('/v1/experiments', {
     method: 'POST',
     body: JSON.stringify(payload),
@@ -320,6 +330,8 @@ export interface SkillFileItem {
 }
 
 export interface SkillDefinitionPayload {
+  published_version?:string;
+  content_digest?:string;
   skill_id?: string | null;
   name: string;
   description: string;
@@ -436,6 +448,7 @@ export interface SkillBenchmarkReport {
 }
 
 export interface SkillEvalRunRecord {
+  suite_revision?:number;
   id: string;
   suite_id?: string | null;
   skill_name: string;
@@ -471,6 +484,7 @@ export function saveSkillEvalSuite(
 }
 
 export function runSkillEval(payload: {
+  revision?:number;
   suite_id?: string;
   skill?: SkillDefinitionPayload;
   trigger_queries?: SkillTriggerQueryItem[];
@@ -500,9 +514,13 @@ export interface EvaluationJobInput {
   trials: number;
   judge_deployment_id: string;
   confirmed_run_count: number;
+  context_mode?: 'single'|'continue';
+  confirmed_turn_count?: number;
 }
 
 export interface EvaluationJob {
+  completed_cases?:number;
+  total_cases?:number;
   request_id: string;
   status: 'running' | 'completed' | 'failed' | 'unknown';
   experiment?: ExperimentRecord;
