@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
 import { QueryClient } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { evalFetch, workbenchScope } from '@/shared/api/workbenchServices';
@@ -14,6 +15,37 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async () => Response.json({ items: [] })));
 });
 afterEach(() => vi.unstubAllGlobals());
+
+it('sends the shared offline experiment samples unchanged', async () => {
+  const samples = JSON.parse(readFileSync('../studio-contracts/fixtures/evaluation-agent.json', 'utf8'));
+  for (const body of samples.offline_experiments) {
+    await startEvalExperiment(body);
+    const [path, init] = vi.mocked(fetch).mock.calls.at(-1)!;
+    expect(path).toBe('/api/eval/v1/experiments');
+    expect(JSON.parse(String(init?.body))).toEqual(body);
+  }
+});
+
+it.each([
+  ['INVALID_EVALUATION_TARGET', '模拟或 Trace 回放'],
+  ['INVALID_EVALUATION_FIELD', '评测参数'],
+  ['EVALUATION_RUNTIME_UNAVAILABLE', 'Agent 执行网关'],
+] as const)('explains %s without resubmitting', async (code, hint) => {
+  const status = code === 'EVALUATION_RUNTIME_UNAVAILABLE' ? 503 : 400;
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ code, message: '内部错误原文' }, { status }));
+  await expect(evalFetch(status === 503 ? '/v1/jobs' : '/v1/experiments',
+    {method:'POST', body:'{}'})).rejects.toThrow(hint);
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  ['BUILDER_OPERATION_IN_PROGRESS', '正在处理首轮请求'],
+  ['BUILDER_DEFINITION_MISMATCH', '与当前会话绑定的模型不一致'],
+] as const)('explains generation conflict %s without resubmitting', async (code, hint) => {
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ code }, { status: 409 }));
+  await expect(evalFetch('/v1/generations', {method:'POST', body:'{}'})).rejects.toThrow(hint);
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
 
 it('uses only the active session and query scope for evaluation and read-only telemetry', async () => {
   const client = new QueryClient();

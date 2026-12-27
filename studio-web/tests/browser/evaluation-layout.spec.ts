@@ -27,7 +27,7 @@ const samples = {
   ],
   'skills/suites': [skill],
   'skills/runs': [{
-    id: 'run-orders', suite_id: skill.id, skill_name: skill.skill.name, release_gate:'pass', overall_score:0.96,
+    id: 'run-orders', suite_id: skill.id, suite_revision:skill.revision, created_at:'2026-12-13T00:00:00Z', skill_name: skill.skill.name, release_gate:'pass', overall_score:0.96,
     audit: { grade:'A', passed:true, line_count:2, estimated_tokens:14, overall_score:0.96,
       checks:[{id:'metadata', title:'元数据完整性', status:'pass', score:1, detail:'检查通过'}] },
   }],
@@ -98,7 +98,7 @@ for (const viewport of sizes) {
         await expect(page.getByRole('status').filter({hasText:/正在读取目录/})).toBeVisible();
         await expect(page.getByText('暂无评测集')).toHaveCount(0);
         const actions = page.getByRole('region',{name:'创建评测集'});
-        for (const name of ['生成评测集','新建评测集','导入 YAML/ADK','从 Trace 挖掘']) {
+        for (const name of ['生成评测集','新建评测集','从 Trace 挖掘']) {
           const entry = actions.getByRole('button',{name,exact:true});
           await expect(entry).toBeInViewport();
           const art = entry.locator('svg').first();
@@ -114,29 +114,30 @@ for (const viewport of sizes) {
       await capture(page,'agent-error');
       state.fail = false;
       state.populated = true;
-      await page.getByRole('button',{name:'刷新评测中心'}).click();
-      await page.getByRole('button',{name:/售后工单查询与状态跟踪/}).click();
+      await expect(page.getByRole('button',{name:'刷新评测中心'})).toHaveCount(0);
+      await page.getByRole('button',{name:'重新加载'}).click();
+      await page.getByRole('button',{name:'评测集',exact:true}).click();
+      await page.getByRole('option',{name:/售后工单查询与状态跟踪/}).click();
       await expect(alert).toHaveCount(0);
-      await page.getByText('订单标识不完整',{exact:true}).click();
-      await expect(page.getByText(/请提供有效的订单号/)).toBeVisible();
-      await capture(page,'agent-preview');
-      await page.getByRole('tab',{name:/^实验/}).click();
-      await expect(page.getByText('尚未执行评测实验')).toBeVisible();
+      await expect(page.getByText('当前版本暂无评测记录',{exact:true})).toBeVisible();
+      await page.getByRole('button',{name:'查看评测集',exact:true}).click();
+      await expect(page.getByRole('table',{name:'用例'}).getByText(/请提供有效的订单号/)).toBeVisible();
+      await capture(page,'agent-dataset');
       expect(state.writes).toEqual([]);
     });
 
-    test('Skills 和模板可从空态刷新，保留长名称、历史体检和编辑入口', async ({page}) => {
+    test('Skills 和模板展示空态与长名称，保留历史体检和编辑入口', async ({page}) => {
       const state = await setup(page);
       await page.goto('/evaluations?mode=skills');
-      const refresh = page.getByRole('button',{name:'刷新评测中心'});
-      await expect(page.getByText('暂无 Skills 评测集')).toBeVisible();
+      await expect(page.getByText('暂无匹配的 Skill')).toBeVisible();
+      await expect(page.getByRole('button',{name:'刷新评测中心'})).toHaveCount(0);
       await capture(page,'skill-empty');
-      await page.getByRole('tab',{name:'模板与评分器'}).click();
+      await page.goto('/evaluations/templates');
       await expect(page.getByText('当前暂无模板。')).toBeVisible();
       await expect(page.getByText('当前暂无评分器。')).toBeVisible();
       await capture(page,'template-empty');
       state.populated = true;
-      await refresh.click();
+      await page.goto('/evaluations?mode=templates');
       await expect(page.getByText('工具轨迹检查',{exact:true})).toBeVisible();
       await expect(page.getByText('llm_rubric',{exact:true})).toBeVisible();
       await expect(page.getByRole('button',{name:/一键生成并打开/}).first()).toBeEnabled();
@@ -144,16 +145,14 @@ for (const viewport of sizes) {
       await page.getByText('llm_rubric',{exact:true}).scrollIntoViewIfNeeded();
       await expect(page.getByText('llm_rubric',{exact:true})).toBeInViewport();
       await capture(page,'graders');
-      await page.getByRole('tab',{name:'Skills 评测'}).click();
-      // The earlier empty Skills result stays cached when switching back immediately.
-      await refresh.click();
-      await page.getByRole('button',{name:/工单流转与异常处理/}).click();
+      await page.goto('/evaluations?mode=skills');
+      await expect(page.getByRole('button',{name:'Skill 评测集',exact:true})).toContainText('工单流转与异常处理');
       await expect(page.getByText('元数据完整性')).toBeVisible();
       await capture(page,'skill-audit');
-      await page.getByRole('tab',{name:/^记录/}).click();
-      await page.getByRole('button',{name:/order-tracking/}).click();
+      await expect(page.getByRole('button',{name:'离线评测记录'})).toBeVisible();
       await page.getByRole('button',{name:'编辑 Skill 与样例'}).click();
-      const dialog = page.getByRole('dialog');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      const dialog = page.locator('.evalc-skill-editor');
       await expect(dialog.getByLabel('评测集名称')).toHaveValue(skillName);
       await capture(page,'skill-editor');
       await dialog.getByRole('button',{name:'取消'}).click();

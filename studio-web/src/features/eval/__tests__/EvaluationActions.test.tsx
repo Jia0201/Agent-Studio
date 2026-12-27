@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import { EvaluationActions } from '../EvaluationActions';
 
-it('四个评测集入口分别触发对应操作，禁用后均不可触发', async () => {
+it('三个评测集入口分别触发对应操作，禁用后均不可触发', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const host = document.createElement('div');
   const root = createRoot(host);
@@ -12,7 +12,6 @@ it('四个评测集入口分别触发对应操作，禁用后均不可触发', a
   const actions = [
     ['生成评测集', 'generate'],
     ['新建评测集', 'new'],
-    ['导入 YAML/ADK', 'import'],
     ['从 Trace 挖掘', 'mine'],
   ] as const;
   try {

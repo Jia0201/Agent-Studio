@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import {commitStudioLocation} from '@/router';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -31,6 +32,7 @@ afterEach(async () => {
     root.unmount();
   });
   host.remove();
+  window.history.replaceState(null,'','/');
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -92,7 +94,7 @@ describe('EvalCenterWorkspace (Agent Evals + Skills Evals + Templates)', () => {
               items: [
                 {
                   id: 'sk-run-1',
-                  suite_id: 'sk-suite-1',
+                  suite_id: 'sk-suite-1', suite_revision:1,
                   skill_name: 'sql-query-auditor',
                   created_at: '2026-12-13T00:00:00Z',
                   overall_score: 0.94,
@@ -367,14 +369,12 @@ describe('EvalCenterWorkspace (Agent Evals + Skills Evals + Templates)', () => {
 
     const header = host.querySelector('section[aria-label="评测中心"] > header');
     expect(header?.querySelector('[aria-label="评测类型切换"]')).toBeTruthy();
-    expect(header?.querySelector('[aria-label="刷新评测中心"]')).toBeTruthy();
+    expect(header?.querySelector('[aria-label="刷新评测中心"]')).toBeNull();
     expect(header?.querySelector('h1, [aria-label="观测中心"]')).toBeNull();
     expect(host.textContent).toContain('订单回归集');
     expect(host.textContent).toContain('pass@3');
-    expect(host.querySelector('a[download]')?.getAttribute('href')).toBe(
-      '/api/eval/v1/suites/suite-1/export?format=promptfoo_yaml'
-    );
-
+    expect(host.querySelector('a[download]')).toBeNull();
+    expect(host.querySelector('[aria-label="智能体列表"]')?.textContent).toContain('订单助手');
     const traceBtn = [...host.querySelectorAll('button')].find((b) =>
       b.textContent?.includes('查看 Trace')
     );
@@ -384,7 +384,7 @@ describe('EvalCenterWorkspace (Agent Evals + Skills Evals + Templates)', () => {
 
     // Switch to Skills Evaluation tab
     const skillsTab = [...host.querySelectorAll<HTMLButtonElement>('button[role="tab"]')].find((b) =>
-      b.textContent?.includes('Skills 评测')
+      b.textContent?.includes('Skill 评测')
     );
     expect(skillsTab).toBeTruthy();
     await flush(() => skillsTab!.click());
@@ -394,14 +394,8 @@ describe('EvalCenterWorkspace (Agent Evals + Skills Evals + Templates)', () => {
     expect(host.textContent).toContain('With-Skill vs Without-Skill 增益');
     expect(host.textContent).toContain('TP 正确触发: 1');
 
-    // Switch to Templates & Graders tab
-    const tplTab = [...host.querySelectorAll<HTMLButtonElement>('button[role="tab"]')].find((b) =>
-      b.textContent?.includes('模板与评分器')
-    );
-    expect(tplTab).toBeTruthy();
-    await flush(() => tplTab!.click());
+    await flush(()=>commitStudioLocation('/evaluations/templates'));
     await flush();
-
     expect(host.textContent).toContain('内置黄金评测模板库');
     expect(host.textContent).toContain('skill_trigger_f1');
   });
@@ -424,12 +418,56 @@ describe('EvalCenterWorkspace (Agent Evals + Skills Evals + Templates)', () => {
     await flush(finish);
     await flush();
     expect(host.textContent).toContain('服务暂时不可用，请稍后再试～');
-    expect(host.textContent).not.toMatch(/暂无评测集|运行首次实验|评测集 \(0\)/);
-    const experiments = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
-      .find(button => button.textContent?.startsWith('实验 ('));
-    await flush(() => experiments!.click());
-    expect(host.textContent).toContain('目录读取失败');
+    expect(host.querySelectorAll('[role=alert]')).toHaveLength(1);
+    expect(host.textContent).not.toMatch(/暂无评测集|运行首次实验|评测集 \(0\)|请先创建智能体/);
+    expect(host.querySelectorAll('.evalc-stage > .studio-query-error')).toHaveLength(1);
+    expect(host.textContent).not.toContain('目录读取失败');
     expect(host.textContent).not.toContain('尚未执行评测实验');
+    vi.mocked(fetch).mockClear();
+    await flush(() => host.querySelector<HTMLButtonElement>('.studio-query-error button')!.click());
+    await flush();
+    expect(vi.mocked(fetch).mock.calls).toHaveLength(2);
+    expect(vi.mocked(fetch).mock.calls.every(([url]) => /\/api\/eval\/v1\/(suites|experiments)/.test(String(url)))).toBe(true);
+  });
+
+  it('实验目录读取失败时保留可用的评测集，重试只发起实验请求', async () => {
+    commitStudioLocation('/evaluations/datasets?suite=suite');
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/eval/v1/experiments')) return Response.json({}, { status:503 });
+      if (url.includes('/api/eval/v1/suites')) return Response.json({items:[{
+        id:'suite', version_id:'version', application_id:'app', name:'回归测试', revision:1,
+        cases:[{id:'a', name:'查询', input:'订单问题', rubrics:[]}],
+      }]});
+      return Response.json({items:[], models:[]});
+    }));
+    const client = new QueryClient({ defaultOptions:{ queries:{ retry:false } } });
+    client.setQueryData(['actor'], member);
+    await flush(() => root.render(
+      <QueryClientProvider client={client}><EvalCenterWorkspace onHref={vi.fn()}/></QueryClientProvider>
+    ));
+    await flush();
+    expect(host.querySelector('table')?.textContent).toContain('订单问题');
+    expect(host.querySelectorAll('.studio-query-error')).toHaveLength(1);
+    vi.mocked(fetch).mockClear();
+    await flush(() => host.querySelector<HTMLButtonElement>('.studio-query-error button')!.click());
+    expect(vi.mocked(fetch).mock.calls.map(([url]) => String(url))).toEqual(['/api/eval/v1/experiments']);
+  });
+
+  it('Skills 评测不可用时只在结果区显示一次重试', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => String(input).includes('/api/eval/v1/skills/')
+      ? Response.json({}, {status:503}) : Response.json({items:[], total:0})));
+    const client = new QueryClient();
+    client.setQueryData(['actor'], member);
+    await flush(() => root.render(
+      <QueryClientProvider client={client}><EvalCenterWorkspace onHref={vi.fn()}/></QueryClientProvider>
+    ));
+    await flush(() => [...host.querySelectorAll<HTMLButtonElement>('[role=tab]')]
+      .find(button => button.textContent?.includes('Skill 评测'))!.click());
+    await flush();
+    expect(host.querySelectorAll('[role=alert]')).toHaveLength(1);
+    expect(host.querySelector('.evalc-stage > .studio-query-error')).toBeTruthy();
+    expect(host.textContent).not.toMatch(/目录读取失败|尚未运行 Skills 评测|暂无 Skills 评测集|开始 Skills 评测/);
   });
 
   it('lets a member read OTel data without granting direct write access', async () => {
@@ -463,19 +501,12 @@ describe('EvalCenterWorkspace (Agent Evals + Skills Evals + Templates)', () => {
 
     const toolbar = host.querySelector('.obs-topbar-strip');
     expect(toolbar?.textContent).not.toContain('评测中心');
-    expect(toolbar?.querySelector('[aria-label="刷新观测中心"]')).toBeTruthy();
-    expect(toolbar?.querySelector('[role="tab"]')?.textContent?.trim()).toBe('链路观测');
-    expect(host.textContent).not.toContain('外部接入配置');
-    expect(host.textContent).toContain('Debug');
-    expect(host.textContent).toContain('模型记录');
-    expect(host.textContent).toContain('模型统计');
-    expect(host.textContent).not.toContain('Agent 运行');
-    expect(host.textContent).not.toContain('观测数据读取失败');
-    expect(client.getQueryData(['otel-traces', 'space', 'user', 'member', 'tenant', '', 'all', false, 0]))
-      .toEqual({ items: [], total: 0 });
-    expect(vi.mocked(fetch).mock.calls.map(([url]) => url)).toEqual([
-      '/api/observability/v1/metrics/overview', '/api/observability/v1/traces',
-    ]);
+    expect(toolbar?.querySelector('[aria-label="刷新观测中心"]')).toBeNull();
+    expect(toolbar?.querySelector('[aria-label="搜索智能体"]')).toBeTruthy();
+    expect(toolbar?.querySelector('[role="tab"]')).toBeNull();
+    expect(host.textContent).not.toMatch(/外部接入配置|模型记录|模型统计|Agent 运行|观测数据读取失败/);
+    expect(host.querySelector('[aria-label="智能体列表"]')).toBeTruthy();
+    expect(vi.mocked(fetch).mock.calls.map(([url]) => url)).toEqual(['/api/observability/v1/agents?limit=12&offset=0']);
     expect(vi.mocked(fetch).mock.calls.every(([, init]) => init?.method === 'GET')).toBe(true);
   });
 });

@@ -23,13 +23,13 @@ export function Metric({ label, value, unit, children, danger }: {
 
 export function ObservationMetrics({ overview }: { overview?: OtelOverviewMetrics }) {
   if (!overview?.latency_ms || !overview.tokens) return null;
-  const { tokens, latency_ms: latency, anomalies, evaluations } = overview;
+  const { tokens, latency_ms: latency, anomalies } = overview;
   const parts = [
     ['输入', tokens.input], ['输出', tokens.output], ['缓存', tokens.cache_read], ['推理', tokens.reasoning],
   ] as const;
   const total = parts.reduce((sum, [, value]) => sum + value, 0);
   return (
-    <section className="obs-metrics" aria-label="可观测遥测概览">
+    <section className="obs-metrics obs-metrics--trace" aria-label="可观测遥测概览">
       <Metric label="链路与延迟" value={overview.total_traces.toLocaleString()}
         unit={`Traces · ${overview.total_spans.toLocaleString()} Spans`}>
         {(['p50', 'p95', 'p99'] as const).map(key =>
@@ -48,12 +48,6 @@ export function ObservationMetrics({ overview }: { overview?: OtelOverviewMetric
         <span>严重 <b>{anomalies.critical}</b></span>
         <span>警告 <b>{anomalies.warning}</b></span>
         <span>脱敏 <b>{anomalies.info}</b></span>
-      </Metric>
-      <Metric label="在线评测均分"
-        value={evaluations.avg_score == null ? '—' : `${(evaluations.avg_score * 100).toFixed(1)}%`}
-        unit={`${evaluations.total.toLocaleString()} 条评分`}>
-        <span>模型调用 <b>{overview.total_llm_calls.toLocaleString()}</b></span>
-        <span>工具调用 <b>{overview.total_tool_calls.toLocaleString()}</b></span>
       </Metric>
     </section>
   );

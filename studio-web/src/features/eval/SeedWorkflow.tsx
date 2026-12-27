@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { hashKey, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, FileText, Paperclip, Plus, Sparkles, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Check, FileText, Paperclip, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { getEvaluationApproval, saveEvalSuite, type EvalCaseItem, type EvalSuiteRecord } from '@/features/agents/eval/client';
 import { accept, addMaterials, checkMaterials } from '@/features/resources/skill-builder/materials';
 import { useEditorGuard } from '@/features/studio/useNavigationGuard';
@@ -8,15 +8,25 @@ import { errorText, type Actor } from '@/shared/api/client';
 import { chatModelLabel, modelDefaultQuery } from '@/shared/api/modelDefault';
 import { evalFetch, workbenchScope } from '@/shared/api/workbenchServices';
 import { clientUuid } from '@/shared/lib/uuid';
-import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Input, Select, Textarea } from '@/shared/ui';
+import { Button, Input, Select, Textarea } from '@/shared/ui';
 import { inputKey, shortName } from './caseName';
 import './seed-workflow.css';
+import { useCasePage } from './CaseRows';
 
 type Sample = Pick<EvalCaseItem, 'input' | 'expected_text' | 'rubrics'>;
 type Materials = Awaited<ReturnType<typeof addMaterials>>;
+type Generation = {
+  runId: string;
+  model: string;
+  documents: number;
+  seeds: number;
+  added: number;
+  duplicate: number;
+};
 type Props = {
   applicationId: string;
   applicationName: string;
+  goal?: string;
   suite?: EvalSuiteRecord;
   onClose: () => void;
   onSaved: (suite: EvalSuiteRecord) => void;
@@ -42,16 +52,17 @@ function validSample(item: Sample) {
     && item.rubrics.every(r => typeof r === 'string' && r.trim() && r.length <= 500)
     && Boolean(item.expected_text.trim() || item.rubrics.length);
 }
-function checkCases(items: EvalCaseItem[], kind: string, limit: number) {
-  if (!items.length || items.length > limit) return kind + '需要 1 至 ' + limit + ' 条问题。';
+function checkCases(items: EvalCaseItem[], kind: string, limit?: number) {
+  if (!items.length) return kind+'至少需要一条问题。';
+  if (limit && items.length > limit) return kind + '需要 1 至 ' + limit + ' 条问题。';
   const seen = new Set<string>();
   for (const [i, item] of items.entries()) {
     const label = kind + '第 ' + (i + 1) + ' 条';
-    if ([item.input, item.expected_text, ...item.rubrics].some(value=>sensitive.test(value))) {
+    if ([item.input, ...(item.context_queries??[]), item.expected_text, ...item.rubrics].some(value=>sensitive.test(value))) {
       return label + '疑似含有凭据，请移除后继续。';
     }
     if (!validSample(sampleOf(item))) return label + '请填写问题和参考答案或评分要点。要点最多 8 条，每条 500 字。';
-    const key = inputKey(item.input);
+    const key = JSON.stringify([...(item.context_queries??[]),item.input].map(q=>inputKey(q)));
     if (seen.has(key)) return label + '问题重复，请修改或移除。';
     seen.add(key);
   }
@@ -61,7 +72,7 @@ function checkCases(items: EvalCaseItem[], kind: string, limit: number) {
 function reviewedContent(record: Pick<EvalSuiteRecord, 'name'|'cases'|'evaluation_plan'>) {
   return hashKey([
     record.name, record.evaluation_plan,
-    record.cases.map(({id, input, expected_text, rubrics})=>({id,input,expected_text,rubrics})),
+    record.cases.map(({id, input, context_queries, expected_text, rubrics})=>({id,input,context_queries,expected_text,rubrics})),
   ]);
 }
 
@@ -105,7 +116,7 @@ function Question({item,label,change,remove}: {
   </fieldset>;
 }
 
-export function SeedWorkflow({applicationId, applicationName, suite, onSaved, onClose}: Props) {
+export function SeedWorkflow({applicationId, applicationName, goal, suite, onSaved, onClose}: Props) {
   const client = useQueryClient();
   const catalog = useQuery(modelDefaultQuery(client.getQueryData<Actor>(['actor'])));
   const models = (catalog.data?.models ?? []).filter((m: {runtimes?: string[]; id: string}) =>
@@ -115,7 +126,7 @@ export function SeedWorkflow({applicationId, applicationName, suite, onSaved, on
   const deployment = models.find(m => m.id === selected)?.id ?? (!choice && models.length===1 ? models[0].id : '');
   const plan = suite?.evaluation_plan;
   const [name, setName] = useState(suite?.name ?? (applicationName + '评测集').slice(0,120));
-  const [scenario, setScenario] = useState(plan?.scenario ?? '');
+  const [scenario, setScenario] = useState(plan?.scenario ?? goal ?? '');
   const [criteria, setCriteria] = useState(plan?.criteria ?? '');
   const [threshold, setThreshold] = useState(String(plan?.threshold ?? 0.7));
   const [materials, setMaterials] = useState<Materials>([]);
@@ -130,19 +141,24 @@ export function SeedWorkflow({applicationId, applicationName, suite, onSaved, on
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [generations, setGenerations] = useState<Generation[]>([]);
   const [dirty, setDirty] = useState(false);
   const [saved, setSaved] = useState<EvalSuiteRecord>();
   const {guard, requestLeave} = useEditorGuard(!saved && (dirty || !!busy));
   const scroll = useRef<HTMLDivElement>(null);
   const [scope] = useState(() => workbenchScope(client));
+  const [conversationId] = useState(clientUuid);
   const stillHere = () => scroll.current && hashKey(scope) === hashKey(workbenchScope(client));
   const requests = useRef<Record<string,{body:string,key:string}>>({});
   const cases = [...seeds, ...others];
-  const existing = (id: string) => suite?.cases.find(item => item.id === id);
+  const original = useMemo(()=>new Map(suite?.cases.map(item=>[item.id,item])),[suite]);
+  const existing = (id: string) => original.get(id);
   useEffect(() => { if (scroll.current) scroll.current.scrollTop = 0; }, [step]);
 
+  const choices = useCasePage(others.length, '选取种子');
+  const page = useCasePage(step===3 ? cases.length : step===2 ? others.length : seeds.length, '确认用例');
   function change() {setDirty(true); setError(''); setNotice('');}
-  function go(next: number) {setError(''); setNotice(''); setStep(next);}
+  function go(next: number) {setError(''); setNotice(''); page.show(0);setStep(next);}
   function close() {
     if (busy) return;
     if (saved) void client.invalidateQueries({queryKey:['studio-eval-suites', ...workbenchScope(client)]});
@@ -175,7 +191,7 @@ export function SeedWorkflow({applicationId, applicationName, suite, onSaved, on
   }
 
   function next() {
-    const issue = step===0 ? validateSetup() : step===1 ? checkCases(seeds,'种子集',20) : checkCases(cases,'测试集',50);
+    const issue = step===0 ? validateSetup() : step===1 ? checkCases(seeds,'种子集',20) : checkCases(cases,'测试集');
     if (issue) return setError(issue);
     if (step===2 && !suite && !others.length)
       return setError('请至少添加一条独立的测试用例，或返回上一步让助手扩写。');
@@ -188,7 +204,7 @@ export function SeedWorkflow({applicationId, applicationName, suite, onSaved, on
     const issue = validateSetup() || (expanding && checkCases(seeds,'种子集',20));
     if (issue) return setError(issue);
     const amount = Number(expanding ? expandCount : count);
-    const limit = Math.min(20,50-cases.length,expanding ? 20 : 20-seeds.length);
+    const limit = expanding ? 20 : 20-seeds.length;
     if (!Number.isInteger(amount) || amount<1 || amount>limit) return setError(limit>0
       ? '本次可生成 1 至 '+limit+' 条问题。' : '已达到用例上限，请先移除部分问题。');
     const samples = expanding ? seeds.map(sampleOf) : [];
@@ -198,7 +214,7 @@ export function SeedWorkflow({applicationId, applicationName, suite, onSaved, on
     const total = materials.reduce((n,m)=>n+m.content.length,0) +
       samples.reduce((n,s)=>n+s.input.length+s.expected_text.length+s.rubrics.join('').length,0);
     if (total>48000) return setError('文档和种子合计最多 48,000 字，请精简后再扩写。');
-    const body = JSON.stringify({stage,deployment_id:deployment,scenario:scenario.trim(),criteria:criteria.trim(),
+    const body = JSON.stringify({stage,conversation_id:conversationId,deployment_id:deployment,scenario:scenario.trim(),criteria:criteria.trim(),
       count:amount,materials,...(expanding && {confirmed_seeds:true,seeds:samples})});
     setBusy(expanding ? '正在扩写测试集…' : '正在生成种子问题…');
     setError('');setNotice('');
@@ -217,11 +233,16 @@ export function SeedWorkflow({applicationId, applicationName, suite, onSaved, on
         const key = inputKey(item.input);
         if (seen.has(key)) continue;
         seen.add(key);
-        fresh.push(newItem(sampleOf(item)));
+        fresh.push({...newItem(sampleOf(item)), tags:[expanding ? 'generated-expansion' : 'generated-seed', 'generation:' + result.run_id]});
       }
       if (expanding) setOthers([...others,...fresh]); else setSeeds([...seeds,...fresh]);
       change();go(expanding ? 2 : 1);
       const duplicate = result.items.length - fresh.length;
+      const model = models.find(item => item.id === deployment);
+      setGenerations(previous => [...previous, {
+        runId:result.run_id, model:model ? chatModelLabel(model.name, model.model) : deployment,
+        documents:materials.length, seeds:samples.length, added:fresh.length, duplicate,
+      }]);
       setNotice('新增 '+fresh.length+' 条'+(expanding ? '测试用例' : '种子问题') + (duplicate ? '，跳过 '+duplicate+' 条重复问题。' : '。'));
     } catch (e) {
       if (!unknown(e)) delete requests.current[stage];
@@ -232,7 +253,7 @@ export function SeedWorkflow({applicationId, applicationName, suite, onSaved, on
 
   async function confirm() {
     if (busy) return;
-    const issue = validateSetup() || checkCases(seeds,'种子集',20) || checkCases(cases,'测试集',50);
+    const issue = validateSetup() || checkCases(seeds,'种子集',20) || checkCases(cases,'测试集');
     if (issue) return setError(issue);
     const clean = cases.map(c=>({...c,...sampleOf(c),name:existing(c.id)?.name.trim() || shortName(c.input)}));
     const order = new Map(suite?.cases.map((c,i)=>[c.id,i]));
@@ -277,14 +298,12 @@ export function SeedWorkflow({applicationId, applicationName, suite, onSaved, on
   const manual = step===0 ? seeds.length ? '查看种子集' : others.length ? '选择已有用例' : '手动录入'
     : step===1 ? '查看测试集' : '人工确认';
 
-  return <Dialog open onOpenChange={open=>{if(!open)close();}}>
-    <DialogContent className="seed-workflow">
+  return <>
+    <main className="seed-workflow evalc-workpage">
       <header>
-        <div>
-          <DialogTitle>{suite ? '完善评测集' : '生成评测集'}</DialogTitle>
-          <DialogDescription>{applicationName} · 确认生效后，可在评测中心单独发起机评。</DialogDescription>
-        </div>
-        <Button variant="ghost" size="icon" aria-label="关闭评测集" disabled={!!busy} onClick={close}><X/></Button>
+        <Button variant="ghost" aria-label="关闭评测集" disabled={!!busy} onClick={close}><ArrowLeft/>返回</Button>
+        <h1>{suite ? '确认评测集' : '生成评测集'}</h1>
+        <span className="evalc-note">{applicationName}</span>
       </header>
       <ol className="seed-progress" aria-label="评测集流程">
         {steps.map((title,i)=><li key={title} aria-current={step===i ? 'step' : undefined} className={step>i ? 'done' : ''}>
@@ -325,27 +344,38 @@ export function SeedWorkflow({applicationId, applicationName, suite, onSaved, on
             </div>
             {catalog.isPending ? <p role="status">正在读取生成模型…</p> :
               (catalog.isError || !models.length) && <p>{catalog.isError ? '模型读取失败。' : '当前空间没有可用的生成模型。'}
-                可手动录入问题。 <Button size="sm" onClick={()=>void catalog.refetch()}>刷新模型</Button></p>}
+                可手动录入问题。{catalog.isError && <Button size="sm" disabled={catalog.isFetching} onClick={() => void catalog.refetch()}>重试读取模型</Button>}</p>}
           </>}
           {editingSeeds && others.length>0 && <details className="seed-pick" open={!seeds.length}>
             <summary>从测试集选取种子（{others.length}）</summary>
-            {others.map((c,i)=><div key={c.id}><span>{c.input || c.name}</span>
-              <Button size="sm" disabled={seeds.length>=20} aria-label={'选为种子 '+(i+1)}
+            {others.slice(choices.start,choices.end).map((c,i)=><div key={c.id}><span>{c.input || c.name}</span>
+              <Button size="sm" disabled={seeds.length>=20} aria-label={'选为种子 '+(choices.start+i+1)}
                 onClick={()=>{change();setSeeds([...seeds,c]);setOthers(others.filter(item=>item!==c));}}>选为种子</Button>
-            </div>)}
+            </div>)}{choices.controls}
           </details>}
           {notice && <p className="seed-notice" role="status">{notice}</p>}
+          {generations.length > 0 && <details className="seed-pick" aria-label="生成助手执行记录">
+            <summary>生成助手执行记录 · {generations.length}</summary>
+            {generations.map(record => <div key={record.runId}>
+              <div>
+                <strong>{record.seeds ? '扩写测试集' : '生成种子问题'}</strong> · {record.model}
+                <p>参考文档 {record.documents} 份{record.seeds > 0 && <> · 已确认种子 {record.seeds} 条</>}
+                  {' · '}新增 {record.added} 条{record.duplicate > 0 && <> · 跳过重复 {record.duplicate} 条</>}</p>
+                <small>运行编号　{record.runId}</small>
+              </div>
+            </div>)}
+          </details>}
           {(step===1 || step===2) && <>
             <div className="seed-row">
               <h3>{editingSeeds ? '种子问题 · '+seeds.length : '测试集 · '+cases.length+' 条（含种子 '+seeds.length+' 条）'}</h3>
-              <Button size="sm" disabled={cases.length>=50 || (editingSeeds && seeds.length>=20)}
-                onClick={()=>{change();update([...editing,newItem()]);}}><Plus/>添加{label}</Button>
+              <Button size="sm" disabled={editingSeeds && seeds.length>=20}
+                onClick={()=>{change();page.show(editing.length);update([...editing,newItem()]);}}><Plus/>添加{label}</Button>
             </div>
             <p>{editingSeeds ? '核对种子问题和期望，再用当前种子扩写边界、异常等场景。' :
               '已保留种子问题。可调整扩写和已有用例，或返回上一步继续扩写。'} 每条问题至少填写参考答案或评分要点。</p>
             {step===2 && <details className="seed-pick"><summary>查看种子问题（{seeds.length}）</summary>
               {seeds.map(c=><p key={c.id}>{c.input}</p>)}</details>}
-            {editing.map((item,i)=><Question key={item.id} item={item} label={label+' '+(i+1)}
+            {editing.slice(page.start,page.end).map((item,i)=><Question key={item.id} item={item} label={label+' '+(page.start+i+1)}
               change={patch=>{change(); update(editing.map(c=>c===item ? {...c,...patch} : c));}}
               remove={()=>{
                 change();update(editing.filter(c=>c!==item));
@@ -360,8 +390,9 @@ export function SeedWorkflow({applicationId, applicationName, suite, onSaved, on
               <dt>通过阈值</dt><dd>{threshold}</dd>
             </dl>
             <p>请核对 {seeds.length} 条种子问题和 {others.length} 条其他测试用例。确认后，你就可以用这个版本发起机评。</p>
-            {cases.map((item,i)=><section className="seed-check" key={item.id}>
-              <h4><span>{i<seeds.length ? '种子 '+(i+1) : '用例 '+(i-seeds.length+1)}</span>{item.input}</h4>
+            {cases.slice(page.start,page.end).map((item,i)=><section className="seed-check" key={item.id}>
+              <h4><span>{page.start+i<seeds.length ? '种子 '+(page.start+i+1) : '用例 '+(page.start+i-seeds.length+1)}</span>{item.input}</h4>
+              {item.context_queries?.map((q,n)=><p key={n}>前序 {n+1} · {q}</p>)}
               {item.expected_text.trim() && <p>参考答案 · {item.expected_text}</p>}
               {item.rubrics.filter(s=>s.trim()).map((r,j)=><p key={j}>评分要点 · {r}</p>)}
             </section>)}
@@ -369,6 +400,7 @@ export function SeedWorkflow({applicationId, applicationName, suite, onSaved, on
         </fieldset>
       </div>
       <footer>
+        {step>0 && page.controls}
         {error && <p role="alert">{saved ? '已保存评测集，尚未确认生效。' : ''}{error}</p>}
         {busy && <p role="status">{busy}</p>}
         <div className="seed-actions">
@@ -379,7 +411,7 @@ export function SeedWorkflow({applicationId, applicationName, suite, onSaved, on
             step===3 && <Button variant="default" disabled={!!busy} onClick={()=>void confirm()}><Check/>确认并生效</Button>}
         </div>
       </footer>
-    </DialogContent>
+    </main>
     {guard}
-  </Dialog>;
+  </>;
 }

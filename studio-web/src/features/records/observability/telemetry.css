@@ -18,21 +18,14 @@
   overflow-wrap: anywhere;
   flex: none;
 }
-.obs-banner--query { background: #f4f7fb; color: #445771; }
+.obs-stage > .studio-query-error:last-child { margin: auto; }
+.obs-stage > .studio-query-error:not(:last-child) { padding-block: 8px; }
 .obs-banner--err { background: var(--obs-err-bg); color: var(--obs-err); }
 .obs-banner--ok { background: var(--obs-ok-bg); color: var(--obs-ok); }
 .obs-no-traces { min-height: 240px; border-color: var(--obs-border); gap: 8px; }
 .obs-no-traces > svg { width: 34px; height: 34px; margin-bottom: 6px; color: var(--obs-agent); }
 .obs-no-traces h2 { color: var(--obs-ink); }
-.obs-workbench__split {
-  flex: 1 0 470px;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: var(--obs-rail) minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
-  gap: var(--obs-gap);
-}
-.obs-trace-col, .obs-waterfall-pane, .obs-inspector-pane {
+.obs-waterfall-pane, .obs-inspector-pane {
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -42,7 +35,7 @@
   background: var(--obs-surface);
   overflow: hidden;
 }
-.obs-readonly, .obs-trace-meta-inline > span {
+.obs-trace-meta-inline > span {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -50,7 +43,7 @@
   font-size: 12px;
   white-space: nowrap;
 }
-.obs-readonly svg, .obs-trace-meta-inline svg { width: 13px; height: 13px; }
+.obs-trace-meta-inline svg { width: 13px; height: 13px; }
 .obs-col-head {
   display: flex;
   align-items: center;
@@ -120,92 +113,7 @@
   overflow: auto;
 }
 
-.obs-trace-col .obs-col-scroll { padding: 8px; }
-.obs-trace-row + .obs-trace-row { margin-top: 3px; }
 .obs-col-head .btn { border-color: var(--studio-field-line); font-size: 12px; }
-.obs-trace-row:focus-visible, .obs-span-row:focus-visible { outline-offset: -2px; }
-.obs-trace-row {
-  width: 100%;
-  border: 1px solid transparent;
-  border-radius: 9px;
-  padding: 10px;
-  background: transparent;
-  text-align: left;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  cursor: pointer;
-  transition: background-color 110ms ease;
-}
-
-.obs-trace-row:hover {
-  background: var(--obs-hover);
-}
-
-.obs-trace-row.is-selected {
-  background: var(--obs-selected);
-  border-color: #dee7f3;
-}
-
-.obs-trace-row__line1 {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-}
-
-.obs-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  flex: none;
-  background: var(--obs-ok);
-}
-
-.obs-dot--unset { background: #9aa6b7; }
-.obs-dot--error { background: var(--obs-err); }
-.obs-dot--running { background: var(--obs-accent); }
-
-.obs-trace-row__name {
-  flex: 1;
-  min-width: 0;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--obs-ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.obs-trace-row.is-selected .obs-trace-row__name {
-  font-weight: 600;
-}
-
-.obs-trace-row__dur {
-  font-size: 12px;
-  font-family: var(--obs-mono);
-  color: var(--obs-ink-2);
-  font-variant-numeric: tabular-nums;
-  flex: none;
-}
-
-.obs-trace-row__line2 {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding-left: 14px;
-}
-
-.obs-trace-row__sub {
-  font-size: 11px;
-  color: var(--obs-ink-3);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-
 .obs-tag {
   display: inline-flex;
   align-items: center;
@@ -290,15 +198,6 @@
   align-items: center;
   gap: 7px;
   min-width: 0;
-}
-
-.obs-span-name strong {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--obs-ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .obs-kind {
@@ -517,16 +416,8 @@
   .obs-io-grid { grid-template-columns: minmax(0, 1fr); }
   .obs-waterfall-pane .obs-col-head { flex-wrap: wrap; }
   .obs-waterfall-pane .obs-col-head__title { flex-basis: 100%; }
-  .obs-workbench__split { flex-basis: 590px; }
 }
 @container observation (max-width: 800px) {
-  .obs-workbench__split {
-    flex: none;
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto auto;
-  }
-  .obs-trace-col { max-height: 264px; }
-  .obs-trace-col .obs-col-scroll,
   .obs-detail-area .obs-col-scroll { flex: auto; }
   .obs-detail-area { grid-template-rows: auto auto; }
   .obs-timeline { max-height: 320px; }

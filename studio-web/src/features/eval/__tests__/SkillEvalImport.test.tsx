@@ -86,9 +86,10 @@ it('固定发布版本，导入并填写功能用例期间不保存也不执行'
   await mount();
   expect(requests).toContain(versionPath);
   expect(requests).not.toContain('/api/skill-workspaces/' + id);
-  const dialog = document.querySelector('[role="dialog"]')!;
+  const dialog = document.querySelector('.evalc-skill-editor')!;
   expect(dialog.textContent).toContain('金额检查 · v3');
-  expect(dialog.textContent).toContain('离线模拟');
+  expect(dialog.textContent).toContain('脚本评测');
+  expect(document.querySelector('[role=dialog]')).toBeNull();
   expect(dialog.querySelector<HTMLTextAreaElement>('#sk-md')?.value).toBe(markdown);
   expect(dialog.querySelector<HTMLTextAreaElement>('#sk-md')?.readOnly).toBe(true);
   expect(writes).toHaveLength(0);
@@ -100,13 +101,13 @@ it('固定发布版本，导入并填写功能用例期间不保存也不执行'
   expect(writes[0].body.skill).not.toHaveProperty('skill_type');
   expect(writes[0].body.skill).not.toHaveProperty('entrypoint');
   expect(writes[0]).toMatchObject({url:'/api/eval/v1/skills/suites',body:{
-    skill:{skill_id:id,name:release.name,skill_markdown:markdown},
+    skill:{skill_id:id,name:release.name,skill_markdown:markdown,published_version:'3',content_digest:digest},
     benchmark_cases:[{prompt:'订单金额为 -1',expected_assertions:['拒绝','金额,负值']}],
   }});
   await flush();
   expect(host.textContent).toContain('当前评测集有 1 个功能用例');
   expect(writes).toHaveLength(1);
-  await flush(()=>button('运行 Skills 评测').click());
+  await flush(()=>button('运行离线评测').click());
   expect(writes[1]).toMatchObject({url:'/api/eval/v1/skills/runs',body:{suite_id:'suite',run_benchmark:true}});
 });
 
@@ -117,7 +118,7 @@ it.each([
 ])('拒绝无效版本入口 %s',async url => {
   await mount(url);
   expect(requests.filter(p=>p.includes('/versions/'))).toHaveLength(0);
-  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(document.querySelector('.evalc-skill-editor')).toBeNull();
   expect(host.textContent).toContain('Skill 来源参数无效');
   expect(writes).toHaveLength(0);
 });
@@ -127,7 +128,7 @@ it.each([{id:'different'},{version:'4'},{contentDigest:'f'.repeat(64)},{readOnly
     read = async () => Response.json({...release,...changed});
     await mount();
     expect(host.textContent).toContain('无法导入');
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.querySelector('.evalc-skill-editor')).toBeNull();
     expect(requests).not.toContain('/api/skill-workspaces/' + id);
     expect(writes).toHaveLength(0);
   }
@@ -135,9 +136,9 @@ it.each([{id:'different'},{version:'4'},{contentDigest:'f'.repeat(64)},{readOnly
 
 it('已修改的 Skill 可仅凭固定版本号导入，空白功能用例不会被静默丢弃',async () => {
   await mount(href.split('&skillDigest=')[0]);
-  expect(document.querySelector('[role="dialog"]')?.textContent).toContain('金额检查 · v3');
+  expect(document.querySelector('.evalc-skill-editor')?.textContent).toContain('金额检查 · v3');
   await flush(() => button('保存 Skills 评测集').click());
-  expect(document.querySelector('[role="dialog"] [role="alert"]')?.textContent).toContain('输入和预期结果');
+  expect(document.querySelector('.evalc-skill-editor [role="alert"]')?.textContent).toContain('输入和预期结果');
   expect(writes).toHaveLength(0);
 });
 
@@ -151,7 +152,7 @@ it('评测中心手动导入只列已发布版本，不会导入在改草稿',as
   await flush();
   expect(requests).toContain(versionPath);
   expect(requests).not.toContain('/api/skill-workspaces/' + id);
-  expect(document.querySelector('[role="dialog"]')?.textContent).toContain('金额检查 · v3');
+  expect(document.querySelector('.evalc-skill-editor')?.textContent).toContain('金额检查 · v3');
   expect(writes).toHaveLength(0);
 });
 
@@ -174,14 +175,14 @@ it('同页导航丢弃过期响应，重新进入时可导入，取消后切换�
   await flush(()=>commitStudioLocation('/evaluations?mode=skills'));
   expect(signal.aborted).toBe(true);
   await flush(()=>resolve(Response.json(release)));
-  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(document.querySelector('.evalc-skill-editor')).toBeNull();
   read = async () => Response.json(release);
   await flush(()=>commitStudioLocation(href));
   await flush();
   await flush(()=>button('取消').click());
   await flush(()=>button('智能体评测').click());
-  await flush(()=>button('Skills 评测').click());
+  await flush(()=>button('Skill 评测').click());
   expect(requests.filter(p=>p===versionPath)).toHaveLength(2);
-  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(document.querySelector('.evalc-skill-editor')).toBeNull();
   expect(writes).toHaveLength(0);
 });

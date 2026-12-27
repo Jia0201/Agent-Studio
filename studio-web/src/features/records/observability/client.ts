@@ -1,3 +1,5 @@
+import type { AgentApplicationPage } from '@agent-studio/contracts/legacy/agent/applications';
+import { api, ApiError } from '@/shared/api/client';
 import { obsFetch, serviceId } from '@/shared/api/workbenchServices';
 import { mineEvalSuiteFromTraces } from '@/features/agents/eval/client';
 
@@ -111,6 +113,16 @@ export interface OtelTraceDetail {
   anomalies: OtelAnomaly[];
 }
 
+export type ObservedAgent = {
+  agent_id: string | null;
+  agent_name: string | null;
+  calls: number | null;
+  errors: number | null;
+  llm_calls: number | null;
+  tool_calls: number | null;
+  last_seen_ms: number | null;
+};
+
 export interface OtelOverviewMetrics {
   generated_at_ms: number;
   total_traces: number;
@@ -147,27 +159,72 @@ export interface OtelOverviewMetrics {
   }>;
 }
 
-export function fetchOtelOverview() {
-  return obsFetch<OtelOverviewMetrics>('/v1/metrics/overview');
+type Page<T> = {items: T[]; total: number};
+export type CallRow = Pick<OtelTraceSummary, 'trace_id' | 'session_id' | 'agent_id' | 'agent_name' |
+  'input_preview' | 'root_span_name' | 'start_time_ms' | 'duration_ms' | 'span_count' | 'status' | 'anomaly_count'>;
+
+export function fetchOtelOverview(signal?: AbortSignal) {
+  return obsFetch<OtelOverviewMetrics>('/v1/metrics/overview', signal);
 }
 
-export function fetchOtelTraces(params: {
+function missingRoute(error: unknown) {
+  return error instanceof ApiError && error.status === 404 && error.code === 'OBSERVABILITY_ROUTE_NOT_FOUND';
+}
+
+export async function observationAgents(page: number, size: number, search: string, signal: AbortSignal) {
+  const params = new URLSearchParams({limit: String(size), offset: String((page - 1) * size)});
+  if (search) params.set('q', search);
+  try {
+    return await obsFetch<Page<ObservedAgent>>('/v1/agents?' + params, signal);
+  } catch (error) {
+    // During a rolling upgrade the old platform can still page its own directory.
+    // Do not fetch traces or infer counts from a partial list.
+    if (!missingRoute(error) || signal.aborted) throw error;
+    const query = new URLSearchParams({page: String(page), pageSize: String(size), sort: 'updated', source: 'native'});
+    if (search) query.set('search', search);
+    const result = await api<AgentApplicationPage>('/agent-applications?' + query, {signal});
+    return {total: result.total, items: result.items.map(({id, name}): ObservedAgent => ({
+      agent_id: id, agent_name: name, calls: null, errors: null, llm_calls: null, tool_calls: null, last_seen_ms: null,
+    }))};
+  }
+}
+
+type TraceFilters = {
   q?: string;
   status?: string;
   hasAnomalies?: boolean;
-}) {
+  agentId?: string | null;
+  limit?: number;
+  offset?: number;
+};
+
+function filters(params: TraceFilters) {
   const query = new URLSearchParams();
+  if (params.agentId === null) query.set('missing_agent', 'true');
+  else if (params.agentId) query.set('agent_id', params.agentId);
   if (params.q) query.set('q', params.q);
   if (params.status && params.status !== 'all') query.set('status', params.status);
   if (params.hasAnomalies) query.set('has_anomalies', 'true');
-  const qs = query.toString();
-  return obsFetch<{ items: OtelTraceSummary[]; total: number }>(
-    `/v1/traces${qs ? `?${qs}` : ''}`
-  );
+  if (params.limit !== undefined) query.set('limit', String(params.limit));
+  if (params.offset !== undefined) query.set('offset', String(params.offset));
+  return query.size ? '?' + query : '';
 }
 
-export function fetchOtelTraceDetail(traceId: string) {
-  return obsFetch<OtelTraceDetail>(`/v1/traces/${serviceId(traceId)}`);
+export function fetchOtelTraces(params: TraceFilters, signal?: AbortSignal) {
+  return obsFetch<Page<OtelTraceSummary>>('/v1/traces' + filters(params), signal);
+}
+
+export async function fetchObservationCalls(params: TraceFilters, signal: AbortSignal): Promise<Page<CallRow>> {
+  try {
+    return await obsFetch<Page<CallRow>>('/v1/calls' + filters(params), signal);
+  } catch (error) {
+    if (!missingRoute(error) || signal.aborted) throw error;
+    return fetchOtelTraces(params, signal);
+  }
+}
+
+export function fetchOtelTraceDetail(traceId: string, signal?: AbortSignal) {
+  return obsFetch<OtelTraceDetail>(`/v1/traces/${serviceId(traceId)}`, signal);
 }
 
 export async function promoteTraceToEvalSuite(params: {

@@ -38,7 +38,7 @@ beforeEach(() => {
     const body=JSON.parse(String(init.body));
     writes.push({url,headers:new Headers(init.headers),body});
     if (url==='/api/eval/v1/generations' && lostGeneration) throw new TypeError('connection interrupted');
-    if (url==='/api/eval/v1/generations') return Response.json({run_id:'run',
+    if (url==='/api/eval/v1/generations') return Response.json({run_id:'run-'+body.stage,
       items: badResponse ? [{...sample, input:''}] : body.stage==='seed' ? [sample] : [
         body.seeds[0], {input:'空订单号呢？',expected_text:'',rubrics:['给出参数示例']},
       ]});
@@ -88,23 +88,48 @@ it('本地提取接口文档，使用人工修正的种子扩写，去重后仅�
     criteria:'按接口文档回答',materials:[{name:'接口.md',content:'GET /orders'}]});
   expect(writes[0].body).not.toHaveProperty('confirmed_seeds');
   await fill('种子 1 参考答案','订单未找到');
+  await fill('扩写数量','1');
+  expect(document.querySelector('[aria-current="step"]')?.textContent).toContain('种子集');
+  expect(document.querySelector<HTMLTextAreaElement>('[aria-label="种子 1 参考答案"]')?.value).toBe('订单未找到');
+  expect(writes).toHaveLength(1);
   await fill('扩写数量','2');
   await click('扩写测试集');
   expect(writes[1].body).toMatchObject({stage:'expand',confirmed_seeds:true,seeds:[{...sample,expected_text:'订单未找到'}]});
+  expect(writes[0].body.conversation_id).toMatch(/^[0-9a-f-]{36}$/);
+  expect(writes[1].body.conversation_id).toBe(writes[0].body.conversation_id);
+  expect(writes[1].headers.get('Idempotency-Key')).not.toBe(writes[0].headers.get('Idempotency-Key'));
   await click('人工确认');
   expect(writes).toHaveLength(2);
   expect(document.body.textContent).toContain('空订单号呢？');
+  const history = document.querySelector('[aria-label="生成助手执行记录"]')!;
+  expect(history.textContent).toContain('run-seed');
+  expect(history.textContent).toContain('run-expand');
+  expect(history.textContent).toContain('已确认种子 1 条');
+  expect(history.textContent).toContain('跳过重复 1 条');
+  expect(history.textContent).not.toContain('GET /orders');
   await click('确认并生效');
   expect(writes.map(w=>w.url)).toEqual(['/api/eval/v1/generations','/api/eval/v1/generations','/api/eval/v1/suites','/api/eval/v1/approvals']);
   expect(writes[2].body).toMatchObject({application_id:'app',evaluation_plan:{scenario:'订单查询',seeds:[{...sample,expected_text:'订单未找到'}]}});
   expect(writes[2].body.cases).toHaveLength(2);
   expect(JSON.stringify(writes[2].body)).not.toContain('GET /orders');
+  expect(writes[2].body).toMatchObject({cases:[{tags:expect.arrayContaining(['generation:run-seed'])},{tags:expect.arrayContaining(['generation:run-expand'])}]});
+  expect(writes[2].body).not.toHaveProperty('conversation_id');
   expect(writes[3].body).toEqual({suite_id:'suite-a',suite_version_id:'ver-new'});
   for (const write of writes) {
     expect(write.headers.get('Idempotency-Key')).toBeTruthy();
     expect(write.headers.get('X-Studio-Request')).toBe('1');
   }
   expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({version_id:'ver-new'}));
+});
+
+it('重新打开编制向导后不复用前一轮业务会话',async ()=>{
+  await mount();
+  await click('生成种子问题');
+  await flush(()=>root.render(null));
+  await mount();
+  await click('生成种子问题');
+  expect(writes).toHaveLength(2);
+  expect(writes[1].body.conversation_id).not.toBe(writes[0].body.conversation_id);
 });
 
 it('新建时只有种子不能进入确认，补充独立测试用例后可以继续',async ()=>{

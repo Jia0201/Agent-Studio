@@ -1,83 +1,77 @@
-import { useId } from 'react';
-import { Bot, Cpu, GitBranch, MessageSquare, Wrench } from 'lucide-react';
+import { useEffect, useRef } from 'react';
+import { Bot, CornerDownLeft, MessageSquare } from 'lucide-react';
 import type { TraceNode } from '@/entries/java/evidence';
-import { debugDuration, debugModel, type DebugGraph } from './debugPresentation';
+import { debugDuration, type DebugGraph } from './debugPresentation';
+import { agentName, cycleCount, resultState, stagesFor, type SelectStep } from './debugStages';
+import './debug-flow.css';
 
-const icons = { agent: Bot, model: Cpu, tool: Wrench, output: MessageSquare };
-const kinds = { agent: '智能体', model: '模型', tool: '工具', output: '回复' };
-const width = 164;
-const height = 56;
-const columnGap = 54;
-const rowGap = 16;
-const inset = 20;
+type Hop = { node: TraceNode; title: string; meta?: string; stage?: string; from?: number; depth: number };
 
-export function DebugExecutionGraph({
-  graph, selected, onSelect,
-}: {
-  graph: DebugGraph;
-  selected: string;
-  onSelect: (key: string) => void;
+// Each edge starts at the agent that made the delegation, even for nested or parallel calls.
+function handoffs(graph: DebugGraph) {
+  const {root, final} = graph;
+  const hops: Hop[] = [{node:root, title:'主智能体', depth:0}];
+  const seen = new Set([root.id]);
+  function visit(owner: TraceNode, at: number, depth: number) {
+    let current = at;
+    for (const step of stagesFor(graph,owner)) {
+      const child = step.child;
+      if (!child || seen.has(child.id)) continue;
+      seen.add(child.id);
+      const state = resultState(child);
+      const count = cycleCount(stagesFor(graph,child));
+      const meta = [state !== '已返回' ? state : count?.includes('ReAct') ? count : undefined, debugDuration(child)];
+      hops.push({node:child, title:agentName(child), meta:meta.filter(Boolean).join(' · '), from:current, depth:depth+1});
+      const tail = visit(child,hops.length-1,depth+1);
+      const next = graph.returns.get(child.id);
+      if (next) {
+        hops.push({node:owner, title:owner === root ? '交回主智能体' : '交回' + agentName(owner),
+          stage:next.node.id, from:tail, depth});
+        current = hops.length - 1;
+      }
+    }
+    return current;
+  }
+  const tail = visit(root,0,0);
+  if (final) hops.push({node:final,title:'最终回复',from:tail,depth:0});
+  return hops;
+}
+
+const pitch = 204, width = 152, height = 56, lane = 68;
+function Edge({from, to, hops}: {from:number; to:number; hops:Hop[]}) {
+  const x = from*pitch + width, y = hops[from].depth*lane + height/2;
+  const end = to*pitch - 4, row = hops[to].depth*lane + height/2;
+  return <path className="od-edge" d={`M${x} ${y} C${x+28} ${y} ${end-28} ${row} ${end} ${row} m-6 -4 l6 4 -6 4`}/>;
+}
+
+export function DebugExecutionGraph({graph, selected, stage, onSelect}: {
+  graph: DebugGraph; selected: TraceNode; stage?: string; onSelect: SelectStep;
 }) {
-  const arrowId = useId();
-  const maxRows = Math.max(1, ...graph.columns.map(column => column.length));
-  const innerHeight = maxRows * (height + rowGap) - rowGap;
-  const points = new Map<string, { x: number; y: number }>();
-
-  graph.columns.forEach((column, level) => {
-    const offset = (innerHeight - (column.length * (height + rowGap) - rowGap)) / 2;
-    column.forEach((node, row) => points.set(node.id, {
-      x: inset + level * (width + columnGap),
-      y: inset + offset + row * (height + rowGap),
-    }));
-  });
-
-  return (
-    <div className="od-graph-scroll" role="region" aria-label="可滚动的链路执行图" tabIndex={0}>
-      <div className="od-graph" style={{
-        width: inset * 2 + graph.columns.length * (width + columnGap) - columnGap,
-        height: inset * 2 + innerHeight,
-      }}>
-        <svg className="od-graph__edges" aria-hidden="true" width="100%" height="100%">
-          <defs>
-            <marker id={arrowId} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
-              <path d="M1 1 L7 4 L1 7" fill="none" stroke="context-stroke" />
-            </marker>
-          </defs>
-          {graph.edges.map(({ from, to }) => {
-            const source = points.get(from), target = points.get(to);
-            if (!source || !target || target.x <= source.x) return null;
-            const x1 = source.x + width, x2 = target.x - 3, mid = (x1 + x2) / 2;
-            const y1 = source.y + height / 2, y2 = target.y + height / 2;
-            return <path key={from + '>' + to} d={`M ${x1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}`}
-              className={selected === from || selected === to ? 'od-edge od-edge--active' : 'od-edge'}
-              markerEnd={`url(#${arrowId})`} />;
-          })}
-        </svg>
-        {graph.nodes.map(node => {
-          const point = points.get(node.id);
-          if (!point) return null;
-          const kind = node.kind as keyof typeof icons;
-          const Icon = icons[kind] ?? GitBranch;
-          const duration = debugDuration(node);
-          return <button
-            key={node.id}
-            type="button"
-            className="od-graph-node"
-            data-kind={node.kind}
-            aria-pressed={selected === node.id}
-            title={node.label}
-            onClick={() => onSelect(node.id)}
-            style={{ left: point.x, top: point.y, width, height }}
-          >
-            <span className="od-node-icon"><Icon size={16} aria-hidden="true" /></span>
-            <span className="od-node-text">
-              <strong>{kind === 'model' ? debugModel(node) ?? node.label : node.label}</strong>
-              <small>{graph.root.id === node.id ? '入口' : kinds[kind] ?? '执行记录'}
-                {duration ? ' · ' + duration : ''}</small>
-            </span>
-          </button>;
-        })}
-      </div>
+  const path = useRef<HTMLDivElement>(null);
+  const hops = handoffs(graph);
+  const targetStep = stage && hops.some(h => h.node === selected && h.stage === stage) ? stage : undefined;
+  const active = hops.findIndex(hop => hop.node === selected && hop.stage === targetStep);
+  useEffect(() => {
+    const row = path.current, button = row?.querySelector<HTMLElement>('[aria-pressed=true]');
+    if (!row || !button) return;
+    const bounds = row.getBoundingClientRect(), selectedBounds = button.getBoundingClientRect();
+    if (selectedBounds.right > bounds.right || selectedBounds.left < bounds.left)
+      row.scrollLeft += selectedBounds.left - bounds.left - (bounds.width - selectedBounds.width) / 2;
+  }, [active,graph]);
+  return <div ref={path} className="od-graph-scroll" role="group" aria-label="智能体交接">
+    <div className="od-graph" style={{width:(hops.length-1)*pitch+width, height:height+lane*Math.max(...hops.map(h=>h.depth))}}>
+      <svg className="od-edges" aria-hidden="true">
+        {hops.map(({from},i) => from !== undefined && <Edge key={i} from={from} to={i} hops={hops}/>)}
+      </svg>
+      {hops.map(({node,stage:target,title,meta,depth},i) => {
+        const Icon = target ? CornerDownLeft : node === graph.final ? MessageSquare : Bot;
+        return <button key={node.id + '/' + (target ?? '')} type="button" className="od-graph-node"
+          style={{left:i*pitch, top:depth*lane, width, height}} data-kind={node.kind} title={title}
+          aria-pressed={active === i} onClick={() => onSelect(node.id,target)}>
+          <span className="od-node-icon"><Icon size={16} aria-hidden="true"/></span>
+          <span className="od-node-text"><strong>{title}</strong>{meta && <small>{meta}</small>}</span>
+        </button>;
+      })}
     </div>
-  );
+  </div>;
 }

@@ -83,13 +83,13 @@ async function click(label:string) {
 it('切换评测集和历史实验时联动用例、报告和复核目标', async ()=>{
   await mount();
   expect(host.textContent).toContain('候选输出0');
-  await click('新建样例');
+  await choose('评测集','新建样例 · v1 · 1 条');
   expect(host.textContent).not.toContain('候选输出0');
-  expect(host.querySelector('a[download]')?.getAttribute('href')).toContain('suite-2');
-  await click('实验 (');
-  await click('订单实验');
+  expect(host.querySelector('a[download]')).toBeNull();
+  expect(host.querySelector('.evalc-preview')).toBeNull();
+  await choose('评测集','订单样例 · v1 · 1 条');
   expect(host.textContent).toContain('候选输出0');
-  expect(host.querySelector('a[download]')?.getAttribute('href')).toContain('suite-1');
+  expect(host.querySelector('button[aria-label="评测记录"]')?.textContent).toContain('订单实验');
 });
 
 it('还原同版本自动截短的题目，单一判定保留一致率并解释 κ 不可用', async ()=>{
@@ -155,10 +155,11 @@ const version = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const deployment = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const otherVersion = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 
-function wireMachine(options:{approved?:boolean; noModel?:boolean; noVersion?:boolean; status?:'running'|'unknown'|'timeout'|'mismatch'|'failed'}={}) {
+function wireMachine(options:{context?:boolean;approved?:boolean; noModel?:boolean; noVersion?:boolean; status?:'running'|'unknown'|'timeout'|'mismatch'|'failed'}={}) {
   let requestId = '';
   let done = false;
-  const plan = {scenario:'订单查询',criteria:'按接口说明状态',threshold:0.7,seeds:suite.cases};
+  const rows=options.context ? suite.cases.map(c=>({...c,context_queries:['上次退货','第二个订单']})) : suite.cases;
+  const plan = {scenario:'订单查询',criteria:'按接口说明状态',threshold:0.7,seeds:rows};
   const report = {...experiment,runner:'studio_platform',judge_deployment_id:deployment,candidate_version_id:version,
     trial_results:experiment.trial_results.map(t=>({...t,judge_run_id:'judge-1',grader_results:[
       {grader_name:'助手',grader_type:'llm_rubric',judge_mode:'evaluation_agent',tier:'model',threshold:0.7,
@@ -186,7 +187,7 @@ function wireMachine(options:{approved?:boolean; noModel?:boolean; noVersion?:bo
     if (path.endsWith('/versions')) return Response.json({items:options.noVersion ? [] : [
       {id:'release-1',applicationVersionId:version,version:3},{id:otherVersion,version:1},
     ]});
-    if (path.endsWith('/suites')) return Response.json({items:[{...suite,evaluation_plan:plan}]});
+    if (path.endsWith('/suites')) return Response.json({items:[{...suite,cases:rows,evaluation_plan:plan}]});
     if (path.endsWith('/experiments')) return Response.json({items:done ? [report]:[]});
     if (path.endsWith('/reviews')) return Response.json({items:[],calibration:{count:0}});
     if (path.endsWith('/model-default')) return Response.json({deploymentId:deployment,
@@ -213,6 +214,18 @@ it.each([{approved:false},{noModel:true},{noVersion:true}])('缺失机评前置�
   await flush();
   expect(runButton().disabled).toBe(true);
   expect(writes).toHaveLength(0);
+});
+
+it.each([true,false])('上下文连续提问 %s，确认消息数与独立评测次数分开计算',async enabled=>{
+  wireMachine({context:true,status:'unknown'});
+  await mount();await flush();
+  if(!enabled) await choose('上下文','只发最终问题');
+  await choose('重复次数','2 轮');
+  await click('运行评测');
+  const turns=enabled?6:2;
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain('智能体执行 '+turns+' 次，评测助手机评 2 次');
+  await click('确认运行');
+  expect(writes[0].body).toMatchObject({confirmed_run_count:2,confirmed_turn_count:turns,context_mode:enabled?'continue':'single'});
 });
 
 it('真实机评固定已确认版本、基线和模型，仅提交一次，轮询后显示评分理由',async()=>{
@@ -292,13 +305,17 @@ it('切换到离线模拟时不提交模型或平台版本',async()=>{
 it('用例目录区分综合状态与每轮助手判定，忽略基线，点击复核轮次定位对应输出', async () => {
   const original=vi.mocked(fetch).getMockImplementation()!;
   const results = ['good_case','review_required','not_meaningful','bad_case'].map((label,i) => ({
-    ...experiment.trial_results[0],trial_index:i,transcript:{output_text:'第'+(i+1)+'轮候选回答',tool_calls:[]},
+    ...experiment.trial_results[0],trial_index:i,judge_run_id:'judge-'+i,
+    transcript:{run_id:'target-'+i, output_text:'第'+(i+1)+'轮候选回答',tool_calls:[]},
     grader_results:[{grader_name:'助手',grader_type:'llm_rubric',judge_mode:'evaluation_agent',tier:'model',
       threshold:0.7,score:i===0 ? 0.8 : 0.3,label,needs_review:i===1 || i===2,meaningful:i!==2,passed:i===0,explanation:'机评依据'}],
   }));
   const report={...experiment,runner:'studio_platform',trials:4,
     case_stats:[{...experiment.case_stats[0],trials:4,pass_power_k:{'4':0.1}}],
-    trial_results:[{...results[3],version_label:'baseline',trial_index:0},...results]};
+    trial_results:[{...results[3],version_label:'baseline',trial_index:0, judge_run_id:'baseline-judge',
+      transcript:{run_id:'baseline-run',output_text:'基线回答',tool_calls:[
+        {name:'lookup',arguments:{input:'private-argument'}},{name:'confirm',arguments:{}},
+      ]}},...results]};
   vi.mocked(fetch).mockImplementation((url,init) => {
     if (String(url).includes('/v1/experiments')) return Promise.resolve(Response.json({items:[report]}));
     if (String(url).includes('/reviews') && init?.method === 'GET' && writes.length) {
@@ -318,7 +335,15 @@ it('用例目录区分综合状态与每轮助手判定，忽略基线，点击�
   const counts = host.querySelector('[aria-label="候选机评判定分布"]')!;
   expect([...counts.querySelectorAll('.obs-pill')].map(el=>el.textContent))
     .toEqual(['优质回答 1','不合格回答 1','建议人工复核 1','无评测意义 1']);
+  const baseline = host.querySelector('[aria-label="基线执行记录"]')!;
+  expect(baseline.textContent).toContain('baseline-run');
+  expect(baseline.textContent).toContain('lookup → confirm');
+  expect(baseline.textContent).toContain('baseline-judge');
+  expect(host.textContent).not.toContain('private-argument');
   await flush(()=>decisions[1].click());
+  expect(host.querySelector('[aria-label="基线执行记录"]')).toBeNull();
+  expect(host.querySelector('[aria-label="候选执行记录"]')?.textContent).toContain('target-1');
+  expect(host.querySelector('[aria-label="候选执行记录"]')?.textContent).toContain('judge-1');
   expect(host.textContent).toContain('第2轮候选回答');
   expect(decisions[1].getAttribute('aria-pressed')).toBe('true');
   await click('人工不通过');

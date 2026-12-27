@@ -1,3 +1,6 @@
+import { useRows, type Navigate } from './useEvaluationDirectory';
+import { useCasePage, PasteCases } from './CaseRows';
+import { formatDate } from '@/shared/api/client';
 import { defaultPageSize, DirectoryPagination } from '@/shared/ui/DirectoryPagination';
 import { workbenchScope } from '@/shared/api/workbenchServices';
 import { useEffect, useState } from 'react';
@@ -5,14 +8,14 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowUpRight,
   CheckCircle2,
-  ChartNoAxesColumn,
+  Search,
   FileCode2,
   Play,
   Plus,
   ShieldAlert,
   Sparkles,
 } from 'lucide-react';
-import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Select, StudioQueryError } from '@/shared/ui';
+import { Button, Input, Select, StudioQueryError } from '@/shared/ui';
 import { errorText } from '@/shared/api/client';
 import { useEditorGuard } from '@/features/studio/useNavigationGuard';
 import { clientUuid } from '@/shared/lib/uuid';
@@ -35,6 +38,8 @@ import {
 interface DraftSkillSuite {
   id?: string;
   sourceLabel?: string;
+  published_version?: string;
+  content_digest?: string;
   name: string;
   description: string;
   skill_id?: string | null;
@@ -73,11 +78,13 @@ function defaultDraft(): DraftSkillSuite {
 }
 
 export function SkillEvalPanel({
-  source,
+  source, create, navigate,
   selectedSuiteId,
   onSelectSuiteId,
   onHref,
 }: {
+  create?:boolean;
+  navigate?:Navigate;
   source?: SkillEvalSource | 'invalid' | null;
   selectedSuiteId: string;
   onSelectSuiteId: (id: string) => void;
@@ -85,11 +92,12 @@ export function SkillEvalPanel({
 }) {
   const queryClient = useQueryClient();
   const scope = workbenchScope(queryClient);
-  const [railTab, setRailTab] = useState<'suites' | 'runs'>('suites');
   const [selectedRunId, setSelectedRunId] = useState('');
   const [preferredTab, setReportTab] = useState<'triggers' | 'benchmark' | 'audit'>('triggers');
   const [trials, setTrials] = useState(3);
-  const [editor, setEditor] = useState<DraftSkillSuite | null>(null);
+  const [editor, setEditor] = useState<DraftSkillSuite | null>(()=>create ? defaultDraft() : null);
+  const benchmarks=useCasePage(editor?.benchmark_cases.length??0,'功能用例');
+  const triggers=useCasePage(editor?.trigger_queries.length??0,'触发样例');
   const [quickAudit, setQuickAudit] = useState<SkillAuditReport | null>(null);
   const [selectedBenchCaseId, setSelectedBenchCaseId] = useState('');
   const [busy, setBusy] = useState(false);
@@ -127,6 +135,8 @@ export function SkillEvalPanel({
       setDirty(false);
       setError('');
       setEditor(null);
+      if(create) navigate?.({mode:'skill-sets'},true);
+      else if (source) navigate?.({mode:'skills'},true);
     });
   }
 
@@ -157,13 +167,22 @@ export function SkillEvalPanel({
       if (platformPage > lastPage) setPlatformPage(lastPage);
     }
   }, [platformSkills.data, platformPage, platformPageSize]);
-  const suiteList = suites.data?.items ?? [];
-  const runList = runs.data?.items ?? [];
+  const suiteList = suites.isSuccess ? suites.data.items : [];
+  const runList = runs.isSuccess ? runs.data.items : [];
   const activeSuite: SkillEvalSuiteRecord | undefined =
     selectedSuiteId ? suiteList.find((s) => s.id === selectedSuiteId) : suiteList[0];
+  const group=(s:SkillEvalSuiteRecord)=>s.skill.skill_id || s.skill.name;
+  const groups=new Map<string,SkillEvalSuiteRecord[]>();
+  for(const suite of suiteList){
+    const key=group(suite);
+    const members=groups.get(key)??[];
+    members.push(suite); groups.set(key,members);
+  }
+  const rail=useRows([...groups.values()],items=>items.map(s=>s.name+' '+s.skill.name).join(' '));
+  const history=activeSuite?runList.filter(r=>r.suite_id===activeSuite.id):[];
   const activeRun: SkillEvalRunRecord | undefined = selectedRunId
-    ? runList.find((r) => r.id === selectedRunId)
-    : activeSuite && runList.find((r) => r.suite_id === activeSuite.id);
+    ? history.find((r) => r.id === selectedRunId)
+    : activeSuite && history.find((r) => r.suite_revision === activeSuite.revision);
 
   function selectSuite(id: string) {
     setNotice('');
@@ -172,7 +191,7 @@ export function SkillEvalPanel({
     setSelectedRunId('');
     setQuickAudit(null);
     setSelectedBenchCaseId('');
-    setRailTab('suites');
+
   }
 
   const refresh = async () => {
@@ -203,6 +222,9 @@ export function SkillEvalPanel({
       name: suite.name,
       description: suite.description,
       skill_id: suite.skill.skill_id,
+      published_version: suite.skill.published_version,
+      content_digest: suite.skill.content_digest,
+      sourceLabel: suite.skill.published_version ? suite.skill.name+' · v'+suite.skill.published_version : undefined,
       skill_name: suite.skill.name,
       skill_description: suite.skill.description,
       skill_markdown: suite.skill.skill_markdown,
@@ -220,6 +242,9 @@ export function SkillEvalPanel({
     }
     const cases = editor.benchmark_cases.map(c => ({
       ...c,
+      rubrics:c.rubrics.map(v=>v.trim()).filter(Boolean),
+      forbidden_patterns:c.forbidden_patterns.map(v=>v.trim()).filter(Boolean),
+      expected_files:c.expected_files.map(v=>v.trim()).filter(Boolean),
       expected_assertions: c.expected_assertions.map(value => value.trim()).filter(Boolean),
     }));
     if (editor.sourceLabel && cases.some(c => !c.prompt.trim() || !c.expected_assertions.length)) {
@@ -235,6 +260,8 @@ export function SkillEvalPanel({
           description: editor.description.trim(),
           skill: {
             skill_id: editor.skill_id ?? null,
+            published_version: editor.published_version,
+            content_digest: editor.content_digest,
             name: editor.skill_name.trim(),
             description: editor.skill_description.trim(),
             skill_markdown: editor.skill_markdown,
@@ -251,6 +278,7 @@ export function SkillEvalPanel({
       setEditor(null);
       setNotice(`已保存 Skills 评测集「${saved.name}」v${saved.revision}`);
       await refresh();
+      if(create || source) navigate?.({mode:'skills',suite:saved.id},true);
     } catch (cause) {
       setError(errorText(cause));
     } finally {
@@ -282,6 +310,7 @@ export function SkillEvalPanel({
     try {
       const result = await runSkillEval({
         suite_id: activeSuite.id,
+        revision: activeSuite.revision,
         trials,
         run_audit: true,
         run_triggers: true,
@@ -301,117 +330,213 @@ export function SkillEvalPanel({
     }
   };
 
-  const directory = railTab === 'suites' ? suites : runs;
   const shownAudit = quickAudit ?? activeRun?.audit ?? null;
+  const stageError = suites.error ?? runs.error;
   const available = { triggers: activeRun?.triggers, benchmark: activeRun?.benchmark, audit: shownAudit };
   const reportTab = available[preferredTab] ? preferredTab :
     available.triggers ? 'triggers' : available.benchmark ? 'benchmark' : 'audit';
   const benchCases = activeRun?.benchmark?.cases ?? [];
-  const inspectedBench =
-    benchCases.find((c) => c.case_id === selectedBenchCaseId) ?? benchCases[0];
+  const triggerPage=useCasePage(activeRun?.triggers?.items.length??0,'触发结果');
+  const benchPage=useCasePage(benchCases.length,'对比结果');
+  const visibleBench=benchCases.slice(benchPage.start,benchPage.end);
+  const inspectedBench=visibleBench.find(c=>c.case_id===selectedBenchCaseId) ?? visibleBench[0];
 
   if (pendingSource) {
     return <p className="evalc-stage" role="status">正在读取指定的 Skill 快照…</p>;
   }
 
+  if(editor) return <><main className="evalc-workpage evalc-dialog evalc-skill-editor">
+          <header><h1>{editor.id ? '编辑 Skill 评测集' : editor.sourceLabel ? '新建 Skill 功能评测' : '新建 Skill 评测集'}</h1></header>
+          <div className="evalc-note">
+            {editor?.sourceLabel && <strong>已发布版本　{editor.sourceLabel}</strong>}
+            　{editor.sourceLabel ? '脚本评测请填写 JSON 对象，保存后可在评测集内运行已批准的脚本。' : '文档快照用于离线对比。'}
+          </div>
+          <div className="as-test-editor__scroll evalc-dialog__scroll" onChangeCapture={() => setDirty(true)}>
+            {editor && (
+              <>
+                <div className="as-field">
+                  <label htmlFor="sk-suite-name">评测集名称</label>
+                  <input
+                    id="sk-suite-name"
+                    value={editor.name}
+                    onChange={(e) => setEditor({ ...editor, name: e.target.value })}
+                  />
+                </div>
+                <fieldset className="evalc-benchmarks">
+                  <legend>功能用例</legend>
+                  <PasteCases disabled={busy} columns="任务输入、预期关键词、流程要求（选填）" append={rows=>{
+                    const old=editor.benchmark_cases.filter(c=>c.prompt||c.expected_assertions.length);
+                    benchmarks.show(old.length);setDirty(true);
+                    setEditor({...editor,benchmark_cases:[...old,...rows.map(([prompt,term,flow],i)=>({
+                      ...defaultDraft().benchmark_cases[0],id:'bench_'+clientUuid(),name:'功能用例 '+(old.length+i+1),
+                      prompt,expected_assertions:[term],rubrics:flow?[flow]:[],
+                    }))]});
+                  }}/>
+                  {editor.benchmark_cases.slice(benchmarks.start,benchmarks.end).map((c, offset) => {
+                    const idx=benchmarks.start+offset;
+                    const update = (change: Partial<SkillBenchmarkCaseItem>) => setEditor({
+                      ...editor,
+                      benchmark_cases: editor.benchmark_cases.map((item, i) =>
+                        i === idx ? { ...item, ...change } : item
+                      ),
+                    });
+                    return <div className="evalc-benchmark" key={c.id}>
+                      <label>
+                        用例名称
+                        <input value={c.name} aria-label={`功能用例 ${idx + 1} 名称`}
+                          onChange={e => update({name: e.target.value})} />
+                      </label>
+                      <label>
+                        输入
+                        <textarea rows={3} value={c.prompt} aria-label={`功能用例 ${idx + 1} 输入`}
+                          placeholder="输入要验证的具体任务或样例数据"
+                          onChange={e => update({prompt: e.target.value})} />
+                      </label>
+                      <label>
+                        预期结果（每行一个应包含的要点）
+                        <textarea rows={3} value={c.expected_assertions.join('\n')}
+                          aria-label={`功能用例 ${idx + 1} 预期结果`}
+                          placeholder="填写预期输出中的关键词、字段或提示"
+                          onChange={e => update({expected_assertions: e.target.value.split('\n')})} />
+                      </label>
+                      {([['rubrics','流程要求'],['expected_files','预期文件'],['forbidden_patterns','禁止出现的内容']] as const).map(([field,label])=>
+                        <label key={field}>{label}（每行一条）<textarea rows={2} value={c[field].join('\n')}
+                          onChange={e=>update({[field]:e.target.value.split('\n')})}/></label>)}
+                      {editor.benchmark_cases.length > 1 && <Button size="sm" variant="ghost"
+                        onClick={() => {
+                          setDirty(true);
+                          setEditor({...editor,benchmark_cases:editor.benchmark_cases.filter((_,i) => i !== idx)});
+                        }}>移除用例</Button>}
+                    </div>;
+                  })}
+                  {benchmarks.controls}
+                  <Button variant="outline" size="sm" onClick={() => {
+                    benchmarks.show(editor.benchmark_cases.length);
+                    setDirty(true);
+                    setEditor({...editor,benchmark_cases:[...editor.benchmark_cases,{
+                      ...defaultDraft().benchmark_cases[0], id:'bench_' + clientUuid().slice(0,8),
+                      name:'功能用例 ' + (editor.benchmark_cases.length + 1),
+                    }]});
+                  }}><Plus/>添加功能用例</Button>
+                </fieldset>
+                <div className="as-field">
+                  <label htmlFor="sk-name">Skill 名称</label>
+                  <input
+                    id="sk-name"
+                    readOnly={!!editor.sourceLabel}
+                    value={editor.skill_name}
+                    onChange={(e) => setEditor({ ...editor, skill_name: e.target.value })}
+                  />
+                </div>
+                <div className="as-field">
+                  <label htmlFor="sk-desc">Skill 描述（触发判定依据）</label>
+                  <textarea
+                    id="sk-desc"
+                    readOnly={!!editor.sourceLabel}
+                    rows={2}
+                    value={editor.skill_description}
+                    onChange={(e) => setEditor({ ...editor, skill_description: e.target.value })}
+                  />
+                </div>
+                <div className="as-field">
+                  <label htmlFor="sk-md">SKILL.md 正文</label>
+                  <textarea
+                    id="sk-md"
+                    readOnly={!!editor.sourceLabel}
+                    rows={6}
+                    value={editor.skill_markdown}
+                    onChange={(e) => setEditor({ ...editor, skill_markdown: e.target.value })}
+                  />
+                </div>
+
+                <fieldset>
+                  <legend>触发准确率测试样例（Should-Trigger / Should-Not-Trigger）</legend>
+                  {editor.trigger_queries.slice(triggers.start,triggers.end).map((q, j) => {const idx=triggers.start+j;return (
+                    <div key={q.id} className="evalc-trigger-case">
+                      <input
+                        aria-label={`触发测试查询 ${idx + 1}`}
+                        value={q.query}
+                        placeholder="输入用户提问…"
+                        onChange={(e) =>
+                          setEditor({
+                            ...editor,
+                            trigger_queries: editor.trigger_queries.map((item, i) =>
+                              i === idx ? { ...item, query: e.target.value } : item
+                            ),
+                          })
+                        }
+                      />
+                      <Select
+                        aria-label="是否期望触发"
+                        value={q.should_trigger ? 'true' : 'false'}
+                        onValueChange={(v) => {
+                          setDirty(true);
+                          setEditor({
+                            ...editor,
+                            trigger_queries: editor.trigger_queries.map((item, i) =>
+                              i === idx ? { ...item, should_trigger: v === 'true' } : item
+                            ),
+                          });
+                        }}
+                      >
+                        <option value="true">应触发</option>
+                        <option value="false">不应触发</option>
+                      </Select>
+                    </div>
+                  );})}{triggers.controls}
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setDirty(true);triggers.show(editor.trigger_queries.length);
+                      setEditor({
+                        ...editor,
+                        trigger_queries: [
+                          ...editor.trigger_queries,
+                          {
+                            id: `tq_${clientUuid().slice(0, 6)}`,
+                            query: '',
+                            should_trigger: true,
+                            note: '',
+                          },
+                        ],
+                      });
+                    }}
+                  >
+                    <Plus /> 添加触发样例
+                  </Button>
+                </fieldset>
+
+              </>
+            )}
+          </div>
+          {error && <div role="alert" className="evalc-import-error">{error}</div>}
+          <footer className="as-inline-actions">
+            <Button variant="outline" disabled={busy} onClick={closeEditor}>取消</Button>
+            <Button disabled={busy} onClick={() => void handleSave()}>保存 Skills 评测集</Button>
+          </footer>
+  </main>{guard}</>;
   return (
     <div className="evalc-body">
-      {/* Left Rail */}
-      <aside className="evalc-panel" aria-label="Skills 评测目录">
-        <div className="evalc-panel__head">
-          <div className="obs-segmented" role="tablist" aria-label="Skills 评测目录切换">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={railTab === 'suites'}
-              className={railTab === 'suites' ? 'is-active' : ''}
-              onClick={() => setRailTab('suites')}
-            >
-              评测集 ({suites.data ? suiteList.length : '—'})
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={railTab === 'runs'}
-              className={railTab === 'runs' ? 'is-active' : ''}
-              onClick={() => setRailTab('runs')}
-            >
-              记录 ({runs.data ? runList.length : '—'})
-            </button>
-          </div>
-          <Button variant="ghost" disabled={busy} onClick={() => {setError(''); setEditor(defaultDraft());}}>
-            <Plus /> 新建
-          </Button>
-        </div>
-
+      <aside className="evalc-panel ev-rail" aria-label="Skill 列表">
+        <div className="evalc-row"><h2>Skill <span className="evalc-note">{groups.size}</span></h2><span className="evalc-spacer"/>
+          <Button variant="ghost" disabled={busy} onClick={()=>{setError('');setEditor(defaultDraft());}}><Plus/>新建</Button></div>
+        <label className="ev-search"><Search/><Input aria-label="搜索 Skill" placeholder="搜索 Skill 或评测集"
+          value={rail.term} onChange={e=>rail.search(e.target.value)}/></label>
         <div className="evalc-panel__scroll">
-          {!directory.data ? (
-            <p className="obs-empty-state" role="status">{directory.isError ? '目录读取失败，请刷新重试。' : '正在读取目录…'}</p>
-          ) : railTab === 'suites' ? (
-            suiteList.length > 0 ? (
-              suiteList.map((suite) => (
-                <button
-                  key={suite.id}
-                  type="button"
-                  className={`evalc-list-row ${activeSuite?.id === suite.id ? 'is-selected' : ''}`}
-                  aria-pressed={activeSuite?.id === suite.id}
-                  title={suite.name}
-                  onClick={() => selectSuite(suite.id)}
-                >
-                  <span className="evalc-icon evalc-icon--teal"><FileCode2 aria-hidden="true" /></span>
-                  <div className="evalc-list-row__top">
-                    <strong>{suite.name}</strong>
-                  </div>
-                  <div className="evalc-list-row__meta">
-                    <span>{suite.skill.name}</span>
-                    <span>{suite.trigger_queries.length} 触发样例</span>
-                    <span>{suite.benchmark_cases.length} 对比用例</span>
-                  </div>
-                </button>
-              ))
-            ) : (
-              <p className="obs-empty-state">暂无 Skills 评测集</p>
-            )
-          ) : runList.length > 0 ? (
-            runList.map((run) => (
-              <button
-                key={run.id}
-                title={run.skill_name}
-                aria-pressed={activeRun?.id === run.id}
-                type="button"
-                className={`evalc-list-row ${activeRun?.id === run.id ? 'is-selected' : ''}`}
-                onClick={() => {
-                  if (run.suite_id) onSelectSuiteId(run.suite_id);
-                  setSelectedRunId(run.id);
-                  setQuickAudit(null);
-                  setSelectedBenchCaseId('');
-                }}
-              >
-                <span className="evalc-icon"><ChartNoAxesColumn aria-hidden="true" /></span>
-                <div className="evalc-list-row__top">
-                  <strong>{run.skill_name}</strong>
-                  <span className={`obs-pill ${run.release_gate === 'pass' ? 'obs-pill--ok' : 'obs-pill--warn'}`}>
-                    {run.release_gate === 'pass' ? '通过' : '需复核'}
-                  </span>
-                </div>
-                <div className="evalc-list-row__meta">
-                  <span>综合 {(run.overall_score * 100).toFixed(0)}分</span>
-                  {run.triggers && <span>F1 {(run.triggers.f1 * 100).toFixed(0)}%</span>}
-                  {run.benchmark && (
-                    <span>
-                      增益 {run.benchmark.score_delta >= 0 ? '+' : ''}
-                      {(run.benchmark.score_delta * 100).toFixed(0)}%
-                    </span>
-                  )}
-                </div>
-              </button>
-            ))
-          ) : (
-            <div className="obs-empty-state">
-              <span>尚未运行 Skills 评测</span>
-            </div>
-          )}
+          {suites.isPending && <span role="status">读取中…</span>}
+          {suites.isSuccess && !rail.items.length && <p className="ev-blank">暂无匹配的 Skill</p>}
+          {rail.items.map(items=>{
+            const first=items[0];
+            const active=!!activeSuite && group(first)===group(activeSuite);
+            return <button key={group(first)} className={'evalc-list-row'+(active?' is-selected':'')}
+              disabled={busy} onClick={()=>selectSuite(first.id)} aria-pressed={active}>
+              <span className="evalc-icon evalc-icon--teal"><FileCode2/></span>
+              <span className="evalc-list-row__top"><strong>{first.skill.name}</strong></span>
+              <span className="evalc-list-row__meta">{items.length} 个评测集</span>
+            </button>;
+          })}
         </div>
+        {groups.size>defaultPageSize && <DirectoryPagination {...rail.paging} label="Skill"/>}
       </aside>
 
       {/* Right Stage */}
@@ -431,14 +556,15 @@ export function SkillEvalPanel({
           {/* Top Skills Action Bar */}
           <div className="evalc-runbar">
             <div className="evalc-runbar__title">
-              <h2>
-                {activeSuite ? `${activeSuite.name} · ${activeSuite.skill.name}` : 'Skills 评测工作台'}
-              </h2>
+              <h2>{activeSuite?.skill.name||'Skill 评测'}</h2>
               <div className="evalc-note">
                 文档规范与安全体检 · 触发准确率 · 功能对比（离线模拟）
               </div>
             </div>
 
+            {activeSuite && <Select aria-label="Skill 评测集" value={activeSuite.id} onValueChange={selectSuite} disabled={busy}>
+              {groups.get(group(activeSuite))?.map(s=><option value={s.id} key={s.id}>{s.name} · v{s.revision}</option>)}
+            </Select>}
             <Select
               aria-label="Skills 对比轮数"
               value={String(trials)}
@@ -465,15 +591,27 @@ export function SkillEvalPanel({
                   <ShieldAlert /> 规范体检
                 </Button>
                 <Button variant="default" disabled={busy} onClick={() => void handleRunFull()}>
-                  <Play /> {busy ? '评测中…' : '运行 Skills 评测'}
+                  <Play /> {busy ? '评测中…' : '运行离线评测'}
                 </Button>
               </>
             )}
           </div>
 
-          {(suites.error || runs.error) && (
-            <StudioQueryError error={suites.error ?? runs.error} busy={suites.isFetching || runs.isFetching}
-              retry={() => Promise.all([suites.refetch(), runs.refetch()])} />
+          {activeSuite && <div className="evalc-row ev-history">
+            <h2>离线记录</h2>
+            {!!history.length && <Select aria-label="离线评测记录" value={activeRun?.id??''} onValueChange={id=>{
+              setSelectedRunId(id); setQuickAudit(null);setSelectedBenchCaseId('');
+            }}>
+              {!activeRun && <option value="">当前版本暂无记录</option>}
+              {history.map(r=><option key={r.id} value={r.id}>{r.suite_revision===activeSuite.revision?'':'历史版本 · '}{formatDate(r.created_at)}</option>)}
+            </Select>}
+            <span className="evalc-spacer"/>
+            {navigate && <Button onClick={()=>navigate({mode:'skill-sets',suite:activeSuite.id})}>
+              {activeSuite.skill.published_version?'用例与脚本评测':'查看用例'}</Button>}
+          </div>}
+          {stageError && (
+            <StudioQueryError error={stageError} busy={suites.isFetching || runs.isFetching}
+              retry={() => Promise.all([suites.isError && suites.refetch(), runs.isError && runs.refetch()])} />
           )}
 
           {/* Summary KPI Band */}
@@ -631,7 +769,7 @@ export function SkillEvalPanel({
                         </tr>
                       </thead>
                       <tbody>
-                        {activeRun.triggers.items.map((item) => (
+                        {activeRun.triggers.items.slice(triggerPage.start,triggerPage.end).map((item) => (
                           <tr key={item.query_id}>
                             <td>{item.query}</td>
                             <td data-label="期望">{item.should_trigger ? '应触发' : '不触发'}</td>
@@ -656,6 +794,7 @@ export function SkillEvalPanel({
                       </tbody>
                     </table>
                   </div>
+                  {triggerPage.controls}
                 </div>
               )}
 
@@ -674,7 +813,7 @@ export function SkillEvalPanel({
                         </tr>
                       </thead>
                       <tbody>
-                        {benchCases.map((c) => (
+                        {visibleBench.map((c) => (
                           <tr key={c.case_id} onClick={() => setSelectedBenchCaseId(c.case_id)}>
                             <td>
                               <button
@@ -715,6 +854,7 @@ export function SkillEvalPanel({
                     </table>
                   </div>
 
+                  {benchPage.controls}
                   {inspectedBench && (
                     <div className="evalc-diff-grid">
                       <div className="evalc-detail-card">
@@ -774,7 +914,7 @@ export function SkillEvalPanel({
               <FileCode2 aria-hidden="true" />
               <strong>{activeSuite ? `当前评测集有 ${activeSuite.benchmark_cases.length} 个功能用例` : '开始 Skills 评测'}</strong>
               <span>
-                {activeSuite ? '点击「运行 Skills 评测」查看离线模拟结果。' :
+                {activeSuite ? '点击「运行离线评测」查看离线模拟结果。' :
                   '可从平台导入已发布的 Skill，或用「官方模板」试评 SQL 巡检 Skill。'}
               </span>
             </div>
@@ -802,173 +942,13 @@ export function SkillEvalPanel({
               ))}
             </Select>
           )}
-          <DirectoryPagination label="导入平台 Skills" page={platformPage}
+          {platformSkills.isSuccess && <DirectoryPagination label="导入平台 Skills" page={platformPage}
             total={platformSkills.data?.total ?? 0} pageSize={platformPageSize}
             loading={busy || platformSkills.isFetching} onPage={setPlatformPage}
-            onPageSize={size => { setPlatformPageSize(size); setPlatformPage(1); }}/>
+            onPageSize={size => { setPlatformPageSize(size); setPlatformPage(1); }}/>}
         </div>
       </main>
 
-      {/* Edit / Create Skill Eval Suite Dialog */}
-      <Dialog open={Boolean(editor)} onOpenChange={open => !open && closeEditor()}>
-        <DialogContent className="as-test-editor evalc-skill-editor">
-          <DialogTitle>{editor?.sourceLabel ? '新建 Skill 功能评测' : editor?.id ? '编辑 Skills 评测集' : '新建 Skills 评测集'}</DialogTitle>
-          <DialogDescription>
-            {editor?.sourceLabel && <strong>已发布版本　{editor.sourceLabel}</strong>}
-            功能对比采用离线模拟，只使用文档和用例，不会运行实际脚本。保存评测集后可手动运行评测。
-          </DialogDescription>
-          <div className="as-test-editor__scroll" onChangeCapture={() => setDirty(true)}>
-            {editor && (
-              <>
-                <div className="as-field">
-                  <label htmlFor="sk-suite-name">评测集名称</label>
-                  <input
-                    id="sk-suite-name"
-                    value={editor.name}
-                    onChange={(e) => setEditor({ ...editor, name: e.target.value })}
-                  />
-                </div>
-                <fieldset className="evalc-benchmarks">
-                  <legend>功能用例</legend>
-                  {editor.benchmark_cases.map((c, idx) => {
-                    const update = (change: Partial<SkillBenchmarkCaseItem>) => setEditor({
-                      ...editor,
-                      benchmark_cases: editor.benchmark_cases.map((item, i) =>
-                        i === idx ? { ...item, ...change } : item
-                      ),
-                    });
-                    return <div className="evalc-benchmark" key={c.id}>
-                      <label>
-                        用例名称
-                        <input value={c.name} aria-label={`功能用例 ${idx + 1} 名称`}
-                          onChange={e => update({name: e.target.value})} />
-                      </label>
-                      <label>
-                        输入
-                        <textarea rows={3} value={c.prompt} aria-label={`功能用例 ${idx + 1} 输入`}
-                          placeholder="输入要验证的具体任务或样例数据"
-                          onChange={e => update({prompt: e.target.value})} />
-                      </label>
-                      <label>
-                        预期结果（每行一个应包含的要点）
-                        <textarea rows={3} value={c.expected_assertions.join('\n')}
-                          aria-label={`功能用例 ${idx + 1} 预期结果`}
-                          placeholder="填写预期输出中的关键词、字段或提示"
-                          onChange={e => update({expected_assertions: e.target.value.split('\n')})} />
-                      </label>
-                      {editor.benchmark_cases.length > 1 && <Button size="sm" variant="ghost"
-                        onClick={() => {
-                          setDirty(true);
-                          setEditor({...editor,benchmark_cases:editor.benchmark_cases.filter((_,i) => i !== idx)});
-                        }}>移除用例</Button>}
-                    </div>;
-                  })}
-                  <Button variant="outline" size="sm" onClick={() => {
-                    setDirty(true);
-                    setEditor({...editor,benchmark_cases:[...editor.benchmark_cases,{
-                      ...defaultDraft().benchmark_cases[0], id:'bench_' + clientUuid().slice(0,8),
-                      name:'功能用例 ' + (editor.benchmark_cases.length + 1),
-                    }]});
-                  }}><Plus/>添加功能用例</Button>
-                </fieldset>
-                <div className="as-field">
-                  <label htmlFor="sk-name">Skill 名称</label>
-                  <input
-                    id="sk-name"
-                    readOnly={!!editor.sourceLabel}
-                    value={editor.skill_name}
-                    onChange={(e) => setEditor({ ...editor, skill_name: e.target.value })}
-                  />
-                </div>
-                <div className="as-field">
-                  <label htmlFor="sk-desc">Skill 描述（触发判定依据）</label>
-                  <textarea
-                    id="sk-desc"
-                    readOnly={!!editor.sourceLabel}
-                    rows={2}
-                    value={editor.skill_description}
-                    onChange={(e) => setEditor({ ...editor, skill_description: e.target.value })}
-                  />
-                </div>
-                <div className="as-field">
-                  <label htmlFor="sk-md">SKILL.md 正文</label>
-                  <textarea
-                    id="sk-md"
-                    readOnly={!!editor.sourceLabel}
-                    rows={6}
-                    value={editor.skill_markdown}
-                    onChange={(e) => setEditor({ ...editor, skill_markdown: e.target.value })}
-                  />
-                </div>
-
-                <fieldset>
-                  <legend>触发准确率测试样例（Should-Trigger / Should-Not-Trigger）</legend>
-                  {editor.trigger_queries.map((q, idx) => (
-                    <div key={q.id} className="evalc-trigger-case">
-                      <input
-                        aria-label={`触发测试查询 ${idx + 1}`}
-                        value={q.query}
-                        placeholder="输入用户提问…"
-                        onChange={(e) =>
-                          setEditor({
-                            ...editor,
-                            trigger_queries: editor.trigger_queries.map((item, i) =>
-                              i === idx ? { ...item, query: e.target.value } : item
-                            ),
-                          })
-                        }
-                      />
-                      <Select
-                        aria-label="是否期望触发"
-                        value={q.should_trigger ? 'true' : 'false'}
-                        onValueChange={(v) => {
-                          setDirty(true);
-                          setEditor({
-                            ...editor,
-                            trigger_queries: editor.trigger_queries.map((item, i) =>
-                              i === idx ? { ...item, should_trigger: v === 'true' } : item
-                            ),
-                          });
-                        }}
-                      >
-                        <option value="true">应触发</option>
-                        <option value="false">不应触发</option>
-                      </Select>
-                    </div>
-                  ))}
-                  <Button
-                    variant="outline"
-                    onClick={() => {
-                      setDirty(true);
-                      setEditor({
-                        ...editor,
-                        trigger_queries: [
-                          ...editor.trigger_queries,
-                          {
-                            id: `tq_${clientUuid().slice(0, 6)}`,
-                            query: '',
-                            should_trigger: true,
-                            note: '',
-                          },
-                        ],
-                      });
-                    }}
-                  >
-                    <Plus /> 添加触发样例
-                  </Button>
-                </fieldset>
-
-              </>
-            )}
-          </div>
-          {error && <div role="alert" className="evalc-import-error">{error}</div>}
-          <footer className="as-inline-actions">
-            <Button variant="outline" disabled={busy} onClick={closeEditor}>取消</Button>
-            <Button disabled={busy} onClick={() => void handleSave()}>保存 Skills 评测集</Button>
-          </footer>
-        </DialogContent>
-      </Dialog>
-      {guard}
     </div>
   );
 }

@@ -3,10 +3,9 @@ import { ArrowUpRight } from 'lucide-react';
 import './evaluation-actions.css';
 
 const actions = [
-  { id: 'generate', label: '生成评测集', hint: '根据文档生成并扩写问题', Art: SampleFlask },
+  { id: 'generate', label: '生成评测集', hint: '从文档生成种子问题，再扩写用例', Art: SampleFlask },
   { id: 'new', label: '新建评测集', hint: '手动编写问题和参考回答', Art: CaseSheet },
-  { id: 'import', label: '导入 YAML/ADK', hint: '复用现有评测数据', Art: ImportTray },
-  { id: 'mine', label: '从 Trace 挖掘', hint: '从调用记录提取回归用例', Art: TraceLens },
+  { id: 'mine', label: '从 Trace 挖掘', hint: '从用户提问和回复提取回归用例', Art: TraceLens },
 ] as const;
 
 export type Authoring = typeof actions[number]['id'];
@@ -92,23 +91,6 @@ function CaseSheet({ fill }: Paint) {
         <path d="M55 29h12" stroke="white" strokeWidth="3"/>
       </g>
     </g>
-  </>;
-}
-
-function ImportTray({ fill }: Paint) {
-  return <>
-    <path d="m12 50 9-17h46l9 17-6 12H18Z" fill="#f6c387" stroke="#b56124" strokeWidth="2"/>
-    <path d="M18 50h52l-5-12H23Z" fill="#a95628"/>
-    <g className="ev-import-file">
-      <path d="M24 54V14q0-5 5-5h23l12 12v33Z" fill="white" stroke="#b86222" strokeWidth="2"/>
-      <path d="M52 9v9q0 3 3 3h9" fill="#ffe4aa" stroke="#b86222" strokeWidth="2"/>
-      <path d="m37 24-6 5 6 5m14-10 6 5-6 5m-5-12-4 14" stroke="#eb842d" strokeWidth="3"/>
-      <path d="M32 41h24m-24 5h14" stroke="#ffdc9a" strokeWidth="2.5"/>
-    </g>
-    <path d="M12 49h18l5 7h18l5-7h18l-3 16q-1 5-6 5H21q-5 0-6-5Z" fill={fill} stroke="#ad571b" strokeWidth="2.2"/>
-    <path d="M16 52h12l5 7h21l5-7h13" stroke="#ffecaf" strokeWidth="2"/>
-    <rect x="36" y="62" width="16" height="3" rx="1.5" fill="#ac511d"/>
-    <path d="M12 20v14m-5-5 5 5 5-5M75 24v12m-4-4 4 4 4-4" stroke="#ea902b" strokeWidth="2.6"/>
   </>;
 }
 

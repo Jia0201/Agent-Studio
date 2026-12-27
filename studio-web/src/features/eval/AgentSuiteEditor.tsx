@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Plus } from 'lucide-react';
-import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Select } from '@/shared/ui';
+import { PasteCases, useCasePage } from './CaseRows';
+import { ArrowLeft, Plus } from 'lucide-react';
+import { Button, Select } from '@/shared/ui';
 import { useEditorGuard } from '@/features/studio/useNavigationGuard';
 import { errorText } from '@/shared/api/client';
 import { clientUuid } from '@/shared/lib/uuid';
@@ -10,7 +11,7 @@ import {
 
 function newCase(index: number): EvalCaseItem {
   return {
-    id: 'case_' + clientUuid().slice(0, 8), name: '用例 ' + index, input: '', expected_text: '',
+    id: 'case_' + clientUuid(), tags: ['manual'], name: '用例 ' + index, input: '', expected_text: '',
     must_call: [], must_not_call: [], expected_trajectory: [], trajectory_match_mode: 'IN_ORDER',
     expected_outcome: {}, rubrics: [],
   };
@@ -34,6 +35,7 @@ function toCase(draft: DraftCase): EvalCaseItem {
   const calls = [...item.expected_trajectory];
   return {
     ...item,
+    ...(item.context_queries ? {context_queries:item.context_queries.map(q=>q.trim()).filter(Boolean)} : {}),
     expected_trajectory: splitList(draft.trajectory).map(name => {
       const index = calls.findIndex(t => t.name === name);
       return index < 0 ? { name } : calls.splice(index, 1)[0];
@@ -61,6 +63,7 @@ export function AgentSuiteEditor({ suite, applicationId, applicationName, onSave
   const [latency, setLatency] = useState(initialLatency);
   const [name, setName] = useState(suite?.name ?? '');
   const [cases, setCases] = useState(() => (suite?.cases.length ? suite.cases : [newCase(1)]).map(draftCase));
+  const page = useCasePage(cases.length,'编辑用例');
   const [key, setKey] = useState(() => clientUuid());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -84,6 +87,8 @@ export function AgentSuiteEditor({ suite, applicationId, applicationName, onSave
     if (!applicationId) return setError('请先选择所属智能体。');
     if (!name.trim()) return setError('请填写评测集名称。');
     const items = cases.map(toCase);
+    if (items.some(c=>c.context_queries && (c.context_queries.length>20 || c.context_queries.some(q=>q.length>4000))))
+      return setError('每条用例最多 20 轮前序问题，每轮最多 4000 字。');
     const invalid = items.findIndex(item => !item.input?.trim() || !item.name.trim());
     if (invalid >= 0) return setError('请填写用例 ' + (invalid + 1) + ' 的名称和用户输入。');
     if (items.some(item => item.must_call.some(tool => item.must_not_call.includes(tool)))) {
@@ -124,10 +129,12 @@ export function AgentSuiteEditor({ suite, applicationId, applicationName, onSave
   }
 
   return <>
-    <Dialog open onOpenChange={open => !open && close()}>
-      <DialogContent className="evalc-dialog evalc-editor">
-        <DialogTitle>{suite ? '编辑评测集' : '新建评测集'}</DialogTitle>
-        <DialogDescription>{applicationName} · 保存后请核对用例并确认，运行时将使用固定版本。</DialogDescription>
+    <main className="evalc-dialog evalc-workpage">
+        <header>
+          <Button variant="ghost" disabled={busy} onClick={close}><ArrowLeft/>返回</Button>
+          <h1>{suite ? '编辑评测集' : '新建评测集'}</h1>
+          <span className="evalc-note">{applicationName}</span>
+        </header>
         <div className="evalc-dialog__scroll">
           <div className="evalc-fields">
             <label>评测集名称<input id="evalc-name" disabled={busy} value={name} maxLength={120}
@@ -136,7 +143,17 @@ export function AgentSuiteEditor({ suite, applicationId, applicationName, onSave
               onChange={e => { change(); setLatency(e.target.value); }}/></label>
           </div>
           {graders.length > 0 && <p className="evalc-note">默认评分器　{graders.map(g => g.name).join('、')}</p>}
-          {cases.map((draft, index) => {
+          <PasteCases disabled={busy} append={rows=>{
+            change();
+            const keep = cases.length===1 && !suite && !cases[0].item.input && !cases[0].item.expected_text && !cases[0].criteria ? [] : cases;
+            setCases([...keep,...rows.map(([input,expected_text,prior],i)=>draftCase({
+              ...newCase(i+keep.length+1), name:input.slice(0,64),input,expected_text,
+              context_queries:prior?.split('|').map(q=>q.trim()).filter(Boolean),
+            }))]);
+            page.show(keep.length);
+          }}/>
+          {cases.slice(page.start,page.end).map((draft, i) => {
+            const index = i+page.start;
             const item = draft.item;
             const update = (fields: Partial<EvalCaseItem>) => patch(index, { item: { ...item, ...fields } });
             return <fieldset key={item.id} disabled={busy}>
@@ -144,6 +161,9 @@ export function AgentSuiteEditor({ suite, applicationId, applicationName, onSave
               <div className="evalc-fields">
                 <label className="evalc-full">用例名称<input value={item.name}
                   onChange={e => update({ name: e.target.value })}/></label>
+                <label className="evalc-full">前序问题（可选，每行一轮，同一会话按顺序发送）
+                  <textarea rows={2} placeholder="例如，第一轮提供订单号，下一轮补充退货原因" value={(item.context_queries??[]).join('\n')}
+                    onChange={e=>update({context_queries:e.target.value.split('\n')})}/></label>
                 <label>用户输入<textarea rows={3} value={item.input}
                   onChange={e => update({ input: e.target.value })}/></label>
                 <label>参考回复<textarea rows={3} value={item.expected_text}
@@ -176,13 +196,13 @@ export function AgentSuiteEditor({ suite, applicationId, applicationName, onSave
             </fieldset>;
           })}
           <Button disabled={busy} onClick={() => {
-            change(); setCases([...cases, draftCase(newCase(cases.length + 1))]);
+            change(); page.show(cases.length); setCases([...cases, draftCase(newCase(cases.length + 1))]);
           }}><Plus/> 添加用例</Button>
         </div>
+        {page.controls}
         {error && <p role="alert">{error}</p>}
         <footer><Button disabled={busy} onClick={close}>取消</Button>
           <Button variant="default" loading={busy} onClick={() => void save()}>保存评测集</Button></footer>
-      </DialogContent>
-    </Dialog>{guard}
+    </main>{guard}
   </>;
 }

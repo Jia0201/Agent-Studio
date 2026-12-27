@@ -1,7 +1,8 @@
+import { useCasePage } from './CaseRows';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowUpRight } from 'lucide-react';
-import { Button } from '@/shared/ui';
+import { Button, StudioQueryError } from '@/shared/ui';
 import { errorText, formatDate } from '@/shared/api/client';
 import { workbenchScope } from '@/shared/api/workbenchServices';
 import { displayCaseName } from './caseName';
@@ -54,6 +55,21 @@ function GraderResult({ grader, reviewed = false }: { grader: GraderResultItem; 
     </div>
     {grader.explanation && <p>{grader.explanation}</p>}
   </li>;
+}
+
+function TrialEvidence({trial, side}: {trial:TrialResultItem; side:'候选'|'基线'}) {
+  const {run_id, tool_calls, latency_ms} = trial.transcript;
+  const tools = tool_calls.map(call => call.name).join(' → ');
+  if (!trial.judge_run_id && !run_id) return <p className="evalc-note">工具轨迹　{tools || '无工具调用'}</p>;
+  return <details className="evalc-meta" aria-label={side+'执行记录'}>
+    <summary>{side}执行记录 · 工具调用 {tool_calls.length} 次</summary>
+    {run_id && <p>智能体运行编号　{run_id}{Number.isFinite(latency_ms) && <> · {Math.round(latency_ms)} ms</>}</p>}
+    {trial.transcript.context_turns?.map((turn,i)=><div key={turn.run_id}>
+      <strong>前序对话 {i+1}</strong><p>{turn.input}</p><p>{turn.output_text}</p>
+    </div>)}
+    {tools && <p>工具轨迹　{tools}</p>}
+    {trial.judge_run_id && <p>机评运行编号　{trial.judge_run_id}</p>}
+  </details>;
 }
 
 function ReviewForm({ experimentId, trial }: { experimentId: string; trial: TrialResultItem }) {
@@ -125,7 +141,9 @@ export function ExperimentReport({ experiment, suite, onHref, onRun }: {
   }
   const showAssistant = decisions.size > 0 || experiment.runner === 'studio_platform';
   const showLink = stats.some(stat => (onRun && stat.latest_run_id) || stat.latest_trace_id);
-  const chosenId = caseId || stats[0]?.case_id;
+  const page=useCasePage(stats.length,'评测结果');
+  const visible=stats.slice(page.start,page.end);
+  const chosenId = visible.some(stat=>stat.case_id===caseId) ? caseId : visible[0]?.case_id;
   const results = experiment.trial_results.filter(t => t.case_id === chosenId);
   const candidates = results.filter(t => t.version_label === 'candidate');
   const trial = candidates.find(t => t.trial_index === trialIndex) ?? candidates[0];
@@ -133,8 +151,9 @@ export function ExperimentReport({ experiment, suite, onHref, onRun }: {
   const current = suite?.version_id === experiment.suite_version_id;
   const cases = new Map(current ? suite?.cases.map(c => [c.id, c] as const) : []);
   const item = cases.get(chosenId);
-  const calibration = reviews.data?.calibration;
-  const trialReviews = reviews.data?.items.filter(r => r.case_id === chosenId && r.trial_index === trial?.trial_index) ?? [];
+  const reviewData = reviews.isSuccess ? reviews.data : undefined;
+  const calibration = reviewData?.calibration;
+  const trialReviews = reviewData?.items.filter(r => r.case_id === chosenId && r.trial_index === trial?.trial_index) ?? [];
   return <>
     <header className="evalc-row">
       <h2>{experiment.name}</h2>
@@ -191,7 +210,7 @@ export function ExperimentReport({ experiment, suite, onHref, onRun }: {
           <th>用例</th>{showAssistant && <th>评测助手判定</th>}<th>综合状态</th>
           <th>通过率 / pass^{trials}</th><th>综合分</th><th>失败原因</th>{showLink && <th>运行记录</th>}
         </tr></thead>
-        <tbody>{stats.map(stat => {
+        <tbody>{visible.map(stat => {
           const consistency = stat.pass_power_k[String(stat.trials)] ?? stat.pass_power_k['pass^' + stat.trials];
           const rounds = decisions.get(stat.case_id);
           const title = displayCaseName(stat.case_name, cases.get(stat.case_id)?.input);
@@ -206,7 +225,7 @@ export function ExperimentReport({ experiment, suite, onHref, onRun }: {
                 const review = grader.needs_review || grader.label === 'review_required';
                 const invalid = grader.meaningful === false || grader.label === 'not_meaningful';
                 const tone = review || invalid ? 'warn' : grader.passed ? 'ok' : 'err';
-                const reviewed = reviews.data?.items.some(r => r.case_id === stat.case_id && r.trial_index === index) ?? false;
+                const reviewed = reviewData?.items.some(r => r.case_id === stat.case_id && r.trial_index === index) ?? false;
                 const text = prefix + decisionText(grader, reviewed);
                 return <button key={index} type="button" className={'obs-pill obs-pill--' + tone}
                   aria-label={title + ' · ' + text + (reviewed ? ' · 已复核' : '')} aria-pressed={stat.case_id === chosenId && trial?.trial_index === index}
@@ -233,6 +252,7 @@ export function ExperimentReport({ experiment, suite, onHref, onRun }: {
         })}</tbody>
       </table>
     </div>
+    {page.controls}
     {trial && <section className="evalc-detail-card" aria-label="评分器明细与人工校准">
       <div className="evalc-row"><h2 className="evalc-case-title">{displayCaseName(trial.case_name, item?.input)}</h2>
         {candidates.map(t => <Button key={t.trial_index} size="sm" aria-pressed={trial === t}
@@ -248,13 +268,14 @@ export function ExperimentReport({ experiment, suite, onHref, onRun }: {
         <div><strong>候选输出</strong><pre className="obs-code-block">{trial.transcript.output_text || '（空输出）'}</pre></div>
         {baseline && <div><strong>基线输出</strong><pre className="obs-code-block">{baseline.transcript.output_text || '（空输出）'}</pre></div>}
       </div>
-      <p className="evalc-note">工具轨迹　{trial.transcript.tool_calls.map(t => t.name).join(' → ') || '无工具调用'}</p>
-      {trial.judge_run_id && <p className="evalc-note">机评运行编号　{trial.judge_run_id}</p>}
+      <TrialEvidence trial={trial} side="候选"/>
+      {baseline && <TrialEvidence trial={baseline} side="基线"/>}
       <ul>{trial.grader_results.map((g,index) => <GraderResult key={index} grader={g} reviewed={trialReviews.length > 0}/>)}</ul>
       {baseline && <details><summary>基线评分明细</summary>
         <ul>{baseline.grader_results.map((g,index) => <GraderResult key={index} grader={g}/>)}</ul>
       </details>}
-      {reviews.isError && <p className="obs-alert-card obs-alert-card--critical" role="alert">{errorText(reviews.error)}</p>}
+      {reviews.isError && <StudioQueryError error={reviews.error} label="重试读取复核记录"
+        busy={reviews.isFetching} retry={() => reviews.refetch()}/>}
       {trialReviews.map(r => <p key={r.id}>人工复核 · {r.passed ? '通过' : '未通过'}　{r.comment}</p>)}
       <ReviewForm key={JSON.stringify([id,chosenId,trial.trial_index])} experimentId={id} trial={trial}/>
     </section>}

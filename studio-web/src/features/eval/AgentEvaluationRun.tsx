@@ -40,8 +40,10 @@ function validResult(job: EvaluationJob, key: string, suite: EvalSuiteRecord) {
     exp.application_id === suite.application_id && exp.runner === 'studio_platform';
 }
 
-export function AgentEvaluationRun({ suite, applicationName, onComplete, onConfirm }: {
+export function AgentEvaluationRun({ suite, suites, onPick, applicationName, onComplete, onConfirm }: {
   suite: EvalSuiteRecord;
+  suites: EvalSuiteRecord[];
+  onPick: (suite:string)=>void;
   applicationName?: string;
   onComplete: (record: ExperimentRecord) => void;
   onConfirm: () => void;
@@ -61,6 +63,7 @@ export function AgentEvaluationRun({ suite, applicationName, onComplete, onConfi
   const [candidateId, setCandidateId] = useState('');
   const [baselineId, setBaselineId] = useState('');
   const [judgeId, setJudgeId] = useState('');
+  const [contextMode,setContextMode] = useState<'continue'|'single'>('continue');
   const [trials, setTrials] = useState(1);
   const [compare, setCompare] = useState(false);
   const [pending, setPending] = useState<EvaluationJobInput | null>(null);
@@ -88,13 +91,16 @@ export function AgentEvaluationRun({ suite, applicationName, onComplete, onConfi
   const baseline = options.find(v => v.id === baselineId && v.id !== candidate?.id);
   const judges = (models.data?.models ?? []).filter((m: {id: string; runtimes?: string[]}) =>
     uuid.test(m.id) && (!m.runtimes || m.runtimes.includes('agentscope')));
-  const judge = judges.find(m => m.id === (judgeId || models.data?.deploymentId));
+  const judge = judges.find(m => m.id === (judgeId || models.data?.deploymentId || judges[0]?.id));
   const count = suite.cases.length * trials * (baseline ? 2 : 1);
-  const jobInput: EvaluationJobInput | null = candidate && judge && approved && count > 0 && count <= 50 &&
+  const previous = suite.cases.reduce((sum,item)=>sum+(item.context_queries?.length ?? 0),0);
+  const turns = count + (contextMode==='continue' ? previous * trials * (baseline ? 2 : 1) : 0);
+  const jobInput: EvaluationJobInput | null = candidate && judge && approved && count > 0 &&
       !versions.isError && !models.isError && applicationName && (!baselineId || baseline) ? {
     suite_id: suite.id, suite_version_id: suite.version_id, candidate_version_id: candidate.id,
     ...(baseline ? { baseline_version_id: baseline.id } : {}),
     trials, judge_deployment_id: judge.id, confirmed_run_count: count,
+    ...(previous ? {context_mode:contextMode,confirmed_turn_count:turns} : {}),
   } : null;
 
   // Keep the pending request across tab/suite changes in the signed-in QueryClient. Never replay a POST.
@@ -154,15 +160,17 @@ export function AgentEvaluationRun({ suite, applicationName, onComplete, onConfi
     setError('');
     try {
       const simulation = runner === 'local_simulator';
-      const result = await startEvalExperiment({
+      const candidate = {
         suite_id: suite.id, suite_version_id: suite.version_id, trials,
         candidate_version_id: simulation ? 'simulation-balanced' : 'trace-replay',
-        candidate_target: simulation ? { runner, simulated_profile: 'balanced' } : { runner },
-        ...(simulation && compare ? {
-          baseline_version_id:'simulation-regressed', baseline_target:{ runner, simulated_profile:'regressed' },
-        } : {}),
-        emit_to_observability:true,
-      });
+        candidate_target: simulation ? { runner, simulated_profile: 'balanced' as const } : { runner },
+        emit_to_observability: true,
+      };
+      const result = await startEvalExperiment(simulation && compare ? {
+        ...candidate,
+        baseline_version_id: 'simulation-regressed',
+        baseline_target: { runner, simulated_profile: 'regressed' },
+      } : candidate);
       if (result.suite_id !== suite.id || result.suite_version_id !== suite.version_id) {
         setError('返回的实验版本与当前评测集不匹配，请刷新核对。');
       } else finish(result);
@@ -183,8 +191,13 @@ export function AgentEvaluationRun({ suite, applicationName, onComplete, onConfi
           <option value="trace_replay">Trace 回放</option>
         </Select>
       </div>
+      <div className="evalc-field evalc-field--suite">评测集
+        <Select aria-label="评测集" value={suite.id} disabled={busy} onValueChange={onPick}>
+          {suites.map(item=><option key={item.id} value={item.id}>{item.name} · v{item.revision} · {item.cases.length} 条</option>)}
+        </Select>
+      </div>
       {live && <>
-        <div className="evalc-field">候选版本
+        <div className="evalc-field">被测版本
           <Select aria-label="候选版本" value={candidate?.id ?? ''} disabled={blocked || !options.length}
             onValueChange={v => { setCandidateId(v); if (v === baselineId) setBaselineId(''); }}>
             <option value="" disabled>{!applicationName ? '无可用智能体' : versions.isPending ? '读取中…' : noVersion ? '暂无发布版本' : '请选择版本'}</option>
@@ -211,11 +224,16 @@ export function AgentEvaluationRun({ suite, applicationName, onComplete, onConfi
           <option value="false">均衡模式</option><option value="true">均衡与退化模式对比</option>
         </Select>
       </div>}
-      <div className="evalc-field">重复次数
+      <div className="evalc-field">独立重复次数
         <Select aria-label="重复次数" value={trials} disabled={blocked} onValueChange={v => setTrials(Number(v))}>
           {[1,2,3,4,5].map(k => <option key={k} value={k}>{k} 轮</option>)}
         </Select>
       </div>
+      {live && previous>0 && <div className="evalc-field">上下文
+        <Select aria-label="上下文" disabled={blocked} value={contextMode} onValueChange={v=>setContextMode(v==='single'?'single':'continue')}>
+          <option value="continue">同会话连续提问</option><option value="single">只发最终问题</option>
+        </Select>
+      </div>}
       <Button variant="default" disabled={blocked || !suite.cases.length || (live ? !jobInput : replayMissing)}
         onClick={() => live ? setPending(jobInput) : void runOffline()}>
         <Play/>{busy ? '提交中…' : live ? '运行评测' : runner === 'trace_replay' ? '回放链路' : '运行模拟'}
@@ -228,6 +246,7 @@ export function AgentEvaluationRun({ suite, applicationName, onComplete, onConfi
         </span>
         <span className="evalc-note">{approved ? '机评通过阈值 ' + Math.round(plan!.threshold * 100) + '%' :
           '核对场景、标准、种子集和测试集，确认整套数据后才能运行机评。'}</span>
+        {approval.isError && <Button size="sm" disabled={approval.isFetching} onClick={() => void approval.refetch()}>重试读取确认状态</Button>}
         <Button size="sm" disabled={blocked || !applicationName} onClick={onConfirm}>{approved ? '查看评测方案' : '检查并确认'}</Button>
       </div>
       {plan && <dl className="evalc-plan">
@@ -235,13 +254,15 @@ export function AgentEvaluationRun({ suite, applicationName, onComplete, onConfi
         <dt>评分标准</dt><dd>{plan.criteria}</dd>
       </dl>}
       {!applicationName ? <p className="evalc-note">当前智能体不可用，请核对所属空间和访问权限。</p> :
-        versions.isError ? <p role="alert">发布版本读取失败，请刷新后重试。</p> :
+        versions.isError ? <p role="alert">发布版本读取失败。
+          <Button size="sm" disabled={versions.isFetching} onClick={() => void versions.refetch()}>重试读取版本</Button></p> :
         noVersion ? <p className="evalc-note">请先发布该智能体的可用版本。</p> :
         !versions.isPending && !candidate ? <p className="evalc-note">请重新选择有效的候选版本。</p> : null}
-      {models.isError ? <p role="alert">模型列表读取失败，请刷新后重试。</p> :
+      {models.isError ? <p role="alert">模型列表读取失败。
+        <Button size="sm" disabled={models.isFetching} onClick={() => void models.refetch()}>重试读取模型</Button></p> :
         noJudge ? <p className="evalc-note">请在模型管理中配置可用的聊天模型。</p> :
         !models.isPending && !judge ? <p className="evalc-note">请选择评测助手模型。</p> : null}
-      {count > 50 && <p role="alert">计划执行 {count} 次，超过单次上限 50 次。请减少轮数、版本或用例。</p>}
+      {previous>0 && <p className="evalc-note">每次独立重复使用新会话。本次共发送 {turns} 条消息。</p>}
       {baselineId && !baseline && <p role="alert">所选基线已失效，请重新选择基线版本。</p>}
     </> : <p className="evalc-note">{runner === 'trace_replay' ?
       replayMissing ? '回放要求每条用例都有关联链路，请从 Trace 挖掘评测集。' : '使用已有链路回放，不调用智能体或评测助手。' :
@@ -250,6 +271,8 @@ export function AgentEvaluationRun({ suite, applicationName, onComplete, onConfi
       <strong>{current.status === 'failed' ? '机评失败' : current.status === 'unknown' || job.isError ?
         '结果未知，请核对状态，勿重复提交。' : '正在执行智能体与机评…'}</strong>
       {current.status === 'failed' && <span>{failureReasons[current.code ?? ''] ?? '请核对执行配置及评测记录。'}</span>}
+      {current.total_cases && <><progress value={current.completed_cases ?? 0} max={current.total_cases}/>
+        <span>{current.completed_cases ?? 0} / {current.total_cases} 条</span></>}
       <span>请求编号　{current.request_id}</span>
       {unresolved && <Button size="sm" disabled={job.isFetching} onClick={() => void job.refetch()}>核对状态</Button>}
     </div>}
@@ -261,7 +284,7 @@ export function AgentEvaluationRun({ suite, applicationName, onComplete, onConfi
         <p>{applicationName} · {suite.name} v{suite.revision}<br/>
           候选 v{candidate?.version}{baseline && ' · 基线 v' + baseline.version} · 评测助手模型 {judge?.name}</p>
         <p>{suite.cases.length} 条用例 × {trials} 轮 × {baseline ? 2 : 1} 个版本</p>
-        <strong>智能体执行 {count} 次，评测助手机评 {count} 次。</strong>
+        <strong>智能体执行 {turns} 次，评测助手机评 {count} 次。</strong>
         {JSON.stringify(pending) !== JSON.stringify(jobInput) && <p role="alert">配置已变化，请返回重新确认。</p>}
         <footer><Button onClick={() => setPending(null)}>取消</Button>
           <Button variant="default" disabled={blocked || JSON.stringify(pending) !== JSON.stringify(jobInput)}

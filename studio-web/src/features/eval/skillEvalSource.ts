@@ -39,6 +39,8 @@ export async function readSkillEvalSource(source: SkillEvalSource, signal: Abort
     name: label + ' 功能评测',
     description: '来源 ' + label + '（文档快照）',
     skill_id: id,
+    published_version: version,
+    content_digest: detail.contentDigest,
     skill_name: detail.name,
     skill_description: detail.description,
     skill_markdown: markdown,

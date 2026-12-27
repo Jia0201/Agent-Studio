@@ -1,331 +1,186 @@
 import { useState, useSyncExternalStore } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChartNoAxesColumn, ChevronRight, Download, FlaskConical, Layers, Pencil } from 'lucide-react';
-import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, RefreshButton, Select, StudioQueryError } from '@/shared/ui';
-import { EvaluationActions, type Authoring } from './EvaluationActions';
-import { api, errorText, formatDate } from '@/shared/api/client';
+import { useQueryClient } from '@tanstack/react-query';
+import { Bot, FlaskConical, Pencil, Search } from 'lucide-react';
+import { Button, Input, PageLoading, Select, StudioQueryError } from '@/shared/ui';
+import { DirectoryPagination } from '@/shared/ui/DirectoryPagination';
+import { formatDate } from '@/shared/api/client';
 import { workbenchScope } from '@/shared/api/workbenchServices';
 import { currentFullPath, currentSearchParams, subscribeLocationChange } from '@/router';
-import {
-  evalSuiteExportUrl, importEvalSuite, listEvalExperiments, listEvalSuites, mineEvalSuiteFromTraces,
-  type EvalSuiteRecord, type ExperimentRecord,
-} from '@/features/agents/eval/client';
-import { fetchOtelTraces } from '@/features/records/observability/client';
+import type { EvalSuiteRecord, ExperimentRecord } from '@/features/agents/eval/client';
 import { SkillEvalPanel } from './SkillEvalPanel';
 import { skillEvalSource } from './skillEvalSource';
 import { EvalTemplatesPanel } from './EvalTemplatesPanel';
+import { EvaluationActions } from './EvaluationActions';
 import { AgentSuiteEditor } from './AgentSuiteEditor';
-import { ExperimentReport, runnerLabel } from './ExperimentReport';
 import { AgentEvaluationRun } from './AgentEvaluationRun';
+import { TraceMiningPage } from './TraceMiningPage';
 import { SeedWorkflow } from './SeedWorkflow';
-import { displayCaseName } from './caseName';
+import { AgentDatasets } from './AgentDatasets';
+import { SkillDatasets } from './SkillDatasets';
+import { KnowledgeDatasets } from './KnowledgeDatasets';
+import { BatchReport } from './BatchReport';
+import { runnerLabel } from './ExperimentReport';
+import { useEvaluationDirectory, useEvaluationLocation, useRows, type Application, type Mode } from './useEvaluationDirectory';
 import './eval-center.css';
+import './workspace.css';
 
 type Props = {
   applicationId?: string;
-  onRun?: (id: string, sessionId?: string) => void;
-  onHref: (href: string) => void;
+  onRun?: (id:string,sessionId?:string)=>void;
+  onHref:(href:string)=>void;
 };
-type Application = { id: string; name: string };
-type Action = { mode: Authoring | 'edit' | 'approve'; app: Application; suite?: EvalSuiteRecord };
-type Mode = 'agents' | 'skills' | 'templates';
 
-async function applicationList(signal: AbortSignal) {
-  const items: Application[] = [];
-  const cursors = new Set<string>();
-  let cursor = '';
-  do {
-    const response: {items: Application[]; nextCursor?: string} = await api(
-      '/agent-applications' + (cursor ? '?cursor=' + encodeURIComponent(cursor) : ''), { signal },
-    );
-    items.push(...(Array.isArray(response) ? response : response.items));
-    cursor = response.nextCursor ?? '';
-    if (cursor && cursors.has(cursor)) throw new Error('智能体列表分页异常。');
-    cursors.add(cursor);
-  } while (cursor);
-  return items;
+function AgentRail({apps,active,onSelect}:{apps:Application[];active?:Application;onSelect:(id:string)=>void}) {
+  const {items,term,search,paging}=useRows(apps,a=>a.name+' '+(a.goal??''),apps.findIndex(a=>a.id===active?.id));
+  return <aside className="evalc-panel ev-rail" aria-label="智能体列表">
+    <h2>智能体 <span className="evalc-note">{apps.length}</span></h2>
+    <label className="ev-search"><Search aria-hidden="true"/><Input placeholder="搜索智能体" aria-label="搜索智能体"
+      value={term} onChange={e=>search(e.target.value)}/></label>
+    <div className="evalc-panel__scroll" key={paging.page}>
+      {items.map(a=><button type="button" key={a.id} aria-pressed={a.id===active?.id} title={a.name}
+        className={'evalc-list-row'+(a.id===active?.id?' is-selected':'')} onClick={()=>onSelect(a.id)}>
+        <span className="evalc-icon"><Bot/></span>
+        <span className="evalc-list-row__top"><strong>{a.name}</strong></span>
+        <span className="evalc-list-row__meta">{a.publishedVersion ? '已发布 · v'+a.publishedVersion : '暂无发布版本'}</span>
+      </button>)}
+      {!items.length && <p className="ev-blank">{term?'未找到匹配的智能体':'暂无智能体'}</p>}
+    </div>
+    {apps.length>12 && <DirectoryPagination label="智能体" {...paging}/>}
+  </aside>;
 }
 
-export function EvalCenterWorkspace(props: Props) {
-  const scope = workbenchScope(useQueryClient());
-  const location = useSyncExternalStore(subscribeLocationChange, currentFullPath, currentFullPath);
-  return <EvalCenter key={JSON.stringify([...scope, props.applicationId || location])} {...props}/>;
+export function EvalCenterWorkspace(props:Props) {
+  const scope=workbenchScope(useQueryClient());
+  const location=useSyncExternalStore(subscribeLocationChange,currentFullPath,currentFullPath);
+  return <EvalCenter key={JSON.stringify([...scope,props.applicationId || location])} {...props}/>;
 }
 
-function EvalCenter({ applicationId, onHref, onRun }: Props) {
-  const client = useQueryClient();
-  const scope = workbenchScope(client);
-  const params = applicationId ? new URLSearchParams() : currentSearchParams();
-  const [skillSource, setSkillSource] = useState(() => skillEvalSource(params));
-  const [mode, setMode] = useState<Mode>(params.get('mode') === 'skills' ? 'skills' :
-    params.get('mode') === 'templates' ? 'templates' : 'agents');
-  const [filter, setFilter] = useState(applicationId ?? '');
-  const [rail, setRail] = useState<'suites' | 'experiments'>('suites');
-  const [suiteId, setSuiteId] = useState(params.get('suite') ?? '');
-  const [skillSuiteId, setSkillSuiteId] = useState('');
-  const [experimentId, setExperimentId] = useState('');
-  const [action, setAction] = useState<Action | null>(null);
-  const [pendingMode, setPendingMode] = useState<Authoring | null>(null);
-  const [notice, setNotice] = useState('');
-
-  const applications = useQuery({
-    queryKey: ['eval-center-applications', ...scope],
-    queryFn: ({signal}) => applicationList(signal),
-    enabled: !applicationId && mode !== 'skills',
-    retry: false,
-  });
-  const apps = applicationId ? [{id:applicationId,name:'当前智能体'}] : applications.data ?? [];
-  const selectedApp = apps.find(a => a.id === filter) ?? (!filter && apps.length === 1 ? apps[0] : undefined);
-  const suites = useQuery({
-    queryKey: ['studio-eval-suites', ...scope, filter || 'all'],
-    queryFn: () => listEvalSuites(filter || undefined), enabled: mode === 'agents', retry: false,
-  });
-  const experiments = useQuery({
-    queryKey: ['studio-eval-experiments', ...scope, filter || 'all'],
-    queryFn: () => listEvalExperiments(filter || undefined), enabled: mode === 'agents', retry: false,
-  });
-  const suiteList = (suites.data?.items ?? []).filter(s => !filter || s.application_id === filter);
-  const expList = (experiments.data?.items ?? []).filter(e => !filter || e.application_id === filter);
-  const directory = rail === 'suites' ? suites : experiments;
-  const loadError = suites.error ?? experiments.error;
-  const selected = experimentId ? expList.find(e => e.id === experimentId) : undefined;
-  const activeSuite = suiteId ? suiteList.find(s => s.id === suiteId) : suiteList[0];
-  const owner = apps.find(a => a.id === activeSuite?.application_id);
-  // Past versions can only be viewed through an explicit history selection.
-  const activeExperiment = selected && selected.suite_id === suiteId ? selected :
-    activeSuite && expList.find(e => e.suite_id === activeSuite.id && e.suite_version_id === activeSuite.version_id);
-  const historical = !!activeExperiment && activeExperiment.suite_version_id !== activeSuite?.version_id;
-
-  function selectSuite(id: string) {
-    setSuiteId(id);
-    setExperimentId('');
-    setNotice('');
-    setRail('suites');
+function EvalCenter({applicationId,onHref,onRun}:Props) {
+  const client=useQueryClient();
+  const scope=workbenchScope(client);
+  const {route,navigate}=useEvaluationLocation(applicationId);
+  const {mode,action}=route;
+  const {applications,apps,app,suites,suiteList,selected,reports,experiments,error,retry}=useEvaluationDirectory(route,applicationId);
+  const [skillId,setSkillId]=useState(route.suite ?? '');
+  const [target,setTarget]=useState('');
+  const [reportId,setReportId]=useState(route.report ?? '');
+  const [picked,setPicked]=useState(route.suite ?? '');
+  const [agentId,setAgentId]=useState('');
+  const current=agentId ? apps.find(a=>a.id===agentId) : app;
+  const list=suiteList.filter(s=>s.application_id===current?.id);
+  const suite=picked ? list.find(s=>s.id===picked) : list[0];
+  const history=reports.filter(r=>r.application_id===current?.id && r.suite_id===suite?.id);
+  const report=reportId ? history.find(r=>r.id===reportId) : history.find(r=>r.suite_version_id===suite?.version_id);
+  const dataset=mode.endsWith('-sets');
+  const tabs:[Mode,string][] = dataset ?
+    [['agent-sets','智能体评测集'],['skill-sets','Skill 评测集'],['knowledge-sets','知识库评测集']] :
+    [['agents','智能体评测'],['skills','Skill 评测']];
+  const appError=!applicationId && applications.isError;
+  const loading=(!applicationId && applications.isPending) || suites.isPending;
+  const warn=<StudioQueryError error={error} retry={retry}
+    busy={suites.isFetching||experiments.isFetching||applications.isFetching}/>;
+  function switchTo(page:Mode) {
+    const proceed=()=>navigate({mode:page});
+    if (window.dispatchEvent(new CustomEvent('studio:before-navigate',{cancelable:true,detail:{proceed}}))) proceed();
   }
-
-  function selectExperiment(exp: ExperimentRecord) {
-    setSuiteId(exp.suite_id);
-    setExperimentId(exp.id);
-    setNotice('');
-  }
-
-  function refresh() {
-    const keys = mode === 'skills' ? ['studio-skill-eval-suites', 'studio-skill-eval-runs', 'skill-eval-platform-skills'] :
-      mode === 'templates' ? ['studio-eval-templates','studio-eval-graders','eval-center-applications'] :
-        ['studio-eval-suites','studio-eval-experiments','studio-eval-reviews','studio-eval-approval','studio-eval-versions','eval-center-applications'];
-    const updates = keys.map(key => client.invalidateQueries({queryKey: [key, ...scope]}));
-    if (mode === 'agents') updates.push(client.invalidateQueries({queryKey:['model-default',scope[1],scope[0]]}));
-    return Promise.all(updates);
-  }
-
-  function begin(kind: Authoring) {
-    if (selectedApp) setAction({mode:kind, app:selectedApp});
-    else setPendingMode(kind);
-  }
-
-  function saved(suite: EvalSuiteRecord) {
-    setAction(null);
-    selectSuite(suite.id);
-    setNotice('已保存「' + suite.name + '」v' + suite.revision);
+  const back=()=>navigate({mode,agent:route.agent,suite:route.suite},true);
+  function saved(record:EvalSuiteRecord) {
+    if(record.application_id!==app?.id) throw new Error('保存回执与所选智能体不匹配，请核对记录。');
     void client.invalidateQueries({queryKey:['studio-eval-suites',...scope]});
-    void client.invalidateQueries({queryKey:['studio-eval-approval',...scope,suite.version_id]});
+    void client.invalidateQueries({queryKey:['studio-eval-approval',...scope,record.version_id]});
+    client.setQueryData<{items:EvalSuiteRecord[]}>(['studio-eval-suites',...scope,record.application_id],
+      old=>old ? {items:[record,...old.items.filter(item=>item.id!==record.id)]} : old);
+    setPicked(record.id);setReportId('');
+    navigate({mode:applicationId || action==='approve' || action==='generate'?'agents':'agent-sets',suite:record.id,agent:record.application_id},true);
   }
-
-  function completed(exp: ExperimentRecord) {
-    selectExperiment(exp);
-    setNotice(exp.status === 'completed' ? '评测已完成。' : exp.status === 'failed' ? '评测执行失败。' : '评测正在运行。');
-    client.setQueryData<{items:ExperimentRecord[]}>(['studio-eval-experiments', ...scope, filter || 'all'],
-      prior => ({items:[exp, ...(prior?.items ?? []).filter(e => e.id !== exp.id)]}));
+  function complete(record:ExperimentRecord) {
+    setReportId(record.id);
+    client.setQueryData<{items:ExperimentRecord[]}>(['studio-eval-experiments',...scope,applicationId||route.agent||'all'],
+      old=>({items:[record,...(old?.items??[]).filter(item=>item.id!==record.id)]}));
     void client.invalidateQueries({queryKey:['studio-eval-experiments',...scope]});
   }
-
-  const canCreate = !!apps.length && (!filter || !!selectedApp);
-  return <section className="evalc-shell" aria-label={applicationId ? '智能体评测工作台' : '评测中心'}>
-    <header className="evalc-header">
-      {applicationId && <div className="evalc-header__title"><FlaskConical aria-hidden="true"/><h1>测试对比</h1></div>}
-      {!applicationId && <nav className="obs-segmented" role="tablist" aria-label="评测类型切换">
-        {([['agents','智能体评测'],['skills','Skills 评测'],['templates','模板与评分器']] as const).map(([id,label]) =>
-          <button key={id} type="button" role="tab" aria-selected={mode === id} onClick={() => {
-            if (id !== 'skills') setSkillSource(null);
-            setNotice('');
-            setMode(id);
-          }}>{label}</button>)}
-      </nav>}
-      <span className="evalc-spacer"/>
-      {!applicationId && mode !== 'skills' &&
-        <Select aria-label="按智能体筛选" value={filter} onValueChange={v => {setFilter(v); selectSuite('');}}>
-          <option value="">全部智能体</option>
-          {apps.map(app => <option key={app.id} value={app.id}>{app.name}</option>)}
-        </Select>}
-      <RefreshButton iconOnly aria-label="刷新评测中心" onRefresh={refresh} />
-    </header>
-    {!applicationId && mode !== 'skills' && applications.isError &&
-      <p className="obs-alert-card obs-alert-card--critical" role="alert">智能体列表读取失败，请刷新后重试。</p>}
-    {mode === 'skills' ?
-      <SkillEvalPanel source={skillSource} selectedSuiteId={skillSuiteId} onSelectSuiteId={setSkillSuiteId} onHref={onHref}/> :
-    mode === 'templates' ?
-      <EvalTemplatesPanel applicationId={selectedApp?.id} onCreated={(kind,id,name) => {
-        if (kind === 'skill') {
-          setSkillSuiteId(id);
-          setMode('skills');
-          void client.invalidateQueries({queryKey:['studio-skill-eval-suites',...scope]});
-        } else {
-          selectSuite(id);
-          setMode('agents');
-          void client.invalidateQueries({queryKey:['studio-eval-suites',...scope]});
-        }
-        setNotice('已通过模板创建「' + name + '」');
-      }}/> :
-    <div className="evalc-body evalc-body--agents">
-      <EvaluationActions disabled={!canCreate} onBegin={begin}/>
-      <aside className="evalc-panel" aria-label="评测集与历史实验">
-        <div className="evalc-panel__head">
-          <nav className="obs-segmented" role="tablist" aria-label="评测目录切换">
-            <button type="button" role="tab" aria-selected={rail === 'suites'} onClick={() => setRail('suites')}>
-              评测集 ({suites.data ? suiteList.length : '—'})
-            </button>
-            <button type="button" role="tab" aria-selected={rail === 'experiments'} onClick={() => setRail('experiments')}>
-              实验 ({experiments.data ? expList.length : '—'})
-            </button>
-          </nav>
-        </div>
-        <div className="evalc-panel__scroll">
-          {!directory.data ?
-            <p className="obs-empty-state" role="status">{directory.isError ? '目录读取失败，请刷新重试。' : '正在读取目录…'}</p> :
-          rail === 'suites' ? suiteList.length ? suiteList.map(s =>
-            <button key={s.id} type="button" className={'evalc-list-row' + (activeSuite?.id === s.id ? ' is-selected' : '')}
-              title={s.name} aria-pressed={activeSuite?.id === s.id} onClick={() => selectSuite(s.id)}>
-              <span className="evalc-icon"><Layers aria-hidden="true"/></span>
-              <div className="evalc-list-row__top"><strong>{s.name}</strong><span className="obs-pill">v{s.revision}</span></div>
-              <div className="evalc-list-row__meta"><span>{s.cases.length} 条用例</span>
-                <span>{apps.find(a => a.id === s.application_id)?.name ?? '所属智能体不可用'}</span>
-              </div>
-            </button>) : <p className="obs-empty-state">暂无评测集</p> :
-          expList.length ? expList.map(exp =>
-            <button key={exp.id} type="button" className={'evalc-list-row' + (activeExperiment?.id === exp.id ? ' is-selected' : '')}
-              title={exp.name} aria-pressed={activeExperiment?.id === exp.id} onClick={() => selectExperiment(exp)}>
-              <span className="evalc-icon evalc-icon--teal"><ChartNoAxesColumn aria-hidden="true"/></span>
-              <div className="evalc-list-row__top"><strong>{exp.name}</strong>
-                <span className="obs-pill">{Math.round(exp.summary.candidate_pass_rate * 100)}%</span>
-              </div>
-              <div className="evalc-list-row__meta"><span>{runnerLabel(exp.runner)}</span><span>{formatDate(exp.created_at)}</span></div>
-            </button>) : <p className="obs-empty-state">尚未执行评测实验</p>}
-        </div>
-      </aside>
-      <main className="evalc-panel">
-        <div className="evalc-stage">
-          {!canCreate && applications.isSuccess && <p className="obs-alert-card">请先创建智能体，或选择一个可用的智能体。</p>}
-          {loadError && <StudioQueryError error={loadError} retry={refresh} busy={suites.isFetching || experiments.isFetching}/>}
-          {notice && <p className="obs-alert-card obs-alert-card--ok" role="status">{notice}</p>}
-          {activeSuite && !historical && <>
-            <div className="evalc-row evalc-suite-title">
-              <div className="evalc-row"><h2>{activeSuite.name}</h2><span className="obs-pill">v{activeSuite.revision}</span>
-                <span className="evalc-note">{activeSuite.cases.length} 条用例</span></div>
-              <a className="btn" href={evalSuiteExportUrl(activeSuite.id)} download={activeSuite.name + '.yaml'}><Download/>导出 YAML</a>
-              <Button onClick={() => setAction({mode:'edit',app:owner ?? {id:activeSuite.application_id,name:'当前评测集'},suite:activeSuite})}><Pencil/>编辑用例</Button>
-            </div>
-            <AgentEvaluationRun key={activeSuite.version_id} suite={activeSuite} applicationName={owner?.name}
-              onComplete={completed} onConfirm={() => owner && setAction({mode:'approve',app:owner,suite:activeSuite})}/>
-          </>}
-          {historical && activeSuite && <div><Button onClick={() => selectSuite(activeSuite.id)}>返回当前版本 v{activeSuite.revision}</Button></div>}
-          {activeExperiment ?
-            <ExperimentReport key={activeExperiment.id} experiment={activeExperiment} suite={activeSuite} onHref={onHref} onRun={onRun}/> :
-          suites.isSuccess && experiments.isSuccess && !loadError ? activeSuite ?
-            <section className="evalc-preview">
-              <h2>用例预览</h2>
-              {!activeSuite.cases.length && <p className="evalc-note">请添加用例后再运行。</p>}
-              {activeSuite.cases.map(c => <details key={c.id}>
-                <summary><ChevronRight aria-hidden="true"/><span className="evalc-case-title">{displayCaseName(c.name, c.input)}</span></summary>
-                <p>用户输入　{c.input}</p><p>参考回复　{c.expected_text || '未填写'}</p>
-                {!!c.rubrics.length && <p>机评标准　{c.rubrics.join('、')}</p>}
-              </details>)}
-            </section> :
-            <div className="obs-empty-state">
-              <FlaskConical aria-hidden="true"/>
-              <h2>{suiteId ? '当前空间未找到此评测集' : '创建第一套评测数据'}</h2>
-              <p>上传需求或接口文档生成种子集，核对扩写后的用例与评分标准，再选择已发布版本运行机评。</p>
-            </div> : !loadError && <p className="obs-empty-state" role="status">正在读取评测数据…</p>}
-        </div>
-      </main>
-    </div>}
-    <Dialog open={!!pendingMode} onOpenChange={open => !open && setPendingMode(null)}>
-      <DialogContent className="evalc-dialog evalc-confirm">
-        <DialogTitle>选择所属智能体</DialogTitle>
-        <DialogDescription>新评测集将绑定该智能体，运行时可选择它的已发布版本。</DialogDescription>
-        <Select aria-label="所属智能体" value="" onValueChange={v => {
-          const app = apps.find(a => a.id === v);
-          if (pendingMode && app) { setAction({mode:pendingMode,app}); setPendingMode(null); }
-        }}><option value="" disabled>请选择智能体</option>
-          {apps.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
-        </Select>
-        <footer><Button onClick={() => setPendingMode(null)}>取消</Button></footer>
-      </DialogContent>
-    </Dialog>
-    {action && (action.mode === 'approve' || action.mode === 'generate' ?
-      <SeedWorkflow applicationId={action.app.id} applicationName={action.app.name} suite={action.suite}
-        onClose={() => setAction(null)} onSaved={saved}/> :
-      action.mode === 'edit' || action.mode === 'new' ?
-      <AgentSuiteEditor applicationId={action.app.id} applicationName={action.app.name} suite={action.suite}
-        onClose={() => setAction(null)} onSaved={saved}/> :
-      <ImportSuite app={action.app} mine={action.mode === 'mine'} onClose={() => setAction(null)} onSaved={saved}/>)}
-  </section>;
-}
-
-function ImportSuite({ app, mine, onSaved, onClose }: {
-  app: Application; mine: boolean; onSaved: (suite:EvalSuiteRecord) => void; onClose: () => void;
-}) {
-  type Format = 'promptfoo_yaml' | 'adk_evalset' | 'studio_json';
-  const [format, setFormat] = useState<Format>('promptfoo_yaml');
-  const [content, setContent] = useState('');
-  const [name, setName] = useState('Trace 回归评测集');
-  const [picked, setPicked] = useState<string[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const traces = useQuery({
-    queryKey: ['eval-center-mine-traces', ...workbenchScope(useQueryClient())],
-    queryFn: () => fetchOtelTraces({}), enabled: mine, retry: false,
-  });
-  async function submit() {
-    if (busy) return;
-    if (mine ? !picked.length || !name.trim() : !content.trim()) return setError('请填写完整的导入内容。');
-    setBusy(true);
-    setError('');
-    try {
-      onSaved(mine ? await mineEvalSuiteFromTraces({ application_id:app.id, suite_name:name.trim(), trace_ids:picked }) :
-        await importEvalSuite({ application_id:app.id, format, content }));
-    } catch (cause) {
-      setError(errorText(cause));
-    } finally {
-      setBusy(false);
-    }
+  function author() {
+    const editing=action==='edit'||action==='approve';
+    if (!applicationId && applications.isPending || editing && suites.isPending) return <PageLoading label="正在读取评测集…"/>;
+    if (appError || editing && suites.isError) return warn;
+    if (!app || (editing && (!selected || selected.application_id!==app.id)))
+      return <div className="ev-blank">评测集或所属智能体不可用。<Button onClick={()=>navigate({mode})}>返回目录</Button></div>;
+    if (!editing && !route.agent && apps.length>1) return <div className="ev-start">
+      <h2>选择所属智能体</h2><AgentRail apps={apps} onSelect={agent=>navigate({mode,agent,action},true)}/>
+      <Button onClick={back}>取消</Button></div>;
+    const props={onClose:back,onSaved:saved,applicationId:app.id,applicationName:app.name,suite:editing?selected:undefined};
+    if(action==='mine') return <TraceMiningPage app={app} {...props}/>;
+    if(action==='new'||action==='edit') return <AgentSuiteEditor {...props}/>;
+    return <SeedWorkflow {...props} goal={app.goal}/>;
   }
-  return <Dialog open onOpenChange={open => !open && !busy && onClose()}>
-    <DialogContent className="evalc-dialog">
-      <DialogTitle>{mine ? '从 Trace 挖掘回归评测集' : '导入评测集'}</DialogTitle>
-      <DialogDescription>将为「{app.name}」创建一套待确认的评测数据。</DialogDescription>
-      {mine ? <>
-        <label>评测集名称<input value={name} maxLength={120} onChange={e => setName(e.target.value)}/></label>
-        <div className="evalc-trace-pick-list">
-          {traces.isPending ? '正在读取链路…' : traces.isError ? errorText(traces.error) :
-            !traces.data.items.length ? '当前空间暂无可用链路。' : traces.data.items.map(t =>
-              <label key={t.trace_id} className="evalc-trace-pick-row">
-                <input type="checkbox" checked={picked.includes(t.trace_id)} onChange={e => setPicked(e.target.checked ?
-                  [...picked,t.trace_id] : picked.filter(id => id !== t.trace_id))}/>
-                <span>{t.agent_name || t.root_span_name} · {t.input_preview || t.trace_id}</span>
-              </label>)}
-        </div>
-      </> : <>
-        <Select aria-label="导入格式" value={format} onValueChange={v => setFormat(v as Format)}>
-          <option value="promptfoo_yaml">Promptfoo YAML</option><option value="adk_evalset">Google ADK Evalset JSON</option>
-          <option value="studio_json">Agent Studio JSON</option>
-        </Select>
-        <label>文件内容<textarea rows={8} value={content} onChange={e => setContent(e.target.value)}/></label>
-      </>}
-      {error && <p role="alert">{error}</p>}
-      <footer><Button disabled={busy} onClick={onClose}>取消</Button>
-        <Button variant="default" disabled={busy || (mine && !picked.length)} onClick={() => void submit()}>
-          {mine ? '生成回归集 (' + picked.length + ')' : '确认导入'}
-        </Button></footer>
-    </DialogContent>
-  </Dialog>;
+  const authoring=(mode==='agents'||mode==='agent-sets') && ['edit','approve','new','mine','generate'].includes(action??'');
+  const missing=route.suite && !selected && suites.isSuccess;
+  return <section className="evalc-shell" aria-label={applicationId?'智能体评测工作台':'评测中心'}>
+    {!authoring && !(action==='new' && (mode==='knowledge-sets' || mode==='skills')) && mode!=='templates' && <header className="evalc-header">
+      {applicationId ? <div className="evalc-header__title"><FlaskConical/><h1>测试对比</h1></div> :
+      <nav className="obs-segmented" role="tablist" aria-label="评测类型切换">
+        {tabs.map(([id,label])=><button key={id} role="tab" type="button" aria-selected={id===mode}
+          onClick={()=>{if(id!==mode) switchTo(id);}}>{label}</button>)}
+      </nav>}
+      {!applicationId && !dataset && <Button className="ev-shortcut" variant="ghost"
+        onClick={()=>switchTo(mode==='skills'?'skill-sets':'agent-sets')}>全部评测集</Button>}
+    </header>}
+    {authoring ? author() :
+    mode==='skills' ? <SkillEvalPanel navigate={navigate} create={action==='new'} selectedSuiteId={skillId} onSelectSuiteId={setSkillId}
+      source={skillEvalSource(currentSearchParams())} onHref={onHref}/> :
+    mode==='skill-sets' ? <SkillDatasets navigate={navigate} selected={route.suite}/> :
+    mode==='knowledge-sets' ? <KnowledgeDatasets navigate={navigate} route={route}/> :
+    mode==='templates' ? <>
+      {appError && warn}
+      <EvalTemplatesPanel apps={apps} applicationId={target||app?.id} onApp={setTarget}
+        onCreated={(kind,id)=>{
+          void client.invalidateQueries({queryKey:[kind==='skill'?'studio-skill-eval-suites':'studio-eval-suites',...scope]});
+          navigate({mode:kind==='skill'?'skill-sets':'agent-sets',suite:id});
+        }}/>
+    </> :
+    mode==='agent-sets' ? <>
+      {error && warn}
+      {loading ? <PageLoading label="正在读取目录…"/> : missing ? <p className="ev-blank">当前空间未找到此评测集</p> :
+        !suites.isError && <AgentDatasets apps={apps} suites={suiteList} reports={reports} suite={selected}
+          navigate={navigate} onHref={onHref}/>}
+    </> :
+    <div className={'evalc-body evalc-body--agents'+(applicationId?' ev-fixed':'')}>
+      <EvaluationActions disabled={!current} onBegin={kind=>navigate({mode:'agents',agent:current?.id,action:kind})}/>
+      {!applicationId && <AgentRail apps={apps} active={current} onSelect={id=>{
+        if (route.agent || route.suite) navigate({mode:'agents',agent:id},true);
+        setAgentId(id);setPicked('');setReportId('');
+      }}/>}
+      <main className="evalc-panel"><div className="evalc-stage" key={current?.id}>
+        {error && warn}
+        {loading ? <PageLoading label="正在读取目录…"/> : !current ?
+          !error && <div className="ev-blank">请先创建智能体，或选择可用的智能体。</div> :
+        <>
+          <div className="ev-agent-head"><h1>{current.name}</h1>
+            {current.goal && <p>{current.goal}</p>}
+          </div>
+          {suite ? <>
+            <AgentEvaluationRun key={suite.version_id} suite={suite} suites={list} applicationName={current.name}
+              onPick={id=>{setPicked(id);setReportId('');}} onComplete={complete}
+              onConfirm={()=>navigate({mode:'agents',action:'approve',agent:current.id,suite:suite.id})}/>
+            <div className="evalc-row ev-history">
+              <h2>评测记录</h2>
+              {!!history.length && <Select aria-label="评测记录" value={report?.id??''} onValueChange={setReportId}>
+                {!report && <option value="">当前版本暂无记录</option>}
+                {history.map(r=><option key={r.id} value={r.id}>{r.suite_version_id===suite.version_id?'':'历史版本 · '}
+                  {formatDate(r.created_at)} · {runnerLabel(r.runner)} · {r.name}</option>)}
+              </Select>}
+              <span className="evalc-spacer"/>
+              <Button size="sm" variant="ghost" onClick={()=>navigate({mode:'agent-sets',suite:suite.id})}>查看评测集</Button>
+              <Button size="sm" variant="ghost" onClick={()=>navigate({mode:'agents',agent:current.id,suite:suite.id,action:'edit'})}><Pencil/>编辑用例</Button>
+            </div>
+            {report ? <BatchReport key={report.id} report={report} suite={suite} onHref={onHref} onRun={onRun}/> :
+              experiments.isSuccess && <p className="ev-blank">当前版本暂无评测记录</p>}
+          </> : !suites.isError && <div className="ev-blank">
+            <h2>{missing?'当前空间未找到此评测集':'这个智能体还没有评测集'}</h2>
+            <p>从上方生成种子问题、手动新建，或选择已有 Trace。</p>
+          </div>}
+        </>}
+      </div></main>
+    </div>}
+  </section>;
 }

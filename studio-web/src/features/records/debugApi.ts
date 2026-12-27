@@ -1,12 +1,14 @@
 import type {AgentRunDetailResponse,AgentRunEventsResponse,AgentRunView} from '@agent-studio/contracts/legacy/agent/executions';
 import type {AgentEvent} from '@agent-studio/contracts/legacy/agent';
+import {readDebugDetails} from '@agent-studio/contracts/legacy/agent/debug-execution';
 import type {ExperiencePreviewSessionResponse} from '@agent-studio/contracts/experience-applications';
 import {api as evidenceApi,type Evidence,type Event} from '@/entries/java/api';
 import {runEvents} from '@/entries/java/evidence';
 import {api,ApiError,errorText} from '@/shared/api/client';
+import {serviceUnavailable} from '@/shared/api/errorMessage';
 
 export type DebugLocator={traceId?:string;runId:string;attemptId:string;sessionId:string;experienceId?:string};
-export type DebugData={run:AgentRunView;sessionRuns?:AgentRunView[];events:Event[];evidence:Evidence|null;issues:string[];pending?:'steps'|'evidence'};
+export type DebugData={run:AgentRunView;sessionRuns?:AgentRunView[];events:Event[];evidence:Evidence|null;issues:string[];pending?:'steps'|'evidence';builderChanges?:string[]};
 const id=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const trace=/^[0-9a-f]{32}$/;
 export function debugLocatorPath(locator:DebugLocator,events=false){
@@ -25,13 +27,23 @@ export function assertLocatedRun(run:AgentRunView,locator:DebugLocator){
 export function debugError(cause:unknown){
  if(cause instanceof ApiError&&cause.code==='RUN_LOCATOR_NOT_CAPTURED')return '该运行尚未采集定位索引，请补充 Session ID 后查看。';
  if(cause instanceof ApiError&&cause.code==='RUN_LOCATOR_AMBIGUOUS')return '定位结果不唯一，请同时填写 Trace ID 和 Session ID。';
- if(cause instanceof ApiError&&[502,503,504].includes(cause.status))return '执行记录暂时无法读取，请重试。';
+ if(cause instanceof ApiError&&[502,503,504].includes(cause.status))return serviceUnavailable;
  if(cause instanceof Error&&cause.name==='TimeoutError')return '读取执行记录超时，请重试。';
  return errorText(cause);
 }
 export function projectedDebugEvents(items:AgentEvent[],runId:string):Event[]{
  if(items.some(item=>item.runId!==runId))throw new Error('运行事件包含其他 Run，未展示越界记录');
- return items.map(item=>({...item,id:item.eventId,seq:item.eventSequence??item.sourceSeq,type:item.eventType,occurredAt:item.occurredAt,runId:item.runId,spanId:item.spanId,parentSpanId:item.parentSpanId,instanceId:item.instanceId,payload:item.payload}));
+ return items.map(item => {
+  let payload = item.payload;
+  if (payload?.debugDetails !== undefined) {
+   const {debugDetails, ...summary} = payload;
+   const details = payload.run_id === runId && !['redacted','not_captured'].includes(item.completeness)
+    ? readDebugDetails(item.eventType, debugDetails) : undefined;
+   payload = details ? {...summary, debugDetails:details} : summary;
+  }
+  return {...item, id:item.eventId, seq:item.eventSequence ?? item.sourceSeq,
+   type:item.eventType, occurredAt:item.occurredAt, payload};
+ });
 }
 export async function readDebugSessionRuns(sessionId:string,signal?:AbortSignal){
  const locator={runId:'',attemptId:'',sessionId};
@@ -63,18 +75,35 @@ export async function readDebugData(locator:DebugLocator,signal?:AbortSignal,onP
   const resolved=await api<AgentRunDetailResponse>(path,{signal});run=assertLocatedRun(resolved.run,locator);
  }
  const selected={...locator,runId:run.id,sessionId:run.sessionId};
- // Never hold the validated turn or its steps behind a slower session-wide evidence request.
- const turn={run,sessionRuns,evidence:null,issues:[]};
- if(!signal?.aborted)onProgress?.({...turn,events:[],pending:'steps'});
- const [projection,evidence]=await Promise.allSettled([
-  api<AgentRunEventsResponse>(debugLocatorPath(selected,true),{signal}).then(value=>{
-   assertLocatedRun(value.run,selected);
-   const events=projectedDebugEvents(value.items,run.id);
-   if(!signal?.aborted)onProgress?.({...turn,events,pending:'evidence'});
-   return events;
-  }),
-  evidenceApi<Evidence>('/sessions/'+encodeURIComponent(run.sessionId)+'/evidence','GET',undefined,undefined,signal).then(value=>{if(value.session.id!==run.sessionId)throw new Error('证据会话与已定位运行不一致');return value;}),
- ]);
- const issues:string[]=[];if(projection.status==='rejected')issues.push('事件读取失败：'+debugError(projection.reason));if(evidence.status==='rejected')issues.push('配置和原始证据读取失败：'+debugError(evidence.reason));
- return {run,sessionRuns,events:projection.status==='fulfilled'?projection.value:evidence.status==='fulfilled'?runEvents(evidence.value.runtimeEvents,run.id):[],evidence:evidence.status==='fulfilled'?evidence.value:null,issues};
+ const turn = {run,sessionRuns,evidence:null,issues:[]};
+ if (!signal?.aborted) onProgress?.({...turn,events:[],pending:'steps'});
+ const readEvents = async () => {
+  const value = await api<AgentRunEventsResponse>(debugLocatorPath(selected,true)+'&debugDetails=1',{signal,cache:'no-store'});
+  assertLocatedRun(value.run,selected);
+  return projectedDebugEvents(value.items,run.id);
+ };
+ const readEvidence = async () => {
+  const value = await evidenceApi<Evidence>('/sessions/'+encodeURIComponent(run.sessionId)+'/evidence','GET',undefined,undefined,signal);
+  if (value.session.id !== run.sessionId) throw new Error('证据会话与已定位运行不一致');
+  return value;
+ };
+ // Current turns already identify their agent. Legacy turns can still resolve it from the scoped session.
+ const issues:string[] = [];
+ let events:Event[] | undefined;
+ try {
+  events = await readEvents();
+  if (run.agentId) return {...turn,events};
+  if (!signal?.aborted) onProgress?.({...turn,events,pending:'evidence'});
+ } catch (cause) {
+  if (signal?.aborted || (cause instanceof ApiError && [401,403,404].includes(cause.status))) throw cause;
+  issues.push('事件读取失败：'+debugError(cause));
+ }
+ try {
+  const evidence = await readEvidence();
+  return {run,sessionRuns,events:events ?? runEvents(evidence.runtimeEvents,run.id),evidence,issues};
+ } catch (cause) {
+  if (signal?.aborted) throw cause;
+  issues.push('会话信息读取失败：'+debugError(cause));
+  return {...turn,events:events ?? [],issues};
+ }
 }

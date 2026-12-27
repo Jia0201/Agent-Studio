@@ -638,6 +638,7 @@
 .evalc-shell > .obs-alert-card { margin: 12px 24px 0; }
 .evalc-stage > .studio-query-error:last-child,
 .evalc-templates-stage > .studio-query-error:only-child { margin: auto; }
+.evalc-panel__scroll > .studio-query-error:only-child { min-height: 100%; padding-block: 12px; }
 .evalc-panel__scroll .obs-empty-state { font-size: 12px; padding: 20px 4px; }
 .evalc-shell .obs-pill--llm { color: #385793; background: #eef3ff; }
 .evalc-shell .obs-pill--tool { color: #12675e; background: #e8f7f6; }
@@ -725,7 +726,6 @@
   color: var(--ev-ink-2);
 }
 .evalc-field .select-trigger { height: 36px; }
-.evalc-preview h2 { margin: 4px 0 10px; }
 .evalc-case-title {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -734,27 +734,6 @@
   overflow: hidden;
   overflow-wrap: anywhere;
   white-space: normal;
-}
-.evalc-preview > details { border-bottom: 1px solid var(--ev-hairline); }
-.evalc-preview > details:first-of-type { border-top: 1px solid var(--ev-hairline); }
-.evalc-preview summary {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 12px 8px;
-  font-weight: 500;
-  color: var(--ev-ink);
-  list-style: none;
-}
-.evalc-preview summary::-webkit-details-marker { display: none; }
-.evalc-preview summary svg { width: 15px; height: 15px; flex: none; color: var(--ev-ink-3); }
-.evalc-preview summary:hover, .evalc-preview details[open] { background: var(--ev-tray); }
-.evalc-preview details[open] svg { transform: rotate(90deg); }
-.evalc-preview > details p {
-  color: var(--ev-ink-2);
-  white-space: pre-wrap;
-  margin: 0;
-  padding: 0 12px 10px 31px;
 }
 .evalc-scroll-table {
   overflow: auto;
@@ -837,8 +816,7 @@
   .evalc-header > .obs-segmented { flex: 1 1 100%; }
   .evalc-header > .obs-segmented button { flex: 1 1 auto; padding-inline: 5px; font-size: 12px; }
   .evalc-header > .select-trigger { flex: 1; width: 0; }
-  .evalc-header > .evalc-spacer, .evalc-stage .evalc-spacer { display: none; }
-  .evalc-header:has(.evalc-header__title) { justify-content: space-between; }
+  .evalc-stage .evalc-spacer { display: none; }
   .evalc-header:not(:has(.select-trigger)) > .obs-segmented { flex: 1; }
   .evalc-metrics-band { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .evalc-suite-title > div { flex-basis: 100%; }

@@ -104,7 +104,7 @@ test('用需求文档创建种子、扩写、确认，提交机评并复核指�
       await page.setViewportSize({width,height});
       await page.evaluate(()=>document.fonts.ready);
       await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
-      const region = page.locator('[role=dialog]').first();
+      const region = page.locator('[role=dialog],.evalc-workpage').first();
       const content = await region.isVisible() ? region : page.locator('.evalc-stage');
       await expect.poll(()=>content.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
       if (stage === '09-feedback') {
@@ -206,7 +206,9 @@ test('系统设置仅向平台管理员展示已有入口及两个评测助手',
     await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
     await page.screenshot({path:dir+'/10-builtin-'+width+'.png',animations:'disabled'});
   }
-  await judge.getByText('系统提示词与资源').click();
+  await expect(panel.getByText('会话权限', {exact:true})).toHaveCount(0);
+  await expect(panel.getByText('当前空间可用的模型', {exact:true})).toHaveCount(0);
+  await judge.getByText('系统提示词与工具').click();
   await expect(judge.getByText('评测助手的系统提示词')).toBeVisible();
   await expect(panel.getByRole('textbox')).toHaveCount(0);
 });
