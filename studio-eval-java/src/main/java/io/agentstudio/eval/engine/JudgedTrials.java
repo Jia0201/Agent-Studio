@@ -32,9 +32,9 @@ final class JudgedTrials {
         require(threshold.isNumber());
         boolean compare = request.has("baseline_version_id");
         int trials = request.get("trials").intValue();
-        var cases = new HashSet<String>();
+        var cases = new HashMap<String, JsonNode>();
         for (JsonNode item : suite.path("cases")) {
-            require(item.path("id").isTextual() && cases.add(item.get("id").textValue()));
+            require(item.path("id").isTextual() && cases.putIfAbsent(item.get("id").textValue(), item) == null);
         }
         // Exact cardinality plus membership and uniqueness guarantees complete coverage in any order.
         require(request.get("observations").size() == cases.size() * trials * (compare ? 2 : 1));
@@ -44,10 +44,17 @@ final class JudgedTrials {
             String caseId = item.get("case_id").textValue();
             int index = item.get("trial_index").intValue();
             require(compare || "candidate".equals(version));
-            require(cases.contains(caseId) && index < trials);
+            require(cases.containsKey(caseId) && index < trials);
             require(observations.putIfAbsent(new Key(version, caseId, index), item) == null);
             var transcript = item.get("transcript");
             var judge = item.get("judge");
+            var expected = cases.get(caseId).path("context_queries");
+            var turns = transcript.path("context_turns");
+            require(turns.size() == ("continue".equals(request.path("context_mode").asText()) ? expected.size() : 0));
+            for (int t = 0; t < turns.size(); t++) {
+                require(expected.get(t).equals(turns.get(t).get("input")));
+                require(runs.add(turns.get(t).path("run_id").asText()));
+            }
             require(Double.isFinite(transcript.get("latency_ms").doubleValue())
                     && (!transcript.has("total_tokens") || transcript.get("total_tokens").canConvertToInt())
                     && (!transcript.has("cost_usd") || Double.isFinite(transcript.get("cost_usd").doubleValue())));

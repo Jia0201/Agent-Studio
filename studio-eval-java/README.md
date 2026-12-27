@@ -6,10 +6,10 @@
 
 ## 核心能力
 
-工作台的「智能体机评」由平台校验人工确认、固定发布版本，并调用独立的 AgentScope 评测助手。评测服务通过需要服务鉴权的 `POST /v1/experiments/judged` 接收逐轮证据，校验完整性后生成报告。该路径不启用启发式评分回退。离线模拟、Trace 回放和原有独立调用仍使用各自的执行器。详见[评测接口约定](../studio-contracts/docs/evaluation-access.md)。
+工作台的「智能体机评」由平台校验人工确认、固定发布版本，并调用独立的 AgentScope 评测助手。评测服务通过需要服务鉴权的 `POST /v1/experiments/judged` 接收逐轮证据，校验完整性后生成报告。该路径不启用启发式评分回退。种子生成、扩写、候选、基线和评测助手均经 Agent 执行网关。评测服务不请求模型。离线模拟和 Trace 回放只使用本地评分规则或估算。详见[评测接口约定](../studio-contracts/docs/evaluation-access.md)。
 
 1. **Agent 智能体评测（Agent Evals）**
-   - **12 类代码级 + 模型级评分器**：`exact_match`、`contains`、`not_contains`、`regex`、`json_schema`（Draft 2020-12）、`response_match`（支持中英文 CJK+Latin ROUGE-1 F1）、`tool_trajectory`（Google ADK `EXACT` / `IN_ORDER` / `ANY_ORDER` + 参数子集）、`tool_assertions`（必调/禁调工具）、`outcome_check`（最终环境状态）、`efficiency_budget`（延迟/Token/工具死循环检测）、`safety_guardrail`（凭证泄露/危险 Shell/提示词注入）、`llm_rubric`（OpenAI 兼容 Judge + 透明 `heuristic_fallback`）。
+   - **12 类代码级 + 模型级评分器**：`exact_match`、`contains`、`not_contains`、`regex`、`json_schema`（Draft 2020-12）、`response_match`（支持中英文 CJK+Latin ROUGE-1 F1）、`tool_trajectory`（Google ADK `EXACT` / `IN_ORDER` / `ANY_ORDER` + 参数子集）、`tool_assertions`（必调/禁调工具）、`outcome_check`（最终环境状态）、`efficiency_budget`（延迟/Token/工具死循环检测）、`safety_guardrail`（凭证泄露/危险 Shell/提示词注入）、`llm_rubric`（真实任务使用评测助手，离线估算标记 `heuristic_fallback`）。
    - **多次采样统计**：计算 $\text{pass}@k$（无偏能力估计）与 Anthropic $\text{pass}^k$（稳定性一致性指标），支持候选版本 vs 基线版本 A/B 回归门禁（`pass` / `review_required`）。
    - **人工校准闭环**：记录人工评审并计算 Exact Agreement 与 Cohen's Kappa ($\kappa$)。
    - **生态互通 & 生产回流**：支持 Promptfoo YAML 安全导入/导出、Google ADK `.evalset.json` 导入，以及从 `studio-observability`（`18116`）生产 Trace 挖掘回归数据集，评测结果通过 OTLP/HTTP JSON 写入 `gen_ai.evaluation.result` 事件。
@@ -23,6 +23,8 @@
    - 内置 4 套开箱即用模板：`agent_tool_trajectory`、`agent_safety_redteam`、`agent_structured_json`、`skill_trigger_and_uplift`。
 
 ---
+
+[执行网关变更与迁移](../docs/changes/evaluation-agent-gateway.md) · [评测中心后续待办](../docs/changes/evaluation-backlog.md)
 
 ## MySQL 8.0 数据库表设计（8 张多租户表）
 
@@ -54,7 +56,7 @@
   - 请求级临时 `api_key` 仅存于内存调用，绝不写入日志、数据库或响应体。
 - **访问边界防护**。生产和已配置服务令牌的预览都校验 Bearer 摘要、受信对端及三项单值身份头。未配置服务令牌的本地开发仅限回环，无法启用观测签名读取。
 - **SSRF 与明文凭据防护**：`EndpointGuard` 拒绝含 userinfo/query/fragment 的外部 URL，且禁止通过非 HTTPS 向非回环地址发送凭据。
-- **反序列化与 DoS 防护**：SnakeYAML 强制使用 `SafeConstructor` + 深度/别名限制防御 YAML Gadget 注入与 YAML 炸弹；HTTP 请求体强制 2 MiB 上限；响应头强制 `Cache-Control: private, no-store` 与 `X-Content-Type-Options: nosniff`。
+- **反序列化与 DoS 防护**：SnakeYAML 强制使用 `SafeConstructor` + 深度/别名限制防御 YAML Gadget 注入与 YAML 炸弹；HTTP 请求体按[共享配置](../studio-deploy/application.yaml)限制大小，默认 16 MiB；响应头强制 `Cache-Control: private, no-store` 与 `X-Content-Type-Options: nosniff`。
 
 ---
 
@@ -70,7 +72,7 @@
 
 ## 构建和运行
 
-[评测 application.yaml](src/main/resources/application.yaml) 管理 HTTP、线程池、Hikari、SQL 超时、批量读写、观测和独立评分器。平台和评测导入同一份[端口和请求大小配置](../studio-deploy/application.yaml)。平台负责的种子生成、机评提示词和各轮预算在[平台 application.yaml](../studio-platform-java/src/main/resources/application.yaml)。独立评分器的 `studio.eval.clients.rubric-prompt` 只用于兼容接口。
+[评测 application.yaml](src/main/resources/application.yaml) 管理 HTTP、线程池、Hikari、SQL 超时、批量读写和观测。平台和评测导入同一份[端口和请求大小配置](../studio-deploy/application.yaml)。平台负责的种子生成、机评提示词和各轮预算在[平台 application.yaml](../studio-platform-java/src/main/resources/application.yaml)。评测服务无需模型网关令牌、模型密钥或独立评分提示词。
 
 运行时可用 `SPRING_CONFIG_ADDITIONAL_LOCATION=file:/run/secrets/application.yaml` 指定只读文件，保留原有环境变量覆盖。修改外部配置后重启对应进程即可。普通启动、显式建表和离线迁移使用相同的配置加载规则。容器与网关依赖见[评测链路部署](../studio-deploy/README.md#评测链路的容器配置)。
 

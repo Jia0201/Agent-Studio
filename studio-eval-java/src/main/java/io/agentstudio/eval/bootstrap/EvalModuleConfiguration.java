@@ -89,13 +89,13 @@ public class EvalModuleConfiguration {
     }
 
     @Bean
-    public GraderEngine evalGraderEngine(EvalProperties props) {
-        return new GraderEngine(props);
+    public GraderEngine evalGraderEngine() {
+        return new GraderEngine();
     }
 
     @Bean
-    public RunnerEngine evalRunnerEngine(TelemetryEmitter telemetry, EvalProperties props) {
-        return new RunnerEngine(telemetry, props.clients());
+    public RunnerEngine evalRunnerEngine(TelemetryEmitter telemetry) {
+        return new RunnerEngine(telemetry);
     }
 
     @Bean

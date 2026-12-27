@@ -312,6 +312,7 @@ public class SkillEvalEngine {
     public ObjectNode executeSkillEvalRun(
             EvalScope scope, ObjectNode request, Collection<String> runtimeSecrets) {
         String suiteId = request.path("suite_id").asText("").trim();
+        int revision = 0;
         JsonNode skill = request.path("skill");
         JsonNode triggerQueries = request.path("trigger_queries");
         JsonNode benchmarkCases = request.path("benchmark_cases");
@@ -321,6 +322,9 @@ public class SkillEvalEngine {
             if (suite == null) {
                 throw new EvalApiException(404, "Skill evaluation suite not found");
             }
+            revision = suite.path("revision").asInt();
+            if (request.has("revision") && request.path("revision").asInt() != revision)
+                throw new EvalApiException(409, "Skill evaluation version changed");
             if (!skill.isObject()) skill = suite.path("skill");
             if (!triggerQueries.isArray()) triggerQueries = suite.path("trigger_queries");
             if (!benchmarkCases.isArray()) benchmarkCases = suite.path("benchmark_cases");
@@ -369,6 +373,7 @@ public class SkillEvalEngine {
         String traceId = TelemetryEmitter.randomHex(32);
 
         ObjectNode run = JSON.createObjectNode();
+        if (revision > 0) run.put("suite_revision", revision);
         run.put("id", runId);
         if (suiteId.isEmpty()) run.putNull("suite_id");
         else run.put("suite_id", suiteId);

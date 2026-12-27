@@ -6,10 +6,20 @@ package io.agentstudio.eval.error;
  */
 public class EvalApiException extends RuntimeException {
     private final int status;
+    private final String code;
 
     public EvalApiException(int status, String detail) {
+        this(status, null, detail);
+    }
+
+    public EvalApiException(int status, String code, String detail) {
         super(detail);
         this.status = status;
+        this.code = code;
+    }
+
+    public String code() {
+        return code;
     }
 
     public int status() {

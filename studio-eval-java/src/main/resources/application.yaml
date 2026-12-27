@@ -39,15 +39,6 @@ studio:
       telemetry-timeout-ms: "${STUDIO_EVAL_TELEMETRY_TIMEOUT_MS:4000}"
       trace-timeout-ms: "${STUDIO_EVAL_TRACE_TIMEOUT_MS:5000}"
       trace-max-bytes: "${STUDIO_EVAL_TRACE_MAX_BYTES:8388608}"
-      # Standalone OpenAI-compatible clients. Platform judgments use the space model.
-      model-connect-timeout-ms: "${STUDIO_EVAL_MODEL_CONNECT_TIMEOUT_MS:5000}"
-      runner-timeout-ms: "${STUDIO_EVAL_RUNNER_TIMEOUT_MS:25000}"
-      judge-timeout-ms: "${STUDIO_EVAL_JUDGE_TIMEOUT_MS:12000}"
-      runner-model: "${STUDIO_EVAL_RUNNER_MODEL:gpt-4.1-mini}"
-      rubric-prompt: >-
-        You are an objective AI evaluation judge. Return strictly JSON:
-        {"score": 0.0-1.0, "label": "pass|fail", "explanation": "concise reason"}.
-      judge-model: "${STUDIO_EVAL_JUDGE_MODEL:gpt-4.1-mini}"
 
 ---
 # Test and an unspecified STUDIO_ENV keep telemetry disabled.

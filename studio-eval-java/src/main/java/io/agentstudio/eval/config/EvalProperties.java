@@ -2,8 +2,6 @@ package io.agentstudio.eval.config;
 
 import com.zaxxer.hikari.HikariConfig;
 
-import io.agentstudio.eval.security.EndpointGuard;
-
 import org.springframework.core.env.ConfigurableEnvironment;
 
 import java.nio.charset.StandardCharsets;
@@ -12,7 +10,7 @@ import java.util.Map;
 
 /**
  * Runtime configuration for studio-eval-java.
- * Defensive rule: credentials (DB password, Judge API key, platform/service tokens) are held in
+ * Defensive rule: credentials (DB password, platform/service tokens) are held in
  * memory only and NEVER emitted by toString(), logs, database rows, or HTTP error responses.
  */
 public final class EvalProperties {
@@ -26,9 +24,6 @@ public final class EvalProperties {
     public EvalProperties(ConfigurableEnvironment environment) {
         this.values = EvalConfigurationSources.read(environment);
         this.settings = EvalSettings.load(environment);
-        if (!judgeBaseUrl().isEmpty() && !EndpointGuard.isValidEndpoint(judgeBaseUrl(), true)) {
-            throw new IllegalArgumentException("Evaluation judge requires HTTPS or loopback HTTP");
-        }
     }
 
     public static EvalProperties offline() {
@@ -49,7 +44,7 @@ public final class EvalProperties {
 
     /** Used only to scrub persisted values, never to populate response fields or prompts. */
     public List<String> redactionSecrets() {
-        return List.of(judgeApiKey(), platformToken(), observabilityToken(), observationReadSecret(), dbPassword())
+        return List.of(platformToken(), observabilityToken(), observationReadSecret(), dbPassword())
                 .stream().filter(value -> !value.isEmpty()).toList();
     }
 
@@ -113,14 +108,6 @@ public final class EvalProperties {
         return stripTrailingSlash(clients().platformUrl().trim());
     }
 
-    public String judgeBaseUrl() {
-        return stripTrailingSlash(secret("STUDIO_EVAL_JUDGE_BASE_URL").trim());
-    }
-
-    public String judgeModel() {
-        return clients().judgeModel();
-    }
-
     public boolean emitTelemetry() {
         return settings.emitTelemetry();
     }
@@ -139,10 +126,6 @@ public final class EvalProperties {
 
     public String observabilityToken() {
         return secret("STUDIO_OBSERVABILITY_TOKEN");
-    }
-
-    public String judgeApiKey() {
-        return secret("STUDIO_EVAL_JUDGE_API_KEY");
     }
 
     public HikariConfig hikariConfig() {
@@ -242,8 +225,6 @@ public final class EvalProperties {
                 + emitTelemetry()
                 + ", authConfigured="
                 + !authTokenSha256().isEmpty()
-                + ", judgeConfigured="
-                + (!judgeBaseUrl().isEmpty() && !judgeApiKey().isEmpty())
                 + "}";
     }
 }

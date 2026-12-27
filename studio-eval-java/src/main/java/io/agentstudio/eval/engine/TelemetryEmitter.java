@@ -89,10 +89,19 @@ public class TelemetryEmitter {
 
     public List<ObjectNode> mineCasesFromTraces(
             EvalScope scope, List<String> traceIds, boolean includeTrajectory, boolean includeSafety) {
+        return mineCasesFromTraces(scope, traceIds, includeTrajectory, includeSafety, "");
+    }
+
+    public List<ObjectNode> mineCasesFromTraces(EvalScope scope, List<String> traceIds,
+            boolean includeTrajectory, boolean includeSafety, String agentId) {
         List<ObjectNode> cases = new ArrayList<>();
         int idx = 1;
         for (String tid : traceIds) {
             JsonNode detail = fetchTrace(scope, tid);
+            if (!agentId.isBlank() && (!agentId.equals(detail.at("/trace/agent_id").textValue())
+                    || detail.at("/trace/input_preview").asText("").isBlank()
+                    || detail.at("/trace/output_preview").asText("").isBlank()))
+                throw new io.agentstudio.eval.error.EvalApiException(422, "Trace source or conversation unavailable");
             ObjectNode c = JSON.createObjectNode();
             c.put("id", "trace-case-" + idx);
             c.put("source_trace_id", tid);
@@ -115,8 +124,8 @@ public class TelemetryEmitter {
             }
             if (input.isBlank()) input = "Replay production trace " + tid;
             c.put("name", "Trace Regression #" + idx + " (" + truncate(tid, 12) + ")");
-            c.put("input", SecretScrubber.scrubText(truncate(input, 400)));
-            c.put("expected_text", SecretScrubber.scrubText(truncate(expected, 400)));
+            c.put("input", SecretScrubber.scrubText(truncate(input, 4000)));
+            c.put("expected_text", SecretScrubber.scrubText(truncate(expected, 4000)));
             c.set("must_call", mustCall);
             c.set("must_not_call", JSON.createArrayNode());
             c.set("expected_trajectory", trajectory);

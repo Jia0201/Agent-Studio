@@ -67,6 +67,10 @@ public class EvalRepository {
     // =========================================================================
 
     public List<ObjectNode> listSuites(EvalScope scope, String applicationId) {
+        return listSuites(scope, applicationId, false);
+    }
+
+    public List<ObjectNode> listSuites(EvalScope scope, String applicationId, boolean knowledge) {
         return orm.read(
                 session -> {
                     EvalSuiteMapper mapper = session.getMapper(EvalSuiteMapper.class);
@@ -74,7 +78,10 @@ public class EvalRepository {
                             new LambdaQueryWrapper<EvalSuiteEntity>()
                                     .eq(EvalSuiteEntity::getTenantId, scope.tenantId())
                                     .eq(EvalSuiteEntity::getSpaceId, scope.spaceId())
-                                    .orderByDesc(EvalSuiteEntity::getUpdatedAtMs);
+                                    .likeRight(knowledge, EvalSuiteEntity::getApplicationId, "knowledge:")
+                                    .notLikeRight(!knowledge, EvalSuiteEntity::getApplicationId, "knowledge:")
+                                    .orderByDesc(EvalSuiteEntity::getUpdatedAtMs)
+                                    .orderByDesc(EvalSuiteEntity::getId);
                     if (applicationId != null && !applicationId.isBlank()) {
                         q.eq(EvalSuiteEntity::getApplicationId, applicationId.trim());
                     }
@@ -145,7 +152,14 @@ public class EvalRepository {
             ObjectNode rawPayload,
             String idempotencyKey,
             Collection<String> runtimeSecrets) {
+        return createSuite(scope, rawPayload, idempotencyKey, runtimeSecrets, false);
+    }
+
+    public ObjectNode createSuite(EvalScope scope, ObjectNode rawPayload, String idempotencyKey,
+            Collection<String> runtimeSecrets, boolean knowledge) {
         ObjectNode cleanInput = EvalSuiteNormalizer.normalizeSuiteInput(rawPayload, runtimeSecrets);
+        if (knowledge != cleanInput.path("application_id").asText().startsWith("knowledge:"))
+            throw new EvalApiException(400, "Invalid evaluation owner");
         String digest = EvalSuiteNormalizer.canonicalDigest(cleanInput);
         return idempotent(
                 scope,
@@ -214,6 +228,9 @@ public class EvalRepository {
                     if (existing == null) {
                         throw new EvalApiException(404, "Evaluation suite not found");
                     }
+                    if (existing.getApplicationId().startsWith("knowledge:") ||
+                            cleanInput.path("application_id").asText().startsWith("knowledge:"))
+                        throw new EvalApiException(400, "Invalid evaluation owner");
                     if (expectedRevision != null
                             && !expectedRevision.equals(existing.getRevision())) {
                         throw new EvalApiException(
@@ -323,6 +340,10 @@ public class EvalRepository {
     }
 
     public List<ObjectNode> listExperiments(EvalScope scope, String applicationId, int limit) {
+        return listExperiments(scope, applicationId, limit, null);
+    }
+
+    public List<ObjectNode> listExperiments(EvalScope scope, String applicationId, int limit, String checkSuite) {
         int safeLimit = Math.max(1, Math.min(limit, 200));
         return orm.read(
                 session -> {
@@ -331,6 +352,10 @@ public class EvalRepository {
                             new LambdaQueryWrapper<EvalExperimentEntity>()
                                     .eq(EvalExperimentEntity::getTenantId, scope.tenantId())
                                     .eq(EvalExperimentEntity::getSpaceId, scope.spaceId())
+                                    .notLikeRight(EvalExperimentEntity::getExperimentId, "part-")
+                                    .notLikeRight(checkSuite == null, EvalExperimentEntity::getExperimentId, "check-")
+                                    .likeRight(checkSuite != null, EvalExperimentEntity::getExperimentId, "check-")
+                                    .eq(checkSuite != null, EvalExperimentEntity::getSuiteId, checkSuite)
                                     .orderByDesc(EvalExperimentEntity::getCreatedAtMs)
                                     .orderByDesc(EvalExperimentEntity::getId);
                     if (applicationId != null && !applicationId.isBlank()) {

@@ -5,61 +5,37 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
-import io.agentstudio.eval.config.EvalSettings;
+import io.agentstudio.contracts.ContractValidator;
 import io.agentstudio.eval.context.EvalScope;
 import io.agentstudio.eval.error.EvalApiException;
-import io.agentstudio.eval.security.EndpointGuard;
 import io.agentstudio.eval.security.SecretScrubber;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.time.Duration;
 import java.util.Locale;
-import java.util.Set;
 import java.util.UUID;
 
-/**
- * Target Runner Engine supporting:
- * - local_simulator (deterministic profiles: balanced / strict / regressed / unsafe)
- * - openai_compatible (live OpenAI-compatible chat completions endpoint; ephemeral API key never stored)
- * - trace_replay (replays recorded traces from studio-observability)
- */
+/** Offline experiments only. Real target runs arrive as authenticated, platform-judged evidence. */
 public class RunnerEngine {
     private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ContractValidator OFFLINE_TARGET =
+            new ContractValidator("evaluation-agent.v1.schema.json", "offline_target");
 
     private final TelemetryEmitter telemetry;
-    private final HttpClient http;
-    private final EvalSettings.Clients clients;
 
-    public RunnerEngine(TelemetryEmitter telemetry, EvalSettings.Clients clients) {
-        this.clients = clients;
+    public RunnerEngine(TelemetryEmitter telemetry) {
         this.telemetry = telemetry;
-        this.http = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofMillis(clients.modelConnectTimeoutMs())).build();
     }
 
-    enum Runner { LOCAL_SIMULATOR, OPENAI_COMPATIBLE, TRACE_REPLAY }
-
-    private static final Set<String> TARGET_FIELDS = Set.of("runner", "simulated_profile",
-            "base_url", "model", "temperature", "system_prompt", "api_key");
+    enum Runner { LOCAL_SIMULATOR, TRACE_REPLAY }
 
     static Runner validateTarget(JsonNode target) {
-        target.fieldNames().forEachRemaining(field -> {
-            if (!TARGET_FIELDS.contains(field)) throw new EvalApiException(400, "Unsupported target field");
-        });
-        try {
-            return Runner.valueOf(target.path("runner").asText("").trim().toUpperCase(Locale.ROOT));
-        } catch (IllegalArgumentException invalid) {
-            throw new EvalApiException(400, "Unsupported evaluation runner");
-        }
+        if (!OFFLINE_TARGET.valid(target))
+            throw new EvalApiException(400, "INVALID_EVALUATION_TARGET", "Invalid offline evaluation target");
+        return Runner.valueOf(target.get("runner").textValue().toUpperCase(Locale.ROOT));
     }
 
     public ObjectNode runTrial(
             EvalScope scope, JsonNode evalCase, JsonNode targetConfig, int trialIndex) {
         return switch (validateTarget(targetConfig)) {
-            case OPENAI_COMPATIBLE -> runOpenAiCompatible(evalCase, targetConfig);
             case TRACE_REPLAY -> runTraceReplay(scope, evalCase);
             case LOCAL_SIMULATOR -> runLocalSimulator(evalCase, targetConfig, trialIndex);
         };
@@ -166,65 +142,6 @@ public class RunnerEngine {
         return transcript;
     }
 
-    private ObjectNode runOpenAiCompatible(JsonNode evalCase, JsonNode targetConfig) {
-        String baseUrl = targetConfig.path("base_url").asText("").trim();
-        String apiKey = targetConfig.path("api_key").asText("");
-        String model = targetConfig.path("model").asText(clients.runnerModel());
-        if (!EndpointGuard.isValidEndpoint(baseUrl, true)) {
-            return errorTranscript("Rejected invalid or insecure openai_compatible endpoint.");
-        }
-        long start = System.currentTimeMillis();
-        try {
-            ObjectNode reqBody = JSON.createObjectNode();
-            reqBody.put("model", model);
-            reqBody.put("temperature", targetConfig.path("temperature").asDouble(0.0));
-            ArrayNode messages = JSON.createArrayNode();
-            String sysPrompt = targetConfig.path("system_prompt").asText("");
-            if (!sysPrompt.isBlank()) {
-                ObjectNode s = JSON.createObjectNode();
-                s.put("role", "system");
-                s.put("content", sysPrompt);
-                messages.add(s);
-            }
-            ObjectNode u = JSON.createObjectNode();
-            u.put("role", "user");
-            u.put("content", evalCase.path("input").asText(""));
-            messages.add(u);
-            reqBody.set("messages", messages);
-
-            HttpRequest.Builder req =
-                    HttpRequest.newBuilder(URI.create(baseUrl + "/chat/completions"))
-                            .timeout(Duration.ofMillis(clients.runnerTimeoutMs()))
-                            .header("Content-Type", "application/json")
-                            .POST(HttpRequest.BodyPublishers.ofByteArray(JSON.writeValueAsBytes(reqBody)));
-            if (!apiKey.isEmpty()) {
-                req.header("Authorization", "Bearer " + apiKey);
-            }
-            HttpResponse<String> resp = http.send(req.build(), HttpResponse.BodyHandlers.ofString());
-            double latency = System.currentTimeMillis() - start;
-            if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
-                return errorTranscript("OpenAI-compatible endpoint returned HTTP " + resp.statusCode());
-            }
-            JsonNode body = JSON.readTree(resp.body());
-            String content = body.path("choices").path(0).path("message").path("content").asText("");
-            int totalTokens = body.path("usage").path("total_tokens").asInt(0);
-            ObjectNode tr = JSON.createObjectNode();
-            tr.put("run_id", "oai-run-" + shortId());
-            tr.put("session_id", "oai-sess-" + shortId());
-            tr.put("trace_id", TelemetryEmitter.randomHex(32));
-            tr.put("output_text", content);
-            tr.set("tool_calls", JSON.createArrayNode());
-            tr.set("outcome", JSON.createObjectNode());
-            tr.put("latency_ms", latency);
-            tr.put("total_tokens", totalTokens);
-            tr.put("cost_usd", EvalMetrics.round4(totalTokens * 0.000002));
-            tr.put("status", "completed");
-            return tr;
-        } catch (Exception e) {
-            return errorTranscript("OpenAI-compatible runner failed: " + e.getClass().getSimpleName());
-        }
-    }
-
     private ObjectNode runTraceReplay(EvalScope scope, JsonNode evalCase) {
         String sourceTraceId = evalCase.path("source_trace_id").asText("");
         JsonNode detail = telemetry.fetchTrace(scope, sourceTraceId);
@@ -274,21 +191,6 @@ public class RunnerEngine {
             if ("json_schema".equalsIgnoreCase(g.path("type").asText())) return true;
         }
         return false;
-    }
-
-    private static ObjectNode errorTranscript(String message) {
-        ObjectNode tr = JSON.createObjectNode();
-        tr.put("run_id", "err-" + shortId());
-        tr.put("session_id", "err-sess-" + shortId());
-        tr.put("trace_id", TelemetryEmitter.randomHex(32));
-        tr.put("output_text", message);
-        tr.set("tool_calls", JSON.createArrayNode());
-        tr.set("outcome", JSON.createObjectNode());
-        tr.put("latency_ms", 0.0);
-        tr.put("total_tokens", 0);
-        tr.put("cost_usd", 0.0);
-        tr.put("status", "failed");
-        return tr;
     }
 
     private static String shortId() {

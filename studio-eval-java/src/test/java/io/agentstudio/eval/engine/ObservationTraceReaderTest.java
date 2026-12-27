@@ -101,7 +101,7 @@ class ObservationTraceReaderTest {
         telemetry.emitExperimentTelemetry(HERE, JSON.createObjectNode(), List.of());
         var mined = telemetry.mineCasesFromTraces(HERE, List.of(ID), true, false).get(0);
         assertEquals("lookup", mined.at("/must_call/0").asText());
-        var trial = new RunnerEngine(telemetry, props.clients()).runTrial(HERE, mined,
+        var trial = new RunnerEngine(telemetry).runTrial(HERE, mined,
                 JSON.readTree("{\"runner\":\"trace_replay\"}"), 1);
         assertEquals("lookup", trial.at("/tool_calls/0/name").asText());
         assertEquals(87, trial.path("latency_ms").asInt());

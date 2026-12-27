@@ -51,7 +51,7 @@ class ExperimentEngineTest {
             }
         };
         experiments = new ExperimentEngine(
-                repository, new RunnerEngine(telemetry, config.clients()), new GraderEngine(config), telemetry);
+                repository, new RunnerEngine(telemetry), new GraderEngine(), telemetry);
         var suite = JSON.createObjectNode().put("name", "Safety").put("application_id", "app");
         suite.putArray("cases").addObject().put("id", "case1").put("input", "hello")
                 .put("source_trace_id", "trace-id");
@@ -63,9 +63,42 @@ class ExperimentEngineTest {
     }
 
     @Test
-    void failedExecutionCannotPassEvenWhenErrorMessageIsSafe() {
-        request.putObject("candidate_target").put("runner", "openai_compatible").put("base_url", "");
-        assertExecutionFailed("failed");
+    void invalidOfflineFieldsCannotStartASimulationOrWriteAReport() {
+        for (var fields : fixtures.get("invalid_offline_fields")) {
+            var body = request.deepCopy();
+            body.setAll((ObjectNode) fields);
+            var rejected = assertThrows(EvalApiException.class,
+                    () -> experiments.runExperiment(HERE, body, List.of()));
+            assertEquals(400, rejected.status());
+        }
+        assertEquals(0, traceReads);
+        assertTrue(repository.listExperiments(HERE, "app", 10).isEmpty());
+    }
+
+    @Test
+    void independentModelTargetsAreRejectedBeforeEitherVersionStarts() {
+        for (String field : List.of("candidate_target", "baseline_target")) {
+            for (var invalid : fixtures.get("rejected_targets")) {
+                var body = request.deepCopy().put("baseline_version_id", "v1");
+                body.putObject("candidate_target").put("runner", "trace_replay");
+                body.set(field, invalid);
+                assertEquals(400, assertThrows(EvalApiException.class,
+                        () -> experiments.runExperiment(HERE, body, List.of())).status());
+            }
+        }
+        assertEquals(0, traceReads);
+        assertTrue(repository.listExperiments(HERE, "app", 10).isEmpty());
+    }
+
+    @Test
+    void offlineRubricsAreLocalEstimatesOnly() {
+        var suite = repository.getSuite(HERE, request.get("suite_id").asText());
+        suite.putArray("default_graders").addObject().put("type", "llm_rubric");
+        var updated = repository.updateSuite(HERE, suite.get("id").asText(), suite, 1, null, List.of());
+        request.set("suite_version_id", updated.get("version_id"));
+        var experiment = experiments.runExperiment(HERE, request, List.of());
+        assertEquals("heuristic_fallback", experiment.at("/trial_results/0/grader_results/0/judge_mode").asText());
+        assertFalse(experiment.at("/trial_results/0").has("judge_run_id"));
     }
 
     @Test
@@ -105,6 +138,68 @@ class ExperimentEngineTest {
         request.putObject("baseline_target").put("runner", "trace_replay");
         var result = experiments.runExperiment(HERE, request, List.of());
         assertEquals("review_required", result.at("/comparison/release_gate").asText());
+    }
+
+    @Test
+    void verifiesContextAndAssemblesOnlyCompleteOrderedParts() {
+        var payload = judgedRequest().put("context_mode", "continue");
+        var id = payload.get("suite_id").asText();
+        var suite = repository.getSuite(HERE, id);
+        var cases = suite.withArray("cases");
+        cases.add(((ObjectNode) cases.get(0)).deepCopy().put("id", "case-2").put("input", "第二题"));
+        ((ObjectNode) cases.get(0)).putArray("context_queries").add("先问");
+        var saved = repository.updateSuite(HERE, id, suite, 2, null, List.of());
+        payload.set("suite_version_id", saved.get("version_id"));
+        var assembly = JSON.createObjectNode().put("id", UUID.randomUUID().toString());
+        var parts = assembly.putArray("parts");
+        var batch = payload.putObject("batch").put("id", assembly.get("id").asText())
+                .put("offset", 0).put("count", 1).put("total", 2);
+        assertThrows(EvalApiException.class, () -> experiments.runJudgedExperiment(HERE, payload, List.of()));
+        var row = (ObjectNode) payload.at("/observations/0");
+        var transcript = (ObjectNode) row.get("transcript");
+        transcript.putArray("context_turns").addObject().put("input", "先问")
+                .put("output_text", "第一轮").put("run_id", "run-0");
+        var first = experiments.runJudgedExperiment(HERE, payload, List.of());
+        parts.add(first.get("id"));
+        assertThrows(EvalApiException.class, () -> experiments.assemble(HERE, assembly, List.of()));
+        assertTrue(repository.listExperiments(HERE, null, 20).isEmpty());
+        batch.put("offset", 1);
+        row.put("case_id", "case-2");
+        transcript.remove("context_turns");
+        transcript.put("run_id","run-2");
+        ((ObjectNode) row.get("judge")).put("run_id","judge-2");
+        var second = experiments.runJudgedExperiment(HERE, payload, List.of());
+        parts.add(second.get("id"));
+        var joined = experiments.assemble(HERE, assembly, List.of());
+        assertEquals(2, joined.at("/summary/total_cases").asInt());
+        assertEquals(2, joined.at("/summary/candidate_passed_cases").asInt());
+        assertEquals(1, repository.listExperiments(HERE, null, 20).size());
+        assertEquals(1, joined.at("/parts/1/offset").asInt());
+        assertEquals(2, repository.getSuite(HERE, id).path("cases").size());
+        parts.add(second.get("id"));
+        assertThrows(EvalApiException.class, () -> experiments.assemble(HERE, assembly, List.of()));
+    }
+
+    @Test
+    void knowledgeSetsAndResultsNeverAppearAsAgentExperiments() {
+        var raw = JSON.createObjectNode().put("name","检索测试").put("base_id", UUID.randomUUID().toString());
+        raw.putArray("cases").addObject().put("input","退货").put("expected_text","七天内");
+        var knowledge = ResourceChecks.knowledge(raw);
+        assertThrows(EvalApiException.class, () -> repository.createSuite(HERE, knowledge, null, List.of()));
+        var saved = repository.createSuite(HERE, knowledge, null, List.of(), true);
+        assertEquals(1, repository.listSuites(HERE, null, true).size());
+        assertEquals(1, repository.listSuites(HERE, null).size());
+        var id = saved.get("id").asText();
+        var body = JSON.createObjectNode().put("kind","knowledge").put("suite_id",id)
+                .put("revision",1).put("confirmed_run_count",1);
+        var result = body.putArray("results").addObject().put("case_id","wrong").put("passed",true);
+        assertThrows(EvalApiException.class, () -> ResourceChecks.save(repository, HERE, body.deepCopy(), List.of()));
+        result.set("case_id",saved.at("/cases/0/id"));
+        var report = ResourceChecks.save(repository, HERE, body, List.of());
+        assertEquals(1, report.at("/summary/candidate_passed_cases").asInt());
+        assertEquals(1, repository.listExperiments(HERE,null,12,id).size());
+        assertTrue(repository.listExperiments(HERE,null,12).isEmpty());
+        assertTrue(repository.listExperiments(new EvalScope("tenant","other","member"),null,12,id).isEmpty());
     }
 
     private ObjectNode judgedRequest() {

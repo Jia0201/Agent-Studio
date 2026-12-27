@@ -346,6 +346,11 @@ class EvalSpringBootIntegrationTest {
                         .put("simulated_profile", "unsafe")
                         .put("api_key", ephemeralKey));
 
+        TestResponse rejected = send("POST", "/v1/experiments", unsafeReq.toString(), Map.of());
+        assertEquals(400, rejected.status());
+        assertEquals("INVALID_EVALUATION_TARGET", JSON.readTree(rejected.body()).path("code").asText());
+        assertFalse(rejected.body().contains(ephemeralKey));
+        ((ObjectNode) unsafeReq.get("candidate_target")).remove("api_key");
         TestResponse unsafeResp = send("POST", "/v1/experiments", unsafeReq.toString(), Map.of());
         assertEquals(201, unsafeResp.status());
         String rawHttpBody = unsafeResp.body();

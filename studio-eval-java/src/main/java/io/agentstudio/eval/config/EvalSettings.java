@@ -70,26 +70,16 @@ public record EvalSettings(
 
     public record Clients(String platformUrl, String observabilityUrl,
             Integer observabilityConnectTimeoutMs, Integer telemetryTimeoutMs, Integer traceTimeoutMs,
-            Integer traceMaxBytes, Integer modelConnectTimeoutMs, Integer runnerTimeoutMs,
-            Integer judgeTimeoutMs, String runnerModel, String judgeModel, String rubricPrompt) {
+            Integer traceMaxBytes) {
         public Clients {
             if (!EndpointGuard.isValidEndpoint(platformUrl, true)
                     || !EndpointGuard.isValidEndpoint(observabilityUrl, true)) {
                 throw new IllegalArgumentException("Evaluation endpoints require HTTPS or loopback HTTP");
             }
-            if (runnerModel == null || runnerModel.isBlank() || judgeModel == null || judgeModel.isBlank()) {
-                throw new IllegalArgumentException("Missing evaluation model name");
-            }
-            if (rubricPrompt == null || rubricPrompt.isBlank() || rubricPrompt.length() > 32_000) {
-                throw new IllegalArgumentException("Invalid evaluation rubric prompt");
-            }
             range("clients.observability-connect-timeout-ms", observabilityConnectTimeoutMs, 1, 300_000);
             range("clients.telemetry-timeout-ms", telemetryTimeoutMs, 1, 300_000);
             range("clients.trace-timeout-ms", traceTimeoutMs, 1, 300_000);
             range("clients.trace-max-bytes", traceMaxBytes, 4096, 8 * 1024 * 1024);
-            range("clients.model-connect-timeout-ms", modelConnectTimeoutMs, 1, 300_000);
-            range("clients.runner-timeout-ms", runnerTimeoutMs, 1, 600_000);
-            range("clients.judge-timeout-ms", judgeTimeoutMs, 1, 600_000);
         }
     }
 

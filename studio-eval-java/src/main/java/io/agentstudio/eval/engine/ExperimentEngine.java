@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import io.agentstudio.contracts.ContractValidator;
 import io.agentstudio.eval.context.EvalScope;
 import io.agentstudio.eval.error.EvalApiException;
 import io.agentstudio.eval.persistence.EvalRepository;
@@ -27,9 +28,8 @@ import java.util.UUID;
  */
 public class ExperimentEngine {
     private static final ObjectMapper JSON = new ObjectMapper();
-    private static final Set<String> EXPERIMENT_FIELDS = Set.of("suite_id", "suite_version_id",
-            "candidate_version_id", "baseline_version_id", "name", "trials", "candidate_target",
-            "baseline_target", "emit_to_observability");
+    private static final ContractValidator OFFLINE_EXPERIMENT =
+            new ContractValidator("evaluation-agent.v1.schema.json", "offline_experiment");
 
     private final EvalRepository repository;
     private final RunnerEngine runner;
@@ -49,15 +49,16 @@ public class ExperimentEngine {
 
     public ObjectNode runExperiment(
             EvalScope scope, ObjectNode request, Collection<String> runtimeSecrets) {
-        request.fieldNames().forEachRemaining(field -> {
-            if (!EXPERIMENT_FIELDS.contains(field)) {
-                throw new EvalApiException(400, "Unsupported experiment field");
-            }
-        });
         for (String field : List.of("candidate_target", "baseline_target")) {
             if (request.has(field)) RunnerEngine.validateTarget(request.get(field));
         }
+        if (!OFFLINE_EXPERIMENT.valid(request))
+            throw new EvalApiException(400, "INVALID_EVALUATION_FIELD", "Invalid offline experiment fields");
         return run(scope, request, runtimeSecrets, false);
+    }
+
+    public ObjectNode assemble(EvalScope scope, ObjectNode request, Collection<String> secrets) {
+        return BatchReports.assemble(repository, scope, request, secrets);
     }
 
     public ObjectNode runJudgedExperiment(
@@ -81,9 +82,16 @@ public class ExperimentEngine {
         if (!suiteId.isEmpty() && !suiteId.equals(suite.path("id").asText())) {
             throw new EvalApiException(400, "Suite version does not match suite");
         }
+        if (suite.path("application_id").asText().startsWith("knowledge:"))
+            throw new EvalApiException(400, "Use a retrieval evaluation");
+        boolean partial = platformJudged && request.has("batch");
+        if (partial) {
+            suite = suite.objectNode().setAll(suite);
+            BatchReports.selectCases(suite, request.get("batch"));
+        }
         JudgedTrials judged = platformJudged ? new JudgedTrials(request, suite) : null;
 
-        int trials = Math.max(1, Math.min(request.path("trials").asInt(1), 20));
+        int trials = request.path("trials").asInt(1);
         String candidateVer = request.path("candidate_version_id").asText("candidate-v1").trim();
         String baselineVer = request.path("baseline_version_id").asText("").trim();
         String expId = "exp-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
@@ -94,10 +102,7 @@ public class ExperimentEngine {
         JsonNode candidateTarget = request.has("candidate_target") ? request.get("candidate_target") : defaultTarget;
         JsonNode baselineTarget = request.has("baseline_target") ? request.get("baseline_target") : defaultTarget;
 
-        // Capture any ephemeral request api_key into runtimeSecrets so it can NEVER appear in output or DB
-        List<String> secrets = new ArrayList<>(runtimeSecrets);
-        collectEphemeralSecret(candidateTarget, secrets);
-        collectEphemeralSecret(baselineTarget, secrets);
+        List<String> secrets = List.copyOf(runtimeSecrets);
 
         List<ObjectNode> allTrials = new ArrayList<>();
         List<ObjectNode> candidateCaseStats = new ArrayList<>();
@@ -184,7 +189,9 @@ public class ExperimentEngine {
         summary.set("graders", graderSummary);
 
         ObjectNode exp = JSON.createObjectNode();
-        exp.put("id", expId);
+        exp.put("id", partial ? "part-" + UUID.randomUUID() : expId);
+        if (partial) exp.set("batch", request.get("batch"));
+        if (request.has("context_mode")) exp.set("context_mode", request.get("context_mode"));
         exp.put(
                 "name",
                 request.path("name").asText("").isBlank()
@@ -231,7 +238,7 @@ public class ExperimentEngine {
 
         // Persist scrubbed experiment
         ObjectNode saved = repository.saveExperiment(scope, exp, secrets);
-        if (request.path("emit_to_observability").asBoolean(true)) {
+        if (!partial && request.path("emit_to_observability").asBoolean(true)) {
             telemetry.emitExperimentTelemetry(scope, saved, secrets);
         }
         return saved;
@@ -443,14 +450,6 @@ public class ExperimentEngine {
         o.put("threshold", threshold);
         o.put("weight", 1.0);
         return o;
-    }
-
-    private static void collectEphemeralSecret(JsonNode target, List<String> secrets) {
-        if (target == null || !target.isObject()) return;
-        for (String key : List.of("api_key", "token", "secret", "password")) {
-            String val = target.path(key).asText("");
-            if (!val.isBlank()) secrets.add(val);
-        }
     }
 
     private static final class GraderAgg {

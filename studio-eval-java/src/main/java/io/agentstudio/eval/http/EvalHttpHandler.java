@@ -14,6 +14,7 @@ import io.agentstudio.eval.context.EvalScope;
 import io.agentstudio.eval.engine.EvalMetrics;
 import io.agentstudio.eval.engine.ExperimentEngine;
 import io.agentstudio.eval.engine.GraderEngine;
+import io.agentstudio.eval.engine.ResourceChecks;
 import io.agentstudio.eval.engine.SkillEvalEngine;
 import io.agentstudio.eval.engine.SuiteImporter;
 import io.agentstudio.eval.engine.TelemetryEmitter;
@@ -106,7 +107,7 @@ public class EvalHttpHandler implements HttpHandler {
         try {
             route(exchange, method, path);
         } catch (EvalApiException apiEx) {
-            sendError(exchange, apiEx.status(), SecretScrubber.scrubText(apiEx.getMessage()));
+            sendError(exchange, apiEx.status(), apiEx.code(), SecretScrubber.scrubText(apiEx.getMessage()));
         } catch (IllegalArgumentException badArg) {
             sendError(exchange, 400, "Invalid request parameter");
         } catch (Exception unexpected) {
@@ -155,6 +156,26 @@ public class EvalHttpHandler implements HttpHandler {
                     templateCatalog.instantiate(
                             scope, templateId, query.get("application_id"), repository, runtimeSecrets);
             sendJson(exchange, 201, out);
+            return;
+        }
+
+        if ("GET".equals(method) && "/v1/knowledge/suites".equals(path)) {
+            sendItems(exchange, 200, repository.listSuites(scope, null, true));
+            return;
+        }
+        if ("POST".equals(method) && "/v1/knowledge/suites".equals(path)) {
+            var body = ResourceChecks.knowledge(readJsonObject(exchange));
+            sendJson(exchange, 201, repository.createSuite(scope, body, header(exchange, "Idempotency-Key"), runtimeSecrets, true));
+            return;
+        }
+        if ("GET".equals(method) && "/v1/checks/reports".equals(path)) {
+            if (!query.containsKey("suite_id")) throw new EvalApiException(400, "Missing suite");
+            sendItems(exchange, 200, repository.listExperiments(scope, null, 12, query.get("suite_id")));
+            return;
+        }
+        if ("POST".equals(method) && "/v1/checks/results".equals(path)) {
+            if (!accessGuard.hasServiceAuthentication()) throw new EvalApiException(401, "Service authentication required");
+            sendJson(exchange, 201, ResourceChecks.save(repository, scope, readJsonObject(exchange), runtimeSecrets));
             return;
         }
 
@@ -230,7 +251,7 @@ public class EvalHttpHandler implements HttpHandler {
             if (traceIds.isEmpty()) throw new EvalApiException(400, "trace_ids must contain at least one trace ID");
             boolean includeTraj = body.path("include_trajectory").asBoolean(true);
             boolean includeSafety = body.path("include_safety_grader").asBoolean(true);
-            List<ObjectNode> minedCases = telemetryEmitter.mineCasesFromTraces(scope, traceIds, includeTraj, includeSafety);
+            List<ObjectNode> minedCases = telemetryEmitter.mineCasesFromTraces(scope, traceIds, includeTraj, includeSafety, body.path("application_id").asText(""));
 
             ObjectNode suitePayload = JSON.createObjectNode();
             suitePayload.put("application_id", body.path("application_id").asText("default"));
@@ -261,13 +282,16 @@ public class EvalHttpHandler implements HttpHandler {
             sendJson(exchange, 201, experimentEngine.runExperiment(scope, body, runtimeSecrets));
             return;
         }
-        if ("POST".equals(method) && "/v1/experiments/judged".equals(path)) {
+        if ("POST".equals(method) && ("/v1/experiments/judged".equals(path) || "/v1/experiments/assemble".equals(path))) {
             // The development loopback exception is never sufficient for platform judgments.
             if (!accessGuard.hasServiceAuthentication()) {
                 throw new EvalApiException(401, "Platform service authentication required");
             }
-            sendJson(exchange, 201,
-                    experimentEngine.runJudgedExperiment(scope, readJsonObject(exchange), runtimeSecrets));
+            var body = readJsonObject(exchange);
+            var result = path.endsWith("/assemble") ? experimentEngine.assemble(scope, body, runtimeSecrets)
+                    : experimentEngine.runJudgedExperiment(scope, body, runtimeSecrets);
+            if (result.has("batch")) result.retain("id", "suite_version_id");
+            sendJson(exchange, 201, result);
             return;
         }
         if ("GET".equals(method) && path.startsWith("/v1/experiments/")) {
@@ -416,7 +440,7 @@ public class EvalHttpHandler implements HttpHandler {
             if (!body.path("baselineVersionId").asText("").isBlank()) {
                 req.put("baseline_version_id", body.path("baselineVersionId").asText());
             }
-            req.put("trials", body.path("trials").asInt(1));
+            if (body.has("trials")) req.set("trials", body.get("trials"));
             ObjectNode exp = experimentEngine.runExperiment(scope, req, runtimeSecrets);
             sendJson(exchange, 201, EvalLegacyCompat.toLegacyBatch(exp));
             return;
@@ -522,7 +546,12 @@ public class EvalHttpHandler implements HttpHandler {
     }
 
     private void sendError(HttpExchange exchange, int status, String detail) throws IOException {
+        sendError(exchange, status, null, detail);
+    }
+
+    private void sendError(HttpExchange exchange, int status, String code, String detail) throws IOException {
         ObjectNode err = JSON.createObjectNode();
+        if (code != null) err.put("code", code);
         err.put("detail", detail == null ? "Request error" : detail);
         sendJson(exchange, status, err);
     }
