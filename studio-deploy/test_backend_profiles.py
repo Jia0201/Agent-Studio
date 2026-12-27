@@ -11,6 +11,44 @@ from run_backend import (
 
 
 class ProfilesTest(unittest.TestCase):
+    def test_knowledge_peer_is_atomic_and_knowledge_only(self):
+        url, key, ca = ("STUDIO_KNOWLEDGE_ES_" + suffix for suffix in ("URL", "API_KEY", "CA_FILE"))
+        unknown = "STUDIO_KNOWLEDGE_ES_ADMIN_TOKEN"
+        supplied = {url: "https://search.invalid", key: secrets.token_urlsafe(40), ca: "/test/ca.pem"}
+        for role in CONFIG:
+            with self.subTest(role=role):
+                env = environment(role, "test", None, supplied | {MODE: "off", unknown: secrets.token_urlsafe(40)})
+                self.assertNotIn(unknown, env)
+                self.assertEqual(set(env) & set(supplied), set(supplied) if role == "knowledge" else set())
+        with tempfile.TemporaryDirectory() as temp:
+            private = Path(temp) / "knowledge.env"
+            private.write_text("".join(f"{k}={v}\n" for k, v in supplied.items()))
+            for override in ({url: "https://other.invalid"}, {ca: "/test/other.pem"}):
+                env = environment("knowledge", "test", private, {MODE: "off"} | override)
+                self.assertNotIn(key, env)
+
+    def test_knowledge_link_is_private_and_does_not_grant_other_service_credentials(self):
+        shared = {"STUDIO_KNOWLEDGE_PORT", "STUDIO_KNOWLEDGE_SERVICE_TOKEN"}
+        platform = {"STUDIO_KNOWLEDGE_BUCKET", "STUDIO_KNOWLEDGE_URL", "STUDIO_KNOWLEDGE_TRUSTED_CALLBACK_ADDRESSES",
+                    "STUDIO_KNOWLEDGE_CONNECT_TIMEOUT_MS", "STUDIO_KNOWLEDGE_PROXY_TIMEOUT_MS"}
+        knowledge = {"STUDIO_PLATFORM_RESOURCE_URL", "STUDIO_KNOWLEDGE_BIND", "STUDIO_KNOWLEDGE_WORKERS",
+                     "STUDIO_KNOWLEDGE_QUEUE", "STUDIO_KNOWLEDGE_CALLBACK_TIMEOUT_MS"}
+        foreign = {"STUDIO_MYSQL_PASSWORD", "STUDIO_EVAL_DB_PASSWORD", "STUDIO_MODEL_GATEWAY_TOKEN",
+                   "STUDIO_RESOURCE_KEY_FILE", "STUDIO_PLATFORM_RESOURCE_TOKEN", "STUDIO_ASSET_CONFIG_FILE",
+                   "STUDIO_KNOWLEDGE_UNRECOGNIZED", "STUDIO_MCP_PLATFORM_TOKEN", "BUILDER_VAULT_MASTER_KEY",
+                   "AWS_SECRET_ACCESS_KEY", "STUDIO_RUNTIME_SECRETS_DIR", "HTTP_PROXY"}
+        settings = {k: secrets.token_urlsafe(40) for k in shared | knowledge | foreign | platform}
+        settings["STUDIO_KNOWLEDGE_PORT"] = "29741"
+        for role in CONFIG:
+            keys = set(environment(role, "test", None, settings | {MODE: "off"}))
+            self.assertEqual(keys & shared, shared if role in {"platform", "knowledge"} else set())
+            self.assertEqual(platform & keys, platform if role == "platform" else set())
+            if role == "knowledge":
+                self.assertEqual(keys & settings.keys(), shared | knowledge)
+        for invalid in ("", "short", "!" * 48, settings["STUDIO_PLATFORM_RESOURCE_TOKEN"]):
+            with self.assertRaises(ValueError):
+                environment("knowledge", "test", None, settings | {"STUDIO_KNOWLEDGE_SERVICE_TOKEN": invalid})
+
     def test_every_backend_loads_its_selected_profile(self):
         for service in CONFIG:
             for profile in ("development", "test", "production"):
@@ -48,20 +86,46 @@ class ProfilesTest(unittest.TestCase):
         self.assertNotIn("STUDIO_EVAL_DB_URL", settings)
         self.assertFalse(any(k.startswith(("STUDIO_PLATFORM_DB_", "STUDIO_MYSQL_")) for k in settings))
 
+    def test_unrecognized_evaluation_credentials_are_not_forwarded(self):
+        marker = secrets.token_urlsafe(32)
+        settings = {MODE: "off", "STUDIO_EVAL_RUNNER_API_KEY": marker,
+                    "STUDIO_EVAL_JUDGE_TOKEN": marker, "STUDIO_EVAL_MODEL_GATEWAY_TOKEN": marker}
+        for role in ("eval", "platform", "runtime", "observability"):
+            self.assertFalse(marker in environment(role, "test", None, settings).values(), role)
+
+    def test_model_gateway_only_passes_required_settings_to_its_callers(self):
+        client = {"STUDIO_MODEL_GATEWAY_PORT", "STUDIO_MODEL_GATEWAY_TOKEN_FILE"}
+        server = {"STUDIO_MODEL_GATEWAY_THREADS", "STUDIO_MODEL_GATEWAY_QUEUE"}
+        supplied = {key: "fixture" for key in client | server | {"STUDIO_MODEL_GATEWAY_UNKNOWN"}}
+        for role in CONFIG:
+            with self.subTest(role=role):
+                env = environment(role, "test", None, supplied | {MODE: "off"})
+                expected = client if role in {"runtime", "dataplane"} else set()
+                if role == "platform":
+                    expected = client | server
+                self.assertEqual(set(env) & set(supplied), expected)
+
     def test_evaluation_secrets_are_scoped_to_their_consumers(self):
-        settings = {MODE: "off", "STUDIO_EVAL_PORT": "29876", "STUDIO_EVAL_DB_PASSWORD": "db",
-                    "STUDIO_MYSQL_PASSWORD": "other", "STUDIO_EVAL_SERVICE_TOKEN": "caller",
-                    "STUDIO_EVAL_AUTH_TOKEN_SHA256": "verifier", "STUDIO_EVAL_JUDGE_API_KEY": "key"}
+        settings = {MODE: "off", "STUDIO_EVAL_PORT": "29876", "STUDIO_EVAL_JUDGE_PROMPT": "judge", "STUDIO_EVAL_REPORT_BATCH_SIZE": "64"}
+        for key in ("STUDIO_EVAL_DB_PASSWORD", "STUDIO_MYSQL_PASSWORD", "STUDIO_EVAL_SERVICE_TOKEN",
+                    "STUDIO_EVAL_AUTH_TOKEN_SHA256", "STUDIO_EVAL_JUDGE_API_KEY", "STUDIO_MODEL_GATEWAY_TOKEN_FILE"):
+            settings[key] = secrets.token_urlsafe(32)
         evaluation = environment("eval", "test", None, settings)
         self.assertEqual(evaluation["STUDIO_EVAL_PORT"], "29876")
-        self.assertNotIn("STUDIO_MYSQL_PASSWORD", evaluation)
-        self.assertNotIn("STUDIO_EVAL_SERVICE_TOKEN", evaluation)
+        # Compare names only. A failed membership assertion on an environment dict prints its values.
+        self.assertEqual(set(evaluation) & set(settings),
+                         {"STUDIO_EVAL_PORT", "STUDIO_EVAL_DB_PASSWORD", "STUDIO_EVAL_AUTH_TOKEN_SHA256"})
         for role in ("runtime", "platform", "observability"):
             target = environment(role, "test", None, settings)
-            self.assertEqual("STUDIO_EVAL_SERVICE_TOKEN" in target, role == "platform")
-            for key in ("STUDIO_EVAL_DB_PASSWORD", "STUDIO_EVAL_AUTH_TOKEN_SHA256", "STUDIO_EVAL_JUDGE_API_KEY"):
-                self.assertNotIn(key, target)
-                self.assertIn(key, evaluation)
+            names = set(target)
+            self.assertEqual("STUDIO_EVAL_SERVICE_TOKEN" in names, role == "platform")
+            self.assertNotIn("STUDIO_EVAL_JUDGE_API_KEY", names)
+            self.assertEqual("STUDIO_MODEL_GATEWAY_TOKEN_FILE" in names, role in ("runtime", "platform"))
+            if role == "platform":
+                self.assertEqual(target["STUDIO_EVAL_JUDGE_PROMPT"], "judge")
+                self.assertEqual(target["STUDIO_EVAL_REPORT_BATCH_SIZE"], "64")
+            for key in ("STUDIO_EVAL_DB_PASSWORD", "STUDIO_EVAL_AUTH_TOKEN_SHA256"):
+                self.assertNotIn(key, names)
 
     def test_observability_has_no_platform_database_defaults(self):
         settings = environment("observability", "production", None, {})

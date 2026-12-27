@@ -8,7 +8,7 @@ import stat
 import tempfile
 import unittest
 
-from local_stack import check_runtime_settings
+from local_stack import check_runtime_settings, model_gateway_environment
 from preview_environment import component_environment
 from preview_runtime import IDENTITY_FILE, read_runtime_identity, runtime_environment
 from run_backend import NATIVE_FILE, NATIVE_KEYS, NATIVE_ORIGINS, NATIVE_RESOURCE
@@ -47,23 +47,96 @@ class RuntimePreviewTest(unittest.TestCase):
             java_home="/jdk",
         )
 
-    def test_deepseek_chat_requires_exact_private_runtime_approval(self):
+    def test_runtime_and_model_gateway_share_only_approved_local_endpoints(self):
         key = "STUDIO_MODEL_ALLOWED_ENDPOINTS"
-        prior = self.environment()[key]
+        inherited = {key: "https://unapproved.invalid"}
+        responses = "https://api.openai.com/v1/responses"
+        (self.state / "openai-responses.endpoint").write_text(responses + "\n")
+        prior = "http://127.0.0.1:18107/v1," + responses
         chat = "https://api.deepseek.com/chat/completions"
-        self.assertNotIn(chat, prior)
         approval = self.state / "deepseek-chat.endpoint"
-        approval.write_text(chat + "\n")
+        for expected in (prior, prior + "," + chat, prior):
+            if chat in expected:
+                approval.write_text(chat + "\n")
+                approval.chmod(0o600)
+            else:
+                approval.unlink(missing_ok=True)
+            self.assertEqual(self.environment(**inherited)[key], expected)
+            self.assertEqual(model_gateway_environment("platform", self.state, inherited)[key], expected)
+            for role in ("data", "mcp", "eval", "observability", "web", "mobile", "gateway", "scheduler"):
+                self.assertNotIn(key, set(model_gateway_environment(role, self.state, inherited)))
+
+    def test_qwen_vector_endpoints_are_independent_platform_only_opt_ins(self):
+        key = "STUDIO_MODEL_ALLOWED_ENDPOINTS"
+        endpoint = "https://dashscope.aliyuncs.com/compatible-mode/v1/embeddings"
+        path = self.state / "qwen-public-cn-embedding.endpoint"
+        prior = model_gateway_environment("platform", self.state, {})[key]
+        self.assertNotIn(endpoint, prior)
+        path.write_text(endpoint)
+        path.chmod(0o600)
+        self.assertEqual(model_gateway_environment("platform", self.state, {})[key], prior + "," + endpoint)
+        self.assertNotIn(endpoint, self.environment()[key])
+        path.write_text("https://dashscope.aliyuncs.com")
+        with self.assertRaises(ValueError):
+            model_gateway_environment("platform", self.state, {})
+
+    def test_qwen_directory_is_opt_in_and_platform_only(self):
+        key = "STUDIO_MODEL_ALLOWED_ENDPOINTS"
+        directory = "https://dashscope.aliyuncs.com/compatible-mode/v1/models"
+        approval = self.state / "qwen-public-cn-models.endpoint"
+
+        def platform():
+            return model_gateway_environment("platform", self.state, {key: directory})[key].split(",")
+
+        original = platform()
+        self.assertNotIn(directory, original)
+        approval.write_text(directory + "\n")
         approval.chmod(0o600)
-        self.assertEqual(self.environment()[key], prior + "," + chat)
-        for invalid in (chat + "/other", chat + ",http://localhost", "https://example.com/chat/completions"):
+        self.assertEqual(platform(), original + [directory])
+        self.assertNotIn(directory, self.environment()[key])
+        approval.chmod(0o644)
+        with self.assertRaises(ValueError):
+            platform()
+        approval.chmod(0o600)
+        for invalid in ("https://dashscope.aliyuncs.com", directory + "/other", directory + "?extra",
+                        "https://example.com/compatible-mode/v1/models", directory + ",http://localhost"):
             approval.write_text(invalid)
             with self.assertRaises(ValueError):
-                self.environment()
+                platform()
         approval.unlink()
-        approval.symlink_to(self.file)
-        with self.assertRaises(ValueError):
-            self.environment()
+        self.assertEqual(platform(), original)
+
+    def test_deepseek_chat_requires_exact_private_approval_for_both_gateways(self):
+        chat = "https://api.deepseek.com/chat/completions"
+        approval = self.state / "deepseek-chat.endpoint"
+
+        def rejected() -> None:
+            with self.assertRaises(ValueError):
+                self.environment()
+            with self.assertRaises(ValueError):
+                model_gateway_environment("platform", self.state, {})
+
+        approval.write_text(chat + "\n")
+        approval.chmod(0o644)
+        rejected()
+        approval.chmod(0o600)
+        alias = self.state / "alias"
+        alias.hardlink_to(approval)
+        rejected()
+        alias.unlink()
+        for invalid in (chat + "/other", chat + ",http://localhost", "https://example.com/chat/completions",
+                        "https://api.deepseek.com", chat + "?other", chat + " " * 128):
+            approval.write_text(invalid)
+            rejected()
+        approval.unlink()
+        approval.symlink_to(alias)
+        rejected()
+        alias.write_text(chat)
+        alias.chmod(0o600)
+        rejected()
+        approval.unlink()
+        approval.mkdir(mode=0o700)
+        rejected()
 
     def test_gateway_persistence_config_is_role_and_mode_scoped(self):
         env = self.environment(STUDIO_PLATFORM_REDIS_FILE="/ignored", STUDIO_RUNTIME_STORAGE_FILE="/ignored")

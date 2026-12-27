@@ -15,6 +15,8 @@ python3 studio-deploy/local_stack.py start --components platform
 
 服务启动只校验结构。工作台会话和控制面身份独立。若启动校验失败，核对端点、DDL 和迁移记录，禁止在同一库重复初始化。
 
+升级已有平台库时，先核对 `studio_res_item` 及 `studio_res_item_view` 是否已有 `api_key_requests_per_second`。缺列时按[每把 Key 的秒级限额迁移脚本](../studio-platform-java/src/main/resources/db/platform/upgrade-agent-key-limit.sql)补列，回填已有 Key 并更新视图。已加列时跳过 ALTER。重新启动前确认所有 API Key 的限额均为正整数。新建库的基线已包含该列。
+
 ## 新建空环境
 
 用同一平台包生成 SQL，生成过程不连接数据库。以下命令仅输出脚本。

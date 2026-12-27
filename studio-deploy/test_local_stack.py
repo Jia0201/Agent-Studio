@@ -15,6 +15,21 @@ import local_stack
 
 
 class ArtifactTest(unittest.TestCase):
+    def test_gateway_identity_is_private_shared_only_with_callers(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            env = local_stack.model_gateway_environment("platform", root, {})
+            path = root / "model-gateway-token"
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            for role in ("runtime", "data"):
+                self.assertEqual(local_stack.model_gateway_environment(role, root, {})["STUDIO_MODEL_GATEWAY_TOKEN_FILE"],
+                                 env["STUDIO_MODEL_GATEWAY_TOKEN_FILE"])
+            for role in ("eval", "knowledge", "mcp", "observability", "web", "sandbox", "gateway"):
+                self.assertEqual(local_stack.model_gateway_environment(role, root, {}), {})
+            path.chmod(0o644)
+            with self.assertRaises(ValueError):
+                local_stack.model_gateway_environment("runtime", root, {})
+
     def test_persistent_preview_rejects_old_driver_and_wrong_service(self):
         with tempfile.TemporaryDirectory() as directory:
             jar = pathlib.Path(directory) / "service.jar"
@@ -112,7 +127,7 @@ class ArtifactTest(unittest.TestCase):
     def test_default_components_and_health_track_the_selected_mode(self):
         native = local_stack.default_components("start", {"STUDIO_SESSION_SANDBOX_MODE": "off"})
         for action in ("start", "stop", "status"):
-            self.assertTrue({"observability", "eval"} <= local_stack.default_components(action, {}))
+            self.assertTrue({"observability", "eval", "knowledge"} <= local_stack.default_components(action, {}))
         self.assertNotIn("runtime", native)
         retired = {"control", "data", "scheduler", "gateway"}
         self.assertEqual(local_stack.default_components("start", {}), (native - retired) | {"runtime"})
@@ -146,6 +161,10 @@ class ArtifactTest(unittest.TestCase):
             core = libs / f"agentscope-core-{local_stack.AGENTSCOPE_VERSION}.jar"
             with zipfile.ZipFile(core, "w") as jar:
                 jar.writestr("io/agentscope/core/agent/RuntimeContext.class", b"")
+            with self.assertRaisesRegex(SystemExit, "fixedSubagents"):
+                local_stack.runtime_classpath(target, {})
+            with zipfile.ZipFile(harness, "a") as jar:
+                jar.writestr("io/agentscope/harness/agent/HarnessAgent$Builder.class", b"fixedSubagents")
             classpath = local_stack.runtime_classpath(target, {})
             pinned = [pathlib.Path(entry) for entry in classpath.split(os.pathsep)]
             self.assertTrue(pinned[0].name.endswith(main.name))
@@ -182,6 +201,46 @@ class ArtifactTest(unittest.TestCase):
                 jar.writestr("org/springframework/boot/loader/launch/JarLauncher.class", b"")
                 jar.writestr("BOOT-INF/classes/io/agentstudio/platform/bootstrap/PlatformApplication.class", b"")
             local_stack.check_platform_jar(path)
+
+    def test_knowledge_only_uses_private_identity_and_loopback_readiness(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            state = root / "state"
+            state.mkdir()
+            jar = root / "studio-knowledge-java/target/studio-knowledge-java-0.1.0.jar"
+            jar.parent.mkdir(parents=True)
+            with zipfile.ZipFile(jar, "w") as archive:
+                archive.writestr("META-INF/MANIFEST.MF",
+                                 "Main-Class: org.springframework.boot.loader.launch.JarLauncher\r\n"
+                                 "Start-Class: io.agentstudio.knowledge.bootstrap.KnowledgeApplication\r\n")
+                archive.writestr("org/springframework/boot/loader/launch/JarLauncher.class", b"")
+                archive.writestr("BOOT-INF/classes/io/agentstudio/knowledge/bootstrap/KnowledgeApplication.class", b"")
+            with self.assertRaises(SystemExit):
+                local_stack.check_platform_jar(jar)
+            response = io.BytesIO()
+            response.status = 200
+            opener = Mock(open=Mock(return_value=response))
+            process = Mock(pid=200, poll=Mock(return_value=None))
+            with (patch.multiple(local_stack, STATE=state, ROOT=root),
+                  patch.dict(os.environ, {"STUDIO_KNOWLEDGE_PORT": "29651"}, clear=True),
+                  patch("sys.argv", ["local_stack.py", "start", "--components", "knowledge"]),
+                  patch.object(local_stack.socket, "socket"),
+                  patch.object(local_stack.subprocess, "Popen", return_value=process) as spawn,
+                  patch.object(local_stack.urllib.request, "build_opener", return_value=opener),
+                  patch("builtins.print")):
+                local_stack.main()
+            opener.open.assert_called_once_with("http://127.0.0.1:29651/readyz", timeout=3)
+            self.assertEqual(spawn.call_count, 1)
+            env = spawn.call_args.kwargs["env"]
+            self.assertEqual(env["STUDIO_PLATFORM_RESOURCE_URL"], "http://127.0.0.1:18100")
+            self.assertNotIn("STUDIO_MODEL_GATEWAY_TOKEN_FILE", set(env))
+            self.assertNotIn("STUDIO_MYSQL_PASSWORD", set(env))
+            self.assertFalse((state / "service-identity.json").exists())
+            identity = state / "preview-knowledge-link.env"
+            self.assertEqual(identity.stat().st_mode & 0o777, 0o600)
+            local_stack.ensure_knowledge_identity(state, {})
+            self.assertTrue(env[local_stack.KNOWLEDGE_TOKEN_ENV] in identity.read_text())
+            self.assertFalse(env[local_stack.KNOWLEDGE_TOKEN_ENV] in (state / "processes.json").read_text())
 
     def test_agentscope_artifacts_match_the_locked_release(self):
         root = local_stack.ROOT

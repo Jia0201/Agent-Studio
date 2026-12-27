@@ -17,10 +17,10 @@ import zipfile
 
 from preview_environment import (
     MOBILE_PORT, WEB_PORT, check_persistent_identities, component_environment, database_settings, persistent_preview_environment,
-    sandbox_settings,
+    preview_model_endpoints, preview_port, sandbox_settings,
 )
 from preview_runtime import runtime_environment
-from run_backend import LOCAL_DOCKER, SCRIPTS, SCRIPT_CALLER_KEY, session_mode
+from run_backend import KNOWLEDGE_TOKEN_ENV, LOCAL_DOCKER, SCRIPTS, SCRIPT_CALLER_KEY, session_mode
 
 ROOT = Path(__file__).resolve().parents[1]
 STATE = ROOT / ".local/v2-runtime"
@@ -32,7 +32,7 @@ RUNTIME_MAIN = "io.agentstudio.agent.runtime.gateway.AgentRuntimeMain"
 
 def default_components(action, settings):
     components = {"platform", "fixtures", "mcp", "control", "data", "scheduler", "gateway",
-                  "observability", "eval"}
+                  "observability", "eval", "knowledge"}
     # Stop and status must still work if the original configuration has been removed.
     if action != "start" or session_mode(settings) != "off":
         components.add("runtime")
@@ -49,6 +49,34 @@ def check_runtime_health(env, health):
 def private_json(path, value):
     with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as stream:
         json.dump(value, stream)
+
+
+def ensure_knowledge_identity(state: Path, inherited: dict[str, str]) -> None:
+    """Initialize one loopback identity for separately launched platform and knowledge processes."""
+    state.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path = state / "preview-knowledge-link.env"
+    if KNOWLEDGE_TOKEN_ENV in inherited or path.exists() or path.is_symlink():
+        return
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as stream:
+        stream.write(f"{KNOWLEDGE_TOKEN_ENV}={secrets.token_urlsafe(48)}\n")
+
+
+def model_gateway_environment(name: str, state: Path, inherited: dict[str, str]) -> dict[str, str]:
+    """Only server-side model callers receive this role-specific file reference."""
+    if name not in {"platform", "runtime", "data"}:
+        return {}
+    path = state / "model-gateway-token"
+    if not path.exists() and not path.is_symlink():
+        with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as stream:
+            stream.write(secrets.token_urlsafe(48))
+    if (path.is_symlink() or not path.is_file() or path.stat().st_uid != os.getuid()
+            or path.stat().st_mode & 0o777 != 0o600):
+        raise ValueError("Invalid private model gateway identity")
+    env = {"STUDIO_MODEL_GATEWAY_TOKEN_FILE": str(path.resolve()),
+           "STUDIO_MODEL_GATEWAY_PORT": preview_port("model-gateway", inherited)}
+    if name == "platform":
+        env["STUDIO_MODEL_ALLOWED_ENDPOINTS"] = preview_model_endpoints(state, platform=True)
+    return env
 
 
 def check_runtime_settings(platform, runtime):
@@ -121,8 +149,15 @@ def check_persistent_jar(name, artifact):
 
 
 def check_platform_jar(artifact):
+    check_boot_jar("platform", artifact)
+
+
+def check_boot_jar(name, artifact):
     """Refuse pre-Boot packages left behind by previous local builds."""
-    start_class = "io.agentstudio.platform.bootstrap.PlatformApplication"
+    start_class = {
+        "platform": "io.agentstudio.platform.bootstrap.PlatformApplication",
+        "knowledge": "io.agentstudio.knowledge.bootstrap.KnowledgeApplication",
+    }[name]
     launcher = "org.springframework.boot.loader.launch.JarLauncher"
     try:
         with zipfile.ZipFile(artifact) as jar:
@@ -138,8 +173,8 @@ def check_platform_jar(artifact):
     except (OSError, UnicodeDecodeError, zipfile.BadZipFile, KeyError):
         pass
     raise SystemExit(
-        "Missing or stale Spring Boot platform JAR. "
-        "Run ./mvnw -pl studio-platform-java -am clean verify first."
+        f"Missing or stale Spring Boot {name} JAR. "
+        f"Run ./mvnw -pl studio-{name}-java -am clean verify first."
     )
 
 
@@ -165,6 +200,12 @@ def runtime_classpath(target, env):
         for index, entry in expected.items():
             with zipfile.ZipFile(paths[index]) as jar:
                 jar.getinfo(entry)
+                if entry.endswith("/HarnessAgent.class"):
+                    builder = entry.removesuffix(".class") + "$Builder.class"
+                    if builder not in jar.namelist() or b"fixedSubagents" not in jar.read(builder):
+                        raise SystemExit("AgentScope Harness lacks the fixedSubagents project patch. "
+                                         "Install the patched upstream in the default Maven repository "
+                                         "and rebuild studio-agent-java. See studio-agent-java/README.md.")
     except (OSError, zipfile.BadZipFile, KeyError):
         raise SystemExit("Invalid gateway or AgentScope JAR. Clean and rebuild studio-agent-java.") from None
     return os.pathsep.join(paths)
@@ -214,6 +255,7 @@ def main():
         "runtime",
         "observability",
         "eval",
+        "knowledge",
         "web",
         "mobile",
     }:
@@ -409,13 +451,19 @@ def main():
                 / "studio-agent-java/target/extensions"
                 / f"agentscope-extensions-model-openai-{AGENTSCOPE_VERSION}.jar"
             )
+            contracts = extension.parent / "studio-contracts-0.1.0.jar"
+            tokenizer = extension.parent / "jtokkit-1.1.0.jar"
+            if not tokenizer.exists():
+                raise SystemExit("Model input tokenizer artifact is missing")
+            if not contracts.exists():
+                raise SystemExit("Model gateway client artifact is missing")
             if not extension.exists():
                 raise SystemExit("Official OpenAI model extension artifact is missing")
             argv = [
                 java,
                 "-Djava.awt.headless=true",
                 "-Xmx512m",
-                "-Dloader.path=" + str(plugin) + "," + str(extension),
+                "-Dloader.path=" + ",".join(map(str, (plugin, extension, contracts, tokenizer))),
                 "-cp",
                 artifact,
                 "org.springframework.boot.loader.launch.PropertiesLauncher",
@@ -434,6 +482,15 @@ def main():
     # Resolve additional services before starting any process. In particular, a
     # missing MySQL configuration must never silently launch a volatile service.
     service_envs = {}
+    if selected & {"knowledge", "platform"}:
+        ensure_knowledge_identity(STATE, os.environ)
+    if "knowledge" in selected:
+        service_envs["knowledge"] = component_environment(
+            "knowledge", os.environ, root=ROOT, state=STATE, identity={}, db={}, java_home=java_home
+        )
+        port = int(service_envs["knowledge"]["STUDIO_KNOWLEDGE_PORT"])
+        jar = ROOT / "studio-knowledge-java/target/studio-knowledge-java-0.1.0.jar"
+        programs.append(("knowledge", port, [java, "-Djava.awt.headless=true", "-jar", str(jar)], {}))
     for name, module in [
         ("observability", "studio-observability"),
         ("eval", "studio-eval-java"),
@@ -467,6 +524,11 @@ def main():
             if session_mode(service_envs["platform"]) != "off":
                 programs.sort(key=lambda item: item[0] != "runtime")
     check_persistent_identities(service_envs)
+    if "knowledge" in selected:
+        port = int(service_envs["knowledge"]["STUDIO_KNOWLEDGE_PORT"])
+        if port in {18100, int(preview_port("model-gateway", os.environ))} or any(
+                name != "knowledge" and other == port for name, other, _, _ in programs):
+            raise ValueError("STUDIO_KNOWLEDGE_PORT conflicts with another preview service")
     pinned = []
     for name, port, argv, overrides in programs:
         launch = []
@@ -482,6 +544,8 @@ def main():
                 launch.append(argument)
         if name == "platform":
             check_platform_jar(launch[-1])
+        if name == "knowledge":
+            check_boot_jar(name, launch[-1])
         if name in ("observability", "eval"):
             check_persistent_jar(name, launch[-1])
         pinned.append((name, port, launch, overrides))
@@ -515,9 +579,10 @@ def main():
                     java_home=java_home,
                     initialize_schema=args.initialize_official_schema,
                 )
+                gateway = model_gateway_environment(name, STATE, os.environ)
                 process = subprocess.Popen(
                     argv,
-                    env=env | overrides,
+                    env=env | overrides | gateway,
                     cwd=ROOT,
                     stdin=subprocess.DEVNULL,
                     stdout=log,
@@ -541,7 +606,7 @@ def main():
                 "/"
                 if name in ("web", "mobile")
                 else "/readyz"
-                if name in ("observability", "eval")
+                if name in ("observability", "eval", "knowledge")
                 else "/healthz"
                 if name in ("platform", "control", "mcp", "fixtures", "runtime")
                 else "/actuator/health"

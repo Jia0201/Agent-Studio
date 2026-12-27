@@ -1,6 +1,6 @@
 # Agent Studio 部署边界
 
-当前提供迁移保护、本地隔离启动、离线检查和评测链路的容器编排。生产部署由运维独立执行。
+当前提供迁移保护、本地隔离启动、离线检查，以及平台、执行网关、评测和知识服务的容器编排。生产部署由运维独立执行。
 
 现行后端的 Maven、环境配置和容器构建命令见 [后端工程说明](BACKENDS.md)。
 
@@ -43,26 +43,43 @@ node --test studio-deploy/tests/legacy-entry.test.mjs
 停止时使用同一脚本并仅选择本次启动的组件，例如 `stop --components runtime,platform,web`。等待旧 PID 退出后才重新 start。
 不会执行根目录历史部署入口，也不会修改远程 systemd 或生产数据库。
 
+### 知识服务预览
+
+工作台仍使用平台的 `/api/knowledge-bases`。需要知识库功能时先检查 `python3 studio-deploy/local_stack.py status --components platform,knowledge`，从现有预览中补启缺少的组件。从全停状态可使用 `python3 studio-deploy/local_stack.py start --components runtime,platform,knowledge,web`。启动前先构建独立的 `studio-knowledge-java` 模块。启动器校验可执行 Spring Boot 包，排除测试夹具。状态命令只检查进程，启动探测访问知识服务的 `/readyz`。实际检索还要验证平台回调、模型和索引。
+
+预览在 `.local/v2-runtime/` 中维护以下文件，均由当前账号持有，权限 `0600`。
+
+| 文件 | 用途 |
+|---|---|
+| `preview-knowledge-link.env` | 首次通过启动器运行平台或知识服务时生成。仅含 `STUDIO_KNOWLEDGE_SERVICE_TOKEN`，只传给这两端。已由进程环境提供时沿用该值。轮换后两端需同时加载新值。 |
+| `preview-knowledge.env` | 可选。仅给知识服务加载 [ES 连接与索引参数](BACKENDS.md#知识库-elasticsearch)、工作线程数、队列长度和平台回调超时。原 `preview-platform.env` 中的 ES 设置应转到此文件。 |
+
+预览中知识服务默认监听 `127.0.0.1:18119`，通过 `http://127.0.0.1:18100` 回调平台。自定义 `STUDIO_KNOWLEDGE_PORT` 时两端需使用同一端口。单独启动知识服务无需测试库、MinIO 或模型凭据。
+
 ### 评测链路的容器配置
 
-[compose.yaml](compose.yaml) 统一声明工作台平台、执行网关和评测服务。工作台经平台访问评测数据，种子生成和机评还要通过运行网关调用当前空间的模型。平台进程、评测库或网关任一部分可独立失败。检查网关时同时核对集成地址、模型授权、网关专库及 Redis。
+[compose.yaml](compose.yaml) 统一声明工作台平台、执行网关、知识服务和评测服务。工作台经平台访问评测数据。生成种子、扩写、执行候选与基线版本、调用机评助手均走 [Agent 执行网关](../docs/changes/evaluation-agent-gateway.md)。检查网关时同时核对集成地址、模型授权、网关专库及 Redis。
 
 | 配置入口 | 职责 |
 |---|---|
-| [共享 application.yaml](application.yaml) | 两个 Spring Boot 应用导入评测端口和请求大小。预览用同一份端口值。 |
+| [共享 application.yaml](application.yaml) | 平台与服务共享评测端口、评测请求上限、知识服务端口和模型网关端口。预览使用同一份端口值。 |
+| [知识服务 application.yaml](../studio-knowledge-java/src/main/resources/application.yaml) | 监听、加工队列、回调超时和 ES 非敏感默认值。 |
 | [平台 application.yaml](../studio-platform-java/src/main/resources/application.yaml) | 评测代理、提示词、执行预算、平台连接池。 |
-| [评测 application.yaml](../studio-eval-java/src/main/resources/application.yaml) | 环境差异、监听、连接池、SQL、批量参数、评分器和观测客户端。 |
+| [评测 application.yaml](../studio-eval-java/src/main/resources/application.yaml) | 环境差异、监听、连接池、SQL、批量参数和观测客户端。 |
 | [网关 runtime/application.yaml](../studio-agent-java/src/main/resources/runtime/application.yaml) | 执行网关专用的监听、引擎、连接池及数据库驱动参数。 |
 
-同机编排使用 execution 模式。平台拥有网络命名空间，网关和评测在同一命名空间只监听回环地址。仅发布平台入口到宿主机回环。入口代理需按平台生产规则处理 HTTPS 与受信来源。编排不创建业务库、Redis、外部模型或观测服务。
+同机编排使用 execution 模式。平台拥有网络命名空间，网关、知识服务和评测在同一命名空间只监听回环地址。平台与执行网关必须使用支持[事件推送](../studio-contracts/docs/gateway-event-socket.md)的配套版本。需要覆盖内部事件端口时，Compose 将同一个 `STUDIO_AGENT_EVENT_WS_PORT` 传给这两端。仅发布平台入口到宿主机回环。入口代理需按平台生产规则处理 HTTPS 与受信来源。编排不创建业务库、Redis、ES、外部模型或观测服务。
 
 部署环境指定绝对目录 `STUDIO_DEPLOY_ROOT` 和两个不同的端口 `STUDIO_PLATFORM_PORT`、`STUDIO_AGENT_RUNTIME_PORT`。如要改评测端口或请求上限，统一传 `STUDIO_EVAL_PORT`、`STUDIO_EVAL_MAX_REQUEST_BYTES`。各服务使用独立只读子目录，在容器内均挂于 `/run/secrets`。宿主机应限制访问，容器进程 UID 10001 需有读取权限。
 
 | 私密子目录 | 需要提供的内容 |
 |---|---|
-| `platform/` | `application.yaml` 提供[平台生产配置](../studio-platform-java/README.md)、平台数据库、资源授权及评测服务令牌。挂载账户等配置引用的文件。通过 `official-integration.json` 提供运行网关的两项身份，`baseUrl` 和 `runtimeBaseUrl` 都指向网关回环地址与所选网关端口。 |
+| `platform/` | `application.yaml` 提供[平台生产配置](../studio-platform-java/README.md)、平台数据库、资源授权、评测和知识服务各自的令牌。挂载账户等配置引用的文件。通过 `official-integration.json` 提供运行网关的两项身份，`baseUrl` 和 `runtimeBaseUrl` 都指向网关回环地址与所选网关端口。 |
+| `knowledge/` | `application.yaml` 提供与平台一致的 `STUDIO_KNOWLEDGE_SERVICE_TOKEN` 和可选的 ES 配置。知识服务回调平台获取已授权的数据和模型结果。无需挂载平台密钥、存储配置或模型网关身份。 |
 | `eval/` | `application.yaml` 提供[评测专库、独占节点号、服务令牌摘要](../studio-eval-java/README.md#构建和运行)。使用观测时另配受信观测源站及对应凭据。 |
 | `runtime/` | `application.yaml` 提供至少一项网关 YAML 中的非密键。按现有网关规则提供 `storage.json`、`redis.json`。用独立文件 `runtime-token` 和 `runtime-internal-token` 对应平台集成的两项身份，`platform-resource-token` 对应平台资源授权。 |
+
+按[模型网关约定](../studio-contracts/docs/model-gateway.md)在 `platform/` 和 `runtime/` 中提供 `model-gateway-token`。如需自定义内部端口，Compose 同时向这两个角色传递 `STUDIO_MODEL_GATEWAY_PORT`，无需发布端口。独立启动官方数据平面时使用 `dataplane` 角色。评测服务不发起模型请求，`eval/` 中不要放置该文件或模型密钥。
 
 Compose 通过 `SPRING_CONFIG_ADDITIONAL_LOCATION` 指向各自的外部 YAML。环境变量优先，修改外部配置后重启对应服务，修改容器变量时重建对应容器。提示词和连接参数可在外部覆盖，无需重建镜像。令牌轮换需同步更新调用方与校验方，禁止将密钥放入共享配置、命令行或日志。
 

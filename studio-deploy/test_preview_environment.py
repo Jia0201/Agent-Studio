@@ -148,7 +148,7 @@ class PreviewEnvironmentTest(unittest.TestCase):
             "mysqlPassword": "mysql-example",
         }
 
-    def component(self, name, initialize=False, *, mysql_interface="en0", mysql_compression=None):
+    def component(self, name, initialize=False, *, mysql_interface="en0", mysql_compression=None, overrides=None):
         inherited = {
             "PATH": "/bin",
             "UNRELATED_TOKEN": "ignored",
@@ -167,6 +167,7 @@ class PreviewEnvironmentTest(unittest.TestCase):
             "BUILDER_JPA_DDL_AUTO": "update",
             "STUDIO_TRUSTED_MCP_ORIGIN": "https://unrelated.invalid",
         }
+        inherited.update(overrides or {})
         if mysql_interface is not None:
             inherited["STUDIO_MYSQL_NETWORK_INTERFACE"] = mysql_interface
         if mysql_compression is not None:
@@ -241,6 +242,54 @@ class PreviewEnvironmentTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, key):
                     self.component("platform", mysql_compression=value)
 
+    def test_knowledge_peer_and_link_are_disjoint_from_other_services(self):
+        url, key = "STUDIO_KNOWLEDGE_ES_URL", "STUDIO_KNOWLEDGE_ES_API_KEY"
+        token = "STUDIO_KNOWLEDGE_SERVICE_TOKEN"
+        settings = {url: "https://search.invalid", key: secrets.token_urlsafe(40),
+                    token: secrets.token_urlsafe(40), "STUDIO_KNOWLEDGE_PORT": "28941"}
+        platform = self.component("platform", overrides=settings)
+        self.assertTrue({url, key}.isdisjoint(platform))
+        self.assertEqual(platform["STUDIO_KNOWLEDGE_URL"], "http://127.0.0.1:28941")
+        knowledge = self.component("knowledge", overrides=settings | {
+            "STUDIO_PLATFORM_RESOURCE_URL": "https://untrusted.invalid",
+            "STUDIO_KNOWLEDGE_BIND": "0.0.0.0",
+        })
+        self.assertEqual(knowledge["STUDIO_PLATFORM_RESOURCE_URL"], "http://127.0.0.1:18100")
+        self.assertEqual(knowledge["STUDIO_KNOWLEDGE_BIND"], "127.0.0.1")
+        self.assertTrue(all(knowledge[k] == v for k, v in settings.items()))
+        check_persistent_identities({"knowledge": knowledge, "platform": platform})
+        with self.assertRaisesRegex(ValueError, "link mismatch"):
+            check_persistent_identities({"knowledge": knowledge | {token: secrets.token_urlsafe(40)},
+                                         "platform": platform})
+        path = self.state / "preview-knowledge.env"
+        path.write_text(f"{url}={settings[url]}\n{key}={settings[key]}\n")
+        path.chmod(0o600)
+        link = self.state / "preview-knowledge-link.env"
+        link.write_text(f"{token}={settings[token]}\n")
+        link.chmod(0o600)
+        self.assertIn(key, set(self.component("knowledge")))
+        self.assertNotIn(key, set(self.component("knowledge", overrides={url: "https://other.invalid"})))
+        self.assertNotIn(key, set(self.component("platform")))
+        for name in ("web", "mobile", "mcp", "fixtures", "control", "data", "scheduler", "gateway"):
+            self.assertTrue(settings.keys().isdisjoint(self.component(name, overrides=settings)))
+        link.chmod(0o644)
+        for name in ("platform", "knowledge"):
+            with self.assertRaisesRegex(ValueError, "Unsafe preview configuration"):
+                self.component(name)
+
+    def test_knowledge_never_uses_es_from_the_platform_or_invalid_ports(self):
+        with self.assertRaisesRegex(ValueError, "Missing knowledge"):
+            self.component("knowledge")
+        for value in ("0", "65536", "18119/other", "-1"):
+            with self.assertRaisesRegex(ValueError, "STUDIO_KNOWLEDGE_PORT"):
+                self.component("knowledge", overrides={"STUDIO_KNOWLEDGE_PORT": value,
+                               "STUDIO_KNOWLEDGE_SERVICE_TOKEN": secrets.token_urlsafe(40)})
+        path = self.state / "preview-platform.env"
+        path.write_text("STUDIO_KNOWLEDGE_ES_URL=https://search.invalid\n")
+        path.chmod(0o600)
+        with self.assertRaisesRegex(ValueError, "Unknown private preview platform link"):
+            self.component("platform")
+
     def test_platform_links_are_private_and_use_fixed_local_destinations(self):
         self.assertEqual(self.component("platform")["STUDIO_OBS_PROXY_ENABLED"], "false")
         path = self.state / "preview-platform.env"
@@ -289,6 +338,10 @@ class PreviewEnvironmentTest(unittest.TestCase):
     def test_local_responses_approval_is_optional_and_exact(self):
         key = "STUDIO_MODEL_ALLOWED_ENDPOINTS"
         fixture = "http://127.0.0.1:18107/v1"
+        # Only the runtime and platform model gateway may use this proxy DNS exception.
+        deepseek = self.state / "deepseek-chat.endpoint"
+        deepseek.write_text("https://api.deepseek.com/chat/completions\n")
+        deepseek.chmod(0o600)
         self.assertEqual(self.component("data")[key], fixture)
         approval = self.state / "openai-responses.endpoint"
         url = "https://api.openai.com/v1/responses"

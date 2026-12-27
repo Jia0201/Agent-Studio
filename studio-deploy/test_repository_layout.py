@@ -41,11 +41,13 @@ class RepositoryLayoutTest(unittest.TestCase):
             "studio-mcp",
             "studio-contracts",
             "studio-eval-java",
+            "studio-knowledge-java",
         ):
             self.assertIn(module, MODULES)
 
     def test_reactor_images_stage_every_module_pom_before_build(self):
-        for service in ("studio-platform-java", "studio-mcp", "studio-eval-java"):
+        for service in ("studio-platform-java", "studio-mcp", "studio-eval-java", "studio-knowledge-java",
+                        "studio-observability"):
             with self.subTest(service=service):
                 dockerfile = (ROOT / service / "Dockerfile").read_text(encoding="utf-8")
                 inputs, build, _ = dockerfile.partition(f"-pl {service} -am")
@@ -53,6 +55,30 @@ class RepositoryLayoutTest(unittest.TestCase):
                 self.assertIn("COPY pom.xml ./", inputs)
                 for module in MODULES:
                     self.assertIn(f"COPY {module}/pom.xml {module}/pom.xml", inputs)
+
+    def test_knowledge_service_uses_private_network_and_shared_port(self):
+        deploy = ROOT / "studio-deploy"
+        self.assertEqual((deploy / "application.yaml").read_text().count("STUDIO_KNOWLEDGE_PORT:"), 1)
+        for service in ("studio-platform-java", "studio-knowledge-java"):
+            app = (ROOT / service / "src/main/resources/application.yaml").read_text()
+            self.assertIn("classpath:/studio-deploy/application.yaml", app)
+            self.assertNotIn("\nSTUDIO_KNOWLEDGE_PORT:", app)
+        compose = (deploy / "compose.yaml").read_text()
+        block = compose.split("\n  knowledge:\n", 1)[1].split("\n  runtime:", 1)[0]
+        self.assertIn("network_mode: service:platform", block)
+        self.assertIn("STUDIO_PLATFORM_RESOURCE_URL: *platform", block)
+        self.assertIn("STUDIO_KNOWLEDGE_BIND: 127.0.0.1", block)
+        self.assertEqual(compose.count("STUDIO_KNOWLEDGE_PORT:"), 2)
+        self.assertNotIn("ports:", block)
+        self.assertNotIn("STUDIO_MODEL_GATEWAY_TOKEN", block)
+        self.assertNotIn("STUDIO_KNOWLEDGE_SERVICE_TOKEN", compose)
+        inputs = (ROOT / "studio-knowledge-java/Dockerfile").read_text()
+        self.assertIn("COPY studio-deploy/application.yaml studio-deploy/application.yaml", inputs)
+        self.assertNotIn("studio-platform-java/src", inputs)
+        self.assertIn("! -name '*-fixtures.jar'", inputs)
+        self.assertIn("! -name '*-tests.jar'", inputs)
+        self.assertIn("COPY --from=build /workspace/studio-knowledge.jar ", inputs)
+        self.assertIn("!studio-knowledge-java/src/main/**", (ROOT / ".dockerignore").read_text())
 
     def test_live_sources_do_not_depend_on_archived_code(self):
         for module in (*MODULES, "studio-observability"):

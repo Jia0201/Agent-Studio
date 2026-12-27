@@ -6,7 +6,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # Explicit owners. A missing schema fails the check instead of silently reducing coverage.
 SCHEMAS = {
     "studio-platform-java": "platform/*.sql",
-    "studio-mcp": "mcp-v1.sql",
+    "studio-mcp": "mcp-*.sql",
     "studio-agent-java": "**/*.sql",
     "studio-observability": "obs/*.sql",
     "studio-eval-java": "eval-mysql.sql",

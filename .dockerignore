@@ -9,6 +9,11 @@ studio-deploy/*
 !studio-contracts/src/**
 !studio-contracts/schemas/
 !studio-contracts/schemas/**
+!studio-model-gateway/
+!studio-model-gateway/pom.xml
+!studio-model-gateway/src/
+!studio-model-gateway/src/main/
+!studio-model-gateway/src/main/**
 !studio-platform-java/
 !studio-platform-java/pom.xml
 !studio-platform-java/src/
@@ -40,6 +45,11 @@ studio-deploy/*
 !studio-eval-java/src/
 !studio-eval-java/src/main/
 !studio-eval-java/src/main/**
+!studio-knowledge-java/
+!studio-knowledge-java/pom.xml
+!studio-knowledge-java/src/
+!studio-knowledge-java/src/main/
+!studio-knowledge-java/src/main/**
 !studio-observability/
 !studio-observability/pom.xml
 !studio-observability/src/

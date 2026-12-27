@@ -8,6 +8,7 @@
 ./mvnw clean verify
 ./mvnw -pl studio-platform-java -am clean verify
 ./mvnw -pl studio-eval-java -am clean verify
+./mvnw -pl studio-knowledge-java -am clean verify
 ./mvnw -pl studio-agent-java -am clean verify
 ./mvnw -pl studio-mcp -am clean verify
 ```
@@ -22,6 +23,7 @@
 | studio-sandbox | Python broker 按需承载一次性脚本或整会话容器。默认普通对话无需部署该节点。参见[节点运维说明](../studio-sandbox/OPERATIONS.md)。 |
 | studio-observability | [独立 MySQL 观测库](../studio-observability/README.md)，仅在空库显式建表。采集、只读评测和告警管理使用独立凭据。平台通过签名 HTTP 查询，禁止将观测 DDL 加入平台迁移。 |
 | studio-eval-java | [评测](../studio-eval-java/README.md) 依赖 studio-contracts，使用独立数据源、MyBatis-Plus Mapper 和 Spring JDBC 事务。 |
+| studio-knowledge-java | 独立 Spring Boot 知识服务负责知识加工和检索，可接 ES。通过授权回调向平台读取数据、调用模型，无独立业务数据库，也不持有 MinIO 或模型凭据。 |
 | studio-contracts | 发布 Java JAR 和语言无关合同，通过 Reactor 作为依赖构建。 |
 
 ### Java 平台
@@ -60,14 +62,15 @@ python3 studio-deploy/check_source_secrets.py --include-dist
 
 ## 环境选择
 
-平台与评测的 Spring Boot 入口使用 `src/main/resources/application.yaml`，共同导入[评测共享配置](application.yaml)。执行网关使用模块内的 [runtime/application.yaml](../studio-agent-java/src/main/resources/runtime/application.yaml)，避免影响上游 SPI。三个角色的部署参数和私密文件见[统一编排](README.md#评测链路的容器配置)。
+平台、评测和知识服务的 Spring Boot 入口使用 `src/main/resources/application.yaml`，共同导入[共享配置](application.yaml)。执行网关使用模块内的 [runtime/application.yaml](../studio-agent-java/src/main/resources/runtime/application.yaml)，避免影响上游 SPI。各角色的部署参数和私密文件见[统一编排](README.md#评测链路的容器配置)。
 
 仍使用旧环境文件的角色在 `config/` 提供 `development.env`、`test.env`、`production.env`。官方组件按角色在 `studio-agent-java/config/<role>/` 分开配置。环境文件使用 UTF-8 的 `KEY=value`，值按字面读取，允许包含等号。私密配置存放在仓库外，通过环境或只读文件挂载注入。账户、资产、官方集成和 MCP 仍支持原有的服务专属 JSON 契约。
 
-旧角色启动器的优先级为进程环境、指定的私密 env 文件、版本化环境配置。评测直接由 Spring 处理 YAML 的加载与覆盖。可用 `STUDIO_ENV` 或 `--profile` 选择配置，缺省为 development。
+旧角色启动器的优先级为进程环境、指定的私密 env 文件、版本化环境配置。评测和知识服务由 Spring 处理 YAML 的加载与覆盖。可用 `STUDIO_ENV` 或 `--profile` 选择配置，缺省为 development。
 
 ```sh
 python3 studio-deploy/run_backend.py platform --profile development --env-file /run/secrets/platform.env -- java -Djava.awt.headless=true -jar studio-platform-java/target/studio-platform-java-0.1.0.jar
+python3 studio-deploy/run_backend.py knowledge --profile development --env-file /run/secrets/knowledge.env -- java -Djava.awt.headless=true -jar studio-knowledge-java/target/studio-knowledge-java-0.1.0.jar
 python3 studio-deploy/run_backend.py mcp --profile test --env-file /run/secrets/mcp.env -- java -jar studio-mcp/target/studio-mcp-0.1.0.jar
 (cd studio-sandbox && uv sync --frozen && uv run --frozen pytest -q)
 ```
@@ -81,12 +84,45 @@ python3 studio-deploy/run_backend.py mcp --profile test --env-file /run/secrets/
 | gateway | 配置 control、dataplane、scheduler 三个上游组件地址。预览网关不注入数据库、签名和 vault 凭据。 | 18104，`/actuator/health`。 |
 | runtime | 独立的三底座运行网关。使用 `studio-agent-java/config/runtime` 配置，用不同的 `STUDIO_AGENT_RUNTIME_TOKEN` 和 `STUDIO_AGENT_RUNTIME_INTERNAL_TOKEN` 认证平台。 | 18108，`/healthz` 的 `sessionIsolation` 报告当前会话模式。 |
 | eval | Java 评测使用 `STUDIO_EVAL_DB_URL`、`STUDIO_EVAL_DB_USER`、`STUDIO_EVAL_DB_PASSWORD`、`STUDIO_EVAL_AUTH_TOKEN_SHA256` 和独占节点号。生产代理按[接入要求](../studio-eval-java/README.md)传递身份。 | 18117，`/readyz`。独立评测库，生产关闭自动建表。 |
+| knowledge | 与平台共享专用的 `STUDIO_KNOWLEDGE_SERVICE_TOKEN`，用 `STUDIO_PLATFORM_RESOURCE_URL` 回调平台。 | 18119，`/healthz` 和 `/readyz` 仅检查服务进程。 |
 | observability | Java 观测使用 `STUDIO_OBS_DB_URL`、`STUDIO_OBS_DB_USER`、`STUDIO_OBS_DB_PASSWORD` 和独占节点号。查询代理与采集凭据隔离。 | 独立观测库，生产校验服务器证书、表结构并开启个人信息脱敏。 |
 | sandbox | [会话与脚本节点配置](../studio-sandbox/OPERATIONS.md#节点配置)。仅旧版脚本路径使用 `SKILL_SANDBOX_CONTROL_PLANE_URL`。 | 8092，`/health/live`。仅整会话模式使用需认证的 `/internal/sandbox/ready`。生产容器依赖专用 Linux 节点、runsc 和按 digest 批准的镜像。 |
 
 平台和数据面均不得回读本地模型目录。数据面通过 `STUDIO_PLATFORM_RESOURCE_URL` 访问平台内部接口。`off` 模式下双方使用匹配的 `STUDIO_PLATFORM_RESOURCE_TOKEN`。`execution` 下的可选原生连接使用[独立的模型凭据](#agentscope-原生能力)。仅官方控制面与数据面按要求共享 `/data/workspaces`。不要把管理端口、内部取密接口或数据库暴露到公网。
 
 生产使用 `STUDIO_ENV=production`，平台还需要 `STUDIO_SNOWFLAKE_NODE`、`STUDIO_RESOURCE_KEY_FILE`、`STUDIO_MODEL_ALLOWED_ORIGINS` 和 MySQL 专用账号，JDBC 使用 `sslMode=VERIFY_IDENTITY`。默认仅回环可进入业务接口。反向代理通过 `STUDIO_TRUSTED_INGRESS_ADDRESSES` 填写逗号分隔的实际直连 IP。禁止使用转发头代替来源校验。独立管理域名、访问控制和公网限速由入口层实施，见[凭据与存储变更](../docs/changes/2026-12-14-credential-storage.md)。
+
+### 知识服务与平台的连接
+
+知识服务使用独立的 Spring Boot 可执行包。部署时排除 `-fixtures.jar` 和 `-tests.jar`。工作台和 Agent 统一通过平台鉴权，知识服务保持内网访问。两端使用同一份独立生成的 `STUDIO_KNOWLEDGE_SERVICE_TOKEN`，允许 32 到 128 位无填充 Base64URL 字符。令牌分别通过各自的私密配置注入。平台缺失令牌时知识入口不可用。[本地预览](README.md#知识服务预览)由启动器管理该身份。
+
+| 角色 | 配置 |
+|---|---|
+| 两端 | 共享 `STUDIO_KNOWLEDGE_PORT`，默认 18119。 |
+| 平台 | `STUDIO_KNOWLEDGE_URL` 默认使用共享端口的回环 HTTP 地址。连接超时 `STUDIO_KNOWLEDGE_CONNECT_TIMEOUT_MS` 默认 3000，代理超时 `STUDIO_KNOWLEDGE_PROXY_TIMEOUT_MS` 默认 275000。跨主机部署使用 HTTPS，并通过 `STUDIO_KNOWLEDGE_TRUSTED_CALLBACK_ADDRESSES` 配置允许回调的直连 IP，以逗号分隔。 |
+| 知识服务 | `STUDIO_KNOWLEDGE_BIND` 默认 `127.0.0.1`。回调地址 `STUDIO_PLATFORM_RESOURCE_URL` 默认 `http://127.0.0.1:18100`，跨主机使用 HTTPS。回调超时 `STUDIO_KNOWLEDGE_CALLBACK_TIMEOUT_MS` 默认 125000。加工线程数 `STUDIO_KNOWLEDGE_WORKERS` 默认 2，等待队列容量 `STUDIO_KNOWLEDGE_QUEUE` 默认 32。 |
+
+### 知识库文件存储
+
+平台通过现有对象存储连接读写 `STUDIO_KNOWLEDGE_BUCKET`。请单独创建私有桶并授权平台读写，不能复用平台资源桶。生产环境显式指定桶名，其他环境默认使用 `ai-studio-knowledge-<环境>`。原件、切片、配图、生成内容和向量均通过平台加密写入。知识服务和浏览器不会收到 MinIO 凭据。
+
+### 知识库 Elasticsearch
+
+只给 `knowledge` 配置 ES。没有 `STUDIO_KNOWLEDGE_ES_URL` 时不创建连接。预览可使用状态目录的 `preview-knowledge.env`（当前账号持有、权限 `0600`）。正式部署使用知识服务专属的私密环境或 `--env-file`。以下连接参数应在同一来源提供，启动器收到任一连接参数的环境覆盖时，会丢弃整组文件值，防止原凭据被发往另一台服务器。
+
+| 连接参数 | 要求 |
+| --- | --- |
+| `STUDIO_KNOWLEDGE_ES_URL` | HTTPS 根地址，可带端口，不能包含用户信息、路径、查询或片段。仅非生产环境允许 `http://127.0.0.1`。禁用代理、重定向及自动重试。 |
+| `STUDIO_KNOWLEDGE_ES_API_KEY` | 填写 ES 返回的编码值，不含 `ApiKey ` 前缀。也可改用 `STUDIO_KNOWLEDGE_ES_USER` 和 `STUDIO_KNOWLEDGE_ES_PASSWORD`，两种方式互斥。不要复用模型凭据。 |
+| `STUDIO_KNOWLEDGE_ES_CA_FILE` | 可选的私有 X.509 CA 证书文件，最大 1 MiB，由知识服务运行账号持有，权限 `0400` 或 `0600`，禁止符号链接。仅该 ES 客户端信任指定证书链，仍校验主机名。 |
+
+开发和测试环境可用 `STUDIO_KNOWLEDGE_ES_CERT_FILE` 固定目标 HTTPS 服务证书。该配置与 CA 文件互斥，生产环境禁止使用。
+
+非敏感默认值在[知识服务配置](../studio-knowledge-java/src/main/resources/application.yaml)中。`STUDIO_KNOWLEDGE_ES_CONNECT_TIMEOUT_MS` 默认 3000，`STUDIO_KNOWLEDGE_ES_TIMEOUT_MS` 默认 15000，`STUDIO_KNOWLEDGE_ES_MAX_RESPONSE_BYTES` 默认 2097152。`STUDIO_KNOWLEDGE_ES_INDEX_PREFIX` 默认为 `studio-knowledge`，测试和生产应分开前缀及账号。前缀最长 63 位，以小写字母或数字开头，后续可含下划线和连字符。每库使用独立索引 `<前缀>-v2-k<库摘要>-d<维度>`，库摘要为租户 ID、NUL 分隔符、知识库 ID 按 UTF-8 编码后的 SHA-256 十六进制值。旧的按维度共享索引不会被新代码读取，切换前缀或从 v1 升级后需按库重建。
+
+部署目标需支持 [CJK 分析器](https://www.elastic.co/docs/reference/text-analysis/analysis-lang-analyzer)、[向量字段及模型所需维度](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/dense-vector)、[带前置过滤的顶层 kNN](https://www.elastic.co/docs/solutions/search/vector/knn) 和 [多路搜索](https://www.elastic.co/docs/api/elasticsearch/operation/operation-msearch)。给专属账号的索引范围仅包含该环境的 `<前缀>-v2-k*-d*`。权限包括 `read`、`write`、[查看映射](https://www.elastic.co/docs/api/elasticsearch/operation/operation-indices-get-mapping)所需的 `view_index_metadata`、[创建索引](https://www.elastic.co/docs/api/elasticsearch/operation/operation-indices-create)所需的 `create_index` 和[批量写入等待刷新](https://www.elastic.co/docs/api/elasticsearch/operation/operation-bulk)所需的 `maintenance`。删除整个知识库的专属索引需要 `delete_index`。不要授予集群管理权限。
+
+首次接入时用测试租户上传含有唯一检索词的文档，确认关键词与向量两路均有结果，且可跳转原文。替换或删除后确认旧版本不可检索，另一个租户不能召回。批量写入失败或超时后先核对该版本状态，勿将不完整的版本发布为可检索数据。ES 用于召回，`_source` 排除切片正文与向量，恢复时从平台原始文档重新加工。
 
 ### 三底座会话隔离
 
@@ -181,6 +217,7 @@ python3 studio-deploy/run_backend.py runtime --profile production --env-file /ru
 | 目标 | 构建命令 |
 |---|---|
 | Java 平台 | `docker build -f studio-platform-java/Dockerfile -t studio-platform:0.1.0 .` |
+| Java 知识服务 | `docker build -f studio-knowledge-java/Dockerfile -t studio-knowledge:0.1.0 .` |
 | Java MCP | `docker build -f studio-mcp/Dockerfile -t studio-mcp:0.1.0 .` |
 | 三底座运行网关 | `docker build -f studio-agent-java/Dockerfile --target runtime -t studio-agent-runtime:0.1.0 .` |
 | 官方 AgentScope 四组件 | `for role in control dataplane scheduler gateway; do docker build -f studio-agent-java/Dockerfile --target "$role" -t "studio-agent-$role:0.1.0" . || break; done` |

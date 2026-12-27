@@ -1,4 +1,4 @@
-# Evaluation deployment on one host. Only the platform ingress is published.
+# Single-host deployment. Only the platform ingress is published.
 # Externally managed DB, Redis, model and telemetry services are not provisioned here.
 x-spring: &spring
   STUDIO_ENV: production
@@ -21,9 +21,31 @@ services:
       dockerfile: studio-platform-java/Dockerfile
     environment:
       <<: *spring
+      STUDIO_MODEL_GATEWAY_TOKEN_FILE: /run/secrets/model-gateway-token
+      STUDIO_MODEL_GATEWAY_PORT:
+      STUDIO_MODEL_ALLOWED_ENDPOINTS:
       STUDIO_PLATFORM_PORT: "${STUDIO_PLATFORM_PORT:?set the platform port}"
       STUDIO_EVAL_PROXY_ENABLED: "true"
+      STUDIO_KNOWLEDGE_PORT:
+      STUDIO_KNOWLEDGE_BUCKET:
+      STUDIO_KNOWLEDGE_CONNECT_TIMEOUT_MS:
+      STUDIO_KNOWLEDGE_PROXY_TIMEOUT_MS:
+      STUDIO_KNOWLEDGE_TRUSTED_CALLBACK_ADDRESSES:
       STUDIO_SESSION_SANDBOX_MODE: execution
+      STUDIO_AGENT_EVENT_WS_PORT:
+      STUDIO_AGENT_EVENT_WS_PENDING_LIMIT:
+      STUDIO_AGENT_EVENT_WS_PENDING_SECONDS:
+      STUDIO_AGENT_EVENT_WS_CONNECT_SECONDS:
+      STUDIO_AGENT_EVENT_WS_SEND_SECONDS:
+      STUDIO_AGENT_EVENT_WS_ACK_SECONDS:
+      STUDIO_AGENT_EVENT_WS_PING_SECONDS:
+      STUDIO_AGENT_EVENT_WS_RECONNECTS:
+      STUDIO_AGENT_EVENT_WS_BACKOFF_MS:
+      STUDIO_AGENT_STREAM_TIMEOUT_MS:
+      STUDIO_AGENT_STREAM_CONCURRENCY:
+      STUDIO_AGENT_STREAM_PER_KEY:
+      STUDIO_AGENT_RATE_ACTIVE_KEYS:
+      STUDIO_AGENT_RATE_IDLE_SECONDS:
       STUDIO_OFFICIAL_INTEGRATION_FILE: /run/secrets/official-integration.json
       STUDIO_TRUSTED_GATEWAY_ORIGIN: &gateway "http://127.0.0.1:${STUDIO_AGENT_RUNTIME_PORT:?set the runtime port}"
       STUDIO_TRUSTED_DATAPLANE_ORIGIN: *gateway
@@ -46,6 +68,24 @@ services:
       - <<: *settings
         source: "${STUDIO_DEPLOY_ROOT}/eval"
 
+  knowledge:
+    build:
+      context: ..
+      dockerfile: studio-knowledge-java/Dockerfile
+    network_mode: service:platform
+    environment:
+      STUDIO_ENV: production
+      SPRING_CONFIG_ADDITIONAL_LOCATION: file:/run/secrets/application.yaml
+      STUDIO_KNOWLEDGE_BIND: 127.0.0.1
+      STUDIO_KNOWLEDGE_PORT:
+      STUDIO_KNOWLEDGE_WORKERS:
+      STUDIO_KNOWLEDGE_QUEUE:
+      STUDIO_KNOWLEDGE_CALLBACK_TIMEOUT_MS:
+      STUDIO_PLATFORM_RESOURCE_URL: *platform
+    volumes:
+      - <<: *settings
+        source: "${STUDIO_DEPLOY_ROOT}/knowledge"
+
   runtime:
     build:
       context: ..
@@ -55,8 +95,19 @@ services:
     environment:
       STUDIO_ENV: production
       STUDIO_SESSION_SANDBOX_MODE: execution
+      STUDIO_OBS_DEBUG_REDACT_PII: "${STUDIO_OBS_DEBUG_REDACT_PII:-false}"
+      STUDIO_MODEL_GATEWAY_TOKEN_FILE: /run/secrets/model-gateway-token
+      STUDIO_MODEL_GATEWAY_PORT:
       STUDIO_AGENT_RUNTIME_HOST: 127.0.0.1
       STUDIO_AGENT_RUNTIME_PORT: "${STUDIO_AGENT_RUNTIME_PORT}"
+      STUDIO_AGENT_EVENT_WS_PORT:
+      STUDIO_AGENT_EVENT_WS_IO_THREADS:
+      STUDIO_AGENT_EVENT_WS_LIMIT:
+      STUDIO_AGENT_EVENT_WS_HANDSHAKE_SECONDS:
+      STUDIO_AGENT_EVENT_WS_IDLE_SECONDS:
+      STUDIO_AGENT_EVENT_WS_SHUTDOWN_SECONDS:
+      STUDIO_RUNTIME_BINDING_CACHE_SIZE:
+      STUDIO_RUNTIME_BINDING_CACHE_SECONDS:
       STUDIO_PLATFORM_RESOURCE_URL: *platform
       STUDIO_TRUSTED_PLATFORM_ORIGIN: *platform
       STUDIO_RUNTIME_STORAGE_FILE: /run/secrets/storage.json

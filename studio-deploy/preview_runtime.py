@@ -15,6 +15,11 @@ from run_backend import NATIVE_ORIGINS, NATIVE_RESOURCE, environment, session_mo
 
 
 IDENTITY_FILE = "preview-runtime-identity.json"
+RUNTIME_OVERRIDES = {
+    "STUDIO_RUNTIME_BINDING_CACHE_SIZE", "STUDIO_RUNTIME_BINDING_CACHE_SECONDS",
+    "STUDIO_AGENT_EVENT_WS_PORT", "STUDIO_AGENT_EVENT_WS_LIMIT", "STUDIO_AGENT_EVENT_WS_IO_THREADS", "STUDIO_AGENT_EVENT_WS_HANDSHAKE_SECONDS",
+    "STUDIO_AGENT_EVENT_WS_IDLE_SECONDS", "STUDIO_AGENT_EVENT_WS_SHUTDOWN_SECONDS",
+}
 NATIVE_GATEWAY = "http://127.0.0.1:18104"
 NATIVE_DATAPLANE = "http://127.0.0.1:18102"
 _FIELDS = ("token", "internalToken")
@@ -164,9 +169,11 @@ def native_integration(state: Path, identity, requested):
 def runtime_environment(inherited, *, root: Path, state: Path, identity, java_home):
     """Supply only the runtime's own credentials and explicitly delegated upstream access."""
     env = {k: inherited[k] for k in SYSTEM if k in inherited}
+    env.update({key: inherited[key] for key in RUNTIME_OVERRIDES if key in inherited})
     env.update(sandbox_settings(inherited, state))
     if session_mode(env) == "execution":
-        env.update(STUDIO_RUNTIME_STORAGE_FILE=str(state / "runtime-storage.json"),
+        env.update(STUDIO_OBS_DEBUG_REDACT_PII=inherited.get("STUDIO_OBS_DEBUG_REDACT_PII", "false"),
+                   STUDIO_RUNTIME_STORAGE_FILE=str(state / "runtime-storage.json"),
                    STUDIO_RUNTIME_REDIS_FILE=str(state / "redis-runtime.json"))
         pi_dir = root / "studio-agent-java" / "pi-native"
         node = shutil.which("node", path=env.get("PATH", ""))
@@ -182,17 +189,6 @@ def runtime_environment(inherited, *, root: Path, state: Path, identity, java_ho
         upstream["BUILDER_INTERNAL_TOKEN"] = identity.get("internal")
     _check_identity(identity, upstream)
     endpoints = preview_model_endpoints(state)
-    # Opt-in for the loopback runtime when the local proxy uses synthetic DNS.
-    # Do not propagate this exception to the data plane or accept a custom URL.
-    approval = state / "deepseek-chat.endpoint"
-    if approval.exists() or approval.is_symlink():
-        chat = "https://api.deepseek.com/chat/completions"
-        info = approval.lstat()
-        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
-                or info.st_mode & 0o077 or info.st_nlink != 1 or info.st_size > 128
-                or approval.read_text(encoding="utf-8").strip() != chat):
-            raise ValueError("Invalid DeepSeek chat preview endpoint")
-        endpoints += "," + chat
     pair = _gateway_pair(state, identity)
     return environment("runtime", "test", None, env | upstream | {
         "JAVA_HOME": str(java_home),

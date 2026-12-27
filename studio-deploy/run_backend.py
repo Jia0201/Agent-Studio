@@ -15,6 +15,7 @@ CONFIG = {
     "sandbox": "studio-sandbox/config",
     "observability": "studio-observability/config",
     "eval": "studio-eval-java/src/main/resources/application.yaml",
+    "knowledge": "studio-knowledge-java/src/main/resources/application.yaml",
     **{
         role: f"studio-agent-java/config/{role}"
         for role in ("control", "dataplane", "scheduler", "gateway", "runtime")
@@ -93,13 +94,68 @@ def _unique_object(pairs):
     return obj
 
 
+# Configuration ownership only. Values and defaults remain in Spring configuration.
+KNOWLEDGE_PEER = frozenset("STUDIO_KNOWLEDGE_ES_" + name for name in (
+    "URL", "USER", "PASSWORD", "API_KEY", "CA_FILE", "CERT_FILE",
+))
+KNOWLEDGE_SETTINGS = KNOWLEDGE_PEER | {
+    "STUDIO_KNOWLEDGE_WORKERS", "STUDIO_KNOWLEDGE_QUEUE", "STUDIO_KNOWLEDGE_CALLBACK_TIMEOUT_MS",
+    "STUDIO_KNOWLEDGE_ES_INDEX_PREFIX", "STUDIO_KNOWLEDGE_ES_CONNECT_TIMEOUT_MS",
+    "STUDIO_KNOWLEDGE_ES_TIMEOUT_MS", "STUDIO_KNOWLEDGE_ES_MAX_RESPONSE_BYTES",
+}
+KNOWLEDGE_TOKEN_ENV = "STUDIO_KNOWLEDGE_SERVICE_TOKEN"
+KNOWLEDGE_LINK = {"STUDIO_KNOWLEDGE_PORT", KNOWLEDGE_TOKEN_ENV}
+KNOWLEDGE_PLATFORM = KNOWLEDGE_LINK | {
+    "STUDIO_KNOWLEDGE_URL", "STUDIO_KNOWLEDGE_TRUSTED_CALLBACK_ADDRESSES", "STUDIO_KNOWLEDGE_BUCKET",
+    "STUDIO_KNOWLEDGE_CONNECT_TIMEOUT_MS", "STUDIO_KNOWLEDGE_PROXY_TIMEOUT_MS",
+}
+KNOWLEDGE_ENV = KNOWLEDGE_SETTINGS | KNOWLEDGE_LINK | {
+    "STUDIO_PLATFORM_RESOURCE_URL", "STUDIO_KNOWLEDGE_BIND", "STUDIO_ENV",
+    "HOME", "PATH", "USER", "LOGNAME", "LANG", "TZ", "TMPDIR", "TERM", "LC_ALL", "LC_CTYPE",
+    "JAVA_HOME", "SPRING_CONFIG_ADDITIONAL_LOCATION",
+}
+
+
+def apply_knowledge_settings(target, inherited):
+    """Never pair a file's ES credentials with an inherited destination or trust anchor."""
+    if KNOWLEDGE_PEER.intersection(inherited):
+        for key in KNOWLEDGE_PEER:
+            target.pop(key, None)
+    target.update({key: inherited[key] for key in KNOWLEDGE_SETTINGS if key in inherited})
+
+
+EVALUATION_SETTINGS = {
+    "platform": frozenset({
+        "PORT", "MAX_REQUEST_BYTES", "PROXY_ENABLED", "URL", "SERVICE_TOKEN", "CONNECT_TIMEOUT_MS",
+        "PROXY_TIMEOUT_MS", "MAX_RESPONSE_BYTES", "SEED_PROMPT", "JUDGE_PROMPT", "MODEL_TIMEOUT_MS",
+        "ROLE_TIMEOUT_MS", "TARGET_TIMEOUT_MS", "REPORT_BATCH_SIZE",
+    }),
+    "eval": frozenset({
+        "PORT", "MAX_REQUEST_BYTES", "BIND", "AUTH_TOKEN_SHA256", "TRUSTED_INGRESS_ADDRESSES",
+        "HTTP_BACKLOG", "HTTP_THREADS", "HTTP_QUEUE_CAPACITY", "HTTP_STOP_SECONDS", "HTTP_SHUTDOWN_SECONDS",
+        "DB_URL", "DB_USER", "DB_PASSWORD", "DB_AUTO_INIT", "DB_POOL_SIZE", "DB_MIN_IDLE",
+        "DB_CONNECTION_TIMEOUT_MS", "DB_VALIDATION_TIMEOUT_MS", "DB_IDLE_TIMEOUT_MS", "DB_MAX_LIFETIME_MS",
+        "DB_INIT_FAIL_TIMEOUT_MS", "DB_STATEMENT_TIMEOUT_SECONDS", "DB_MAX_PAGE_SIZE", "DB_INSERT_BATCH",
+        "DB_READ_BATCH", "MIGRATION_BATCH", "MIGRATION_SOURCE", "EMIT_TELEMETRY", "OBSERVABILITY_CONNECT_TIMEOUT_MS",
+        "TELEMETRY_TIMEOUT_MS", "TRACE_MAX_BYTES", "TRACE_TIMEOUT_MS",
+    }),
+}
+
+
+def _model_gateway_setting(service: str, key: str) -> bool:
+    if key in {"STUDIO_MODEL_GATEWAY_PORT", "STUDIO_MODEL_GATEWAY_TOKEN", "STUDIO_MODEL_GATEWAY_TOKEN_FILE"}:
+        return service in {"platform", "runtime", "dataplane"}
+    return service == "platform" and key in {
+        "STUDIO_MODEL_GATEWAY_THREADS", "STUDIO_MODEL_GATEWAY_QUEUE",
+        "STUDIO_MODEL_GATEWAY_KEEPALIVE_SECONDS", "STUDIO_MODEL_GATEWAY_MAX_REQUEST_BYTES",
+    }
+
+
 def _evaluation_setting(service, key):
-    if key.startswith("STUDIO_EVAL_") and not key.startswith("STUDIO_EVAL_REPLAY_"):
-        if service == "platform":
-            return not key.startswith((
-                "STUDIO_EVAL_DB_", "STUDIO_EVAL_AUTH_", "STUDIO_EVAL_MIGRATION_",
-            )) and key != "STUDIO_EVAL_JUDGE_API_KEY"
-        return service == "eval" and key not in {"STUDIO_EVAL_SERVICE_TOKEN", "STUDIO_EVAL_URL"}
+    if key.startswith("STUDIO_MODEL_GATEWAY_"):
+        return _model_gateway_setting(service, key)
+    if key.startswith("STUDIO_EVAL_"):
+        return key.removeprefix("STUDIO_EVAL_") in EVALUATION_SETTINGS.get(service, ())
     if service == "eval" and key.startswith(("STUDIO_", "BUILDER_", "AISTIO_")):
         return key.startswith("STUDIO_LOG_") or key in {
             "STUDIO_ENV", "STUDIO_SNOWFLAKE_NODE", "STUDIO_PLATFORM_URL", "STUDIO_PLATFORM_TOKEN",
@@ -110,18 +166,33 @@ def _evaluation_setting(service, key):
 
 def service_environment(service, values):
     """Keep broker and gateway credentials confined to the services that use them."""
+    if service in {"platform", "knowledge"} and KNOWLEDGE_TOKEN_ENV in values:
+        token = values[KNOWLEDGE_TOKEN_ENV]
+        if not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", token):
+            raise ValueError("Invalid knowledge service credential")
+        if any(token == values.get(key) for key in (
+                "STUDIO_PLATFORM_RESOURCE_TOKEN", "STUDIO_EVAL_SERVICE_TOKEN", "STUDIO_OBS_PROXY_SECRET",
+                "STUDIO_MODEL_GATEWAY_TOKEN", "STUDIO_KNOWLEDGE_ES_API_KEY", "STUDIO_KNOWLEDGE_ES_PASSWORD",
+                *RUNTIME_PAIR)):
+            raise ValueError("Independent knowledge service credential required")
+    if service == "knowledge":
+        return {key: value for key, value in values.items()
+                if key in KNOWLEDGE_ENV or key.startswith("STUDIO_LOG_")}
     if service == "sandbox":
         allowed = {"PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "TZ", "VIRTUAL_ENV",
                    "PYTHONDONTWRITEBYTECODE", "PYTHONUNBUFFERED", "SSL_CERT_FILE", "SSL_CERT_DIR",
                    "STUDIO_ENV", LOCAL_DOCKER, SCRIPTS, "STUDIO_SESSION_SANDBOX_TOKEN",
                    "STUDIO_SESSION_SANDBOX_IMAGE", "STUDIO_SESSION_SANDBOX_APPROVED_IMAGES",
-                   "SKILL_SANDBOX_AUTH_KEY", "SKILL_SANDBOX_APPROVED_IMAGES",
+                   "SKILL_SANDBOX_AUTH_KEY", "SKILL_SANDBOX_APPROVED_IMAGES", "STUDIO_SANDBOX_WORKSPACE_ROOT",
                    "SKILL_SANDBOX_CONTROL_PLANE_URL", "SESSION_PROBE_IMAGE", "SESSION_PROBE_APPROVED_IMAGES"}
         return {key: value for key, value in values.items() if key in allowed or key.startswith("UVICORN_")}
     env = {
         key: value for key, value in values.items()
         if not key.startswith(("STUDIO_SESSION_SANDBOX_", "STUDIO_SKILL_SANDBOX_", "SKILL_SANDBOX_"))
+        and (not key.startswith("STUDIO_KNOWLEDGE_")
+             or service == "platform" and key in KNOWLEDGE_PLATFORM)
         and (service in {"platform", "observability"} or key != "STUDIO_OBS_TURN_SECRET")
+        and key != "STUDIO_SANDBOX_WORKSPACE_ROOT"
         and key != SCRIPT_CALLER_KEY and (service == "runtime" or key not in RUNTIME_PAIR)
         and (service == "platform" or key != "STUDIO_OFFICIAL_INTEGRATION_FILE")
         and (service == "runtime" or key not in {"STUDIO_RUNTIME_REDIS_FILE", "STUDIO_RUNTIME_STORAGE_FILE",
@@ -204,6 +275,8 @@ def profile_values(service, profile, private_file, inherited):
     values = {} if source.suffix == ".yaml" else read_env(source / f"{profile}.env")
     if private_file:
         values.update(read_env(private_file))
+    if service == "knowledge":
+        apply_knowledge_settings(values, inherited)
     values.update(inherited)
     values["STUDIO_ENV"] = profile
     return values

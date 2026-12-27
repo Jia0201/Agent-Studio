@@ -8,7 +8,10 @@ import re
 import stat
 from urllib.parse import quote, urlsplit
 
-from run_backend import NATIVE_FILE, SANDBOX_KEYS, environment, profile_values, read_env, service_environment, session_mode
+from run_backend import (
+    KNOWLEDGE_SETTINGS, KNOWLEDGE_TOKEN_ENV, NATIVE_FILE, SANDBOX_KEYS, apply_knowledge_settings,
+    environment, profile_values, read_env, service_environment, session_mode,
+)
 
 WEB_PORT = 5180
 MOBILE_PORT = 5181
@@ -20,6 +23,12 @@ SYSTEM = {"HOME", "PATH", "USER", "LOGNAME", "LANG", "TZ", "TMPDIR", "TERM", "LC
 MYSQL_INTERFACE = "STUDIO_MYSQL_NETWORK_INTERFACE"
 MYSQL_COMPRESSION = "STUDIO_MYSQL_WIRE_COMPRESSION"
 PLATFORM_OVERRIDES = {
+    "STUDIO_KNOWLEDGE_CONNECT_TIMEOUT_MS", "STUDIO_KNOWLEDGE_PROXY_TIMEOUT_MS",
+    "STUDIO_AGENT_STREAM_TIMEOUT_MS", "STUDIO_AGENT_STREAM_CONCURRENCY", "STUDIO_AGENT_STREAM_PER_KEY",
+    "STUDIO_AGENT_RATE_ACTIVE_KEYS", "STUDIO_AGENT_RATE_IDLE_SECONDS",
+    "STUDIO_AGENT_EVENT_WS_PORT", "STUDIO_AGENT_EVENT_WS_PENDING_LIMIT", "STUDIO_AGENT_EVENT_WS_PENDING_SECONDS",
+    "STUDIO_AGENT_EVENT_WS_CONNECT_SECONDS", "STUDIO_AGENT_EVENT_WS_SEND_SECONDS", "STUDIO_AGENT_EVENT_WS_ACK_SECONDS",
+    "STUDIO_AGENT_EVENT_WS_PING_SECONDS", "STUDIO_AGENT_EVENT_WS_RECONNECTS", "STUDIO_AGENT_EVENT_WS_BACKOFF_MS",
     "STUDIO_SNOWFLAKE_NODE",
     "STUDIO_LOG_DIR",
     "STUDIO_LOG_LEVEL",
@@ -42,6 +51,7 @@ PLATFORM_OVERRIDES = {
     "STUDIO_FIXED_MEMORY_ENABLED",
     "STUDIO_SKILL_REFERENCES_ENABLED",
     "STUDIO_SKILL_RUFF_PATH",
+    "STUDIO_KNOWLEDGE_BUCKET",
     "STUDIO_ASSET_MAX_BYTES",
     "STUDIO_ASSET_ACCOUNT_MAX_BYTES",
     "STUDIO_ASSET_OCR_NODE",
@@ -51,8 +61,8 @@ PLATFORM_OVERRIDES = {
 }
 
 
-def preview_model_endpoints(state: Path) -> str:
-    """Only this machine can opt in to the exact HTTPS route used with local proxy DNS."""
+def _base_model_endpoints(state: Path) -> str:
+    """Preview endpoints shared with the legacy data plane."""
     endpoints = ["http://127.0.0.1:18107/v1"]
     approval = state / "openai-responses.endpoint"
     if approval.exists():
@@ -60,6 +70,48 @@ def preview_model_endpoints(state: Path) -> str:
         if approval.is_symlink() or approval.read_text(encoding="utf-8").strip() != url:
             raise ValueError("Invalid OpenAI Responses preview endpoint")
         endpoints.append(url)
+    return ",".join(endpoints)
+
+
+def _approved_model_endpoint(path: Path, expected: str) -> bool:
+    """Accept only the predefined HTTPS endpoint, never an arbitrary local file value."""
+    def open_approval(name: str, flags: int) -> int:
+        return os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK)
+
+    try:
+        with open(path, "rb", opener=open_approval) as stream:
+            info = os.fstat(stream.fileno())
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                    or info.st_mode & 0o077 or info.st_nlink != 1 or info.st_size > 128
+                    or stream.read(129).strip() != expected.encode("ascii")):
+                raise ValueError(f"Invalid preview endpoint approval: {path.name}")
+    except FileNotFoundError:
+        return False
+    except OSError:
+        raise ValueError(f"Invalid preview endpoint approval: {path.name}") from None
+    return True
+
+
+_PLATFORM_MODEL_ENDPOINTS = {
+    "qwen-public-cn-models": "https://dashscope.aliyuncs.com/compatible-mode/v1/models",
+    "qwen-public-cn-embedding": "https://dashscope.aliyuncs.com/compatible-mode/v1/embeddings",
+    "qwen-public-cn-multimodal-embedding": (
+        "https://dashscope.aliyuncs.com/api/v1/services/embeddings/multimodal-embedding/multimodal-embedding"
+    ),
+    "qwen-public-cn-rerank": "https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank",
+}
+
+
+def preview_model_endpoints(state: Path, *, platform: bool = False) -> str:
+    """Only the platform queries the provider directory. Chat routes are shared with runtime."""
+    endpoints = [_base_model_endpoints(state)]
+    chat = "https://api.deepseek.com/chat/completions"
+    if _approved_model_endpoint(state / "deepseek-chat.endpoint", chat):
+        endpoints.append(chat)
+    if platform:
+        for name, url in _PLATFORM_MODEL_ENDPOINTS.items():
+            if _approved_model_endpoint(state / f"{name}.endpoint", url):
+                endpoints.append(url)
     return ",".join(endpoints)
 
 
@@ -118,6 +170,8 @@ def preview_port(service, inherited):
     deploy = Path(__file__).resolve().parent
     key, path = {
         "eval": ("STUDIO_EVAL_PORT", deploy / "application.yaml"),
+        "knowledge": ("STUDIO_KNOWLEDGE_PORT", deploy / "application.yaml"),
+        "model-gateway": ("STUDIO_MODEL_GATEWAY_PORT", deploy / "application.yaml"),
         "runtime": ("STUDIO_AGENT_RUNTIME_PORT",
                     deploy.parent / "studio-agent-java/src/main/resources/runtime/application.yaml"),
     }[service]
@@ -131,6 +185,31 @@ def preview_port(service, inherited):
     return value
 
 
+def _knowledge_link(state, inherited):
+    """Read only the shared identity. ES credentials stay in the knowledge service's own file."""
+    link = _private_settings("knowledge-link", state)
+    if link.keys() - {KNOWLEDGE_TOKEN_ENV}:
+        raise ValueError("Unknown private preview knowledge link")
+    if KNOWLEDGE_TOKEN_ENV in inherited:
+        link[KNOWLEDGE_TOKEN_ENV] = inherited[KNOWLEDGE_TOKEN_ENV]
+    if link:
+        link["STUDIO_KNOWLEDGE_PORT"] = preview_port("knowledge", inherited)
+    return link
+
+
+def _knowledge_environment(state, inherited, common, java_home):
+    settings = _private_settings("knowledge", state)
+    if settings.keys() - KNOWLEDGE_SETTINGS:
+        raise ValueError("Unknown private preview knowledge setting")
+    apply_knowledge_settings(settings, inherited)
+    link = _knowledge_link(state, inherited)
+    if KNOWLEDGE_TOKEN_ENV not in link:
+        raise ValueError("Missing knowledge service credential")
+    settings.update(STUDIO_KNOWLEDGE_BIND="127.0.0.1", JAVA_HOME=java_home,
+                    STUDIO_PLATFORM_RESOURCE_URL="http://127.0.0.1:18100")
+    return environment("knowledge", "test", None, common | settings | link)
+
+
 def _platform_links(state, inherited):
     """Only the local Java platform receives its MySQL settings and proxy credentials."""
     links = _private_settings("platform", state)
@@ -138,7 +217,7 @@ def _platform_links(state, inherited):
         links["STUDIO_EVAL_SERVICE_TOKEN"] = inherited["STUDIO_EVAL_SERVICE_TOKEN"]
     if links.keys() - {
         "STUDIO_OBS_PROXY_SECRET", "STUDIO_EVAL_SERVICE_TOKEN", "STUDIO_OBS_INGEST_FILE",
-        MYSQL_INTERFACE, MYSQL_COMPRESSION,
+        MYSQL_INTERFACE, MYSQL_COMPRESSION, "STUDIO_KNOWLEDGE_BUCKET",
     }:
         raise ValueError("Unknown private preview platform link")
     for key in ("STUDIO_OBS_PROXY_SECRET", "STUDIO_EVAL_SERVICE_TOKEN"):
@@ -160,6 +239,10 @@ def _platform_links(state, inherited):
             raise ValueError("Unsafe observation ingest file")
         links["STUDIO_OBS_RUN_EXPORT_ENABLED"] = "true"
     links.update(_turn_access(state, links))
+    knowledge = _knowledge_link(state, inherited)
+    if knowledge:
+        links.update(knowledge)
+        links["STUDIO_KNOWLEDGE_URL"] = "http://127.0.0.1:" + knowledge["STUDIO_KNOWLEDGE_PORT"]
     return links
 
 
@@ -220,6 +303,12 @@ def persistent_preview_environment(name, inherited, *, state, java_home):
 def check_persistent_identities(services):
     obs, evaluation = services.get("observability"), services.get("eval")
     platform = services.get("platform", {})
+    knowledge = services.get("knowledge")
+    if platform and knowledge:
+        token = knowledge.get(KNOWLEDGE_TOKEN_ENV, "")
+        if (not token or not hmac.compare_digest(token, platform.get(KNOWLEDGE_TOKEN_ENV, ""))
+                or platform.get("STUDIO_KNOWLEDGE_PORT") != knowledge.get("STUDIO_KNOWLEDGE_PORT")):
+            raise ValueError("Knowledge service link mismatch")
     if obs is not None:
         if platform and not hmac.compare_digest(
                 platform.get("STUDIO_OBS_TURN_SECRET", ""), obs.get("STUDIO_OBS_TURN_SECRET", "")):
@@ -248,6 +337,8 @@ def component_environment(
     name, inherited, *, root: Path, state: Path, identity, db, java_home, initialize_schema=False
 ):
     common = {k: inherited[k] for k in SYSTEM if k in inherited}
+    if name == "knowledge":
+        return _knowledge_environment(state, inherited, common, java_home)
     if name == "fixtures":
         return common
     if name == "mobile":
@@ -375,6 +466,6 @@ def component_environment(
     return env | {
         "BUILDER_WORKSPACE_ROOT": str(state / "workspaces"),
         "STUDIO_PLATFORM_RESOURCE_URL": "http://127.0.0.1:18100",
-        "STUDIO_MODEL_ALLOWED_ENDPOINTS": preview_model_endpoints(state),
+        "STUDIO_MODEL_ALLOWED_ENDPOINTS": _base_model_endpoints(state),
         "CONTROLLED_MODEL_KEY": "controlled-test-only",
     }
