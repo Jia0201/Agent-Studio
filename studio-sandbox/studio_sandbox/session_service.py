@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 from starlette.requests import ClientDisconnect
 
 from .contracts import unique_object
+from .workspaces import reap_workspaces
 from .executor import GVisorExecutor, LocalTestExecutor
 from .session_probe import JAVA, JAVA_NOFILE, COMMAND as PROBE_COMMAND, _check_container
 
@@ -183,6 +184,7 @@ class SessionService:
 
     @asynccontextmanager
     async def lifespan(self, app):
+        await asyncio.to_thread(reap_workspaces)
         task = asyncio.create_task(self.reap())
         try:
             yield
@@ -194,6 +196,8 @@ class SessionService:
     async def reap(self):
         while True:
             await asyncio.sleep(REAP_INTERVAL)
+            with suppress(OSError):
+                await asyncio.to_thread(reap_workspaces)
             expired = [(slot, state) for slot, state in self.slots.items() if state.expired()]
             await asyncio.gather(*(self.close(*pair) for pair in expired), return_exceptions=True)
 

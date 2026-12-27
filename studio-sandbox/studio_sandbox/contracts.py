@@ -8,7 +8,7 @@ from pathlib import PurePosixPath
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
 
 
 def unique_object(pairs):
@@ -90,7 +90,10 @@ class ExecutionSpec(StrictModel):
     @model_validator(mode="after")
     def validate_package(self):
         paths = [file.path for file in self.files]
-        if len(paths) != len(set(paths)) or self.entrypoint not in paths or not self.entrypoint.endswith(".py"):
+        program = isinstance(self, ApprovedExecutionSpec) and self.entrypoint in {"main.cjs", "Main.java", "main.sh"}
+        if program and (len(paths) != 1 or self.network.mode != "deny" or self.network.max_requests != 0):
+            raise ValueError("自主脚本只允许单文件离线运行")
+        if len(paths) != len(set(paths)) or self.entrypoint not in paths or not (program or self.entrypoint.endswith(".py")):
             raise ValueError("脚本必须来自冻结资源包，路径不能重复")
         path_set = set(paths)
         if any(str(parent) in path_set for path in paths for parent in PurePosixPath(path).parents):
@@ -152,11 +155,18 @@ class Attachment(FilePart):
 class ApprovedExecutionSpec(ExecutionSpec):
     """Only the platform's approved endpoint may opt into file exchange."""
 
+    # Set only by the authenticated broker, never deserialized from the execution body.
+    _program: bool = PrivateAttr(default=False)
+    workspace_key: str | None = Field(default=None, alias="workspaceKey", pattern="^[a-f0-9]{64}$")
     collect_artifacts: bool = Field(default=False, strict=True, alias="collectArtifacts")
     attachments: list[Attachment] = Field(default_factory=list, max_length=MAX_FILES)
 
     @model_validator(mode="after")
     def validate_attachments(self):
+        if "workspace_key" in self.model_fields_set and (not self.workspace_key or len(self.files) != 1
+                or self.entrypoint not in {"main.py", "main.cjs", "Main.java", "main.sh"}
+                or self.network.max_requests != 0 or self.network.mode != "deny"):
+            raise ValueError("会话工作区只允许离线自主脚本")
         fields = {"collect_artifacts", "attachments"}
         provided = fields & self.model_fields_set
         if provided and (provided != fields or not self.collect_artifacts):

@@ -97,3 +97,16 @@ STUDIO_SESSION_SANDBOX_LOCAL_DOCKER=true UVICORN_HOST=127.0.0.1 \
 ```sh
 PYTHONPATH=. .venv/bin/python -B tests/manual_files_docker.py "${NODE_ENV_FILE:?}"
 ```
+
+## 经授权的会话编程
+
+默认仍使用仅执行时隔离。会话运行时负责历史和恢复。执行节点每次新建禁网容器，独立保存工作区快照。节点部署要保持单实例单 worker，并将同一会话路由回同一持久存储。
+
+1. 在独立 Linux 构建机使用 Go、Docker 运行 `./build-programs.sh`。默认构建 linux/amd64，构建机和节点架构需要一致。检查镜像、依赖、许可证和安全扫描结果后，生产环境以 registry 的不可变摘要引用，开发机只使用审核过的本地镜像 ID。不要把运行网关或会话 worker 镜像加入脚本白名单。
+   若构建机无法访问 Maven 基础镜像，可选用 Dockerfile.program 的 java-offline 目标。在独立构建上下文中放入静态 launch 文件、经校验的 Linux JDK 21（java-build/opt/java/openjdk）和由 guest-launcher/pom.xml 的 dependency:copy-dependencies 生成的运行依赖目录 java-lib。构建命令为 `docker build --target java-offline -f Dockerfile.program .`。
+2. 在平台现有策略文件的副本上生成候选配置。模板须已有禁网的 `defaultSandboxPolicyId`。使用 `python3 program_policy.py current.json candidate.json --python "$PY" --node "$NODE" --java "$JAVA" --shell "$SH"`，开发机额外传 `--local`。保留原策略、审批和 Skill 授权。新策略的 `languagePolicies` 将四种语言映射到独立 policy ID，`maxScriptMode` 默认 auto。管理员可删除语言映射或将上限改为 disabled、confirm、auto、full。对已授权工作空间生效。应用显式选择的权限仍受此上限约束。
+3. 平台使用审核后的 `STUDIO_SKILL_SANDBOX_POLICY_FILE`。在节点的 `SKILL_SANDBOX_APPROVED_IMAGES` 中追加同一组固定摘要。只给节点配置 `STUDIO_SANDBOX_WORKSPACE_ROOT`，使用持久卷上的绝对路径，节点用户独占且权限 0700。未配置时带工作区的请求会被拒绝。监控磁盘容量并配置卷加密。工作区快照按用户及会话区分，只保存未加密的临时文件归档（ZIP 存储模式，0600），不写入业务会话记录。恢复时校验路径、权限和容量，不在宿主机解压。每次成功后原子替换，上次使用满 7 天后拒绝恢复，并在启动和定时任务中清理。清理范围不含聊天记录和另存到附件服务的下载文件。
+4. 在 Agent 编排的沙箱权限中配置并保存。发布渠道需要发布新版本。历史版本不会自动扩大权限。仅使用已认证的渠道，公开体验的 guest 不获得自主编程授权。保留现有对 MCP、长期记忆、非入口成员及不兼容底座的限制。Skill 仍需冻结文件和原有审批。
+5. 验收时检查拒绝执行、变更代码或语言、错误密钥、过期审批、同会话换语言读取、不同会话隔离、节点重启和过期清理。用独立镜像执行 `STUDIO_CHECK_SHELL=... STUDIO_CHECK_NODE=... STUDIO_CHECK_PYTHON=... STUDIO_CHECK_JAVA=... .venv/bin/python -m pytest tests/test_programs.py`。本机测试仅证明 Docker runc 行为，生产仍要求 Linux runsc。
+
+新授权每轮最多顺序执行 6 次自主脚本，跨语言合计，旧授权仍限 1 次。需要确认时逐次审批。每次执行的源代码上限 16 KiB，最长 30 秒。工作目录为 /tmp/workspace。scripts/ 保留执行成功的脚本，outputs/ 复用本会话的导出文件，同名导出取最新版本。工作区至多 128 个常规文件，每个不超过 1 MiB，总量 16 MiB。禁止符号链接。超限、异常退出、执行超时均不提交快照。下载文件在 /tmp/outputs 中写入，本轮可输出 8 个，合计 2 MiB。Python 还可用 studio_egress.save_artifact。只有获准读取的本轮附件才进入 /attachments。脚本只获得预装环境，不能通过包管理器在线或离线安装依赖。允许任意源代码意味着它能解释自行构造的数据或模块，不能将工具权限视为对任意代码行为的静态证明。

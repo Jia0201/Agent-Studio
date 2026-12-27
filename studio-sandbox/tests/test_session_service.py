@@ -444,3 +444,22 @@ async def test_bad_input_and_worker_errors_do_not_echo_secret_or_log_content(nod
     captured = capsys.readouterr()
     data = caplog.text + captured.out + captured.err + "".join(r.text for r in results)
     assert not any(value in data for value in [marker, node.token, node.skill])
+
+
+@pytest.mark.parametrize(("exit_code", "status"), [(1, 422), (125, 502), (137, 502), (True, 502)])
+async def test_program_errors_are_bounded_and_separate_from_skills(node, monkeypatch, exit_code, status):
+    from test_programs import program
+    spec = program("main.py", "raise ValueError()", "c" * 64)
+    monkeypatch.setenv("STUDIO_SKILL_SANDBOX_ENABLED", "true")
+    monkeypatch.setenv("SKILL_SANDBOX_APPROVED_IMAGES", spec["image"])
+    execute = AsyncMock(return_value={"status": "failed", "exitCode": exit_code, "stdout": "private",
+        "stderr": 'File "/skill/main.py", line 4\nFileNotFoundError: private data'})
+    monkeypatch.setattr(GVisorExecutor, "execute", execute)
+    async with node.http(node.skill) as client:
+        response = await client.post(APPROVED, json=spec, headers={"X-Studio-Program": "1"})
+        assert response.status_code == status
+        assert "private" not in response.text and "/skill" not in response.text
+        if status == 422:
+            assert response.json() == {"error": "FILE_NOT_FOUND", "line": 4, "executionId": spec["executionId"]}
+        assert (await client.post(APPROVED, json=spec)).status_code == 502
+        assert (await client.post(APPROVED, json=spec, headers={"X-Studio-Program": "1", PREVIEW: "1"})).status_code == 403

@@ -10,6 +10,7 @@ import tempfile
 from pathlib import Path
 
 from .contracts import ApprovedExecutionSpec, ExecutionSpec, unique_object
+from .workspaces import Snapshot
 from .gateway import ApprovedGateway, SandboxRejected
 
 
@@ -78,8 +79,18 @@ class GVisorExecutor:
 
     def create_arguments(self, spec, package_path, name):
         args = self.isolated_create_arguments(name)
+        if isinstance(spec, ApprovedExecutionSpec) and spec._program:
+            # Only fixed guest paths. No user file names, host paths or inherited host environment.
+            for index in range(len(spec.attachments)):
+                args.append(f"--env=STUDIO_INPUT_{index}=/attachments/{index}.bin")
+            if spec.workspace_key:
+                args.append("--env=STUDIO_HISTORY_DIR=/tmp/workspace/outputs")
+            if spec.collect_artifacts and not spec.entrypoint.endswith(".py"):
+                args.append("--env=STUDIO_OUTPUT_DIR=/tmp/outputs")
         for target, source in self.script_mounts(spec, package_path).items():
             args.extend(["--mount", f"type=bind,source={source},target={target},readonly"])
+        if isinstance(spec, ApprovedExecutionSpec) and (spec.workspace_key or not spec.entrypoint.endswith(".py")):
+            return [*args, "--entrypoint=/opt/studio/launch", "-i", spec.image]
         return [*args, "--entrypoint=python", "-i", spec.image, "-I", "-B", "/opt/studio/runner.py"]
 
     @staticmethod
@@ -87,6 +98,8 @@ class GVisorExecutor:
         mounts = {"/skill": package_path}
         if isinstance(spec, ApprovedExecutionSpec) and spec.attachments:
             mounts["/attachments"] = package_path.parent / "attachments"
+        if isinstance(spec, ApprovedExecutionSpec) and spec.workspace_key:
+            mounts["/previous.json"] = package_path.parent / "previous.json"
         return mounts
 
     @staticmethod
@@ -115,8 +128,69 @@ class GVisorExecutor:
             if mount.get("Type") != "bind" or mount.get("RW") is not False or mount.get("Source") != source:
                 raise SandboxRejected("SANDBOX_ISOLATION_NOT_APPLIED")
 
+    @staticmethod
+    def _code_tool(spec: ExecutionSpec) -> bool:
+        return isinstance(spec, ApprovedExecutionSpec) and spec._program and "toolArguments" in spec.input
+
+    def _stage_script(self, spec: ExecutionSpec, package_path: Path) -> tuple[dict, Snapshot | None]:
+        attachments = package_path.parent / "attachments"
+        envelope = {"entrypoint": spec.entrypoint, "input": spec.input}
+        arguments = None
+        if self._code_tool(spec):
+            values = spec.input["toolArguments"]
+            if (set(spec.input) != {"toolArguments"} or not isinstance(values, dict)
+                    or spec.entrypoint not in {"main.py", "main.cjs", "Main.java"} or len(spec.files) != 1
+                    or spec.workspace_key or spec.collect_artifacts or spec.network.mode != "deny"
+                    or spec.network.max_requests != 0):
+                raise SandboxRejected("INVALID_CODE_TOOL_INPUT")
+            try:
+                arguments = json.dumps(values, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
+            except ValueError:
+                raise SandboxRejected("INVALID_CODE_TOOL_INPUT") from None
+            if len(arguments) > 16_384:
+                raise SandboxRejected("INVALID_CODE_TOOL_INPUT")
+            envelope["input"] = {}
+        snapshot = None
+        if isinstance(spec, ApprovedExecutionSpec) and spec.workspace_key:
+            snapshot = Snapshot(spec.workspace_key, package_path.parent / "previous.json")
+            envelope["workspace"] = str(spec.execution_id)
+        if isinstance(spec, ApprovedExecutionSpec) and spec.collect_artifacts:
+            envelope["attachments"] = self.stage_attachments(spec, attachments)
+        package_path.mkdir()
+        if arguments is not None:
+            # Only the platform's authenticated program request can stage this fixed, read-only file.
+            data = package_path / ".studio-tool-input.json"
+            data.write_bytes(arguments)
+            data.chmod(0o444)
+        for file in spec.files:
+            path = package_path / file.path
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(file.content())
+            path.chmod(0o444)
+        for path in package_path.rglob("*"):
+            if path.is_dir():
+                path.chmod(0o555)
+        package_path.chmod(0o555)
+        return envelope, snapshot
+
+    async def confirm_program_exit(self, container_id, exit_code):
+        # A failed "docker start -a" is not proof the guest exited. Do not invite a second dispatch
+        # when the engine lost the connection or the process hit a container resource limit.
+        raw = await self.command("inspect", container_id, "--format", "{{json .State}}")
+        state = json.loads(raw)
+        if (not isinstance(state, dict) or state.get("Status") != "exited" or state.get("Running") is not False
+                or state.get("OOMKilled") is not False or state.get("Dead") is not False or state.get("Error") != ""
+                or type(state.get("ExitCode")) is not int or state["ExitCode"] != exit_code):
+            raise SandboxRejected("SANDBOX_PROGRAM_EXIT_UNKNOWN")
+
     async def execute(self, spec: ExecutionSpec, report, save_artifact=None):
         await self.preflight(spec)
+        code_tool = self._code_tool(spec)
+        if isinstance(spec, ApprovedExecutionSpec) and (code_tool or spec.workspace_key or not spec.entrypoint.endswith(".py")):
+            expected = {"main.py": "python", "main.cjs": "node", "Main.java": "java", "main.sh": "shell"}
+            labels = json.loads(await self.command("image", "inspect", spec.image, "--format", "{{json .Config.Labels}}"))
+            if not isinstance(labels, dict) or labels.get("studio.program") != expected.get(spec.entrypoint):
+                raise SandboxRejected("SANDBOX_ENVIRONMENT_MISMATCH")
         gateway = ApprovedGateway(spec.network, report)
         name = f"studio-skill-{spec.execution_id}"
         container_id = None
@@ -127,25 +201,13 @@ class GVisorExecutor:
         collect = isinstance(spec, ApprovedExecutionSpec) and spec.collect_artifacts
         with tempfile.TemporaryDirectory(prefix="studio-skill-package-") as directory:
             package_path = Path(directory).resolve() / "package"
+            envelope, snapshot = await asyncio.to_thread(self._stage_script, spec, package_path)
             attachments = package_path.parent / "attachments"
-            envelope = {"entrypoint": spec.entrypoint, "input": spec.input}
-            if collect:
-                envelope["attachments"] = self.stage_attachments(spec, attachments)
-            package_path.mkdir()
-            for file in spec.files:
-                path = package_path / file.path
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(file.content())
-                path.chmod(0o444)
-            for path in package_path.rglob("*"):
-                if path.is_dir():
-                    path.chmod(0o555)
-            package_path.chmod(0o555)
             try:
                 container_id = await self.command(*self.create_arguments(spec, package_path, name))
                 if not re.fullmatch(r"[a-f0-9]{64}", container_id):
                     raise SandboxRejected("SANDBOX_CONTAINER_ID_INVALID")
-                if collect:
+                if code_tool or collect or snapshot:
                     row = json.loads(await self.command("inspect", container_id, "--format", "{{json .}}"))
                     self.check_script_mounts(row, container_id, self.script_mounts(spec, package_path))
                     config = row["HostConfig"]
@@ -176,6 +238,10 @@ class GVisorExecutor:
                     while line := await process.stdout.readline():
                         if line.startswith(b"\x1eSTUDIO:"):
                             request = json.loads(line[8:].decode(), object_pairs_hook=unique_object)
+                            if snapshot and isinstance(request, dict) and (
+                                    "snapshotPath" in request or "snapshotComplete" in request):
+                                snapshot.accept(request)
+                                continue
                             if (not isinstance(request, dict) or set(request) not in (
                                     {"id", "url", "method"}, {"id", "outputKey", "contentBase64", "sha256"})
                                     or not isinstance(request["id"], str) or len(request["id"]) > 40):
@@ -185,6 +251,8 @@ class GVisorExecutor:
                                     if save_artifact is None:
                                         raise SandboxRejected("SANDBOX_ARTIFACTS_NOT_CONFIGURED")
                                     response = await save_artifact({k: v for k, v in request.items() if k != "id"})
+                                    if snapshot and collect:
+                                        snapshot.exports["outputs/" + request["outputKey"]] = request["contentBase64"]
                                     if not collect:
                                         await report({"type": "artifact.saved", "assetId": response["assetId"],
                                             "outputKey": request["outputKey"], "bytes": response["bytes"]})
@@ -207,6 +275,10 @@ class GVisorExecutor:
                     async with asyncio.TaskGroup() as group:
                         tasks = [group.create_task(consume_stdout()), group.create_task(consume_stderr())]
                         await process.wait()
+                if isinstance(spec, ApprovedExecutionSpec) and spec._program and process.returncode != 0:
+                    await self.confirm_program_exit(container_id, process.returncode)
+                if snapshot and process.returncode == 0:
+                    await asyncio.to_thread(snapshot.commit)
                 result = {"status": "succeeded" if process.returncode == 0 else "failed",
                     "exitCode": process.returncode,
                     "stdout": output["stdout"].decode(errors="replace"),

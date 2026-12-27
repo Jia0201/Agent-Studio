@@ -16,6 +16,7 @@ from pydantic import Field, SecretStr
 from .contracts import ApprovedExecutionSpec, ExecutionSpec, FilePart, MAX_BATCH, MAX_FILES, StrictModel
 from .executor import GVisorExecutor, LocalTestExecutor
 from .gateway import SandboxRejected
+from .program_errors import diagnostic
 from .session_service import SessionService, decode, executor_for_request, request_body
 
 
@@ -71,6 +72,12 @@ def create_app():
             raise HTTPException(422, "SANDBOX_INVALID_REQUEST") from None
         if spec.network.mode != "deny" or spec.network.allowed_hosts or spec.image not in allowed:
             raise HTTPException(403, "SANDBOX_POLICY_DENIED")
+        if request.headers.getlist("x-studio-program"):
+            if (request.headers.getlist("x-studio-program") != ["1"] or "x-studio-skill-preview" in request.headers
+                    or spec.entrypoint not in {"main.py", "main.cjs", "main.sh", "Main.java"}
+                    or len(spec.files) != 1 or spec.network.max_requests):
+                raise HTTPException(403, "SANDBOX_POLICY_DENIED")
+            spec._program = True
         if capacity.locked():
             raise HTTPException(429, "SANDBOX_AT_CAPACITY")
 
@@ -91,6 +98,10 @@ def create_app():
         try:
             async with capacity:
                 result = await engine.execute(spec, report, collect if spec.collect_artifacts else None)
+            # Exceptions, timeouts, uncertain container exits and transport failures are never retried.
+            if spec._program and (hint := diagnostic(result)):
+                return JSONResponse(status_code=422, headers={"X-Sandbox-Runtime": engine.runtime},
+                    content={"executionId": str(spec.execution_id), **hint})
             # Only a completed, non-artifact preview can attest a script failure.
             # Broker or executor exceptions still leave the outcome unknown.
             if not spec.collect_artifacts and request.headers.getlist("x-studio-skill-preview") == ["1"]:

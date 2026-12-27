@@ -1,0 +1,52 @@
+# Build with build-programs.sh. Publish only reviewed digests.
+ARG PYTHON_IMAGE=python:3.12.14-slim-bookworm
+ARG NODE_IMAGE=node:22-bookworm-slim
+ARG MAVEN_IMAGE=maven:3.9.11-eclipse-temurin-21
+FROM ${PYTHON_IMAGE} AS py-build
+COPY guest-launcher/requirements.txt /build/
+RUN python -m pip install --disable-pip-version-check --no-cache-dir --only-binary=:all: -r /build/requirements.txt && \
+    rm -rf /usr/local/lib/python*/ensurepip /usr/local/lib/python*/site-packages/pip* /usr/local/lib/python*/site-packages/setuptools* /usr/local/bin/pip*
+FROM ${NODE_IMAGE} AS node-build
+WORKDIR /build
+RUN npm install --ignore-scripts --no-audit --no-fund --omit=dev exceljs@4.4.0 csv-parse@6.1.0 docx@9.5.1 pdf-lib@1.17.1
+FROM ${MAVEN_IMAGE} AS java-libs
+COPY guest-launcher/pom.xml /build/
+RUN mvn -B -ntp -f /build/pom.xml org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies -DincludeScope=runtime -DoutputDirectory=/libstudio
+FROM ${MAVEN_IMAGE} AS java-build
+RUN rm -rf /opt/java/openjdk/lib/src.zip /opt/java/openjdk/jmods
+FROM ${PYTHON_IMAGE} AS system
+# Only copy runtime libraries into scratch. Never copy an installer, service client or credentials.
+RUN mkdir -p /skeleton/tmp /skeleton/opt/studio && cp -aL /bin/dash /skeleton/dash
+FROM scratch AS base
+COPY --from=system /usr/lib/ /usr/lib/
+COPY --from=system /etc/ld.so.cache /etc/ld.so.cache
+COPY --from=system /lib/ /lib/
+COPY --from=system /lib64/ /lib64/
+COPY launch /opt/studio/launch
+WORKDIR /tmp
+USER 10001:10001
+ENV HOME=/tmp PATH=/usr/local/bin:/bin LANG=C.UTF-8
+ENTRYPOINT ["/opt/studio/launch"]
+FROM base AS shell
+COPY --from=system /skeleton/dash /bin/sh
+COPY --from=system /usr/bin/cat /usr/bin/ls /usr/bin/wc /usr/bin/sort /usr/bin/head /usr/bin/tail /usr/bin/cut /usr/bin/tr /usr/bin/uniq /usr/bin/mkdir /usr/bin/printf /usr/bin/date /usr/bin/dirname /usr/bin/basename /bin/
+LABEL studio.program="shell"
+FROM base AS python
+COPY --from=py-build /usr/local/ /usr/local/
+COPY guest/*.py /opt/studio/
+ENV OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MPLBACKEND=Agg MPLCONFIGDIR=/tmp/mpl PYTHONDONTWRITEBYTECODE=1
+LABEL studio.program="python"
+FROM base AS node
+COPY --from=node-build /usr/local/bin/node /usr/local/bin/node
+COPY --from=node-build /build/node_modules /opt/studio/node_modules
+ENV NODE_PATH=/opt/studio/node_modules
+LABEL studio.program="node"
+FROM base AS java
+COPY --from=java-build /opt/java/openjdk /opt/java/openjdk
+COPY --from=java-libs /libstudio /opt/studio/lib
+LABEL studio.program="java"
+# Air-gapped packaging with a separately verified Linux JDK 21 and the same Maven runtime dependencies.
+FROM base AS java-offline
+COPY java-build/opt/java/openjdk /opt/java/openjdk
+COPY java-lib /opt/studio/lib
+LABEL studio.program="java"
