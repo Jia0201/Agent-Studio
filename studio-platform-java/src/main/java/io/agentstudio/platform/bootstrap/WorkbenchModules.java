@@ -45,6 +45,7 @@ record WorkbenchModules(
         InternalSkillAccess skillAccess,
         SessionFiles sessionFiles,
         ThreadPoolExecutor maintenance,
+        io.agentstudio.platform.knowledge.KnowledgeService knowledge,
         WorkbenchDispatch dispatch)
         implements AutoCloseable {
 
@@ -100,26 +101,23 @@ record WorkbenchModules(
         if (compiler != null) compiler.skillScripts(scripts);
         var knowledge =
                 WorkbenchConfiguration.buildKnowledge(
-                        store, resources, packages, archive, scripts, access, compiler);
+                        config,
+                        store, resources, asset, archive, scripts, access, compiler);
         var avatars = WorkbenchConfiguration.avatars(accounts, asset);
-        var publication =
-                new PublicationApi(
-                        store,
-                        resources,
-                        execution == null ? null : execution::prepareConfiguration);
+        var publication = PublicationApi.connected(store, resources, execution);
         var published =
                 new PublishedExecution(store, resources, execution, publication.publications);
         var mobile = new MobileExperienceApi(resources, published);
         var channels =
                 WorkbenchConfiguration.channels(
-                        accounts, resources, origins, store, execution, publication, mobile, config);
+                        accounts, resources, origins, store, execution, publication, mobile, avatars, config);
         var skills =
                 WorkbenchConfiguration.skills(
                         resources, compiler, packages, config, scripts, access);
         var documents = new DesignDocumentsApi(resources, store);
         var media = WorkbenchConfiguration.media(resources, asset, config);
         var models = new ModelApi(resources, accounts, pools);
-        var testing = new AgentTestingApi(resources, store, execution, pools);
+        var testing = new AgentTestingApi(resources, store, execution, pools, config);
         var directory = new StudioDirectoryApi(resources, store, execution, pools, config);
         var applications =
                 new AgentApplicationsApi(store, resources, execution, directory.historyReaders());
@@ -159,11 +157,11 @@ record WorkbenchModules(
                             execution,
                             management,
                             knowledge,
-                            avatars,
                             published,
                             channels,
                             archive,
                             skills,
+                            WorkbenchConfiguration.skillBuilder(config, skills, execution),
                             files,
                             media,
                             models,
@@ -175,8 +173,9 @@ record WorkbenchModules(
                             scripts);
             if (recoverModels) models.models.recover();
             return new WorkbenchModules(
-                    api, testing, models, directory, mcpCache, access, files, maintenance, dispatch);
+                    api, testing, models, directory, mcpCache, access, files, maintenance, knowledge, dispatch);
         } catch (Exception error) {
+            knowledge.close();
             dispatch.close();
             pools.close(maintenance);
             testing.close();
@@ -189,6 +188,7 @@ record WorkbenchModules(
 
     @Override
     public void close() {
+        knowledge.close();
         dispatch.close();
         StudioExecutors.stop(maintenance);
         testing.close();

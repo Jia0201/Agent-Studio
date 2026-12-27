@@ -240,7 +240,7 @@ final class ModelAsyncRuns implements AutoCloseable {
                         : ConfigurationStore.JSON.createArrayNode());
         out.putArray("messages");
         if (input.hasNonNull("promptTemplate")) {
-            var rendered = models.template(c, actor, input.get("promptTemplate"), op);
+            var rendered = models.template(c, actor, input.get("promptTemplate"));
             if (!rendered.path("renderedPrompt").asText().equals(input.path("input").asText()))
                 throw fail(400, "PROMPT_RENDER_MISMATCH");
             out.setAll(rendered);

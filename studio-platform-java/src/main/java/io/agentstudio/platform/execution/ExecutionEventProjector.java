@@ -96,18 +96,38 @@ final class ExecutionEventProjector {
         if (tool && !text.toString().isBlank()) payload.put("studioReply", text.toString());
     }
 
+    private static boolean rootReplyDelta(String runId, JsonNode event) {
+        var body = event.path("payload");
+        return unambiguousRoot(event) && runId.equals(event.path("run_id").textValue())
+                && runId.equals(event.path("runId").textValue())
+                && runId.equals(body.path("run_id").textValue())
+                && body.path("reply_id").isTextual() && !body.path("reply_id").asText().isBlank()
+                && body.path("reply_id").equals(event.path("reply_id"))
+                && body.path("delta").isTextual();
+    }
+
+    static JsonNode experienceDelta(String runId, JsonNode event) {
+        if (!rootReplyDelta(runId, event)) return null;
+        var body = event.get("payload");
+        var delta = body.get("delta").textValue();
+        var reply = body.get("reply_id").textValue();
+        String time = LegacyExecutionProjection.time(event);
+        String eventId = event.path("id").textValue();
+        if (time == null || eventId == null || eventId.isBlank() || eventId.length() > 128
+                || reply.length() > 128 || delta.isEmpty() || delta.length() > 65_536) return null;
+        var result = ConfigurationStore.JSON.createObjectNode().put("schemaVersion", "agent-event/0.1.0")
+                .put("eventId", eventId).put("eventType", "agent.output.delta")
+                .put("runId", runId).put("eventSequence", event.get("seq").asText()).put("occurredAt", time);
+        result.putObject("payload").put("reply_id", reply).put("delta", delta);
+        return result;
+    }
+
     static JsonNode projectEvent(JsonNode link, String runId, JsonNode event, JsonNode policy, boolean replyAllowed) {
         String timestamp = LegacyExecutionProjection.time(event);
         if (timestamp == null) return null;
         if ("agent.output.delta".equals(LegacyExecutionProjection.type(event))
                 && SessionMode.anyScopedId(link.path("officialRuntimeSessionId").textValue())) {
-            var body = event.path("payload");
-            if (!replyAllowed || !unambiguousRoot(event) || !runId.equals(event.path("run_id").textValue())
-                    || !runId.equals(event.path("runId").textValue())
-                    || !runId.equals(body.path("run_id").textValue())
-                    || !body.path("reply_id").isTextual() || body.path("reply_id").asText().isBlank()
-                    || !body.path("reply_id").equals(event.path("reply_id"))
-                    || !body.path("delta").isTextual()) return null;
+            if (!replyAllowed || !rootReplyDelta(runId, event)) return null;
             ObjectNode safe = event.deepCopy();
             safe.retain("id", "seq", "type", "run_id", "runId", "reply_id", "createdAt", "occurredAt", "payload");
             ((ObjectNode) safe.get("payload")).retain("run_id", "reply_id", "delta");
@@ -164,7 +184,15 @@ final class ExecutionEventProjector {
             safe.set("payload", payload.deepCopy());
             event = safe;
         }
+        // Keep a single copy of private details, outside frameworkEvent/officialEvent.
+        JsonNode details = payload.remove("debugDetails");
+        if (details != null) {
+            ObjectNode original = event.deepCopy();
+            original.set("payload", payload.deepCopy());
+            event = original;
+        }
         var framework = payload.deepCopy();
+        if (details != null && details.isObject()) payload.set("debugDetails", details);
         PlanProgress.project(policy, event, payload);
         if (replyAllowed) projectToolReply(link, runId, event, payload);
         LegacyExecutionProjection.copyText(framework, payload, "memberKey", "member_key", "memberKey");

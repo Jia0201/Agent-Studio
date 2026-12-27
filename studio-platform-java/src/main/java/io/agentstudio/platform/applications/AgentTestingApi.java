@@ -9,6 +9,8 @@ import com.sun.net.httpserver.HttpExchange;
 import io.agentstudio.platform.commons.concurrent.StudioExecutors;
 import io.agentstudio.platform.commons.concurrent.StudioExecutors.Lane;
 import io.agentstudio.contracts.ContractValidator;
+import io.agentstudio.platform.config.EvaluationConfiguration;
+import io.agentstudio.platform.config.PlatformConfiguration;
 import io.agentstudio.platform.execution.ExecutionLinks;
 import io.agentstudio.platform.execution.LegacyExecutionProjection;
 import io.agentstudio.platform.identity.Accounts;
@@ -33,9 +35,11 @@ public final class AgentTestingApi implements AutoCloseable {
     final Resources resources;
     final ConfigurationStore store;
     final ExecutionLinks execution;
+    private final EvaluationConfiguration evaluation;
+    private final boolean isolated;
     final ContractValidator suites = new ContractValidator("legacy-agent-test-suite.schema.json"),
             batches = new ContractValidator("legacy-agent-test-batch.schema.json");
-    final ThreadPoolExecutor dispatch, observations;
+    final ThreadPoolExecutor dispatch, observations, evaluationCases;
     final Set<String> active = ConcurrentHashMap.newKeySet();
     final String instance = UUID.randomUUID().toString();
 
@@ -51,16 +55,21 @@ public final class AgentTestingApi implements AutoCloseable {
 
     public AgentTestingApi(
             Resources resources, ConfigurationStore store, ExecutionLinks execution) {
-        this(resources, store, execution, StudioExecutors.defaults());
+        this(resources, store, execution, StudioExecutors.defaults(), null);
     }
 
     public AgentTestingApi(
-            Resources resources, ConfigurationStore store, ExecutionLinks execution, StudioExecutors pools) {
+            Resources resources, ConfigurationStore store, ExecutionLinks execution,
+            StudioExecutors pools, PlatformConfiguration config) {
+        evaluation = config == null ? EvaluationConfiguration.from(Map.of()) : config.evaluation();
+        isolated = config != null && (config.enabled("STUDIO_BUILDER_SESSION_SANDBOX_REQUIRED")
+                || config.origins().isolatedSessions());
         this.resources = resources;
         this.store = store;
         this.execution = execution;
         dispatch = pools.workers(Lane.TEST_SUBMIT);
         observations = pools.workers(Lane.TEST_READ);
+        evaluationCases = pools.workers(Lane.EVALUATION_CASE);
     }
 
     public HttpApi.Result handle(HttpExchange x, Accounts.Actor a) throws Exception {
@@ -89,8 +98,9 @@ public final class AgentTestingApi implements AutoCloseable {
             if (p.length == 4 && p[3].equals("versions") && method.equals("GET"))
                 return HttpApi.ok(versions(a, id));
         }
-        if (path.equals("/agent-test-batches") && method.equals("POST"))
+        if (path.equals("/agent-test-batches") && method.equals("POST")) {
             return new HttpApi.Result(202, start(a, key, HttpApi.body(x)));
+        }
         if (p.length == 3 && p[1].equals("agent-test-batches") && method.equals("GET"))
             return HttpApi.ok(batch(a, RequestFields.uuid(p[2])));
         return null;
@@ -254,7 +264,7 @@ public final class AgentTestingApi implements AutoCloseable {
                 });
     }
 
-    JsonNode fixedConfiguration(Accounts.Actor a, String application, String version)
+    ConfigurationStore.Revision fixedConfiguration(Accounts.Actor a, String application, String version)
             throws Exception {
         var release =
                 resources.db.read(
@@ -271,9 +281,8 @@ public final class AgentTestingApi implements AutoCloseable {
                                         a.spaceId(),
                                         a.userId()));
         if (release == null) throw fail(404, "TEST_APPLICATION_VERSION_NOT_FOUND");
-        var saved =
-                store.get(a.principal(), application, number(release, "configuration_revision"));
-        if (!saved.path("contentSha256").asText().equals(text(release, "configuration_hash")))
+        var saved = store.byRevision(a.memberPrincipal(), application, number(release, "configuration_revision"));
+        if (!saved.saved().path("contentSha256").asText().equals(text(release, "configuration_hash")))
             throw fail(409, "CONFIGURATION_VERSION_MISMATCH");
         return saved;
     }
@@ -281,7 +290,8 @@ public final class AgentTestingApi implements AutoCloseable {
     JsonNode start(Accounts.Actor a, String key, JsonNode input) throws Exception {
         key(key);
         if (!batches.valid(input)) throw fail(400, "INVALID_TEST_BATCH");
-        if (closed || execution == null) throw fail(503, "AGENT_RUNTIME_UNAVAILABLE");
+        if (closed) throw fail(503, "AGENT_RUNTIME_UNAVAILABLE");
+        EvaluationTarget.requireGateway(execution, isolated);
         String scopeKey = ConfigurationStore.hash(a.tenantId() + ":" + a.spaceId() + ":test-batch"),
                 digest = ConfigurationStore.hash(json(input));
         JsonNode plan =
@@ -326,7 +336,7 @@ public final class AgentTestingApi implements AutoCloseable {
             // Compile/version checks may contact the MCP adapter; never hold a database transaction
             // here.
             for (String version : versionIds) {
-                var fixed = fixedConfiguration(a, application, version);
+                var fixed = fixedConfiguration(a, application, version).saved();
                 execution.validate(a.principal(), fixed);
                 pinned.addObject()
                         .put("applicationVersionId", version)
@@ -439,6 +449,7 @@ public final class AgentTestingApi implements AutoCloseable {
                                                         .put("batchId", batch)
                                                         .put("index", position)
                                                         .put("phase", "claimed")
+                                                        .put("gatewayTurn", true)
                                                         .put("dispatcherId", instance)
                                                         .put("sessionId", sessionId)
                                                         .put("sessionKey", sessionKey)
@@ -447,34 +458,21 @@ public final class AgentTestingApi implements AutoCloseable {
                                     });
                     if (claim == null) continue;
                     invalidate(a, batch);
-                    var fixed =
-                            store.get(
-                                    a.principal(),
-                                    plan.path("applicationId").asText(),
-                                    version.path("configurationRevision").asLong());
-                    if (!fixed.path("contentSha256").equals(version.path("contentSha256")))
+                    var revision = store.byRevision(a.memberPrincipal(), plan.get("applicationId").asText(),
+                            version.get("configurationRevision").asLong());
+                    if (!revision.saved().path("contentSha256").equals(version.get("contentSha256")))
                         throw fail(409, "CONFIGURATION_VERSION_MISMATCH");
-                    execution.createSession(
-                            a.principal(),
-                            plan.path("applicationId").asText(),
-                            version.path("configurationRevision").asLong(),
-                            sessionKey);
-                    var receipt =
-                            execution.send(
-                                    a.principal(),
-                                    sessionId,
-                                    sessionKey,
-                                    test.path("input").asText());
-                    finish(
-                            a,
-                            claim,
-                            "acknowledged",
-                            receipt.at("/studio/beforeSequence").asLong(-1),
-                            null);
+                    var claimed = claim;
+                    var turn = EvaluationTarget.execute(execution, a, revision, test.get("input").asText(),
+                            sessionKey, evaluation, (run, before) -> record(a, claimed, "acknowledged",
+                                    body -> body.put("runId", run).put("beforeSequence", before)));
+                    var projection = AgentBatchResult.project(test, turn.run(), turn.events());
+                    record(a, claim, "acknowledged", body -> body.set("projection", projection));
                 } catch (Exception problem) {
+                    if (problem instanceof InterruptedException) Thread.currentThread().interrupt();
                     if (claim != null)
                         try {
-                            finish(a, claim, "unknown", -1, "TEST_DISPATCH_RESULT_UNKNOWN");
+                            record(a, claim, "unknown", body -> body.put("errorCode", "TEST_DISPATCH_RESULT_UNKNOWN"));
                         } catch (Exception persistenceUnknown) {
                             /* The durable claim is intentionally never replayed. */
                         }
@@ -485,29 +483,21 @@ public final class AgentTestingApi implements AutoCloseable {
             }
     }
 
-    void finish(Accounts.Actor a, JsonNode claim, String phase, long before, String code)
-            throws Exception {
-        resources.db.tx(
-                c -> {
-                    resources.writeContext(c, a);
-                    var current =
-                            resources.get(c, a, DELIVERY, claim.path("id").asText(), null, true);
-                    if (!current.path("phase").asText().equals("claimed")) return null;
-                    var body = (ObjectNode) current.deepCopy();
-                    Resources.strip(body);
-                    body.put("phase", phase)
-                            .put("beforeSequence", before)
-                            .put("recordedAt", Instant.now().toString());
-                    if (code != null) body.put("errorCode", code);
-                    resources.save(
-                            c,
-                            a,
-                            DELIVERY,
-                            claim.path("id").asText(),
-                            body,
-                            current.path("revision").asLong());
-                    return null;
-                });
+    private void record(Accounts.Actor a, JsonNode claim, String phase,
+            java.util.function.Consumer<ObjectNode> update) throws Exception {
+        resources.db.tx(c -> {
+            resources.writeContext(c, a);
+            String id = claim.get("id").asText();
+            var current = resources.get(c, a, DELIVERY, id, null, true);
+            if (current.has("projection") || "unknown".equals(current.path("phase").asText())
+                    || !instance.equals(current.path("dispatcherId").textValue())) return null;
+            var body = (ObjectNode) current.deepCopy();
+            Resources.strip(body);
+            body.put("phase", phase).put("recordedAt", Instant.now().toString());
+            update.accept(body);
+            return resources.save(c, a, DELIVERY, id, body, current.get("revision").asLong());
+        });
+        invalidate(a, claim.get("batchId").asText());
     }
 
     void invalidate(Accounts.Actor a, String id) {
@@ -592,13 +582,6 @@ public final class AgentTestingApi implements AutoCloseable {
             mappings.put(value.path("index").asInt(), value);
         }
         var fixed = new HashMap<String, JsonNode>();
-        for (var version : plan.path("versions"))
-            fixed.put(
-                    version.path("applicationVersionId").asText(),
-                    store.get(
-                            a.principal(),
-                            plan.path("applicationId").asText(),
-                            version.path("configurationRevision").asLong()));
         var futures = new ArrayList<Future<JsonNode>>();
         int index = 0;
         long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
@@ -612,19 +595,22 @@ public final class AgentTestingApi implements AutoCloseable {
                 }
                 item.put("sessionId", mapping.path("sessionId").asText())
                         .put("submissionStatus", mapping.path("phase").asText());
+                if (mapping.path("gatewayTurn").asBoolean()) {
+                    boolean pending = active.contains(plan.get("id").asText())
+                            && instance.equals(mapping.path("dispatcherId").textValue());
+                    AgentBatchResult.apply(item, mapping, pending);
+                    futures.add(null);
+                    continue;
+                }
+                // Only explicit reads of pre-WebSocket batches may consult historical HTTP events.
+                String versionId = version.get("applicationVersionId").asText();
+                if (!fixed.containsKey(versionId)) {
+                    fixed.put(versionId, store.get(a.principal(), plan.get("applicationId").asText(),
+                            version.get("configurationRevision").asLong()));
+                }
+                var saved = fixed.get(versionId);
                 try {
-                    futures.add(
-                            observations.submit(
-                                    () ->
-                                            observeCase(
-                                                    a,
-                                                    plan,
-                                                    test,
-                                                    version,
-                                                    mapping,
-                                                    fixed.get(
-                                                            version.path("applicationVersionId")
-                                                                    .asText()))));
+                    futures.add(observations.submit(() -> observeCase(a, plan, test, version, mapping, saved)));
                 } catch (RejectedExecutionException overloaded) {
                     unavailable(item, "读取官方运行记录繁忙，请重试");
                     futures.add(null);
@@ -717,42 +703,14 @@ public final class AgentTestingApi implements AutoCloseable {
             failures.add("尚未采集本次运行标识，未知提交不会自动重投");
             return out;
         }
-        out.put("runId", run.path("id").asText()).put("runStatus", run.path("status").asText());
-        String status = run.path("status").asText();
-        if (!Set.of("succeeded", "failed", "cancelled", "timed_out", "unknown").contains(status))
-            return out.put("status", "running");
-        if (!status.equals("succeeded")) {
-            failures.add("运行状态：" + status);
-            return out.put("status", "failed");
-        }
-        String expected = test.path("expectedText").asText();
-        if (!expected.isEmpty() && !run.at("/result/text").asText("").contains(expected))
-            failures.add("输出未包含期望文本");
-        var tools = new HashSet<String>();
-        boolean missingNames = false;
-        for (var event : LegacyExecutionProjection.forRun(raw, run.path("id").asText()))
-            if (LegacyExecutionProjection.type(event).equals("agent.tool_use")) {
-                var name = event.at("/payload/name");
-                if (!name.isTextual() || name.asText().isBlank()) missingNames = true;
-                else tools.add(name.asText());
-            }
-        if (missingNames
-                && (!test.path("mustCall").isEmpty() || !test.path("mustNotCall").isEmpty())) {
-            unavailable(out, "工具调用名称未完整采集，不能判定工具断言通过");
-            return out;
-        }
-        for (var tool : test.path("mustCall"))
-            if (!tools.contains(tool.asText())) failures.add("未调用必需工具：" + tool.asText());
-        for (var tool : test.path("mustNotCall"))
-            if (tools.contains(tool.asText())) failures.add("调用了禁止工具：" + tool.asText());
-        out.putArray("observedToolNames").addAll((ArrayNode) node(new TreeSet<>(tools)));
-        return out.put("status", failures.isEmpty() ? "passed" : "failed");
+        out.setAll(AgentBatchResult.project(test, run, raw));
+        return out;
     }
 
     @Override
     public void close() {
         closed = true;
-        StudioExecutors.stop(dispatch, observations);
+        StudioExecutors.stop(dispatch, observations, evaluationCases);
         active.clear();
         synchronized (snapshots) {
             snapshots.clear();

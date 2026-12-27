@@ -24,6 +24,7 @@ public final class ObservabilityApi {
                     "status",
                     "service",
                     "agent_id",
+                    "missing_agent",
                     "model",
                     "has_anomalies",
                     "limit",
@@ -56,6 +57,9 @@ public final class ObservabilityApi {
         String path = request.getPath().substring(PREFIX.length() - 1);
         Set<String> allowed =
                 switch (path) {
+                    case "/v1/agents" -> Set.of("q", "limit", "offset");
+                    case "/v1/calls" -> Set.of(
+                            "q", "status", "agent_id", "missing_agent", "has_anomalies", "limit", "offset");
                     case "/v1/traces" -> TRACE_FILTERS;
                     case "/v1/anomalies" -> Set.of("severity", "limit");
                     case "/v1/evaluations" -> Set.of("trace_id", "experiment_id", "limit");

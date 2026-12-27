@@ -30,12 +30,19 @@ final class EvaluationWorkflow {
     private static final ContractValidator SAMPLE = new ContractValidator(SCHEMA, "sample");
     private static final ContractValidator APPROVAL = new ContractValidator(SCHEMA, "approval");
     private static final ContractValidator JOB = new ContractValidator(SCHEMA);
-    private static final ContractValidator JUDGED = new ContractValidator(SCHEMA, "judged");
+    private static final ContractValidator CONTEXT = new ContractValidator(SCHEMA, "contextQueries");
     private final EvaluationClient client;
     private final EvaluationReceipts receipts;
     private final EvaluationRuntime runtime;
+    private final EvaluationChecks checks;
+    private static final ContractValidator CHECK = new ContractValidator(SCHEMA, "checkJob");
 
     EvaluationWorkflow(EvaluationClient client, Resources resources, EvaluationRuntime runtime) {
+        this(client, resources, runtime, null);
+    }
+
+    EvaluationWorkflow(EvaluationClient client, Resources resources, EvaluationRuntime runtime, EvaluationChecks checks) {
+        this.checks = checks;
         this.client = client;
         this.receipts = new EvaluationReceipts(resources);
         this.runtime = runtime;
@@ -55,6 +62,10 @@ final class EvaluationWorkflow {
             var job = receipts.lookup(Key.of(actor, "job", id), null);
             if (job == null) throw fail(404, "EVALUATION_JOB_NOT_FOUND");
             return report(actor, job);
+        }
+        if (path.equals("/v1/checks/jobs")) {
+            if (checks == null || !CHECK.valid(body)) throw fail(400, "INVALID_EVALUATION_JOB");
+            return start(actor, key, body);
         }
         if (path.equals("/v1/generations")) return generate(actor, key, body);
         if (path.equals("/v1/approvals")) {
@@ -84,16 +95,17 @@ final class EvaluationWorkflow {
         var existing = receipts.claim(request, digest);
         if (existing != null) {
             if (existing.has("items")) return HttpApi.ok(existing);
-            if (existing.has("code")) throw fail(422, existing.get("code").asText());
+            if (existing.has("code")) throw generationFailure(existing.get("code").asText());
             throw fail(409, "EVALUATION_RESULT_UNKNOWN");
         }
         ObjectNode generated;
         try {
             generated = runtime.generate(actor, key, body);
         } catch (Failure failure) {
-            String code = reason(failure);
+            String code = failure.status == 409 && generationConflict(failure.getMessage())
+                    ? failure.getMessage() : reason(failure);
             receipts.finish(request, digest, status(request, "failed").put("code", code));
-            throw fail(unknown(code) ? 409 : 422, code);
+            throw generationFailure(code);
         } catch (Exception error) {
             if (error instanceof InterruptedException) Thread.currentThread().interrupt();
             throw fail(409, "EVALUATION_RESULT_UNKNOWN");
@@ -115,6 +127,14 @@ final class EvaluationWorkflow {
         return hash(suite.get("id").asText() + "/" + suite.get("version_id").asText());
     }
 
+    private static List<String> conversation(JsonNode item) {
+        var key = new java.util.ArrayList<String>();
+        for (var previous : item.path("context_queries"))
+            key.add(previous.asText().strip().replaceAll("(?U)\\s+", " "));
+        key.add(item.path("input").asText("").strip().replaceAll("(?U)\\s+", " "));
+        return key;
+    }
+
     private JsonNode suite(Actor actor, JsonNode body) throws Exception {
         var data = fetch(actor, "/v1/suites/" + body.get("suite_id").asText());
         if (!data.path("id").equals(body.get("suite_id"))
@@ -122,21 +142,21 @@ final class EvaluationWorkflow {
             throw fail(409, "EVALUATION_VERSION_CHANGED");
         var plan = data.path("evaluation_plan");
         if (!plan.isObject() || plan.path("seeds").isEmpty() || !plan.has("threshold")
-                || !data.path("cases").isArray() || data.path("cases").isEmpty() || data.path("cases").size() > 50)
+                || !data.path("cases").isArray() || data.path("cases").isEmpty())
             throw fail(422, "EVALUATION_PLAN_REQUIRED");
         var ids = new HashSet<String>();
-        var inputs = new HashMap<String,JsonNode>();
+        var inputs = new HashMap<List<String>,JsonNode>();
         for (var sample : data.get("cases")) {
             String id = sample.path("id").asText("");
             if (!(sample instanceof ObjectNode item) || !sample.path("id").isTextual()
+                    || sample.has("context_queries") && !CONTEXT.valid(sample.get("context_queries"))
                     || id.isBlank() || id.length() > 80 || !ids.add(id)
                     || !SAMPLE.valid(item.deepCopy().retain("input", "expected_text", "rubrics")))
                 throw fail(422, "EVALUATION_INVALID_CASES");
-            String input = sample.get("input").asText().strip().replaceAll("(?U)\\s+", " ");
-            if (inputs.put(input, sample) != null) throw fail(422, "EVALUATION_INVALID_CASES");
+            if (inputs.put(conversation(sample), sample) != null) throw fail(422, "EVALUATION_INVALID_CASES");
         }
         for (var seed : plan.get("seeds")) {
-            var item = inputs.remove(seed.path("input").asText("").strip().replaceAll("(?U)\\s+", " "));
+            var item = inputs.remove(conversation(seed));
             if (item == null) throw fail(422, "EVALUATION_INVALID_CASES");
             for (String field : List.of("id", "input", "expected_text", "rubrics")) {
                 if (seed.has(field) && !seed.get(field).equals(item.get(field)))
@@ -151,16 +171,44 @@ final class EvaluationWorkflow {
         String digest = hash(job.toString());
         ObjectNode existing = receipts.lookup(request, digest);
         if (existing != null) return report(actor, existing);
+        if (job.has("kind")) {
+            String kind = job.get("kind").asText();
+            boolean skill = "skill".equals(kind);
+            var raw = fetch(actor, (skill ? "/v1/skills/suites/" : "/v1/suites/") + job.get("suite_id").asText());
+            JsonNode cases = raw.path(skill ? "benchmark_cases" : "cases");
+            if (!raw.path("id").equals(job.get("suite_id")) || !raw.path("revision").equals(job.get("revision"))
+                    || !cases.isArray() || cases.isEmpty() || cases.size() != job.get("confirmed_run_count").asInt())
+                throw fail(409, "EVALUATION_COUNT_CHANGED");
+            var ids = new HashSet<String>();
+            for (var row : cases)
+                if (!row.path("id").asText().matches("[A-Za-z0-9_.:-]{1,128}") || !ids.add(row.get("id").asText()))
+                    throw fail(422, "EVALUATION_INVALID_CASES");
+            var prepared = checks.prepare(actor, raw, kind);
+            return dispatch(request, digest, cases, job, prepared);
+        }
         JsonNode suite = suite(actor, job);
         if (receipts.lookup(approval(actor, suite), approvalDigest(suite)) == null)
             throw fail(409, "EVALUATION_APPROVAL_REQUIRED");
-        int count = suite.get("cases").size() * job.get("trials").asInt() * (job.has("baseline_version_id") ? 2 : 1);
-        if (count != job.get("confirmed_run_count").asInt()) throw fail(409, "EVALUATION_COUNT_CHANGED");
+        long copies = job.get("trials").asLong() * (job.has("baseline_version_id") ? 2 : 1);
+        long count = suite.get("cases").size() * copies;
+        long turns = count;
+        for (var sample : suite.get("cases")) {
+            int prior = sample.path("context_queries").size();
+            if (prior > 0 && !job.has("context_mode")) throw fail(409, "EVALUATION_COUNT_CHANGED");
+            if ("continue".equals(job.path("context_mode").asText())) turns += prior * copies;
+        }
+        if (count != job.get("confirmed_run_count").asLong()
+                || turns != job.path("confirmed_turn_count").asLong(count)) throw fail(409, "EVALUATION_COUNT_CHANGED");
         var experiment = runtime.prepare(actor, suite, job);
-        existing = receipts.claim(request, digest);
-        if (existing != null) return report(actor, existing);
+        return dispatch(request, digest, suite.get("cases"), job, experiment);
+    }
+
+    private HttpApi.Result dispatch(Key request, String digest, JsonNode cases, ObjectNode job,
+            EvaluationRuntime.Experiment experiment) throws Exception {
+        var existing = receipts.claim(request, digest);
+        if (existing != null) return report(request.actor(), existing);
         try {
-            runtime.execute(() -> run(request, digest, suite, job, experiment));
+            runtime.execute(() -> run(request, digest, cases, job, experiment));
         } catch (RejectedExecutionException busy) {
             receipts.finish(request, digest, status(request, "failed").put("code", "EVALUATION_BUSY"));
             throw fail(429, "EVALUATION_BUSY");
@@ -168,36 +216,15 @@ final class EvaluationWorkflow {
         return new HttpApi.Result(202, status(request, "running"));
     }
 
-    private void run(Key request, String digest, JsonNode suite, ObjectNode job, EvaluationRuntime.Experiment experiment) {
+    private void run(Key request, String digest, JsonNode cases, ObjectNode job, EvaluationRuntime.Experiment experiment) {
         ObjectNode result;
         try {
-            var payload = job.deepCopy();
-            payload.remove("confirmed_run_count");
-            var observations = payload.putArray("observations");
-            for (String side : List.of("candidate", "baseline")) {
-                String field = side + "_version_id";
-                if (!job.has(field)) continue;
-                String version = job.get(field).asText();
-                for (var sample : suite.get("cases")) {
-                    for (int t = 0; t < job.get("trials").asInt(); t++) {
-                        if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
-                        String key = hash("evaluation/" + request.key() + "/" + observations.size());
-                        var row = experiment.observe(version, sample, key);
-                        observations.add(row.put("version_label", side)
-                                .put("case_id", sample.get("id").asText()).put("trial_index", t));
-                    }
-                }
-            }
-            if (!JUDGED.valid(payload) || JSON.writeValueAsBytes(payload).length > client.maxRequestBytes())
-                throw fail(422, "EVALUATION_INVALID_ANSWER");
-            var response = client.forward("POST", URI.create("/v1/experiments/judged"),
-                    request.actor().memberPrincipal(), payload, request.key(), null);
-            if (response.status() >= 400 && response.status() < 500) throw fail(422, "EVALUATION_REPORT_REJECTED");
-            if (response.status() != 201 || !(response.body() instanceof JsonNode report)
-                    || !report.path("suite_version_id").equals(job.get("suite_version_id"))
-                    || !report.path("id").asText("").matches("[A-Za-z0-9_-]{1,128}"))
-                throw fail(409, "EVALUATION_RESULT_UNKNOWN");
-            result = status(request, "completed").put("experiment_id", report.get("id").asText());
+            int total = cases.size();
+            var batch = new EvaluationBatch(client, runtime, request, job, experiment, total);
+            String report = batch.run(cases,
+                    completed -> receipts.progress(request, digest, completed, total));
+            result = status(request, "completed").put("experiment_id", report)
+                    .put("completed_cases", total).put("total_cases", total);
         } catch (Exception failure) {
             if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
             String code = failure instanceof Failure f ? reason(f) : "EVALUATION_RESULT_UNKNOWN";
@@ -209,6 +236,15 @@ final class EvaluationWorkflow {
             // Preserve the durable claim. Never invoke either agent or submit the report again.
             throw new IllegalStateException("EVALUATION_RESULT_UNKNOWN");
         }
+    }
+
+    private static Failure generationFailure(String code) {
+        if ("EVALUATION_RUNTIME_UNAVAILABLE".equals(code)) return fail(503, code);
+        return fail(unknown(code) || generationConflict(code) ? 409 : 422, code);
+    }
+
+    private static boolean generationConflict(String code) {
+        return "BUILDER_OPERATION_IN_PROGRESS".equals(code) || "BUILDER_DEFINITION_MISMATCH".equals(code);
     }
 
     private static boolean unknown(String code) {

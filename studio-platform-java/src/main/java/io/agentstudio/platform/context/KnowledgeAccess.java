@@ -10,6 +10,11 @@ public interface KnowledgeAccess {
 
     ArrayNode search(WorkspacePrincipal principal, JsonNode pins, String query) throws Exception;
 
+    default ArrayNode search(WorkspacePrincipal principal, JsonNode pins, String query, String previousQuestion)
+            throws Exception {
+        return search(principal, pins, query);
+    }
+
     boolean visible(WorkspacePrincipal principal, JsonNode pin, String docId, String docRevision)
             throws Exception;
 }

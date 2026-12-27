@@ -192,6 +192,8 @@ public class PlatformMigrationTest {
             var initial = login(accounts, phone, password);
             var a = initial.actor();
             var store = new ConfigurationStore(next);
+            store.staticMcp((principal, agentId, pin) -> principal.equals(a.principal())
+                    && pin.path("id").asText().equals("tool-A") && pin.path("revision").asText().equals("1"));
             var definition = (ObjectNode) AgentPublicationsTest.definition("历史 📝");
             var main = (ObjectNode) definition.at("/members/0");
             var sub = main.deepCopy().put("key", "sub");
@@ -324,8 +326,6 @@ public class PlatformMigrationTest {
                         tenants.members(
                                 member, other.get("tenantId"), other.get("workspaceId"), false));
         resources.prompt(member, prompt, edit);
-        assertThrows(
-                ConfigurationStore.Failure.class, () -> resources.delete(member, "prompt", prompt));
         roles.change(a, "space", role, member.userId(), false);
         assertThrows(
                 ConfigurationStore.Failure.class,
@@ -334,6 +334,9 @@ public class PlatformMigrationTest {
                                 member,
                                 prompt,
                                 node(Map.of("expectedVersion", 2, "content", "无权"))));
+        // Shared prompt deletion is independent of the revoked edit grant.
+        assertTrue(node(resources.delete(member, "prompt", prompt)).path("ok").asBoolean());
+        assertThrows(ConfigurationStore.Failure.class, () -> resources.get(a, "prompt", prompt));
         assertThrows(ConfigurationStore.Failure.class, () -> tenants.listTenants(member));
         for (String type : List.of("platform", "tenant")) {
             String code = type.equals("tenant") ? "tenant.members.read" : "platform.tenants.read";

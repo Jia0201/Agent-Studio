@@ -136,17 +136,19 @@ public final class AgentIconsApi {
         resources.get(actor, "agent-icon", RequestFields.uuid(required(icon, "assetId", 64)));
     }
 
+    public HttpApi.Result image(HttpExchange x, Accounts.Actor owner, String assetId)
+            throws Exception {
+        x.getResponseHeaders().set("Cache-Control", "private, no-store");
+        x.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
+        return HttpApi.ok(new HttpApi.Binary(read(owner, assetId), "image/png"));
+    }
+
     public HttpApi.Result handle(HttpExchange x, Accounts.Actor a) throws Exception {
         String path = x.getRequestURI().getPath(), method = x.getRequestMethod();
         if (path.equals("/api/agent-icons") && method.equals("POST"))
             return new HttpApi.Result(201, upload(a, AccountAssets.multipart(x)));
-        if (path.matches("/api/agent-icons/[^/]+") && method.equals("GET")) {
-            x.getResponseHeaders().set("Cache-Control", "private, no-store");
-            x.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
-            return HttpApi.ok(
-                    new HttpApi.Binary(
-                            read(a, path.substring(path.lastIndexOf('/') + 1)), "image/png"));
-        }
+        if (path.matches("/api/agent-icons/[^/]+") && method.equals("GET"))
+            return image(x, a, path.substring(path.lastIndexOf('/') + 1));
         return null;
     }
 }

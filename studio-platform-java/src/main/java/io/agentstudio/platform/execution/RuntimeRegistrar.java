@@ -7,6 +7,7 @@ import io.agentstudio.platform.compilation.DefinitionCompiler;
 import io.agentstudio.platform.context.WorkspacePrincipal;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 import io.agentstudio.platform.persistence.Jdbc;
+import io.agentstudio.platform.resources.ExecutionResources.BuilderModel;
 import io.agentstudio.platform.resources.PythonAnalysis;
 import io.agentstudio.platform.validation.RuntimePolicy;
 
@@ -20,9 +21,15 @@ import java.util.UUID;
 
 /** Compiles, registers and pins fixed agent definitions against the selected runtime gateway. */
 final class RuntimeRegistrar {
-    record GatewayPin(String id, String version) {}
+    record GatewayPin(String id, String version, String reference) {
+        @Override public String toString() { return "GatewayPin[redacted]"; }
+    }
 
-    record Prepared(JsonNode receipt, String epoch) {}
+    // The grant is process-local. Never put it into a release, session link or API response.
+    record Prepared(JsonNode receipt, String epoch, String reference) {
+        Prepared(JsonNode receipt, String epoch) { this(receipt, epoch, null); }
+        @Override public String toString() { return "Prepared[redacted]"; }
+    }
 
     enum Preparation { RELEASE, BUILDER, SESSION, DEBUG, DEFERRED_DEBUG }
 
@@ -36,8 +43,9 @@ final class RuntimeRegistrar {
                 }
             });
     private final RuntimePreparationState.Cache<GatewayPin> frozen = new RuntimePreparationState.Cache<>(512);
-    private final RuntimePreparationState.Cache<JsonNode> loadedRoles = new RuntimePreparationState.Cache<>(512);
+    private final RuntimePreparationState.Cache<Prepared> loadedRoles = new RuntimePreparationState.Cache<>(512);
 
+    final ExperienceRegistrations experiences = new ExperienceRegistrations();
     private final Jdbc db;
     private final ConfigurationStore configurations;
     private final DefinitionCompiler compiler;
@@ -79,22 +87,25 @@ final class RuntimeRegistrar {
                         Long.valueOf(supplied.path("revision").asText()));
         if (!saved.path("contentSha256").equals(supplied.path("contentSha256")))
             throw new ConfigurationStore.Failure(409, "CONFIGURATION_VERSION_MISMATCH");
+        return prepareStored(resourcePrincipal, principal, saved, nativeToolsEnabled);
+    }
+
+    JsonNode prepareStored(WorkspacePrincipal resourcePrincipal, WorkspacePrincipal principal,
+            JsonNode saved, boolean nativeToolsEnabled) throws Exception {
         compiler.requireModelConnections(resourcePrincipal, saved);
-        return register(resourcePrincipal, principal, saved, Preparation.RELEASE, null, null, nativeToolsEnabled)
+        return register(resourcePrincipal, official.scoped() ? resourcePrincipal : principal,
+                saved, Preparation.RELEASE, null, null, nativeToolsEnabled)
                 .receipt();
     }
 
-    JsonNode registerBuilder(WorkspacePrincipal principal, JsonNode saved, boolean nativeToolsEnabled)
-            throws Exception {
-        if (!BuilderRuntime.knownDefinition(saved))
-            throw new ConfigurationStore.Failure(409, "BUILDER_DEFINITION_MISMATCH");
-        return register(principal, principal, saved, Preparation.BUILDER, null, null, nativeToolsEnabled)
+    JsonNode registerBuilder(WorkspacePrincipal principal, JsonNode saved, boolean nativeToolsEnabled,
+            BuilderModel preparedModel) throws Exception {
+        return register(principal, principal, saved, Preparation.BUILDER, null, null, nativeToolsEnabled, preparedModel)
                 .receipt();
     }
 
     void preloadSaved(WorkspacePrincipal owner, JsonNode saved, boolean nativeToolsEnabled) {
-        if (!RuntimePolicy.gatewayRoles(saved.path("definition"))
-                && !RuntimePolicy.usesEntryModelRoles(saved.path("definition"), official.mode())) return;
+        if (!official.scoped()) return;
         try {
             register(owner, owner, saved, Preparation.DEBUG, null, null, nativeToolsEnabled);
         } catch (Exception unavailable) {
@@ -114,10 +125,27 @@ final class RuntimeRegistrar {
             PythonAnalysis.Turn python,
             boolean nativeToolsEnabled)
             throws Exception {
+        var prepared = register(resourcePrincipal, principal, saved, purpose, registration, python, nativeToolsEnabled, null);
+        if (resourcePrincipal.equals(principal) && (purpose == Preparation.RELEASE || purpose == Preparation.DEBUG))
+            experiences.remember(principal, saved, prepared);
+        return prepared;
+    }
+
+    private Prepared register(WorkspacePrincipal resourcePrincipal, WorkspacePrincipal principal,
+            JsonNode saved, Preparation purpose, JsonNode registration, PythonAnalysis.Turn python,
+            boolean nativeToolsEnabled, BuilderModel preparedModel) throws Exception {
         String agentId = saved.path("id").asText();
         long revision = saved.path("revision").asLong();
         var selected = routing.select(saved.path("definition"));
         boolean builder = purpose == Preparation.BUILDER;
+        // Builder dispatch and event reads are pinned to the primary gateway as well.
+        if (builder && (selected != official || !selected.scopedGatewayConfigured()))
+            throw Jdbc.fail(503, "BUILDER_RUNTIME_UNAVAILABLE");
+        var builtin = builder ? BuiltinAgent.resolve(agentId) : null;
+        if (builtin != null) builtin.validate(saved);
+        boolean assistant = builtin != null && builtin.inlineFiles();
+        if (assistant != (preparedModel != null))
+            throw Jdbc.fail(409, "BUILDER_DEFINITION_MISMATCH");
         boolean nativeDebug = selected != official && nativeToolsEnabled
                 && (purpose == Preparation.DEBUG || purpose == Preparation.DEFERRED_DEBUG);
         var runtime = builder
@@ -130,7 +158,7 @@ final class RuntimeRegistrar {
         if (registration != null && (roles && (!entryRoles || registration.hasNonNull("engine")) || runtime != ApplicationRuntime.AGENTSCOPE)
                 && !runtime.engine.equals(registration.path("engine").asText()))
             throw Jdbc.fail(409, "PUBLICATION_CONFIGURATION_MISMATCH");
-        String loadKey = roles && epoch != null && selected == official
+        String loadKey = !builder && epoch != null && selected == official
                 && ConfigurationStore.knowledgeBindings(saved.path("definition")).isEmpty()
                 ? ConfigurationStore.hash(ConfigurationStore.JSON.writeValueAsString(List.of(
                         epoch, scope, runtime.engine, agentId, revision, saved.path("contentSha256"),
@@ -139,33 +167,19 @@ final class RuntimeRegistrar {
                 : null;
         if (loadKey != null) {
             var loaded = loadedRoles.get(loadKey);
-            if (loaded != null) return new Prepared(loaded.deepCopy(), epoch);
+            if (loaded != null) return new Prepared(loaded.receipt().deepCopy(), epoch, loaded.reference());
         }
-        ObjectNode definition = compiler.compile(resourcePrincipal, saved, selected.mode()).deepCopy();
+        ObjectNode definition = compiler.compile(
+                resourcePrincipal, saved, selected.mode(), builtin, preparedModel).deepCopy();
+        if (builtin != null && !builtin.matchesCompiled(definition))
+            throw Jdbc.fail(409, "BUILDER_DEFINITION_MISMATCH");
         routing.checkCompiled(selected, definition);
         if (nativeDebug) NativeToolTurns.configure(definition);
         else if (selected != official && definition.path("definitionFiles")
                 .has(io.agentstudio.platform.resources.SkillScripts.FILE))
             throw Jdbc.fail(422, "MANAGED_SCRIPT_DEBUG_ONLY");
-        if (builder) {
-            // This internal one-shot chat has no memory resources. Only the Builder store
-            // persists its draft. Do not ask the model to extract another copy after the turn.
-            ((ObjectNode) definition.path("definitionFiles")).put(BuilderRuntime.NO_MEMORY_FILE, "1");
-        }
-        String agentKey =
-                (builder ? "studio-builder-" : entryRoles ? "studio-gateway-" : "studio-")
-                        + ConfigurationStore.hash(
-                                principal.tenantId()
-                                        + "/"
-                                        + principal.workspaceId()
-                                        + "/"
-                                        + principal.userId()
-                                        + "/"
-                                        + agentId
-                                        + "/"
-                                        + revision
-                                        + "/"
-                                        + saved.path("contentSha256").asText());
+        String agentKey = (builder ? "studio-builder-" : entryRoles ? "studio-gateway-" : "studio-")
+                + registrationDigest(principal, saved, assistant);
         String stableId = UUID.nameUUIDFromBytes(
                 agentKey.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
         // Only a release read from our own store can supply a pin. The managed control plane
@@ -193,20 +207,23 @@ final class RuntimeRegistrar {
         String debugPin = selected != official && purpose == Preparation.DEFERRED_DEBUG
                 && !definition.has("_studioMemorySnapshot")
                 ? agentKey + "/" + ConfigurationStore.hash(definition.toString()) : null;
-        String gatewayKey = epoch != null && !builder && !definition.has("_studioMemorySnapshot")
+        // Only reuse a builder receipt after checking current model access, owner and exact compiled content.
+        String gatewayKey = epoch != null && (!builder || assistant) && !definition.has("_studioMemorySnapshot")
                 ? ConfigurationStore.hash(ConfigurationStore.JSON.writeValueAsString(
                         List.of(epoch, runtime.engine, agentKey, scope, definition)))
                 : null;
         synchronized (PREPARATION_LOCKS.forKey(agentKey)) {
             GatewayPin cached = gatewayKey == null ? null : frozen.get(gatewayKey);
             if (cached != null)
-                return new Prepared(registrationReceipt(cached, agentId, revision, saved, scope, definition, runtime), epoch);
+                return new Prepared(registrationReceipt(cached, agentId, revision, saved, scope, definition, runtime),
+                        epoch, cached.reference());
             Integer versionHint = debugPin == null ? null : debugVersions.get(debugPin);
             if (versionHint != null) return new Prepared(ConfigurationStore.JSON.createObjectNode()
                     .put("officialAgentId", stableId).put("engine", runtime.engine)
                     .put("agentKey", agentKey).put("definitionVersion", versionHint).put("debugPin", debugPin), null);
-            // Existing sessions retain their original official IDs from before deterministic registration.
-            if (!builder && !nativeDebug && !entryRoles && selected == official) {
+            // Only legacy managed registrations can predate deterministic IDs. An isolated
+            // gateway resolves existing session bindings from its journal on resume.
+            if (!builder && !nativeDebug && !entryRoles && selected == official && !selected.scoped()) {
                 stableId = existingOfficialAgentId(principal, agentId, revision, stableId);
             }
             if (definition.has("_studioMemorySnapshot")) {
@@ -223,7 +240,7 @@ final class RuntimeRegistrar {
                                 preparedMemory.path("fixedManifest")));
                 definition.remove("_studioMemorySnapshot");
             }
-            JsonNode registered = fetchOrCreateAgent(selected, principal, stableId, scope, agentKey, definition, runtime, epoch);
+            JsonNode registered = fetchOrCreateAgent(selected, principal, stableId, scope, agentKey, definition, runtime, epoch, builtin);
             var agent = registered.path("agent");
             if (selected.scoped()) runtime.verifyReceipt(agent);
             if (!agent.path("tenant").equals(scope.path("officialTenant"))
@@ -235,7 +252,7 @@ final class RuntimeRegistrar {
             String officialAgent = agent.path("id").asText();
             if (officialAgent.isBlank())
                 throw new ConfigurationStore.Failure(502, "OFFICIAL_AGENT_ID_MISSING");
-            var actual = verifyDefinition(selected, principal, registered, officialAgent, definition, builder);
+            var actual = verifyDefinition(selected, principal, registered, officialAgent, definition, builtin);
             if (debugPin != null && stableId.equals(officialAgent) && actual.path("version").canConvertToInt()) {
                 int version = actual.get("version").intValue();
                 debugVersions.put(debugPin, version);
@@ -243,16 +260,23 @@ final class RuntimeRegistrar {
                         .put("officialAgentId", stableId).put("engine", runtime.engine)
                         .put("agentKey", agentKey).put("definitionVersion", version).put("debugPin", debugPin), null);
             }
-            var pin = new GatewayPin(officialAgent, actual.path("version").asText());
+            var pin = new GatewayPin(officialAgent, actual.path("version").asText(),
+                    selected.scoped() ? registered.path("registrationRef").textValue() : null);
             var receipt = registrationReceipt(pin, agentId, revision, saved, scope, definition, runtime);
             if (gatewayKey != null && stableId.equals(officialAgent)) {
                 frozen.put(gatewayKey, pin);
                 // Knowledge and script grants are revocable outside a configuration revision.
                 if (loadKey != null && !definition.path("definitionFiles").has(io.agentstudio.platform.resources.SkillScripts.FILE))
-                    loadedRoles.put(loadKey, receipt.deepCopy());
+                    loadedRoles.put(loadKey, new Prepared(receipt.deepCopy(), epoch, pin.reference()));
             }
-            return new Prepared(receipt, epoch);
+            return new Prepared(receipt, epoch, pin.reference());
         }
+    }
+
+    static String registrationDigest(WorkspacePrincipal principal, JsonNode saved, boolean assistant) throws Exception {
+        return ConfigurationStore.hash(String.join("/", principal.tenantId(), principal.workspaceId(),
+                principal.userId(), saved.get("id").asText(), Long.toString(saved.get("revision").asLong()),
+                saved.get("contentSha256").asText()) + (assistant ? "/inline-files-v1" : ""));
     }
 
     private String existingOfficialAgentId(
@@ -283,7 +307,7 @@ final class RuntimeRegistrar {
             String agentKey,
             ObjectNode definition,
             ApplicationRuntime runtime,
-            String epoch)
+            String epoch, BuiltinAgent builtin)
             throws Exception {
         JsonNode registered = null;
         String agentPath = "/api/v1/agents/" + stableId;
@@ -314,8 +338,9 @@ final class RuntimeRegistrar {
             create.set(
                     "binding",
                     ConfigurationStore.JSON.valueToTree(Map.of("kind", "managed", "priority", 100)));
+            if (selected.scoped() && builtin == null) compiler.prepareGatewayModels(principal, definition);
             create.set("definition", definition);
-            registered = selected.request(principal, "POST", "/api/v1/agents", create, runtime, epoch);
+            registered = selected.request(principal, "POST", "/api/v1/agents", create, runtime, epoch, builtin);
             runtime.verifyReceipt(registered.path("agent"));
         }
         return registered;
@@ -327,7 +352,7 @@ final class RuntimeRegistrar {
             JsonNode registered,
             String officialAgent,
             ObjectNode definition,
-            boolean builder)
+            BuiltinAgent builtin)
             throws Exception {
         var actual = registered.path("definition");
         if (!actual.isObject())
@@ -345,14 +370,11 @@ final class RuntimeRegistrar {
             }
         }
         for (String field :
-                List.of("model", "system", "maxIters", "skills", "tools", "mcpServers")) {
+                List.of("model", "system", "maxIters", "skills", "tools", "mcpServers", "customTools")) {
             if (!definition.path(field).equals(actual.path(field)))
                 throw new ConfigurationStore.Failure(502, "OFFICIAL_DEFINITION_MISMATCH");
         }
-        if (builder && (actual.path("workspaceId").asText("").isBlank()
-                || actual.at("/workspaceBinding/version").asInt() < 1
-                || actual.at("/workspaceBinding/digest").asText("").isBlank()))
-            throw new ConfigurationStore.Failure(502, "BUILDER_DEFINITION_MISMATCH");
+        if (builtin != null) builtin.verifyRegistration(definition, actual);
         if (definition.has("defaultMemoryStoreIds")
                 && !definition
                         .path("defaultMemoryStoreIds")

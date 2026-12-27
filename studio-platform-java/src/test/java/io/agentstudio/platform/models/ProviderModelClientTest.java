@@ -5,6 +5,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.sun.net.httpserver.HttpServer;
 
+import io.agentstudio.contracts.model.ModelGateway;
+import io.agentstudio.contracts.model.ModelGatewayFactory;
+import io.agentstudio.modelgateway.http.LoopbackFixture;
 import io.agentstudio.platform.persistence.ConfigurationStore.Failure;
 import io.agentstudio.platform.resources.Resources;
 
@@ -48,6 +51,7 @@ class ProviderModelClientTest {
                 boolean anthropic = provider.equals("anthropic");
                 boolean google = provider.equals("google");
                 if (!exchange.getRequestMethod().equals("GET")
+                        || !"no-cache".equals(headers.getFirst("Cache-Control"))
                         || !exchange.getRequestURI().getPath().equals("/v1/models")
                         || !Objects.equals(exchange.getRequestURI().getRawQuery(),
                                 page == 1 ? null : secondQuery)
@@ -136,20 +140,45 @@ class ProviderModelClientTest {
     }
 
     @Test
-    void googleUsesItsOwnHeaderTokenAndGenerationMethods() {
+    void limitsUseOnlyBoundedNumericInputOrContextFieldsForEachExactModel() {
+        serve("openai", null, 200, page -> """
+                {"data":[
+                  {"id":"base","context_length":131072,"max_input_tokens":110000,"max_tokens":8192},
+                  {"id":"base-v2","context_window":16384},
+                  {"id":"base-v2","contextWindow":8192},
+                  {"id":"unknown","context_length":"128k","max_tokens":65536,"max_output_tokens":16384},
+                  {"id":"bad","context_length":0,"contextWindow":-1,"max_model_len":2147483648},
+                  {"id":"disabled","available":false,"max_model_len":12345}]}
+                """);
+        assertEquals(Map.of("base", 110000, "base-v2", 8192),
+                ProviderModelClient.list(resources, "openai", url, secret).contextWindows());
+    }
+
+    @Test
+    void googleIncludesNonGenerativeModelsAcrossPages() {
         serve("google", "pageToken=b%26c%3D", 200, page -> page == 1 ? """
                 {"models":[
-                  {"name":"models/first","supportedGenerationMethods":["generateContent"]},
-                  {"name":"models/skip","supportedGenerationMethods":["embedContent"]}],
+                  {"name":"models/first","inputTokenLimit":1048576,"outputTokenLimit":8192,"supportedGenerationMethods":["generateContent"]},
+                  {"name":"models/vector","supportedGenerationMethods":["embedContent"]}],
                  "nextPageToken":"b&c="}
                 """ : """
                 {"models":[{"name":"models/second"},{"name":"models/third",
                   "supportedGenerationMethods":[]}]}
                 """);
         var result = ProviderModelClient.list(resources, "google", url, secret);
-        assertTrue(result.ids().equals(List.of("first", "second")));
+        assertEquals(List.of("first", "vector", "second", "third"), result.ids());
+        assertEquals(Map.of("first", 1048576), result.contextWindows());
         assertEquals(2, result.requests());
         assertTrue(correctRequest.get());
+    }
+
+    @Test
+    void excludesOnlyExplicitlyUnavailableModels() {
+        serve("qwen", null, 200, page -> """
+                {"data":[{"id":"unknown"},{"id":"deprecated","status":"deprecated"},
+                {"id":"gone","status":"RETIRED"},{"id":"locked","available":false}]}
+                """);
+        assertEquals(List.of("unknown", "deprecated"), ProviderModelClient.list(resources, "qwen", url, secret).ids());
     }
 
     @Test
@@ -211,6 +240,27 @@ class ProviderModelClientTest {
                 () -> ProviderModelClient.list(blocked, "openai", url, secret));
         assertEquals(0, calls.get());
         assertTrue(ProviderModelClient.list(resources, "openai", url, secret).ids().isEmpty());
+    }
+
+    @Test
+    void modelManagementDirectoryHonorsTheSameGatewayPolicyAsCredentialProbes() throws Exception {
+        var limited = new AtomicInteger();
+        var traffic = ModelGatewayFactory.installed().create(new ModelGateway.Store() {
+            public ModelGateway.Policy load() { return new ModelGateway.Policy(0, 1, 4, 5); }
+            public ModelGateway.Totals totals() { return new ModelGateway.Totals(0, 0, 0, 0, 0); }
+            public void add(ModelGateway.Totals delta) { limited.addAndGet((int) delta.limited()); }
+        });
+        serve("openai", null, 200, page -> "{\"data\":[]}");
+        try (var binding = LoopbackFixture.bind(traffic, url)) {
+            assertTrue(ProviderModelClient.list(resources, "openai", url, secret).ids().isEmpty());
+            assertFailure(429, "RATE_LIMITED");
+            assertEquals(1, calls.get());
+            assertEquals(1, limited.get());
+            traffic.settings(LoopbackFixture.change(new ModelGateway.Policy(1, 0, 4, 5)));
+            assertTrue(ProviderModelClient.list(resources, "openai", url, secret).ids().isEmpty());
+            assertEquals(2, calls.get());
+            assertTrue(correctRequest.get());
+        }
     }
 
     private void assertFailure(int status, String code) {

@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpExchange;
 
+import io.agentstudio.contracts.ContractValidator;
 import io.agentstudio.platform.config.PlatformConfiguration;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.resources.Resources;
@@ -20,6 +21,10 @@ import java.util.regex.Pattern;
 
 /** Authenticated workbench routes only. The normal session and CSRF checks run before dispatch. */
 public final class EvaluationApi {
+    private static final ContractValidator OFFLINE_TARGET =
+            new ContractValidator("evaluation-agent.v1.schema.json", "offline_target");
+    private static final ContractValidator OFFLINE_EXPERIMENT =
+            new ContractValidator("evaluation-agent.v1.schema.json", "offline_experiment");
     private static final String PREFIX = "/api/eval";
     private static final String ID = "(?!\\.{1,2}(?:/|$))[A-Za-z0-9_.:@-]{1,128}";
     private static final Pattern UPDATE = Pattern.compile("/v1/suites/" + ID);
@@ -28,10 +33,11 @@ public final class EvaluationApi {
     private static final Pattern TEMPLATE = Pattern.compile("/v1/templates/" + ID + "/instantiate");
     private static final Set<String> CREATE = Set.of(
             "/v1/suites", "/v1/suites/import", "/v1/datasets/from-traces", "/v1/experiments",
-            "/v1/reviews", "/v1/skills/suites", "/v1/skills/runs", "/v1/skills/audit");
+            "/v1/knowledge/suites", "/v1/reviews", "/v1/skills/suites", "/v1/skills/runs", "/v1/skills/audit");
+    private static final Pattern PART = Pattern.compile("/v1/experiments/part-[a-f0-9-]{36}");
     private static final Pattern JOB = Pattern.compile("/v1/jobs/[a-f0-9-]{36}");
     private static final Pattern APPROVAL = Pattern.compile("/v1/approvals/[A-Za-z0-9_-]{1,64}");
-    private static final Set<String> WORKFLOW = Set.of("/v1/generations", "/v1/jobs", "/v1/approvals");
+    private static final Set<String> WORKFLOW = Set.of("/v1/generations", "/v1/jobs", "/v1/checks/jobs", "/v1/approvals");
     private final EvaluationClient client;
     private final EvaluationWorkflow workflow;
 
@@ -41,6 +47,11 @@ public final class EvaluationApi {
 
     public EvaluationApi(PlatformConfiguration config, Resources resources, EvaluationRuntime runtime) {
         this(config.evaluation().proxyEnabled() ? EvaluationClient.configured(config) : null, resources, runtime);
+    }
+
+    public EvaluationApi(PlatformConfiguration config, Resources resources, EvaluationRuntime runtime, EvaluationChecks checks) {
+        this.client = config.evaluation().proxyEnabled() ? EvaluationClient.configured(config) : null;
+        this.workflow = new EvaluationWorkflow(client, resources, runtime, checks);
     }
 
     EvaluationApi(EvaluationClient client) {
@@ -62,7 +73,7 @@ public final class EvaluationApi {
         String path = route.getPath();
         String key = null;
         String revision = null;
-        if (method.equals("PATCH") || method.equals("POST") && path.equals("/v1/suites")
+        if (method.equals("PATCH") || method.equals("POST") && (path.equals("/v1/suites") || path.equals("/v1/knowledge/suites"))
                 || !method.equals("GET") && exchange.getRequestHeaders().containsKey("Idempotency-Key"))
             key = required(exchange.getRequestHeaders(), "Idempotency-Key", "[A-Za-z0-9_.:-]{1,120}");
         if (method.equals("PATCH")) {
@@ -94,15 +105,13 @@ public final class EvaluationApi {
                 && body.path("cases").size() <= body.at("/evaluation_plan/seeds").size())
             throw fail(422, "EVALUATION_EXPANSION_REQUIRED");
         if (method.equals("POST") && path.equals("/v1/experiments")) {
-            if (body.has("observations") || body.has("judge_deployment_id"))
-                throw fail(400, "INVALID_EVALUATION_FIELD");
             for (String target : List.of("candidate_target", "baseline_target")) {
                 JsonNode value = body.path(target);
                 if (value.isMissingNode()) continue;
-                if (!value.isObject() || !Set.of("local_simulator", "trace_replay")
-                        .contains(value.path("runner").asText("")))
+                if (!OFFLINE_TARGET.valid(value))
                     throw fail(400, "INVALID_EVALUATION_TARGET");
             }
+            if (!OFFLINE_EXPERIMENT.valid(body)) throw fail(400, "INVALID_EVALUATION_FIELD");
         }
         var result = client.forward(method, route, principal, body, key, revision);
         if (result.body() instanceof HttpApi.Binary)
@@ -129,11 +138,12 @@ public final class EvaluationApi {
         Map<String, String> fields = HttpApi.query(query);
         boolean valid = switch (method) {
             case "GET" -> switch (path) {
-                case "/v1/graders", "/v1/templates", "/v1/skills/suites" -> fields.isEmpty();
+                case "/v1/graders", "/v1/templates", "/v1/knowledge/suites", "/v1/skills/suites" -> fields.isEmpty();
                 case "/v1/suites", "/v1/experiments" -> optional(fields, "application_id");
+                case "/v1/checks/reports" -> !fields.isEmpty() && optional(fields, "suite_id");
                 case "/v1/skills/runs" -> optional(fields, "suite_id");
                 case "/v1/reviews" -> !fields.isEmpty() && optional(fields, "experiment_id");
-                default -> fields.isEmpty() && (JOB.matcher(path).matches() || APPROVAL.matcher(path).matches())
+                default -> fields.isEmpty() && (JOB.matcher(path).matches() || APPROVAL.matcher(path).matches() || PART.matcher(path).matches())
                         || EXPORT.matcher(path).matches()
                         && Map.of("format", "promptfoo_yaml").equals(fields);
             };

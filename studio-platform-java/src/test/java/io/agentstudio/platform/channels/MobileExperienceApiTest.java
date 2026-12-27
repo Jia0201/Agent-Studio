@@ -14,7 +14,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Path;
 import java.util.Map;
 
-/** Real platform mapping and delivery ledger with explicitly controlled official HTTP fixture. */
+/** Real platform mapping and delivery ledger with an isolated WebSocket gateway fixture. */
 class MobileExperienceApiTest {
     @TempDir Path pins;
     PublishedExecutionTest fixture;
@@ -33,8 +33,12 @@ class MobileExperienceApiTest {
                                         + " 'io.agentstudio.platform.channels.MobileHomesTest.jsonValue'");
                     return null;
                 });
-        mobile = new MobileExperienceApi(fixture.resources, fixture.published);
         fixture.publish(1, 0);
+    }
+
+    private void useGateway() throws Exception {
+        fixture.useMobileGateway();
+        mobile = new MobileExperienceApi(fixture.resources, fixture.published);
     }
 
     @AfterEach
@@ -72,7 +76,18 @@ class MobileExperienceApiTest {
     }
 
     @Test
+    void gatewayOnlyHomeDoesNotBindOrSendToTheDirectService() throws Exception {
+        mobile = new MobileExperienceApi(fixture.resources, fixture.published);
+        String home = home("Gateway").get("id").asText();
+        assertEquals("AGENT_RUNTIME_UNAVAILABLE", assertThrows(ConfigurationStore.Failure.class,
+                () -> mobile.send(fixture.actor, home, "first", node(Map.of("input", "hello")))).getMessage());
+        assertEquals(0, fixture.turns.get());
+        assertTrue(fixture.resources.list(fixture.actor, MobileHomes.BINDING).isEmpty());
+    }
+
+    @Test
     void firstReceiptReplayAndLaterTurnsKeepOriginalPresentation() throws Exception {
+        useGateway();
         var h = home("First");
         String id = h.path("id").asText();
         var first = mobile.send(fixture.actor, id, "first", node(Map.of("input", "hello")));
@@ -106,6 +121,7 @@ class MobileExperienceApiTest {
 
     @Test
     void sameRequestKeyAcrossHomesCannotMergeSessions() throws Exception {
+        useGateway();
         var a = home("A");
         var b = home("B");
         var left =
@@ -142,6 +158,7 @@ class MobileExperienceApiTest {
 
     @Test
     void unknownDeliveryIsNotReplayedAndChangedInputConflicts() throws Exception {
+        useGateway();
         var h = home("Unknown");
         String id = h.path("id").asText();
         assertEquals(

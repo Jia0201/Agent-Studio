@@ -56,6 +56,8 @@ final class EvaluationClient {
                 .build();
     }
 
+    int reportBatchSize() { return settings.reportBatchSize(); }
+
     int maxRequestBytes() {
         return settings.maxRequestBytes();
     }

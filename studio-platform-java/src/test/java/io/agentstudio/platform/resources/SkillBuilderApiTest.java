@@ -7,7 +7,9 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
-import io.agentstudio.platform.applications.SkillBuilderApi;
+import io.agentstudio.platform.applications.SkillBuilderAgent;
+import io.agentstudio.platform.applications.SkillBuilderService;
+import io.agentstudio.platform.persistence.SkillBuilderStore;
 import io.agentstudio.platform.applications.SkillBuilderModel;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.persistence.ConfigurationStore.Failure;
@@ -31,11 +33,48 @@ class SkillBuilderApiTest {
     private Accounts.Actor actor;
     private JsonNode examples;
     private ObjectNode request;
-    private SkillBuilderApi builder;
+    private SkillBuilderService builder;
+
+    @FunctionalInterface
+    interface ProposalFixture {
+        String reply(Accounts.Actor actor, String deployment, String prompt, String context, String key) throws Exception;
+    }
+
+    static SkillBuilderService service(SkillWorkspaceApi workspace, ProposalFixture fixture) {
+        return service(workspace, (actor, deployment, prompt, context, key, requestKey, delta, records) -> {
+            String answer = fixture.reply(actor, deployment, prompt, context, key);
+            io.agentstudio.platform.execution.SkillGatewayFixture.complete(records);
+            return answer;
+        });
+    }
+
+    static SkillBuilderService service(SkillWorkspaceApi workspace, SkillBuilderModel model) {
+        return new SkillBuilderService(workspace, new SkillBuilderAgent(model),
+                new SkillBuilderStore(workspace.resources.db));
+    }
+
     private final String key = id();
     private final AtomicReference<String> output = new AtomicReference<>(INSTRUCTION);
     private final AtomicReference<JsonNode> context = new AtomicReference<>();
     private final AtomicInteger count = new AtomicInteger();
+
+    @Test
+    void sharedEvidenceContractRejectsClaimsWithoutMatchingCalls() {
+        var schema = new io.agentstudio.contracts.ContractValidator("skill-builder-evidence.v1.schema.json");
+        ObjectNode read = examples.get("skillRead").deepCopy();
+        assertTrue(schema.valid(read));
+        for (var receipt : examples.get("reviewReceipts")) assertTrue(schema.valid(read.deepCopy().setAll((ObjectNode) receipt)));
+        for (var receipt : examples.get("invalidReviewReceipts")) assertFalse(schema.valid(read.deepCopy().setAll((ObjectNode) receipt)));
+        assertTrue(schema.valid(examples.get("stream")));
+        var retained = (ObjectNode) examples.get("stream").deepCopy();
+        var steps = retained.withArray("records");
+        steps.set(steps.size() - 2, examples.get("retainedRecord"));
+        assertTrue(schema.valid(retained));
+        steps.add(examples.get("retainedRecord"));
+        assertFalse(schema.valid(retained));
+        for (var patch : examples.get("invalidEvidence"))
+            assertFalse(schema.valid(read.deepCopy().setAll((ObjectNode) patch)));
+    }
 
     @BeforeEach
     void setup() throws Exception {
@@ -45,19 +84,92 @@ class SkillBuilderApiTest {
         Path contract = Path.of("studio-contracts/fixtures/skill-builder.json");
         examples = JSON.readTree(Files.readString(Files.isRegularFile(contract) ? contract : Path.of("..").resolve(contract)));
         request = examples.get("generate").deepCopy();
-        builder = new SkillBuilderApi(workspace.api, (owner, deployment, prompt, input, token) -> {
+        builder = service(workspace.api, (owner, deployment, prompt, input, token) -> {
             count.incrementAndGet();
             assertEquals(actor, owner);
             assertEquals(request.get("deploymentId").asText(), deployment);
             assertTrue(prompt.contains("STUDIO_INPUT"));
             assertTrue(prompt.contains("先读 SKILL.md"));
             assertTrue(prompt.contains("按相对路径请求沙箱运行"));
+            assertTrue(prompt.contains("\"skill_name\":\"skill-creator\",\"path\":\"references/skill-package.md\""));
+            assertTrue(prompt.contains("\"skill_name\":\"verification-before-completion\",\"path\":\"references/sandbox-checks.md\""));
             assertFalse(prompt.contains("skillType"));
             assertFalse(prompt.contains("entrypoint"));
             assertNotEquals(key, token);
             context.set(JSON.readTree(input));
             return output.get();
         });
+    }
+
+    @Test
+    void smartReviewKeepsOrdinaryChangesAndDecidesOnlyOnce() throws Exception {
+        var plan = (ObjectNode) JSON.readTree(INSTRUCTION);
+        ((ObjectNode) plan.get("changes")).withArray("files").addObject()
+                .put("path", "scripts/main.py").put("content", "print(1)");
+        output.set(plan.toString());
+        var mixed = builder.generate(actor, key, request.put("mode", "smart"));
+        assertEquals("pending", mixed.path("state").asText());
+        assertEquals(1, mixed.at("/document/files").size());
+        assertEquals(2, mixed.at("/pendingDocument/files").size());
+        assertEquals("smart", new io.agentstudio.platform.persistence.BuilderStore(workspace.fixture.db)
+                .preference(actor.principal()));
+        for (var invalid : examples.get("invalidDecisions"))
+            assertThrows(Failure.class, () -> builder.decide(actor, key, invalid));
+        assertEquals(mixed, builder.result(actor, key));
+        var reject = examples.at("/decisions/1");
+        var rejected = builder.decide(actor, key, reject);
+        assertEquals("rejected", rejected.path("state").asText());
+        assertEquals(mixed.get("document"), rejected.get("document"));
+        assertFalse(rejected.has("pendingDocument"));
+        assertEquals(rejected, builder.decide(actor, key, reject));
+        assertEquals(rejected, builder.generate(actor, key, request));
+        assertEquals("IDEMPOTENCY_CONFLICT", assertThrows(Failure.class,
+                () -> builder.decide(actor, key, examples.at("/decisions/0"))).getMessage());
+        assertEquals(1, count.get());
+        assertEquals(0, workspace.fixture.writes.get());
+        var automatic = builder.generate(actor, id(), request.put("mode", "auto"));
+        assertEquals("applied", automatic.path("state").asText());
+        assertEquals(mixed.get("pendingDocument"), automatic.get("document"));
+    }
+
+    @Test
+    void stepRequiresARealChangeAndModesAreValidatedBeforeDelivery() throws Exception {
+        for (var mode : examples.get("invalidModes"))
+            assertThrows(Failure.class, () -> builder.generate(actor, id(), request.deepCopy().set("mode", mode)));
+        assertEquals(0, count.get());
+        var simple = builder.generate(actor, id(), request.put("mode", "smart"));
+        assertEquals("applied", simple.path("state").asText());
+        var step = builder.generate(actor, key, request.put("mode", "step"));
+        assertFalse(step.has("document"));
+        assertEquals(simple.get("document"), step.get("pendingDocument"));
+        var accepted = builder.decide(actor, key, examples.at("/decisions/0"));
+        assertEquals("approved", accepted.path("state").asText());
+        assertEquals(simple.get("document"), accepted.get("document"));
+        assertFalse(accepted.has("pendingDocument"));
+        output.set("{\"reply\":\"金额是否允许为零？\",\"changes\":{}}");
+        var question = builder.generate(actor, id(), request);
+        assertEquals("answered", question.path("state").asText());
+        assertFalse(question.has("pendingDocument"));
+        assertEquals(0, workspace.fixture.writes.get());
+    }
+
+    @Test
+    void conversationIdentityAndBrowserReplayStayOutOfTheModelContext() throws Exception {
+        var next = (ObjectNode) examples.get("continue").deepCopy();
+        next.set("history", request.get("history"));
+        var draft = SkillBuilderProposal.prepare(request, null).answer(INSTRUCTION, id()).path("document");
+        next.set("draft", draft);
+        var message = JSON.readTree(SkillBuilderProposal.prepare(next, null).context());
+        assertFalse(message.has("history"));
+        assertFalse(message.has("conversationId"));
+        assertEquals(next.get("input"), message.get("input"));
+        assertTrue(message.at("/draft/files/0/content").asText().contains("校验金额"));
+        for (String invalid : List.of("", "exec_123", "not-a-uuid")) {
+            var failure = assertThrows(Failure.class, () -> builder.generate(actor, id(),
+                    next.deepCopy().put("conversationId", invalid)));
+            assertEquals("INVALID_SKILL_BUILDER_REQUEST", failure.getMessage());
+        }
+        assertEquals(0, count.get());
     }
 
     @Test
@@ -146,6 +258,30 @@ class SkillBuilderApiTest {
                 {"reply":"替换","changes":{"files":[{"path":"assets/data.bin","content":"oops"}]}}
                 """);
         assertThrows(Failure.class, () -> builder.generate(actor, id(), request));
+    }
+
+    @Test
+    void explicitlyNamedFileAndRecentClarificationFitBeforeOlderTextAndUnrelatedFiles() throws Exception {
+        var draft = JSON.createObjectNode().put("name", "订单").put("description", "核验金额");
+        var script = "# " + "x".repeat(12_000);
+        draft.putArray("files").add(workspace.fixture.file("SKILL.md", "# 订单"))
+                .add(workspace.fixture.file("references/old.md", "x".repeat(22_000)))
+                .add(workspace.fixture.file("scripts/check.py", script));
+        request.set("draft", draft);
+        request.put("input", "只修改 scripts/check.py，使用前面给出的上限。");
+        var history = request.putArray("history");
+        for (int i = 0; i < 5; i++)
+            history.addObject().put("input", "a".repeat(4000)).put("reply", "b".repeat(4000));
+        var last = history.addObject().put("input", "上限是 100 元").put("reply", "要改哪份文件？");
+        var proposal = SkillBuilderProposal.prepare(request, null);
+        var supplied = JSON.readTree(proposal.context());
+        assertTrue(proposal.context().length() <= 32_768);
+        assertEquals(last, supplied.path("history").get(supplied.path("history").size() - 1));
+        assertEquals(script, supplied.at("/draft/files/2/content").textValue());
+        assertFalse(supplied.at("/draft/files/1").has("content"));
+        assertThrows(Failure.class, () -> proposal.answer("""
+                {"reply":"覆盖","changes":{"files":[{"path":"references/old.md","content":"x"}]}}
+                """, key));
     }
 
     @Test
@@ -250,7 +386,7 @@ class SkillBuilderApiTest {
 
     @Test
     void unknownDeliveryBlocksDuplicateDispatchAndMissingRuntimeFailsClosed() {
-        var lost = new SkillBuilderApi(workspace.api, (owner, id, prompt, context, token) -> {
+        var lost = service(workspace.api, (owner, id, prompt, context, token) -> {
             count.incrementAndGet();
             assertEquals("BUILDER_DELIVERY_RESULT_UNKNOWN", assertThrows(Failure.class,
                     () -> builder.generate(actor, key, request)).getMessage());
@@ -263,7 +399,7 @@ class SkillBuilderApiTest {
         assertEquals(409, assertThrows(Failure.class, () -> builder.result(actor, key)).status);
         assertEquals(404, assertThrows(Failure.class, () -> builder.result(actor, id())).status);
         assertEquals(1, count.get());
-        var isolated = new SkillBuilderApi(workspace.api,
+        var isolated = service(workspace.api,
                 SkillBuilderModel.agent(workspace.fixture.resources, null, true));
         assertEquals("BUILDER_SESSION_SANDBOX_UNAVAILABLE", assertThrows(Failure.class,
                 () -> isolated.generate(actor, id(), request)).getMessage());

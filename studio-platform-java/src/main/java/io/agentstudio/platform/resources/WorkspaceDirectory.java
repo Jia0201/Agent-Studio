@@ -14,6 +14,14 @@ import java.util.Map;
 public final class WorkspaceDirectory {
     record Page(long total, List<Map<String, Object>> items) {}
 
+    // Imported Skills can have a published head that predates the first editable draft.
+    static final String SKILL_PUBLICATION =
+            " LEFT JOIN studio_res_item_view pub ON r.kind='skill-workspace' AND pub.id=sk.skill_id"
+                    + " AND pub.kind='agent-resource' AND pub.tenant_id=r.tenant_id"
+                    + " AND pub.space_id=r.space_id AND pub.owner_id=r.owner_id AND pub.deleted=FALSE";
+    static final String SKILL_CREATED_AT =
+            "LEAST(r.created_at,COALESCE(pub.created_at,r.created_at)) AS skill_created_at";
+
     enum Directory {
         SKILLS("studio_skill_detail sk", "sk",
                 "sk.skill_id,sk.skill_name,sk.summary_text,"
@@ -49,14 +57,17 @@ public final class WorkspaceDirectory {
                 " FROM ("
                         + authority
                         + ") sc LEFT JOIN (studio_res_item_view r JOIN studio_res_version_view v"
-                        + " ON v.resource_id=r.id AND v.revision=r.revision JOIN " + directory.relation + ") ON"
+                        + " ON v.resource_id=r.id AND v.revision=r.revision JOIN " + directory.relation
+                        + (directory == Directory.SKILLS ? SKILL_PUBLICATION : "") + ") ON"
                         + " r.tenant_id=sc.tenant_id AND r.space_id=sc.space_id AND"
                         + " r.owner_id=sc.user_id AND r.deleted=FALSE AND "
                         + filter;
         args.addAll(filters);
 
         String sql = "SELECT sc.last_seen,r.id,r.kind,r.revision," + directory.columns
-                + ",v.created_at,COUNT(r.id) OVER () AS total" + from + " ORDER BY " + order + ",r.id";
+                + "," + (directory == Directory.SKILLS
+                        ? SKILL_CREATED_AT : "v.created_at,r.created_at AS resource_created_at")
+                + ",COUNT(r.id) OVER () AS total" + from + " ORDER BY " + order + ",r.id";
         long offset = Math.multiplyExact((long) page - 1, size);
         var result = directory == Directory.MCP
                 ? PlatformOrm.documentPage(c, sql, args, offset, size)

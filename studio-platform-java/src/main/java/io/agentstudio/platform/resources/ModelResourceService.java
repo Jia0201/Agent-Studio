@@ -35,6 +35,13 @@ final class ModelResourceService {
                 && left.getPort() == right.getPort();
     }
 
+    private static boolean sameChatRoute(JsonNode before, JsonNode after) {
+        for (String field : List.of("adapter", "addressMode", "baseUrlOverride", "requestUrl")) {
+            if (!before.path(field).equals(after.path(field))) return false;
+        }
+        return true;
+    }
+
     JsonNode provider(Accounts.Actor a, String id, JsonNode input) throws Exception {
         resources.validate("provider", input);
         resources.modelEndpoint(input.path("baseUrl").asText());
@@ -334,6 +341,7 @@ final class ModelResourceService {
                 input,
                 "name",
                 "model",
+                "contextWindow",
                 "protocol",
                 "baseUrl",
                 "apiKey",
@@ -380,6 +388,7 @@ final class ModelResourceService {
                             input.has("parameters") && input.path("parameters").isObject()
                                     ? input.path("parameters").deepCopy()
                                     : ConfigurationStore.JSON.createObjectNode());
+                    if (input.hasNonNull("contextWindow")) config.set("contextWindow", input.get("contextWindow"));
                     config.set(
                             "endpointConfig",
                             input.has("endpointConfig") && input.path("endpointConfig").isObject()
@@ -408,6 +417,7 @@ final class ModelResourceService {
                 input,
                 "name",
                 "model",
+                "contextWindow",
                 "protocol",
                 "baseUrl",
                 "apiKey",
@@ -550,6 +560,13 @@ final class ModelResourceService {
                                         : ConfigurationStore.JSON.createObjectNode();
                     }
                     config.set("endpointConfig", nextEndpointConfig);
+                    boolean identityUnchanged = !endpointChanged && modelName.equals(oldModelId);
+                    // An omitted field preserves capacity on the same route only. Explicit null clears it.
+                    if (input.hasNonNull("contextWindow")) config.set("contextWindow", input.get("contextWindow"));
+                    else if (!input.has("contextWindow") && identityUnchanged
+                            && sameChatRoute(oldConfig.at("/endpointConfig/chat"), nextEndpointConfig.path("chat"))
+                            && oldConfig.hasNonNull("contextWindow"))
+                        config.set("contextWindow", oldConfig.get("contextWindow"));
                     resources.validate("deployment", config);
                     validateEndpoints(config);
 
@@ -560,7 +577,6 @@ final class ModelResourceService {
                                     .put("providerId", activeProviderId)
                                     .put("credentialId", activeCredId)
                                     .put("enabled", true);
-                    boolean identityUnchanged = !endpointChanged && modelName.equals(oldModelId);
                     for (String preserve : List.of("personalDefaults", "definitionVersion")) {
                         if (old.has(preserve)) body.set(preserve, old.get(preserve).deepCopy());
                     }

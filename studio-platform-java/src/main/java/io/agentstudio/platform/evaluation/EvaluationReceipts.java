@@ -72,6 +72,19 @@ final class EvaluationReceipts {
         });
     }
 
+    void progress(Key k, String digest, int completed, int total) throws Exception {
+        var state = status(k, "running").put("instance", instance)
+                .put("completed_cases", completed).put("total_cases", total);
+        resources.db.tx(c -> {
+            if (update(c, """
+                    UPDATE studio_biz_request_view SET response_json=?
+                    WHERE actor_id=? AND scope_id=? AND request_key=? AND digest=?
+                    """, document(c, json(state)), k.actor().userId(), k.scope(), k.key(), digest) != 1)
+                throw fail(409, "EVALUATION_RESULT_UNKNOWN");
+            return null;
+        });
+    }
+
     void finish(Key k, String digest, ObjectNode saved) throws Exception {
         boolean generated = k.action().equals("generation") && saved.has("items");
         var record = generated ? JSON.createObjectNode()

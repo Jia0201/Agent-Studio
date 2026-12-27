@@ -144,6 +144,60 @@
           "headers": {
             "X-DashScope-Async": "enable"
           }
+        },
+        {
+          "id": "embedding",
+          "protocol": "openai",
+          "requestUrl": "https://{workspaceId}.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/embeddings",
+          "sources": [
+            "https://help.aliyun.com/zh/model-studio/embedding-interfaces-compatible-with-openai/"
+          ],
+          "method": "POST",
+          "operations": [
+            "embedding"
+          ],
+          "auth": "bearer",
+          "mode": "sync",
+          "wireFormat": "openai-embedding",
+          "adapter": "openai",
+          "runtimeStatus": "implemented-unverified",
+          "notes": []
+        },
+        {
+          "id": "multimodal-embedding",
+          "protocol": "openai",
+          "requestUrl": "https://{workspaceId}.cn-beijing.maas.aliyuncs.com/api/v1/services/embeddings/multimodal-embedding/multimodal-embedding",
+          "sources": [
+            "https://help.aliyun.com/zh/model-studio/multimodal-embedding-api-reference"
+          ],
+          "method": "POST",
+          "operations": [
+            "embedding"
+          ],
+          "auth": "bearer",
+          "mode": "sync",
+          "wireFormat": "dashscope-multimodal-embedding",
+          "adapter": "openai",
+          "runtimeStatus": "implemented-unverified",
+          "notes": []
+        },
+        {
+          "id": "rerank",
+          "protocol": "openai",
+          "requestUrl": "https://{workspaceId}.cn-beijing.maas.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank",
+          "sources": [
+            "https://help.aliyun.com/zh/model-studio/text-rerank-api"
+          ],
+          "method": "POST",
+          "operations": [
+            "rerank"
+          ],
+          "auth": "bearer",
+          "mode": "sync",
+          "wireFormat": "dashscope-rerank",
+          "adapter": "cohere",
+          "runtimeStatus": "implemented-unverified",
+          "notes": []
         }
       ],
       "models": [
@@ -1350,6 +1404,24 @@
           "runtimeStatus": "needs-adapter",
           "notes": [],
           "statusUrlTemplate": "https://open.bigmodel.cn/api/paas/v4/async-result/{taskId}"
+        },
+        {
+          "id": "embedding",
+          "protocol": "openai",
+          "requestUrl": "https://open.bigmodel.cn/api/paas/v4/embeddings",
+          "sources": [
+            "https://docs.bigmodel.cn/api-reference/模型-api/文本嵌入"
+          ],
+          "method": "POST",
+          "operations": [
+            "embedding"
+          ],
+          "auth": "bearer",
+          "mode": "sync",
+          "wireFormat": "openai-embedding",
+          "adapter": "openai",
+          "runtimeStatus": "implemented-unverified",
+          "notes": []
         }
       ],
       "models": [
@@ -2169,6 +2241,60 @@
           "adapter": "openai",
           "runtimeStatus": "implemented-unverified",
           "notes": []
+        },
+        {
+          "id": "embedding",
+          "protocol": "openai",
+          "requestUrl": "https://api.openai.com/v1/embeddings",
+          "sources": [
+            "https://platform.openai.com/docs/api-reference/embeddings/create"
+          ],
+          "method": "POST",
+          "operations": [
+            "embedding"
+          ],
+          "auth": "bearer",
+          "mode": "sync",
+          "wireFormat": "openai-embedding",
+          "adapter": "openai",
+          "runtimeStatus": "implemented-unverified",
+          "notes": []
+        },
+        {
+          "id": "tts",
+          "protocol": "openai",
+          "requestUrl": "https://api.openai.com/v1/audio/speech",
+          "sources": [
+            "https://platform.openai.com/docs/api-reference/audio/createSpeech"
+          ],
+          "method": "POST",
+          "operations": [
+            "tts"
+          ],
+          "auth": "bearer",
+          "mode": "sync",
+          "wireFormat": "openai-tts",
+          "adapter": "openai",
+          "runtimeStatus": "implemented-unverified",
+          "notes": []
+        },
+        {
+          "id": "asr",
+          "protocol": "openai",
+          "requestUrl": "https://api.openai.com/v1/audio/transcriptions",
+          "sources": [
+            "https://platform.openai.com/docs/api-reference/audio/createTranscription"
+          ],
+          "method": "POST",
+          "operations": [
+            "asr"
+          ],
+          "auth": "bearer",
+          "mode": "sync",
+          "wireFormat": "openai-asr",
+          "adapter": "openai",
+          "runtimeStatus": "implemented-unverified",
+          "notes": []
         }
       ],
       "models": [
@@ -2814,6 +2940,24 @@
             "operationName 是服务返回的资源路径，不是普通 taskId；必须限制目标域名和路径，不能直接抓取任意 URL。"
           ],
           "statusUrlTemplate": "https://generativelanguage.googleapis.com/v1beta/{operationName}"
+        },
+        {
+          "id": "embedding",
+          "protocol": "openai",
+          "requestUrl": "https://generativelanguage.googleapis.com/v1beta/openai/embeddings",
+          "sources": [
+            "https://ai.google.dev/gemini-api/docs/openai"
+          ],
+          "method": "POST",
+          "operations": [
+            "embedding"
+          ],
+          "auth": "bearer",
+          "mode": "sync",
+          "wireFormat": "openai-embedding",
+          "adapter": "openai",
+          "runtimeStatus": "implemented-unverified",
+          "notes": []
         }
       ],
       "models": [

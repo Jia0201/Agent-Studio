@@ -31,7 +31,8 @@ class PythonAnalysisTest {
     JsonNode saved;
     ObjectNode config;
     JsonNode captured;
-    boolean offline;
+    boolean offline, scriptFailed;
+    String export = "summary.txt";
 
     final SkillExecution.Sandbox node = new SkillExecution.Sandbox() {
         public String execute(JsonNode spec) throws Exception {
@@ -41,10 +42,18 @@ class PythonAnalysisTest {
             return "controlled-private-output";
         }
 
+        public JsonNode program(JsonNode spec) throws Exception {
+            if (scriptFailed) {
+                execute(spec);
+                return JSON.createObjectNode().put("error", "FILE_NOT_FOUND").put("line", 4);
+            }
+            return SkillExecution.Sandbox.super.program(spec);
+        }
+
         public JsonNode executeWithFiles(JsonNode spec) throws Exception {
             var result = JSON.createObjectNode().put("output", execute(spec));
             var item = result.putArray("artifacts").addObject();
-            item.put("name", "summary.txt").put("size", 1).put("contentBase64", "NQ==")
+            item.put("name", export).put("size", 1).put("contentBase64", "NQ==")
                     .put("sha256", hash("5"));
             return result;
         }
@@ -120,6 +129,45 @@ class PythonAnalysisTest {
     private void denied(JsonNode request) {
         assertThrows(ConfigurationStore.Failure.class, () -> python.execute(request));
         assertEquals(0, attempts.get());
+    }
+
+    @Test void publishedGrantPinsRevisionLanguageAndSessionButNotTheDebugOrigin() throws Exception {
+        var definition = (ObjectNode) saved.path("definition").deepCopy();
+        definition.putObject("sandbox").put("workspace",true).put("read",true).put("write",true)
+                .put("skills",false).put("mode","full").putArray("languages").add("shell").add("java");
+        saved = new ConfigurationStore(fixture.db.source).save(owner, null, null, "published_code", definition);
+        fixture.db.tx(c -> update(c, "UPDATE studio_agent_session_view SET agent_id=? WHERE session_id=?",
+                saved.path("id").asText(), session));
+        fixture.db.tx(c -> update(c, "DELETE FROM studio_agent_delivery_view WHERE session_id=?", session));
+        config.putObject("languagePolicies").set("shell", fixture.policy.get("id"));
+        config.put("maxScriptMode","confirm");
+        python = new PythonAnalysis(fixture.resources, new SkillScripts(config), node);
+        var permit = python.published(owner, saved);
+        assertNotNull(permit);
+        permit.requireCurrent(owner, fixture.db);
+        var turn = JSON.createObjectNode();
+        var stored = JSON.createObjectNode();
+        var link = JSON.createObjectNode().put("configurationRevision","1").set("agentId",saved.get("id"));
+        permit.bind(link, key, turn, stored.putObject("studio"));
+        assertEquals("confirm", turn.at("/scriptContext/mode").asText());
+        assertEquals(JSON.readTree("[\"shell\"]"), turn.at("/scriptContext/languages"));
+        record(key, permit.requestHash(hash("published")), stored);
+        String run = turn.at("/scriptContext/grantId").asText();
+        var request = JSON.createObjectNode().put("tenantId", owner.tenantId()).put("workspaceId", owner.workspaceId())
+                .put("userId", owner.userId()).put("officialRuntimeSessionId", official).put("requestKey", key)
+                .put("runId", run).put("grantId", run).put("operationId", run).put("code","echo ok").put("language","shell");
+        denied(request);
+        String approval = id();
+        request.put("approvalId", approval);
+        record("decision:" + approval, hash("tool:" + run + ":" + approval + ":true"),
+                JSON.createObjectNode().put("inputSha256", hash("studio_shell\0echo ok"))
+                        .put("expiresAt", System.currentTimeMillis() + 60000));
+        denied(request.deepCopy().put("language","java"));
+        denied(request.deepCopy().put("code","echo changed"));
+        python.execute(request);
+        assertEquals("main.sh", captured.path("entrypoint").asText());
+        assertTrue(captured.path("workspaceKey").asText().matches("[a-f0-9]{64}"));
+        assertEquals(1, attempts.get());
     }
 
     private void saveTeam() throws Exception {
@@ -397,6 +445,54 @@ class PythonAnalysisTest {
                  WHERE session_id=? AND request_key='origin:python_debug'
                 """,session));
         denied(request);
+    }
+
+    @Test void orderedStepsHaveIndependentReceiptsAndKeepEarlierDownloads() throws Exception {
+        var first = grant("auto", true).put("step", 1);
+        var second = first.deepCopy().put("step", 2).put("operationId", id()).put("code", "print(42)");
+        denied(second);
+        denied(first.deepCopy().put("step", 0));
+        denied(first.deepCopy().put("step", 7));
+        denied(first.deepCopy().put("step", 1.5));
+        var result = python.execute(first);
+        assertEquals(result, python.execute(first));
+        assertEquals("summary.txt", result.at("/artifacts/0/name").textValue());
+        export = "later.txt";
+        var next = python.execute(second);
+        assertEquals(second.get("operationId"), next.get("operationId"));
+        assertEquals("later.txt", next.at("/artifacts/0/name").textValue());
+        assertEquals(next, python.execute(second));
+        assertEquals(result, python.execute(first));
+        assertThrows(ConfigurationStore.Failure.class, () -> python.execute(second.deepCopy().put("operationId",id())));
+        assertThrows(ConfigurationStore.Failure.class, () -> python.execute(second.deepCopy().put("step",3)));
+        assertThrows(ConfigurationStore.Failure.class, () -> python.execute(second.deepCopy().put("code","print(2)")));
+        assertEquals(2, attempts.get());
+    }
+
+    @Test void eachStepRequiresFreshApprovalEvenForIdenticalSource() throws Exception {
+        var first = grant("confirm", false).put("step", 1);
+        decision(first, true);
+        scriptFailed = true;
+        var failure = python.execute(first);
+        assertEquals("FILE_NOT_FOUND", failure.path("error").textValue());
+        assertEquals(failure, python.execute(first));
+        var next = first.deepCopy().put("step", 2).put("operationId", id());
+        assertThrows(ConfigurationStore.Failure.class, () -> python.execute(next));
+        decision(next, true);
+        scriptFailed = false;
+        assertEquals("controlled-private-output", python.execute(next).path("output").textValue());
+        assertEquals(2, attempts.get());
+    }
+
+    @Test void unknownStepCannotBeSkippedOrReplayed() throws Exception {
+        var first = grant("full", false).put("step", 1);
+        offline = true;
+        assertThrows(ConfigurationStore.Failure.class, () -> python.execute(first));
+        offline = false;
+        assertThrows(ConfigurationStore.Failure.class, () -> python.execute(first));
+        assertThrows(ConfigurationStore.Failure.class, () -> python.execute(first.deepCopy()
+                .put("step",2).put("operationId",id())));
+        assertEquals(1, attempts.get());
     }
 
     @Test void fullIsStillSandboxedAndTransportFailureNeverReplays() throws Exception {

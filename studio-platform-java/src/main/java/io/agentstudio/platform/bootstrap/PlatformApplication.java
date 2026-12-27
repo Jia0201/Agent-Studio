@@ -3,11 +3,14 @@ package io.agentstudio.platform.bootstrap;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.zaxxer.hikari.HikariDataSource;
 
+import io.agentstudio.contracts.model.GatewayEndpoint;
+import io.agentstudio.contracts.model.ModelGatewayFactory;
 import io.agentstudio.platform.commons.concurrent.StudioExecutors;
 import io.agentstudio.platform.commons.logging.JdbcTiming;
 import io.agentstudio.platform.compilation.DefinitionCompiler;
 import io.agentstudio.platform.config.DeploymentSecurity;
 import io.agentstudio.platform.config.EvaluationConfiguration;
+import io.agentstudio.platform.config.GatewaySocketSettings;
 import io.agentstudio.platform.config.PlatformConfiguration;
 import io.agentstudio.platform.config.PlatformSettings;
 import io.agentstudio.platform.context.WorkspacePrincipal;
@@ -19,6 +22,7 @@ import io.agentstudio.platform.execution.OfficialRunExport;
 import io.agentstudio.platform.execution.OfficialServiceClient;
 import io.agentstudio.platform.http.PlatformServer;
 import io.agentstudio.platform.http.WorkbenchApi;
+import io.agentstudio.platform.knowledge.KnowledgeService;
 import io.agentstudio.platform.migration.PlatformMaintenance;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 import io.agentstudio.platform.persistence.Jdbc;
@@ -53,7 +57,7 @@ import org.springframework.transaction.annotation.EnableTransactionManagement;
 import java.net.URI;
 import java.util.*;
 
-/** Spring owns application lifetimes. The existing HTTP transport is the only listener. */
+/** Spring owns application lifetimes. The model gateway has a separate loopback listener. */
 @SpringBootApplication(proxyBeanMethods = false)
 @EnableAspectJAutoProxy(proxyTargetClass = true)
 @EnableTransactionManagement
@@ -223,6 +227,34 @@ public class PlatformApplication {
                 config.origins().sessionMode());
     }
 
+    @Bean(destroyMethod = "close")
+    AutoCloseable modelGateway(PlatformConfiguration config, Optional<Resources> resources) throws Exception {
+        if (resources.isEmpty()) return null;
+        var secret = GatewayEndpoint.serviceToken();
+        if (secret == null && !config.production()) return null;
+        int port = Integer.parseInt(config.configured(GatewayEndpoint.PORT_ENV));
+        if (port != GatewayEndpoint.port())
+            throw new IllegalArgumentException("Set STUDIO_MODEL_GATEWAY_PORT consistently for all services");
+        var listener = new ModelGatewayFactory.Listener(port,
+                Integer.parseInt(config.configured("STUDIO_MODEL_GATEWAY_THREADS")),
+                Integer.parseInt(config.configured("STUDIO_MODEL_GATEWAY_QUEUE")),
+                Integer.parseInt(config.configured("STUDIO_MODEL_GATEWAY_KEEPALIVE_SECONDS")),
+                Integer.parseInt(config.configured("STUDIO_MODEL_GATEWAY_MAX_REQUEST_BYTES")));
+        var model = resources.get();
+        model.gatewayTraffic.settings(null);
+        var approved = new HashSet<>(model.testEndpoints);
+        String endpoints = config.value("STUDIO_MODEL_ALLOWED_ENDPOINTS");
+        if (endpoints != null) {
+            for (var endpoint : endpoints.split(",")) approved.add(endpoint.strip());
+        }
+        var server = ModelGatewayFactory.installed().listen(listener, secret,
+                model.gatewayTraffic, approved, DeploymentSecurity.modelOrigins(config));
+        return () -> {
+            io.agentstudio.contracts.model.GatewayInterceptor.SHARED.close();
+            server.close();
+        };
+    }
+
     @Bean
     DefinitionCompiler definitionCompiler(
             PlatformConfiguration config, Inputs inputs, Optional<Resources> resources)
@@ -270,6 +302,7 @@ public class PlatformApplication {
             Optional<WorkbenchApi> workbenchApi,
             Optional<SessionFiles> sessionFiles,
             Optional<InternalSkillAccess> skillAccess,
+            Optional<KnowledgeService> knowledge,
             StudioExecutors pools)
             throws Exception {
         // Validate internal access configuration before binding a socket.
@@ -294,6 +327,7 @@ public class PlatformApplication {
         if (access != null) server.modelCredentials(access.knowledge(execution.orElse(null))
                 .sessionFiles(sessionFiles.orElse(null)));
         skillAccess.ifPresent(server::skillExecution);
+        knowledge.map(KnowledgeService::client).ifPresent(server::knowledgeCallbacks);
         return server;
     }
 
@@ -385,11 +419,12 @@ public class PlatformApplication {
                                 config.officialClientMaxScopes(),
                                 config.origins())
                         .dynamicScopes(config.officialDynamicTenant())
+                        .eventSettings(GatewaySocketSettings.from(config))
                         .runtime(
                                 URI.create(integration.path("runtimeBaseUrl").asText()),
                                 integration.path("internalToken").asText());
         var links = new ExecutionLinks(db, store, compiler, official);
-        // Prepare the pinned revision on debug/session open. Draft saves do not register a runtime.
+        // WorkbenchConfiguration queues complete revisions after commit. Session open remains authoritative.
         if (config.enabled("STUDIO_FIXED_MEMORY_ENABLED") && !config.origins().scopedSessions())
             links.memoryProjection(new OfficialMemoryProjection(db, official));
         return links;

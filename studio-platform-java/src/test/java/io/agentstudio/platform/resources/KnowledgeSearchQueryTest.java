@@ -19,7 +19,7 @@ class KnowledgeSearchQueryTest {
     @Test void eightLibrariesShareOneFreshScopeQueryAndOneHydrationBatch() throws Exception {
         var fixture = new SkillPackagesApiTest();
         fixture.setup();
-        var service = new KnowledgeService(fixture.resources, fixture.api.blobs, null);
+        var service = KnowledgePeer.create(fixture.resources, fixture.api.blobs, null);
         var actor = fixture.actor;
         var owner = actor.principal();
         var pins = JSON.createArrayNode();

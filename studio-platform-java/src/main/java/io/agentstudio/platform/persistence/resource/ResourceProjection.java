@@ -231,7 +231,9 @@ public final class ResourceProjection {
         home.summaryText = text(document, "description");
         home.inputPlaceholder = text(document, "inputPlaceholder");
         home.isHistoryVisible = flag(document, "showHistory");
-        home.isAttachmentVisible = flag(document, "showAttachments");
+        // Legacy snapshots always exposed the picker despite storing a fixed false.
+        var attachments = flag(document, "showAttachments");
+        home.isAttachmentVisible = !document.has("inputsVersion") ? Boolean.TRUE : attachments;
         home.isVoiceVisible = flag(document, "showVoice");
         rows.add(home);
         int ordinal = 0;

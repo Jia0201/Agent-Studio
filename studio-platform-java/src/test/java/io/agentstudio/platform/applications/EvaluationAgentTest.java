@@ -3,7 +3,6 @@ package io.agentstudio.platform.applications;
 import static io.agentstudio.platform.persistence.ConfigurationStore.JSON;
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import io.agentstudio.platform.execution.BuilderRuntime.Result;
@@ -63,97 +62,90 @@ class EvaluationAgentTest {
                 () -> EvaluationAgent.transcript(run, JSON.createArrayNode(), 10)).getMessage());
     }
 
-    private static final class ManagedTurn {
-        final ObjectNode link = JSON.createObjectNode().put("runner", "managed").put("officialChatId", "chat")
-                .put("officialSessionId", "control").put("officialRuntimeSessionId", "runtime");
-        final ObjectNode receipt = JSON.createObjectNode().put("chatId", "chat").put("status", "running")
-                .put("sessionId", "control").put("runtimeSessionId", "runtime")
-                .put("inputEventSeq", "1").put("inputEventId", "evt_1");
-        final ArrayNode events = JSON.createArrayNode();
-
-        ManagedTurn() {
-            receipt.putObject("studio").put("requestKey", "trial").put("beforeSequence", "0");
-            event("user.message").put("text", "question");
-            event("session.status_running").put("status", "running");
-            var error = event("session.error").putObject("error").put("code", "turn_failed")
-                    .put("type", "api_error").put("message", "internal detail")
-                    .put("session_id", "runtime").put("retry_status", "not_retrying");
-            event("session.status_terminated").put("status", "terminated")
-                    .putObject("stopReason").set("error", error.deepCopy());
+    @Test
+    void bothEvaluationPathsReadToolNamesOnlyFromTheAcknowledgedRun() {
+        var run = JSON.createObjectNode().put("id", "target").put("status", "succeeded");
+        run.putObject("result").put("text", "ok");
+        var events = JSON.createArrayNode();
+        events.addObject().put("seq", 1).put("type", "session.run_started").putObject("payload").put("run_id", "target");
+        events.addObject().put("seq", 2).put("type", "tool.call").put("source", "member_shipping")
+                .putObject("payload").put("toolName", "load_skill_through_path")
+                .putObject("arguments").put("input", "excluded");
+        events.addObject().put("seq", 3).put("type", "tool.result").putObject("payload").put("output", "excluded");
+        events.addObject().put("seq", 4).put("type", "agent.tool_use").putObject("payload").put("name", "lookup");
+        events.addObject().put("seq", 5).put("type", "tool.call").putObject("payload")
+                .put("name", "lookup").put("toolName", "lookup");
+        events.addObject().put("seq", 6).put("type", "tool.call").putObject("payload")
+                .put("run_id", "other").put("toolName", "foreign");
+        var calls = EvaluationAgent.transcript(run, events, 1).path("tool_calls");
+        assertEquals(List.of("load_skill_through_path", "lookup", "lookup"), calls.findValuesAsText("name"));
+        for (var call : calls) {
+            assertEquals("observed", call.path("status").asText());
+            assertEquals(JSON.createObjectNode(), call.get("arguments"));
         }
+        var test = JSON.createObjectNode();
+        test.putArray("mustCall").add("load_skill_through_path").add("lookup");
+        test.putArray("mustNotCall").add("foreign");
+        var projection = AgentBatchResult.project(test, run, events);
+        assertEquals("passed", projection.path("status").asText());
+        assertEquals(2, projection.path("observedToolNames").size());
+        assertFalse(projection.toString().contains("excluded"));
+        test.withArray("mustNotCall").add("load_skill_through_path");
+        assertEquals("failed", AgentBatchResult.project(test, run, events).path("status").asText());
+    }
 
-        ObjectNode event(String type) {
-            String seq = Integer.toString(events.size() + 1);
-            return events.addObject().put("type", type).put("seq", seq).put("id", "evt_" + seq)
-                    .put("sessionId", "runtime").putObject("payload");
-        }
-
-        void check() {
-            EvaluationAgent.checkManagedStartupFailure(link, receipt, "trial", "question", events);
+    @Test
+    void incompleteOrConflictingNamesCannotProvideToolEvidence() {
+        var run = JSON.createObjectNode().put("id", "target").put("status", "succeeded");
+        run.putObject("result").put("text", "ok");
+        var test = JSON.createObjectNode();
+        test.putArray("mustNotCall").add("forbidden");
+        for (var payload : List.of(JSON.createObjectNode(), JSON.createObjectNode().put("toolName", " "),
+                JSON.createObjectNode().put("name", 9), JSON.createObjectNode().put("toolName", true),
+                JSON.createObjectNode().put("toolName", "n".repeat(257)),
+                JSON.createObjectNode().put("toolName", "allowed").putNull("name"),
+                JSON.createObjectNode().put("toolName", "").put("name", "allowed"),
+                JSON.createObjectNode().put("toolName", "forbidden").put("name", "allowed"))) {
+            var events = JSON.createArrayNode();
+            events.addObject().put("seq", 1).put("type", "session.run_started").putObject("payload").put("run_id", "target");
+            events.addObject().put("seq", 2).put("type", "tool.call").set("payload", payload);
+            assertEquals("EVALUATION_TARGET_FAILED", assertThrows(Failure.class,
+                    () -> EvaluationAgent.transcript(run, events, 1)).getMessage());
+            assertEquals("observation_unavailable", AgentBatchResult.project(test, run, events).path("status").asText());
         }
     }
 
     @Test
-    void managedModelSetupFailureBeforeRunStartedReturnsOnlyThePublicFailure() {
-        var turn = new ManagedTurn();
-        var failure = assertThrows(Failure.class, turn::check);
-        assertEquals(422, failure.status);
-        assertEquals("EVALUATION_TARGET_FAILED", failure.getMessage());
-    }
+    void onlyTheAcknowledgedTurnCanProvideAnAnswer() {
+        var link = JSON.createObjectNode().put("id", "session");
+        var version = JSON.createObjectNode();
+        version.putObject("definition").putObject("presentation").put("versionId", "version");
+        var receipt = JSON.createObjectNode().put("runId", "run").put("inputEventSeq", "8");
+        receipt.putObject("studio").put("requestKey", "trial").put("beforeSequence", "7");
+        var events = JSON.createArrayNode();
+        events.addObject().put("seq", 8).put("type", "user.message").putObject("payload")
+                .put("text", "question").put("run_id", "run");
+        events.addObject().put("seq", 9).put("type", "session.run_started").putObject("payload").put("run_id", "run");
+        events.addObject().put("seq", 10).put("type", "agent.message").putObject("payload")
+                .put("text", "answer").put("run_id", "run");
+        events.addObject().put("seq", 11).put("type", "session.status_idle").putObject("payload").put("run_id", "run");
+        var run = EvaluationTarget.acknowledgedTarget(link, version, receipt, "trial", events);
+        assertEquals("answer", EvaluationAgent.transcript(run, events, 10).get("output_text").asText());
 
-    @Test
-    void preRunFailureRequiresThisManagedChatAndTheExactAcknowledgedInput() {
-        for (var field : List.of("chatId", "sessionId", "runtimeSessionId", "inputEventSeq", "inputEventId")) {
-            var turn = new ManagedTurn();
-            turn.receipt.put(field, "other");
-            assertDoesNotThrow(turn::check, field);
-            turn.receipt.remove(field);
-            assertDoesNotThrow(turn::check, field);
+        for (var invalid : List.of(receipt.deepCopy().put("runId", "other"),
+                receipt.deepCopy().put("inputEventSeq", "1"), receipt.deepCopy().putNull("studio"))) {
+            assertEquals("EVALUATION_RESULT_UNKNOWN", assertThrows(Failure.class,
+                    () -> EvaluationTarget.acknowledgedTarget(link, version, invalid, "trial", events)).getMessage());
         }
-        var turn = new ManagedTurn();
-        turn.link.remove("runner");
-        assertDoesNotThrow(turn::check);
-        turn = new ManagedTurn();
-        turn.receipt.put("runId", "already-admitted");
-        assertDoesNotThrow(turn::check);
-        turn = new ManagedTurn();
-        ((ObjectNode) turn.receipt.get("studio")).put("requestKey", "other");
-        assertDoesNotThrow(turn::check);
-        turn = new ManagedTurn();
-        ((ObjectNode) turn.receipt.get("studio")).put("beforeSequence", "5");
-        assertDoesNotThrow(turn::check);
-    }
-
-    @Test
-    void missingOrAmbiguousManagedEventsNeverProvePreRunFailure() {
-        for (int i = 0; i < 4; i++) {
-            var turn = new ManagedTurn();
-            turn.events.remove(i);
-            assertDoesNotThrow(turn::check);
+        for (var event : events) EvaluationTarget.verifyEvent(link, version, receipt, event);
+        for (String field : List.of("runId", "run_id", "sessionId", "application_version_id")) {
+            var conflicting = (ObjectNode) events.get(2).deepCopy();
+            if (field.equals("application_version_id")) ((ObjectNode) conflicting.get("payload")).put(field, "other");
+            else conflicting.put(field, "other");
+            assertEquals("EVALUATION_RESULT_UNKNOWN", assertThrows(Failure.class,
+                    () -> EvaluationTarget.verifyEvent(link, version, receipt, conflicting)).getMessage());
         }
-        var turn = new ManagedTurn();
-        turn.event("session.run_started").put("run_id", "another-run");
-        assertDoesNotThrow(turn::check);
-        turn = new ManagedTurn();
-        ((ObjectNode) turn.events.get(2)).put("id", "evt_1");
-        assertDoesNotThrow(turn::check);
-        turn = new ManagedTurn();
-        ((ObjectNode) turn.events.get(3)).put("seq", "5");
-        assertDoesNotThrow(turn::check);
-        turn = new ManagedTurn();
-        ((ObjectNode) turn.events.get(2)).put("source", "child");
-        assertDoesNotThrow(turn::check);
-        turn = new ManagedTurn();
-        ((ObjectNode) turn.events.get(3)).put("sessionId", "other");
-        assertDoesNotThrow(turn::check);
-        turn = new ManagedTurn();
-        ((ObjectNode) turn.events.at("/0/payload")).put("text", "other");
-        assertDoesNotThrow(turn::check);
-        turn = new ManagedTurn();
-        ((ObjectNode) turn.events.at("/1/payload")).put("run_id", "started");
-        assertDoesNotThrow(turn::check);
-        turn = new ManagedTurn();
-        ((ObjectNode) turn.events.at("/3/payload/stopReason/error")).put("code", "unrelated");
-        assertDoesNotThrow(turn::check);
+        events.add(events.get(1));
+        assertThrows(Failure.class, () -> EvaluationTarget.acknowledgedTarget(link, version, receipt, "trial", events));
     }
 }

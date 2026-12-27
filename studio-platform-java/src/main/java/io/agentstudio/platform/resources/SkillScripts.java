@@ -26,6 +26,8 @@ public final class SkillScripts {
     private final Map<String, JsonNode> policies = new LinkedHashMap<>();
     private final Set<Approval> approvals = new HashSet<>();
     private final Set<DraftGrant> draftGrants = new HashSet<>();
+    private final Map<String, JsonNode> programs = new LinkedHashMap<>();
+    private final String maxMode;
     private final Map<WorkspacePrincipal, JsonNode> pythonPolicies = new HashMap<>();
     private final JsonNode defaultSandbox;
     private final boolean local;
@@ -60,7 +62,8 @@ public final class SkillScripts {
         if (!mode.scoped()) throw new IllegalArgumentException("Skill scripts require a scoped gateway");
         this.mode = mode;
         this.local = local;
-        fields(configuration, "policies", "approvals", "pythonGrants", "draftGrants", "defaultSandboxPolicyId");
+        fields(configuration, "policies", "approvals", "pythonGrants", "draftGrants", "defaultSandboxPolicyId",
+                "languagePolicies", "maxScriptMode");
         if (!configuration.path("policies").isArray()
                 || (configuration.has("approvals") && !configuration.get("approvals").isArray()))
             throw fail(400, "INVALID_SANDBOX_CONFIGURATION");
@@ -81,6 +84,22 @@ public final class SkillScripts {
         if (configuration.has("defaultSandboxPolicyId") && (defaultSandbox == null
                 || defaultSandbox.at("/network/maxRequests").asInt() != 0))
             throw fail(400, "INVALID_SANDBOX_POLICY");
+        maxMode = configuration.path("maxScriptMode").asText("full");
+        if (!List.of("disabled","confirm","auto","full").contains(maxMode) ||
+                configuration.has("maxScriptMode") && !configuration.get("maxScriptMode").isTextual())
+            throw fail(400, "INVALID_SANDBOX_CONFIGURATION");
+        if (configuration.has("languagePolicies")) {
+            var ids = configuration.get("languagePolicies");
+            if (!ids.isObject()) throw fail(400, "INVALID_SANDBOX_CONFIGURATION");
+            fields(ids, "python", "node", "java", "shell");
+            for (var name : List.of("python","node","java","shell")) {
+                if (!ids.has(name)) continue;
+                var approved = policies.get(ids.get(name).textValue());
+                if (approved == null || approved.at("/network/maxRequests").asInt(-1) != 0
+                        || programs.containsValue(approved)) throw fail(400, "INVALID_SANDBOX_POLICY");
+                programs.put(name, approved);
+            }
+        }
         // Old grants still apply to explicitly restricted, non-default environments.
         if (configuration.has("draftGrants") && !configuration.get("draftGrants").isArray())
             throw fail(400, "INVALID_DRAFT_GRANT");
@@ -136,6 +155,19 @@ public final class SkillScripts {
     /** Materialize only the environment, never grants, credentials or package data.
      * Preserve existing ids and digests in the original workspace. */
     private JsonNode sandbox(WorkspacePrincipal owner) {
+        return materialize(owner, defaultSandbox);
+    }
+
+    String limit(String mode) {
+        var order = List.of("disabled", "confirm", "auto", "full");
+        return order.indexOf(mode) > order.indexOf(maxMode) ? maxMode : mode;
+    }
+
+    JsonNode program(WorkspacePrincipal owner, String language) {
+        return materialize(owner, programs.get(language));
+    }
+
+    private JsonNode materialize(WorkspacePrincipal owner, JsonNode defaultSandbox) {
         if (defaultSandbox == null || matches(owner, defaultSandbox)) return defaultSandbox;
         String key = "studio/offline/v1/" + defaultSandbox.path("id").asText() + "/"
                 + owner.tenantId() + "/" + owner.workspaceId();
@@ -322,6 +354,7 @@ public final class SkillScripts {
     /** A binding grants a request path only. The model has to explicitly select a file on each call. */
     public static ObjectNode tool(SkillScripts scripts, WorkspacePrincipal owner, JsonNode skill,
             JsonNode definition, JsonNode member) throws Exception {
+        if (!definition.at("/sandbox/skills").asBoolean(true)) return null;
         String key = member.path("key").asText();
         var manifest = skill.path("manifest");
         if (fixedEntry(manifest))

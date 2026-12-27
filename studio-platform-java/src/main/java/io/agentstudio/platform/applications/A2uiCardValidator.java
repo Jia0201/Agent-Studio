@@ -8,11 +8,17 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectReader;
 
+import io.agentstudio.contracts.ContractValidator;
+
 import java.util.*;
 import java.util.regex.Pattern;
 
 /** Validates complete card documents. Unlike the streaming reader, never skips a broken line. */
 public final class A2uiCardValidator {
+    private static final ContractValidator DESIGN =
+            new ContractValidator("a2ui-card-generation.v1.schema.json", "design");
+    private static final ContractValidator DIALOGUE =
+            new ContractValidator("a2ui-card-generation.v1.schema.json", "dialogue");
     private static final ObjectReader STRICT =
             JSON.readerFor(JsonNode.class)
                     .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
@@ -56,6 +62,8 @@ public final class A2uiCardValidator {
         for (int i = 0; i < messages.size(); i++) {
             JsonNode message = messages.get(i);
             inspect("", message, 0);
+            if (generated && message.findValue("referenceBrief") != null)
+                throw fail(400, INVALID);
             String op =
                     OPERATIONS.stream()
                             .filter(message::has)
@@ -92,7 +100,7 @@ public final class A2uiCardValidator {
                     if ((body.has("sendDataModel") && !body.get("sendDataModel").isBoolean())
                             || (body.has("dataModel") && !body.get("dataModel").isObject()))
                         throw fail(400, INVALID);
-                    surface = new Surface(catalog);
+                    surface = new Surface(catalog, body.at("/metadata/extensions/studioCard"));
                     surfaces.put(id, surface);
                     if (body.has("components"))
                         surface.add(body.get("components"), allowed, generated);
@@ -112,6 +120,30 @@ public final class A2uiCardValidator {
         }
         for (var surface : surfaces.values()) surface.checkReferences(generated);
         return messages;
+    }
+
+    // The wire schema checks value types and limits. Resolve style targets only after all
+    // component updates have arrived, and always within the surface that owns the styles.
+    static void validateDesign(JsonNode design, Set<String> ids) {
+        if (design.isMissingNode()) return;
+        if (!DESIGN.valid(design)) throw fail(400, "INVALID_A2UI_DESIGN");
+        var targets = design.path("styles").fieldNames();
+        while (targets.hasNext()) {
+            String target = targets.next();
+            if (FORBIDDEN.contains(target) || target.length() > 64 || !ID.matcher(target).matches()
+                    || !target.equals("hero") && !ids.contains(target))
+                throw fail(400, "INVALID_A2UI_DESIGN");
+        }
+    }
+
+    static String dialogue(String raw) {
+        try {
+            JsonNode value = STRICT.readValue(raw);
+            if (DIALOGUE.valid(value)) return value.get("reply").asText().strip();
+        } catch (JsonProcessingException malformed) {
+            throw fail(422, "MODEL_DID_NOT_RETURN_VALID_A2UI");
+        }
+        throw fail(422, "MODEL_DID_NOT_RETURN_VALID_A2UI");
     }
 
     private static List<JsonNode> parse(String raw) {
@@ -178,11 +210,13 @@ public final class A2uiCardValidator {
 
     private static final class Surface {
         final String catalog;
+        final JsonNode design;
         final Map<String, List<String>> edges = new HashMap<>();
         int count;
 
-        Surface(String catalog) {
+        Surface(String catalog, JsonNode design) {
             this.catalog = catalog;
+            this.design = design;
         }
 
         void add(JsonNode components, Collection<String> allowed, boolean generated) {
@@ -216,6 +250,7 @@ public final class A2uiCardValidator {
         }
 
         void checkReferences(boolean generated) {
+            validateDesign(design, edges.keySet());
             Map<String, Integer> heights = new HashMap<>();
             Set<String> visiting = new HashSet<>();
             height("root", visiting, heights);

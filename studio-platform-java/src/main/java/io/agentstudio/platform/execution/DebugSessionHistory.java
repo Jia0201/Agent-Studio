@@ -39,7 +39,7 @@ public final class DebugSessionHistory {
                AND s.official_session_id IS NOT NULL
                AND NOT EXISTS (SELECT 1 FROM studio_agent_delivery_view d WHERE
             """ + SAME_SESSION + " AND " + ORIGIN_MARKER + " AND d.request_key<>o.request_key)";
-    // A new role-aware release may continue a conversation from this same deployment.
+    // A gateway release may continue a conversation from this same deployment.
     // An unrelated release, a debug marker or an unmarked channel session is never a grant.
     private static String plazaFilter(boolean pinDeployment) {
         return """
@@ -58,7 +58,7 @@ public final class DebugSessionHistory {
                    AND (original_release.id=p.release_id OR (
                        EXISTS (SELECT 1 FROM studio_agent_binding b
                                 WHERE b.tenant_id=p.tenant_id AND b.space_id=p.space_id AND b.agent_id=p.agent_id
-                                  AND b.revision=active_release.configuration_revision AND b.binding_type='decision_model')
+                                  AND b.revision=active_release.configuration_revision AND b.binding_type IN ('execution_model','decision_model'))
                        AND EXISTS (SELECT 1 FROM studio_agent_deploy_log h
                                     WHERE h.tenant_id=p.tenant_id AND h.space_id=p.space_id AND h.user_id=p.user_id
                                       AND h.agent_id=p.agent_id AND h.deployment_id=p.id
@@ -75,6 +75,16 @@ public final class DebugSessionHistory {
     // The index is a projection, never an authorization source or a deletion precondition.
     private static final String PAGE = COLUMNS + ",v.value_text AS sealed_summary,h.digest AS summary_digest "
             + SESSIONS + SessionSummaryIndex.JOIN + OWNER;
+    private static final String BUILDER_PAGE = """
+            SELECT b.session_id,'studio-internal-builder-v2' AS agent_id,
+                CONCAT(REPLACE(CAST(TIMESTAMPADD(SECOND,FLOOR(b.updated_at/1000),
+                    TIMESTAMP '1970-01-01 00:00:00') AS CHAR(19)),' ','T'),
+                    '.',LPAD(MOD(b.updated_at,1000),3,'0'),'Z') AS created_at,
+                b.revision AS configuration_revision,NULL AS official_session_id,NULL AS official_runtime_session_id,
+                NULL AS engine,'builder' AS origin,0 AS admitted,0 AS unresolved,NULL AS sealed_summary,
+                NULL AS summary_digest,b.title,b.last_run,b.created_at AS started_at
+            FROM (
+            """ + io.agentstudio.platform.persistence.BuilderStore.HISTORY + ") b";
     private static final String UNKNOWN = "SESSION_STATE_UNKNOWN";
     private static final String ACTIVE = "SESSION_ACTIVE";
     private final Jdbc db;
@@ -167,6 +177,22 @@ public final class DebugSessionHistory {
         var sessions = db.tx(c -> {
             var scope = scope(c, actor, app, query.get("deploymentId"), false);
             String filter = scope.filter() + (app == null ? "" : " AND s.agent_id=?");
+            if (app == null) {
+                // Ordinary created_at is ISO UTC. Builder timestamps are UTC epoch milliseconds.
+                var bothScopes = scope.args(scope.args());
+                var count = one(c, "SELECT (SELECT COUNT(*) " + SESSIONS + OWNER + filter
+                        + ") + (SELECT COUNT(*) FROM studio_builder_session_view WHERE tenant_id=?"
+                        + " AND space_id=? AND user_id=? AND revision>0) AS n", bothScopes);
+                result.put("total", number(count, "n"));
+                var args = new ArrayList<Object>();
+                args.add(SessionSummaryIndex.scope(actor.principal()));
+                Collections.addAll(args, bothScopes);
+                String queryPage = COLUMNS + ",v.value_text AS sealed_summary,h.digest AS summary_digest,"
+                        + " NULL AS title,NULL AS last_run,NULL AS started_at " + SESSIONS
+                        + SessionSummaryIndex.JOIN + OWNER + filter + " UNION ALL " + BUILDER_PAGE
+                        + " ORDER BY created_at DESC,session_id DESC";
+                return io.agentstudio.platform.persistence.PlatformOrm.page(c, queryPage, args, (long)(page - 1) * size, size);
+            }
             var count = one(c, "SELECT COUNT(*) AS n " + SESSIONS + OWNER + filter, scope.args());
             result.put("total", number(count, "n"));
             var args = new ArrayList<Object>();
@@ -177,6 +203,10 @@ public final class DebugSessionHistory {
         });
         // Never fetch or schedule a transcript simply because its row was listed.
         for (var row : sessions) {
+            if ("builder".equals(row.get("origin"))) {
+                items.add(BuilderObservation.summary(actor.principal(), row));
+                continue;
+            }
             var item = index.read(actor.principal(), row);
             if (app == null) item.put("agentId", text(row, "agent_id"));
             items.add(item);

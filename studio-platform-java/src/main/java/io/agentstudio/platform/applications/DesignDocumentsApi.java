@@ -176,6 +176,7 @@ public final class DesignDocumentsApi {
                     List.of(
                             "skillVersionIds",
                             "mcpConnectionIds",
+                            "customToolVersionIds",
                             "memoryResourceIds",
                             "toolIds"))
                 if (!m.path(field).isMissingNode() && !m.path(field).isEmpty())
@@ -362,7 +363,7 @@ public final class DesignDocumentsApi {
             var member = (ObjectNode) m;
             member.putNull("deploymentId");
             for (String field :
-                    List.of("skillVersionIds", "mcpConnectionIds", "memoryResourceIds", "toolIds"))
+                    List.of("skillVersionIds", "mcpConnectionIds", "customToolVersionIds", "memoryResourceIds", "toolIds"))
                 member.putArray(field);
             member.put("memoryWrite", "off").putObject("parameterSettings");
             if (member.at("/icon/kind").asText().equals("upload")) member.remove("icon");

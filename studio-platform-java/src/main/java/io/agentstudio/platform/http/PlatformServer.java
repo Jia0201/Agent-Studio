@@ -11,9 +11,11 @@ import io.agentstudio.platform.commons.logging.RequestLog;
 import io.agentstudio.platform.context.WorkspacePrincipal;
 import io.agentstudio.platform.execution.ExecutionLinks;
 import io.agentstudio.platform.execution.InternalModelAccess;
+import io.agentstudio.platform.knowledge.KnowledgeClient;
 import io.agentstudio.platform.parameters.ModelParameters;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 import io.agentstudio.platform.resources.InternalSkillAccess;
+import io.agentstudio.platform.resources.InternalToolAccess;
 import io.agentstudio.platform.resources.SessionFileAccess;
 import io.agentstudio.platform.transport.HttpApi;
 
@@ -36,7 +38,7 @@ public final class PlatformServer implements AutoCloseable {
     private final HttpServer server;
     private final Predicate<InetAddress> trustedIngress;
     private final long slowRequestMillis;
-    private final ExecutorService transport, executor, streams;
+    private final ExecutorService transport, executor, streams, callbackPool;
     private final ScheduledExecutorService streamChecks;
     private final ConfigurationStore store;
     private final Map<String, WorkspacePrincipal> principals;
@@ -119,6 +121,8 @@ public final class PlatformServer implements AutoCloseable {
         server = HttpServer.create(new InetSocketAddress(address, port), 64);
         transport = pools.workers(Lane.TRANSPORT);
         executor = pools.workers(Lane.HTTP);
+        // A knowledge request can hold an HTTP worker while its service calls back for data.
+        callbackPool = pools.workers(Lane.KNOWLEDGE);
         streams = pools.workers(Lane.STREAM);
         streamChecks = pools.scheduler(Lane.STREAM_AUTH);
         server.setExecutor(transport);
@@ -131,22 +135,31 @@ public final class PlatformServer implements AutoCloseable {
         String path = exchange.getRequestURI().getPath();
         boolean stream =
                 ExternalAgentApi.owns(path)
+                        || ("GET".equals(exchange.getRequestMethod())
+                                && path.matches("/api/mobile/(?:experience-)?channel/sessions/[0-9a-fA-F-]{36}/events")
+                                && HttpApi.acceptsEvents(exchange.getRequestHeaders()))
                         || ("POST".equals(exchange.getRequestMethod())
                                 && (path.matches("/api/agent-builder/sessions/[0-9a-fA-F-]{36}")
                                         || path.equals("/api/skill-builder/generate"))
                                 && HttpApi.acceptsEvents(exchange.getRequestHeaders()))
                         || ("GET".equals(exchange.getRequestMethod())
-                                && (path.matches("/api/runs/[A-Za-z0-9_-]{1,64}/events")
+                                && (path.matches("/api/agent-runs/[0-9a-fA-F-]{36}/stream")
+                                        || path.matches("/api/runs/[A-Za-z0-9_-]{1,64}/events")
                                         || path.matches(
                                                 "/v2/sessions/[A-Za-z0-9_-]{1,64}/events/stream")));
         var request = RequestLog.begin(exchange, slowRequestMillis);
         // The internal resolver authenticates its own data-plane socket peer and service token.
-        if (!(handler instanceof InternalModelAccess)
-                && !(handler instanceof InternalSkillAccess)
-                && !trustedIngress.test(exchange.getRemoteAddress().getAddress())) {
+        boolean callback = handler instanceof KnowledgeClient;
+        var peer = exchange.getRemoteAddress().getAddress();
+        boolean trusted = handler instanceof KnowledgeClient client
+                ? client.trusted(peer)
+                : handler instanceof InternalModelAccess || handler instanceof InternalSkillAccess
+                        || trustedIngress.test(peer);
+        if (!trusted) {
             try {
                 exchange.getResponseHeaders().set("Connection", "close");
-                reply(exchange, 403, errorBody(403, "INGRESS_DENIED"), request.id());
+                reply(exchange, 403, callback ? Map.of("code", "KNOWLEDGE_ACCESS_DENIED")
+                        : errorBody(403, "INGRESS_DENIED"), request.id());
             } finally {
                 request.finish(403);
                 exchange.close();
@@ -154,7 +167,7 @@ public final class PlatformServer implements AutoCloseable {
             return;
         }
         try {
-            (stream ? streams : executor)
+            (callback ? callbackPool : stream ? streams : executor)
                     .execute(
                             () -> {
                                 try (var ignored = MDC.putCloseable("requestId", request.id());
@@ -167,7 +180,7 @@ public final class PlatformServer implements AutoCloseable {
                                                     exchange.getRequestHeaders());
                                     try {
                                         if (admission.status() != 0) {
-                                            refuse(exchange, admission, request.id());
+                                            refuse(exchange, admission, request.id(), callback);
                                             return;
                                         }
                                         handler.handle(exchange);
@@ -182,7 +195,8 @@ public final class PlatformServer implements AutoCloseable {
                             });
         } catch (RejectedExecutionException overloaded) {
             try {
-                reply(exchange, 503, errorBody(503, "PLATFORM_BUSY"), request.id());
+                reply(exchange, 503, callback ? Map.of("code", "KNOWLEDGE_BUSY")
+                        : errorBody(503, "PLATFORM_BUSY"), request.id());
             } finally {
                 request.finish(503);
                 exchange.close();
@@ -191,7 +205,7 @@ public final class PlatformServer implements AutoCloseable {
     }
 
     private static void refuse(
-            HttpExchange exchange, IngressPolicy.Admission admission, String requestId) {
+            HttpExchange exchange, IngressPolicy.Admission admission, String requestId, boolean callback) {
         try {
             var headers = exchange.getResponseHeaders();
             if (admission.retrySeconds() > 0)
@@ -200,7 +214,9 @@ public final class PlatformServer implements AutoCloseable {
             reply(
                     exchange,
                     admission.status(),
-                    errorBody(admission.status(), admission.error()),
+                    callback ? Map.of("code", admission.status() == 429
+                            ? "KNOWLEDGE_BUSY" : "KNOWLEDGE_INVALID_REQUEST")
+                            : errorBody(admission.status(), admission.error()),
                     requestId);
         } finally {
             exchange.close();
@@ -218,12 +234,19 @@ public final class PlatformServer implements AutoCloseable {
     public void modelCredentials(InternalModelAccess handler) {
         server.createContext("/internal/agent-models/", exchange -> dispatch(exchange, handler));
         server.createContext(SessionFileAccess.PATH, exchange -> dispatch(exchange, handler));
+        server.createContext(InternalToolAccess.PATH, exchange -> dispatch(exchange, handler));
     }
 
     public void skillExecution(InternalSkillAccess handler) {
         server.createContext(InternalSkillAccess.PATH, exchange -> dispatch(exchange, handler));
         server.createContext(io.agentstudio.platform.resources.PythonAnalysis.PATH,
                 exchange -> dispatch(exchange, handler));
+    }
+
+    public void knowledgeCallbacks(KnowledgeClient handler) {
+        if (!handler.configured()) return;
+        server.createContext(KnowledgeClient.PATH, exchange -> dispatch(exchange, handler));
+        streamChecks.scheduleWithFixedDelay(handler::expire, 1, 1, TimeUnit.MINUTES);
     }
 
     private void handle(HttpExchange exchange) {
@@ -634,6 +657,6 @@ public final class PlatformServer implements AutoCloseable {
     @Override
     public void close() {
         server.stop(0);
-        StudioExecutors.stop(transport, executor, streams, streamChecks);
+        StudioExecutors.stop(transport, executor, streams, callbackPool, streamChecks);
     }
 }

@@ -6,10 +6,16 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpExchange;
 
+import io.agentstudio.platform.commons.logging.JdbcTiming;
+import io.agentstudio.platform.commons.logging.JdbcTiming.TurnPhase;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.identity.Passwords;
+import io.agentstudio.platform.identity.WorkspaceScope;
 import io.agentstudio.platform.persistence.ConfigurationStore;
-import io.agentstudio.platform.persistence.Jdbc;
+import io.agentstudio.platform.persistence.ExperienceCredentials;
+import io.agentstudio.platform.persistence.ExperienceSessionDirectory;
+import io.agentstudio.platform.persistence.ExperienceSessionDirectory.First;
+import io.agentstudio.platform.resources.AgentIconsApi;
 import io.agentstudio.platform.resources.Resources;
 import io.agentstudio.platform.transport.HttpApi;
 import io.agentstudio.platform.validation.RequestFields;
@@ -22,16 +28,22 @@ public final class ExperienceChannelApi {
     static final String KIND = "experience-session";
     final ExperienceConsumers consumers;
     final Resources resources;
-    final ConfigurationStore configurations;
     final GrantedExperienceExecution execution;
+    private final AgentIconsApi icons;
 
     public ExperienceChannelApi(
             ExperienceConsumers consumers,
-            ConfigurationStore configurations,
             GrantedExperienceExecution execution) {
+        this(consumers, execution, null);
+    }
+
+    public ExperienceChannelApi(
+            ExperienceConsumers consumers,
+            GrantedExperienceExecution execution,
+            AgentIconsApi icons) {
+        this.icons = icons;
         this.consumers = consumers;
         resources = consumers.resources;
-        this.configurations = configurations;
         this.execution = execution;
     }
 
@@ -63,29 +75,21 @@ public final class ExperienceChannelApi {
         if (execution == null) throw fail(503, "AGENT_RUNTIME_UNAVAILABLE");
     }
 
+    private static ExperienceSessionDirectory directory(ExperienceConsumers.Consumer consumer) {
+        return new ExperienceSessionDirectory(consumer.runtimePrincipal(),
+                consumer.snapshot().experienceId(), consumer.identityKind());
+    }
+
     JsonNode binding(ExperienceConsumers.Consumer consumer, String session) throws Exception {
-        RequestFields.uuid(session);
-        return resources.db.read(
-                c -> {
-                    var row =
-                            one(
-                                    c,
-                                    "SELECT r.id,v.body_json,v.content_hash FROM studio_res_item_view"
-                                            + " r JOIN studio_res_version_view v ON"
-                                            + " v.resource_id=r.id AND v.revision=r.revision WHERE"
-                                            + " r.tenant_id=? AND r.space_id=? AND r.owner_id=? AND"
-                                            + " r.kind=? AND r.deleted=FALSE AND"
-                                            + " JSON_VALUE(v.body_json,'$.experienceId')=? AND"
-                                            + " JSON_VALUE(v.body_json,'$.sessionId')=?",
-                                    consumer.runtimePrincipal().tenantId(),
-                                    consumer.runtimePrincipal().workspaceId(),
-                                    consumer.id(),
-                                    KIND,
-                                    consumer.snapshot().experienceId(),
-                                    session);
-                    if (row == null) throw fail(404, "EXPERIENCE_SESSION_NOT_FOUND");
-                    return checked(row, consumer);
-                });
+        RequestFields.experienceSession(session);
+        var directory = directory(consumer);
+        return resources.db.read(c -> {
+            var row = directory.find(c, session, false);
+            if (row != null) return ExperiencePins.bound(c, directory, consumer, row);
+            var legacy = directory.legacy(c, session, false);
+            if (legacy == null) throw fail(404, "EXPERIENCE_SESSION_NOT_FOUND");
+            return checked(legacy, consumer);
+        });
     }
 
     JsonNode checked(Map<String, Object> row, ExperienceConsumers.Consumer consumer)
@@ -110,178 +114,96 @@ public final class ExperienceChannelApi {
                 binding.path("publication"));
     }
 
-    JsonNode sessions(ExperienceConsumers.Consumer consumer) throws Exception {
-        return resources.db.read(
+    private JsonNode sessions(ExperienceConsumers.Consumer consumer, ExperienceDirectoryQuery query)
+            throws Exception {
+        var directory = directory(consumer);
+        return resources.db.tx(
                 c -> {
                     var out = ConfigurationStore.JSON.createObjectNode();
+                    if (query != null)
+                        out.put("total", directory.total(c))
+                                .put("page", query.page())
+                                .put("pageSize", query.pageSize());
                     var items = out.putArray("items");
-                    for (var row :
-                            rows(
-                                    c,
-                                    "SELECT r.id,r.created_at,v.body_json,v.content_hash FROM"
-                                        + " studio_res_item_view r JOIN studio_res_version_view v"
-                                        + " ON v.resource_id=r.id AND v.revision=r.revision WHERE"
-                                        + " r.tenant_id=? AND r.space_id=? AND r.owner_id=? AND"
-                                        + " r.kind=? AND r.deleted=FALSE AND"
-                                        + " JSON_VALUE(v.body_json,'$.experienceId')=? ORDER BY"
-                                        + " r.created_at DESC,r.id LIMIT 100",
-                                    consumer.runtimePrincipal().tenantId(),
-                                    consumer.runtimePrincipal().workspaceId(),
-                                    consumer.id(),
-                                    KIND,
-                                    consumer.snapshot().experienceId())) {
-                        var b = checked(row, consumer);
-                        if (b.hasNonNull("sessionId"))
-                            items.addObject()
-                                    .put("sessionId", b.path("sessionId").asText())
-                                    .put(
-                                            "createdAt",
-                                            Instant.ofEpochMilli(number(row, "created_at"))
-                                                    .toString())
-                                    .put(
-                                            "experienceVersion",
-                                            b.at("/publication/version").asText());
+                    long offset = query == null ? 0 : query.offset();
+                    int size = query == null ? 100 : query.pageSize();
+                    for (var row : directory.page(c, offset, size)) {
+                        var item = items.addObject().put("createdAt",
+                                Instant.ofEpochMilli(number(row, "created_at")).toString());
+                        if (row.get("session_id") != null) {
+                            item.put("sessionId", text(row, "session_id"))
+                                    .put("experienceVersion", text(row, "publication_no"));
+                        } else {
+                            var b = checked(row, consumer);
+                            item.put("sessionId", b.get("sessionId").asText())
+                                    .put("experienceVersion", b.at("/publication/version").asText());
+                        }
                     }
                     return out;
                 });
     }
 
+    private record Turn(ExperienceApplications.Snapshot snapshot, String sessionId,
+            First first, Map<String, Object> policy) {}
+
+    private Turn resolve(ExperienceConsumers.Consumer consumer, JsonNode input, String key) throws Exception {
+        return resolve(consumer, input.path("sessionId").asText(null), input, key);
+    }
+
+    private Turn resolve(ExperienceConsumers.Consumer consumer, String session, JsonNode input, String key)
+            throws Exception {
+        boolean first = session == null;
+        var directory = directory(consumer);
+        var current = consumer.snapshot();
+        var owner = current.owner().principal();
+        String id = first ? ExperienceConsumers.identifier(KIND, Passwords.digest(
+                consumer.runtimePrincipal() + ":" + current.experienceId() + ":" + key))
+                : RequestFields.experienceSession(session);
+        String digest = first ? Passwords.digest(json(input)) : null;
+        return resources.db.read(c -> {
+            var row = directory.turn(c, owner, current.publication(), id, first);
+            JsonNode bound = null;
+            if (row.get("binding_id") != null) {
+                if (first && !digest.equals(text(row, "first_hash"))) throw fail(409, "IDEMPOTENCY_CONFLICT");
+                bound = ExperiencePins.bound(c, directory, consumer, row);
+            } else if (!first || yes(row, "prior_attempt")) {
+                var old = directory.legacy(c, id, first);
+                if (old == null) throw first ? fail(409, "SESSION_PROVISIONING_RESULT_UNKNOWN")
+                        : fail(404, "EXPERIENCE_SESSION_NOT_FOUND");
+                bound = checked(old, consumer);
+                if (first && !digest.equals(bound.path("firstRequestHash").textValue()))
+                    throw fail(409, "IDEMPOTENCY_CONFLICT");
+                if (!bound.hasNonNull("sessionId")) throw fail(409, "SESSION_PROVISIONING_RESULT_UNKNOWN");
+                row = directory.turn(c, owner, bound.path("publication"), id, false);
+            }
+            var snapshot = bound == null ? current : fixed(consumer, bound);
+            String sessionId = bound == null ? null : bound.path("sessionId").textValue();
+            var create = sessionId != null ? null : new First(directory, id, digest, bound != null,
+                    snapshot.publication(), owner, consumer.previewSessionHash(),
+                    consumer.expiresAt(), Accounts.SESSION_IDLE_MS);
+            return new Turn(snapshot, sessionId, create, row);
+        });
+    }
+
     JsonNode send(ExperienceConsumers.Consumer consumer, JsonNode input, String key)
             throws Exception {
         runtime();
+        if ("preview".equals(consumer.identityKind())) JdbcTiming.mark(TurnPhase.AUTH);
         fields(input, "input", "sessionId", "fileAccess", "attachments");
         String text = required(input, "input", 32768);
         RequestFields.requestKey(key);
         var files = execution.files(input);
-        JsonNode bound;
-        if (input.hasNonNull("sessionId"))
-            bound = binding(consumer, RequestFields.uuid(input.path("sessionId").asText()));
-        else {
-            String id =
-                    ExperienceConsumers.identifier(
-                            KIND,
-                            Passwords.digest(
-                                    consumer.runtimePrincipal()
-                                            + ":"
-                                            + consumer.snapshot().experienceId()
-                                            + ":"
-                                            + key));
-            String digest = Passwords.digest(json(input));
-            bound =
-                    resources.db.tx(
-                            c -> {
-                                resources.writeContext(c, consumer.snapshot().owner());
-                                var row =
-                                        one(
-                                                c,
-                                                "SELECT r.id,v.body_json,v.content_hash FROM"
-                                                        + " studio_res_item_view r JOIN"
-                                                        + " studio_res_version_view v ON"
-                                                        + " v.resource_id=r.id AND"
-                                                        + " v.revision=r.revision WHERE r.id=? AND"
-                                                        + " r.kind=? FOR UPDATE",
-                                                id,
-                                                KIND);
-                                if (row != null) {
-                                    var existing = checked(row, consumer);
-                                    if (!existing.path("firstRequestHash").asText().equals(digest))
-                                        throw fail(409, "IDEMPOTENCY_CONFLICT");
-                                    return existing;
-                                }
-                                var b =
-                                        ConfigurationStore.JSON
-                                                .createObjectNode()
-                                                .put("consumerId", consumer.id())
-                                                .put("identityKind", consumer.identityKind())
-                                                .put(
-                                                        "experienceId",
-                                                        consumer.snapshot().experienceId())
-                                                .put("firstRequestHash", digest)
-                                                .putNull("sessionId");
-                                b.set("publication", consumer.snapshot().publication().deepCopy());
-                                String encoded = json(b);
-                                long now = System.currentTimeMillis();
-                                update(
-                                        c,
-                                        "INSERT INTO studio_res_item_view"
-                                            + " (id,tenant_id,space_id,owner_id,kind,revision,deleted,created_at)"
-                                            + " VALUES (?,?,?,?,?,1,FALSE,?)",
-                                        id,
-                                        consumer.runtimePrincipal().tenantId(),
-                                        consumer.runtimePrincipal().workspaceId(),
-                                        consumer.id(),
-                                        KIND,
-                                        now);
-                                resources.writeVersion(
-                                        c, consumer.id(), KIND, Jdbc.id(), id, 1, encoded, now);
-                                b.put("bindingId", id);
-                                return b;
-                            });
-        }
-        var snapshot = fixed(consumer, bound);
-        String session = bound.path("sessionId").asText("");
-        if (session.isEmpty()) {
-            session =
-                    execution
-                            .createSession(
-                                    grant(snapshot, consumer),
-                                    consumer.runtimePrincipal(),
-                                    ConfigurationStore.hash(
-                                            "experience-session:"
-                                                    + bound.path("bindingId").asText()), files)
-                            .path("id")
-                            .asText();
-            RequestFields.uuid(session);
-            String sid = session, bindingId = bound.path("bindingId").asText();
-            resources.db.tx(
-                    c -> {
-                        resources.writeContext(c, consumer.snapshot().owner());
-                        var row =
-                                one(
-                                        c,
-                                        "SELECT r.id,r.revision,v.body_json,v.content_hash FROM"
-                                            + " studio_res_item_view r JOIN"
-                                            + " studio_res_version_view v ON v.resource_id=r.id"
-                                            + " AND v.revision=r.revision WHERE r.id=? AND r.kind=?"
-                                            + " FOR UPDATE",
-                                        bindingId,
-                                        KIND);
-                        if (row == null) throw fail(404, "EXPERIENCE_SESSION_NOT_FOUND");
-                        var current = (ObjectNode) checked(row, consumer);
-                        if (current.hasNonNull("sessionId")) {
-                            if (!current.path("sessionId").asText().equals(sid))
-                                throw fail(409, "SESSION_BINDING_CONFLICT");
-                            return null;
-                        }
-                        current.remove("bindingId");
-                        current.put("sessionId", sid);
-                        String encoded = json(current);
-                        long revision = number(row, "revision") + 1;
-                        resources.writeVersion(
-                                c,
-                                consumer.id(),
-                                KIND,
-                                Jdbc.id(),
-                                bindingId,
-                                revision,
-                                encoded,
-                                System.currentTimeMillis());
-                        update(
-                                c,
-                                "UPDATE studio_res_item_view SET revision=? WHERE id=?",
-                                revision,
-                                bindingId);
-                        return null;
-                    });
-        }
+        var turn = resolve(consumer, input, key);
+        var snapshot = turn.snapshot();
+        var grant = grant(snapshot, consumer);
+        var session = execution.experience(grant, consumer.runtimePrincipal(), turn.sessionId(),
+                turn.first(), turn.policy(), files);
         var result =
                 (ObjectNode)
-                        execution.send(
-                                grant(snapshot, consumer),
-                                consumer.runtimePrincipal(),
-                                session,
-                                text,
-                                ConfigurationStore.hash("experience-turn:" + key), files);
+                        execution.send(session, text, ConfigurationStore.hash("experience-turn:" + key), files,
+                                grant.knowledgeMember(consumer.runtimePrincipal()),
+                                "preview".equals(consumer.identityKind()));
+        JdbcTiming.mark(TurnPhase.ACK);
         result.set("presentation", snapshot.publication().path("presentation"));
         return result;
     }
@@ -315,6 +237,15 @@ public final class ExperienceChannelApi {
                 && (!"1".equals(x.getRequestHeaders().getFirst("X-Studio-Request"))
                         || origin == null)) throw fail(403, "EXPERIENCE_ORIGIN_REQUIRED");
         var c = consumers.authenticate(x.getRequestHeaders().getFirst("Authorization"), origin);
+        var icon =
+                ChannelIcons.handle(
+                        x,
+                        "/api/mobile/experience-channel",
+                        icons,
+                        c.snapshot().owner(),
+                        c.snapshot().publication().path("presentation"),
+                        session -> binding(c, session).at("/publication/presentation"));
+        if (icon != null) return icon;
         var files = ChannelFiles.handle(
                 x, "/api/mobile/experience-channel",
                 execution == null ? null : execution.sessionFiles(),
@@ -332,7 +263,7 @@ public final class ExperienceChannelApi {
             if (!query.isEmpty()) throw fail(400, "INVALID_QUERY");
             if (p[4].equals("presentation") && method.equals("GET"))
                 return HttpApi.ok(c.snapshot().publication().path("presentation"));
-            if (p[4].equals("sessions") && method.equals("GET")) return HttpApi.ok(sessions(c));
+            if (p[4].equals("sessions") && method.equals("GET")) return HttpApi.ok(sessions(c, null));
             if (p[4].equals("runs") && method.equals("POST"))
                 return new HttpApi.Result(
                         202,
@@ -342,28 +273,39 @@ public final class ExperienceChannelApi {
                                 x.getRequestHeaders().getFirst("Idempotency-Key")));
         }
         if (p.length >= 6 && p[4].equals("sessions")) {
-            String sid = RequestFields.uuid(p[5]);
+            String sid = RequestFields.experienceSession(p[5]);
             if (p.length == 6 && method.equals("GET")) {
                 if (!query.isEmpty()) throw fail(400, "INVALID_QUERY");
                 return HttpApi.ok(session(c, sid));
             }
-            var b = binding(c, sid);
-            var fixed = fixed(c, b);
+            var turn = resolve(c, sid, null, null);
+            var fixed = turn.snapshot();
             runtime();
             if (p.length == 7) {
                 if (!Set.of("runId", "after").containsAll(query.keySet()))
                     throw fail(400, "INVALID_QUERY");
                 String run = query.get("runId");
                 if (run != null) RequestFields.uuid(run);
-                if (p[6].equals("events") && method.equals("GET"))
-                    return HttpApi.ok(
-                            execution.publicEvents(
-                                    grant(fixed, c),
-                                    c.runtimePrincipal(),
-                                    sid,
-                                    query.getOrDefault("after", "0"),
-                                    run));
+                if (p[6].equals("events") && method.equals("GET")) {
+                    var grant = grant(fixed, c);
+                    var after = query.getOrDefault("after", "0");
+                    if (HttpApi.acceptsEvents(x.getRequestHeaders())) {
+                        String authorization = x.getRequestHeaders().getFirst("Authorization");
+                        return HttpApi.ok(execution.stream(grant, c.runtimePrincipal(), sid, turn.policy(), run, after, () -> {
+                            var current = consumers.authenticate(authorization, origin);
+                            if (!c.runtimePrincipal().equals(current.runtimePrincipal())
+                                    || !grant.equals(grant(fixed(current, binding(current, sid)), current)))
+                                throw fail(403, "EXPERIENCE_SCOPE_CHANGED");
+                        }));
+                    }
+                    return HttpApi.ok(execution.publicEvents(grant, c.runtimePrincipal(), sid, after, run));
+                }
                 if (run == null) throw fail(400, "RUN_ID_REQUIRED");
+                if (p[6].equals("approval") && method.equals("POST")) {
+                    if (!"preview".equals(c.identityKind())) throw fail(403, "SCRIPT_NOT_AUTHORIZED");
+                    x.getResponseHeaders().set("Cache-Control","no-store");
+                    return HttpApi.ok(execution.approval(grant(fixed, c), c.runtimePrincipal(), sid, run, HttpApi.body(x)));
+                }
                 if (p[6].equals("cancel") && method.equals("POST")) {
                     fields(HttpApi.body(x));
                     return HttpApi.ok(
@@ -379,10 +321,16 @@ public final class ExperienceChannelApi {
         if (!path.matches("/api/studio/experiences/[^/]+/preview/sessions(/[^/]+(/evidence)?)?"))
             return null;
         if (!x.getRequestMethod().equals("GET")) throw fail(405, "METHOD_NOT_ALLOWED");
-        if (x.getRequestURI().getRawQuery() != null) throw fail(400, "INVALID_QUERY");
         String[] p = path.split("/");
+        String rawQuery = x.getRequestURI().getRawQuery();
+        if (p.length != 7 && rawQuery != null) throw fail(400, "INVALID_QUERY");
+        var query = rawQuery == null ? null
+                : ExperienceDirectoryQuery.previewSessions(HttpApi.query(rawQuery));
         String id = RequestFields.uuid(p[4]);
-        consumers.experiences.owned(actor, id);
+        resources.db.read(c -> {
+            WorkspaceScope.access(c, actor);
+            return ExperienceCredentials.draft(c, actor.principal(), id);
+        });
         var snapshot =
                 new ExperienceApplications.Snapshot(
                         actor, id, id, ConfigurationStore.JSON.createObjectNode());
@@ -393,10 +341,9 @@ public final class ExperienceChannelApi {
                         snapshot,
                         "",
                         Long.MAX_VALUE,
-                        actor.sessionHash(),
-                        "");
-        if (p.length == 7) return HttpApi.ok(sessions(consumer));
-        String sid = RequestFields.uuid(p[7]);
+                        actor.sessionHash());
+        if (p.length == 7) return HttpApi.ok(sessions(consumer, query));
+        String sid = RequestFields.experienceSession(p[7]);
         if (p.length == 8) return HttpApi.ok(managementSession(consumer, sid));
         var bound = binding(consumer, sid);
         runtime();

@@ -11,6 +11,7 @@ import com.sun.net.httpserver.HttpServer;
 import io.agentstudio.platform.applications.AgentPublications;
 import io.agentstudio.platform.applications.AgentPublicationsTest;
 import io.agentstudio.platform.compilation.CompilerFixture;
+import io.agentstudio.platform.compilation.DefinitionCompiler;
 import io.agentstudio.platform.execution.ExecutionLinks;
 import io.agentstudio.platform.execution.OfficialServiceClient;
 import io.agentstudio.platform.fixtures.ProjectionFixture;
@@ -42,6 +43,8 @@ public class PublishedExecutionTest {
     public AgentPublications publications;
     PublishedExecution published;
     public ExecutionLinks execution;
+    DefinitionCompiler compiler;
+    private ExperienceGatewayFixture mobileGateway;
     HttpServer server;
     public String app;
     public AtomicInteger turns = new AtomicInteger(), cancelled = new AtomicInteger();
@@ -241,11 +244,12 @@ public class PublishedExecutionTest {
                                         "officialNamespace",
                                         "controlled-channel")));
         var base = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
+        compiler = CompilerFixture.create(staticResources, pins);
         execution =
                 new ExecutionLinks(
                         ds,
                         store,
-                        CompilerFixture.create(staticResources, pins),
+                        compiler,
                         new OfficialServiceClient(base, "controlled-token", scopes)
                                 .runtime(base, "controlled-internal-token-at-least-32-characters"));
         publications =
@@ -257,7 +261,19 @@ public class PublishedExecutionTest {
                         .asText();
     }
 
+    void useMobileGateway() throws Exception {
+        server.stop(0);
+        server = null;
+        mobileGateway = new ExperienceGatewayFixture();
+        mobileGateway.start();
+        turns = mobileGateway.turns;
+        events = mobileGateway.events;
+        execution = new ExecutionLinks(db, store, compiler, mobileGateway.client());
+        published = new PublishedExecution(store, resources, execution, publications);
+    }
+
     public @AfterEach void stop() {
+        if (mobileGateway != null) mobileGateway.close();
         if (server != null) server.stop(0);
     }
 
@@ -478,6 +494,7 @@ public class PublishedExecutionTest {
 
     @Test
     void mobileEventsExposeOnlyUserOutputAndRealStatusWithoutDebugPayloads() throws Exception {
+        useMobileGateway();
         publish(1, 0);
         var sent = published.send(actor, app, null, "hello", "consumer");
         String session = sent.path("sessionId").asText(),
@@ -554,6 +571,7 @@ public class PublishedExecutionTest {
 
     @Test
     void independentMobileHistoryReadsOnlyItsBoundSessionAndSafeRunFields() throws Exception {
+        useMobileGateway();
         publish(1, 0);
         String parentToken = Passwords.token(), parentHash = Passwords.digest(parentToken);
         actor =
@@ -608,32 +626,9 @@ public class PublishedExecutionTest {
                         experience,
                         Set.of("http://127.0.0.1:5173"),
                         Set.of("http://127.0.0.1:5176"));
-        String nonce = "history-nonce-123456";
-        var ticket =
-                channels.issue(
-                        actor,
-                        "http://127.0.0.1:5173",
-                        "1",
-                        node(
-                                Map.of(
-                                        "homeId",
-                                        home,
-                                        "audienceOrigin",
-                                        "http://127.0.0.1:5176",
-                                        "nonce",
-                                        nonce)));
-        String token =
-                channels.exchange(
-                                "http://127.0.0.1:5176",
-                                "1",
-                                node(
-                                        Map.of(
-                                                "ticket",
-                                                ticket.path("ticket").asText(),
-                                                "nonce",
-                                                nonce)))
-                        .path("accessToken")
-                        .asText();
+        String token = channels.previewAccess(actor, "http://127.0.0.1:5173", "1",
+                node(Map.of("homeId", home, "audienceOrigin", "http://127.0.0.1:5176")))
+                .path("accessToken").asText();
         var channelServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         channelServer.createContext(
                 "/",
@@ -704,7 +699,8 @@ public class PublishedExecutionTest {
     }
 
     @Test
-    void mobileTicketSnapshotCannotSilentlyStartAgainstRepublishedHome() throws Exception {
+    void mobilePreviewCannotSilentlyStartAgainstRepublishedHome() throws Exception {
+        useMobileGateway();
         publish(1, 0);
         db.read(
                 c -> {

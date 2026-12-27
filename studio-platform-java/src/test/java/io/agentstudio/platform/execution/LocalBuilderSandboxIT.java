@@ -314,7 +314,7 @@ class LocalBuilderSandboxIT {
                 records.add(frame.get("record"));
                 steps.add(frame.at("/record/step").asText());
             }
-            assertEquals(List.of("accepted", "catalog", "runtime", "submitted", "model", "reply",
+            assertEquals(List.of("accepted", "runtime", "submitted", "model", "reply",
                     "sandbox_closed", "validated"), steps);
             assertEquals(records, turn.get("records"));
             var reopened = store.get(actor.principal(), session);

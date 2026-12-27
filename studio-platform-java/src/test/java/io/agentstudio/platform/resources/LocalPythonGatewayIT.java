@@ -40,6 +40,11 @@ class LocalPythonGatewayIT {
             save_artifact('sum.txt', result.encode())
             print('SUM=' + result)
             """;
+    static final String FIRST = "raise ValueError('private fixture detail')";
+    static final String CORRECTED = SCRIPT.replace("STUDIO_ATTACHMENTS[0]['path']", "os.environ['STUDIO_INPUT_0']")
+            .replace("from pathlib", "import os\nfrom pathlib");
+    final boolean multi = Boolean.getBoolean("studio.test.multiScript");
+    final AtomicInteger iteration = new AtomicInteger();
     final AtomicInteger calls = new AtomicInteger();
     final AtomicInteger submitted = new AtomicInteger();
     volatile boolean reject;
@@ -63,15 +68,21 @@ class LocalPythonGatewayIT {
                 }
                 var choice = response.putArray("choices").addObject();
                 var message = choice.putObject("message").put("role","assistant");
-                if (calls.getAndIncrement() % 2 == 0) {
+                calls.incrementAndGet();
+                int round = iteration.getAndIncrement();
+                if (round == 0 || multi && !reject && round == 1) {
+                    if (round == 1 && !body.path("messages").toString().contains("VALUE_ERROR")) {
+                        x.sendResponseHeaders(400,-1);
+                        return;
+                    }
                     if (!body.path("tools").toString().contains("studio_python")) {
                         x.sendResponseHeaders(400,-1);
                         return;
                     }
                     choice.put("finish_reason","tool_calls");
-                    message.put("content","").putArray("tool_calls").addObject().put("id","call_1")
+                    message.put("content","").putArray("tool_calls").addObject().put("id","call_" + (round+1))
                             .put("type","function").putObject("function").put("name","studio_python")
-                            .put("arguments",JSON.createObjectNode().put("code",SCRIPT).toString());
+                            .put("arguments",JSON.createObjectNode().put("code",multi ? (round == 0 ? FIRST : CORRECTED) : SCRIPT).toString());
                 } else {
                     choice.put("finish_reason","stop");
                     String messages = body.path("messages").toString();
@@ -145,6 +156,7 @@ class LocalPythonGatewayIT {
                 assertTrue("true".equals(settings.get("STUDIO_SESSION_SANDBOX_LOCAL_DOCKER")));
                 assertTrue(Set.of("test","development").contains(settings.get("STUDIO_ENV")));
             }
+            if (multi) assertTrue(file != null && !browser && Boolean.getBoolean("studio.test.executionOnly"));
             exercise(runtime, temp, settings, nodePort, mock);
             if (file == null) assertEquals(browser ? 1 : 3, submitted.get());
         } finally {
@@ -162,6 +174,7 @@ class LocalPythonGatewayIT {
         String control = id(), events = id(), platform = id(), caller = id();
         String node = settings.get("STUDIO_SESSION_SANDBOX_TOKEN");
         var policy = JSON.createObjectNode();
+        if (multi) runtime.fixture.policy.put("timeoutSeconds", 30).put("maxOutputBytes", 32768);
         policy.putArray("policies").add(runtime.fixture.policy.put("image",settings.get("SKILL_SANDBOX_APPROVED_IMAGES")));
         policy.putArray("approvals");
         policy.putArray("pythonGrants").addObject().put("userId",owner.userId())
@@ -189,13 +202,20 @@ class LocalPythonGatewayIT {
             var launch = new ProcessBuilder(javaBin.toString(), "-XX:TieredStopAtLevel=1",
                     "-Duser.home=" + temp, "-Djava.io.tmpdir=" + temp, "-cp",
                     home.resolve("studio-agent-java-0.1.0.jar") + System.getProperty("path.separator")
-                            + home.resolve("runtime-libs/*"),
-                    "io.agentstudio.agent.runtime.gateway.AgentRuntimeMain", "--host=127.0.0.1", "--port=0")
+                            + home.resolve("runtime-libs/*")
+                            + (execution ? System.getProperty("path.separator") + home.resolve("test-classes")
+                            + System.getProperty("path.separator") + Path.of(org.h2.Driver.class.getProtectionDomain()
+                                    .getCodeSource().getLocation().toURI()) : ""),
+                    "io.agentstudio.agent.runtime.gateway." + (execution ? "LocalScriptGateway" : "AgentRuntimeMain"),
+                    "--host=127.0.0.1", "--port=0")
                     .directory(temp.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD);
             var env = launch.environment();
             env.clear();
             env.put("STUDIO_ENV", "test");
-            if (!execution) {
+            if (execution) {
+                env.put("STUDIO_PI_NODE", Objects.requireNonNull(System.getenv("STUDIO_TEST_PI_NODE")));
+                env.put("STUDIO_PI_SDK_DIR", Objects.requireNonNull(System.getenv("STUDIO_TEST_PI_SDK_DIR")));
+            } else {
                 env.put("STUDIO_SESSION_SANDBOX_MODE", "required");
                 env.put("STUDIO_SESSION_SANDBOX_URL", LOCAL + nodePort);
                 env.put("STUDIO_SESSION_SANDBOX_TOKEN", node);
@@ -212,11 +232,25 @@ class LocalPythonGatewayIT {
             env.put("STUDIO_MODEL_UPSTREAM_FIXTURE", key);
             Process gateway = launch.start();
             try {
-                var line = gateway.inputReader().readLine();
-                assertNotNull(line, "Gateway did not start");
-                var match = java.util.regex.Pattern.compile("listening on 127[.]0[.]0[.]1:([0-9]+)").matcher(line);
-                assertTrue(match.find());
-                var base = URI.create(LOCAL + match.group(1));
+                var ready = new java.util.concurrent.CompletableFuture<String>();
+                String marker = execution ? "test_script_gateway_ready" : "studio_agent_runtime_ready";
+                var listener = java.util.regex.Pattern.compile(marker + " host=127[.]0[.]0[.]1 port=([0-9]+)");
+                Thread drainer = new Thread(() -> {
+                    try (var lines = gateway.inputReader()) {
+                        String line;
+                        while ((line = lines.readLine()) != null) {
+                            var match = listener.matcher(line);
+                            if (match.find()) ready.complete(match.group(1));
+                        }
+                    } catch (java.io.IOException closed) {
+                        ready.completeExceptionally(closed);
+                    } finally {
+                        ready.completeExceptionally(new IllegalStateException("Gateway did not start"));
+                    }
+                }, "test-gateway-output");
+                drainer.setDaemon(true);
+                drainer.start();
+                var base = URI.create(LOCAL + ready.get(60, TimeUnit.SECONDS));
                 var client = new OfficialServiceClient(base, control, JSON.createArrayNode(), 8,
                         config.origins()).dynamicScopes("default").runtime(base, events);
                 var catalog = JSON.createObjectNode().put("environmentId", "local");
@@ -265,6 +299,7 @@ class LocalPythonGatewayIT {
                 workbench.start();
                 try {
                     for (String mode : List.of("confirm","auto","full","reject")) {
+                        iteration.set(0);
                         reject = "reject".equals(mode);
                         String kind = switch (mode) {
                             case "auto" -> "pi";
@@ -273,6 +308,7 @@ class LocalPythonGatewayIT {
                         };
                         var def = (ObjectNode) JSON.readTree(ConfigurationApiTest.DEFINITION);
                         def.put("runtime",kind);
+                        if (multi) ((ObjectNode) def.get("limits")).put("timeoutMs", 120000);
                         String version = id();
                         def.putObject("presentation").put("versionId",version).put("kind","single")
                                 .put("templateKey","single").put("goal","").putObject("members")
@@ -301,7 +337,9 @@ class LocalPythonGatewayIT {
                             var plain = links.createSession(owner,saved.get("id").asText(),1,id());
                             String existing = plain.get("id").asText();
                             assertFalse(request(eligibility+existing,null,null,200).path("enabled").asBoolean());
-                            request(url+"agent-runs",turn.deepCopy().put("sessionId",existing),id(),403);
+                            // A non-debug session is hidden before consulting script permissions.
+                            request(url+"agent-runs",turn.deepCopy().put("sessionId",existing),id(),404);
+                            assertEquals(0, calls.get());
                             links.closeSandbox(owner,existing);
                         }
                         String key = id();
@@ -313,21 +351,27 @@ class LocalPythonGatewayIT {
                         assertTrue(link.path("officialSessionId").asText().startsWith(execution ? "exec_" : "sbx_"));
                         assertFalse(run.isBlank());
                         long deadline = System.nanoTime() + Duration.ofSeconds(110).toNanos();
-                        boolean decided = false;
+                        Set<String> decided = new HashSet<>();
                         while (true) {
                             var eventsForRun = links.runtimeEvents(owner,session,"0");
                             var runs = LegacyExecutionProjection.runs(link,saved,eventsForRun);
                             String status = runs.at("/0/status").asText("running");
-                            if (status.equals("waiting_tool_confirmation") && !decided) {
+                            if (status.equals("waiting_tool_confirmation")) {
                                 assertEquals("confirm",turn.get("scriptMode").asText());
                                 var prompt = runs.at("/0/toolConfirmations/0");
                                 assertTrue(prompt.path("canDecide").booleanValue());
-                                assertEquals(ConfigurationStore.hash(SCRIPT),prompt.path("inputSha256").asText());
-                                var decision = JSON.createObjectNode().put("decision",reject ? "reject" : "approve");
                                 String ticket = prompt.path("id").asText();
+                                if (decided.contains(ticket)) {
+                                    assertTrue(System.nanoTime() < deadline);
+                                    Thread.sleep(100);
+                                    continue;
+                                }
+                                String expected = multi ? (decided.isEmpty() ? FIRST : CORRECTED) : SCRIPT;
+                                assertEquals(ConfigurationStore.hash(expected),prompt.path("inputSha256").asText());
+                                var decision = JSON.createObjectNode().put("decision",reject ? "reject" : "approve");
                                 String preview = url+"agent-python/approvals/"+ticket+"?sessionId="+session+"&runId="+run;
                                 var source = request(preview,null,null,200);
-                                assertEquals(SCRIPT,source.get("code").asText());
+                                assertEquals(expected,source.get("code").asText());
                                 var stranger = new WorkspacePrincipal(owner.tenantId(),owner.workspaceId(),id());
                                 assertThrows(ConfigurationStore.Failure.class,
                                         () -> links.previewPython(stranger,session,run,ticket));
@@ -335,10 +379,13 @@ class LocalPythonGatewayIT {
                                 var ack = request(decisions,decision,id(),202);
                                 assertEquals(ack,request(decisions,decision,id(),202));
                                 request(preview,null,null,409);
-                                decided = true;
+                                assertTrue(decided.add(ticket));
                             } else if (!status.equals("running") && !status.equals("waiting_tool_confirmation")) {
-                                assertEquals("succeeded",status,kind+" "+mode+" calls="+calls+" dispatched="+submitted);
-                                assertEquals("confirm".equals(turn.get("scriptMode").asText()),decided);
+                                assertEquals("succeeded",status,kind+" "+mode+" calls="+calls+" approvals="+decided.size()
+                                        +" error="+runs.at("/0/error/code").asText("unknown"));
+                                assertEquals("confirm".equals(turn.get("scriptMode").asText())
+                                        ? (multi && !reject ? 2 : 1) : 0, decided.size());
+                                assertFalse(eventsForRun.toString().contains("private fixture detail"));
                                 assertFalse(eventsForRun.toString().contains("studio_egress"));
                                 assertFalse(eventsForRun.toString().contains("contentBase64"));
                                 assertEquals("verified",runs.at("/0/result/text").asText());
@@ -367,12 +414,13 @@ class LocalPythonGatewayIT {
                         }
                         links.closeSandbox(owner,session);
                     }
-                    assertEquals(8,calls.get());
+                    assertEquals(multi ? 11 : 8,calls.get());
                 } finally {
                     workbench.stop(0);
                 }
             } finally {
-                gateway.destroy();
+                gateway.getOutputStream().close();
+                if (!execution || !gateway.waitFor(5, TimeUnit.SECONDS)) gateway.destroy();
                 if (!gateway.waitFor(30, TimeUnit.SECONDS)) gateway.destroyForcibly().waitFor();
             }
         }

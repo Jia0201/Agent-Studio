@@ -6,6 +6,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import io.agentstudio.platform.commons.concurrent.StudioExecutors;
 import io.agentstudio.platform.commons.util.ContentDigests;
@@ -60,9 +61,21 @@ public final class OfficialRunExport implements AutoCloseable {
         JsonNode read(String after) throws Exception;
     }
 
+    private static boolean observedSession(String id) {
+        return SessionMode.EXECUTION.scopedId(id) || uuid(id);
+    }
+
     static String traceId(WorkspacePrincipal principal, String sessionId, String runId) {
         return correlationHash(principal.tenantId(), principal.workspaceId(), sessionId, runId)
                 .substring(0, 32);
+    }
+
+    /** Correlate an authorized management view without requiring telemetry to be enabled. */
+    public static void attachTraceId(WorkspacePrincipal principal, ObjectNode run) {
+        String sessionId = run.path("sessionId").textValue();
+        String runId = run.path("id").textValue();
+        if (observedSession(sessionId) && uuid(runId))
+            run.put("traceId", traceId(principal, sessionId, runId));
     }
 
     private static String correlationHash(String tenant, String workspace, String sessionId, String runId) {
@@ -143,7 +156,7 @@ public final class OfficialRunExport implements AutoCloseable {
         Scope scope = new Scope(principal.tenantId(), principal.workspaceId());
         if (!tokens.containsKey(scope) || !transcript.isArray()) return;
         String sessionId = link.path("id").asText();
-        if (!uuid(sessionId)) return;
+        if (!observedSession(sessionId)) return;
         var starts = new HashMap<String, Long>();
         for (var event : transcript) {
             if (!root(event)) continue;
@@ -214,7 +227,7 @@ public final class OfficialRunExport implements AutoCloseable {
             if (!tokens.containsKey(scope)
                     || !events.isArray()
                     || events.isEmpty()
-                    || !uuid(link.path("id").asText())
+                    || !observedSession(link.path("id").asText())
                     || !link.path("agentId").asText().matches("[A-Za-z0-9_-]{1,64}")
                     || !link.path("configurationRevision").asText().matches("[1-9][0-9]{0,18}"))
                 return;
@@ -261,7 +274,7 @@ public final class OfficialRunExport implements AutoCloseable {
                 if (!outcome.equals("unknown")
                         && matches(event, runner, mode, start.at("/payload/run_id").asText()))
                     capture(scope, link, start, event, outcome, mode.scoped(), requestedHash,
-                            preview ? ordered : null);
+                            ordered, preview);
                 start = null;
             }
         } catch (RuntimeException unavailable) {
@@ -281,7 +294,7 @@ public final class OfficialRunExport implements AutoCloseable {
     }
 
     private void capture(Scope scope, JsonNode link, JsonNode start, JsonNode end, String status,
-            boolean gateway, String requestedHash, List<JsonNode> timeline) {
+            boolean gateway, String requestedHash, List<JsonNode> timeline, boolean capturePreview) {
         String from = occurred(start), to = occurred(end);
         if (from == null || to == null) return;
         Instant finishedAt = Instant.parse(to);
@@ -330,7 +343,13 @@ public final class OfficialRunExport implements AutoCloseable {
                         .put("studio.usage_captured", false);
         String attempt = start.at("/payload/attempt_id").asText();
         if (uuid(attempt)) attrs.put("studio.attempt_id", attempt);
-        if (timeline != null) {
+        if (link.path("agentName").isTextual()) span.put("agent_name", link.get("agentName").textValue());
+        try {
+            ObservedCalls.append(body.withArray("spans"), link, start, end, timeline);
+        } catch (RuntimeException invalid) {
+            failed("call-projection");
+        }
+        if (capturePreview) {
             try {
                 var preview = ObservedTurn.preview(link, timeline, start, end, gateway, status.equals("succeeded"));
                 if (!preview.isEmpty()) span.set("turn_preview", preview);

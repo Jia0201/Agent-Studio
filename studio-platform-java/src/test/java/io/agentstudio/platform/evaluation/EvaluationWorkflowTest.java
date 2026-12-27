@@ -9,25 +9,43 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpServer;
 
 import io.agentstudio.platform.applications.AgentApplicationsApiTest;
+import io.agentstudio.platform.commons.concurrent.StudioExecutors;
 import io.agentstudio.platform.identity.Accounts.Actor;
 import io.agentstudio.platform.persistence.ConfigurationStore.Failure;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 class EvaluationWorkflowTest implements EvaluationRuntime {
     private final AgentApplicationsApiTest f = new AgentApplicationsApiTest();
     private final AtomicInteger generations = new AtomicInteger(), trials = new AtomicInteger(), reports = new AtomicInteger();
+    private final List<String> judgeConversations = new ArrayList<>();
+    private final List<String> targetKeys = new ArrayList<>();
     private HttpServer server;
     private EvaluationWorkflow workflow;
     private volatile JsonNode wire;
     private ObjectNode suite, job, approval;
     private boolean lost;
+    private java.util.concurrent.ThreadPoolExecutor pool;
+    private final AtomicInteger active = new AtomicInteger(), peak = new AtomicInteger();
+    private final java.util.concurrent.CountDownLatch firstTwo = new java.util.concurrent.CountDownLatch(2);
+
+    @Override public int parallelism() { return pool == null ? 1 : 2; }
+    @Override public java.util.concurrent.Executor caseExecutor() {
+        return pool == null ? Runnable::run : pool;
+    }
+    private Failure generationFailure;
 
     @BeforeEach
     void setup() throws Exception {
@@ -75,6 +93,7 @@ class EvaluationWorkflowTest implements EvaluationRuntime {
 
     @AfterEach
     void close() {
+        if (pool != null) StudioExecutors.stop(pool);
         if (server != null) server.stop(0);
     }
 
@@ -84,13 +103,28 @@ class EvaluationWorkflowTest implements EvaluationRuntime {
 
     public ObjectNode generate(Actor actor, String key, JsonNode input) {
         generations.incrementAndGet();
+        if (generationFailure != null) throw generationFailure;
         var answer = JSON.createObjectNode().put("run_id",id());
         answer.putArray("items").addObject().put("input","订单状态").put("expected_text","已发货").putArray("rubrics");
         return answer;
     }
 
     public Experiment prepare(Actor actor, JsonNode data, JsonNode request) {
-        return (version, sample, key) -> {
+        return (version, sample, key, judgeConversationId) -> {
+            if (pool != null) {
+                peak.accumulateAndGet(active.incrementAndGet(), Math::max);
+                firstTwo.countDown();
+                try {
+                    if (!firstTwo.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                        throw new IllegalStateException("Case workers did not overlap");
+                } finally {
+                    active.decrementAndGet();
+                }
+            }
+            synchronized (this) {
+                judgeConversations.add(judgeConversationId);
+                targetKeys.add(key);
+            }
             trials.incrementAndGet();
             if (lost) throw new java.io.IOException();
             var row = JSON.createObjectNode();
@@ -104,8 +138,88 @@ class EvaluationWorkflowTest implements EvaluationRuntime {
         };
     }
 
+    @Test
+    void parallelWindowKeepsCaseOrderAndDoesNotRepeatOnReceiptReplay() throws Exception {
+        pool = StudioExecutors.defaults().workers(StudioExecutors.Lane.EVALUATION_CASE);
+        for (int i = 1; i < 51; i++) {
+            suite.withArray("cases").addObject().put("id", "q" + i)
+                    .put("input", "订单状态" + i).put("expected_text", "已发货").putArray("rubrics");
+        }
+        job.put("confirmed_run_count", 51);
+        call("approvals", id(), approval);
+        var key = id();
+        call("jobs", key, job);
+        assertEquals("completed", call("jobs", key, job).path("status").asText());
+        assertEquals(2, peak.get());
+        assertEquals(51, trials.get());
+        assertEquals(51, new HashSet<>(targetKeys).size());
+        assertEquals(51, new HashSet<>(judgeConversations).size());
+        assertEquals(1, reports.get());
+        for (int i = 0; i < 51; i++)
+            assertEquals(suite.get("cases").get(i).get("id"), wire.get("observations").get(i).get("case_id"));
+    }
+
+    @Test
+    void sameQuestionCanUseDifferentContextAndRequiresExplicitTurnCount() throws Exception {
+        var another = suite.withArray("cases").addObject().put("id","other")
+                .put("input","订单状态").put("expected_text","已发货");
+        another.putArray("rubrics");
+        another.putArray("context_queries").add("上次下单是昨天");
+        job.put("confirmed_run_count",2);
+        call("approvals",id(),approval);
+        assertThrows(Failure.class, () -> call("jobs",id(),job));
+        job.put("context_mode","continue").put("confirmed_turn_count",2);
+        assertThrows(Failure.class, () -> call("jobs",id(),job));
+        assertEquals(0,trials.get());
+        job.put("confirmed_turn_count",3);
+        call("jobs",id(),job);
+        assertEquals(2,trials.get());
+        assertEquals("continue",wire.path("context_mode").asText());
+    }
+
     private JsonNode call(String route, String key, ObjectNode body) throws Exception {
         return (JsonNode) workflow.handle(f.actor, "/v1/" + route, key, body).body();
+    }
+
+    @Test
+    void missingGatewayIsUnavailableOnFirstAttemptAndReceiptReplay() throws Exception {
+        assertGenerationFailureReplayed(503, "EVALUATION_RUNTIME_UNAVAILABLE", 503, "EVALUATION_RUNTIME_UNAVAILABLE");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"BUILDER_OPERATION_IN_PROGRESS", "BUILDER_DEFINITION_MISMATCH"})
+    void generationConversationConflictsKeepTheirCodeOnReplay(String code) throws Exception {
+        assertGenerationFailureReplayed(409, code, 409, code);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "409, BUILDER_DELIVERY_RESULT_UNKNOWN, 409, EVALUATION_RESULT_UNKNOWN",
+        "504, BUILDER_RESULT_TIMEOUT, 409, EVALUATION_RESULT_UNKNOWN",
+        "502, BUILDER_MODEL_FAILED, 422, EVALUATION_AGENT_FAILED"
+    })
+    void otherBuilderFailuresStayScopedToEvaluation(int status, String code, int expectedStatus, String expectedCode)
+            throws Exception {
+        assertGenerationFailureReplayed(status, code, expectedStatus, expectedCode);
+    }
+
+    private void assertGenerationFailureReplayed(int status, String code, int expectedStatus, String expectedCode)
+            throws Exception {
+        generationFailure = new Failure(status, code);
+        String key = id();
+        var request = JSON.createObjectNode().put("stage", "seed").put("deployment_id", id())
+                .put("conversation_id", id()).put("scenario", "查询").put("criteria", "说明状态").put("count", 1);
+        request.putArray("materials");
+        for (int i = 0; i < 2; i++) {
+            var failure = assertThrows(Failure.class, () -> call("generations", key, request));
+            assertEquals(expectedStatus, failure.status);
+            assertEquals(expectedCode, failure.getMessage());
+            generationFailure = null;
+        }
+        var changed = request.deepCopy().put("count", 2);
+        assertEquals("IDEMPOTENCY_CONFLICT",
+                assertThrows(Failure.class, () -> call("generations", key, changed)).getMessage());
+        assertEquals(1, generations.get());
     }
 
     @Test
@@ -144,12 +258,26 @@ class EvaluationWorkflowTest implements EvaluationRuntime {
         assertEquals("completed",call("jobs",key,job).path("status").asText());
         assertEquals(4,trials.get());
         assertEquals(1,reports.get());
+        assertEquals(4, new HashSet<>(targetKeys).size());
+        assertEquals(judgeConversations.get(0), judgeConversations.get(1));
+        assertEquals(judgeConversations.get(2), judgeConversations.get(3));
+        assertNotEquals(judgeConversations.get(0), judgeConversations.get(2));
+        assertFalse(wire.toString().contains(judgeConversations.get(0)));
         assertEquals("baseline",wire.at("/observations/3/version_label").asText());
         assertFalse(wire.has("confirmed_run_count"));
         suite.put("version_id","sver-2");
         assertThrows(Failure.class, () -> call("jobs",id(),job));
         assertFalse(call("approvals/sver-2",null,null).get("approved").asBoolean());
         assertEquals(4,trials.get());
+    }
+
+    @Test
+    void newJobsAndDistinctSidesNeverShareJudgeHistory() throws Exception {
+        call("approvals", id(), approval);
+        call("jobs", id(), job);
+        call("jobs", id(), job);
+        assertEquals(2, judgeConversations.size());
+        assertNotEquals(judgeConversations.get(0), judgeConversations.get(1));
     }
 
     @Test

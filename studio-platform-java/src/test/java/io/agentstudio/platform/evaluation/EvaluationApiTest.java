@@ -113,6 +113,33 @@ class EvaluationApiTest {
     }
 
     @Test
+    void invalidOfflineRequestsNeverLeaveThePlatform() throws Exception {
+        for (String fields : List.of("\"model\":\"override\"", "\"trials\":0", "\"trials\":\"2\"",
+                "\"emit_to_observability\":\"false\"", "\"baseline_target\":{\"runner\":\"trace_replay\"}")) {
+            var body = "{\"suite_id\":\"suite-1\"," + fields + "}";
+            assertEquals(400, send(call("experiments").POST(HttpRequest.BodyPublishers.ofString(body))).statusCode());
+        }
+        assertEquals(0, calls.get());
+    }
+
+    @Test
+    void rejectsModelOverridesOnBothOfflineTargetsBeforeProxying() throws Exception {
+        String marker = UUID.randomUUID().toString();
+        for (String target : List.of("candidate_target", "baseline_target")) {
+            for (String input : List.of("{\"runner\":\"openai_compatible\"}",
+                    JSON.createObjectNode().put("runner", "trace_replay").put("api_key", marker).toString(),
+                    "{\"runner\":\"local_simulator\",\"base_url\":\"https://example.invalid\"}")) {
+                var body = JSON.createObjectNode().put("suite_id", "suite-1").put("baseline_version_id", "v1");
+                body.set(target, JSON.readTree(input));
+                var result = send(call("experiments").POST(HttpRequest.BodyPublishers.ofString(body.toString())));
+                assertEquals(400, result.statusCode());
+                assertFalse(result.body().contains(marker));
+            }
+        }
+        assertEquals(0, calls.get());
+    }
+
+    @Test
     void newlyGeneratedSuitesNeedExpandedCasesBeforeSaving() throws Exception {
         var body = HttpRequest.BodyPublishers.ofString("""
                 {"cases":[{"input":"seed"}],"evaluation_plan":{"seeds":[{"input":"seed"}]}}
@@ -233,7 +260,7 @@ class EvaluationApiTest {
             calls.set(0);
             status = code;
             response = "{\"detail\":\"" + token + "\"}";
-            var result = send(call("experiments").POST(HttpRequest.BodyPublishers.ofString("{}")));
+            var result = send(call("experiments").POST(HttpRequest.BodyPublishers.ofString("{\"suite_id\":\"suite-1\"}")));
             assertEquals(code >= 400 ? code : 502, result.statusCode());
             assertFalse(result.body().contains(token));
             assertEquals(1, calls.get());
@@ -249,7 +276,7 @@ class EvaluationApiTest {
         slow = true;
         api = new EvaluationApi(new EvaluationClient(upstream.getAddress().getPort(), token, 250));
         assertEquals(504, send(call("experiments")
-                .POST(HttpRequest.BodyPublishers.ofString("{}"))).statusCode());
+                .POST(HttpRequest.BodyPublishers.ofString("{\"suite_id\":\"suite-1\"}"))).statusCode());
         assertEquals(2, calls.get());
     }
 

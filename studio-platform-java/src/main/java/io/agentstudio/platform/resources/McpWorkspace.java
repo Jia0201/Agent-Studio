@@ -9,6 +9,7 @@ import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.identity.Passwords;
 import io.agentstudio.platform.identity.WorkspaceScope;
 import io.agentstudio.platform.persistence.ConfigurationStore;
+import io.agentstudio.platform.persistence.ToolReferences;
 import io.agentstudio.platform.validation.DirectoryPageSize;
 import io.agentstudio.platform.validation.RequestFields;
 
@@ -217,7 +218,7 @@ public final class McpWorkspace {
 
     JsonNode detail(JsonNode resource) {
         var out = object();
-        out.set("workspace", summary(resource));
+        out.set("workspace", summary(resource).set("createdAt", resource.get("createdAt")));
         out.set(
                 "draft",
                 object().put("revision", resource.path("revision").asText())
@@ -288,10 +289,13 @@ public final class McpWorkspace {
     JsonNode directoryPage(WorkspaceDirectory.Page result, int page, int size) throws Exception {
         var out = object().put("total", result.total()).put("page", page).put("pageSize", size);
         var items = out.putArray("items");
-        if (directoryCache == null) {
-            for (var row : result.items()) items.add(verifiedSummary(row, text(row, "body_json")));
-        } else {
-            items.addAll(directoryCache.read(resources.db, result.items(), this::verifiedSummary));
+        var rows = result.items();
+        var cached = directoryCache == null ? null : directoryCache.read(resources.db, rows, this::verifiedSummary);
+        for (int i = 0; i < rows.size(); i++) {
+            var row = rows.get(i);
+            var item = cached == null ? verifiedSummary(row, text(row, "body_json")) : cached.get(i);
+            // Creation belongs to the resource head, independently of the cached revision.
+            items.add(item.put("createdAt", Instant.ofEpochMilli(number(row, "resource_created_at")).toString()));
         }
         out.set("capabilities", capabilities());
         out.set("limits", limits());
@@ -618,6 +622,35 @@ public final class McpWorkspace {
                         throw fail(409, "MCP_PUBLICATION_HASH_MISMATCH");
                     clean.remove("workspaceId");
                     return clean;
+                });
+    }
+
+    JsonNode delete(Accounts.Actor actor, String workspace, long expected, String key) throws Exception {
+        return transactions.once(
+                actor,
+                "mcp-workspace-delete:" + workspace,
+                key,
+                object().put("expectedRevision", Long.toString(expected)),
+                c -> {
+                    var current = owned(c, actor, workspace, null, true);
+                    if (current.path("revision").asLong() != expected)
+                        throw fail(409, "RESOURCE_VERSION_CONFLICT");
+                    var publication = current.path("publication");
+                    if (publication.isObject()) {
+                        String id = publication.path("resourceId").asText();
+                        long revision = publication.path("resourceRevision").asLong();
+                        var resource = resources.get(c, actor, "agent-resource", id, null, true);
+                        if (!resource.path("type").asText().equals("mcp")
+                                || resource.path("revision").asLong() != revision)
+                            throw fail(409, "RESOURCE_VERSION_CONFLICT");
+                        if (ToolReferences.inUse(c, actor.principal(), id, "mcpBindings"))
+                            throw fail(409, "MCP_WORKSPACE_IN_USE");
+                        ToolReferences.retire(c, actor.principal(), "agent-resource", id, revision);
+                        audit(c, actor, "agent-resource.deleted", id);
+                    }
+                    ToolReferences.retire(c, actor.principal(), KIND, workspace, expected);
+                    audit(c, actor, KIND + ".deleted", workspace);
+                    return object().put("deleted", true);
                 });
     }
 

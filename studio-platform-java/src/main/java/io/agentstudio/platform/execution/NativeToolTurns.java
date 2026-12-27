@@ -12,6 +12,7 @@ import io.agentstudio.platform.persistence.Jdbc;
 import io.agentstudio.platform.resources.InternalSkillAccess;
 import io.agentstudio.platform.resources.SessionFileAccess;
 import io.agentstudio.platform.resources.SessionFiles;
+import io.agentstudio.platform.resources.ScriptSteps;
 import io.agentstudio.platform.resources.SkillRuntimeFiles;
 import io.agentstudio.platform.resources.SkillScripts;
 import java.time.Instant;
@@ -29,13 +30,17 @@ final class NativeToolTurns {
     private final Map<String, Approval> approvals = new ConcurrentHashMap<>();
     private final Semaphore waiters = new Semaphore(8);
     private final Jdbc db;
-    private final ExecutionLinks execution;
+    @FunctionalInterface
+    interface Events {
+        JsonNode read(WorkspacePrincipal owner, String session) throws Exception;
+    }
+    private final Events events;
     private final SessionFiles files;
     private final InternalSkillAccess skills;
 
-    NativeToolTurns(Jdbc db, ExecutionLinks execution, SessionFiles files, InternalSkillAccess skills) {
+    NativeToolTurns(Jdbc db, Events events, SessionFiles files, InternalSkillAccess skills) {
         this.db = db;
-        this.execution = execution;
+        this.events = events;
         this.files = files;
         this.skills = skills;
     }
@@ -43,7 +48,10 @@ final class NativeToolTurns {
     static final class Grant {
         final WorkspacePrincipal owner;
         final String id, session, runtime, key, member, python;
-        final boolean fileAccess;
+        final boolean fileAccess, workspace;
+        final int stepLimit;
+        int step;
+        boolean scriptBusy, scriptStopped;
         final JsonNode attachments;
         final Map<String, JsonNode> scripts = new LinkedHashMap<>();
         final long expires = System.currentTimeMillis() + 600_000;
@@ -60,6 +68,8 @@ final class NativeToolTurns {
             fileAccess = turn.has("fileContext");
             attachments = fileAccess ? turn.at("/fileContext/attachments") : JSON.createArrayNode();
             python = turn.at("/scriptContext/mode").asText("");
+            workspace = turn.at("/scriptContext/workspace").asBoolean(false);
+            stepLimit = turn.at("/scriptContext/stepLimit").asInt(1) == ScriptSteps.LIMIT ? ScriptSteps.LIMIT : 1;
             id = turn.at("/fileContext/runId").asText(turn.at("/scriptContext/grantId")
                     .asText(UUID.randomUUID().toString()));
         }
@@ -158,7 +168,7 @@ final class NativeToolTurns {
         var receipt = g.admitted.get(12, TimeUnit.SECONDS);
         for (int i = 0; i < (opening ? 8 : 1); i++) {
             if (i > 0) Thread.sleep(125L * i);
-            var run = identify(execution.nativeEvents(g.owner, g.session), g.id, receipt);
+            var run = identify(events.read(g.owner, g.session), g.id, receipt);
             if (g.cancelled || g.expires <= System.currentTimeMillis() || grants.get(g.id) != g)
                 throw fail(403, "MANAGED_GRANT_FORBIDDEN");
             if (run != null && (opening || run.equals(g.run))) return run;
@@ -202,6 +212,8 @@ final class NativeToolTurns {
         }
         var result = JSON.createObjectNode().put("runId", g.run).put("fileAccess", g.fileAccess)
                 .put("python", !g.python.isEmpty());
+        if (!g.python.isEmpty() && g.stepLimit > 1)
+            result.put("stepLimit", g.stepLimit).put("workspace", g.workspace);
         result.set("attachments", g.attachments);
         var list = result.putArray("skills");
         g.scripts.forEach((name, pin) -> {
@@ -246,16 +258,7 @@ final class NativeToolTurns {
             fields(args, "code");
             String source = args.path("code").textValue();
             if (source == null || source.isBlank()) throw fail(400, "INVALID_PYTHON_CODE");
-            if (!g.operations.add("python")) throw fail(409, "NATIVE_TOOL_DUPLICATE");
-            req.put("grantId", g.id).put("operationId", g.id).put("code", source);
-            if ("confirm".equals(g.python) || "auto".equals(g.python) && g.attachments.isEmpty()) {
-                String approval = confirm(g, source);
-                if (approval == null) return JSON.createObjectNode()
-                        .set("result", JSON.createObjectNode().put("output", "User declined Python execution. Do not retry."));
-                req.put("approvalId", approval);
-                active(g, false);
-            }
-            result = skills.python().executeManaged(req);
+            result = program(g, req, source);
         } else if (g.scripts.containsKey(name)) {
             fields(args, "input");
             var pin = g.scripts.get(name);
@@ -275,6 +278,36 @@ final class NativeToolTurns {
         if (result.path("artifacts").isArray() && !result.get("artifacts").isEmpty())
             record(g, result.get("artifacts"));
         return JSON.createObjectNode().set("result", result);
+    }
+
+    private JsonNode program(Grant g, ObjectNode req, String source) throws Exception {
+        synchronized (g) {
+            if (g.scriptBusy || g.scriptStopped || g.step >= g.stepLimit)
+                throw fail(409, "NATIVE_TOOL_DUPLICATE");
+            g.scriptBusy = true;
+            g.step++;
+            if (g.step == 1) req.put("operationId", g.id);
+            if (g.stepLimit > 1) req.put("step", g.step);
+        }
+        boolean completed = false;
+        try {
+            req.put("grantId", g.id).put("code", source);
+            if ("confirm".equals(g.python) || "auto".equals(g.python) && g.attachments.isEmpty()) {
+                String approval = confirm(g, source);
+                if (approval == null) return JSON.createObjectNode().put("declined", true)
+                        .put("output", "User declined Python execution. Do not retry.");
+                req.put("approvalId", approval);
+                active(g, false);
+            }
+            var result = skills.python().executeManaged(req);
+            completed = true;
+            return result;
+        } finally {
+            synchronized (g) {
+                g.scriptBusy = false;
+                g.scriptStopped = !completed;
+            }
+        }
     }
 
     record Approval(Grant grant, String id, String code, long expires, CompletableFuture<Boolean> decision) {

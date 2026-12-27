@@ -12,7 +12,7 @@ import java.util.*;
 /** Parameter resolution, not model execution. Mirrors the language-neutral parameter contracts. */
 public final class ModelParameters {
     private static final Set<String> AGENT_KEYS =
-            Set.of("temperature", "top_p", "max_tokens", "topP", "maxTokens");
+            Set.of("temperature", "top_p", "top_k", "max_tokens", "topP", "maxTokens");
     private static final io.agentstudio.contracts.ContractValidator parametersContract =
             new io.agentstudio.contracts.ContractValidator("legacy-parameters.schema.json");
     static final JsonNode metadata;
@@ -30,6 +30,18 @@ public final class ModelParameters {
     }
 
     public static ArrayNode definitions(JsonNode model, String operation) {
+        var definitions = configuredDefinitions(model, operation);
+        // A route change can leave an older Chat contract and personal defaults on the deployment.
+        if ("chat".equals(operation)
+                && "openai-responses".equals(model.at("/config/endpointConfig/chat/adapter").asText())) {
+            for (var item : definitions)
+                if (item instanceof ObjectNode field && "top_k".equals(field.path("key").asText()))
+                    field.put("support", "unsupported");
+        }
+        return definitions;
+    }
+
+    private static ArrayNode configuredDefinitions(JsonNode model, String operation) {
         var config = model.path("config");
         boolean supported = false;
         for (var op : config.path("capabilities").path("operations"))
@@ -86,6 +98,7 @@ public final class ModelParameters {
                 case "temperature" -> "温度";
                 case "top_p", "topP" -> "Top P";
                 case "top_k" -> "Top K";
+                case "maxInputTokens" -> "最大输入 Token";
                 case "max_tokens", "maxTokens" -> "最大输出 Token";
                 case "thinking_mode" -> "思考模式";
                 case "reasoning_effort" -> "思考强度";
@@ -114,6 +127,43 @@ public final class ModelParameters {
             return "第 " + number + " 位成员的「" + label + "」" + problem
                     + "。请在高级设置中修改该项或恢复默认。";
         }
+    }
+
+    /** Convert explicitly supplied native parameters to the workbench's override format. */
+    public static ObjectNode customSettings(JsonNode parameters) {
+        var settings = ConfigurationStore.JSON.createObjectNode();
+        parameters.fields().forEachRemaining(entry ->
+                settings.putObject(entry.getKey()).put("mode", "custom").set("value", entry.getValue()));
+        return settings;
+    }
+
+    /** Input is a per-member budget, independent of provider sampling and output parameters. */
+    public static void validateInputLimit(JsonNode member, JsonNode config, int number) {
+        var limit = member.path("maxInputTokens");
+        if (limit.isMissingNode()) return;
+        if (!limit.isIntegralNumber())
+            throw new MemberFailure(number, "maxInputTokens", "PARAMETER_TYPE");
+        var window = config.path("contextWindow");
+        if (!limit.canConvertToInt() || limit.intValue() < 1
+                || (window.isIntegralNumber() && window.longValue() > 0 && limit.intValue() > window.longValue()))
+            throw new MemberFailure(number, "maxInputTokens", "PARAMETER_RANGE");
+    }
+
+    /** Native definitions can arrive without the editor's parameter resolution step. */
+    public static void validateFrozenMember(JsonNode member, JsonNode model, int number) {
+        validateInputLimit(member, model.path("config"), number);
+        var topK = member.at("/parameters/top_k");
+        if (topK.isMissingNode()) return;
+        for (var definition : definitions(model, "chat")) {
+            if (!"top_k".equals(definition.path("key").asText())) continue;
+            try {
+                validate(definition, topK);
+            } catch (ConfigurationStore.Failure invalid) {
+                throw new MemberFailure(number, "top_k", invalid.getMessage());
+            }
+            return;
+        }
+        throw new MemberFailure(number, "top_k", "PARAMETER_UNSUPPORTED");
     }
 
     /** Personal playground defaults are not overrides. Only inherit options the agent can send. */

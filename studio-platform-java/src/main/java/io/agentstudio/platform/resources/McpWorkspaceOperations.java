@@ -21,6 +21,7 @@ final class McpWorkspaceOperations {
             Set.of(
                     "HTTP_TOOL_APPROVAL_REQUIRED",
                     "MCP_GATEWAY_APPROVAL_REQUIRED",
+                    "MCP_RATE_LIMITED",
                     "ENDPOINT_NOT_ALLOWED",
                     "TOOL_NOT_AUTHORIZED",
                     "TOOL_NOT_IN_CATALOG",

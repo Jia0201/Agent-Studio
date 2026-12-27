@@ -13,10 +13,15 @@ import io.agentstudio.platform.transport.HttpApi;
 import io.agentstudio.platform.validation.DirectoryPageSize;
 import io.agentstudio.platform.validation.RequestFields;
 
+import java.time.Instant;
 import java.util.*;
+import java.util.regex.Pattern;
 
 /** HTTP route dispatcher for /api/skill-workspaces endpoints. */
 final class SkillWorkspaceRoutes {
+    private static final Pattern VERSION_PAIR =
+            Pattern.compile("\"(0|[1-9][0-9]{0,17}):(0|[1-9][0-9]{0,17})\"");
+
     private final SkillWorkspaceApi api;
 
     SkillWorkspaceRoutes(SkillWorkspaceApi api) {
@@ -79,6 +84,18 @@ final class SkillWorkspaceRoutes {
         if (p.length == 4) {
             if (method.equals("GET")) return HttpApi.ok(api.detail(a, id));
             if (method.equals("PUT")) return HttpApi.ok(api.save(a, id, HttpApi.body(x, 4300000), key));
+            if (method.equals("DELETE")) {
+                var versions = x.getRequestHeaders().getOrDefault("If-Match", List.of());
+                if (versions.isEmpty()) throw fail(428, "IF_MATCH_REQUIRED");
+                var match = VERSION_PAIR.matcher(versions.get(0));
+                if (versions.size() != 1 || !match.matches()
+                        || ("0".equals(match.group(1)) && "0".equals(match.group(2))))
+                    throw fail(400, "INVALID_EXPECTED_REVISION");
+                if (x.getRequestHeaders().getOrDefault("Idempotency-Key", List.of()).size() != 1)
+                    throw fail(400, "IDEMPOTENCY_KEY_REQUIRED");
+                return HttpApi.ok(api.delete(a, id, Long.parseLong(match.group(1)),
+                        Long.parseLong(match.group(2)), key));
+            }
         }
         if (p.length == 5 && p[4].equals("export") && method.equals("GET"))
             return HttpApi.ok(api.export(a, id, null));
@@ -143,7 +160,7 @@ final class SkillWorkspaceRoutes {
                     var result =
                             WorkspaceDirectory.read(
                                     c, scope, WorkspaceDirectory.Directory.SKILLS, filter, args,
-                                    "r.created_at DESC", page, pageSize);
+                                    "skill_created_at DESC", page, pageSize);
                     return directoryPage(result, page, pageSize);
                 });
     }
@@ -167,6 +184,7 @@ final class SkillWorkspaceRoutes {
                     .put("name", text(row, "skill_name"))
                     .put("description", text(row, "summary_text"))
                     .put("status", text(row, "skill_status"))
+                    .put("createdAt", Instant.ofEpochMilli(number(row, "skill_created_at")).toString())
                     .put("draftRevision", Long.toString(draft ? number(row, "revision") : 0))
                     .put("publishedRevision", Long.toString(published))
                     .put("scope", "personal")

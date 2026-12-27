@@ -2,10 +2,11 @@ package io.agentstudio.platform.knowledge;
 
 import static io.agentstudio.platform.persistence.Jdbc.fail;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.JsonNode;
+import static io.agentstudio.contracts.KnowledgeProtocol.MAX_CHUNK_CHARS;
+import static io.agentstudio.contracts.KnowledgeProtocol.MAX_EXTRACTED_CHARS;
 
-import io.agentstudio.platform.knowledge.engine.KnowledgeEngine.Chunk;
-import io.agentstudio.platform.knowledge.engine.KnowledgeEngine.Entry;
 import io.agentstudio.platform.resources.Resources;
 import io.agentstudio.platform.resources.SkillPackagesApi;
 
@@ -15,6 +16,24 @@ import java.util.*;
 
 /** Encrypted immutable parts, each small enough to reuse the bounded platform blob transport. */
 final class KnowledgeFiles {
+    record Chunk(int index, int page, int startLine, int endLine, String heading, String text,
+            @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean table) {
+        public Chunk(int index, int page, int startLine, int endLine, String heading, String text) {
+            this(index, page, startLine, endLine, heading, text, false);
+        }
+
+        Chunk {
+            if (index < 0 || page < 0 || startLine < 1 || endLine < startLine || heading == null
+                    || heading.length() > 200 || text == null || text.isBlank() || text.length() > (table ? MAX_EXTRACTED_CHARS : MAX_CHUNK_CHARS))
+                throw fail(409, "KNOWLEDGE_INDEX_INVALID");
+        }
+        @Override public String toString() { return "Chunk[redacted]"; }
+    }
+
+    record Entry(String documentId, String filename, Chunk chunk) {
+        @Override public String toString() { return "Entry[redacted]"; }
+    }
+
     private static final int PART = 1_500_000, LIMIT = 64 * 1024 * 1024;
     private final Resources resources;
     private final SkillPackagesApi.Blobs blobs;
@@ -32,7 +51,8 @@ final class KnowledgeFiles {
         return "knowledge/"
                 + data.path("baseId").asText()
                 + "/"
-                + data.path("objectId").asText()
+                + (part.equals("index") ? data.path("indexObjectId").asText(data.path("objectId").asText())
+                        : data.path("objectId").asText())
                 + "/"
                 + part
                 + "-"
@@ -61,7 +81,7 @@ final class KnowledgeFiles {
         }
     }
 
-    private byte[] read(JsonNode data, String kind, int bytes) throws Exception {
+    byte[] read(JsonNode data, String kind, int bytes) throws Exception {
         available();
         if (bytes < 1 || bytes > LIMIT) throw fail(409, "KNOWLEDGE_INDEX_INVALID");
         byte[] result = new byte[bytes];
@@ -96,16 +116,32 @@ final class KnowledgeFiles {
     static byte[] encode(List<Chunk> chunks) throws IOException {
         var bytes = new ByteArrayOutputStream();
         try (var out = new DataOutputStream(bytes)) {
-            out.writeInt(1);
+            out.writeInt(2);
             for (var chunk : chunks) {
                 out.writeInt(chunk.page());
                 out.writeInt(chunk.startLine());
                 out.writeInt(chunk.endLine());
                 out.writeUTF(chunk.heading());
-                out.writeUTF(chunk.text());
+                out.writeBoolean(chunk.table());
+                var body = chunk.text().getBytes(StandardCharsets.UTF_8);
+                out.writeInt(body.length);
+                out.write(body);
             }
         }
         return bytes.toByteArray();
+    }
+
+    List<Entry> entries(KnowledgeStore.Base base, KnowledgeStore.Doc doc) throws Exception {
+        var entries = entries(doc);
+        var active = KnowledgeProcessing.active(base, doc);
+        if (doc.image() && active.has("caption")) {
+            var description = resources.decrypt(active.path("caption").asText(),
+                    "knowledge:" + active.path("generation").asText());
+            var item = entries.get(0);
+            return List.of(new Entry(doc.id(), item.filename(),
+                    new Chunk(0, 0, 1, 1, item.chunk().heading(), description)));
+        }
+        return entries;
     }
 
     List<Entry> entries(KnowledgeStore.Doc doc) throws Exception {
@@ -113,16 +149,21 @@ final class KnowledgeFiles {
         var bytes = read(data, "index", data.path("indexBytes").asInt());
         var entries = new ArrayList<Entry>();
         try (var in = new DataInputStream(new ByteArrayInputStream(bytes))) {
-            if (in.readInt() != 1) throw fail(409, "KNOWLEDGE_INDEX_INVALID");
+            int format = in.readInt();
+            if (format != 1 && format != 2) throw fail(409, "KNOWLEDGE_INDEX_INVALID");
             for (int n = 0; n < data.path("chunkCount").asInt(); n++) {
-                var chunk =
-                        new Chunk(
-                                n,
-                                in.readInt(),
-                                in.readInt(),
-                                in.readInt(),
-                                in.readUTF(),
-                                in.readUTF());
+                int page = in.readInt(), start = in.readInt(), end = in.readInt();
+                String heading = in.readUTF();
+                boolean table = format == 2 && in.readBoolean();
+                String text;
+                if (format == 1) text = in.readUTF();
+                else {
+                    int length = in.readInt();
+                    if (length < 1 || length > in.available() || length > 3 * MAX_EXTRACTED_CHARS)
+                        throw fail(409, "KNOWLEDGE_INDEX_INVALID");
+                    text = new String(in.readNBytes(length), StandardCharsets.UTF_8);
+                }
+                var chunk = new Chunk(n, page, start, end, heading, text, table);
                 entries.add(new Entry(doc.id(), data.path("name").asText(), chunk));
             }
             if (in.read() != -1) throw fail(409, "KNOWLEDGE_INDEX_INVALID");

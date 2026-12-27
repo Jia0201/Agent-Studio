@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.agentstudio.platform.persistence.PlatformSchema;
 import io.agentstudio.platform.persistence.ResourceDetails;
 import io.agentstudio.platform.persistence.resource.ResourceRows.*;
@@ -187,6 +188,10 @@ class ResourceDetailsTest {
                 """);
         var rows = project("h1", "mobile-home", home);
         assertNull(((MobileHome) rows.get(0)).applicationId);
+        assertTrue(((MobileHome) rows.get(0)).isAttachmentVisible);
+        ((ObjectNode) home.path("document")).put("inputsVersion", 1);
+        var edited = project("h2", "mobile-home", home);
+        assertFalse(((MobileHome) edited.get(0)).isAttachmentVisible);
         assertEquals("b", ((HomeQuestion) rows.get(2)).questionText);
         var pointer = JSON.readTree("""
                 {"homeId":"h","versionIdPinned":"h1","revisionPinned":2}

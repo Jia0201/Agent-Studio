@@ -36,7 +36,7 @@ class KnowledgeServiceTest {
     void setup() throws Exception {
         fixture.setup();
         owner = fixture.actor;
-        service = new KnowledgeService(fixture.resources, fixture.api.blobs, null);
+        service = KnowledgePeer.create(fixture.resources, fixture.api.blobs, null);
         create = JSON.createObjectNode().put("name", "售后制度").put("description", "受控演示");
         String key = id();
         var created = service.create(owner, key, create);
@@ -67,6 +67,92 @@ class KnowledgeServiceTest {
         assertTrue(
                 new ContractValidator("knowledge.v1.schema.json", definition).valid(value),
                 definition);
+    }
+
+    @Test
+    void editPreservesAgentPinsAndSupportsContinuedUploads() throws Exception {
+        var metadata = JSON.createObjectNode().put("revision", "1").put("name", "售后手册").put("description", " 新版 ");
+        String key = id();
+        var edited = service.edit(owner, base, key, metadata);
+        assertEquals(json(edited), json(service.edit(owner, base, key, metadata)));
+        assertEquals("2", edited.path("editRevision").asText());
+        assertEquals("新版", edited.path("description").asText());
+        assertEquals("1", edited.path("revision").asText());
+        assertEquals("售后手册", service.catalog(owner.principal()).get(0).path("name").asText());
+        rejects("KNOWLEDGE_VERSION_CONFLICT", () -> service.edit(owner, base, id(), metadata));
+        metadata.put("revision", "2");
+        assertEquals("3", service.edit(owner, base, id(), metadata).path("editRevision").asText());
+        rejects("KNOWLEDGE_INVALID_REQUEST", () -> service.edit(owner, base, id(), metadata.deepCopy().put("visibility", "workspace")));
+        rejects("KNOWLEDGE_NAME_CONFLICT", () -> service.create(owner, id(), JSON.createObjectNode().put("name", "售后手册")));
+        service.upload(owner, base, id(), file);
+        service.upload(owner, base, id(), upload("条款.md", "可退货条件"));
+        assertEquals(2, service.detail(owner, base).path("documents").size());
+        service.require(owner.principal(), pins);
+        assertFalse(service.search(owner.principal(), pins, "AX-700").isEmpty());
+        service.delete(owner, base, null, id());
+        rejects("KNOWLEDGE_BASE_NOT_FOUND", () -> service.require(owner.principal(), pins));
+    }
+
+    @Test
+    void recallRangeDecryptsEachRowWithItsOwnMonthAndRejectsReversedBounds() throws Exception {
+        long boundary = java.time.Instant.parse("2026-12-31T16:00:00Z").toEpochMilli();
+        var range = JSON.createObjectNode().put("from", boundary - 1).put("to", boundary);
+        var response = JSON.createObjectNode();
+        var rows = response.putArray("items");
+        for (String month : java.util.List.of("2027-01", "2026-12")) {
+            String record = id();
+            long time = boundary - rows.size();
+            String aad = "kb-record:" + owner.tenantId() + ":" + owner.spaceId() + ":" + month + ":" + base
+                    + ":" + record + ":summary";
+            var row = rows.addObject().put("id", record).put("baseId", base).put("time", time);
+            row.put("summary", fixture.resources.encrypt(json(row.deepCopy().put("query", "资料查询")), aad));
+        }
+        try (var reader = new KnowledgeService(fixture.resources, fixture.api.blobs, null,
+                io.agentstudio.platform.knowledge.KnowledgeModels.platform(fixture.resources),
+                (action, principal, input, callback) -> {
+                    assertEquals("recalls", action);
+                    assertEquals(owner.principal(), principal);
+                    assertEquals(base, input.at("/allowed/0").asText());
+                    assertEquals(boundary - 1, input.path("from").asLong());
+                    assertEquals(boundary, input.path("to").asLong());
+                    assertFalse(input.has("month"));
+                    return response;
+                })) {
+            var page = reader.activity(owner, "recalls", range);
+            assertEquals("2027-01", page.at("/items/0/month").asText());
+            assertEquals("2026-12", page.at("/items/1/month").asText());
+            assertEquals("资料查询", page.at("/items/1/query").asText());
+            assertEquals(boundary - 1, page.at("/items/1/time").asLong());
+            rejects("KNOWLEDGE_INVALID_REQUEST", () -> reader.activity(owner, "recalls", range.put("to", boundary - 2)));
+        }
+    }
+
+    @Test
+    void testThresholdsStayLocalUntilExplicitRevisionCheckedSave() throws Exception {
+        service.upload(owner, base, id(), file);
+        service.upload(owner, base, id(), upload("例外.txt", "AX-700 保修由售后专员核验。"));
+        var draft = JSON.createObjectNode().put("profileRevision", "0");
+        draft.putObject("retrieval").put("mode", "text").put("bm25Min", 0.76).put("topK", 1);
+        var trial = draft.deepCopy().put("query", "AX-700").put("mode", "auto");
+        var result = service.test(owner, base, trial);
+        assertEquals("text", result.path("mode").asText());
+        assertEquals(0.76, result.at("/thresholds/bm25Min").asDouble());
+        assertEquals(1, result.path("hits").size());
+        assertEquals(2, service.search(owner.principal(), pins, "AX-700").size());
+        assertEquals("0", service.detail(owner, base).at("/processing/revision").asText());
+        var bad = trial.deepCopy();
+        bad.remove("profileRevision");
+        rejects("KNOWLEDGE_INVALID_REQUEST", () -> service.test(owner, base, bad));
+        var injected = trial.deepCopy();
+        ((ObjectNode) injected.get("retrieval")).put("owner", id());
+        rejects("KNOWLEDGE_INVALID_REQUEST", () -> service.test(owner, base, injected));
+        String key = id();
+        assertTrue(service.saveRetrieval(owner, base, key, draft).path("saved").asBoolean());
+        assertTrue(service.saveRetrieval(owner, base, key, draft).path("saved").asBoolean());
+        assertEquals("1", service.detail(owner, base).at("/processing/revision").asText());
+        rejects("KNOWLEDGE_VERSION_CONFLICT", () -> service.saveRetrieval(owner, base, id(), draft));
+        rejects("KNOWLEDGE_VERSION_CONFLICT", () -> service.test(owner, base, trial));
+        assertEquals(1, service.search(owner.principal(), pins, "AX-700").size());
     }
 
     @Test
@@ -120,7 +206,7 @@ class KnowledgeServiceTest {
                 service.test(owner, base, q.put("mode", "text"))
                         .at("/hits/0/characterRank")
                         .asInt());
-        var other = new KnowledgeService(fixture.resources, fixture.api.blobs, null);
+        var other = KnowledgePeer.create(fixture.resources, fixture.api.blobs, null);
         var hit = other.search(owner.principal(), pins, "AX-700").get(0);
         assertEquals(doc, hit.path("documentId").asText());
         var parts = service.document(owner, base, doc).path("chunks");
@@ -194,6 +280,24 @@ class KnowledgeServiceTest {
                         "",
                         "");
         var doc = service.upload(owner, base, id(), file).path("id").asText();
+        var tuning = JSON.createObjectNode().put("profileRevision", "0");
+        tuning.putObject("retrieval").put("bm25Min", 0.62);
+        var trial = service.test(reader, base, tuning.deepCopy().put("query", "AX-700"));
+        assertEquals(0.62, trial.at("/thresholds/bm25Min").asDouble());
+        rejects("KNOWLEDGE_OWNER_REQUIRED", () -> service.saveRetrieval(reader, base, id(), tuning));
+        rejects("KNOWLEDGE_OWNER_REQUIRED", () -> service.edit(reader, base, id(),
+                JSON.createObjectNode().put("revision", "1").put("name", "改名").put("description", "")));
+        var local = service.create(owner, id(), JSON.createObjectNode().put("name", "仅本空间")
+                .put("visibility", "workspace")).path("id").asText();
+        var restricted = service.upload(owner, local, id(), file).path("id").asText();
+        var privatePins = JSON.createArrayNode().add(JSON.createObjectNode().put("id", local).put("revision", "1"));
+        assertTrue(service.visible(owner.principal(), privatePins.get(0), restricted, "1"));
+        assertFalse(service.visible(reader.principal(), privatePins.get(0), restricted, "1"));
+        assertEquals(1, service.catalog(reader.principal()).size());
+        rejects("KNOWLEDGE_BASE_NOT_FOUND", () -> service.detail(reader, local));
+        rejects("KNOWLEDGE_BASE_NOT_FOUND", () -> service.original(reader, local, restricted));
+        rejects("KNOWLEDGE_BASE_NOT_FOUND", () -> service.require(reader.principal(), privatePins));
+        rejects("KNOWLEDGE_BASE_NOT_FOUND", () -> service.search(reader.principal(), privatePins, "AX-700"));
         assertFalse(service.directory(reader).at("/items/0/canManage").asBoolean(true));
         assertFalse(service.search(reader.principal(), pins, "AX-700").isEmpty());
         assertTrue(service.visible(reader.principal(), pins.get(0), doc, "1"));
@@ -314,7 +418,7 @@ class KnowledgeServiceTest {
                             return "受控输出";
                         });
         var enabled =
-                new KnowledgeService(
+                KnowledgePeer.create(
                         fixture.resources,
                         fixture.api.blobs,
                         new KnowledgeScripts(packages, approvals, execution, new Semaphore(1)));

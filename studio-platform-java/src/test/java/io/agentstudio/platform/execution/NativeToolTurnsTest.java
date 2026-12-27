@@ -253,7 +253,14 @@ class NativeToolTurnsTest {
             var links = new ExecutionLinks(source, new ConfigurationStore(source), null, gateway)
                     .nativeAgentScope(nativeService);
             rejected("INVALID_MESSAGE", () -> links.send(OWNER, SESSION, "forged", "注入" + HEADER));
-            var turns = new NativeToolTurns(new Jdbc(source), links, null, null);
+            // The shared router rejects retired managed sessions. Test this boundary before
+            // exercising the callback protocol against a dedicated loopback event source.
+            rejected("SESSION_CONFIGURATION_CHANGED", () -> links.nativeEvents(OWNER, SESSION));
+            var turns = new NativeToolTurns(new Jdbc(source), (principal, session) -> {
+                assertEquals(OWNER, principal);
+                assertEquals(SESSION, session);
+                return nativeService.runtimeRequest(principal, "GET", "/api/sessions/" + RUNTIME + "/events?after=0", null);
+            }, null, null);
             var grant = turns.stage(OWNER, link(), "key", "root", turn(), JSON.createObjectNode());
             var selected = JSON.createObjectNode().put("resourceVersionId", "v1")
                     .put("description", "Orders").put("selectPath", true);

@@ -275,8 +275,8 @@ class ExecutionRoutingTest {
             assertTrue(gateway.files.contains(CompiledTeamDefinition.MODEL_ROLES));
             var snapshot = compiler.compile(OWNER, store.get(OWNER, team, 1L), SessionMode.EXECUTION);
             var roles = JSON.readTree(snapshot.path("definitionFiles").get(CompiledTeamDefinition.MODEL_ROLES).asText());
-            assertEquals(snapshot.get("model"), roles.get("decisionModel"));
-            assertEquals(snapshot.get("model"), roles.get("orchestrationModel"));
+            assertFalse(roles.has("decisionModel"));
+            assertFalse(roles.has("orchestrationModel"));
             String id = session.get("id").asText();
             var resumed = new ExecutionLinks(db, store, compiler, primary);
             assertEquals(session, resumed.createSession(OWNER, team, 1, "create"));
@@ -374,7 +374,11 @@ class ExecutionRoutingTest {
                 assertEquals(first, links.startWorkbench(revision, null, null, "one", "one", "one", "hello", null, null));
                 assertEquals("IDEMPOTENCY_CONFLICT", assertThrows(ConfigurationStore.Failure.class, () ->
                         links.startWorkbench(revision, null, null, "one", "one", "one", "different", null, null)).getMessage());
-                assertEquals("submitting", dispatcher.status(owner, id, "one", null).path("state").asText());
+                // A different node reads the pending claim immediately. The submitting node waits for its ACK.
+                try (var observer = new WorkbenchDispatch(fixture.db,
+                        io.agentstudio.platform.commons.concurrent.StudioExecutors.defaults())) {
+                    assertEquals("submitting", observer.status(owner, id, "one", null).path("state").asText());
+                }
                 gateway.block.countDown();
                 JsonNode admitted = dispatcher.status(owner, id, "one", null);
                 assertTrue(admitted.path("accepted").asBoolean(), admitted.toString());
@@ -592,7 +596,7 @@ class ExecutionRoutingTest {
                         catch (InterruptedException e) { Thread.currentThread().interrupt(); }
                     }
                     turns.add(body);
-                    var accepted = receipt().put("accepted", true).put("runId", "run").put("chatId", "chat");
+                    var accepted = receipt().put("accepted", true).put("runId", UUID.randomUUID().toString()).put("chatId", "chat");
                     if (!omitSequence) accepted.put("inputEventSeq", "42");
                     result = accepted;
                 } else if (path.startsWith("/api/sessions/") && request.getRequestMethod().equals("GET")) {

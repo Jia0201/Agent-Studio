@@ -102,23 +102,16 @@ public final class BusinessLinks {
                 pins.setString(5, key);
                 var model = member.path("model");
                 if (model.isObject()) {
-                    pin(pins, "model", model, 0);
+                    // Scope revision following to releases with a durable gateway binding.
+                    boolean entry = key.equals(definition.path("entryMemberKey").textValue())
+                            && definition.at("/execution/nativeExecution").asBoolean();
+                    pin(pins, entry ? "execution_model" : "model", model, 0);
                     for (String type : List.of("provider", "credential")) {
                         var dep = model.path("dependencies").path(type);
                         if (dep.isObject()) pin(pins, type, dep, 0);
                     }
                 }
-                if (key.equals(definition.path("entryMemberKey").textValue())) {
-                    var roles = definition.at("/execution/modelRoles");
-                    for (String role : List.of("decision", "orchestration")) {
-                        var pinned = roles.path(role + "Pin");
-                        if (pinned.isMissingNode()) continue;
-                        pin(pins, role + "_model", pinned, 0);
-                        for (String type : List.of("provider", "credential"))
-                            pin(pins, role + "_" + type, pinned.path("dependencies").path(type), 0);
-                    }
-                }
-                for (String type : List.of("skills", "mcpBindings", "memoryBindings", "knowledgeBindings")) {
+                for (String type : List.of("skills", "mcpBindings", "customToolBindings", "memoryBindings", "knowledgeBindings")) {
                     int i = 0;
                     for (var item : member.path(type)) pin(pins, type, item, i++);
                 }
@@ -182,10 +175,7 @@ public final class BusinessLinks {
                                     "publication/releaseId");
                     case "experience-session" ->
                             List.of("experienceId", "sessionId", "publication/releaseId");
-                    case "experience-consumer-access",
-                            "experience-consumer-ticket",
-                            "experience-consumer-identity",
-                            "experience-integration-key" ->
+                    case "experience-consumer-access" ->
                             List.of("experienceId");
                     case "mcp-workspace" -> List.of("publication/resourceId");
                     case "skill-workspace" -> List.of("skillId");

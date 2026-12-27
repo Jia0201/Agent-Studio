@@ -9,8 +9,11 @@ import com.fasterxml.jackson.databind.JsonNode;
 import io.agentstudio.platform.config.EvaluationConfiguration;
 import io.agentstudio.platform.context.WorkspacePrincipal;
 import io.agentstudio.platform.identity.Accounts;
+import io.agentstudio.platform.persistence.BuilderConversations;
 import io.agentstudio.platform.persistence.ConfigurationStore;
+import io.agentstudio.platform.persistence.Jdbc;
 import io.agentstudio.platform.resources.ExecutionResources;
+import io.agentstudio.platform.resources.ExecutionResources.BuilderModel;
 import io.agentstudio.platform.resources.Resources;
 import io.agentstudio.platform.validation.RequestFields;
 
@@ -19,75 +22,29 @@ import java.util.List;
 import java.util.function.Consumer;
 
 /**
- * One private AgentScope chat per command with optional, turn-scoped file tools. Only the builder store owns the conversation,
- * approvals and idempotency claims. No application, playground session or debug link is created.
+ * One gateway chat per business conversation. Legacy commands without a conversation ID
+ * remain single-use. The owning editor still controls drafts, approvals and command receipts.
  */
 public final class BuilderRuntime {
     public record Result(String text, String sessionId, String runId) {}
 
-    // Only server code selects a built-in. Each definition has its own version and registration key.
-    private enum Identity {
-        SEED("studio-internal-eval-seed-v1", "种子问题生成助手"),
-        JUDGE("studio-internal-eval-judge-v1", "评测助手"),
-        AGENT("studio-internal-builder-v2", "Agent 创建助手"),
-        SKILL("studio-internal-skill-builder-v1", "Skill 创建助手"),
-        CARD("studio-internal-a2ui-builder-v1", "卡片设计助手");
-
-        final String id;
-        final String name;
-
-        Identity(String id, String name) {
-            this.id = id;
-            this.name = name;
-        }
-    }
-
-    static boolean knownDefinition(JsonNode saved) {
-        for (var identity : Identity.values()) {
-            if (identity.id.equals(saved.path("id").textValue())
-                    && identity.name.equals(saved.at("/definition/name").textValue())
-                    && identity.name.equals(saved.at("/definition/members/0/name").textValue()))
-                return true;
-        }
-        return false;
-    }
-
-    static final String NO_MEMORY_FILE = ".studio-builder-no-memory-v1";
     private static final long BUILDER_TIMEOUT = Duration.ofSeconds(90).toNanos();
     private static final int BUILDER_MODEL_TIMEOUT_MS = 80_000;
     private final ExecutionResources resources;
     private final ExecutionLinks links;
     private final OfficialServiceClient official;
 
-    BuilderRuntime(Resources resources, ExecutionLinks links, OfficialServiceClient official) {
+    private final BuilderConversations conversations;
+
+    BuilderRuntime(Resources resources, ExecutionLinks links, OfficialServiceClient official, Jdbc db) {
+        this.conversations = new BuilderConversations(db);
         this.resources = new ExecutionResources(resources);
         this.links = links;
         this.official = official;
     }
 
-    /** The caller must durably claim key before entering. Never retry a submitted turn. */
-    public Result generate(
-            Accounts.Actor actor,
-            String deploymentId,
-            String systemPrompt,
-            String context,
-            String key)
-            throws Exception {
-        return generate(actor, deploymentId, systemPrompt, context, key, null);
-    }
-
-    public Result generate(
-            Accounts.Actor actor,
-            String deploymentId,
-            String systemPrompt,
-            String context,
-            String key,
-            Consumer<String> delta)
-            throws Exception {
-        return generate(actor, deploymentId, systemPrompt, context, key, delta, new BuilderRunRecords(null));
-    }
-
-    public Result generate(
+    /** Home requests require the scoped gateway before owner lookup or registration. Never retry a submitted turn. */
+    public Result generateAgent(
             Accounts.Actor actor,
             String deploymentId,
             String systemPrompt,
@@ -96,155 +53,167 @@ public final class BuilderRuntime {
             Consumer<String> delta,
             BuilderRunRecords records)
             throws Exception {
-        return generate(Identity.AGENT, actor, deploymentId, systemPrompt, context, key, delta, records);
+        if (!links.scopedGatewayConfigured() || !links.pushesTurns()) throw fail(503, "BUILDER_RUNTIME_UNAVAILABLE");
+        var selected = records.binding() == null ? builderModel(actor, deploymentId) : null;
+        return generate(BuiltinAgent.AGENT, actor, deploymentId, systemPrompt, context, key, delta, records,
+                null, BUILDER_TIMEOUT, selected);
     }
 
-    public Result generateSkill(
-            Accounts.Actor actor,
-            String deploymentId,
-            String systemPrompt,
-            String context,
-            String key,
-            Consumer<String> delta,
-            BuilderRunRecords records)
-            throws Exception {
-        return generate(Identity.SKILL, actor, deploymentId, systemPrompt, context, key, delta, records);
+    public BuilderModel builderModel(Accounts.Actor actor, String deploymentId) throws Exception {
+        if (!links.scopedGatewayConfigured() || !links.pushesTurns())
+            throw fail(503, "AGENT_GATEWAY_UNAVAILABLE");
+        return resources.builderModel(actor, RequestFields.uuid(deploymentId));
     }
 
-    /** A card proposal has no tools, files, delegated members or shared conversation state. */
-    public Result generateCard(
-            Accounts.Actor actor, String deploymentId, String systemPrompt, String context, String key)
-            throws Exception {
-        return generate(Identity.CARD, actor, deploymentId, systemPrompt, context, key, null,
-                new BuilderRunRecords(null));
+    /** Runs only the registration portion of a turn. No chat, files from a user, or inference. */
+    public void preload(Accounts.Actor actor, BuiltinAgent identity, BuilderModel model,
+            String prompt) throws Exception {
+        if (!identity.inlineFiles() || model == null || !links.scopedGatewayConfigured() || !links.pushesTurns())
+            throw fail(503, "BUILDER_RUNTIME_UNAVAILABLE");
+        var owner = actor.memberPrincipal();
+        verifyScope(owner);
+        var id = model.reference(owner).path("id").asText();
+        links.registerBuilder(owner, definition(identity, owner, id, prompt, BUILDER_MODEL_TIMEOUT_MS, model), model);
     }
 
-    /** Pin the entire definition, including its model revision, for the lifetime of the job. */
-    public interface EvaluationTurn {
-        Result run(String context, String key) throws Exception;
-    }
-
-    public EvaluationTurn evaluation(Accounts.Actor actor, String deployment, EvaluationConfiguration settings, boolean seed)
-            throws Exception {
-        Identity identity = seed ? Identity.SEED : Identity.JUDGE;
-        String prompt = seed ? settings.seedPrompt() : settings.judgePrompt();
-        var fixed = definition(identity, actor.memberPrincipal(), RequestFields.uuid(deployment), prompt, false,
-                settings.modelTimeoutMs());
-        long timeout = Duration.ofMillis(settings.roleTimeoutMs()).toNanos();
-        return (context, key) -> generate(identity, actor, deployment, prompt, context, key, null,
-                new BuilderRunRecords(null), fixed, timeout);
-    }
-
-    private Result generate(
-            Identity identity,
-            Accounts.Actor actor,
-            String deploymentId,
-            String systemPrompt,
-            String context,
-            String key,
-            Consumer<String> delta,
-            BuilderRunRecords records)
-            throws Exception {
-        return generate(identity, actor, deploymentId, systemPrompt, context, key, delta, records, null, BUILDER_TIMEOUT);
-    }
-
-    private Result generate(Identity identity, Accounts.Actor actor, String deploymentId,
-            String systemPrompt, String context, String key, Consumer<String> delta, BuilderRunRecords records,
-            JsonNode fixed, long timeout) throws Exception {
-        RequestFields.requestKey(key);
-        long deadline = System.nanoTime() + timeout;
-        var owner = actor.principal();
+    private void verifyScope(WorkspacePrincipal owner) throws Exception {
         var scope = official.scope(owner);
         if (!scope.path("dynamic").asBoolean()
                 && !owner.userId().equals(scope.path("userId").asText()))
             throw fail(503, "BUILDER_RUNTIME_REQUIRES_ISOLATED_SCOPE");
-        var saved = fixed != null ? fixed
-                : definition(identity, owner, RequestFields.uuid(deploymentId), systemPrompt, records.fileAccess(),
-                        BUILDER_MODEL_TIMEOUT_MS);
-        JsonNode prepared;
-        try {
-            prepared = links.registerBuilder(owner, saved);
-        } catch (Exception error) {
-            throw admissionFailure(error);
+    }
+
+    public Result generateSkill(
+            Accounts.Actor actor,
+            BuilderModel model,
+            String systemPrompt,
+            String context,
+            String key,
+            Consumer<String> delta,
+            BuilderRunRecords records)
+            throws Exception {
+        // Registration, dispatch and live events must share the same owner-scoped gateway.
+        if (!links.scopedGatewayConfigured() || !links.pushesTurns())
+            throw fail(503, "AGENT_GATEWAY_UNAVAILABLE");
+        if (model == null) throw fail(409, "BUILDER_MODEL_UNAVAILABLE");
+        var reference = model.reference(actor.principal());
+        return generate(BuiltinAgent.SKILL, actor, reference.path("id").asText(), systemPrompt,
+                context, key, delta, records, null, BUILDER_TIMEOUT, model);
+    }
+
+    /** A card proposal can read pinned design skills, never session files or business tools. */
+    public Result generateCard(
+            Accounts.Actor actor, String deploymentId, String systemPrompt, String context, String key)
+            throws Exception {
+        return generateCard(actor, deploymentId, systemPrompt, context, key, BuilderRunRecords.forCard(null));
+    }
+
+    public Result generateCard(Accounts.Actor actor, String deploymentId, String systemPrompt, String context,
+            String key, BuilderRunRecords records) throws Exception {
+        if (!links.scopedGatewayConfigured() || !links.pushesTurns())
+            throw fail(503, "BUILDER_RUNTIME_UNAVAILABLE");
+        return generate(BuiltinAgent.CARD, actor, deploymentId, systemPrompt, context, key, null,
+                records, null, BUILDER_TIMEOUT, null);
+    }
+
+    /** Pin the entire definition, including its model revision, for the lifetime of the job. */
+    public interface EvaluationTurn {
+        default Result run(String context, String key) throws Exception {
+            return run(context, key, null);
         }
-        var input =
-                JSON.createObjectNode()
-                        .put("tenant", prepared.path("officialTenant").asText())
-                        .put("namespace", prepared.path("officialNamespace").asText())
-                        .put("agentId", prepared.path("officialAgentId").asText())
-                        .put("title", identity.name + " " + hash(key).substring(0, 16));
-        checkDeadline(deadline);
-        JsonNode chat;
-        try {
-            chat = official.request(owner, "POST", "/api/v1/chats", input).path("chat");
-        } catch (Exception error) {
-            throw admissionFailure(error);
+        Result run(String context, String key, String conversationId) throws Exception;
+    }
+
+    public EvaluationTurn evaluation(Accounts.Actor actor, String deployment, EvaluationConfiguration settings, boolean seed)
+            throws Exception {
+        if (!links.scopedGatewayConfigured() || !links.pushesTurns())
+            throw fail(503, "EVALUATION_RUNTIME_UNAVAILABLE");
+        BuiltinAgent identity = seed ? BuiltinAgent.SEED : BuiltinAgent.JUDGE;
+        String prompt = seed ? settings.seedPrompt() : settings.judgePrompt();
+        var fixed = definition(identity, actor.memberPrincipal(), RequestFields.uuid(deployment), prompt,
+                settings.modelTimeoutMs(), null);
+        long timeout = Duration.ofMillis(settings.roleTimeoutMs()).toNanos();
+        return (context, key, conversation) -> generate(identity, actor, deployment, prompt, context, key, null,
+                new BuilderRunRecords(null).conversation(conversation), fixed, timeout, null);
+    }
+
+    private Result generate(BuiltinAgent identity, Accounts.Actor actor, String deploymentId,
+            String systemPrompt, String context, String key, Consumer<String> delta, BuilderRunRecords records,
+            JsonNode fixed, long timeout, BuilderModel preparedModel) throws Exception {
+        RequestFields.requestKey(key);
+        long deadline = System.nanoTime() + timeout;
+        var owner = actor.principal();
+        verifyScope(owner);
+        if (records.conversationId() == null)
+            return dispatch(identity, actor, deploymentId, systemPrompt, context, key, delta, records,
+                    fixed, deadline, preparedModel);
+
+        try (var opening = conversations.acquire(owner, identity.runtimeId(), records.conversationId(),
+                RequestFields.uuid(deploymentId), Duration.ofNanos(timeout))) {
+            records.resume(opening.binding());
+            var result = dispatch(identity, actor, deploymentId, systemPrompt, context, key, delta, records,
+                    fixed, deadline, preparedModel);
+            try {
+                opening.complete(records.binding());
+            } catch (Exception failed) {
+                // A lost COMMIT acknowledgement may mean the binding is already durable.
+                // Only a successful withdrawal of our own reservation proves otherwise.
+                try {
+                    if (opening.release()) records.discardUncommitted();
+                } catch (Exception cleanup) {
+                    failed.addSuppressed(cleanup);
+                    org.slf4j.LoggerFactory.getLogger(BuilderRuntime.class)
+                            .warn("builder_cleanup_unconfirmed operation=release");
+                }
+                var unknown = fail(409, "BUILDER_DELIVERY_RESULT_UNKNOWN");
+                unknown.initCause(failed);
+                throw unknown;
+            }
+            return result;
         }
+    }
+
+    private Result dispatch(BuiltinAgent identity, Accounts.Actor actor, String deploymentId, String systemPrompt,
+            String context, String key, Consumer<String> delta, BuilderRunRecords records,
+            JsonNode fixed, long deadline, BuilderModel preparedModel) throws Exception {
+        var owner = actor.principal();
+        if (identity == BuiltinAgent.CARD && records.binding() == null)
+            preparedModel = builderModel(actor, deploymentId);
+        var saved = records.binding() != null ? JSON.createObjectNode().put("id", identity.runtimeId()).put("revision", 1)
+                : fixed != null ? fixed
+                : definition(identity, owner, RequestFields.uuid(deploymentId), systemPrompt,
+                        BUILDER_MODEL_TIMEOUT_MS, preparedModel);
+        boolean resume = records.binding() != null;
+        JsonNode chat = resume ? records.binding() : open(owner, identity, saved, preparedModel, key, deadline);
         ApplicationRuntime.AGENTSCOPE.verifyChat(chat);
-        for (String field : List.of("tenant", "namespace", "agentId"))
-            if (!input.path(field).equals(chat.path(field)))
-                throw fail(502, "OFFICIAL_SCOPE_MISMATCH");
-        String chatId = identifier(chat, "id");
         String sessionId = identifier(chat, "runtimeSessionId");
-        String controlSessionId = identifier(chat, "sessionId");
-        var sandbox = official.scoped() ? new BuilderSandboxSession(official, owner, chat) : null;
-        if (sandbox == null && !ApplicationRuntime.AGENTSCOPE.matchesChat(chat, official.mode()))
-            throw fail(409, "BUILDER_DELIVERY_RESULT_UNKNOWN");
-        // Do not dispatch, interrupt or delete an existing chat, even for the same owner.
-        var skillPreview = identity == Identity.SKILL ? records.skillPreview() : null;
-        boolean requested = delta != null || skillPreview != null;
-        boolean fresh = (requested || sandbox != null) && freshChat(owner, sessionId);
-        if (sandbox != null && !fresh) throw fail(503, "BUILDER_RUNTIME_UNAVAILABLE");
+        var sandbox = new BuilderSandboxSession(official, owner, chat);
+        // A new admission must be empty. Only a server-bound conversation may already contain turns.
+        if (identity.readsSkills()) records.allowBuiltinSkillRead();
+        var skillPreview = identity == BuiltinAgent.SKILL ? records.skillPreview() : null;
+        if (!resume && !freshChat(owner, sessionId)) throw fail(503, "BUILDER_RUNTIME_UNAVAILABLE");
         boolean replied = false;
         boolean dispatching = false;
-        try (var feed = new BuilderReplyFeed(sessionId, records.fileAccess(),
-                identity == Identity.SKILL ? 4000 : 2000, skillPreview)) {
-            if (sandbox != null) records.scopedRuntime(official.isolated());
-            else records.runtime();
-            checkDeadline(deadline);
-            boolean preview = requested && fresh;
-            // The in-process delta bus has no replay cursor. Subscribe to the empty private
-            // chat before dispatch, but keep every byte private until receipt + run validation.
-            if (preview) feed.subscribe(official, owner);
+        try {
+            records.scopedRuntime(official.isolated());
             checkDeadline(deadline);
             var turn = JSON.createObjectNode().put("message", context);
+            if (identity == BuiltinAgent.AGENT) records.attachDraft(turn, identifier(chat, "agentId"));
             records.prepareFiles(links, owner, sessionId, turn);
+            checkDeadline(deadline);
             dispatching = true;
-            var receipt =
-                    official.request(
-                            owner,
-                            "POST",
-                            "/api/v1/chats/" + chatId + "/turns",
-                            turn);
-            if (records.fileAccess() && !turn.at("/fileContext/runId").equals(receipt.path("runId")))
-                throw fail(409, "BUILDER_DELIVERY_RESULT_UNKNOWN");
-            if (sandbox != null) sandbox.submitted(receipt, chatId);
-            else if (receipt.has("isolation") || !chatId.equals(receipt.path("chatId").textValue())
-                    || !sessionId.equals(receipt.path("runtimeSessionId").asText())
-                    || !controlSessionId.equals(receipt.path("sessionId").asText()))
-                throw fail(409, "BUILDER_DELIVERY_RESULT_UNKNOWN");
-            records.submitted();
-            // This private, newly created chat receives exactly one message. Once dispatched,
-            // only read events from the runtime session acknowledged by the control plane.
-            for (long delay = 100; ; delay = Math.min(1000, delay * 2)) {
-                checkDeadline(deadline);
-                var events = official.runtimeHistory(owner, sessionId, "0");
-                checkDeadline(deadline);
-                var run = currentRun(sessionId, saved, events, context);
-                if (sandbox != null && run != null) sandbox.verify(events, run, context);
-                if (run != null) records.observe(sessionId, identifier(run, "id"), events);
-                // Do not expose previews until the persisted root has the expected input.
-                boolean canPreview = preview && run != null && context.strip().equals(run.path("input").asText());
-                var result = result(sessionId, run);
-                if (result != null) {
-                    // Fast turns can complete before the first status read returns.
-                    if (canPreview) feed.drain(delta);
-                    records.reply();
-                    replied = true;
-                    return result;
-                }
-                if (canPreview) feed.await(delay, delta);
-                else Thread.sleep(delay);
+            var receipt = links.send(owner, sandbox, turn);
+            try (var live = links.followTurn(owner, sandbox, receipt);
+                    var draft = records.draftProgress()) {
+                records.submitted();
+                var feed = delta == null && skillPreview == null ? null : new BuilderReplyFeed(
+                        sessionId, records.fileAccess() || identity.readsSkills(),
+                        identity == BuiltinAgent.SKILL ? 4000 : 2000, draft != null ? draft : skillPreview);
+                var result = consume(live, sandbox, receipt.runId(), sessionId, saved, context, deadline, owner, identity, chat,
+                        records, feed, delta);
+                records.reply();
+                replied = true;
+                return result;
             }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
@@ -255,15 +224,92 @@ public final class BuilderRuntime {
         } catch (Exception unknown) {
             throw fail(409, "BUILDER_DELIVERY_RESULT_UNKNOWN");
         } finally {
-            if (sandbox != null) {
+            if (replied && records.retainsSession()) {
+                records.retained(chat, resume ? null : sandbox::close);
+            } else if (resume) {
+                sandbox.cancelUnfinished();
+            } else {
                 sandbox.close();
                 if (replied) records.sandboxClosed();
             }
         }
     }
 
+    private JsonNode open(WorkspacePrincipal owner, BuiltinAgent identity, JsonNode saved, BuilderModel preparedModel,
+            String key, long deadline) throws Exception {
+        JsonNode prepared;
+        try {
+            prepared = links.registerBuilder(owner, saved, preparedModel);
+        } catch (Exception error) {
+            throw admissionFailure(error);
+        }
+        var input =
+                JSON.createObjectNode()
+                        .put("tenant", prepared.path("officialTenant").asText())
+                        .put("namespace", prepared.path("officialNamespace").asText())
+                        .put("agentId", prepared.path("officialAgentId").asText())
+                        .put("title", identity.displayName() + " " + hash(key).substring(0, 16));
+        checkDeadline(deadline);
+        JsonNode chat;
+        try {
+            chat = official.request(owner, "POST", "/api/v1/chats", input).path("chat");
+        } catch (Exception error) {
+            throw admissionFailure(error);
+        }
+        for (String field : List.of("tenant", "namespace", "agentId"))
+            if (!input.path(field).equals(chat.path(field)))
+                throw fail(502, "OFFICIAL_SCOPE_MISMATCH");
+        return chat;
+    }
+
+    private Result consume(TurnStream live, BuilderSandboxSession sandbox, String runId, String sessionId,
+            JsonNode saved, String context, long deadline, WorkspacePrincipal owner, BuiltinAgent identity, JsonNode chat,
+            BuilderRunRecords records, BuilderReplyFeed feed,
+            Consumer<String> delta) throws Exception {
+        var events = JSON.createArrayNode();
+        boolean verified = false;
+        while (true) {
+            checkDeadline(deadline);
+            var item = live.next(deadline);
+            if (item == null) throw fail(504, "BUILDER_RESULT_TIMEOUT");
+            String type = LegacyExecutionProjection.type(item);
+            sandbox.verifyEvent(item);
+            if (verified && feed != null) {
+                feed.pushed(item, live.replyDelta(runId, item));
+                feed.drain(delta);
+            }
+            if ("agent.output.delta".equals(type)) {
+                live.retainDelta(JSON.createObjectNode().put("type", type).set("seq", item.get("seq")));
+                continue;
+            }
+            if (events.size() >= 10000) throw fail(409, "BUILDER_DELIVERY_RESULT_UNKNOWN");
+            events.add(item);
+            if (!type.startsWith("session.") && !type.startsWith("agent.tool")
+                    && !type.equals("span.model_request_start") && !type.equals("span.model_request_end")
+                    && !type.equals("tool.call") && !type.equals("tool.result")
+                    && !type.equals("agent.message") && !type.equals("skill.loaded")) continue;
+            var run = currentRun(sessionId, saved, events, context);
+            if (run == null) continue;
+            sandbox.verify(events, run, context);
+            verified = context.strip().equals(run.path("input").asText());
+            records.observe(sessionId, identifier(run, "id"), events);
+            var completed = result(sessionId, run);
+            if (completed != null) {
+                var window = live.observationWindow(events);
+                if (identity == BuiltinAgent.AGENT) {
+                    records.capture((session, reply) ->
+                            BuilderObservation.publish(links, owner, identity, session, chat, window, reply));
+                } else {
+                    BuilderObservation.publish(links, owner, identity,
+                            records.conversationId() != null ? sessionId
+                                    : official.isolated() ? completed.runId() : sessionId, chat, window, null);
+                }
+                return completed;
+            }
+        }
+    }
+
     private Exception admissionFailure(Exception failure) {
-        if (!official.scoped()) return failure;
         // A gateway failure before dispatch can also mean the session store is offline.
         if (failure instanceof java.io.IOException) return fail(503, "BUILDER_RUNTIME_UNAVAILABLE");
         if (failure instanceof ConfigurationStore.Failure f) {
@@ -300,35 +346,42 @@ public final class BuilderRuntime {
         return fresh;
     }
 
-    private JsonNode definition(Identity identity, WorkspacePrincipal owner, String deploymentId,
-            String systemPrompt, boolean files, int modelTimeoutMs)
+    private JsonNode definition(BuiltinAgent identity, WorkspacePrincipal owner, String deploymentId,
+            String systemPrompt, int modelTimeoutMs, BuilderModel preparedModel)
             throws Exception {
-        var deployment = resources.currentResource(owner, "deployment", deploymentId);
         var definition =
                 JSON.createObjectNode()
                         .put("schemaVersion", "agent-definition/1")
-                        .put("name", identity.name)
+                        .put("name", identity.displayName())
                         .put("entryMemberKey", "main");
-        definition.putObject("limits").put("maxIterations", files ? 8 : 1).put("timeoutMs", modelTimeoutMs);
+        var limits = definition.putObject("limits").put("timeoutMs", modelTimeoutMs);
+        // Interactive assistants share the runtime ceiling. Evaluation roles have no tools.
+        limits.put("maxIterations", identity.readsSkills() ? 32 : 1);
         var member =
                 definition
                         .putArray("members")
                         .addObject()
                         .put("key", "main")
-                        .put("name", identity.name)
+                        .put("name", identity.displayName())
                         .put("systemPrompt", systemPrompt.strip());
-        member.putObject("model")
-                .put("id", deploymentId)
-                .put("revision", deployment.path("revision").asText());
+        if (preparedModel != null) {
+            member.set("model", preparedModel.reference(owner));
+        } else {
+            var deployment = resources.currentResource(owner, "deployment", deploymentId);
+            member.putObject("model").put("id", deploymentId).put("revision", deployment.path("revision").asText());
+        }
         member.putObject("parameters");
         member.putArray("skills");
         member.putArray("mcpBindings");
         member.putArray("allowTargets");
-        var frozen = resources.freezeDefinition(owner, definition);
+        // All three creation assistants have one model and no user mounts.
+        var frozen = preparedModel == null ? resources.freezeDefinition(owner, definition) : definition;
+        // A new registry version, reference or tool pin must invalidate both compilation and registration.
+        var snapshot = JSON.writeValueAsString(List.of(frozen, identity.version(), identity.pins(), identity.files()));
         return JSON.createObjectNode()
-                .put("id", identity.id)
+                .put("id", identity.runtimeId())
                 .put("revision", 1)
-                .put("contentSha256", hash(JSON.writeValueAsString(frozen)))
+                .put("contentSha256", hash(snapshot))
                 .set("definition", frozen);
     }
 

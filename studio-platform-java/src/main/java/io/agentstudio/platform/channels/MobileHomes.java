@@ -35,6 +35,8 @@ public final class MobileHomes {
         if (!normalized.has("applicationId")) normalized.putNull("applicationId");
         if (!normalized.has("cardVersionIds")) normalized.putArray("cardVersionIds");
         if (!validator.valid(normalized)) throw fail(400, "INVALID_MOBILE_HOME");
+        if (normalized.has("iconAssetId"))
+            resources.get(c, a, "agent-icon", normalized.get("iconAssetId").textValue(), null, false);
         if (!normalized.path("cardVersionIds").isEmpty())
             throw fail(400, "HOME_CARD_BINDING_NOT_SUPPORTED");
         if (normalized.hasNonNull("applicationId")
@@ -361,7 +363,8 @@ public final class MobileHomes {
                                         .put("description", "")
                                         .put("inputPlaceholder", "输入消息")
                                         .put("showHistory", true)
-                                        .put("showAttachments", false)
+                                        .put("inputsVersion", 1)
+                                        .put("showAttachments", true)
                                         .put("showVoice", false);
                         doc.putArray("questions");
                         doc.putArray("cardVersionIds");

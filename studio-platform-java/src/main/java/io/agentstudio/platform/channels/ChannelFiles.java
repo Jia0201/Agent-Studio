@@ -55,8 +55,9 @@ final class ChannelFiles {
         if (path.equals(root)) return SessionFiles.capabilities(store == null ? null : current.resolve());
         String[] ids = path.substring(root.length() + 1).split("/", -1);
         if (ids.length != 3) throw fail(404, "SESSION_FILE_NOT_FOUND");
-        for (String id : ids)
-            if (!id.equals(RequestFields.uuid(id))) throw fail(400, "INVALID_IDENTIFIER");
+        RequestFields.experienceSession(ids[0]);
+        for (int i = 1; i < ids.length; ++i)
+            if (!ids[i].equals(RequestFields.uuid(ids[i]))) throw fail(400, "INVALID_IDENTIFIER");
         access.check(ids[0]);
         return SessionFiles.download(x, store, subject, ids[0], ids[1], ids[2]);
     }

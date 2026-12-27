@@ -7,27 +7,14 @@ import com.fasterxml.jackson.databind.node.BooleanNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import io.agentstudio.platform.persistence.ConfigurationStore;
+import io.agentstudio.platform.commons.logging.ObservationText;
 
 import java.util.List;
-import java.util.regex.Pattern;
 
 /** Select just the public text of one proven debug turn, before queuing anything for export. */
 final class ObservedTurn {
     private static final int PREVIEW_LIMIT = 16_000;
     private static final int MAX_TEXT = 1_048_576;
-    private static final Pattern PRIVATE_BLOCK = Pattern.compile(
-            "(?i)</?(?:think|thinking|reasoning|analysis|tool_call|tool_result)\\b");
-    private static final Pattern CREDENTIAL = Pattern.compile(
-            "(?i)-----BEGIN [^\\n]*PRIVATE KEY-----|(?:authorization|cookie|(?:api|access|private)[-_. ]?key"
-                    + "|password|passwd|secret|token|密钥|密码|口令|令牌|验证码|[?&]key)[\\s\"']*(?:[:=：]|为|是|is\\b)"
-                    + "|(?:bearer|basic)\\s+\\S+"
-                    + "|(?<![A-Za-z0-9])(?:sk-|asv2_|AIza|gh[pousr]_|github_pat_|AKIA|xox[baprs]-)[A-Za-z0-9_.-]{8,}"
-                    + "|eyJ[\\w-]+\\.[\\w-]+\\.[\\w-]+|://[^/\\s?#@]+@");
-    private static final Pattern PII = Pattern.compile(
-            "(?i)(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}"
-                    + "|(?<!\\d)(?:\\d[ -]?){12,18}\\d[Xx]?(?!\\d)"
-                    + "|(?<!\\d)(?:\\+?86[ -]?)?1[3-9]\\d[ -]?\\d{4}[ -]?\\d{4}(?!\\d)");
-
     private ObservedTurn() {}
 
     static ObjectNode preview(JsonNode link, List<JsonNode> events, JsonNode start, JsonNode end,
@@ -113,9 +100,10 @@ final class ObservedTurn {
     }
 
     private static void put(ObjectNode result, String field, String text) {
-        if (text == null || text.isBlank() || text.length() > MAX_TEXT || PRIVATE_BLOCK.matcher(text).find()) return;
+        if (text == null || text.length() > MAX_TEXT) return;
         // Combine fragments first. Mask full matches before applying a UTF-16-safe excerpt limit.
-        String safe = CREDENTIAL.matcher(text).find() ? "[REDACTED]" : PII.matcher(text).replaceAll("[REDACTED]");
+        String safe = ObservationText.filter(text);
+        if (safe.isEmpty()) return;
         if (safe.length() > PREVIEW_LIMIT) {
             int cut = PREVIEW_LIMIT - 1;
             if (Character.isHighSurrogate(safe.charAt(cut - 1))) cut--;

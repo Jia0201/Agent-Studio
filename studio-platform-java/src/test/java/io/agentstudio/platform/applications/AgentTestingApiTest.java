@@ -7,31 +7,27 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.*;
 
-import io.agentstudio.platform.channels.PublishedExecutionTest;
+import io.agentstudio.platform.execution.EvaluationBatchFixture;
+import io.agentstudio.platform.resources.Resources;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 
 import org.junit.jupiter.api.*;
-import org.junit.jupiter.api.io.TempDir;
 
-import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.*;
 
 /**
- * Controlled HTTP official-Service contract fixture; never invokes a live model or business MCP.
+ * Controlled execution gateway fixture; never invokes a live model or business MCP.
  */
 class AgentTestingApiTest {
-    @TempDir Path pins;
-    PublishedExecutionTest f;
+    EvaluationBatchFixture f;
     AgentTestingApi api;
     String version;
 
     @BeforeEach
-    void setup() throws Exception {
-        f = new PublishedExecutionTest();
-        f.pins = pins;
-        f.setup();
+    void setup(TestInfo info) throws Exception {
+        f = new EvaluationBatchFixture(!info.getTags().contains("native-only"));
         f.db.read(
                 c -> {
                     c.createStatement()
@@ -46,9 +42,9 @@ class AgentTestingApiTest {
     }
 
     @AfterEach
-    void stop() {
+    void stop() throws Exception {
         if (api != null) api.close();
-        if (f != null) f.stop();
+        if (f != null) f.close();
     }
 
     ObjectNode suite(String input) {
@@ -109,7 +105,7 @@ class AgentTestingApiTest {
                         .session(f.actor.principal(), session)
                         .path("officialRuntimeSessionId")
                         .asText();
-        var events = f.events.get(upstream);
+        var events = (ArrayNode) f.events().get(upstream);
         events.add(
                 node(
                         Map.of(
@@ -172,25 +168,82 @@ class AgentTestingApiTest {
     }
 
     @Test
-    void actualExecutionLinksHttpTurnProducesRealRunAndToolAssertion() throws Exception {
-        var saved = save("hello");
-        var started = api.start(f.actor, "batch", request(saved));
-        String batch = started.path("id").asText();
-        awaitIdle();
+    void batchTakesOverSubmittedSocketAndServesOnlyTheRecordedProjection() throws Exception {
+        var saved = save("paused");
+        String batch = api.start(f.actor, "batch", request(saved)).path("id").asText();
+        assertTrue(f.submitted.await(10, TimeUnit.SECONDS));
         var running = fresh(batch);
         assertEquals(1, f.turns.get());
         assertEquals("running", running.at("/items/0/status").asText());
         String session = running.at("/items/0/sessionId").asText();
-        assertFalse(running.at("/items/0/runId").asText().isBlank());
-        complete(session, true);
+        f.verifyNoHttp();
+        f.release.countDown();
+        awaitIdle();
         var done = fresh(batch);
         assertEquals("passed", done.at("/items/0/status").asText());
         assertEquals("succeeded", done.at("/items/0/runStatus").asText());
         assertEquals("controlled__lookup_order", done.at("/items/0/observedToolNames/0").asText());
-        assertEquals(running.at("/items/0/runId"), done.at("/items/0/runId"));
+        assertEquals(session, done.at("/items/0/sessionId").asText());
+        var runId = done.at("/items/0/runId").asText();
+        assertFalse(runId.isBlank());
+        assertEquals(f.events().values().iterator().next().at("/1/payload/run_id").asText(), runId);
+        var receipt = f.db.read(c -> api.delivery(c, f.actor, batch, 0));
+        assertFalse(receipt.toString().contains("Controlled answer"));
+        assertFalse(receipt.toString().contains("payload"));
+        api.close();
+        api = new AgentTestingApi(f.resources, f.store, f.execution);
+        assertEquals(done.get("items"), fresh(batch).get("items"));
         api.start(f.actor, "batch", request(saved));
         awaitIdle();
         assertEquals(1, f.turns.get());
+        f.verifyNoHttp();
+    }
+
+    // Historical deliveries contain a cursor but no result projection. Explicit reads remain supported.
+    void historical(String batch) throws Exception {
+        f.db.tx(c -> {
+            var row = api.delivery(c, f.actor, batch, 0);
+            var body = (ObjectNode) row.deepCopy();
+            Resources.strip(body);
+            body.remove(List.of("gatewayTurn", "projection"));
+            return f.resources.save(c, f.actor, AgentTestingApi.DELIVERY, row.path("id").asText(),
+                    body, row.path("revision").asLong());
+        });
+        for (var events : f.events().values()) {
+            var raw = (ArrayNode) events;
+            while (raw.size() > 2) raw.remove(raw.size() - 1);
+        }
+    }
+
+    @Test
+    void anOlderReleaseWithoutPresentationStillUsesItsFixedRevision() throws Exception {
+        var old = (ObjectNode) f.definition("Old");
+        old.remove("presentation");
+        f.store.save(f.actor.principal(), f.app, 1L, "old", old);
+        f.publish(2, 1);
+        version = node(f.publications.versions(f.actor, f.app)).at("/items/0/id").asText();
+        var saved = save("legacy");
+        String batch = api.start(f.actor, "old", request(saved)).get("id").asText();
+        awaitIdle();
+        var item = fresh(batch).at("/items/0");
+        assertEquals("passed", item.path("status").asText());
+        assertEquals(version, item.path("applicationVersionId").asText());
+        assertEquals(2, f.execution.session(f.actor.principal(), item.get("sessionId").asText())
+                .get("configurationRevision").asInt());
+        assertEquals(1, f.turns.get());
+        f.verifyNoHttp();
+    }
+
+    @Test
+    void aForeignDeltaCannotContributeToAResultOrTriggerAnotherTurn() throws Exception {
+        var saved = save("foreign-delta");
+        String batch = api.start(f.actor, "foreign-delta", request(saved)).get("id").asText();
+        awaitIdle();
+        assertEquals("unknown", fresh(batch).at("/items/0/status").asText());
+        api.start(f.actor, "foreign-delta", request(saved));
+        awaitIdle();
+        assertEquals(1, f.turns.get());
+        f.verifyNoHttp();
     }
 
     @Test
@@ -225,7 +278,7 @@ class AgentTestingApiTest {
                         .session(f.actor.principal(), batch.at("/items/1/sessionId").asText())
                         .path("configurationRevision")
                         .asLong());
-        for (var events : f.events.values())
+        for (var events : f.events().values())
             assertEquals("frozen input", events.get(0).at("/payload/text").asText());
         assertEquals(saved.path("versionId"), batch.path("suiteVersionId"));
     }
@@ -382,8 +435,12 @@ class AgentTestingApiTest {
         var saved = save("hello");
         var started = api.start(f.actor, "run", request(saved));
         awaitIdle();
-        String batch = started.path("id").asText(),
-                session = fresh(batch).at("/items/0/sessionId").asText();
+        String batch = started.path("id").asText();
+        historical(batch);
+        var running = fresh(batch);
+        assertEquals("running", running.at("/items/0/status").asText());
+        assertFalse(running.at("/items/0/runId").asText().isBlank());
+        String session = running.at("/items/0/sessionId").asText();
         complete(session, false);
         assertEquals("observation_unavailable", fresh(batch).at("/items/0/status").asText());
         append(
@@ -402,6 +459,7 @@ class AgentTestingApiTest {
         var saved = save("hello");
         var started = api.start(f.actor, "read-fail", request(saved));
         awaitIdle();
+        historical(started.path("id").asText());
         f.failObservation = true;
         assertEquals(
                 "observation_unavailable",
@@ -474,6 +532,7 @@ class AgentTestingApiTest {
         var saved = save("hello");
         String batch = api.start(f.actor, "cache", request(saved)).path("id").asText();
         awaitIdle();
+        historical(batch);
         var first = fresh(batch);
         f.failObservation = true;
         assertEquals(first, api.batch(f.actor, batch));
@@ -484,7 +543,8 @@ class AgentTestingApiTest {
     }
 
     @Test
-    void httpSuiteAndBatchEndpointsUseExistingPageContract() throws Exception {
+    @Tag("native-only")
+    void suiteRemainsAvailableButNativeOnlyClientsCannotLaunchLegacyBatches() throws Exception {
         var server =
                 com.sun.net.httpserver.HttpServer.create(
                         new java.net.InetSocketAddress("127.0.0.1", 0), 0);
@@ -524,6 +584,11 @@ class AgentTestingApiTest {
                             java.net.http.HttpResponse.BodyHandlers.ofString());
             assertEquals(201, create.statusCode(), create.body());
             var saved = ConfigurationStore.JSON.readTree(create.body());
+            var request = request(saved);
+            var rejected = assertThrows(ConfigurationStore.Failure.class,
+                    () -> api.start(f.actor, "native", request));
+            assertEquals("EVALUATION_RUNTIME_UNAVAILABLE", rejected.getMessage());
+            assertTrue(f.resources.list(f.actor, AgentTestingApi.BATCH).isEmpty());
             var listing =
                     client.send(
                             java.net.http.HttpRequest.newBuilder(
@@ -550,9 +615,10 @@ class AgentTestingApiTest {
                                                     json(request(saved))))
                                     .build(),
                             java.net.http.HttpResponse.BodyHandlers.ofString());
-            assertEquals(202, start.statusCode(), start.body());
-            awaitIdle();
-            assertEquals(1, f.turns.get());
+            assertEquals(503, start.statusCode(), start.body());
+            assertEquals("EVALUATION_RUNTIME_UNAVAILABLE",
+                    ConfigurationStore.JSON.readTree(start.body()).path("code").asText());
+            assertEquals(0, f.turns.get());
         } finally {
             server.stop(0);
         }

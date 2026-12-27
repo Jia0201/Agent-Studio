@@ -58,18 +58,23 @@ public final class DeploymentDirectory {
                 """;
         if (!capability.isEmpty()) {
             // EXISTS keeps multi-operation models unique even when both tts and asr are present.
-            from += """
-                      AND EXISTS (SELECT 1 FROM studio_value_node cfg
-                        JOIN studio_value_node caps ON caps.parent_id=cfg.id AND caps.field_name='capabilities'
-                        JOIN studio_value_node ops ON ops.parent_id=caps.id AND ops.field_name='operations'
-                        JOIN studio_value_node op ON op.parent_id=ops.id AND op.value_type='string'
-                        WHERE cfg.parent_id=v.body_json AND cfg.field_name='config'
-                    """ + (capability.equals("tts") ? " AND op.value_text IN (?, 'asr'))" : " AND op.value_text=?)");
+            from += " AND " + OPERATION + (capability.equals("tts") ? " IN (?, 'asr'))" : "=?)");
             args.add(capability);
         }
         if (!search.isEmpty()) {
-            from += SEARCH;
+            from += " AND (" + SEARCH;
             args.add(search);
+            var term = search.replaceAll("[\\s_./:@+-]+", "");
+            if (!term.isEmpty()) {
+                var matches = TERMS.entrySet().stream()
+                        .filter(entry -> entry.getValue().contains(term))
+                        .map(Map.Entry::getKey).toList();
+                if (!matches.isEmpty()) {
+                    from += " OR " + OPERATION + " IN (" + "?,".repeat(matches.size() - 1) + "?))";
+                    args.addAll(matches);
+                }
+            }
+            from += ")";
         }
         String sql = """
                 SELECT sc.last_seen,r.id,r.owner_id,r.created_at,r.revision,v.id AS version_id,
@@ -115,10 +120,24 @@ public final class DeploymentDirectory {
                 """.formatted(alias, kind);
     }
 
+    private static final Map<String, String> TERMS = Map.of(
+            "chat", "chat text vision 语言 对话 文本 视觉",
+            "embedding", "embedding 向量化 嵌入", "rerank", "rerank 重排序 精排",
+            "tts", "tts audio speech 语音合成 音频", "asr", "asr audio transcribe 语音识别 音频",
+            "image", "image 文生图 图像 图片", "image-edit", "imageedit 图像编辑 图片编辑",
+            "video", "video 视频", "decision", "decision jev 结构化决策");
+
+    private static final String OPERATION = """
+            EXISTS (SELECT 1 FROM studio_value_node cfg
+              JOIN studio_value_node caps ON caps.parent_id=cfg.id AND caps.field_name='capabilities'
+              JOIN studio_value_node ops ON ops.parent_id=caps.id AND ops.field_name='operations'
+              JOIN studio_value_node op ON op.parent_id=ops.id AND op.value_type='string'
+              WHERE cfg.parent_id=v.body_json AND cfg.field_name='config' AND op.value_text""";
+
     // Use parent links so pre-existing versions are searchable without a field-path backfill.
     // LOCATE treats %, _ and ! literally. Keep address selection aligned with effectiveBaseUrl.
     private static final String SEARCH = """
-             AND EXISTS (SELECT 1 FROM studio_value_node cfg
+             EXISTS (SELECT 1 FROM studio_value_node cfg
                JOIN studio_value_node nm ON nm.parent_id=v.body_json AND nm.field_name='name'
                JOIN studio_value_node m ON m.parent_id=cfg.id AND m.field_name='model'
                LEFT JOIN studio_value_node pn ON pn.parent_id=pv.body_json AND pn.field_name='name'

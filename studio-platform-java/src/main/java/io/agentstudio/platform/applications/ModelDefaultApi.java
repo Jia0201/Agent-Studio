@@ -18,8 +18,14 @@ public final class ModelDefaultApi {
             new ContractValidator("model-default.v1.schema.json");
     private final Resources resources;
     private final UserModelDefaults defaults;
+    private final BuilderPreloader builders;
 
     public ModelDefaultApi(Resources resources) {
+        this(resources, null);
+    }
+
+    public ModelDefaultApi(Resources resources, BuilderPreloader builders) {
+        this.builders = builders;
         this.resources = resources;
         this.defaults = new UserModelDefaults(resources.db);
     }
@@ -37,6 +43,7 @@ public final class ModelDefaultApi {
         } else {
             selected = catalog.availableModel(defaults.get(actor.principal()));
         }
+        if (builders != null) builders.catalog(actor, catalog.recommendedModel(selected, null));
         var response = JSON.createObjectNode().put("deploymentId", selected);
         response.set("models", catalog.models);
         return HttpApi.ok(response);

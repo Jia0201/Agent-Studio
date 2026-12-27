@@ -41,12 +41,17 @@ final class ProviderDirectory {
             if (!route.path("id").equals(provider.path("defaultRouteId"))) continue;
             String endpoint = ProviderCatalog.url(route.path("requestUrl").asText(), id, profile,
                     JSON.createObjectNode().put("workspaceId", workspace), "");
-            for (var suffix : List.of("/openai/chat/completions", "/chat/completions",
-                    "/responses", "/messages"))
-                if (endpoint.endsWith(suffix))
-                    return endpoint.substring(0, endpoint.length() - suffix.length()) + "/models";
+            String url = directoryAddress(endpoint);
+            if (url != null) return url;
         }
         throw fail(422, "MODEL_DIRECTORY_UNSUPPORTED");
+    }
+
+    private static String directoryAddress(String endpoint) {
+        for (var suffix : List.of("/openai/chat/completions", "/chat/completions", "/responses", "/messages"))
+            if (endpoint.endsWith(suffix))
+                return endpoint.substring(0, endpoint.length() - suffix.length()) + "/models";
+        return null;
     }
 
     Object discover(JsonNode input) {
@@ -81,6 +86,45 @@ final class ProviderDirectory {
             }
             models.add(ProviderCatalog.selection(provider, model));
         }
+        applyChoices(input, models);
+        // Use only this authenticated listing, matched to the final route (including workspace).
+        // Never mutate the shared catalog or reuse a similarly named model on a different endpoint.
+        for (var it = models.listIterator(); it.hasNext();) {
+            var selected = it.next();
+            var model = selected.model();
+            String mid = model.path("id").asText();
+            var window = remote.contextWindows().get(mid);
+            var chat = selected.routes().get("chat");
+            if (chat == null || window == null || ProviderModelClient.contextWindow(model) > 0) continue;
+            var endpoint = ProviderCatalog.url(chat.path("requestUrl").asText(), id,
+                    input.path("profileId").asText(), input, mid);
+            if (!url.equals(directoryAddress(endpoint))) continue;
+            ObjectNode copy = model.deepCopy();
+            copy.put("contextWindow", window);
+            it.set(new ProviderCatalog.Selection(copy, selected.routes()));
+        }
         return new Listing(new ProviderCatalog.Plan(provider, models, List.of()), remote.requests());
+    }
+
+    // Choices are hints for unrecognized live IDs only. URLs, adapters and operations remain server-owned.
+    private void applyChoices(JsonNode input, List<ProviderCatalog.Selection> models) {
+        if (!input.has("routeChoices")) return;
+        var choices = (ObjectNode) input.get("routeChoices").deepCopy();
+        var wanted = new HashSet<String>();
+        input.path("modelIds").forEach(value -> wanted.add(value.asText()));
+        for (var it = models.listIterator(); it.hasNext();) {
+            var selection = it.next();
+            var mid = selection.model().path("id").asText();
+            var route = choices.remove(mid);
+            if (route == null) continue;
+            if (!wanted.contains(mid) || !selection.routes().isEmpty())
+                throw fail(400, "INVALID_CATALOG_MODEL");
+            ObjectNode configured = selection.model().deepCopy();
+            configured.putArray("routeIds").add(route.asText());
+            var resolved = ProviderCatalog.selection(provider, configured);
+            if (resolved.routes().isEmpty()) throw fail(400, "INVALID_CATALOG_MODEL");
+            it.set(resolved);
+        }
+        if (!choices.isEmpty()) throw fail(400, "INVALID_CATALOG_MODEL");
     }
 }

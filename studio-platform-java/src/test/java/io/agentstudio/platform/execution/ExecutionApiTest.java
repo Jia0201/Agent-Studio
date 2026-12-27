@@ -28,7 +28,7 @@ class ExecutionApiTest {
 
     @Test
     void channelsOnlyAcceptSupportedAgentScopeSessionEngines() {
-        assertTrue(ExecutionLinks.isAgentScopeEngine("agentscope-service-java-2.0.4"));
+        org.junit.jupiter.api.Assertions.assertFalse(ExecutionLinks.isAgentScopeEngine("agentscope-service-java-2.0.4"));
         assertTrue(ExecutionLinks.isAgentScopeEngine("agentscope-service-java-2.0.5"));
         assertFalse(ExecutionLinks.isAgentScopeEngine("agentscope-service-java-2.1.0-beta2"));
         assertFalse(ExecutionLinks.isAgentScopeEngine("pi-agent-java-0.1.0"));

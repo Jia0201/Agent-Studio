@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
-import io.agentstudio.platform.applications.SkillBuilderApi;
 import io.agentstudio.platform.context.WorkspacePrincipal;
 import io.agentstudio.platform.persistence.ConfigurationStore.Failure;
 
@@ -78,7 +77,7 @@ class SkillBuilderFilesTest {
         var otherOwners = List.of(new WorkspacePrincipal(id(), owner.workspaceId(), owner.userId()),
                 new WorkspacePrincipal(owner.tenantId(), id(), owner.userId()),
                 new WorkspacePrincipal(owner.tenantId(), owner.workspaceId(), id()));
-        var builder = new SkillBuilderApi(workspace.api, (actor, deployment, prompt, context, internalKey) -> {
+        var builder = SkillBuilderApiTest.service(workspace.api, (actor, deployment, prompt, context, internalKey) -> {
             assertThrows(Failure.class, () -> files.beginSkillBuilder(owner, runtime, internalKey, run));
             for (var other : otherOwners)
                 assertThrows(Failure.class, () -> files.beginSkillBuilder(other, runtime, key, run));
@@ -120,9 +119,31 @@ class SkillBuilderFilesTest {
     }
 
     @Test
+    void retainedRuntimeStillScopesEachDownloadToItsOwnRequestAndRun() throws Exception {
+        String nextKey = id();
+        String nextRun = id();
+        var artifacts = new java.util.ArrayList<String>();
+        for (String request : List.of(key, nextKey)) {
+            String turn = key.equals(request) ? run : nextRun;
+            var builder = SkillBuilderApiTest.service(workspace.api, (actor, deployment, prompt, context, token) -> {
+                assertTrue(files.beginSkillBuilder(owner, runtime, request, turn).isEmpty());
+                var operation = write().put("runId", turn).put("text", request);
+                var output = SessionFileAccess.execute(files, operation).path("artifacts");
+                artifacts.add(files.skillOutputs(owner, runtime, turn, output).at("/0/id").asText());
+                return SkillBuilderApiTest.INSTRUCTION;
+            });
+            builder.generate(workspace.fixture.actor, request, input);
+        }
+        assertArrayEquals(key.getBytes(StandardCharsets.UTF_8), files.download(owner, key, run, artifacts.get(0)));
+        assertArrayEquals(nextKey.getBytes(StandardCharsets.UTF_8), files.download(owner, nextKey, nextRun, artifacts.get(1)));
+        assertThrows(Failure.class, () -> files.download(owner, nextKey, run, artifacts.get(0)));
+        assertThrows(Failure.class, () -> files.download(owner, key, nextRun, artifacts.get(1)));
+    }
+
+    @Test
     void rejectedGenerationDoesNotReleaseTheTemporaryFile() throws Exception {
         var artifact = new AtomicReference<String>();
-        var builder = new SkillBuilderApi(workspace.api, (actor, deployment, prompt, context, internalKey) -> {
+        var builder = SkillBuilderApiTest.service(workspace.api, (actor, deployment, prompt, context, internalKey) -> {
             files.beginSkillBuilder(owner, runtime, key, run);
             artifact.set(SessionFileAccess.execute(files, write()).at("/artifacts/0/id").asText());
             return "invalid";

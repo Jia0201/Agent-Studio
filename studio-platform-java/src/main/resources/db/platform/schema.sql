@@ -220,6 +220,7 @@ CREATE TABLE studio_res_item (
   space_id VARCHAR(64) NOT NULL COMMENT '空间标识',
   owner_id VARCHAR(64) NOT NULL COMMENT '所有者',
   item_kind VARCHAR(32) NOT NULL COMMENT '类别',
+  api_key_requests_per_second INT UNSIGNED NULL COMMENT 'API Key 每秒请求上限，非密钥资源为空',
   revision BIGINT UNSIGNED NOT NULL COMMENT '修订号',
   is_deleted TINYINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '是否已删除',
   created_at BIGINT UNSIGNED NOT NULL COMMENT '原业务创建时间',
@@ -757,7 +758,7 @@ CREATE ALGORITHM=MERGE SQL SECURITY INVOKER VIEW studio_biz_request_view AS
   FROM studio_biz_request;
 
 CREATE ALGORITHM=MERGE SQL SECURITY INVOKER VIEW studio_res_item_view AS
-  SELECT id AS studio_row_id, resource_id AS id, tenant_id AS tenant_id, space_id AS space_id, owner_id AS owner_id, item_kind AS kind, revision AS revision, is_deleted AS deleted, created_at AS created_at
+  SELECT id AS studio_row_id, resource_id AS id, tenant_id AS tenant_id, space_id AS space_id, owner_id AS owner_id, item_kind AS kind, revision AS revision, is_deleted AS deleted, created_at AS created_at, api_key_requests_per_second AS api_key_requests_per_second
   FROM studio_res_item;
 
 CREATE ALGORITHM=MERGE SQL SECURITY INVOKER VIEW studio_res_version_view AS

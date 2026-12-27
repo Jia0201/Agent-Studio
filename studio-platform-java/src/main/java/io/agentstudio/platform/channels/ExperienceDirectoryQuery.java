@@ -7,7 +7,7 @@ import io.agentstudio.platform.validation.DirectoryPageSize;
 import java.util.Map;
 import java.util.Set;
 
-/** Shared wire format for the two owner-scoped workbench lists. */
+/** Shared wire format for owner-scoped workbench lists. */
 record ExperienceDirectoryQuery(String search, String status, int page, int pageSize) {
     static ExperienceDirectoryQuery customHomes(Map<String, String> query) {
         if (!"mobile_home".equals(query.get("kind"))
@@ -24,6 +24,12 @@ record ExperienceDirectoryQuery(String search, String status, int page, int page
                 || !Set.of("all", "published", "draft", "offline")
                         .contains(query.getOrDefault("status", "all")))
             throw fail(400, "INVALID_EXPERIENCE_QUERY");
+        return parse(query, "INVALID_EXPERIENCE_PAGE");
+    }
+
+    static ExperienceDirectoryQuery previewSessions(Map<String, String> query) {
+        if (query.isEmpty() || !Set.of("page", "pageSize").containsAll(query.keySet()))
+            throw fail(400, "INVALID_QUERY");
         return parse(query, "INVALID_EXPERIENCE_PAGE");
     }
 

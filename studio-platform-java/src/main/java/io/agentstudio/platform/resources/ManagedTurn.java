@@ -79,8 +79,7 @@ record ManagedTurn(String runId, String grantId, boolean fileAccess, long expire
         String engine = text(row, "engine");
         if (!runtime.equals(text(row, "official_runtime_session_id"))
                 || !SessionMode.OFF.matches(text(row, "official_session_id"), runtime)
-                || !("agentscope-service-java-2.0.5".equals(engine)
-                        || "agentscope-service-java-2.0.4".equals(engine))
+                || !"agentscope-service-java-2.0.5".equals(engine)
                 || !hash("python-debug/v1/" + id).equals(text(row, "request_sha256"))
                 || !id.equals(text(row, "managed_session")) || text(row, "entry_member_key").isBlank()
                 || !yes(row, "authorized"))

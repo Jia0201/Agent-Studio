@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import io.agentstudio.platform.applications.AgentPublications;
 import io.agentstudio.platform.applications.AgentPublicationsTest;
+import io.agentstudio.platform.commons.logging.JdbcTiming;
 import io.agentstudio.platform.fixtures.ProjectionFixture;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.persistence.ConfigurationStore;
@@ -93,7 +94,6 @@ public class ExperienceApplicationsTest {
                         configurations,
                         "http://127.0.0.1:5181",
                         () -> true,
-                        () -> true,
                         () -> true);
     }
 
@@ -174,8 +174,7 @@ public class ExperienceApplicationsTest {
         var edited = experiences.saveDraft(actor, id, 2, draft("Edited"), "edit");
         assertTrue(edited.at("/experience/hasUnpublishedChanges").asBoolean());
         assertEquals(first.path("publication"), experiences.published(id).publication());
-        assertEquals(0, experiences.preview(actor, id).publication().path("version").asInt());
-        var second = publish(id, 3, "customer", "publish-second");
+        var second = publish(id, 3, "public", "publish-second");
         assertEquals(url, second.at("/publication/url").asText());
         assertEquals(2, second.at("/publication/version").asInt());
         experiences.unpublish(actor, id, node(Map.of("expectedRevision", "4")), "offline");
@@ -191,6 +190,45 @@ public class ExperienceApplicationsTest {
                                 ConfigurationStore.Failure.class,
                                 () -> experiences.saveDraft(actor, id, 1, draft("Stale"), "stale"))
                         .status);
+    }
+
+    private JsonNode freeze(Accounts.Actor owner, String id) throws Exception {
+        return db.tx(c -> {
+            resources.writeContext(c, owner);
+            var current = resources.get(c, owner, ExperienceApplications.KIND, id, null, true);
+            return experiences.freeze(c, owner, current.path("draft"));
+        });
+    }
+
+    @Test
+    void snapshotReadsTheCurrentHomeOnceAndKeepsThePublishedVersionAfterEditing() throws Exception {
+        String id = experiences.create(actor, draft("Preview"), "new").at("/experience/id").asText();
+        JsonNode original;
+        try (var timing = JdbcTiming.begin()) {
+            original = freeze(actor, id);
+            assertTrue(timing.statements() <= 12, "snapshot statements=" + timing.statements());
+        }
+        var edited = homes.save(actor, home, 1L, "edit-home", homeDocument("Unpublished"));
+        assertNotEquals(edited.path("versionId"), original.path("homeVersionId"));
+        var preview = freeze(actor, id);
+        assertEquals(original.path("presentation"), preview.path("presentation"));
+        var published = publish(id, 1, "public", "publish");
+        assertEquals(original.path("homeVersionId"), published.at("/publication/homeVersionId"));
+    }
+
+    @Test
+    void snapshotRejectsAnInconsistentHomePin() throws Exception {
+        String id = experiences.create(actor, draft("Preview"), "new").at("/experience/id").asText();
+        var edited = homes.save(actor, home, 1L, "edit-home", homeDocument("Unpublished"));
+        db.tx(c -> {
+            var pin = homes.pointer(c, actor, home);
+            var inconsistent = node(Map.of("homeId", home, "revisionPinned", 1,
+                    "versionIdPinned", edited.path("versionId").asText()));
+            return resources.save(c, actor, MobileHomes.POINTER, pin.path("id").asText(),
+                    inconsistent, pin.path("revision").asLong());
+        });
+        assertEquals("HOME_PUBLICATION_MISMATCH", assertThrows(ConfigurationStore.Failure.class,
+                () -> freeze(actor, id)).getMessage());
     }
 
     @Test
@@ -221,9 +259,9 @@ public class ExperienceApplicationsTest {
                 node(Map.of("expectedRevision", 2, "expectedDeploymentRevision", 1)),
                 "publish-next-agent");
         assertEquals(original, experiences.published(id).publication());
-        var preview = experiences.preview(actor, id);
-        assertEquals(2, preview.publication().path("configurationRevision").asInt());
-        assertEquals("Home two", preview.publication().at("/presentation/document/name").asText());
+        var preview = freeze(actor, id);
+        assertEquals(2, preview.path("configurationRevision").asInt());
+        assertEquals("Home two", preview.at("/presentation/document/name").asText());
         var next = publish(id, 2, "public", "pub2");
         assertEquals(2, next.at("/publication/configurationRevision").asInt());
         assertNotEquals(original.path("homeVersionId"), next.at("/publication/homeVersionId"));
@@ -271,7 +309,7 @@ public class ExperienceApplicationsTest {
                                 "",
                                 ""))) {
             assertThrows(ConfigurationStore.Failure.class, () -> experiences.owned(outsider, id));
-            assertThrows(ConfigurationStore.Failure.class, () -> experiences.preview(outsider, id));
+            assertThrows(ConfigurationStore.Failure.class, () -> freeze(outsider, id));
             assertThrows(
                     ConfigurationStore.Failure.class, () -> experiences.list(outsider, experiences(Map.of())));
         }
@@ -365,7 +403,7 @@ public class ExperienceApplicationsTest {
                         .getMessage());
         String id = experiences.create(actor, draft("Good"), "good").at("/experience/id").asText();
         assertEquals(
-                agent, experiences.preview(actor, id).publication().path("applicationId").asText());
+                agent, freeze(actor, id).path("applicationId").asText());
         assertEquals(agent, homes.get(actor, home).at("/document/applicationId").asText());
     }
 
@@ -417,7 +455,7 @@ public class ExperienceApplicationsTest {
                 "HOME_NOT_PUBLISHED",
                 assertThrows(
                                 ConfigurationStore.Failure.class,
-                                () -> publish(id, 3, "customer", "fail"))
+                                () -> publish(id, 3, "public", "fail"))
                         .getMessage());
         assertEquals(stable, experiences.published(id).publication());
         assertEquals("Pending draft", experiences.detail(actor, id).at("/draft/name").asText());
@@ -465,13 +503,14 @@ public class ExperienceApplicationsTest {
         var created = experiences.create(actor, draft("Contract response"), "create");
         assertTrue(detail.valid(created));
         String id = created.at("/experience/id").asText();
-        assertTrue(detail.valid(publish(id, 1, "customer", "pub")));
+        assertTrue(detail.valid(publish(id, 1, "public", "pub")));
         assertTrue(page.valid(experiences.list(actor, experiences(Map.of()))));
         var unready =
                 new ExperienceApplications(resources, configurations, "http://127.0.0.1:5181");
         var capabilities = unready.list(actor, experiences(Map.of())).path("capabilities");
+        assertFalse(capabilities.has("customerIdentity"));
         for (String field :
-                List.of("preview", "publish", "publicVisitor", "customerIdentity", "floating"))
+                List.of("preview", "publish", "publicVisitor", "floating"))
             assertFalse(capabilities.path(field).asBoolean());
         assertEquals(
                 "EXPERIENCE_ACCESS_NOT_READY",

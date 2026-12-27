@@ -422,9 +422,9 @@ public final class ModelConversations implements AutoCloseable {
         return snapshots.speechSnapshot(c, actor, variant, input);
     }
 
-    ObjectNode template(Connection c, Accounts.Actor a, JsonNode use, String operation)
+    ObjectNode template(Connection c, Accounts.Actor a, JsonNode use)
             throws Exception {
-        return snapshots.template(c, a, use, operation);
+        return snapshots.template(c, a, use);
     }
 
     void execute(Accounts.Actor a, String id, String expectedAttempt) {
@@ -587,27 +587,8 @@ public final class ModelConversations implements AutoCloseable {
         return db.read(c -> ModelEventShards.events(c, a, id, after));
     }
 
-    Object conversations(Accounts.Actor a) throws Exception {
-        return db.read(
-                c -> {
-                    var out = new ArrayList<Object>();
-                    for (var r :
-                            rows(
-                                    c,
-                                    "SELECT id,tenant_id,space_id,user_id,title,created_at FROM"
-                                        + " studio_model_conversation_view WHERE tenant_id=? AND"
-                                        + " space_id=? AND user_id=? ORDER BY created_at DESC LIMIT"
-                                        + " 200",
-                                    a.tenantId(),
-                                    a.spaceId(),
-                                    a.userId()))
-                        out.add(
-                                Map.of(
-                                        "id", text(r, "id"),
-                                        "title", text(r, "title"),
-                                        "createdAt", date(number(r, "created_at"))));
-                    return out;
-                });
+    Object conversations(Accounts.Actor a, Map<String, String> query) throws Exception {
+        return db.read(c -> ModelConversationDirectory.list(c, a, query));
     }
 
     Object conversation(Accounts.Actor a, String id) throws Exception {

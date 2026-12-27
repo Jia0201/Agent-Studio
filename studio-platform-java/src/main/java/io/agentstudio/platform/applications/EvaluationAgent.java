@@ -16,6 +16,7 @@ import io.agentstudio.platform.evaluation.EvaluationRuntime;
 import io.agentstudio.platform.execution.BuilderRuntime;
 import io.agentstudio.platform.execution.LegacyExecutionProjection;
 import io.agentstudio.platform.identity.Accounts;
+import io.agentstudio.platform.persistence.ConfigurationStore;
 import io.agentstudio.platform.validation.RequestFields;
 
 import java.nio.charset.StandardCharsets;
@@ -23,8 +24,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 /** Two private, tool-free AgentScope roles. The target only receives the question. */
@@ -58,9 +57,18 @@ public final class EvaluationAgent implements EvaluationRuntime {
         tests.dispatch.execute(job);
     }
 
+    @Override
+    public java.util.concurrent.Executor caseExecutor() { return tests.evaluationCases; }
+
+    @Override
+    public int parallelism() { return tests.evaluationCases.getMaximumPoolSize(); }
+
+    /** Both execution and full-session isolation use the Agent gateway. Native mode cannot run evaluations. */
+    private void requireGateway() {
+        EvaluationTarget.requireGateway(tests.execution, sandboxRequired);
+    }
+
     private BuilderRuntime.EvaluationTurn role(Accounts.Actor actor, String model, boolean seed) throws Exception {
-        if (tests.execution == null || sandboxRequired && !tests.execution.isolatedSessions())
-            throw fail(503, "EVALUATION_RUNTIME_UNAVAILABLE");
         var catalog = BuilderCatalog.modelsOnly(tests.resources, actor);
         if (catalog.availableModel(model, JSON.createObjectNode().put("runtime", "agentscope")) == null)
             throw fail(422, "EVALUATION_MODEL_UNAVAILABLE");
@@ -95,13 +103,46 @@ public final class EvaluationAgent implements EvaluationRuntime {
         throw fail(422, "EVALUATION_INVALID_ANSWER");
     }
 
+    /** Project only the materials for this invocation. Approval and routing stay on the platform. */
+    static ObjectNode generationContext(JsonNode request) {
+        var context = JSON.createObjectNode();
+        for (String field : List.of("stage", "scenario", "criteria", "count", "materials")) {
+            context.set(field, request.get(field));
+        }
+        if ("expand".equals(request.path("stage").asText()) && request.path("confirmed_seeds").asBoolean()) {
+            context.set("seeds", request.get("seeds"));
+        }
+        return context;
+    }
+
+    /** The current evidence excludes routing data, pass thresholds and other samples. */
+    static ObjectNode judgeContext(JsonNode plan, JsonNode sample, JsonNode transcript) {
+        var context = JSON.createObjectNode();
+        context.set("scenario", plan.get("scenario"));
+        context.set("criteria", plan.get("criteria"));
+        for (String field : List.of("input", "expected_text", "rubrics", "expected_trajectory",
+                "trajectory_match_mode", "must_call", "must_not_call", "expected_outcome")) {
+            if (sample.has(field)) context.set(field, sample.get(field));
+        }
+        if (transcript.has("context_turns")) context.set("context_turns", transcript.get("context_turns"));
+        context.set("output_text", transcript.get("output_text"));
+        context.set("tool_calls", transcript.get("tool_calls"));
+        return context;
+    }
+
+    static String generationConversation(Accounts.Actor actor, JsonNode request) {
+        if (!request.has("conversation_id")) return null;
+        String editor = RequestFields.uuid(request.get("conversation_id").asText());
+        return RequestFields.versionId(actor, "evaluation/seed/" + editor, request.path("deployment_id"));
+    }
+
     @Override
     public ObjectNode generate(Accounts.Actor actor, String key, JsonNode request) throws Exception {
+        requireGateway();
         checkContent(request);
-        var context = (ObjectNode) request.deepCopy();
-        context.remove(List.of("deployment_id", "confirmed_seeds"));
+        var context = generationContext(request);
         var agent = role(actor, request.path("deployment_id").asText(), true);
-        var result = agent.run(context.toString(), hash("seed/" + key));
+        var result = agent.run(context.toString(), hash("seed/" + key), generationConversation(actor, request));
         var answer = parse(result.text(), GENERATED);
         var inputs = new HashSet<String>();
         for (var seed : request.path("seeds")) inputs.add(seed.path("input").asText().strip());
@@ -117,9 +158,6 @@ public final class EvaluationAgent implements EvaluationRuntime {
     private void checkTargetModels(Accounts.Actor actor, JsonNode definition) throws Exception {
         var pins = new HashSet<JsonNode>();
         for (var member : definition.path("members")) pins.add(member.path("model"));
-        var roles = definition.at("/execution/modelRoles");
-        pins.add(roles.path("decisionPin"));
-        pins.add(roles.path("orchestrationPin"));
         tests.resources.db.read(c -> {
             for (var pin : pins) {
                 if (!pin.path("id").asText().matches("[a-fA-F0-9-]{36}")) continue;
@@ -138,37 +176,50 @@ public final class EvaluationAgent implements EvaluationRuntime {
 
     @Override
     public Experiment prepare(Accounts.Actor actor, JsonNode suite, JsonNode job) throws Exception {
+        requireGateway();
         var plan = suite.path("evaluation_plan");
         checkContent(plan);
         checkContent(suite.path("cases"));
-        var pinned = new HashMap<String, JsonNode>();
+        var pinned = new HashMap<String, ConfigurationStore.Revision>();
         String application = RequestFields.uuid(suite.path("application_id").asText());
         for (String field : List.of("candidate_version_id", "baseline_version_id")) {
             if (!job.has(field)) continue;
             String id = job.get(field).asText();
-            var version = tests.fixedConfiguration(actor, application, id);
+            var revision = tests.fixedConfiguration(actor, application, id);
+            var version = revision.saved();
             if (!id.equals(AgentApplicationsApi.versionId(version))) throw fail(409, "CONFIGURATION_VERSION_MISMATCH");
             checkTargetModels(actor, version.path("definition"));
             tests.execution.validate(actor.principal(), version);
-            pinned.put(id, version);
+            pinned.put(id, revision);
         }
         var judge = role(actor, job.path("judge_deployment_id").asText(), false);
-        return (version, sample, key) -> {
+        return (version, sample, key, judgeConversationId) -> {
+            var turns = JSON.createArrayNode();
+            int size = 0;
+            if ("continue".equals(job.path("context_mode").asText())) {
+                for (var query : sample.path("context_queries")) {
+                    current(actor);
+                    String turnKey = hash("context/" + key + "/" + turns.size());
+                    var prior = EvaluationTarget.execute(tests.execution, actor, pinned.get(version),
+                            query.textValue(), key, turnKey, evaluation, (runId, before) -> {});
+                    var reply = transcript(prior.run(), prior.events(), prior.elapsedMillis());
+                    checkContent(reply);
+                    size += query.textValue().length() + reply.get("output_text").asText().length();
+                    if (size > 64000) throw fail(422, "EVALUATION_INPUT_LIMIT");
+                    turns.addObject().put("input", query.textValue()).put("run_id", reply.get("run_id").asText())
+                            .put("output_text", reply.get("output_text").asText());
+                }
+            }
             current(actor);
-            var transcript = run(actor, pinned.get(version), sample.get("input").asText(), key);
+            var target = EvaluationTarget.execute(tests.execution, actor, pinned.get(version),
+                    sample.get("input").asText(), key, evaluation, (runId, before) -> {});
+            var transcript = transcript(target.run(), target.events(), target.elapsedMillis());
+            if (!turns.isEmpty()) transcript.set("context_turns", turns);
             checkContent(transcript);
             current(actor);
-            var context = JSON.createObjectNode();
-            for (String field : List.of("scenario", "criteria", "threshold")) context.set(field, plan.get(field));
-            for (String field : List.of("input", "expected_text", "rubrics", "expected_trajectory",
-                    "must_call", "must_not_call", "expected_outcome")) {
-                if (sample.has(field)) context.set(field, sample.get(field));
-            }
-            context.set("output_text", transcript.get("output_text"));
-            context.set("tool_calls", transcript.get("tool_calls"));
-            String input = context.toString();
+            String input = judgeContext(plan, sample, transcript).toString();
             if (input.length() > 96_000) throw fail(422, "EVALUATION_INPUT_LIMIT");
-            var result = judge.run(input, hash("judge/" + key));
+            var result = judge.run(input, hash("judge/" + key), judgeConversationId);
             var answer = verdict(result, plan.get("threshold").asDouble());
             var observation = JSON.createObjectNode();
             observation.set("transcript", transcript);
@@ -191,79 +242,6 @@ public final class EvaluationAgent implements EvaluationRuntime {
                 .put("threshold", threshold).put("run_id", result.runId());
     }
 
-    private ObjectNode run(Accounts.Actor actor, JsonNode version, String input, String key) throws Exception {
-        var principal = actor.memberPrincipal();
-        var link = tests.execution.createSession(principal, version.get("id").asText(),
-                version.get("revision").asLong(), key);
-        String session = link.path("id").asText();
-        long start = System.nanoTime();
-        var receipt = tests.execution.send(principal, session, key, input);
-        long timeout = TimeUnit.MILLISECONDS.toNanos(evaluation.targetTimeoutMs());
-        while (System.nanoTime() - start < timeout) {
-            var raw = tests.execution.runtimeEvents(principal, session, "0");
-            var runs = LegacyExecutionProjection.runs(link, version, raw);
-            if (runs.isEmpty()) checkManagedStartupFailure(link, receipt, key, input, raw);
-            var run = AgentApplicationsApi.acknowledgedRun(runs, receipt, key, session,
-                    AgentApplicationsApi.versionId(version));
-            if (run != null && !"running".equals(run.path("status").asText())) {
-                if ("unknown".equals(run.path("status").asText())) break;
-                return transcript(run, raw, (System.nanoTime() - start) / 1_000_000);
-            }
-            if (!receipt.hasNonNull("inputEventSeq") || runs.size() > 1) break;
-            long remaining = timeout - (System.nanoTime() - start);
-            TimeUnit.NANOSECONDS.sleep(Math.min(remaining, TimeUnit.MILLISECONDS.toNanos(evaluation.pollIntervalMs())));
-        }
-        throw fail(409, "EVALUATION_RESULT_UNKNOWN");
-    }
-
-    // Managed 2.0.5 can fail building the model after admission but before run_started.
-    // Only the complete first turn of this evaluation's private chat proves that failure.
-    private static final List<String> STARTUP_EVENTS = List.of(
-            "user.message", "session.status_running", "session.error", "session.status_terminated");
-    private static final Set<String> MANAGED_EVENT_FIELDS = Set.of(
-            "id", "sessionId", "seq", "type", "payload", "processedAt", "createdAt");
-
-    private static boolean sameIdentifier(JsonNode expected, JsonNode actual) {
-        return expected.isTextual() && !expected.textValue().isBlank() && expected.equals(actual);
-    }
-
-    static void checkManagedStartupFailure(JsonNode link, JsonNode receipt, String key, String input, JsonNode raw) {
-        if (!raw.isArray() || raw.size() != STARTUP_EVENTS.size()
-                || !"managed".equals(link.path("runner").textValue())
-                || !"running".equals(receipt.path("status").textValue())
-                || receipt.has("runId") || receipt.has("run_id")
-                || !key.equals(receipt.at("/studio/requestKey").textValue())
-                || !"0".equals(receipt.at("/studio/beforeSequence").textValue())
-                || !"1".equals(receipt.path("inputEventSeq").textValue())
-                || !sameIdentifier(receipt.path("inputEventId"), raw.get(0).path("id"))
-                || !sameIdentifier(link.path("officialChatId"), receipt.path("chatId"))
-                || !sameIdentifier(link.path("officialSessionId"), receipt.path("sessionId"))
-                || !sameIdentifier(link.path("officialRuntimeSessionId"), receipt.path("runtimeSessionId"))) return;
-        String session = link.get("officialRuntimeSessionId").textValue();
-        var ids = new HashSet<String>();
-        for (int i = 0; i < raw.size(); i++) {
-            var event = raw.get(i);
-            String id = event.path("id").textValue();
-            if (id == null || id.isBlank() || !ids.add(id)
-                    || !session.equals(event.path("sessionId").textValue())
-                    || !Integer.toString(i + 1).equals(event.path("seq").asText())
-                    || !STARTUP_EVENTS.get(i).equals(event.path("type").textValue())
-                    || event.path("payload").size() != (i == 3 ? 2 : 1)) return;
-            // A child source or any run/turn association makes attribution ambiguous.
-            for (var fields = event.fieldNames(); fields.hasNext(); )
-                if (!MANAGED_EVENT_FIELDS.contains(fields.next())) return;
-        }
-        var error = raw.at("/2/payload/error");
-        if (input.strip().equals(raw.at("/0/payload/text").textValue())
-                && "running".equals(raw.at("/1/payload/status").textValue())
-                && "turn_failed".equals(error.path("code").textValue())
-                && session.equals(error.path("session_id").textValue())
-                && "not_retrying".equals(error.path("retry_status").textValue())
-                && "terminated".equals(raw.at("/3/payload/status").textValue())
-                && error.equals(raw.at("/3/payload/stopReason/error")))
-            throw fail(422, "EVALUATION_TARGET_FAILED");
-    }
-
     static ObjectNode transcript(JsonNode run, JsonNode events, long elapsed) {
         String output = run.at("/result/text").asText("");
         if (!"succeeded".equals(run.path("status").asText()) || output.isBlank() || output.length() > 32768)
@@ -275,9 +253,9 @@ public final class EvaluationAgent implements EvaluationRuntime {
         transcript.putObject("outcome");
         var calls = transcript.putArray("tool_calls");
         for (var event : LegacyExecutionProjection.forRun(events, runId)) {
-            if (!Set.of("agent.tool_use", "tool.call").contains(LegacyExecutionProjection.type(event))) continue;
-            String name = event.at("/payload/name").asText("");
-            if (name.isBlank() || calls.size() >= 128) throw fail(422, "EVALUATION_TARGET_FAILED");
+            if (!EvaluationTarget.isToolCall(event)) continue;
+            String name = EvaluationTarget.toolName(event);
+            if (name == null || calls.size() >= 128) throw fail(422, "EVALUATION_TARGET_FAILED");
             // Raw tool arguments may contain secrets. A missing argument cannot satisfy a subset assertion.
             calls.addObject().put("name", name).put("status", "observed").putObject("arguments");
         }

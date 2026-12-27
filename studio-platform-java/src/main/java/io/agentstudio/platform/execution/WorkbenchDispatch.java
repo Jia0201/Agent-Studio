@@ -103,7 +103,7 @@ public final class WorkbenchDispatch implements AutoCloseable {
             throw fail(409, "CHAT_ACCESS_CHANGED");
     }
 
-    /** Wait briefly without a JDBC connection. Always authorise and read the durable receipt. */
+    /** Wait once without a JDBC connection. Always authorise and read the durable receipt. */
     public ObjectNode status(WorkspacePrincipal owner, String id, String clientKey, String deployment) throws Exception {
         RequestFields.uuid(id);
         RequestFields.requestKey(clientKey);
@@ -111,7 +111,7 @@ public final class WorkbenchDispatch implements AutoCloseable {
                 + ConfigurationStore.hash("web:" + RequestFields.uuid(deployment) + ":" + clientKey));
         var completion = active.get(new Ticket(owner, id, key));
         if (completion != null) {
-            try { completion.get(1200, TimeUnit.MILLISECONDS); }
+            try { completion.get(30, TimeUnit.SECONDS); }
             catch (TimeoutException waiting) { /* still pending, or acknowledged concurrently */ }
         }
         return db.read(c -> {
@@ -159,6 +159,7 @@ public final class WorkbenchDispatch implements AutoCloseable {
                     || (sequence.length() == 19 && sequence.compareTo(Long.toString(Long.MAX_VALUE)) > 0))
                 throw fail(409, "DELIVERY_RESULT_UNKNOWN");
             safe.put("inputEventSeq", sequence);
+            if (receipt.hasNonNull("runId")) safe.put("runId", RequestFields.uuid(receipt.get("runId").asText()));
             if (receipt.hasNonNull("inputEventId")) safe.put("inputEventId", receipt.get("inputEventId").asText());
             return result;
         });

@@ -8,6 +8,7 @@ import com.sun.net.httpserver.HttpServer;
 
 import io.agentstudio.platform.compilation.CompiledSnapshots;
 import io.agentstudio.platform.compilation.DefinitionCompiler;
+import io.agentstudio.platform.commons.logging.JdbcTiming;
 import io.agentstudio.platform.context.WorkspacePrincipal;
 import io.agentstudio.platform.execution.InternalModelAccess;
 import io.agentstudio.platform.fixtures.ProjectionFixture;
@@ -209,6 +210,15 @@ class ExecutionResourcesTest {
         assertEquals(List.of("load_skill_through_path"), enabled);
         assertFalse(compiled.at("/tools/0/defaultConfig/enabled").asBoolean(true));
         assertEquals(compiled, compiler.compile(a.principal(), saved));
+        var execution = new ExecutionResources(resources);
+        // The stored pin must still select the original credential after rotation.
+        String original = execution.credential(modelPin);
+        try (var timing = JdbcTiming.begin()) {
+            assertTrue(original.equals(execution.credentialByFingerprint(fingerprint)));
+            assertEquals(1, timing.statements());
+        }
+        assertEquals(404, assertThrows(ConfigurationStore.Failure.class,
+                () -> execution.credentialByFingerprint("0".repeat(64))).status);
         var http = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         String token = "controlled-resolver-token-123456789";
         http.createContext(
@@ -238,12 +248,26 @@ class ExecutionResourcesTest {
             assertEquals(
                     "fixture-key-one",
                     ConfigurationStore.JSON.readTree(resolved.body()).path("apiKey").asText());
+            var direct = HttpRequest.newBuilder(URI.create(uri + "/credential"))
+                    .header("Authorization", "Bearer " + token).GET().build();
+            var issued = client.send(direct, HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, issued.statusCode());
+            assertEquals("no-store", issued.headers().firstValue("Cache-Control").orElse(""));
+            var payload = ConfigurationStore.JSON.readTree(issued.body());
+            assertEquals(fingerprint, payload.path("fingerprint").asText());
+            assertTrue(original.equals(payload.path("apiKey").asText()));
             resources.credential(
                     a,
                     connection.path("credentialId").asText(),
                     ConfigurationStore.JSON.valueToTree(Map.of("revoke", true)));
             assertEquals(
                     403, client.send(request, HttpResponse.BodyHandlers.ofString()).statusCode());
+            assertEquals(403, client.send(direct, HttpResponse.BodyHandlers.discarding()).statusCode());
+            try (var timing = JdbcTiming.begin()) {
+                assertEquals(403, assertThrows(ConfigurationStore.Failure.class,
+                        () -> execution.credentialByFingerprint(fingerprint)).status);
+                assertEquals(1, timing.statements());
+            }
         } finally {
             http.stop(0);
         }

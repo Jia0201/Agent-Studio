@@ -45,7 +45,6 @@ class PlatformEvaluationPropertiesTest {
         assertEquals("http://127.0.0.1:19999", settings.url());
         assertEquals(45000, settings.modelTimeoutMs());
         assertEquals(50000, settings.roleTimeoutMs());
-        assertEquals(400, settings.pollIntervalMs());
         assertEquals("seed from file\nline two", settings.seedPrompt());
         assertEquals("judge from process", settings.judgePrompt());
         assertNull(platform.value("STUDIO_EVAL_SERVICE_TOKEN"));

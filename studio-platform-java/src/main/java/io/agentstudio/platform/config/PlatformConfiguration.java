@@ -70,6 +70,9 @@ public final class PlatformConfiguration {
 
     public boolean enabled(String name) {
         String value = value(name);
+        if (value == null && ("STUDIO_FIXED_TEAM_ENABLED".equals(name)
+                || "STUDIO_EXECUTION_STRATEGIES_ENABLED".equals(name)))
+            return origins.sessionMode() == SessionMode.EXECUTION;
         if (value == null) value = PackagedDefaults.optional(name);
         if (value == null || value.equalsIgnoreCase("false")) return false;
         if (value.equalsIgnoreCase("true")) return true;

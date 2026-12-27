@@ -29,17 +29,20 @@ public final class AgentApplicationsApi {
     final LegacyDefinitions definitions;
     final ExecutionLinks execution;
     final LegacyExecutionProjection projection;
+    public final BuilderPreloader builders;
     private final DebugSessionHistory history;
 
     public AgentApplicationsApi(
             ConfigurationStore store, Resources resources, ExecutionLinks execution) {
-        this(store, resources, execution, Runnable::run);
+        this(store, resources, execution, null);
     }
 
     public AgentApplicationsApi(ConfigurationStore store, Resources resources,
             ExecutionLinks execution, java.util.concurrent.Executor readers) {
         this.store = store;
-        this.history = execution == null ? null : new DebugSessionHistory(resources, execution, readers);
+        this.history = execution == null ? null : new DebugSessionHistory(resources, execution,
+                readers == null ? Runnable::run : readers);
+        this.builders = new BuilderPreloader(resources, execution, readers);
         this.resources = resources;
         this.definitions = new LegacyDefinitions(resources);
         this.execution = execution;
@@ -202,8 +205,19 @@ public final class AgentApplicationsApi {
         if (p.length >= 3 && p[1].equals("agent-runs")) {
             runtime();
             String runId = RequestFields.uuid(p[2]);
+            if (p.length == 4 && p[3].equals("stream") && method.equals("GET")) {
+                if (!execution.pushesTurns()) throw fail(503, "STREAM_UNAVAILABLE");
+                var last = x.getRequestHeaders().getFirst("Last-Event-ID");
+                return HttpApi.ok(projection.workbenchStream(actor, query.get("sessionId"), runId,
+                        query.get("inputEventSeq"), last == null ? query.getOrDefault("after", "0") : last));
+            }
             if (p.length == 4 && p[3].equals("events") && method.equals("GET")) {
                 x.getResponseHeaders().set("Cache-Control", "private, no-store");
+                if (query.containsKey("debugDetails") && !"1".equals(query.get("debugDetails")))
+                    throw fail(400, "INVALID_DEBUG_DETAILS");
+                if ("1".equals(query.get("debugDetails")))
+                    return HttpApi.ok(projection.debugEvents(actor, query.get("sessionId"), runId,
+                            query.get("attemptId"), query.getOrDefault("after", "0")));
                 return HttpApi.ok(projection.workbenchEvents(actor, query.get("sessionId"),
                         runId, query.get("attemptId"), query.getOrDefault("after", "0"),
                         "return=minimal".equalsIgnoreCase(x.getRequestHeaders().getFirst("Prefer")),
@@ -281,15 +295,19 @@ public final class AgentApplicationsApi {
             throw fail(400, "IDEMPOTENCY_KEY_REQUIRED");
         var existing = replay(actor, key, body);
         if (existing != null) return detail(actor, existing);
-        JsonNode legacy;
+        ObjectNode legacy;
         if (body.has("definition")) {
             fields(body, "name", "goal", "definition");
-            legacy = body.get("definition");
-            if (!legacy.isObject() || body.has("goal") && !body.get("goal").isTextual())
+            if (!(body.get("definition") instanceof ObjectNode definition)
+                    || body.has("goal") && !body.get("goal").isTextual())
                 throw fail(400, "INVALID_APPLICATION_DEFINITION");
+            legacy = definition.deepCopy();
         } else {
             legacy = definitions.initial(body);
         }
+        LegacyDefinitions.initializeSandbox(legacy);
+        // A null condition is an explicit removal operation on an existing draft only.
+        if (legacy.path("completionPolicy").isNull()) throw fail(400, "INVALID_COMPLETION_POLICY");
         String name = required(body, "name", 80);
         String goal = body.path("goal").asText("");
         var canonical =
@@ -316,9 +334,9 @@ public final class AgentApplicationsApi {
                         ? required(body, "applicationName", 80)
                         : current.path("definition").path("name").asText();
         JsonNode draft = body.path("definition").deepCopy();
-        // Older clients may omit either field. Only an explicit selection changes the pin.
+        // Older clients may omit frozen settings. Only an explicit selection changes them.
         if (draft instanceof ObjectNode editable) {
-            for (String field : List.of("execution", "runtime"))
+            for (String field : List.of("execution", "runtime", "completionPolicy", "sandbox"))
                 if (!editable.has(field) && current.path("definition").has(field))
                     editable.set(field, current.path("definition").get(field));
         }

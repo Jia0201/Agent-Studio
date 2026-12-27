@@ -19,7 +19,10 @@ final class PythonSandboxJob {
     private static final ContractValidator CONTRACT =
             new ContractValidator("agent-python-execution.v1.schema.json");
     private static final int MAX_SOURCE_BYTES = 16_384;
-    private static final String ENTRYPOINT = "main.py";
+    static String signedSource(JsonNode request) {
+        String language = request.path("language").asText("python");
+        return (language.equals("python") ? "" : "studio_" + language + "\0") + request.get("code").textValue();
+    }
 
     private PythonSandboxJob() {}
 
@@ -42,7 +45,7 @@ final class PythonSandboxJob {
         if (managed) {
             io.agentstudio.platform.persistence.Jdbc.fields(request, "tenantId", "workspaceId", "userId",
                     "officialRuntimeSessionId", "runId", "operationId", "grantId", "requestKey",
-                    "code", "approvalId", "memberKey");
+                    "code", "approvalId", "memberKey", "step");
             ManagedTurn.Key.from(request);
             if (!ManagedTurn.runtime(request.path("officialRuntimeSessionId").textValue()))
                 throw fail(400, "INVALID_PYTHON_EXECUTION");
@@ -50,9 +53,8 @@ final class PythonSandboxJob {
                 || !io.agentstudio.platform.config.SessionMode.anyScopedId(
                         request.path("officialRuntimeSessionId").textValue()))
             throw fail(400, "INVALID_PYTHON_EXECUTION");
-        if (!request.path("operationId").equals(request.path("grantId"))
-                || !request.path("runId").equals(request.path("grantId")))
-            throw fail(400, "INVALID_PYTHON_EXECUTION");
+        ScriptSteps.validate(request);
+        canonicalId(request.path("operationId").textValue());
         // Java regex end anchors may accept a trailing line break, even for identifiers.
         for (String field : List.of("tenantId", "workspaceId", "userId", "grantId"))
             canonicalId(request.path(field).textValue());
@@ -90,6 +92,13 @@ final class PythonSandboxJob {
                 || !policy.at("/network/allowedHosts").isEmpty())
             throw fail(400, "INVALID_SANDBOX_POLICY");
 
+        String entrypoint = switch (request.path("language").asText("python")) {
+            case "python" -> "main.py";
+            case "node" -> "main.cjs";
+            case "java" -> "Main.java";
+            case "shell" -> "main.sh";
+            default -> throw fail(400, "INVALID_SCRIPT_LANGUAGE");
+        };
         var job = JSON.createObjectNode()
                 .put("schemaVersion", "skill-sandbox/0.1.0")
                 .put("executionId", executionId)
@@ -105,7 +114,7 @@ final class PythonSandboxJob {
                 .put("image", image)
                 .put("timeoutSeconds", Math.min(30, policy.get("timeoutSeconds").asInt()))
                 .put("maxOutputBytes", Math.min(32_768, policy.get("maxOutputBytes").asInt()))
-                .put("entrypoint", ENTRYPOINT);
+                .put("entrypoint", entrypoint);
         job.putObject("input");
         ObjectNode network = policy.get("network").deepCopy();
         job.set("network", network.put("maxRequests", 0));
@@ -114,7 +123,7 @@ final class PythonSandboxJob {
         byte[] bytes = request.get("code").textValue().getBytes(UTF_8);
         var files = job.putArray("files");
         files.addObject()
-                .put("path", ENTRYPOINT)
+                .put("path", entrypoint)
                 .put("sha256", SkillPackagesApi.digest(bytes))
                 .put("contentBase64", Base64.getEncoder().encodeToString(bytes));
         job.put("packageHash", SkillPackagesApi.packageHash(files));

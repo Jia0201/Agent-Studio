@@ -1,100 +1,442 @@
 package io.agentstudio.platform.execution;
 
+import static io.agentstudio.platform.execution.BuilderGatewayStub.ANSWER;
 import static io.agentstudio.platform.persistence.ConfigurationStore.JSON;
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpServer;
 
+import io.agentstudio.platform.applications.A2uiCardsApi;
 import io.agentstudio.platform.applications.AgentApplicationsApi;
 import io.agentstudio.platform.applications.AgentBuilderApi;
+import io.agentstudio.platform.compilation.CompiledSnapshots;
 import io.agentstudio.platform.compilation.DefinitionCompiler;
 import io.agentstudio.platform.config.ServiceOrigins;
 import io.agentstudio.platform.config.SessionMode;
+import io.agentstudio.platform.execution.BuilderGatewayStub.Fault;
+import io.agentstudio.platform.identity.Accounts;
+import io.agentstudio.platform.persistence.BuilderStore;
 import io.agentstudio.platform.persistence.ConfigurationStore;
+import io.agentstudio.platform.persistence.Jdbc;
+import io.agentstudio.platform.resources.SessionFiles;
+import io.agentstudio.platform.resources.SkillPackagesApi;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
-import java.io.IOException;
-import java.net.InetSocketAddress;
-import java.net.URI;
-import java.nio.charset.StandardCharsets;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 
 /** Synthetic loopback HTTP contract. Never starts the actual runtime or a session container. */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class BuilderIsolatedRuntimeTest {
-    private static final String RUNTIME = "agentscope";
-    private static final String ENGINE = "agentscope-service-java-2.0.5";
-    private static final String PREFIX = "/internal/isolated";
-    private static final String EVENTS_TOKEN = UUID.randomUUID().toString();
-    private static final String ANSWER = "{\"reply\":\"订单助手\",\"changes\":{\"name\":\"订单\"}}";
-    private BuilderRuntimeTest.Fixture fixture;
+    BuilderRuntimeTest.Fixture fixture;
 
     @BeforeAll
     void setup() throws Exception {
         fixture = BuilderRuntimeTest.fixture();
     }
 
-    @Test
-    void isolatedProgressAndCleanupPersistBeforeReplay() throws Exception {
-        try (var stub = new Stub(null)) {
+    @ParameterizedTest
+    @EnumSource(value = SessionMode.class, names = {"EXECUTION", "REQUIRED"})
+    void gatewayProgressAndCleanupPersistBeforeReplay(SessionMode mode) throws Exception {
+        try (var stub = new BuilderGatewayStub(fixture, null, mode);
+                var socket = new SkillTurnSocketFixture()) {
+            stub.builderTurn(socket, true);
             var apps = new AgentApplicationsApi(new ConfigurationStore(fixture.source()), fixture.resources(), stub.links);
             var api = new AgentBuilderApi(apps, fixture.deployment());
-            BuilderRuntimeTest.verifyProgress(stub.server, stub.base, api, fixture, true);
-            assertEquals(1, stub.previews.get());
+            BuilderRuntimeTest.verifyProgress(stub.server, stub.base, api, fixture, mode == SessionMode.EXECUTION ? "execution" : "sandbox");
+            assertEquals(0, stub.polls.get());
+            assertEquals(0, stub.previews.get());
             assertEquals(1, stub.turns.get());
-            assertEquals(1, stub.deletes.get());
+            assertEquals(0, stub.deletes.get());
+            var history = new DebugSessionHistory(fixture.resources(), stub.links, Runnable::run);
+            var page = history.page(fixture.actor(), null, java.util.Map.of());
+            assertTrue(page.path("total").asInt() >= 1);
+            assertEquals(BuiltinAgent.AGENT.runtimeId(), page.at("/items/0/agentId").asText());
+            assertEquals(32, page.at("/items/0/traceId").asText().length());
         }
     }
 
-    enum Fault {
-        CATALOG_UNAVAILABLE("BUILDER_RUNTIME_UNAVAILABLE"),
-        CHAT_GATEWAY("BUILDER_RUNTIME_UNAVAILABLE"),
-        HISTORY_GATEWAY("BUILDER_RUNTIME_UNAVAILABLE"),
-        HISTORY_MISSING("BUILDER_RUNTIME_UNAVAILABLE"),
-        CHAT_ADMISSION("BUILDER_SESSION_SANDBOX_UNAVAILABLE"),
-        RUNNER("BUILDER_SESSION_SANDBOX_UNAVAILABLE"),
-        STALE("OFFICIAL_SCOPE_MISMATCH"),
-        RUN("BUILDER_DELIVERY_RESULT_UNKNOWN"),
-        USER_RUN("BUILDER_DELIVERY_RESULT_UNKNOWN"),
-        EXTRA_INPUT("BUILDER_DELIVERY_RESULT_UNKNOWN"),
-        TOOL("BUILDER_UNEXPECTED_TOOL_ACTIVITY"),
-        EXECUTION("BUILDER_SANDBOX_EXECUTION_FAILED"),
-        READ_FAILED("BUILDER_DELIVERY_RESULT_UNKNOWN"),
-        CLOSE_BODY("BUILDER_SANDBOX_CLEANUP_UNCONFIRMED"),
-        CLOSE_HTTP("BUILDER_SANDBOX_CLEANUP_UNCONFIRMED");
+    @Test
+    void queuedFollowupSendsTheLatestDraftSeparatelyAndOnlyOnce() throws Exception {
+        var owner = fixture.actor().principal();
+        var store = new BuilderStore(fixture.db());
+        String id = UUID.randomUUID().toString();
+        var previous = JSON.createObjectNode().put("id", id).put("revision", 1).put("mode", "auto")
+                .put("builderDeploymentId", fixture.deployment());
+        previous.putArray("turns").addObject().put("input", "第一轮需求").put("reply", "原名")
+                .put("runtimeSessionId", "never-forward");
+        var draft = previous.putObject("draft").put("name", "原名").put("runtime", "agentscope")
+                .putNull("deploymentId").put("systemPrompt", "仅供草稿");
+        draft.putArray("mcpConnectionIds");
+        draft.putArray("skillVersionIds");
+        var lease = store.begin(owner, id, 0, "start", ConfigurationStore.hash(id), "start");
+        store.complete(owner, lease, previous, true);
 
-        final String code;
+        try (var stub = new BuilderGatewayStub(fixture, null, SessionMode.EXECUTION);
+                var socket = new SkillTurnSocketFixture()) {
+            var client = HttpClient.newHttpClient();
+            stub.builderTurn(socket, false);
+            var apps = new AgentApplicationsApi(new ConfigurationStore(fixture.source()), fixture.resources(), stub.links);
+            var api = new AgentBuilderApi(apps, fixture.deployment());
+            var path = "/api/agent-builder/sessions/" + id;
+            stub.server.createContext(path, exchange -> {
+                try (exchange) {
+                    api.handle(exchange, fixture.actor());
+                    exchange.sendResponseHeaders(204, -1);
+                } catch (Exception failure) {
+                    stub.violation.compareAndSet(null, failure);
+                }
+            });
+            var command = JSON.createObjectNode().put("action", "dispatch").put("revision", 1);
+            command.set("draft", draft.deepCopy().put("name", "手动改名"));
+            command.putObject("enqueue").put("action", "message").put("input", "追加后缀");
+            var request = HttpRequest.newBuilder(stub.base.resolve(path))
+                    .header("Idempotency-Key", "qb-" + UUID.randomUUID())
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(command.toString())).build();
+            assertEquals(204, client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode());
+            assertEquals(204, client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode());
+            assertEquals(1, stub.turns.get());
+            assertEquals("追加后缀", stub.message);
+            assertEquals(stub.agentId, stub.submitted.path("expectedAgentId").asText());
+            assertEquals("手动改名", stub.submitted.at("/builderContext/draft/name").asText());
+            assertEquals("第一轮需求", stub.submitted.at("/builderContext/history/0/input").asText());
+            assertFalse(stub.submitted.toString().contains("never-forward"));
+            var bound = store.get(owner, id).at("/runtimeBinding/runtimeSessionId");
+            assertEquals(stub.session, bound.asText());
+            var firstRun = stub.run;
+            stub.run = UUID.randomUUID().toString();
+            stub.builderTurn(socket, false);
+            command.put("revision", 2);
+            ((ObjectNode) command.get("enqueue")).put("input", "接着上次聊");
+            var follow = HttpRequest.newBuilder(stub.base.resolve(path))
+                    .header("Idempotency-Key", "qb-" + UUID.randomUUID())
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(command.toString())).build();
+            assertEquals(204, client.send(follow, HttpResponse.BodyHandlers.discarding()).statusCode());
+            assertEquals(1, stub.chats.get());
+            assertEquals(1, stub.registrations.size());
+            assertEquals(2, stub.turns.get());
+            assertEquals(0, stub.deletes.get());
+            assertTrue(stub.submitted.at("/builderContext/history").isEmpty());
+            var saved = store.get(owner, id);
+            assertEquals(bound, saved.at("/turns/2/runtimeSessionId"));
+            assertEquals(firstRun, saved.at("/turns/1/runId").asText());
+            assertEquals(stub.run, saved.at("/turns/2/runId").asText());
+        }
+    }
 
-        Fault(String code) {
-            this.code = code;
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void startupPreloadsThreeBuildersAndFirstCardOnlyOpensChat(boolean fileAccess) throws Exception {
+        var actor = fixture.actor();
+        var now = System.currentTimeMillis();
+        var token = UUID.randomUUID().toString();
+        String sessionSql = "INSERT INTO studio_auth_session_view"
+                + " (token_hash,user_id,space_id,expires_at,last_seen,revoked) VALUES (?,?,?,?,?,FALSE)";
+        fixture.db().tx(c -> Jdbc.update(c, sessionSql, token, actor.userId(), actor.spaceId(), now + 120000, now));
+        try (var stub = new BuilderGatewayStub(fixture, null, SessionMode.EXECUTION, BuiltinAgent.CARD);
+                var socket = new SkillTurnSocketFixture()) {
+            stub.client.eventPort(socket.port());
+            stub.epoch = UUID.randomUUID().toString();
+            if (fileAccess) stub.links.sessionFiles(new SessionFiles(fixture.resources(), new SkillPackagesApi.Blobs() {
+                public void put(String key, byte[] bytes) { fail("Registration cannot write an attachment"); }
+                public byte[] get(String key) { return fail("Registration cannot read an attachment"); }
+            }, false));
+            var apps = new AgentApplicationsApi(
+                    new ConfigurationStore(fixture.source()), fixture.resources(), stub.links, Runnable::run);
+            apps.builders.start(null);
+            assertEquals(List.of(BuiltinAgent.AGENT, BuiltinAgent.SKILL, BuiltinAgent.CARD), stub.registrations);
+            // The workbench requests fileAccess even when no input file was selected.
+            assertEquals(32, stub.homeIterations.get());
+            assertEquals(0, stub.chats.get());
+            assertEquals(0, stub.turns.get());
+            stub.builderTurn(socket, false);
+            var api = new A2uiCardsApi(fixture.resources(), stub.links, false);
+            assertTrue(api.generateCard(actor, "preloaded-first-" + fileAccess, cardRequest()).has("a2uiJsonl"));
+            assertEquals(3, stub.registrations.size());
+            assertEquals(1, stub.chats.get());
+            assertEquals(1, stub.turns.get());
+            assertEquals(0, stub.polls.get());
+            // A changed epoch invalidates all three receipts, without submitting any additional turn.
+            stub.epoch = UUID.randomUUID().toString();
+            new AgentApplicationsApi(new ConfigurationStore(fixture.source()), fixture.resources(),
+                    stub.links, Runnable::run).builders.start(null);
+            assertEquals(6, stub.registrations.size());
+            assertEquals(1, stub.chats.get());
+        } finally {
+            fixture.db().tx(c -> Jdbc.update(c, "DELETE FROM studio_auth_session_view WHERE token_hash=?", token));
+        }
+    }
+
+    private ObjectNode cardRequest() {
+        return JSON.createObjectNode().put("deploymentId", fixture.deployment())
+                .put("scenario", "设计发货进度卡").put("referenceBrief", "浅蓝色背景，右侧插图");
+    }
+
+    @Test
+    void cardDesignRejectsMissingGatewayAndNeverContactsNativeEndpoints() throws Exception {
+        var actor = fixture.actor();
+        var resources = fixture.resources();
+        var unavailable = new A2uiCardsApi(resources, null, false);
+        assertEquals("BUILDER_RUNTIME_UNAVAILABLE", assertThrows(ConfigurationStore.Failure.class,
+                () -> unavailable.generateCard(actor, "no-gateway", cardRequest())).getMessage());
+        try (var stub = new BuilderGatewayStub(fixture, null, SessionMode.OFF, BuiltinAgent.CARD)) {
+            var api = new A2uiCardsApi(resources, stub.links, false);
+            var failure = assertThrows(ConfigurationStore.Failure.class,
+                    () -> api.generateCard(actor, "disabled-gateway", cardRequest()));
+            assertEquals(503, failure.status);
+            assertEquals("BUILDER_RUNTIME_UNAVAILABLE", failure.getMessage());
+            var runtime = stub.links.builderRuntime(resources);
+            assertEquals("BUILDER_RUNTIME_UNAVAILABLE", assertThrows(ConfigurationStore.Failure.class,
+                    () -> runtime.generateCard(actor, fixture.deployment(), "system", "task", "denied")).getMessage());
+            var saved = JSON.createObjectNode().put("id", BuiltinAgent.CARD.runtimeId());
+            assertEquals("BUILDER_RUNTIME_UNAVAILABLE", assertThrows(ConfigurationStore.Failure.class,
+                    () -> stub.links.registerBuilder(actor.principal(), saved, null)).getMessage());
+            var origins = new ServiceOrigins(Map.of("STUDIO_SESSION_SANDBOX_MODE", "execution"));
+            var controlOnly = new OfficialServiceClient(stub.base, "control", JSON.createArrayNode(), 8, origins)
+                    .dynamicScopes("default");
+            var incomplete = new ExecutionLinks(fixture.source(), new ConfigurationStore(fixture.source()),
+                    new DefinitionCompiler(JSON.createObjectNode(), resources), controlOnly);
+            assertEquals("BUILDER_RUNTIME_UNAVAILABLE", assertThrows(ConfigurationStore.Failure.class,
+                    () -> new A2uiCardsApi(resources, incomplete, false)
+                            .generateCard(actor, "no-events", cardRequest())).getMessage());
+            assertEquals(0, stub.requests.get());
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = SessionMode.class, names = {"EXECUTION", "REQUIRED"})
+    void cardDesignRejectsGatewayWithoutTurnSocketBeforeRegistration(SessionMode mode) throws Exception {
+        try (var stub = new BuilderGatewayStub(fixture, null, mode, BuiltinAgent.CARD)) {
+            var api = new A2uiCardsApi(fixture.resources(), stub.links, mode == SessionMode.REQUIRED);
+            var failure = assertThrows(ConfigurationStore.Failure.class,
+                    () -> api.generateCard(fixture.actor(), "no-turn-socket-" + mode, cardRequest()));
+            assertEquals(0, stub.turns.get());
+            assertEquals(0, stub.requests.get());
+            assertEquals(503, failure.status);
+            assertEquals("BUILDER_RUNTIME_UNAVAILABLE", failure.getMessage());
+            var runtime = stub.links.builderRuntime(fixture.resources());
+            assertEquals("BUILDER_RUNTIME_UNAVAILABLE", assertThrows(ConfigurationStore.Failure.class,
+                    () -> runtime.generateCard(fixture.actor(), fixture.deployment(), "system", "task", "denied"))
+                    .getMessage());
+            assertEquals(0, stub.requests.get());
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = SessionMode.class, names = {"EXECUTION", "REQUIRED"})
+    void cardCreationAndRefinementEachUseOnePrivateGatewayTurn(SessionMode mode) throws Exception {
+        var request = cardRequest();
+        for (var action : List.of("create", "refine")) {
+            try (var stub = new BuilderGatewayStub(fixture, null, mode, BuiltinAgent.CARD);
+                var socket = new SkillTurnSocketFixture()) {
+                stub.builderTurn(socket, false);
+                var api = new A2uiCardsApi(fixture.resources(), stub.links, mode == SessionMode.REQUIRED);
+                String key = "card-" + mode + "-" + action;
+                var result = api.generateCard(fixture.actor(), key, request);
+                int calls = stub.requests.get();
+                assertEquals(result, api.generateCard(fixture.actor(), key, request));
+                assertEquals(result, new A2uiCardsApi(fixture.resources(), null, false)
+                        .generateCard(fixture.actor(), key, request));
+                assertEquals(calls, stub.requests.get());
+                assertEquals(0, stub.polls.get());
+                assertEquals(1, stub.turns.get());
+                assertEquals(1, stub.deletes.get());
+                BuilderRuntimeTest.verifyCardDefinition(stub.definition, stub.files.deepCopy());
+                assertTrue(stub.message.contains("设计发货进度卡"));
+                assertTrue(stub.message.contains("浅蓝色背景"));
+                assertFalse(stub.message.contains(fixture.deployment()));
+                assertTrue(result.path("a2uiJsonl").asText().contains("示例"));
+                if (action.equals("refine")) {
+                    assertTrue(stub.message.contains("currentJsonl"));
+                    assertTrue(stub.message.contains("将标题改成深蓝色"));
+                } else {
+                    request.put("currentJsonl", result.path("a2uiJsonl").asText())
+                            .put("instruction", "将标题改成深蓝色");
+                }
+            }
+        }
+    }
+
+    @Test
+    void cardDesignPreservesWorkspaceAndSandboxRestrictions() throws Exception {
+        var db = fixture.db();
+        var other = BuilderRuntimeTest.owner(db, new Accounts(db, true), "19900000003");
+        try (var stub = new BuilderGatewayStub(fixture, null, SessionMode.EXECUTION, BuiltinAgent.CARD);
+                var socket = new SkillTurnSocketFixture()) {
+            stub.client.eventPort(socket.port());
+            var api = new A2uiCardsApi(fixture.resources(), stub.links, false);
+            assertEquals("BUILDER_MODEL_UNAVAILABLE", assertThrows(ConfigurationStore.Failure.class,
+                    () -> api.generateCard(other, "foreign-card", cardRequest())).getMessage());
+            var strict = new A2uiCardsApi(fixture.resources(), stub.links, true);
+            assertEquals("BUILDER_SESSION_SANDBOX_UNAVAILABLE", assertThrows(ConfigurationStore.Failure.class,
+                    () -> strict.generateCard(fixture.actor(), "strict-card", cardRequest())).getMessage());
+            assertEquals(0, stub.requests.get());
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Fault.class, names = {"CATALOG_UNAVAILABLE", "CHAT_GATEWAY", "READ_FAILED"})
+    void cardGatewayFailureDoesNotFallbackOrResubmit(Fault fault) throws Exception {
+        try (var stub = new BuilderGatewayStub(fixture, fault, SessionMode.EXECUTION, BuiltinAgent.CARD);
+                var socket = new SkillTurnSocketFixture()) {
+            if (fault == Fault.READ_FAILED) stub.builderTurn(socket, false);
+            else stub.client.eventPort(socket.port());
+            var api = new A2uiCardsApi(fixture.resources(), stub.links, false);
+            String key = "card-failure-" + fault;
+            int requests = 0;
+            for (int i = 0; i < 2; i++) {
+                var failure = assertThrows(ConfigurationStore.Failure.class,
+                        () -> api.generateCard(fixture.actor(), key, cardRequest()));
+                assertEquals(fault.code, failure.getMessage());
+                assertEquals(fault == Fault.READ_FAILED ? 409 : 503, failure.status);
+                if (i == 0) requests = stub.requests.get();
+                else assertEquals(requests, stub.requests.get());
+            }
+            assertTrue(requests > 0);
+            assertEquals(fault == Fault.READ_FAILED ? 1 : 0, stub.turns.get());
+            assertEquals(0, stub.polls.get());
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = SessionMode.class, names = {"OFF", "EXECUTION"})
+    void homeRuntimeRefusesNativeOrIncompleteGatewayBeforeRegistration(SessionMode mode) throws Exception {
+        try (var stub = new BuilderGatewayStub(fixture, null, mode)) {
+            var origins = new ServiceOrigins(Map.of("STUDIO_SESSION_SANDBOX_MODE", "execution"));
+            var controlOnly = new OfficialServiceClient(stub.base, "control", JSON.createArrayNode(), 8, origins)
+                    .dynamicScopes("default");
+            var links = mode == SessionMode.OFF ? stub.links : new ExecutionLinks(
+                    fixture.source(), new ConfigurationStore(fixture.source()),
+                    new DefinitionCompiler(JSON.createObjectNode(), fixture.resources()), controlOnly);
+            var runtime = links.builderRuntime(fixture.resources());
+            var failure = assertThrows(ConfigurationStore.Failure.class, () -> runtime.generateAgent(
+                    fixture.actor(), fixture.deployment(), "system", "task", "denied", null,
+                    new BuilderRunRecords(null)));
+            assertEquals(503, failure.status);
+            assertEquals("BUILDER_RUNTIME_UNAVAILABLE", failure.getMessage());
+            assertEquals(0, stub.requests.get());
+        }
+    }
+
+    @Test
+    void privateBuilderCannotFallBackToHttpWithoutTheGatewaySocket() throws Exception {
+        try (var stub = new BuilderGatewayStub(fixture, null, SessionMode.EXECUTION)) {
+            var runtime = stub.links.builderRuntime(fixture.resources());
+            var failure = assertThrows(ConfigurationStore.Failure.class, () -> runtime.generateAgent(
+                    fixture.actor(), fixture.deployment(), "system", "task", "no-socket", null,
+                    new BuilderRunRecords(null)));
+            assertEquals("BUILDER_RUNTIME_UNAVAILABLE", failure.getMessage());
+            assertEquals(0, stub.requests.get());
+        }
+    }
+
+    @Test
+    void homeDraftProgressComesFromTheOriginalGatewayStreamBeforeCompletion() throws Exception {
+        try (var stub = new BuilderGatewayStub(fixture, null, SessionMode.EXECUTION);
+                var socket = new SkillTurnSocketFixture()) {
+            stub.builderTurn(socket, true);
+            var frames = JSON.createArrayNode();
+            var records = BuilderRunRecords.forAgent(frames::add);
+            var runtime = stub.links.builderRuntime(fixture.resources());
+            var text = new StringBuilder();
+            runtime.generateAgent(fixture.actor(), fixture.deployment(), "system", "task",
+                    "draft-progress", text::append, records);
+            assertEquals("订单助手", text.toString());
+            var steps = frames.findValuesAsText("step");
+            assertTrue(steps.contains("draft"), steps.toString());
+            assertTrue(steps.indexOf("draft") < steps.indexOf("reply"));
+            var preview = frames.get(steps.indexOf("draft"));
+            assertEquals("name", preview.path("field").asText());
+            assertEquals(3, preview.size());
+            assertEquals(1, stub.turns.get());
+            assertEquals(0, stub.polls.get());
+        }
+    }
+
+    @Test
+    void gatewayPinsOwnerAndStreamsOnlyThePublicReplyBeforeCompletion() throws Exception {
+        var db = fixture.db();
+        var other = BuilderRuntimeTest.owner(db, new Accounts(db, true), "19900000002");
+        try (var stub = new BuilderGatewayStub(fixture, null, SessionMode.EXECUTION);
+                var socket = new SkillTurnSocketFixture()) {
+            stub.waitForPreview = true;
+            stub.builderTurn(socket, true);
+            var runtime = stub.links.builderRuntime(fixture.resources());
+            assertThrows(ConfigurationStore.Failure.class, () -> runtime.generateAgent(
+                    other, fixture.deployment(), "system", "task", "forbidden", null,
+                    new BuilderRunRecords(null)));
+            assertEquals(0, stub.requests.get());
+            var chunks = new ArrayList<String>();
+            var records = new BuilderRunRecords(null);
+            var tails = new ArrayList<String>();
+            records.skillPreview(tails::add);
+            var result = runtime.generateAgent(
+                    fixture.actor(), fixture.deployment(), "system\n", "task", "stream", text -> {
+                        chunks.add(text);
+                        if (chunks.size() == 2) stub.released.countDown();
+                    }, records);
+            assertEquals(new BuilderRuntime.Result(ANSWER, stub.session, stub.run), result);
+            assertTrue(tails.isEmpty());
+            assertEquals(0, stub.polls.get());
+            assertEquals(List.of("订单", "助手"), chunks);
+            assertEquals(0, stub.previews.get());
+            assertEquals(1, stub.turns.get());
+            assertEquals("system", stub.definition.path("system").asText());
+            assertEquals("1", stub.files.path(BuiltinAgent.NO_MEMORY_FILE).textValue());
+            assertTrue(stub.files.path("skills/agent-builder-workflow/SKILL.md").asText()
+                    .contains("agent-builder-workflow"));
+            String id = stub.definition.path("model").asText().substring("studio:".length());
+            var pin = JSON.readTree(new CompiledSnapshots(db).model(id));
+            assertEquals(fixture.deployment(), pin.at("/source/deploymentId").asText());
+            assertEquals(fixture.actor().userId(), pin.at("/source/userId").asText());
+            assertFalse(pin.toString().contains("fixture-key-only"));
+            try (var c = db.connection()) {
+                for (var table : List.of("studio_agent_app_view", "studio_agent_session_view"))
+                    assertEquals(0, Jdbc.number(Jdbc.one(c, "SELECT COUNT(*) AS n FROM " + table), "n"));
+            }
+        }
+    }
+
+    @Test
+    void unavailablePreviewUsesGatewayReceiptWithoutRedispatch() throws Exception {
+        try (var stub = new BuilderGatewayStub(fixture, null, SessionMode.EXECUTION);
+                var socket = new SkillTurnSocketFixture()) {
+            stub.builderTurn(socket, false);
+            var chunks = new ArrayList<String>();
+            var result = stub.links.builderRuntime(fixture.resources()).generateAgent(
+                    fixture.actor(), fixture.deployment(), "system", "task", "no-stream",
+                    chunks::add, new BuilderRunRecords(null));
+            assertEquals(ANSWER, result.text());
+            assertTrue(chunks.isEmpty());
+            assertEquals(0, stub.previews.get());
+            assertEquals(0, stub.polls.get());
+            assertEquals(1, stub.turns.get());
         }
     }
 
     @ParameterizedTest
     @EnumSource(Fault.class)
     void failClosedWithoutRedispatch(Fault fault) throws Exception {
-        try (var stub = new Stub(fault)) {
+        try (var stub = new BuilderGatewayStub(fixture, fault);
+                var socket = new SkillTurnSocketFixture()) {
+            stub.prepareFailure(socket);
             var records = new ArrayList<String>();
             var runtime = stub.links.builderRuntime(fixture.resources());
             var progress = new BuilderRunRecords(event -> records.add(event.path("step").textValue()));
-            var failure = assertThrows(ConfigurationStore.Failure.class, () -> runtime.generate(
+            var failure = assertThrows(ConfigurationStore.Failure.class, () -> runtime.generateAgent(
                     fixture.actor(), fixture.deployment(), "system", "task", "key-" + fault, null, progress));
             assertEquals(fault.code, failure.getMessage());
             boolean admission = "BUILDER_SESSION_SANDBOX_UNAVAILABLE".equals(fault.code)
@@ -127,9 +469,11 @@ class BuilderIsolatedRuntimeTest {
     @EnumSource(value = Fault.class, names = {"CATALOG_UNAVAILABLE", "CHAT_GATEWAY", "CHAT_ADMISSION",
             "HISTORY_GATEWAY", "HISTORY_MISSING", "RUNNER", "READ_FAILED"})
     void executionModeDoesNotDiagnoseMissingSessionNodes(Fault fault) throws Exception {
-        try (var stub = new Stub(fault, SessionMode.EXECUTION)) {
+        try (var stub = new BuilderGatewayStub(fixture, fault, SessionMode.EXECUTION);
+                var socket = new SkillTurnSocketFixture()) {
+            stub.prepareFailure(socket);
             var runtime = stub.links.builderRuntime(fixture.resources());
-            var failure = assertThrows(ConfigurationStore.Failure.class, () -> runtime.generate(
+            var failure = assertThrows(ConfigurationStore.Failure.class, () -> runtime.generateAgent(
                     fixture.actor(), fixture.deployment(), "system", "task", "exec-" + fault, null,
                     new BuilderRunRecords(null)));
             boolean submitted = fault == Fault.READ_FAILED;
@@ -143,249 +487,16 @@ class BuilderIsolatedRuntimeTest {
 
     @Test
     void executionModeDispatchesAndClosesExactlyOnce() throws Exception {
-        try (var stub = new Stub(null, SessionMode.EXECUTION)) {
+        try (var stub = new BuilderGatewayStub(fixture, null, SessionMode.EXECUTION);
+                var socket = new SkillTurnSocketFixture()) {
+            stub.builderTurn(socket, false);
             var runtime = stub.links.builderRuntime(fixture.resources());
-            var result = runtime.generate(fixture.actor(), fixture.deployment(), "system", "task",
+            var result = runtime.generateAgent(fixture.actor(), fixture.deployment(), "system", "task",
                     "exec-success", null, new BuilderRunRecords(null));
             assertEquals(ANSWER, result.text());
             assertEquals(stub.session, result.sessionId());
             assertEquals(1, stub.turns.get());
             assertEquals(1, stub.deletes.get());
-        }
-    }
-
-    private final class Stub implements AutoCloseable {
-        private final SessionMode mode;
-        private final String session;
-        private final String chat = "chat_" + UUID.randomUUID().toString().replace("-", "");
-        private final String run = UUID.randomUUID().toString();
-        private final String eventsPath;
-        private final Fault fault;
-        private final String owner;
-        private final String namespace;
-        private final HttpServer server;
-        private final java.util.concurrent.ExecutorService workers = Executors.newFixedThreadPool(4);
-        private final AtomicReference<Throwable> violation = new AtomicReference<>();
-        private final CountDownLatch dispatched = new CountDownLatch(1);
-        private final AtomicInteger previews = new AtomicInteger();
-        private final AtomicInteger turns = new AtomicInteger();
-        private final AtomicInteger interrupts = new AtomicInteger();
-        private final AtomicInteger deletes = new AtomicInteger();
-        private final AtomicInteger polls = new AtomicInteger();
-        private final URI base;
-        private final ExecutionLinks links;
-        private volatile String message;
-        private volatile String agentId;
-
-        Stub(Fault fault) throws Exception {
-            this(fault, SessionMode.REQUIRED);
-        }
-
-        Stub(Fault fault, SessionMode mode) throws Exception {
-            this.fault = fault;
-            this.mode = mode;
-            session = (mode == SessionMode.EXECUTION ? "exec_" : "sbx_") + UUID.randomUUID().toString().replace("-", "");
-            eventsPath = "/api/sessions/" + session + "/events";
-            var principal = fixture.actor().principal();
-            owner = String.join("/", principal.tenantId(), principal.workspaceId(), principal.userId());
-            server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-            base = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
-            var origins = new ServiceOrigins(Map.of("STUDIO_SESSION_SANDBOX_MODE", mode.setting));
-            var official = new OfficialServiceClient(base, "control", JSON.createArrayNode(), 8, origins)
-                    .dynamicScopes("default").runtime(base, EVENTS_TOKEN);
-            namespace = official.scope(principal).path("officialNamespace").asText();
-            links = new ExecutionLinks(fixture.source(), new ConfigurationStore(fixture.source()),
-                    new DefinitionCompiler(JSON.createObjectNode(), fixture.resources()), official);
-            server.createContext("/", exchange -> {
-                try (exchange) {
-                    handle(exchange);
-                } catch (Throwable unexpected) {
-                    violation.compareAndSet(null, unexpected);
-                }
-            });
-            server.setExecutor(workers);
-            server.start();
-        }
-
-        private void handle(HttpExchange x) throws Exception {
-            var path = x.getRequestURI().getPath();
-            var headers = x.getRequestHeaders();
-            if (path.equals(PREFIX + "/api/v1/runtimes") || path.equals("/api/v1/runtimes")) {
-                var directory = JSON.createObjectNode().put("sessionIsolation", mode.setting);
-                directory.putArray("runtimes").addObject().put("id", RUNTIME).put("engineId", ENGINE)
-                        .put("runner", "harness").put("enabled", true)
-                        .put("available", fault != Fault.CATALOG_UNAVAILABLE)
-                        .putArray("capabilities").add(mode.isolation + "-isolation");
-                send(x, 200, directory);
-                return;
-            }
-            assertTrue(path.startsWith(PREFIX + "/api/"), "Ordinary execution path is forbidden");
-            path = path.substring(PREFIX.length());
-            if (!path.startsWith("/api/v1/namespaces/"))
-                assertEquals(List.of(owner), headers.get("X-Studio-Owner"));
-            if (path.startsWith("/api/sessions/")) {
-                assertNull(headers.getFirst("Authorization"));
-                assertEquals(EVENTS_TOKEN, headers.getFirst("X-Builder-Internal-Token"));
-                assertEquals("namespace:default:" + namespace, headers.getFirst("X-Builder-Internal-User"));
-                events(x, path);
-                return;
-            }
-            assertEquals("Bearer control", headers.getFirst("Authorization"));
-            assertNull(headers.getFirst("X-Builder-Internal-Token"));
-            if (path.equals("/api/v1/namespaces/" + namespace)) {
-                send(x, 200, JSON.createObjectNode());
-                return;
-            }
-            assertEquals("tenant=default&namespace=" + namespace, x.getRequestURI().getRawQuery());
-            if (path.startsWith("/api/workspaces") || path.equals("/api/v1/agents") || path.equals("/api/v1/chats"))
-                assertEquals(RUNTIME, headers.getFirst("X-Studio-Agent-Runtime"));
-            var out = JSON.createObjectNode();
-            String route = x.getRequestMethod() + " " + path;
-            if (route.equals("POST /api/workspaces")) {
-                out.put("id", "ws_builder");
-            } else if (route.equals("PUT /api/workspaces/ws_builder/file")) {
-                var file = JSON.readTree(x.getRequestBody()).path("path").textValue();
-                assertTrue(List.of("AGENTS.md", BuilderRuntime.NO_MEMORY_FILE).contains(file));
-            } else if (route.equals("POST /api/workspaces/ws_builder/publish")) {
-                out.put("version", 1).put("digest", "a".repeat(64));
-            } else if (route.startsWith("GET /api/v1/agents/")) {
-                send(x, 404, out);
-                return;
-            } else if (route.equals("POST /api/v1/agents")) {
-                var data = (ObjectNode) JSON.readTree(x.getRequestBody());
-                agentId = data.path("id").textValue();
-                assertTrue(data.path("agentKey").asText().matches("studio-builder-[a-f0-9]{64}"));
-                var def = (ObjectNode) data.remove("definition");
-                assertEquals("ws_builder", def.path("workspaceId").textValue());
-                assertTrue(def.path("model").asText().matches("studio:[a-f0-9]{64}"));
-                assertTrue(def.path("skills").isEmpty() && def.path("mcpServers").isEmpty());
-                assertFalse(def.at("/tools/0/defaultConfig/enabled").asBoolean(true));
-                out.set("agent", data.put("runtime", RUNTIME).put("engine", ENGINE).put("status", "active"));
-                out.set("definition", def.put("version", 1));
-            } else if (route.equals("POST /api/v1/chats")) {
-                var data = (ObjectNode) JSON.readTree(x.getRequestBody());
-                assertEquals(agentId, data.path("agentId").textValue());
-                if (fault == Fault.CHAT_GATEWAY) {
-                    send(x, 502, out.put("error", "RUNTIME_UNAVAILABLE"));
-                    return;
-                }
-                if (fault == Fault.CHAT_ADMISSION) {
-                    send(x, 503, out.put("error", "SANDBOX_UNAVAILABLE"));
-                    return;
-                }
-                out.set("chat", data.put("id", chat).put("runtime", RUNTIME).put("engine", ENGINE)
-                        .put("runner", fault == Fault.RUNNER ? "pi" : "harness").put("isolation", mode.isolation)
-                        .put("sessionId", session).put("runtimeSessionId", session));
-            } else if (route.equals("POST /api/v1/chats/" + chat + "/turns")) {
-                assertEquals(1, turns.incrementAndGet());
-                message = JSON.readTree(x.getRequestBody()).path("message").textValue();
-                dispatched.countDown();
-                out.put("accepted", true).put("chatId", chat).put("runtime", RUNTIME).put("engine", ENGINE)
-                        .put("isolation", mode.isolation).put("sessionId", session).put("runtimeSessionId", session)
-                        .put("runId", fault == Fault.RUN ? UUID.randomUUID().toString() : run);
-                send(x, 202, out);
-                return;
-            } else if (route.equals("DELETE /api/v1/sessions/" + session)) {
-                deletes.incrementAndGet();
-                if (fault == Fault.READ_FAILED && deletes.get() == 1) {
-                    assertEquals(1, interrupts.get());
-                    send(x, 503, out.put("error", "SANDBOX_SESSION_BUSY"));
-                    return;
-                }
-                if (fault == Fault.CLOSE_HTTP) {
-                    send(x, 503, out.put("error", "SANDBOX_CLEANUP_UNCONFIRMED"));
-                    return;
-                }
-                out.put("status", fault == Fault.CLOSE_BODY ? "unknown" : "closed");
-            } else fail(route);
-            send(x, 200, out);
-        }
-
-        private void events(HttpExchange x, String path) throws Exception {
-            if (path.equals(eventsPath + "/stream")) {
-                assertEquals("after=0&event_deltas=agent.message", x.getRequestURI().getRawQuery());
-                assertEquals("text/event-stream", x.getRequestHeaders().getFirst("Accept"));
-                previews.incrementAndGet();
-                x.getResponseHeaders().set("Content-Type", "text/event-stream; charset=utf-8");
-                x.sendResponseHeaders(200, 0);
-                var output = x.getResponseBody();
-                output.write(": connected\n\n".getBytes(StandardCharsets.UTF_8));
-                output.flush();
-                assertTrue(dispatched.await(10, TimeUnit.SECONDS));
-                var frame = JSON.createObjectNode().put("sessionId", session).put("seq", -1);
-                var payload = frame.putObject("payload").put("type", "agent.message").put("event_id", "reply");
-                for (String part : List.of("", "{\"reply\":\"订单", "助手\",\"changes\":{\"name\":\"订单\"}}")) {
-                    frame.put("type", part.isEmpty() ? "event_start" : "event_delta");
-                    if (!part.isEmpty()) payload.put("delta", part);
-                    output.write(("data: " + frame + "\n\n").getBytes(StandardCharsets.UTF_8));
-                    output.flush();
-                }
-                return;
-            }
-            assertEquals(eventsPath, path);
-            if ("POST".equals(x.getRequestMethod())) {
-                var request = JSON.readTree(x.getRequestBody());
-                assertEquals("user.interrupt", request.at("/events/0/type").textValue());
-                var requested = request.at("/events/0/payload/run_id").textValue();
-                boolean active = fault == Fault.READ_FAILED;
-                if (active) assertEquals(run, requested);
-                interrupts.incrementAndGet();
-                send(x, 200, JSON.createObjectNode().put("accepted", active).put("active", active).put("runId", requested));
-                return;
-            }
-            assertEquals("after=0", x.getRequestURI().getRawQuery());
-            if (message == null && (fault == Fault.HISTORY_GATEWAY || fault == Fault.HISTORY_MISSING)) {
-                send(x, fault == Fault.HISTORY_GATEWAY ? 502 : 404, JSON.createObjectNode());
-                return;
-            }
-            if (message != null && fault == Fault.READ_FAILED) {
-                send(x, 504, JSON.createObjectNode().put("error", "EVENT_READ_TIMEOUT"));
-                return;
-            }
-            var events = JSON.createArrayNode();
-            if (fault == Fault.STALE) event(events, "user.message").put("text", "old turn");
-            if (message != null) {
-                var input = event(events, "user.message").put("text", message).put("turn_id", run);
-                if (fault == Fault.USER_RUN) input.put("run_id", UUID.randomUUID().toString());
-                if (fault == Fault.EXTRA_INPUT) event(events, "user.message").put("text", "other input");
-                event(events, "session.run_started").put("turn_id", run);
-                event(events, "span.model_request_start").put("request_id", "not-for-client");
-                if (fault != null || polls.incrementAndGet() > 2) {
-                    event(events, "span.model_request_end").put("request_id", "not-for-client");
-                    if (fault == Fault.TOOL) event(events, "tool.call").put("toolName", "not-for-client");
-                    if (fault == Fault.EXECUTION) {
-                        event(events, "session.error").putObject("error").put("code", "SANDBOX_EXECUTION_FAILED");
-                        event(events, "session.run_failed").put("status", "failed").put("code", "SANDBOX_EXECUTION_FAILED");
-                    } else {
-                        event(events, "agent.message").put("reply_id", "reply").put("text", ANSWER);
-                        event(events, "session.status_idle");
-                        event(events, "session.run_finished").put("status", "succeeded").put("output", ANSWER);
-                    }
-                }
-            }
-            send(x, 200, events);
-        }
-
-        // Runtime event arrays omit the session ID. The scoped request path supplies it.
-        private ObjectNode event(ArrayNode events, String type) {
-            int seq = events.size() + 1;
-            return events.addObject().put("id", UUID.randomUUID().toString()).put("seq", seq)
-                    .put("runId", run).put("run_id", run).put("type", type).putObject("payload")
-                    .put("run_id", run).put("runtime", RUNTIME).put("engine", ENGINE).put("isolation", mode.isolation);
-        }
-
-        private void send(HttpExchange x, int status, JsonNode body) throws IOException {
-            var bytes = JSON.writeValueAsBytes(body);
-            x.getResponseHeaders().set("Content-Type", "application/json");
-            x.sendResponseHeaders(status, bytes.length);
-            x.getResponseBody().write(bytes);
-        }
-
-        @Override
-        public void close() {
-            server.stop(0);
-            workers.shutdownNow();
-            if (violation.get() != null) throw new AssertionError("Unexpected gateway request", violation.get());
         }
     }
 }

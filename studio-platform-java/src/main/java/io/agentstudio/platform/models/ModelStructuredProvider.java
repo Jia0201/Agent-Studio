@@ -15,7 +15,7 @@ import java.io.IOException;
 import java.sql.Connection;
 import java.util.*;
 
-/** Native OpenAI embeddings and Cohere rerank operations; never translated into chat. */
+/** Structured vector operations, including native DashScope request and response envelopes. */
 final class ModelStructuredProvider {
     static final Set<String> OPERATIONS = Set.of("embedding", "rerank");
     static final int MAX_BODY = 16 * 1024 * 1024, MAX_VALUES = 1_000_000;
@@ -118,7 +118,7 @@ final class ModelStructuredProvider {
         out.putArray("messages");
         if (input.has("assetSessionId")) out.set("assetSessionId", input.get("assetSessionId"));
         if (input.hasNonNull("promptTemplate")) {
-            var rendered = models.template(c, actor, input.get("promptTemplate"), op);
+            var rendered = models.template(c, actor, input.get("promptTemplate"));
             if (!rendered.path("renderedPrompt").asText().equals(input.path("input").asText()))
                 throw fail(400, "PROMPT_RENDER_MISMATCH");
             out.setAll(rendered);
@@ -126,8 +126,33 @@ final class ModelStructuredProvider {
         return out;
     }
 
+    private static boolean nativeVector(JsonNode snapshot) {
+        return nativeVector(snapshot.path("operation").asText(), snapshot.at("/endpoint/requestUrl").asText());
+    }
+
+    static boolean nativeVector(String operation, String url) {
+        return switch (operation) {
+            case "embedding" -> url.endsWith("/services/embeddings/multimodal-embedding/multimodal-embedding");
+            case "rerank" -> url.endsWith("/services/rerank/text-rerank/text-rerank");
+            default -> false;
+        };
+    }
+
     static ObjectNode request(JsonNode snapshot) {
         var body = ModelConversations.object().put("model", snapshot.path("model").asText());
+        if (nativeVector(snapshot)) {
+            var input = body.putObject("input");
+            if (snapshot.path("operation").asText().equals("embedding")) {
+                var contents = input.putArray("contents");
+                for (var doc : snapshot.path("documents")) contents.addObject().put("text", doc.asText());
+                if (snapshot.at("/parameters/dimensions").isNumber())
+                    body.putObject("parameters").set("dimension", snapshot.at("/parameters/dimensions"));
+            } else {
+                input.put("query", snapshot.path("input").asText()).set("documents", snapshot.path("documents"));
+                body.set("parameters", snapshot.path("parameters"));
+            }
+            return body;
+        }
         if (snapshot.path("operation").asText().equals("embedding"))
             body.set("input", snapshot.path("documents"));
         else {
@@ -142,6 +167,13 @@ final class ModelStructuredProvider {
 
     static Result execute(
             Resources resources, JsonNode snapshot, String secret, ModelProvider.Sink sink)
+            throws Exception {
+        return execute(resources, snapshot, secret, sink, request(snapshot));
+    }
+
+    /** Knowledge image input changes the payload only. Routing and transport stay shared. */
+    static Result execute(
+            Resources resources, JsonNode snapshot, String secret, ModelProvider.Sink sink, ObjectNode body)
             throws Exception {
         var client =
                 ModelMediaProvider.client(
@@ -159,7 +191,7 @@ final class ModelStructuredProvider {
                                     .header("Accept", "application/json")
                                     .post(
                                             RequestBody.create(
-                                                    json(request(snapshot)),
+                                                    json(body),
                                                     MediaType.get("application/json")))
                                     .build());
             sink.call(call);
@@ -191,16 +223,22 @@ final class ModelStructuredProvider {
                                 : raw.at("/meta/billed_units").isObject()
                                         ? raw.at("/meta/billed_units")
                                         : null;
-                var result =
-                        snapshot.path("operation").asText().equals("embedding")
-                                ? embedding(snapshot, raw)
-                                : rerank(snapshot, raw);
+                var result = result(snapshot, raw);
                 return new Result(
                         result, usage == null ? null : ModelMediaProvider.safeUsage(usage));
             }
         } finally {
             ModelMediaProvider.close(client);
         }
+    }
+
+    static JsonNode result(JsonNode snapshot, JsonNode raw) {
+        boolean embedding = snapshot.path("operation").asText().equals("embedding");
+        if (nativeVector(snapshot)) {
+            var output = raw.path("output");
+            raw = embedding ? ModelConversations.object().set("data", output.path("embeddings")) : output;
+        }
+        return embedding ? embedding(snapshot, raw) : rerank(snapshot, raw);
     }
 
     static JsonNode embedding(JsonNode snapshot, JsonNode raw) {

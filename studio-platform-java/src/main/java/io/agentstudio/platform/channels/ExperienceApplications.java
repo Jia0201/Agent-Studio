@@ -27,7 +27,7 @@ public final class ExperienceApplications {
     final ConfigurationStore configurations;
     final MobileHomes homes;
     final String publicBaseUrl;
-    final java.util.function.BooleanSupplier previewReady, publicReady, customerReady;
+    final java.util.function.BooleanSupplier previewReady, publicReady;
     final ContractValidator draftContract = new ContractValidator("experience-draft.schema.json"),
             publishContract = new ContractValidator("experience-publish.schema.json"),
             unpublishContract = new ContractValidator("experience-unpublish.schema.json");
@@ -37,7 +37,7 @@ public final class ExperienceApplications {
 
     ExperienceApplications(
             Resources resources, ConfigurationStore configurations, String publicBaseUrl) {
-        this(resources, configurations, publicBaseUrl, () -> false, () -> false, () -> false);
+        this(resources, configurations, publicBaseUrl, () -> false, () -> false);
     }
 
     public ExperienceApplications(
@@ -45,8 +45,7 @@ public final class ExperienceApplications {
             ConfigurationStore configurations,
             String publicBaseUrl,
             java.util.function.BooleanSupplier previewReady,
-            java.util.function.BooleanSupplier publicReady,
-            java.util.function.BooleanSupplier customerReady) {
+            java.util.function.BooleanSupplier publicReady) {
         this.resources = resources;
         this.configurations = configurations;
         this.homes = new MobileHomes(resources);
@@ -54,7 +53,6 @@ public final class ExperienceApplications {
                 publicBaseUrl == null || publicBaseUrl.isBlank() ? null : base(publicBaseUrl);
         this.previewReady = previewReady;
         this.publicReady = publicReady;
-        this.customerReady = customerReady;
     }
 
     static ObjectNode object() {
@@ -119,7 +117,7 @@ public final class ExperienceApplications {
                 .put("applicationId", input.path("applicationId").asText());
     }
 
-    void references(Connection c, Accounts.Actor actor, JsonNode draft) throws Exception {
+    private JsonNode references(Connection c, Accounts.Actor actor, JsonNode draft) throws Exception {
         String application = draft.path("applicationId").asText();
         var home =
                 resources.get(
@@ -134,6 +132,7 @@ public final class ExperienceApplications {
                         application,
                         actor.userId())
                 == null) throw fail(404, "AGENT_NOT_FOUND");
+        return home;
     }
 
     static void binding(JsonNode document, String application) {
@@ -151,7 +150,8 @@ public final class ExperienceApplications {
     static ObjectNode summary(JsonNode resource) {
         var draft = resource.path("draft");
         var publication = resource.path("publication");
-        boolean published = publication.isObject(), enabled = resource.path("enabled").asBoolean();
+        boolean published = publication.isObject();
+        boolean enabled = resource.path("enabled").asBoolean() && "public".equals(publication.path("accessMode").asText());
         var out =
                 object().put("id", resource.path("id").asText())
                         .put("name", draft.path("name").asText())
@@ -175,7 +175,8 @@ public final class ExperienceApplications {
         var draft = (ObjectNode) resource.path("draft").deepCopy();
         draft.put("revision", resource.path("revision").asText());
         out.set("draft", draft);
-        if (resource.path("publication") instanceof ObjectNode publication) {
+        if (resource.path("publication") instanceof ObjectNode publication
+                && "public".equals(publication.path("accessMode").asText())) {
             var view = publication.deepCopy();
             view.remove("engine");
             out.set("publication", view);
@@ -190,9 +191,10 @@ public final class ExperienceApplications {
     JsonNode list(Accounts.Actor actor, ExperienceDirectoryQuery query) throws Exception {
         String status = switch (query.status()) {
             case "all" -> "";
-            case "published" -> " AND app.is_enabled=TRUE";
+            case "published" -> " AND app.is_enabled=TRUE AND app.access_mode='public'";
             case "draft" -> " AND app.is_enabled=FALSE AND app.publication_no IS NULL";
-            case "offline" -> " AND app.is_enabled=FALSE AND app.publication_no IS NOT NULL";
+            case "offline" -> " AND app.publication_no IS NOT NULL AND (app.is_enabled=FALSE"
+                    + " OR app.access_mode IS NULL OR app.access_mode<>'public')";
             default -> throw fail(400, "INVALID_EXPERIENCE_QUERY");
         };
         return resources.db.tx(
@@ -234,20 +236,12 @@ public final class ExperienceApplications {
                                                 .toString());
                         items.add(summary(resource));
                     }
+                    boolean publishable = publicBaseUrl != null && publicReady.getAsBoolean();
                     response.putObject("capabilities")
                             .put("create", true)
                             .put("preview", previewReady.getAsBoolean())
-                            .put(
-                                    "publish",
-                                    publicBaseUrl != null
-                                            && (publicReady.getAsBoolean()
-                                                    || customerReady.getAsBoolean()))
-                            .put(
-                                    "publicVisitor",
-                                    publicBaseUrl != null && publicReady.getAsBoolean())
-                            .put(
-                                    "customerIdentity",
-                                    publicBaseUrl != null && customerReady.getAsBoolean())
+                            .put("publish", publishable)
+                            .put("publicVisitor", publishable)
                             .put("floating", false);
                     return response;
                 });
@@ -294,19 +288,14 @@ public final class ExperienceApplications {
     }
 
     ObjectNode freeze(Connection c, Accounts.Actor actor, JsonNode draft) throws Exception {
-        references(c, actor, draft);
+        var home = references(c, actor, draft);
         String homeId = draft.path("homeId").asText(),
                 application = draft.path("applicationId").asText();
         var pointer = homes.pointer(c, actor, homeId);
         if (pointer == null) throw fail(409, "HOME_NOT_PUBLISHED");
-        var home =
-                resources.get(
-                        c,
-                        actor,
-                        MobileHomes.KIND,
-                        homeId,
-                        pointer.path("revisionPinned").asLong(),
-                        false);
+        long revision = pointer.path("revisionPinned").asLong();
+        if (home.path("revision").asLong() != revision)
+            home = resources.get(c, actor, MobileHomes.KIND, homeId, revision, false);
         if (!home.path("versionId").equals(pointer.path("versionIdPinned")))
             throw fail(409, "HOME_PUBLICATION_MISMATCH");
         binding(home.path("document"), application);
@@ -364,8 +353,7 @@ public final class ExperienceApplications {
         for (var item : input.path("embedOrigins")) origin(item.asText());
         RequestFields.expectedRevision(input);
         if (publicBaseUrl == null) throw fail(503, "EXPERIENCE_PUBLIC_BASE_UNCONFIGURED");
-        if (!(input.path("accessMode").asText().equals("public") ? publicReady : customerReady)
-                .getAsBoolean()) throw fail(503, "EXPERIENCE_ACCESS_NOT_READY");
+        if (!publicReady.getAsBoolean()) throw fail(503, "EXPERIENCE_ACCESS_NOT_READY");
         return homes.mutations.once(
                 actor,
                 "experience-publish:" + id,
@@ -444,30 +432,14 @@ public final class ExperienceApplications {
                             || !text(context, "tenant_id").equals(text(row, "tenant_id")))
                         throw fail(403, "EXPERIENCE_OWNER_UNAVAILABLE");
                     var body = ConfigurationStore.JSON.readTree(text(row, "body_json"));
-                    if (!body.path("enabled").asBoolean() || !body.path("publication").isObject())
+                    if (!body.path("enabled").asBoolean()
+                            || !"public".equals(body.at("/publication/accessMode").asText()))
                         throw fail(404, "EXPERIENCE_UNPUBLISHED");
                     return new Snapshot(
                             Accounts.actor(context, ""),
                             publicId,
                             publicId,
                             body.path("publication").deepCopy());
-                });
-    }
-
-    Snapshot preview(Accounts.Actor actor, String id) throws Exception {
-        RequestFields.uuid(id);
-        if (!previewReady.getAsBoolean()) throw fail(503, "EXPERIENCE_PREVIEW_NOT_READY");
-        return resources.db.tx(
-                c -> {
-                    resources.writeContext(c, actor);
-                    WorkspaceScope.access(c, actor);
-                    var current = resources.get(c, actor, KIND, id, null, false);
-                    var snapshot = freeze(c, actor, current.path("draft"));
-                    snapshot.put("version", "0")
-                            .put("draftRevision", current.path("revision").asText())
-                            .put("accessMode", "preview");
-                    snapshot.putArray("embedOrigins");
-                    return new Snapshot(actor, id, id, snapshot);
                 });
     }
 }

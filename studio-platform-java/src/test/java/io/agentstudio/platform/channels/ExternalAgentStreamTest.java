@@ -67,6 +67,55 @@ class ExternalAgentStreamTest {
                 ConfigurationStore.JSON.readTree(body));
     }
 
+    @Test
+    void publicStreamConsumesTheSubmissionSocketWithoutEventQueries() throws Exception {
+        var f = channel.f;
+        try (var gateway = new ExperienceGatewayFixture()) {
+            gateway.start();
+            var links = new ExecutionLinks(f.db.source, f.store,
+                    f.compiler, gateway.client());
+            var published = new PublishedExecution(f.store, f.resources, links, f.publications);
+            var accounts = new Accounts(f.db, true);
+            var api = new WorkbenchFixture(accounts, f.resources, Set.of("http://127.0.0.1:5180"), false);
+            api.externalAgents = new ExternalAgentApi(f.resources, published, 5000);
+            channel.platform.close();
+            channel.platform = new PlatformServer(0, f.store, Map.of(), links, api.build());
+            channel.platform.start();
+            channel.base = "http://127.0.0.1:" + channel.platform.port();
+            var request = HttpRequest.newBuilder(URI.create(channel.url()))
+                    .header("Authorization", "Bearer " + channel.key)
+                    .header("Idempotency-Key", "push-once")
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString("{\"input\":\"hello\"}")).build();
+            var response = channel.client.send(request, HttpResponse.BodyHandlers.ofLines());
+            try (var lines = response.body()) {
+                assertEquals(200, response.statusCode(), () -> lines.findFirst().orElse("") + " requests=" + gateway.requests.get());
+                var kinds = new java.util.ArrayList<String>();
+                for (var it = lines.iterator(); it.hasNext();) {
+                    String line = it.next();
+                    assertFalse(line.contains("PRIVATE_RECEIPT"));
+                    if (!line.startsWith("event:")) continue;
+                    String kind = line.substring(6).strip();
+                    kinds.add(kind);
+                    if ("run.started".equals(kind)) {
+                        String runtime = gateway.events.keySet().iterator().next();
+                        String run = gateway.events.get(runtime).get(1).at("/payload/run_id").asText();
+                        gateway.push(runtime, "agent.output.delta",
+                                Map.of("delta", "he", "run_id", run, "reply_id", "reply"));
+                        gateway.push(runtime, "agent.message", Map.of("text", "hello", "run_id", run));
+                        gateway.push(runtime, "session.status_idle", Map.of("run_id", run));
+                    }
+                }
+                assertEquals(List.of("run.accepted", "run.started", "message.delta", "message.completed",
+                        "run.completed"), kinds.stream().filter(k -> !"run.progress".equals(k)).toList());
+            }
+            assertEquals(1, gateway.turns.get());
+            assertEquals(0, gateway.httpTurns.get());
+            assertEquals(0, gateway.subscriptions.get());
+            assertTrue(gateway.eventQueries.isEmpty());
+        }
+    }
+
     private ArrayNode events(String session) throws Exception {
         var f = channel.f;
         String official = f.execution.session(f.actor.principal(), session)
@@ -76,6 +125,23 @@ class ExternalAgentStreamTest {
 
     private static void append(ArrayNode events, String type, Map<String, ?> payload) {
         events.add(node(Map.of("type", type, "seq", events.size() + 1, "payload", payload)));
+    }
+
+    @Test
+    void approvalRequiresTheSameApiKeyAndBoundSessionAndExposesOnlyTicketMetadata() throws Exception {
+        String session = UUID.randomUUID().toString(), runId = UUID.randomUUID().toString();
+        var payload = JSON.createObjectNode().put("approvalId",UUID.randomUUID().toString()).put("decision","approve");
+        String path = channel.url() + "/approval/" + session + "/" + runId;
+        assertEquals(404, channel.post(path, "Bearer " + channel.key, "approve1", payload).statusCode());
+        assertTrue(Set.of(401,403).contains(channel.post(path,"Bearer invalid","approve2",payload).statusCode()));
+        var run = JSON.createObjectNode().put("status","waiting_tool_confirmation");
+        run.putArray("toolConfirmations").addObject().put("canDecide",true).put("toolName","studio_java")
+                .put("id",payload.get("approvalId").asText()).put("expiresAt",Instant.now().plusSeconds(30).toString())
+                .put("inputSha256","a".repeat(64)).put("code","private-source");
+        var safe = JSON.createObjectNode();
+        ScriptDecisions.project(run,safe);
+        assertEquals("java", safe.at("/scriptApproval/language").asText());
+        assertFalse(safe.toString().contains("private-source"));
     }
 
     @Test
@@ -321,7 +387,7 @@ class ExternalAgentStreamTest {
         var published = new PublishedExecution(f.store, f.resources, links, f.publications);
         var accounts = new Accounts(f.db, true);
         var api = new WorkbenchFixture(accounts, f.resources, Set.of("http://127.0.0.1:5180"), false);
-        api.externalAgents = new ExternalAgentApi(f.resources, published, accounts, 1000, 10);
+        api.externalAgents = new ExternalAgentApi(f.resources, published, 1000);
         channel.platform.close();
         channel.platform = new PlatformServer(0, f.store, Map.of(), links, api.build());
         channel.platform.start();

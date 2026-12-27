@@ -58,6 +58,138 @@ class ProviderDirectoryTest {
     }
 
     @Test
+    void nativeVectorRequestsAndResultsUseDashScopeEnvelopes() throws Exception {
+        var r = new Resources(null, new byte[32], Set.of());
+        var snapshot = JSON.createObjectNode();
+        snapshot.putArray("documents").add("document");
+        var parameters = snapshot.putObject("parameters");
+        var endpoint = snapshot.putObject("endpoint");
+        for (var route : provider(r, "qwen").path("routes")) {
+            endpoint.set("requestUrl", route.path("requestUrl"));
+            switch (route.path("id").asText()) {
+                case "multimodal-embedding" -> {
+                    snapshot.put("operation", "embedding").put("model", "qwen3-vl-embedding");
+                    parameters.put("dimensions", 2);
+                    var body = ModelStructuredProvider.request(snapshot);
+                    assertEquals("document", body.at("/input/contents/0/text").asText());
+                    assertEquals(2, body.at("/parameters/dimension").asInt());
+                    var response = JSON.readTree("""
+                            {"output":{"embeddings":[{"index":0,"embedding":[0.1,0.2]}]}}
+                            """);
+                    assertEquals(2, ModelStructuredProvider.result(snapshot, response).path("dimensions").asInt());
+                }
+                case "rerank" -> {
+                    snapshot.put("operation", "rerank").put("model", "gte-rerank-v2").put("input", "query");
+                    parameters.removeAll().put("top_n", 1);
+                    var body = ModelStructuredProvider.request(snapshot);
+                    assertEquals("query", body.at("/input/query").asText());
+                    assertEquals("document", body.at("/input/documents/0").asText());
+                    var response = JSON.readTree("""
+                            {"output":{"results":[{"index":0,"relevance_score":0.7}]}}
+                            """);
+                    assertEquals(0.7, ModelStructuredProvider.result(snapshot, response).at("/0/score").asDouble());
+                }
+            }
+        }
+    }
+
+    @Test
+    void qwenImportsNativeRoutesAndChecksManualChoicesAgainstCurrentDirectory() throws Exception {
+        var f = new AgentApplicationsApiTest();
+        f.setup();
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var base = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
+        var resources = new Resources(f.db, new byte[32], Set.of(base + "/models"));
+        var catalog = new ProviderCatalog(resources);
+        ((ObjectNode) provider(resources, "qwen").at("/routes/0")).put("requestUrl", base + "/chat/completions");
+        server.createContext("/v1/models", x -> {
+            try (x) {
+                var data = JSON.writeValueAsBytes(Map.of("data", List.of(
+                        Map.of("id", "text-embedding-v4"), Map.of("id", "qwen3-vl-embedding"),
+                        Map.of("id", "gte-rerank-v2"), Map.of("id", "vendor-unknown"))));
+                x.sendResponseHeaders(200, data.length);
+                x.getResponseBody().write(data);
+            }
+        });
+        server.start();
+        try {
+            var input = JSON.createObjectNode().put("apiKey", UUID.randomUUID().toString())
+                    .put("profileId", "public-cn");
+            var models = node(catalog.discover("qwen", input)).path("models");
+            assertEquals(4, models.size());
+            var add = input.deepCopy().put("source", "live").put("idempotencyKey", "test-qwen");
+            var ids = add.putArray("modelIds");
+            models.forEach(model -> ids.add(model.path("id")));
+            var choices = add.putObject("routeChoices");
+            for (var pair : Map.of("vendor-unknown", "image-sync", "text-embedding-v4", "chat",
+                    "absent", "rerank").entrySet()) {
+                choices.removeAll().put(pair.getKey(), pair.getValue());
+                assertEquals("INVALID_CATALOG_MODEL", assertThrows(Failure.class,
+                        () -> catalog.importConnection(f.actor, "qwen", add)).getMessage());
+            }
+            assertTrue(resources.list(f.actor, "credential").isEmpty());
+            choices.removeAll().put("vendor-unknown", "embedding");
+            var result = node(catalog.importConnection(f.actor, "qwen", add));
+            var expected = Map.of("text-embedding-v4", "/compatible-mode/v1/embeddings",
+                    "qwen3-vl-embedding", "/api/v1/services/embeddings/multimodal-embedding/multimodal-embedding",
+                    "gte-rerank-v2", "/api/v1/services/rerank/text-rerank/text-rerank",
+                    "vendor-unknown", "/compatible-mode/v1/embeddings");
+            assertEquals(4, result.path("deploymentIds").size());
+            for (var deployment : result.path("deploymentIds")) {
+                var config = resources.get(f.actor, "deployment", deployment.asText()).path("config");
+                var id = config.path("model").asText();
+                String operation = id.contains("rerank") ? "rerank" : "embedding";
+                assertEquals(node(List.of(operation)), config.at("/capabilities/operations"));
+                assertEquals("https://dashscope.aliyuncs.com" + expected.get(id),
+                        config.path("endpointConfig").path(operation).path("requestUrl").asText());
+            }
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void windowDiscoveryIsBoundToExactModelAndChatRouteAndDoesNotMutateTheCatalog() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var base = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
+        var r = new Resources(null, new byte[32], Set.of(base + "/models"));
+        var catalog = JSON.createObjectNode().put("id", "openai").put("defaultRouteId", "responses");
+        var routes = catalog.putArray("routes");
+        for (String id : List.of("responses", "other")) {
+            routes.addObject().put("id", id).put("runtimeStatus", "implemented-unverified")
+                    .put("adapter", "openai-responses")
+                    .put("requestUrl", base + (id.equals("responses") ? "/responses" : "/other/responses"))
+                    .putArray("operations").add("chat");
+        }
+        var models = catalog.putArray("models");
+        models.addObject().put("id", "chat").putArray("routeIds").add("responses");
+        models.addObject().put("id", "chat-v2").put("contextWindow", 32000).putArray("routeIds").add("responses");
+        models.addObject().put("id", "other").putArray("routeIds").add("other");
+        server.createContext("/v1/models", x -> {
+            try (x) {
+                var bytes = JSON.writeValueAsBytes(Map.of("data", List.of(
+                        Map.of("id", "chat", "context_length", 8192),
+                        Map.of("id", "chat-v2", "context_length", 131072),
+                        Map.of("id", "other", "context_length", 65536))));
+                x.sendResponseHeaders(200, bytes.length);
+                x.getResponseBody().write(bytes);
+            }
+        });
+        server.start();
+        try {
+            var input = JSON.createObjectNode().put("apiKey", UUID.randomUUID().toString()).put("profileId", "default");
+            var plan = new ProviderDirectory(r, catalog).read(input).plan();
+            var capacities = new HashMap<String, Integer>();
+            for (var item : plan.selected())
+                capacities.put(item.model().path("id").asText(), item.model().path("contextWindow").asInt());
+            assertEquals(Map.of("chat", 8192, "chat-v2", 32000, "other", 0), capacities);
+            assertFalse(models.get(0).has("contextWindow"));
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
     void newIdsAreDiscoveredImportedAndRecheckedWithoutCaching() throws Exception {
         var f = new AgentApplicationsApiTest();
         f.setup();
@@ -78,7 +210,8 @@ class ProviderDirectoryTest {
                     x.sendResponseHeaders(401, -1);
                     return;
                 }
-                var rows = ids.get().stream().map(mid -> Map.of("id", mid)).toList();
+                var rows = ids.get().stream().map(mid -> Map.of(
+                        "id", mid, "context_length", mid.equals("gpt-next") ? 131072 : 8192)).toList();
                 byte[] data = JSON.writeValueAsBytes(Map.of("data", rows));
                 x.sendResponseHeaders(200, data.length);
                 x.getResponseBody().write(data);
@@ -90,7 +223,7 @@ class ProviderDirectoryTest {
             assertEquals(2, first.path("models").size());
             assertEquals("gpt-next", first.at("/models/0/id").asText());
             assertEquals("chat", first.at("/models/0/operations/0").asText());
-            assertTrue(first.at("/models/1/operations").isEmpty());
+            assertEquals("embedding", first.at("/models/1/operations/0").asText());
             assertTrue(r.list(actor, "credential").isEmpty());
             var add = input.deepCopy().put("source", "live").put("idempotencyKey", "sample-01");
             add.putArray("modelIds").add("gpt-next");
@@ -100,6 +233,7 @@ class ProviderDirectoryTest {
             String deploymentId = imported.at("/deploymentIds/0").asText();
             var deployment = r.get(actor, "deployment", deploymentId);
             assertEquals("gpt-next", deployment.at("/config/model").asText());
+            assertEquals(131072, deployment.at("/config/contextWindow").asInt());
             assertEquals("openai-responses", deployment.at("/config/endpointConfig/chat/adapter").asText());
             assertFalse(deployment.toString().contains(secret));
             assertTrue(parameterKeys(deployment).containsAll(List.of("system", "max_tokens")));
@@ -132,6 +266,7 @@ class ProviderDirectoryTest {
             var image = node(catalog.importConnection(actor, "openai", add));
             var media = r.get(actor, "deployment", image.at("/deploymentIds/0").asText());
             assertFalse(media.path("parameterContracts").has("chat"));
+            assertFalse(media.path("config").has("contextWindow"));
             assertTrue(media.at("/config/capabilities/parameters").isEmpty());
             assertThrows(Failure.class, () -> ModelParameters.definitions(media, "chat"));
             assertFalse(media.at("/config/capabilities/vision").asBoolean());

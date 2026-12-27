@@ -9,8 +9,10 @@ import java.util.Set;
 /** Shared instructions and bounds for the optional, renderer-owned Studio visual region. */
 public final class A2uiVisualPolicy {
     public static final String INSTRUCTIONS = """
-            优先把视觉类型写入 createSurface.metadata.extensions.studioCard.visual。按用途选 delivery 配送、receipt 账单或退款凭证、trend 时间趋势、bars 分组对比、spotlight 重点事项、calendar 日程邀约、ticket 入场或优惠券、profile 联系人、progress 流程进度、notice 通知或告警。用户要求简洁、关闭视觉区或不适合突出单一信息时用 plain。
-            视觉区由客户端绘制。只提供结构化数据，不提供插画文件、图片地址、HTML、SVG、样式或脚本。visual 不是组件，主体只能使用当前白名单内的 Basic 组件。保留必要的业务字段、表单和操作，避免照抄视觉区中的大段信息。
+            自定义布局可在 createSurface.metadata.extensions.studioCard.visual 使用 plain，直接用嵌套的 Row、Column、Text 等搭出内容区，按需组合不同色块、字号、间距与操作区。visual 仅决定卡头，主体只能使用当前白名单内的 Basic 组件。
+            studioCard.styles 是组件 id 到样式对象的映射，最多 64 项。键仅用当前卡片已存在的组件 id 或内置卡头专用的 hero。每个样式对象至少指定一个属性，严禁原始 CSS、HTML、SVG、脚本、外链、任意选择器或表达式。
+            background、gradientTo、color、borderColor 只填 #RRGGBB，渐变搭配 background 和 gradientTo。整数 angle 0 到 360 度（默认 135），radius、padding 0 到 48，gap 0 到 40，fontSize 10 到 64，fontWeight 可选 400、500、600、700、800。align 可选 left、center、right，shadow 可选 none、soft、raised。只写需要的属性。
+            需要内置卡头时可选 delivery 配送、receipt 账单或退款凭证、trend 时间趋势、bars 分组对比、spotlight 重点事项、calendar 日程邀约、ticket 入场或优惠券、profile 联系人、progress 流程进度、notice 通知或告警。卡头由客户端绘制，保留必要的业务字段、表单和操作，避免在主体重复大段文案。
             可在根路径的 updateDataModel.value.studioVisual 中放入一个对象。label 为短标题（最多 24 字），value 为重点数值或短文案（最多 40 字），detail 为补充说明（最多 60 字）。缺失字段省略。没有步骤或图表的卡头仅用这三项，plain 省略视觉数据。
             delivery 和 progress 可另加 steps（2 至 5 个步骤名，每项最多 8 字）和 activeStep（从 0 开始的当前步骤下标）。
             trend 和 bars 可另加 series（2 至 32 个按原顺序排列的有限数值）和 captions（与 series 一一对应的标签，每项最多 16 字）。

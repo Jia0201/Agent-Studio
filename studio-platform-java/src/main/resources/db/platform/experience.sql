@@ -1,0 +1,28 @@
+-- Additive migration for session bindings. Existing bindings need no change.
+CREATE TABLE studio_experience_binding (
+  id BIGINT UNSIGNED NOT NULL COMMENT '雪花主键',
+  binding_id VARCHAR(64) NOT NULL COMMENT '按首发请求确定的绑定标识',
+  tenant_id VARCHAR(64) NOT NULL COMMENT '租户',
+  space_id VARCHAR(64) NOT NULL COMMENT '工作空间',
+  consumer_id VARCHAR(64) NOT NULL COMMENT '消费身份',
+  identity_kind VARCHAR(16) NOT NULL COMMENT '身份类型',
+  experience_id VARCHAR(64) NOT NULL COMMENT '体验',
+  first_hash CHAR(64) NOT NULL COMMENT '首发内容摘要',
+  session_id VARCHAR(64) COMMENT '网关会话标识，兼容旧版 UUID 及历史未完成记录',
+  publication_no BIGINT UNSIGNED NOT NULL COMMENT '体验发布版本，预览为零',
+  home_id VARCHAR(64) NOT NULL COMMENT '首页',
+  home_version_id VARCHAR(64) NOT NULL COMMENT '不可变首页版本',
+  deployment_id VARCHAR(64) NOT NULL COMMENT '发布部署',
+  agent_id VARCHAR(64) NOT NULL COMMENT '智能体',
+  release_id VARCHAR(64) NOT NULL COMMENT '智能体发布版本',
+  config_revision BIGINT UNSIGNED NOT NULL COMMENT '固定配置修订',
+  config_hash CHAR(64) NOT NULL COMMENT '配置摘要',
+  engine VARCHAR(128) COMMENT '发布时的执行引擎',
+  created_at BIGINT UNSIGNED NOT NULL COMMENT '首发时间毫秒',
+  create_time DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '创建时间',
+  update_time DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3) COMMENT '修改时间',
+  CONSTRAINT pk_id PRIMARY KEY (id),
+  UNIQUE KEY uk_experience_binding (binding_id),
+  UNIQUE KEY uk_experience_session (tenant_id,space_id,consumer_id,experience_id,session_id),
+  KEY idx_experience_history (tenant_id,space_id,consumer_id,experience_id,created_at,binding_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin COMMENT='体验渠道会话归属与投递幂等关联';

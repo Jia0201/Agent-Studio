@@ -13,6 +13,22 @@
   </properties>
   <dependencies>
     <dependency>
+      <groupId>com.bucket4j</groupId>
+      <artifactId>bucket4j_jdk17-core</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.github.ben-manes.caffeine</groupId>
+      <artifactId>caffeine</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.agentstudio</groupId>
+      <artifactId>studio-model-gateway</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.squareup.okhttp3</groupId>
+      <artifactId>okhttp</artifactId>
+    </dependency>
+    <dependency>
       <groupId>org.slf4j</groupId>
       <artifactId>slf4j-api</artifactId>
     </dependency>
@@ -63,6 +79,21 @@
     <dependency>
       <groupId>com.twelvemonkeys.imageio</groupId>
       <artifactId>imageio-webp</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.poi</groupId>
+      <artifactId>poi-ooxml</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.poi</groupId>
+      <artifactId>poi-scratchpad</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.commons</groupId>
+      <artifactId>commons-csv</artifactId>
+      <scope>test</scope>
     </dependency>
     <dependency>
       <groupId>org.apache.pdfbox</groupId>
@@ -133,4 +164,33 @@
       </plugin>
     </plugins>
   </build>
+  <profiles>
+    <profile>
+      <id>gateway-integration-fixtures</id>
+      <activation><property><name>!maven.test.skip</name></property></activation>
+      <dependencies>
+        <!-- In-memory contract tests exercise the peer without running a second application. -->
+        <dependency>
+          <groupId>io.agentstudio</groupId>
+          <artifactId>studio-knowledge-java</artifactId>
+          <version>0.1.0</version>
+          <type>test-jar</type>
+          <scope>test</scope>
+        </dependency>
+        <dependency>
+          <groupId>io.agentstudio</groupId>
+          <artifactId>studio-knowledge-java</artifactId>
+          <version>0.1.0</version>
+          <classifier>fixtures</classifier>
+          <scope>test</scope>
+        </dependency>
+        <dependency>
+          <groupId>io.agentstudio</groupId>
+          <artifactId>studio-model-gateway</artifactId>
+          <type>test-jar</type>
+          <scope>test</scope>
+        </dependency>
+      </dependencies>
+    </profile>
+  </profiles>
 </project>

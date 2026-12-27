@@ -3,8 +3,11 @@ package io.agentstudio.platform.execution;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpServer;
 
+import io.agentstudio.platform.compilation.CompiledTeamDefinition;
+import io.agentstudio.platform.config.ServiceOrigins;
 import io.agentstudio.platform.context.WorkspacePrincipal;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 
@@ -157,6 +160,30 @@ class OfficialServiceCacheTest {
         }
     }
 
+    @Test
+    void stagesCompletionChecksOnlyForExecutionAgents() throws Exception {
+        try (var fixture = new OfficialFixture()) {
+            var endpoint = URI.create("http://127.0.0.1:" + fixture.server.getAddress().getPort());
+            var client = new OfficialServiceClient(endpoint, "controlled", ConfigurationStore.JSON.createArrayNode(),
+                    2, new ServiceOrigins(Map.of("STUDIO_SESSION_SANDBOX_MODE", "execution")))
+                    .dynamicScopes("default");
+            var request = body("delivery");
+            var files = (ObjectNode) request.at("/definition/definitionFiles");
+            var policy = ConfigurationStore.JSON.createObjectNode();
+            policy.putArray("files").add("report.csv");
+            files.put(CompiledTeamDefinition.COMPLETION, policy.toString());
+            client.request(actor("a"), "POST", "/api/v1/agents", request);
+            assertEquals(policy.toString(), fixture.staged.get(CompiledTeamDefinition.COMPLETION));
+            var unscoped = fixture.client();
+            assertThrows(ConfigurationStore.Failure.class,
+                    () -> unscoped.request(actor("a"), "POST", "/api/v1/agents", request));
+            files.put(CompiledTeamDefinition.COMPLETION, policy + " {}");
+            assertThrows(ConfigurationStore.Failure.class,
+                    () -> client.request(actor("a"), "POST", "/api/v1/agents", request));
+            assertEquals(1, fixture.workspaceCreates.get());
+        }
+    }
+
     private static WorkspacePrincipal actor(String user) {
         return new WorkspacePrincipal("tenant", "space", user);
     }
@@ -179,6 +206,7 @@ class OfficialServiceCacheTest {
         final ExecutorService executor = Executors.newFixedThreadPool(8);
         final Set<String> namespaces = ConcurrentHashMap.newKeySet();
         final Map<String, JsonNode> agents = new ConcurrentHashMap<>();
+        final Map<String, String> staged = new ConcurrentHashMap<>();
         final AtomicInteger namespaceCreates = new AtomicInteger(),
                 namespaceGets = new AtomicInteger(),
                 workspaceCreates = new AtomicInteger();
@@ -191,7 +219,7 @@ class OfficialServiceCacheTest {
                     "/",
                     exchange -> {
                         try {
-                            String path = exchange.getRequestURI().getPath(),
+                            String path = exchange.getRequestURI().getPath().replaceFirst("^/internal/isolated/", "/"),
                                     method = exchange.getRequestMethod();
                             var input = ConfigurationStore.JSON.readTree(exchange.getRequestBody());
                             int status = 200;
@@ -213,6 +241,8 @@ class OfficialServiceCacheTest {
                                                         "workspace_"
                                                                 + workspaceCreates
                                                                         .incrementAndGet());
+                            } else if (path.endsWith("/file") && method.equals("PUT")) {
+                                staged.put(input.path("path").asText(), input.path("content").asText());
                             } else if (path.endsWith("/publish")) {
                                 if (failPublication.compareAndSet(true, false)) status = 503;
                                 else

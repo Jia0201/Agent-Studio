@@ -18,7 +18,6 @@ import io.agentstudio.platform.resources.SessionFiles;
 import io.agentstudio.platform.validation.RequestFields;
 import io.agentstudio.platform.validation.RuntimePolicy;
 
-import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 /** Authenticated published-channel adapter. Official Service remains the sole Run writer. */
@@ -42,6 +41,10 @@ public final class PublishedExecution {
                 execution == null
                         ? null
                         : new LegacyExecutionProjection(resources.db, configurations, execution);
+    }
+
+    boolean executionGateway() {
+        return execution != null && execution.executionGateway();
     }
 
     private void access(Accounts.Actor actor, String applicationId) throws Exception {
@@ -116,18 +119,16 @@ public final class PublishedExecution {
     private JsonNode ownedPublishedSession(
             Accounts.Actor actor, String applicationId, String sessionId) throws Exception {
         access(actor, applicationId);
-        var link = execution.session(actor.principal(), RequestFields.uuid(sessionId));
-        verifyPublishedSession(actor, applicationId, link);
-        return link;
+        var owner = execution.turnSession(actor.principal(), RequestFields.uuid(sessionId));
+        verifyPublishedSession(actor, applicationId, owner);
+        return owner.link();
     }
 
-    /** Caller has checked workspace access. Return the exact frozen revision just verified. */
-    private JsonNode verifyPublishedSession(
-            Accounts.Actor actor, String applicationId, JsonNode link) throws Exception {
-        String sessionId = link.path("id").asText();
-        if (!link.path("agentId").asText().equals(applicationId)
-                || execution.debugSession(actor.principal(), sessionId)
-                || execution.plazaRelease(actor.principal(), sessionId) != null)
+    /** The binding query includes the origin. No separate debug or plaza reads. */
+    private ConfigurationStore.Revision verifyPublishedSession(
+            Accounts.Actor actor, String applicationId, ExecutionLinks.TurnSession owner) throws Exception {
+        var link = owner.link();
+        if (!owner.publishedChannel() || !link.path("agentId").asText().equals(applicationId))
             throw fail(404, "SESSION_NOT_FOUND");
         long revision = link.path("configurationRevision").asLong();
         // Read only the engine pin alongside the hash. Avoid expanding the entire registration per poll.
@@ -141,11 +142,12 @@ public final class PublishedExecution {
                 actor.tenantId(), actor.spaceId(), actor.userId(), applicationId, revision));
         if (published == null) throw fail(409, "SESSION_CONFIGURATION_NOT_PUBLISHED");
         String hash = text(published, "configuration_hash");
-        var fixed = configurations.get(actor.principal(), applicationId, revision);
+        var proof = configurations.byRevision(actor.principal(), applicationId, revision);
+        var fixed = proof.saved();
         if (!fixed.path("contentSha256").asText().equals(hash))
             throw fail(409, "PUBLICATION_CONFIGURATION_MISMATCH");
         requireSessionEngine(fixed.path("definition"), text(published, "release_engine"), link.path("engine").asText());
-        return fixed;
+        return proof;
     }
 
     JsonNode send(
@@ -171,28 +173,32 @@ public final class PublishedExecution {
         return execution == null ? null : execution.sessionFiles();
     }
 
-    private JsonNode currentConfigurationAfterAccess(Accounts.Actor actor, String applicationId, boolean external)
+    private ConfigurationStore.Revision currentRevisionAfterAccess(Accounts.Actor actor, String applicationId)
             throws Exception {
-        var published = currentAfterAccess(actor, applicationId);
-        long revision = published.at("/release/configurationRevision").asLong();
-        var fixed = configurations.get(actor.principal(), applicationId, revision);
-        if (external && !ConfigurationStore.knowledgeBindings(fixed.path("definition")).isEmpty())
-            throw fail(403, "KNOWLEDGE_VERIFIED_MEMBER_REQUIRED");
-        if (!fixed.path("contentSha256").equals(published.at("/release/contentSha256")))
-            throw fail(409, "PUBLICATION_CONFIGURATION_MISMATCH");
-        requirePublishedEngine(execution, fixed, published.path("engine").textValue());
-        return fixed;
+        ConfigurationStore.Revision revision;
+        try {
+            revision = configurations.publishedRevision(actor.principal(), applicationId);
+        } catch (ConfigurationStore.Failure missing) {
+            if ("AGENT_NOT_PUBLISHED".equals(missing.getMessage())) access(actor, applicationId);
+            throw missing;
+        }
+        var registration = revision.registration();
+        requirePublishedEngine(execution, revision.saved(),
+                registration == null ? null : registration.path("engine").textValue());
+        return revision;
     }
 
     SessionFiles currentFiles(Accounts.Actor actor, String applicationId, boolean external) throws Exception {
         access(actor, applicationId);
-        var fixed = currentConfigurationAfterAccess(actor, applicationId, external);
+        var fixed = currentRevisionAfterAccess(actor, applicationId).saved();
+        if (external && !ConfigurationStore.knowledgeBindings(fixed.path("definition")).isEmpty())
+            throw fail(403, "KNOWLEDGE_VERIFIED_MEMBER_REQUIRED");
         return execution.publishedSessionFiles(fixed);
     }
 
     JsonNode send(Accounts.Actor actor, String applicationId, String sessionId,
             String input, String idempotencyKey, boolean external, ArrayNode files) throws Exception {
-        return sendPublished(actor, applicationId, sessionId, input, idempotencyKey, external, files);
+        return sendPublished(actor, applicationId, sessionId, input, idempotencyKey, external, files).response();
     }
 
     private ConfigurationStore.PlazaDeployment currentPlaza(Accounts.Actor actor, String deployment, boolean opening)
@@ -228,22 +234,24 @@ public final class PublishedExecution {
         var saved = revision.saved();
         String agent = saved.get("id").asText();
         execution.checkPublishedAttachments(saved, files);
+        var scripts = execution.publishedTurn(actor.principal(), saved);
         JdbcTiming.mark(TurnPhase.VALIDATE);
         if (clientKey != null && execution.deferred(io.agentstudio.platform.execution.WorkbenchDispatch.PREFERENCE)) {
             return execution.startWorkbench(revision, sessionId, published.releaseId(),
                     ConfigurationStore.hash("published:" + agent + ":" + idempotencyKey),
-                    ConfigurationStore.hash("published-turn:" + idempotencyKey), clientKey, input, files, null);
+                    ConfigurationStore.hash("published-turn:" + idempotencyKey), clientKey, input, files, scripts);
         }
         var submission = execution.submitWorkbench(revision, sessionId, published.releaseId(),
                 ConfigurationStore.hash("published:" + agent + ":" + idempotencyKey),
-                ConfigurationStore.hash("published-turn:" + idempotencyKey), input, files, null, async);
+                ConfigurationStore.hash("published-turn:" + idempotencyKey), input, files, scripts, async);
         JdbcTiming.mark(TurnPhase.ACK);
         return result(actor, submission.sessionId(), saved, submission.receipt(), async);
     }
 
     // Only a new turn may advance a channel session. An idempotent retry keeps its receipt,
     // and a saved but unpublished role configuration never supplies the active revision.
-    private JsonNode followPublished(Accounts.Actor actor, String app, String sessionId, JsonNode previous,
+    private ConfigurationStore.Revision followPublished(Accounts.Actor actor, String app, String sessionId,
+            ConfigurationStore.Revision previous,
             String turnKey, boolean external, ArrayNode files) throws Exception {
         var target = resources.db.read(c -> one(c, """
                 SELECT r.configuration_revision,r.configuration_hash,r.load_receipt_json
@@ -254,13 +262,14 @@ public final class PublishedExecution {
                    AND r.configuration_revision<>?
                    AND EXISTS (SELECT 1 FROM studio_agent_binding b WHERE b.tenant_id=p.tenant_id
                         AND b.space_id=p.space_id AND b.agent_id=p.agent_id
-                        AND b.revision=r.configuration_revision AND b.binding_type='decision_model')
+                        AND b.revision=r.configuration_revision AND b.binding_type IN ('execution_model','decision_model'))
                    AND NOT EXISTS (SELECT 1 FROM studio_agent_delivery_view d WHERE d.tenant_id=p.tenant_id
                         AND d.workspace_id=p.space_id AND d.user_id=p.user_id AND d.session_id=? AND d.request_key=?)
-                """, actor.tenantId(), actor.spaceId(), actor.userId(), app, previous.path("revision").asLong(),
+                """, actor.tenantId(), actor.spaceId(), actor.userId(), app, previous.saved().path("revision").asLong(),
                 sessionId, turnKey));
         if (target == null) return previous;
-        var fixed = configurations.get(actor.principal(), app, number(target, "configuration_revision"));
+        var proof = configurations.byRevision(actor.principal(), app, number(target, "configuration_revision"));
+        var fixed = proof.saved();
         if (!RuntimePolicy.gatewayRoles(fixed.path("definition"))
                 || !fixed.path("contentSha256").asText().equals(text(target, "configuration_hash")))
             throw fail(409, "PUBLICATION_CONFIGURATION_MISMATCH");
@@ -274,60 +283,57 @@ public final class PublishedExecution {
                 || fixed.path("revision").asLong() != link.path("configurationRevision").asLong())
             throw fail(409, "PUBLICATION_CONFIGURATION_MISMATCH");
         requireSessionEngine(fixed.path("definition"), engine, link.path("engine").asText());
-        return fixed;
+        return proof;
     }
 
-    private JsonNode sendPublished(Accounts.Actor actor, String applicationId, String sessionId,
+    // Scoped to one request. Only response is serialized.
+    record Delivery(JsonNode response, ExecutionLinks.TurnSession owner, JsonNode configuration) {
+        PublishedStream open(String run, long after) throws Exception {
+            return new PublishedStream(owner.link(), configuration, owner.followTurn(RequestFields.uuid(run), after), owner);
+        }
+    }
+
+    Delivery sendPublished(Accounts.Actor actor, String applicationId, String sessionId,
             String input, String idempotencyKey, boolean external, ArrayNode files) throws Exception {
         RequestFields.requestKey(idempotencyKey);
         if (input == null || input.isBlank() || input.length() > 32768)
             throw fail(400, "INVALID_MESSAGE");
-        access(actor, applicationId);
-        JsonNode saved;
+        RequestFields.uuid(applicationId);
+        if (execution == null || publications == null) throw fail(503, "AGENT_RUNTIME_UNAVAILABLE");
         boolean continuing = sessionId != null;
-        String sessionKey =
-                ConfigurationStore.hash("published:" + applicationId + ":" + idempotencyKey);
-        if (sessionId == null) {
-            String deterministic =
-                    UUID.nameUUIDFromBytes(
-                                    (actor.tenantId()
-                                                    + "/"
-                                                    + actor.spaceId()
-                                                    + "/"
-                                                    + actor.userId()
-                                                    + "/"
-                                                    + sessionKey)
-                                            .getBytes(StandardCharsets.UTF_8))
-                            .toString();
-            JsonNode existing = null;
-            try {
-                existing = execution.session(actor.principal(), deterministic);
-            } catch (ConfigurationStore.Failure absent) {
-                if (absent.status != 404) throw absent;
-            }
-            if (existing != null) {
-                sessionId = deterministic;
-                saved = verifyPublishedSession(actor, applicationId, existing);
-            } else {
-                var fixed = currentConfigurationAfterAccess(actor, applicationId, external);
-                long revision = fixed.get("revision").asLong();
-                execution.checkPublishedAttachments(fixed, files);
-                var session = execution.createSession(actor.principal(), applicationId, revision, sessionKey);
-                sessionId = session.path("id").asText();
-                if (session.path("configurationRevision").asLong() != revision)
-                    throw fail(409, "PUBLICATION_CONFIGURATION_MISMATCH");
-                saved = fixed;
-            }
-        } else {
-            var link = execution.session(actor.principal(), RequestFields.uuid(sessionId));
-            saved = verifyPublishedSession(actor, applicationId, link);
-        }
+        String sessionKey = ConfigurationStore.hash("published:" + applicationId + ":" + idempotencyKey);
+        String turnKey = ConfigurationStore.hash("published-turn:" + idempotencyKey);
+        var bound = continuing ? execution.turnSession(actor.principal(), RequestFields.uuid(sessionId))
+                : execution.lookupPublished(actor.principal(), sessionKey);
+        // The first-release query itself joins the active workspace and the application owner.
+        if (bound != null) access(actor, applicationId);
+        var proof = bound == null ? currentRevisionAfterAccess(actor, applicationId)
+                : verifyPublishedSession(actor, applicationId, bound);
+        var saved = proof.saved();
         if (external && !ConfigurationStore.knowledgeBindings(saved.path("definition")).isEmpty())
             throw fail(403, "KNOWLEDGE_VERIFIED_MEMBER_REQUIRED");
-        String turnKey = ConfigurationStore.hash("published-turn:" + idempotencyKey);
-        if (continuing) saved = followPublished(actor, applicationId, sessionId, saved, turnKey, external, files);
-        var receipt = execution.send(actor.principal(), sessionId, turnKey, input, files);
-        return result(actor, sessionId, saved, receipt, false);
+        if (bound == null) {
+            execution.checkPublishedAttachments(saved, files);
+            bound = execution.openPublished(proof, sessionKey);
+        } else if (continuing) {
+            var next = followPublished(actor, applicationId, sessionId, proof, turnKey, external, files);
+            if (next != proof) {
+                proof = next;
+                saved = proof.saved();
+                bound = execution.turnSession(actor.principal(), sessionId);
+            }
+        }
+        sessionId = bound.link().path("id").asText();
+        var receipt = bound.sendPublished(proof, turnKey, input, files);
+        if (!external && executionGateway()) {
+            var result = ChannelReplyStream.accepted(sessionId, input, receipt);
+            result.put("applicationVersionId", saved.at("/definition/presentation/versionId")
+                    .asText(saved.path("id").asText()));
+            result.set("receipt", receipt);
+            return new Delivery(result, bound, saved);
+        }
+        var response = result(actor, sessionId, saved, receipt, external && execution.pushesTurns());
+        return new Delivery(response, bound, saved);
     }
 
     private JsonNode result(Accounts.Actor actor, String sessionId, JsonNode saved,
@@ -398,11 +404,43 @@ public final class PublishedExecution {
                 actor, sessionId, RequestFields.uuid(runId), after == null ? "0" : after);
     }
 
+    JsonNode approval(Accounts.Actor actor, String applicationId, String session, String run, JsonNode body)
+            throws Exception {
+        ownedPublishedSession(actor, applicationId, session);
+        return ScriptDecisions.handle(execution, actor.principal(), session, run, body);
+    }
+
     JsonNode cancel(Accounts.Actor actor, String applicationId, String sessionId, String runId)
             throws Exception {
         ownedPublishedSession(actor, applicationId, sessionId);
         projection.run(actor, sessionId, RequestFields.uuid(runId));
         return execution.cancel(actor.principal(), sessionId, runId);
+    }
+
+    boolean pushesTurns() { return execution.pushesTurns(); }
+
+    record PublishedStream(JsonNode link, JsonNode configuration, io.agentstudio.platform.execution.TurnStream feed,
+            ExecutionLinks.TurnSession owner) implements AutoCloseable {
+        PublishedStream(JsonNode link, JsonNode configuration, io.agentstudio.platform.execution.TurnStream feed) {
+            this(link, configuration, feed, null);
+        }
+        @Override public void close() { feed.close(); }
+    }
+
+    PublishedStream open(Accounts.Actor actor, String applicationId, String session, String run, long after)
+            throws Exception {
+        access(actor, applicationId);
+        var owner = execution.turnSession(actor.principal(), RequestFields.uuid(session));
+        var link = owner.link();
+        var configuration = verifyPublishedSession(actor, applicationId, owner).saved();
+        return new PublishedStream(link, configuration, owner.followTurn(RequestFields.uuid(run), after), owner);
+    }
+
+    ChannelReplyStream mobileStream(Accounts.Actor actor, String application, String session, String run,
+            String cursor, ChannelReplyStream.Access access) throws Exception {
+        long after = ChannelReplyStream.cursor(run, cursor);
+        return new ChannelReplyStream(open(actor, application, session, run, after), run, after, access, null,
+                () -> execution.runtimeEvents(actor.principal(), session, "0"));
     }
 
     /**
@@ -417,13 +455,15 @@ public final class PublishedExecution {
             throws Exception {
         if (after == null || !after.matches("[0-9]{1,18}")) throw fail(400, "INVALID_CURSOR");
         if (requestedRun != null) RequestFields.uuid(requestedRun);
-        var link = ownedPublishedSession(actor, applicationId, sessionId);
+        access(actor, applicationId);
+        var owner = execution.turnSession(actor.principal(), RequestFields.uuid(sessionId));
+        var link = owner.link();
+        var configuration = verifyPublishedSession(actor, applicationId, owner).saved();
         var raw = execution.runtimeEvents(actor.principal(), sessionId, "0");
-        var configuration =
-                configurations.get(
-                        actor.principal(),
-                        applicationId,
-                        link.path("configurationRevision").asLong());
+        return publicPage(link, configuration, raw, after, requestedRun);
+    }
+
+    static JsonNode publicPage(JsonNode link, JsonNode configuration, JsonNode raw, String after, String requestedRun) {
         var all = LegacyExecutionProjection.runs(link, configuration, raw);
         var known = new HashMap<String, JsonNode>();
         for (var run : all) known.put(run.path("id").asText(), run);
@@ -495,6 +535,8 @@ public final class PublishedExecution {
                             "createdAt",
                             "lastSequence"))
                 if (selected.has(field)) safe.set(field, selected.get(field));
+            ExecutionFailureView.project(selected, safe);
+            ScriptDecisions.project(selected, safe);
             ChannelFiles.project(selected, safe);
         }
         return result;

@@ -52,6 +52,11 @@ public class ConfigurationStore {
         return definition;
     };
     private KnowledgeAccess knowledge;
+    private ToolReferences.StaticMcp staticMcp = (owner, agentId, pin) -> false;
+
+    public void staticMcp(ToolReferences.StaticMcp catalog) {
+        staticMcp = Objects.requireNonNull(catalog);
+    }
 
     public ConfigurationStore knowledge(KnowledgeAccess access) {
         this.knowledge = Objects.requireNonNull(access);
@@ -166,6 +171,7 @@ public class ConfigurationStore {
                     return existing;
                 }
                 JdbcTiming.savePhase(SavePhase.WRITE);
+                ToolReferences.lockBindings(connection, principal, id, definition, staticMcp);
                 if (id == null) {
                     id = UUID.randomUUID().toString();
                     Jdbc.update(
@@ -359,13 +365,20 @@ public class ConfigurationStore {
         return new Revision(principal, get(principal, id, revision));
     }
 
+    public Revision currentRevision(WorkspacePrincipal principal, String id) throws Exception {
+        return new Revision(principal, get(principal, id, null));
+    }
+
     public record PlazaDeployment(String releaseId, Revision revision) {}
 
     private static final String REVISION_COLUMNS =
             "r.agent_id,r.revision,r.definition_json,r.content_sha256,r.created_at" + AgentStrategy.COLUMNS;
 
+    // Expand each root separately through (root_id, position_no). Joining the two node sets
+    // independently would multiply the definition's row count by the receipt's row count.
     private static final String PLAZA_DEPLOYMENT = """
-            SELECT d.release_id,p.configuration_hash,p.load_receipt_json,%s
+            SELECT d.release_id,p.configuration_hash,p.load_receipt_json,%s,
+                   doc.part,n.id,n.parent_id,n.position_no,n.field_name,n.value_type,n.value_text
               FROM studio_agent_deployment_view d
               JOIN studio_agent_release_view p ON p.id=d.release_id AND p.tenant_id=d.tenant_id
                AND p.space_id=d.space_id AND p.user_id=d.user_id AND p.agent_id=d.agent_id
@@ -374,44 +387,141 @@ public class ConfigurationStore {
               LEFT JOIN studio_agent_config_view r ON r.tenant_id=d.tenant_id AND r.workspace_id=d.space_id
                AND r.agent_id=d.agent_id AND r.revision=p.configuration_revision
               %s
-             WHERE d.id=? AND d.tenant_id=? AND d.space_id=? AND d.user_id=?
+              CROSS JOIN (SELECT 0 AS part UNION ALL SELECT 1) doc
+              LEFT JOIN studio_value_node n ON n.root_id=CASE
+                  WHEN doc.part=0 THEN r.definition_json WHEN ? THEN p.load_receipt_json END
+             WHERE %s=? AND d.tenant_id=? AND d.space_id=? AND d.user_id=?
                AND EXISTS (%s AND u.id=? AND s.id=? AND t.id=?)
-            """.formatted(REVISION_COLUMNS, AgentStrategy.JOIN, WorkspaceQueries.CONTEXT);
+             ORDER BY doc.part,n.position_no
+            """;
 
     /** Only new chats need the release pin. Read both documents in the same value-node query. */
     public PlazaDeployment byPlazaDeployment(WorkspacePrincipal principal, String deployment, boolean opening)
             throws Exception {
+        return deployment(principal, deployment, opening, false);
+    }
+
+    /** Published API callers address the same deployment by application UUID. */
+    public Revision publishedRevision(WorkspacePrincipal principal, String application) throws Exception {
+        return deployment(principal, application, true, true).revision();
+    }
+
+    public record DeploymentPage(long nextRow, List<Revision> revisions) {}
+
+    /** One startup batch of current deployments. Release the connection before any registration. */
+    public DeploymentPage deployedPage(long after) throws Exception {
+        final int limit = 24;
+        String query = """
+                SELECT d.studio_row_id,d.tenant_id,d.space_id,d.user_id,%s
+                  FROM studio_agent_deployment_view d
+                  JOIN studio_agent_release_view p ON p.id=d.release_id AND p.tenant_id=d.tenant_id
+                   AND p.space_id=d.space_id AND p.user_id=d.user_id AND p.agent_id=d.agent_id
+                  JOIN studio_agent_app_view a ON a.tenant_id=d.tenant_id AND a.workspace_id=d.space_id
+                   AND a.agent_id=d.agent_id AND a.created_by=d.user_id
+                  JOIN studio_agent_config_view r ON r.tenant_id=d.tenant_id AND r.workspace_id=d.space_id
+                   AND r.agent_id=d.agent_id AND r.revision=p.configuration_revision
+                   AND r.content_sha256=p.configuration_hash
+                  %s
+                 WHERE d.studio_row_id>? AND EXISTS (%s AND u.id=d.user_id AND s.id=d.space_id AND t.id=d.tenant_id)
+                 ORDER BY d.studio_row_id LIMIT ?
+                """.formatted(REVISION_COLUMNS, AgentStrategy.JOIN, WorkspaceQueries.CONTEXT);
         try (var connection = database.connection();
-                var statement = Jdbc.statement(connection, PLAZA_DEPLOYMENT, deployment,
+                var statement = connection.prepareStatement(query, ResultSet.TYPE_SCROLL_INSENSITIVE,
+                        ResultSet.CONCUR_READ_ONLY)) {
+            statement.setLong(1, after);
+            statement.setInt(2, limit);
+            try (var rows = statement.executeQuery()) {
+                var roots = new LinkedHashSet<Long>();
+                while (rows.next()) roots.add(rows.getLong("definition_json"));
+                var documents = RelationalValues.load(connection, roots);
+                rows.beforeFirst();
+                var revisions = new ArrayList<Revision>();
+                long last = 0;
+                int count = 0;
+                while (rows.next()) {
+                    last = rows.getLong("studio_row_id");
+                    count++;
+                    var owner = new WorkspacePrincipal(rows.getString("tenant_id"),
+                            rows.getString("space_id"), rows.getString("user_id"));
+                    var saved = readRevision(rows, documents.get(rows.getLong("definition_json")), null);
+                    revisions.add(new Revision(owner, saved));
+                }
+                return new DeploymentPage(count == limit ? last : 0, List.copyOf(revisions));
+            }
+        }
+    }
+
+    private PlazaDeployment deployment(WorkspacePrincipal principal, String id, boolean opening, boolean byAgent)
+            throws Exception {
+        String query = PLAZA_DEPLOYMENT.formatted(REVISION_COLUMNS, AgentStrategy.JOIN,
+                byAgent ? "d.agent_id" : "d.id", WorkspaceQueries.CONTEXT);
+        try (var connection = database.connection();
+                var statement = Jdbc.statement(connection, query, opening, id,
                         principal.tenantId(), principal.workspaceId(), principal.userId(),
                         principal.userId(), principal.workspaceId(), principal.tenantId());
                 var rows = statement.executeQuery()) {
-            if (!rows.next()) throw new Failure(404, "AGENT_DEPLOYMENT_NOT_FOUND");
+            if (!rows.next()) {
+                if (byAgent) throw new Failure(409, "AGENT_NOT_PUBLISHED");
+                throw new Failure(404, "AGENT_DEPLOYMENT_NOT_FOUND");
+            }
             // The left join distinguishes a missing revision from a missing or inaccessible deployment.
             if (rows.getString("agent_id") == null) throw new Failure(404, "AGENT_NOT_FOUND");
-            Object definition = rows.getObject("definition_json");
-            Object receipt = opening ? rows.getObject("load_receipt_json") : null;
-            String body, pin;
-            if (definition instanceof Number d && receipt instanceof Number r) {
-                var values = RelationalValues.load(connection, List.of(d.longValue(), r.longValue()));
-                body = values.get(d.longValue());
-                pin = values.get(r.longValue());
-            } else {
-                body = RelationalValues.read(connection, definition);
-                pin = RelationalValues.read(connection, receipt);
-            }
+            String release = rows.getString("release_id");
+            String body = deploymentDocument(rows, 0, rows.getObject("definition_json"));
             var saved = readRevision(rows, body, null);
             String hash = rows.getString("configuration_hash");
             if (hash == null || !hash.equals(saved.path("contentSha256").textValue()))
                 throw new Failure(409, "PUBLICATION_CONFIGURATION_MISMATCH");
-            return new PlazaDeployment(rows.getString("release_id"),
+            String pin = opening ? deploymentDocument(rows, 1, rows.getObject("load_receipt_json")) : null;
+            return new PlazaDeployment(release,
                     new Revision(principal, saved, pin == null ? null : JSON.readTree(pin)));
         }
     }
 
+    /** The left join always supplies a receipt row, even when only the definition is requested. */
+    private static String deploymentDocument(ResultSet rows, int part, Object root) throws Exception {
+        if (rows.getInt("part") != part) throw new SQLException("Missing deployment document");
+        var reader = root instanceof Number ? new RelationalValues.Reader() : null;
+        boolean more;
+        do {
+            if (reader != null) {
+                if (rows.getObject("id") == null) throw new SQLException("Missing deployment fields");
+                reader.accept(rows, ((Number) root).longValue());
+            }
+            more = rows.next();
+        } while (more && rows.getInt("part") == part);
+        if (part == 0 && !more) throw new SQLException("Missing deployment receipt row");
+        return reader == null ? Objects.toString(root, null) : reader.finish();
+    }
+
     private record LoadedRevision(JsonNode value, boolean current) {}
 
+    private final ExperienceContent previewContent = new ExperienceContent();
+
+    public ExperienceContent previewContent() {
+        return previewContent;
+    }
+
+    /** The send path only needs the immutable release identity and sandbox policy. */
+    public Revision experienceRevision(WorkspacePrincipal owner, String agent, long revision,
+            String digest, String runtime, Map<String, Object> policy) throws Exception {
+        if (Jdbc.yes(policy, "scripted")) return byPreviewRevision(owner, agent, revision);
+        var saved = JSON.createObjectNode().put("id", agent).put("revision", revision)
+                .put("contentSha256", digest);
+        saved.putObject("definition").put("runtime", runtime).put("name", Jdbc.text(policy, "agent_name"));
+        return new Revision(owner, saved);
+    }
+
+    public Revision byPreviewRevision(WorkspacePrincipal owner, String id, long revision) throws Exception {
+        return new Revision(owner, load(owner, id, revision, null, previewContent).value());
+    }
+
     private LoadedRevision load(WorkspacePrincipal principal, String id, Long revision, String version) throws Exception {
+        return load(principal, id, revision, version, null);
+    }
+
+    private LoadedRevision load(WorkspacePrincipal principal, String id, Long revision, String version,
+            ExperienceContent content) throws Exception {
         // Match the exact presentation.versionId, even on snapshots predating field_path.
         String matchesVersion =
                 "EXISTS (SELECT 1 FROM studio_value_node p JOIN studio_value_node v"
@@ -438,7 +548,10 @@ public class ConfigurationStore {
             if (revision != null) statement.setLong(5, revision);
             try (var rows = statement.executeQuery()) {
                 if (!rows.next()) throw new Failure(404, version == null ? "AGENT_NOT_FOUND" : "AGENT_VERSION_NOT_FOUND");
-                var saved = readRevision(rows, RelationalValues.read(connection, rows.getObject("definition_json")), version);
+                Object root = rows.getObject("definition_json");
+                String body = content == null ? RelationalValues.read(connection, root)
+                        : content.definition(connection, principal, id, revision, rows.getString("content_sha256"), root);
+                var saved = readRevision(rows, body, version);
                 return new LoadedRevision(saved, rows.getLong("revision") == rows.getLong("current_revision"));
             }
         }

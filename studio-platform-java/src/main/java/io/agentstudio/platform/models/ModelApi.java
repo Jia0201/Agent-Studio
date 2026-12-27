@@ -65,7 +65,7 @@ public final class ModelApi implements AutoCloseable {
                 return HttpApi.ok(models.asyncRuns.reconcile(a, id, HttpApi.body(x)));
         }
         if (path.equals("/conversations") && method.equals("GET"))
-            return HttpApi.ok(models.conversations(a));
+            return HttpApi.ok(models.conversations(a, HttpApi.query(x.getRequestURI().getRawQuery())));
         if (p.length == 3 && p[1].equals("conversations") && method.equals("GET"))
             return HttpApi.ok(models.conversation(a, p[2]));
         if (path.equals("/experiments")) {

@@ -7,6 +7,7 @@ import io.agentstudio.platform.config.SessionMode;
 import io.agentstudio.platform.context.WorkspacePrincipal;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 import io.agentstudio.platform.persistence.Jdbc;
+import io.agentstudio.platform.persistence.ExperienceSessionDirectory.First;
 import io.agentstudio.platform.resources.PythonAnalysis;
 import io.agentstudio.platform.validation.RequestFields;
 import io.agentstudio.platform.validation.RuntimePolicy;
@@ -100,18 +101,73 @@ final class ExecutionSessions {
             if (absent.status != 404) throw absent;
         }
         if (python != null) python.requireCurrent(principal, db);
+        return createMissing(resourcePrincipal, principal, saved, sessionId, python, debug,
+                plazaRelease, registration, nativeToolsEnabled, selected);
+    }
+
+    ExecutionLinks.SessionSnapshot openExperience(WorkspacePrincipal owner, WorkspacePrincipal consumer,
+            JsonNode saved, First first) throws Exception {
+        if (official.mode() != SessionMode.EXECUTION || !official.pushesTurns())
+            throw Jdbc.fail(503, "AGENT_RUNTIME_UNAVAILABLE");
+        // Only recover an already linked pre-upgrade UUID. An unknown old attempt must not be repeated.
+        if (first.pending()) {
+            String key = ConfigurationStore.hash("granted-session:" + first.pin().get("releaseId").asText()
+                    + ":" + saved.get("id").asText() + ":" + ConfigurationStore.hash("experience-session:" + first.id()));
+            var old = sessionSnapshot(consumer, sessionId(consumer, key), true);
+            requireSameOrigin(old, false, null);
+            officialId(old.link());
+            if (!old.link().path("agentId").equals(saved.get("id"))
+                    || old.link().path("configurationRevision").asLong() != saved.get("revision").asLong())
+                throw Jdbc.fail(409, "IDEMPOTENCY_CONFLICT");
+            db.tx(c -> {
+                first.bind(c, old.link().get("id").asText());
+                return null;
+            });
+            return old;
+        }
+        var runtime = ApplicationRuntime.from(saved.path("definition"), official.mode());
+        var prepared = registrar.experiences.resolve(official, owner, saved, runtime);
+        if (!prepared.receipt().path("officialTenant").equals(official.scope(consumer).path("officialTenant")))
+            throw Jdbc.fail(403, "GRANTED_RUNTIME_SCOPE_INVALID");
+        try {
+            return linkSession(consumer, saved, null, null, Instant.now().toString(),
+                    prepared, official, runtime, true, first);
+        } catch (ConfigurationStore.Failure error) {
+            if (!"OFFICIAL_SERVICE_HTTP_409".equals(error.getMessage())) throw error;
+            registrar.experiences.forget(owner, saved);
+            throw Jdbc.fail(409, "SESSION_PROVISIONING_RESULT_UNKNOWN");
+        }
+    }
+
+    // The caller already looked up this deterministic ID. The unique session reservation
+    // resolves races with another request that also observed a miss.
+    ExecutionLinks.SessionSnapshot createMissing(
+            WorkspacePrincipal resourcePrincipal, WorkspacePrincipal principal, JsonNode saved,
+            String sessionId, PythonAnalysis.Turn python, boolean debug, String plazaRelease,
+            JsonNode registration, boolean nativeToolsEnabled, OfficialServiceClient selected) throws Exception {
+        String agentId = saved.get("id").asText();
+        long revision = saved.get("revision").asLong();
+        boolean managed = selected != official;
         var runtime = ApplicationRuntime.from(saved.path("definition"), selected.mode());
         // Register/read back a fixed definition before claiming a chat creation. A failed
         // registration has not submitted a chat or turn and must not strand this key.
+        // Only the authorized grant path has a separate consumer. Register the frozen
+        // definition under its publisher, then open the chat under the consumer.
+        boolean granted = selected.scoped() && !resourcePrincipal.equals(principal);
+        if (granted) requireGrantedScope(resourcePrincipal, principal);
         var prepared =
                 registrar.register(
                         resourcePrincipal,
-                        principal,
+                        granted ? resourcePrincipal : principal,
                         saved,
                         debug ? RuntimeRegistrar.Preparation.DEBUG : RuntimeRegistrar.Preparation.SESSION,
                         registration,
                         python,
                         nativeToolsEnabled);
+        if (granted && (prepared.epoch() == null || prepared.reference() == null
+                || !prepared.receipt().hasNonNull("officialNamespace")
+                || !prepared.receipt().path("officialTenant").equals(selected.scope(principal).path("officialTenant"))))
+            throw Jdbc.fail(503, "GRANTED_REGISTRATION_UNAVAILABLE");
         String createdAt = Instant.now().toString();
         boolean pythonDebug = debug && (python != null || managed && nativeToolsEnabled);
         String origin = plazaRelease != null ? "origin:plaza:" + plazaRelease
@@ -137,7 +193,7 @@ final class ExecutionSessions {
                 throw Jdbc.fail(409, "SANDBOX_SESSION_MODE_MISMATCH");
             return snapshot;
         }
-        return linkSession(principal, saved, sessionId, origin, createdAt, prepared, selected, runtime);
+        return linkSession(principal, saved, sessionId, origin, createdAt, prepared, selected, runtime, granted);
     }
 
     static String sessionId(WorkspacePrincipal principal, String key) {
@@ -199,7 +255,22 @@ final class ExecutionSessions {
             String createdAt,
             RuntimeRegistrar.Prepared registration,
             OfficialServiceClient selected,
-            ApplicationRuntime runtime)
+            ApplicationRuntime runtime,
+            boolean granted)
+            throws Exception {
+        return linkSession(principal, saved, sessionId, origin, createdAt, registration, selected, runtime, granted, null);
+    }
+
+    private ExecutionLinks.SessionSnapshot linkSession(
+            WorkspacePrincipal principal,
+            JsonNode saved,
+            String sessionId,
+            String origin,
+            String createdAt,
+            RuntimeRegistrar.Prepared registration,
+            OfficialServiceClient selected,
+            ApplicationRuntime runtime,
+            boolean granted, First first)
             throws Exception {
         var prepared = registration.receipt();
         String agentId = saved.get("id").asText();
@@ -214,9 +285,12 @@ final class ExecutionSessions {
                         .put("namespace", scope.path("officialNamespace").asText())
                         .put("agentId", officialAgent)
                         .put("title", saved.at("/definition/name").asText());
+        if (first != null) createSession.put("creationKey", ConfigurationStore.hash("experience-chat:" + first.id()));
         boolean pinned = prepared.has("definitionVersion");
         if (selected.scoped() && registration.epoch() != null)
             createSession.put("registrationEpoch", registration.epoch());
+        if (granted) createSession.put("registrationNamespace", prepared.get("officialNamespace").asText())
+                .put("registrationRef", registration.reference());
         if (pinned) {
             createSession.set("agentKey", prepared.get("agentKey"));
             createSession.set("definitionVersion", prepared.get("definitionVersion"));
@@ -253,28 +327,27 @@ final class ExecutionSessions {
                 || chat.path("id").asText().isBlank()
                 || chat.path("runtimeSessionId").asText().isBlank())
             throw new ConfigurationStore.Failure(502, "OFFICIAL_SESSION_ID_MISSING");
-        try (var connection = db.connection();
-                var statement =
-                        connection.prepareStatement(
-                                "UPDATE studio_agent_session_view SET"
-                                    + " official_session_id=?,official_agent_id=?,official_chat_id=?,official_runtime_session_id=?"
-                                    + " WHERE tenant_id=? AND workspace_id=? AND user_id=? AND"
-                                    + " session_id=? AND official_session_id IS NULL AND agent_id=? AND configuration_revision=? AND created_at=?")) {
-            statement.setString(1, officialSession);
-            statement.setString(2, officialAgent);
-            statement.setString(3, chat.path("id").asText());
-            statement.setString(4, chat.path("runtimeSessionId").asText());
-            statement.setString(5, principal.tenantId());
-            statement.setString(6, principal.workspaceId());
-            statement.setString(7, principal.userId());
-            statement.setString(8, sessionId);
-            statement.setString(9, agentId);
-            statement.setLong(10, revision);
-            statement.setString(11, createdAt);
-            if (statement.executeUpdate() != 1)
-                throw new ConfigurationStore.Failure(409, "SESSION_LINK_CONFLICT");
+        String publicId = first == null ? sessionId : officialSession;
+        if (first != null && !SessionMode.EXECUTION.matches(officialSession, chat.path("runtimeSessionId").textValue()))
+            throw Jdbc.fail(502, "OFFICIAL_SESSION_RECEIPT_INVALID");
+        if (first != null) {
+            db.tx(connection -> {
+                first.save(connection, principal, publicId, officialAgent, chat.get("id").asText(),
+                        runtime.engine, createdAt);
+                return null;
+            });
+        } else try (var connection = db.connection()) {
+            if (Jdbc.update(connection, """
+                    UPDATE studio_agent_session_view SET official_session_id=?,official_agent_id=?,
+                        official_chat_id=?,official_runtime_session_id=?
+                    WHERE tenant_id=? AND workspace_id=? AND user_id=? AND session_id=?
+                      AND official_session_id IS NULL AND agent_id=? AND configuration_revision=? AND created_at=?
+                    """, officialSession, officialAgent, chat.get("id").asText(),
+                    chat.get("runtimeSessionId").asText(), principal.tenantId(), principal.workspaceId(),
+                    principal.userId(), sessionId, agentId, revision, createdAt) != 1)
+                throw Jdbc.fail(409, "SESSION_LINK_CONFLICT");
         }
-        var link = ConfigurationStore.JSON.createObjectNode().put("id", sessionId)
+        var link = ConfigurationStore.JSON.createObjectNode().put("id", publicId)
                 .put("agentId", agentId).put("configurationRevision", Long.toString(revision))
                 .put("officialSessionId", officialSession).put("officialAgentId", officialAgent)
                 .put("officialChatId", chat.get("id").asText())
@@ -469,6 +542,12 @@ final class ExecutionSessions {
     }
 
     void requireGrantedScope(WorkspacePrincipal resource, WorkspacePrincipal runtime) throws Exception {
+        requireGrantedIdentity(resource, runtime);
+        if (!official.scope(runtime).path("dynamic").asBoolean())
+            throw new ConfigurationStore.Failure(503, "GRANTED_RUNTIME_REQUIRES_ISOLATED_SCOPE");
+    }
+
+    static void requireGrantedIdentity(WorkspacePrincipal resource, WorkspacePrincipal runtime) {
         if (resource == null
                 || runtime == null
                 || !resource.tenantId().equals(runtime.tenantId())
@@ -481,8 +560,6 @@ final class ExecutionSessions {
         } catch (IllegalArgumentException invalid) {
             throw new ConfigurationStore.Failure(403, "GRANTED_CONSUMER_ID_INVALID");
         }
-        if (!official.scope(runtime).path("dynamic").asBoolean())
-            throw new ConfigurationStore.Failure(503, "GRANTED_RUNTIME_REQUIRES_ISOLATED_SCOPE");
     }
 
     String officialId(JsonNode session) {

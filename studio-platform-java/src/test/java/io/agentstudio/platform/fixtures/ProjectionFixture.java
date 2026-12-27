@@ -19,7 +19,8 @@ public final class ProjectionFixture {
     private static List<String> statements() {
         var result = new ArrayList<String>();
         for (String file : List.of("schema", "organization", "values", "model-attempt",
-                "resource-details", "compiled", "agent-builder", "user-model-defaults", "grants")) {
+                "resource-details", "compiled", "agent-builder", "user-model-defaults",
+                "model-gateway", "experience", "experience-preview", "grants")) {
             try (var in = ProjectionFixture.class.getResourceAsStream("/db/platform/" + file + ".sql")) {
                 String ddl = new String(Objects.requireNonNull(in, file).readAllBytes(), StandardCharsets.UTF_8);
                 for (String sql : ddl.replaceAll("(?m)^--.*$", "").split(";"))

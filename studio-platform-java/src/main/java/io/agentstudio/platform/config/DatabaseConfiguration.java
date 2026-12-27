@@ -23,21 +23,10 @@ public final class DatabaseConfiguration {
             throw new IllegalArgumentException("STUDIO_MYSQL_WIRE_COMPRESSION must be true or false");
         String networkInterface = env.get("STUDIO_MYSQL_NETWORK_INTERFACE");
         if (networkInterface != null && !networkInterface.isBlank()) {
-            var network = java.net.NetworkInterface.getByName(networkInterface);
-            if (network == null || !network.isUp())
-                throw new IllegalStateException(
-                        "Configured MySQL network interface is unavailable");
-            var address =
-                    network.inetAddresses()
-                            .filter(java.net.Inet4Address.class::isInstance)
-                            .findFirst()
-                            .orElseThrow(
-                                    () ->
-                                            new IllegalStateException(
-                                                    "Configured MySQL network interface has no IPv4"
-                                                            + " address"));
+            String address = DirectMysqlSocketFactory.resolveIpv4(networkInterface);
+            DirectMysqlSocketFactory.bindInterface(networkInterface);
             config.addDataSourceProperty("socketFactory", DirectMysqlSocketFactory.class.getName());
-            config.addDataSourceProperty("localSocketAddress", address.getHostAddress());
+            config.addDataSourceProperty("localSocketAddress", address);
         }
         int maximum = number(env, "STUDIO_MYSQL_POOL_MAX", 1, 1024);
         config.setMaximumPoolSize(maximum);

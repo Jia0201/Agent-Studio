@@ -65,6 +65,16 @@ class ServiceOriginsTest {
     }
 
     @Test
+    void nativeTeamsDefaultToExecutionModeAndRespectExplicitOverrides() {
+        for (var flag : List.of("STUDIO_FIXED_TEAM_ENABLED", "STUDIO_EXECUTION_STRATEGIES_ENABLED")) {
+            assertTrue(new PlatformConfiguration(Map.of()).enabled(flag));
+            assertFalse(new PlatformConfiguration(Map.of(flag, "false")).enabled(flag));
+            for (var mode : List.of("off", "required"))
+                assertFalse(new PlatformConfiguration(Map.of("STUDIO_SESSION_SANDBOX_MODE", mode)).enabled(flag));
+        }
+    }
+
+    @Test
     void invalidEnvironmentCannotStartWithUnintendedSettings() {
         var settings =
                 new PlatformConfiguration(

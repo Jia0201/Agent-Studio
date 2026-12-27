@@ -417,6 +417,20 @@ public class McpWorkspaceTest {
     }
 
     @Test
+    void rateLimitIsANonDispatchedReceipt() throws Exception {
+        String id = create("http");
+        discover(id);
+        gateway.rejection = "MCP_RATE_LIMITED";
+        var rejected = workspaces.test(owner, id, request(id), "limited");
+        assertEquals("failed", rejected.path("state").asText());
+        assertEquals("not_dispatched", rejected.path("dispatchStatus").asText());
+        assertEquals("MCP_RATE_LIMITED", rejected.path("errorCode").asText());
+        assertEquals(0, gateway.effects.get());
+        assertEquals(rejected, workspaces.test(owner, id, request(id), "limited"));
+        assertEquals(1, gateway.calls.get());
+    }
+
+    @Test
     void explicitPreflightDenialIsFailedNotUnknownAndCannotBecomeAnExample() throws Exception {
         String id = create("http");
         discover(id);

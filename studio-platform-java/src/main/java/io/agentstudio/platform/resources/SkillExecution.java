@@ -22,6 +22,9 @@ final class SkillExecution {
     @FunctionalInterface
     interface Sandbox {
         String execute(JsonNode spec) throws Exception;
+        default JsonNode program(JsonNode spec) throws Exception {
+            return spec.has("attachments") ? executeWithFiles(spec) : JSON.createObjectNode().put("output", execute(spec));
+        }
         default String preview(JsonNode spec) throws Exception { return execute(spec); }
         default JsonNode executeWithFiles(JsonNode spec) throws Exception {
             throw fail(503, "SESSION_FILES_DISABLED");
@@ -91,11 +94,13 @@ final class SkillExecution {
         }
         // A grant to chat with someone else's published agent conveys no script authority.
         var links = rows(c, """
-                SELECT s.session_id,s.official_session_id,b.resource_id,b.resource_revision
+                SELECT s.session_id,s.official_session_id,b.resource_id,b.resource_revision,cv.definition_json
                   FROM studio_agent_session_view s
                   JOIN studio_agent_config a ON a.tenant_id=s.tenant_id
                    AND a.space_id=s.workspace_id AND a.agent_id=s.agent_id
                    AND a.revision=s.configuration_revision AND a.created_by=s.user_id
+                  JOIN studio_agent_config_view cv ON cv.tenant_id=s.tenant_id AND cv.workspace_id=s.workspace_id
+                   AND cv.agent_id=s.agent_id AND cv.revision=s.configuration_revision
                   JOIN studio_agent_binding b ON b.tenant_id=s.tenant_id
                    AND b.space_id=s.workspace_id AND b.agent_id=s.agent_id
                    AND b.revision=s.configuration_revision AND b.binding_type='skills'
@@ -120,6 +125,8 @@ final class SkillExecution {
                 : origin.id().equals(text(links.get(0), "session_id"))))
             throw fail(403, "SKILL_SESSION_FORBIDDEN");
         var link = links.get(0);
+        if (!JSON.readTree(text(link, "definition_json")).at("/sandbox/skills").asBoolean(true))
+            throw fail(403, "SKILL_SCRIPT_NOT_APPROVED");
         var skill = resources.get(c, owner, "agent-resource", text(link, "resource_id"),
                 RequestFields.revision(text(link, "resource_revision")), lock);
         if (!skill.path("versionId").equals(request.path("resourceVersionId")))

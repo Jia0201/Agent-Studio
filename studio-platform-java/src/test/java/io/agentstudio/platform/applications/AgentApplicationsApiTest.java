@@ -116,6 +116,69 @@ public class AgentApplicationsApiTest {
     }
 
     @Test
+    void newApplicationsDefaultToOnDemandSandboxAndRespectExplicitRestrictions() throws Exception {
+        var request = node(Map.of("name", "售后", "kind", "multi", "templateKey", "supervisor"));
+        var created = api.create(actor, request, "sandbox-new");
+        var defaults = node(Map.of(
+                "mode", "auto", "languages", List.of("python", "node", "java", "shell"),
+                "skills", true, "read", true, "write", true, "workspace", true));
+        assertEquals(defaults, created.at("/draft/definition/sandbox"));
+        var draft = (ObjectNode) created.at("/draft/definition").deepCopy();
+        draft.remove("sandbox");
+        var input = node(Map.of("name", "售后", "definition", draft));
+        var fromDraft = api.create(actor, input, "sandbox-draft");
+        assertEquals(defaults, fromDraft.at("/draft/definition/sandbox"));
+        assertFalse(input.path("definition").has("sandbox"));
+        assertEquals(fromDraft, api.create(actor, input, "sandbox-draft"));
+
+        var disabled = node(Map.of(
+                "mode", "disabled", "languages", List.of(),
+                "skills", false, "read", false, "write", false, "workspace", false));
+        draft.set("sandbox", disabled);
+        var restricted = api.create(actor, node(Map.of("name", "售后", "definition", draft)), "sandbox-off");
+        assertEquals(disabled, restricted.at("/draft/definition/sandbox"));
+        String id = created.at("/application/id").asText();
+        var saved = api.save(actor, id, 1, node(Map.of("definition", draft)));
+        assertEquals(disabled, saved.at("/draft/definition/sandbox"));
+        draft.remove("sandbox");
+        api.save(actor, id, 2, node(Map.of("definition", draft, "applicationName", "售后服务")));
+        assertEquals(disabled, store.get(actor.principal(), id, null).at("/definition/sandbox"));
+        draft.putNull("sandbox");
+        assertEquals(400, assertThrows(ConfigurationStore.Failure.class,
+                () -> api.save(actor, id, 3, node(Map.of("definition", draft)))).status);
+        assertEquals(disabled, store.get(actor.principal(), id, null).at("/definition/sandbox"));
+    }
+
+    @Test
+    void historicalDefinitionsWithoutSandboxStayUnchangedOnReadAndConversion() throws Exception {
+        var editor = api.definitions.initial(node(Map.of("name", "旧版", "kind", "multi")));
+        var legacy = api.definitions.canonical(actor, "旧版", "", editor, UUID.randomUUID().toString());
+        assertFalse(legacy.has("sandbox"));
+        var frozen = store.save(actor.principal(), null, null, "before-sandbox", legacy);
+        var opened = api.detail(actor, frozen);
+        assertFalse(opened.at("/draft/definition").has("sandbox"));
+        var id = frozen.path("id").asText();
+        api.save(actor, id, 1, node(Map.of("definition", opened.at("/draft/definition"),
+                "applicationName", "旧版改名")));
+        assertFalse(store.get(actor.principal(), id, 1L).path("definition").has("sandbox"));
+        assertFalse(store.get(actor.principal(), id, 2L).path("definition").has("sandbox"));
+    }
+
+    @Test
+    void entryIconSuppliesMissingTeamIconOnSave() throws Exception {
+        var created = api.create(actor, node(Map.of("name", "服务团队", "kind", "multi")), "entry-icon");
+        String id = created.at("/application/id").asText();
+        ObjectNode draft = created.at("/draft/definition").deepCopy();
+        ((ObjectNode) draft.at("/members/0")).putObject("icon").put("kind", "builtin").put("name", "chart");
+        api.save(actor, id, 1, node(Map.of("definition", draft)));
+        var saved = store.get(actor.principal(), id, null);
+        assertEquals("chart", saved.at("/definition/presentation/icon/name").asText());
+        var reopened = api.detail(actor, saved);
+        assertEquals("chart", reopened.at("/application/icon/name").asText());
+        assertEquals(reopened.at("/draft/definition/members/0/icon"), reopened.at("/draft/definition/icon"));
+    }
+
+    @Test
     void newApplicationAndMemberIconsSurviveSaveAndReopenIndependently() throws Exception {
         var request = node(Map.of("name", "数据分析", "kind", "multi", "templateKey", "supervisor"));
         var created = api.create(actor, request, "create-icons");

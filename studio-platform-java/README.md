@@ -18,6 +18,24 @@ Spring Boot 4.0.4 平台服务，管理平台配置、账户、租户/空间、�
 
 容器和本地预览使用 Boot JarLauncher 加载 `io.agentstudio.platform.bootstrap.PlatformApplication`。旧 Main 仅为源码兼容入口。配置、线程池、访问日志和诊断命令见[平台运行说明](../docs/changes/2026-12-13-platform-boot.md)。
 
+## 智能体执行网关推送
+
+平台按[执行网关协议](../studio-contracts/docs/gateway-event-socket.md)提交一次消息，在同一连接接收回执和事件。明确拒绝时标记未投递。消息发出后丢失回执则保留待核对状态。拿到回执后，断线只按已消费序号恢复订阅。待接管的连接超时或被淘汰后关闭，接管时立即从缓存移除。历史消息和事件仍以持久化记录为准。
+
+以下均为非密整数，从 [application.yaml](src/main/resources/application.yaml) 和启动环境读取，重启平台后生效。端口变更需同步执行网关。
+
+| 配置 | 默认值 | 范围 | 用途 |
+| --- | ---: | --- | --- |
+| `STUDIO_AGENT_EVENT_WS_PORT` | 18208 | 1–65535 | 网关内部推送端口 |
+| `STUDIO_AGENT_EVENT_WS_PENDING_LIMIT` | 512 | 1–65535 | 等待消费方接管的连接上限 |
+| `STUDIO_AGENT_EVENT_WS_PENDING_SECONDS` | 30 | 1–3600 | 回执后等待接管的秒数 |
+| `STUDIO_AGENT_EVENT_WS_CONNECT_SECONDS` | 5 | 1–300 | 连接与握手超时，秒 |
+| `STUDIO_AGENT_EVENT_WS_SEND_SECONDS` | 10 | 1–300 | 发送命令或心跳超时，秒 |
+| `STUDIO_AGENT_EVENT_WS_ACK_SECONDS` | 75 | 1–3600 | 等待首次回执超时，秒 |
+| `STUDIO_AGENT_EVENT_WS_PING_SECONDS` | 15 | 1–300 | 读取时的心跳间隔，秒，应小于网关读空闲超时 |
+| `STUDIO_AGENT_EVENT_WS_RECONNECTS` | 2 | 0–10 | 每轮事件流的重连上限，0 表示关闭重连 |
+| `STUDIO_AGENT_EVENT_WS_BACKOFF_MS` | 100 | 1–10000 | 首次重连等待毫秒数，后续逐次加倍 |
+
 ## 模型恢复与请求诊断
 
 `STUDIO_MODEL_RECOVERY_ENABLED` 默认 `true`，仅接受小写 `true` 或 `false`。独立预览进程可设为 `false` 跳过工作台启动时的模型任务恢复。承担恢复职责的实例保持开启。结果未知的请求不会自动重发。
@@ -56,7 +74,7 @@ MCP 列表和工作台首屏先校验 MySQL 中的当前身份和资源版本，
 
 工作台登录后，当前租户及空间的所有有效成员均可经 `/api/eval/v1/` 访问本空间的评测集、实验、审核、模板和 Skills 评测。写入沿用来源和 `X-Studio-Request: 1` 检查。平台按会话重建用户、租户和空间，审核人取当前用户。导出只允许 `GET /api/eval/v1/suites/{id}/export?format=promptfoo_yaml`。不转发浏览器 Cookie、授权头或自报身份。
 
-新建及修改 Agent 评测集需提供 `Idempotency-Key`，修改另传正整数 `If-Match`。其他写接口的幂等保障以评测服务支持范围为准。请求体上限 2 MiB，响应上限 8 MiB，调用总时限 115 秒。超时、断流或上游异常时不自动重放写入，`EVALUATION_RESULT_UNKNOWN` 需先核对记录。评测数据归独立评测服务持有，平台不访问其数据库。
+新建知识库评测集、新建及修改 Agent 评测集需提供 `Idempotency-Key`，修改另传正整数 `If-Match`。其他写接口的幂等保障以评测服务支持范围为准。[共享配置](../studio-deploy/application.yaml)默认限制评测请求体为 16 MiB，平台默认限制响应为 32 MiB，单次代理调用总时限 115 秒。机评按[批次和回执](../studio-contracts/docs/evaluation-access.md)执行。超时、断流或上游异常时不自动重放写入，`EVALUATION_RESULT_UNKNOWN` 需先核对记录。评测数据归独立评测服务持有，平台不访问其数据库。
 
 ## 可观测只读代理
 
@@ -151,7 +169,7 @@ STUDIO_MODEL_PIN_DIRECTORY="$VERIFIED" java -jar "$JAR" model-snapshots apply-fr
 | 参数 | `/api/deployments/:id/parameter-settings`、`parameter-defaults`、`/api/agent-model-options` | 保留 0 值；结构/范围/版本校验；普通模型配置不被工具核实状态阻断 |
 | 提示词 | `/api/prompt-templates`、`:id`、`:id/versions` | 空间共享，作者或空间管理员写；CAS；数据库分页 |
 | Agent 资源配置 | `/api/agent-resources` GET/POST | 指令 Skill、显式 MCP 工具白名单、所属应用记忆配置；保存不等于执行 |
-| 外部密钥管理 | `/api/agent-api-keys` GET/POST、`:id` DELETE、`options` GET | 仅本人应用；哈希存储；只展示一次；到期/撤销/范围校验 |
+| 外部密钥管理 | `/api/agent-api-keys` GET/POST、`:id` GET/PUT/DELETE、`options` GET、`:id/rate-limit` PUT、`:id/record` DELETE、`requests/:key` GET | 仅本人应用，哈希存储，只展示一次，校验到期、撤销和授权范围 |
 | 新执行配置 | `/v2/agents`、历史修订、会话映射和官方服务转接 | 配置按租户/空间/用户隔离，旧引擎会话不迁入 |
 | 旧 Agent 页面 | `/api/agent-applications`、`draft`、`compile`、`/api/agent-runs` | 沿用页面；配置归平台，真实 Run 与事件从官方服务读取 |
 | 模型操场 | `/api/runs`、`conversations`、`experiments`、`usage` | 单/双模型、持久 SSE、固定资源、取消及显式重试；与 Agent 运行分域 |
@@ -217,3 +235,21 @@ python3 studio-deploy/local_stack.py stop --components platform,web
 历史91项模型验收：`../docs/history/2026-11/MODEL-OPERATIONS-VERIFICATION-20261102.md`。后续统一验收见 `../docs/history/2026-11/MODEL-MEDIA-COMPLETE-20261104.md`；历史证据不改写。
 
 跨模块定向回归、合同包和官方补丁边界核对：`../docs/history/2026-11/CROSS-MODULE-AUDIT-20261104.md`（51项通过；不代表当前全项目全量验收）。
+
+### 对外智能体接口的流量控制
+
+创建和编辑都要传 `Idempotency-Key`。仅创建成功的 201 响应返回一次明文。重放及 `GET /api/agent-api-keys/requests/:key?operation=create` 只返回元数据，编辑核对时使用 `operation=update`，单独修改限额使用 `operation=rate-limit`。编辑还要提交当前 `revision`。密钥和授权应用两个目录都支持服务端分页。
+
+按[接口约定](../studio-contracts/docs/external-agent-v1.md#api-key-管理与请求上限)，本人可编辑名称、授权应用、有效期和限额。指定 `expiresInDays=0` 表示长期，未填写则保留原到期时间。过期密钥可续期。已撤销的记录可编辑名称、有效期和限额，授权应用和撤销时间保持不变，不能恢复调用。删除记录会让授权立即失效并保留原有审计。
+
+`studio_res_item.api_key_requests_per_second` 持久化每把密钥的每秒上限，默认 30。热修改从下次鉴权生效。Bucket4j 按自然秒补满额度，发送、文件与审批共用，响应帧不扣额度。限额随鉴权单次读取，计数无额外 SQL。计数只在当前平台进程内生效，重启会重置本秒用量，多实例需按 Key 固定路由或配置分布式限流后再扩容。活跃 Key 达到容量时拒绝新 Key，不淘汰仍在计数的 Key。
+
+以下为平台非敏感启动配置，修改后重启平台。并发额度限制尚未结束的流，与每秒请求数分别计算。
+
+| 配置项 | 默认值 | 合法范围及用途 |
+| --- | ---: | --- |
+| `STUDIO_AGENT_STREAM_TIMEOUT_MS` | 300000 | 1–3600000，单次流等待毫秒数 |
+| `STUDIO_AGENT_STREAM_CONCURRENCY` | 8 | 1–65535，同时打开的流总数 |
+| `STUDIO_AGENT_STREAM_PER_KEY` | 4 | 1 至总并发数，单 Key 同时打开的流 |
+| `STUDIO_AGENT_RATE_ACTIVE_KEYS` | 65536 | 1–1000000，保留令牌桶的 Key 数量 |
+| `STUDIO_AGENT_RATE_IDLE_SECONDS` | 5 | 2–3600，空闲令牌桶回收秒数 |

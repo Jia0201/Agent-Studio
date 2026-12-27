@@ -352,6 +352,8 @@ public final class ProviderCatalog {
                         .put("model", model.path("id").asText())
                         .put("providerId", provider)
                         .put("credentialId", credential);
+        int window = ProviderModelClient.contextWindow(model);
+        if (selected.routes().containsKey("chat") && window > 0) config.put("contextWindow", window);
         config.putObject("parameters");
         var caps = config.putObject("capabilities");
         caps.set("operations", node(selected.routes().keySet()));

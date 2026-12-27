@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 
 import io.agentstudio.platform.applications.AgentApiKeys;
 import io.agentstudio.platform.applications.AgentApplicationsApi;
+import io.agentstudio.platform.config.ExternalStreamSettings;
 import io.agentstudio.platform.context.WorkspacePrincipal;
 import io.agentstudio.platform.execution.ExecutionLinks;
 import io.agentstudio.platform.execution.OfficialServiceClient;
@@ -67,7 +68,7 @@ class PublishedChannelsApiTest {
         key =
                 node(new AgentApiKeys(f.resources)
                                 .create(
-                                        f.actor,
+                                        f.actor, id(),
                                         node(
                                                 Map.of(
                                                         "name",
@@ -82,10 +83,14 @@ class PublishedChannelsApiTest {
     }
 
     private void startServer() throws Exception {
+        startServer(System::currentTimeMillis);
+    }
+
+    private void startServer(java.util.function.LongSupplier clock) throws Exception {
         var accounts = new Accounts(f.db, true);
         var api =
                 new WorkbenchFixture(accounts, f.resources, Set.of("http://127.0.0.1:5180"), false);
-        external = new ExternalAgentApi(f.resources, f.published, accounts, 60, 5);
+        external = new ExternalAgentApi(f.resources, f.published, 60, ExternalStreamSettings.defaults(), clock);
         api.externalAgents = external;
         api.publishedChannels = new PublishedChannelsApi(f.published);
         api.agentApplications = new AgentApplicationsApi(f.store, f.resources, f.execution);
@@ -295,6 +300,39 @@ class PublishedChannelsApiTest {
     }
 
     @Test
+    void changedKeyGovernsPublishedAgentRequestsAndStopsDispatchAfterRemoval() throws Exception {
+        platform.close();
+        startServer(() -> 1_001L);
+        var keys = new AgentApiKeys(f.resources);
+        var keyId = keys.authorize(key, f.actor.spaceId(), f.app).keyId();
+        var token = "Bearer " + key;
+        var body = node(Map.of("input", "hello"));
+        var files = HttpRequest.newBuilder(URI.create(url() + "/agent-session-files"))
+                .header("Authorization", token).GET().build();
+        keys.update(f.actor, keyId, id(), node(Map.of("name", "长期服务", "applicationIds", List.of(f.app),
+                "requestsPerSecond", 1, "revision", 1, "expiresInDays", 0)));
+        assertEquals(200, client.send(files, HttpResponse.BodyHandlers.ofString()).statusCode());
+        var limited = post(url(), token, "limited", body);
+        assertEquals(429, limited.statusCode());
+        assertEquals("1", limited.headers().firstValue("Retry-After").orElseThrow());
+        assertEquals(429, post(url() + "/approval/" + id() + "/" + id(), token, "approval", body).statusCode());
+        assertEquals(0, f.turns.get());
+        keys.update(f.actor, keyId, id(), node(Map.of("name", "长期服务", "applicationIds", List.of(f.app),
+                "requestsPerSecond", 2, "revision", 2)));
+        assertEquals(200, post(url(), token, "allowed", body).statusCode());
+        assertEquals(1, f.turns.get());
+        assertEquals(429, post(url(), token, "allowed", body).statusCode());
+        var other = f.store.save(f.actor.principal(), null, null, id(), f.definition("Other")).path("id").asText();
+        keys.update(f.actor, keyId, id(), node(Map.of("name", "变更授权", "applicationIds", List.of(other),
+                "requestsPerSecond", 30, "revision", 3)));
+        assertEquals(403, post(url(), token, "denied", body).statusCode());
+        keys.delete(f.actor, keyId);
+        assertEquals(401, post(url(), token, "deleted", body).statusCode());
+        assertEquals(401, client.send(files, HttpResponse.BodyHandlers.ofString()).statusCode());
+        assertEquals(1, f.turns.get());
+    }
+
+    @Test
     void externalFilesAuthenticateAndDisabledUploadsNeverDispatch() throws Exception {
         var endpoint = URI.create(url() + "/agent-session-files");
         var request = HttpRequest.newBuilder(endpoint).GET();
@@ -317,10 +355,9 @@ class PublishedChannelsApiTest {
             var definition = node(Map.of("runtime", runtime));
             engines.values().forEach(actual -> assertEquals(
                     expected.equals(actual), ExecutionLinks.matchesEngine(definition, actual)));
-            assertEquals(runtime.equals("agentscope"),
-                    ExecutionLinks.matchesEngine(definition, "agentscope-service-java-2.0.4"));
+            assertFalse(ExecutionLinks.matchesEngine(definition, "agentscope-service-java-2.0.4"));
         });
-        assertTrue(ExecutionLinks.matchesEngine(node(Map.of()), "agentscope-service-java-2.0.4"));
+        assertFalse(ExecutionLinks.matchesEngine(node(Map.of()), "agentscope-service-java-2.0.4"));
     }
 
     @Test
@@ -360,7 +397,7 @@ class PublishedChannelsApiTest {
         assertEquals("abc", response.body());
         assertEquals("nosniff", response.headers().firstValue("X-Content-Type-Options").orElseThrow());
         assertTrue(response.headers().firstValue("Content-Disposition").orElseThrow().startsWith("attachment"));
-        String other = node(new AgentApiKeys(f.resources).create(f.actor,
+        String other = node(new AgentApiKeys(f.resources).create(f.actor, id(),
                 node(Map.of("name", "Separate", "applicationIds", List.of(f.app), "expiresInDays", 7))))
                 .path("secret").asText();
         assertEquals(404, client.send(get.setHeader("Authorization", "Bearer " + other).build(),
@@ -375,6 +412,16 @@ class PublishedChannelsApiTest {
         var access = external.authenticate("Bearer " + key, f.actor.spaceId(), f.app);
         var sent = external.send(access, f.app, "external-first", node(Map.of("input", "hello")));
         String session = sent.path("sessionId").asText();
+        f.resources.db.read(c -> {
+            assertNotNull(one(c, """
+                    SELECT session_id FROM studio_agent_delivery_view WHERE tenant_id=? AND workspace_id=?
+                      AND user_id=? AND session_id=? AND request_key=? AND delivery_status='acknowledged'
+                    """, f.actor.tenantId(), f.actor.spaceId(), f.actor.userId(), session,
+                    "origin:external:" + access.keyId()));
+            assertNull(one(c, "SELECT id FROM studio_res_item_view WHERE owner_id=? AND kind='external-session'",
+                    f.actor.userId()));
+            return null;
+        });
         String official =
                 f.execution
                         .session(f.actor.principal(), session)
@@ -445,7 +492,7 @@ class PublishedChannelsApiTest {
         String other =
                 node(new AgentApiKeys(f.resources)
                                 .create(
-                                        f.actor,
+                                        f.actor, id(),
                                         node(
                                                 Map.of(
                                                         "name",

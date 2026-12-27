@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import io.agentstudio.platform.commons.logging.JdbcTiming;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.identity.Passwords;
 import io.agentstudio.platform.persistence.ConfigurationStore;
@@ -44,7 +45,6 @@ class ExperienceConsumersTest {
                         new ConfigurationStore(fixture.db.source),
                         H5,
                         () -> true,
-                        () -> true,
                         () -> true);
         var created =
                 experiences.create(
@@ -78,41 +78,8 @@ class ExperienceConsumersTest {
         return "Bearer " + token.path("accessToken").asText();
     }
 
-    JsonNode key() throws Exception {
-        return consumers.issueIntegrationKey(
-                owner,
-                publicId,
-                "integration",
-                node(Map.of("name", "Controlled customer backend")));
-    }
-
-    void customerMode() throws Exception {
-        long revision = experiences.owned(owner, publicId).path("revision").asLong();
-        experiences.publish(
-                owner,
-                publicId,
-                node(
-                        Map.of(
-                                "expectedRevision",
-                                Long.toString(revision),
-                                "accessMode",
-                                "customer",
-                                "embedOrigins",
-                                List.of())),
-                "customer-mode");
-    }
-
-    JsonNode ticket(JsonNode key, String user, String nonce, String request) throws Exception {
-        return consumers.customerTicket(
-                publicId,
-                key.path("integrationKey").asText(),
-                node(Map.of("externalUserId", user, "nonce", nonce, "audienceOrigin", H5)),
-                request);
-    }
-
-    JsonNode exchange(JsonNode ticket) throws Exception {
-        return consumers.exchange(
-                ticket.path("ticket").asText(), ticket.path("nonce").asText(), H5);
+    void disablePublication() throws Exception {
+        experiences.unpublish(owner, publicId, node(Map.of("expectedRevision", "2")), "offline");
     }
 
     @Test
@@ -141,96 +108,8 @@ class ExperienceConsumersTest {
     }
 
     @Test
-    void customerTicketsAreScopedStableSingleUseAndNeverBecomePlatformAccounts() throws Exception {
-        customerMode();
-        var integration = key();
-        var one = ticket(integration, "alice", NONCE, "alice-one");
-        assertEquals(one, ticket(integration, "alice", NONCE, "alice-one"));
-        var alice = exchange(one);
-        var bob = exchange(ticket(integration, "bob", NONCE, "bob-one"));
-        var again = exchange(ticket(integration, "alice", NONCE, "alice-two"));
-        assertEquals(alice.path("consumerId"), again.path("consumerId"));
-        assertNotEquals(alice.path("consumerId"), bob.path("consumerId"));
-        assertEquals(
-                409, assertThrows(ConfigurationStore.Failure.class, () -> exchange(one)).status);
-        assertNull(accounts.authenticate(alice.path("accessToken").asText()));
-        assertEquals(
-                401,
-                assertThrows(
-                                ConfigurationStore.Failure.class,
-                                () ->
-                                        consumers.authenticate(
-                                                "Bearer "
-                                                        + integration
-                                                                .path("integrationKey")
-                                                                .asText(),
-                                                H5))
-                        .status);
-        assertEquals(
-                403,
-                assertThrows(ConfigurationStore.Failure.class, () -> consumers.guest(publicId, H5))
-                        .status);
-        assertEquals(
-                409,
-                assertThrows(
-                                ConfigurationStore.Failure.class,
-                                () -> ticket(integration, "mallory", NONCE, "alice-one"))
-                        .status);
-    }
-
-    @Test
-    void integrationKeysAndSignedIssuanceReceiptsContainNoPlainCredentials() throws Exception {
-        customerMode();
-        var integration = key();
-        assertEquals(integration, key());
-        var one = ticket(integration, "private-external-user", NONCE, "customer");
-        var access = exchange(one);
-        for (var row :
-                resources.db.read(
-                        c -> rows(c, "SELECT body_json FROM studio_res_version_view"))) {
-            String value = text(row, "body_json");
-            for (String raw :
-                    List.of(
-                            integration.path("integrationKey").asText(),
-                            one.path("ticket").asText(),
-                            access.path("accessToken").asText(),
-                            "private-external-user")) assertFalse(value.contains(raw));
-        }
-        for (var row :
-                resources.db.read(
-                        c -> rows(c, "SELECT response_json FROM studio_biz_request_view"))) {
-            String value = text(row, "response_json");
-            assertFalse(value.contains(integration.path("integrationKey").asText()));
-            assertFalse(value.contains(one.path("ticket").asText()));
-        }
-        var listed = consumers.integrationKeys(owner, publicId);
-        assertEquals(1, listed.path("items").size());
-        assertFalse(listed.toString().contains("tokenHash"));
-        assertFalse(listed.toString().contains(integration.path("integrationKey").asText()));
-    }
-
-    @Test
-    void revocationUnpublishAndDisabledOwnerTakeEffectOnExistingCredentials() throws Exception {
-        customerMode();
-        var integration = key();
-        var access = exchange(ticket(integration, "alice", NONCE, "alice"));
-        consumers.revokeIntegrationKey(owner, publicId, integration.path("id").asText());
-        assertEquals(
-                401,
-                assertThrows(
-                                ConfigurationStore.Failure.class,
-                                () -> consumers.authenticate(bearer(access), H5))
-                        .status);
-        assertEquals(
-                401,
-                assertThrows(
-                                ConfigurationStore.Failure.class,
-                                () -> ticket(integration, "alice", NONCE, "again"))
-                        .status);
-        var another =
-                consumers.issueIntegrationKey(
-                        owner, publicId, "second", node(Map.of("name", "Second")));
-        var token = exchange(ticket(another, "alice", NONCE, "another"));
+    void unpublishStopsExistingAccess() throws Exception {
+        var token = consumers.guest(publicId, H5);
         long rev = experiences.owned(owner, publicId).path("revision").asLong();
         experiences.unpublish(
                 owner, publicId, node(Map.of("expectedRevision", Long.toString(rev))), "offline");
@@ -280,27 +159,93 @@ class ExperienceConsumersTest {
     }
 
     @Test
-    void previewRemainsBoundToLoginWhileCustomerModeDoesNotRequirePublisherLogin()
+    void previewOpensDirectlyAndRequiresAnActiveLogin() throws Exception {
+        var input = node(Map.of("audienceOrigin", H5, "expectedRevision", "2"));
+        JsonNode access;
+        try (var timing = JdbcTiming.begin()) {
+            access = consumers.previewAccess(owner, publicId, input, "preview");
+            assertEquals(1, timing.borrows());
+            assertTrue(timing.statements() <= 4, "preview statements=" + timing.statements());
+        }
+        assertFalse(access.has("ticket"));
+        assertEquals(publicId, access.path("experienceId").asText());
+        assertTrue(access.at("/presentation/document").isObject());
+        assertEquals("preview", consumers.authenticate(bearer(access), H5).identityKind());
+        assertEquals(400, assertThrows(ConfigurationStore.Failure.class,
+                () -> consumers.previewAccess(owner, publicId,
+                        ((ObjectNode) input.deepCopy()).put("nonce", NONCE), "old")).status);
+        accounts.logout(owner);
+        assertEquals(401, assertThrows(ConfigurationStore.Failure.class,
+                () -> consumers.previewAccess(owner, publicId, input, "preview")).status);
+        assertEquals(1, previewCount());
+    }
+
+    private long previewCount() throws Exception {
+        return resources.db.read(c -> number(one(c, """
+                SELECT COUNT(*) AS total FROM studio_experience_preview_access
+                 WHERE tenant_id=? AND space_id=? AND owner_id=? AND experience_id=?
+                """, owner.tenantId(), owner.spaceId(), owner.userId(), publicId), "total"));
+    }
+
+    @Test
+    void previewBlocksWrongAudienceRebindingAndRevocationAndReplaysOnlyTheSameRequest() throws Exception {
+        var input = node(Map.of("audienceOrigin", H5, "expectedRevision", "2"));
+        var issued = consumers.previewAccess(owner, publicId, input, "same");
+        var again = consumers.previewAccess(owner, publicId, input, "same");
+        assertTrue(issued.equals(again));
+        var changed = node(Map.of("audienceOrigin", OTHER, "expectedRevision", "2"));
+        assertEquals(409, assertThrows(ConfigurationStore.Failure.class,
+                () -> consumers.previewAccess(owner, publicId, changed, "same")).status);
+        assertEquals(1, previewCount());
+        var access = issued;
+        var row = resources.db.read(c -> one(c, "SELECT * FROM studio_experience_preview_access WHERE experience_id=?", publicId));
+        for (var field : row.values()) {
+            String value = Objects.toString(field);
+            assertFalse(value.contains(access.get("accessToken").asText()));
+        }
+        assertEquals(403, assertThrows(ConfigurationStore.Failure.class,
+                () -> consumers.authenticate(bearer(access), OTHER)).status);
+        resources.db.tx(c -> update(c, "UPDATE studio_experience_preview_access SET is_revoked=1 WHERE experience_id=?", publicId));
+        assertEquals(401, assertThrows(ConfigurationStore.Failure.class,
+                () -> consumers.authenticate(bearer(access), H5)).status);
+    }
+
+    @Test
+    void previewRejectsExpiredAccessAndChangedDraft() throws Exception {
+        var input = node(Map.of("audienceOrigin", H5, "expectedRevision", "2"));
+        var access = consumers.previewAccess(owner, publicId, input, "expired");
+        resources.db.tx(c -> update(c, "UPDATE studio_experience_preview_access SET access_until=0 WHERE experience_id=?", publicId));
+        assertEquals(401, assertThrows(ConfigurationStore.Failure.class,
+                () -> consumers.authenticate(bearer(access), H5)).status);
+        assertEquals(409, assertThrows(ConfigurationStore.Failure.class,
+                () -> consumers.previewAccess(owner, publicId, input, "expired")).status);
+        disablePublication();
+        assertEquals(409, assertThrows(ConfigurationStore.Failure.class,
+                () -> consumers.previewAccess(owner, publicId, input, "stale")).status);
+        assertEquals(1, previewCount());
+    }
+
+    @Test
+    void previewRemainsBoundToLoginWhilePublicGuestsDoNotRequirePublisherLogin()
             throws Exception {
         var input =
                 node(
                         Map.of(
                                 "audienceOrigin",
                                 H5,
-                                "nonce",
-                                NONCE,
                                 "expectedRevision",
                                 Long.toString(
                                         experiences
                                                 .owned(owner, publicId)
                                                 .path("revision")
                                                 .asLong())));
-        var preview = consumers.previewTicket(owner, publicId, input, "preview");
-        var token = exchange(preview);
-        assertEquals("preview", consumers.authenticate(bearer(token), H5).identityKind());
+        var token = consumers.previewAccess(owner, publicId, input, "preview");
+        try (var timing = JdbcTiming.begin()) {
+            assertEquals("preview", consumers.authenticate(bearer(token), H5).identityKind());
+            assertTrue(timing.statements() <= 2, "preview access=" + timing.statements());
+        }
         assertNotEquals(owner.userId(), consumers.authenticate(bearer(token), H5).id());
-        customerMode();
-        var external = exchange(ticket(key(), "alice", NONCE, "external"));
+        var external = consumers.guest(publicId, H5);
         accounts.logout(owner);
         assertEquals(
                 401,
@@ -308,124 +253,12 @@ class ExperienceConsumersTest {
                                 ConfigurationStore.Failure.class,
                                 () -> consumers.authenticate(bearer(token), H5))
                         .status);
-        assertEquals("customer", consumers.authenticate(bearer(external), H5).identityKind());
+        assertEquals("guest", consumers.authenticate(bearer(external), H5).identityKind());
     }
 
     @Test
-    void crossExperienceKeysAndManagementOwnersAreRejected() throws Exception {
-        var other =
-                experiences.create(
-                        owner,
-                        node(
-                                Map.of(
-                                        "name",
-                                        "Other",
-                                        "homeId",
-                                        fixture.home,
-                                        "applicationId",
-                                        fixture.app)),
-                        "other");
-        String otherId = other.at("/experience/id").asText();
-        experiences.publish(
-                owner,
-                otherId,
-                node(
-                        Map.of(
-                                "expectedRevision",
-                                "1",
-                                "accessMode",
-                                "customer",
-                                "embedOrigins",
-                                List.of())),
-                "other-publish");
-        var integration = key();
-        assertEquals(
-                403,
-                assertThrows(
-                                ConfigurationStore.Failure.class,
-                                () ->
-                                        consumers.customerTicket(
-                                                otherId,
-                                                integration.path("integrationKey").asText(),
-                                                node(
-                                                        Map.of(
-                                                                "externalUserId",
-                                                                "alice",
-                                                                "nonce",
-                                                                NONCE,
-                                                                "audienceOrigin",
-                                                                H5)),
-                                                "cross"))
-                        .status);
-        for (var outsider :
-                List.of(
-                        new Accounts.Actor(
-                                "other",
-                                owner.spaceId(),
-                                owner.tenantId(),
-                                "admin",
-                                "admin",
-                                true,
-                                "",
-                                "",
-                                "",
-                                ""),
-                        new Accounts.Actor(
-                                owner.userId(),
-                                "other",
-                                owner.tenantId(),
-                                "admin",
-                                "admin",
-                                true,
-                                "",
-                                "",
-                                "",
-                                ""),
-                        new Accounts.Actor(
-                                owner.userId(),
-                                owner.spaceId(),
-                                "other",
-                                "admin",
-                                "admin",
-                                true,
-                                "",
-                                "",
-                                "",
-                                ""))) {
-            assertThrows(
-                    ConfigurationStore.Failure.class,
-                    () ->
-                            consumers.issueIntegrationKey(
-                                    outsider, publicId, "wrong", node(Map.of("name", "Wrong"))));
-            assertThrows(
-                    ConfigurationStore.Failure.class,
-                    () ->
-                            consumers.revokeIntegrationKey(
-                                    outsider, publicId, integration.path("id").asText()));
-        }
-    }
-
-    @Test
-    void ticketNonceAndAudienceCannotBeReboundAndExpiredAccessIsDenied() throws Exception {
-        customerMode();
-        var t = ticket(key(), "alice", NONCE, "ticket");
-        assertEquals(
-                403,
-                assertThrows(
-                                ConfigurationStore.Failure.class,
-                                () ->
-                                        consumers.exchange(
-                                                t.path("ticket").asText(),
-                                                "different-nonce-123456",
-                                                H5))
-                        .status);
-        assertEquals(
-                403,
-                assertThrows(
-                                ConfigurationStore.Failure.class,
-                                () -> consumers.exchange(t.path("ticket").asText(), NONCE, OTHER))
-                        .status);
-        var access = exchange(t);
+    void guestExpiryIsEnforced() throws Exception {
+        var access = consumers.guest(publicId, H5);
         String id =
                 ExperienceConsumers.identifier(
                         ExperienceConsumers.ACCESS,
@@ -450,38 +283,26 @@ class ExperienceConsumersTest {
     }
 
     @Test
-    void concurrentExchangeCreatesOnlyOneAccessCredential() throws Exception {
-        customerMode();
-        var t = ticket(key(), "alice", NONCE, "ticket");
+    void concurrentPreviewRetriesReturnTheSameAccess() throws Exception {
+        var input = node(Map.of("audienceOrigin", H5, "expectedRevision", "2"));
         var pool = Executors.newFixedThreadPool(2);
         var start = new CountDownLatch(1);
         try {
-            var results = new ArrayList<Future<Integer>>();
-            for (int i = 0; i < 2; i++)
-                results.add(
-                        pool.submit(
-                                () -> {
-                                    start.await();
-                                    try {
-                                        exchange(t);
-                                        return 200;
-                                    } catch (ConfigurationStore.Failure e) {
-                                        return e.status;
-                                    }
-                                }));
+            var results = new ArrayList<Future<JsonNode>>();
+            for (int i = 0; i < 2; i++) results.add(pool.submit(() -> {
+                start.await();
+                return consumers.previewAccess(owner, publicId, input, "retry");
+            }));
             start.countDown();
-            var statuses = new ArrayList<Integer>();
-            for (var result : results) statuses.add(result.get(10, TimeUnit.SECONDS));
-            Collections.sort(statuses);
-            assertEquals(List.of(200, 409), statuses);
-            assertEquals(1, resources.list(owner, ExperienceConsumers.ACCESS).size());
+            assertTrue(results.get(0).get(10, TimeUnit.SECONDS).equals(results.get(1).get(10, TimeUnit.SECONDS)));
+            assertEquals(1, previewCount());
         } finally {
             pool.shutdownNow();
         }
     }
 
     @Test
-    void ownerPermissionAndAccessModeChangesInvalidateExistingGuest() throws Exception {
+    void ownerPermissionAndUnsupportedPublicationsInvalidateExistingGuest() throws Exception {
         var access = consumers.guest(publicId, H5);
         resources.db.tx(
                 c -> {
@@ -509,59 +330,45 @@ class ExperienceConsumersTest {
                             owner.userId());
                     return null;
                 });
-        customerMode();
-        assertEquals(
-                403,
-                assertThrows(
-                                ConfigurationStore.Failure.class,
-                                () -> consumers.authenticate(bearer(access), H5))
-                        .status);
+        // A previously restricted publication must never become publicly accessible.
+        resources.db.tx(c -> {
+            var current = experiences.owned(owner, publicId);
+            var updated = experiences.body(current);
+            ((ObjectNode) updated.get("publication")).put("accessMode", "customer");
+            return resources.save(c, owner, ExperienceApplications.KIND, publicId, updated, current.path("revision").asLong());
+        });
+        assertEquals(404, assertThrows(ConfigurationStore.Failure.class,
+                () -> consumers.authenticate(bearer(access), H5)).status);
+        assertEquals(404, assertThrows(ConfigurationStore.Failure.class, () -> consumers.guest(publicId, H5)).status);
+        assertEquals("offline", experiences.detail(owner, publicId).at("/experience/status").asText());
+        assertFalse(experiences.detail(owner, publicId).has("publication"));
     }
 
     @Test
-    void previewRejectsChangedOrNumericRevisionAndExpiredTicket() throws Exception {
-        var input = node(Map.of("audienceOrigin", H5, "nonce", NONCE, "expectedRevision", "1"));
+    void previewRejectsChangedOrNumericRevision() throws Exception {
+        var input = node(Map.of("audienceOrigin", H5, "expectedRevision", "1"));
         assertEquals(
                 409,
                 assertThrows(
                                 ConfigurationStore.Failure.class,
-                                () -> consumers.previewTicket(owner, publicId, input, "stale"))
+                                () -> consumers.previewAccess(owner, publicId, input, "stale"))
                         .status);
         assertEquals(
                 400,
                 assertThrows(
                                 ConfigurationStore.Failure.class,
                                 () ->
-                                        consumers.previewTicket(
+                                        consumers.previewAccess(
                                                 owner,
                                                 publicId,
                                                 node(
                                                         Map.of(
                                                                 "audienceOrigin",
                                                                 H5,
-                                                                "nonce",
-                                                                NONCE,
                                                                 "expectedRevision",
                                                                 2)),
                                                 "numeric"))
                         .status);
-        customerMode();
-        var t = ticket(key(), "alice", NONCE, "ticket");
-        String id =
-                ExperienceConsumers.identifier(
-                        ExperienceConsumers.TICKET, Passwords.digest(t.path("ticket").asText()));
-        resources.db.tx(
-                c -> {
-                    var claims =
-                            (ObjectNode)
-                                    resources.get(
-                                            c, owner, ExperienceConsumers.TICKET, id, null, false);
-                    Resources.strip(claims);
-                    claims.put("expiresAt", 0);
-                    resources.save(c, owner, ExperienceConsumers.TICKET, id, claims, 1L);
-                    return null;
-                });
-        assertEquals(401, assertThrows(ConfigurationStore.Failure.class, () -> exchange(t)).status);
     }
 
     @Test
@@ -575,6 +382,7 @@ class ExperienceConsumersTest {
                 x -> {
                     try {
                         var result = api.handlePublic(x);
+                        if (result == null) result = api.handleManagement(x, owner);
                         if (result == null)
                             result = new HttpApi.Result(404, Map.of("error", "NOT_HANDLED"));
                         byte[] body = ConfigurationStore.JSON.writeValueAsBytes(result.body());
@@ -596,6 +404,14 @@ class ExperienceConsumersTest {
         try {
             var client = java.net.http.HttpClient.newHttpClient();
             String base = "http://127.0.0.1:" + server.getAddress().getPort();
+            for (String path : List.of("/api/mobile/experiences/" + publicId + "/customer-tickets",
+                    "/api/mobile/experience-channel/exchange", "/api/studio/experiences/" + publicId + "/preview-tickets",
+                    "/api/studio/experiences/" + publicId + "/integration-keys",
+                    "/api/studio/experiences/" + publicId + "/integration-keys/" + publicId + "/revoke")) {
+                var removed = java.net.http.HttpRequest.newBuilder(java.net.URI.create(base + path))
+                        .POST(java.net.http.HttpRequest.BodyPublishers.ofString("{}")).build();
+                assertEquals(404, client.send(removed, java.net.http.HttpResponse.BodyHandlers.ofString()).statusCode());
+            }
             var request =
                     java.net.http.HttpRequest.newBuilder(
                                     java.net.URI.create(

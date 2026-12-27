@@ -331,7 +331,7 @@ class DelegatedResourcesTest {
         var experiences =
                 new ExperienceApplicationsApi(
                         new ExperienceApplications(
-                                resources, store, null, () -> false, () -> false, () -> false));
+                                resources, store, null, () -> false, () -> false));
         var routes =
                 List.<WorkbenchApi.AuthenticatedRoute>of(
                         publications::handle,

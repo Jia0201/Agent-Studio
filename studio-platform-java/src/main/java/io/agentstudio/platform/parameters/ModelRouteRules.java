@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
-/** Maps vendor-reported IDs to existing adapters. An unknown family stays unselectable. */
+/** Suggest routes only for recognized families. Unknown IDs stay in the live directory. */
 public final class ModelRouteRules {
     private static final Pattern SPECIALIZED = Pattern.compile(
             "(?:^|[-_.:/])(?:audio|voice|speech|tts|asr|transcri\\w*|realtime|live|omni|music"
@@ -16,9 +16,22 @@ public final class ModelRouteRules {
 
     public static List<String> routeIds(String providerId, String modelId) {
         String id = modelId.toLowerCase(Locale.ROOT);
-        if (providerId.equals("openai") && id.matches("(chat)?gpt-image(-.*)?"))
-            return List.of("image", "image-edit");
+        if (providerId.equals("google") && id.matches("(gemini-|text-)?embedding(-.*)?"))
+            return List.of("embedding");
+        if (providerId.equals("glm") && id.startsWith("embedding-")) return List.of("embedding");
+        if (providerId.equals("openai")) {
+            if (id.matches("(chat)?gpt-image(-.*)?")) return List.of("image", "image-edit");
+            if (id.startsWith("text-embedding-")) return List.of("embedding");
+            if (id.matches("(tts|gpt-.*-tts)(-.*)?")) return List.of("tts");
+            if (id.matches("(whisper|gpt-.*-transcribe)(-.*)?")) return List.of("asr");
+        }
         if (providerId.equals("qwen")) {
+            if (id.matches("(text-embedding|qwen[0-9.]*-(text-)?embedding)(-.*)?"))
+                return List.of("embedding");
+            if (id.matches("(multimodal-embedding|tongyi-embedding-vision|qwen[0-9.]*-vl-embedding)(-.*)?"))
+                return List.of("multimodal-embedding");
+            if (id.matches("(gte|qwen[0-9.]*(-(text|vl))?)-rerank(-.*)?"))
+                return List.of("rerank");
             if (id.matches("qwen[0-9.]*-image(-.*)?")) return List.of("image-async");
             if (id.matches("wan[0-9.]*-[ti]2v(-.*)?")) return List.of("video");
         }

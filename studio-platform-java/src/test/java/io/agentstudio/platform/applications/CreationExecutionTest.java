@@ -371,18 +371,18 @@ class CreationExecutionTest {
     }
 
     @Test
-    void revalidatesChildResourcesBeforeApprovalAndLeavesTheProposalPending() throws Exception {
+    void approvingADraftGrantsNoAccessToRemovedSkillsAtSave() throws Exception {
         var actor = fixture.actor;
         var skill = orderSkill();
-        var catalog = BuilderCatalog.load(fixture.resources, actor);
         String id = UUID.randomUUID().toString();
         var state = AgentBuilderApi.start(id,
                 node(Map.of("builderDeploymentId", model, "mode", "smart")));
         state.put("revision", 1);
+        ((ObjectNode) state.get("draft")).put("name", "订单").put("systemPrompt", "起草").put("deploymentId", model);
         var execution = creation().get("execution");
         ((ObjectNode) execution.at("/members/0")).putArray("skillVersionIds")
-                .add(catalog.alias("skill", skill.path("versionId").asText()));
-        BuilderProposal.propose(state, catalog, "给校对员挂技能",
+                .add(skill.path("versionId").asText());
+        BuilderProposal.propose(state, "给校对员挂技能",
                 new BuilderRuntime.Result(node(Map.of("reply", "请确认",
                         "changes", Map.of("execution", execution))).toString(), "session", "run"));
         var store = new BuilderStore(fixture.db);
@@ -391,12 +391,14 @@ class CreationExecutionTest {
         fixture.resources.delete(actor, "agent-resource", skill.get("id").asText());
         var builder = new AgentBuilderApi(fixture.api, null);
         var command = node(Map.of("action", "approve", "revision", 1));
-        assertEquals("BUILDER_RESOURCE_UNAVAILABLE", assertThrows(Failure.class,
-                () -> builder.command(actor, id, "approve", command)).getMessage());
+        var approved = builder.command(actor, id, "approve", command);
+        assertFalse(approved.has("pending"));
+        assertEquals(skill.get("versionId"), approved.at("/draft/execution/members/0/skillVersionIds/0"));
+        var save = node(Map.of("action", "save", "revision", 2));
+        assertThrows(Failure.class, () -> builder.command(actor, id, "save", save));
         var after = store.get(actor.principal(), id);
-        assertTrue(after.has("pending"));
-        assertTrue(after.at("/draft/execution/members").isEmpty());
-        assertEquals(1, after.path("revision").asInt());
+        assertFalse(after.has("application"));
+        assertEquals(2, after.path("revision").asInt());
     }
 
     @ParameterizedTest
@@ -409,21 +411,19 @@ class CreationExecutionTest {
                 "type", "mcp", "name", "配送查询",
                 "manifest", Map.of("url", "http://127.0.0.1:18106/mcp", "transport", "streamable-http",
                         "readOnly", true, "allowedTools", List.of("lookup_delivery")))));
-        var catalog = BuilderCatalog.load(fixture.resources, actor);
         String id = UUID.randomUUID().toString();
         var state =
                 AgentBuilderApi.start(
                         id, node(Map.of("builderDeploymentId", model, "mode", "smart")));
         state.put("revision", 1);
-        String alias = catalog.alias("model", model);
         boolean teams = collaboration.equals("teams");
         var proposal = teams ? creation() : supervisor();
         proposal.remove(List.of("kind", "templateKey"));
-        proposal.put("deploymentId", alias);
+        proposal.put("deploymentId", model);
         for (var child : proposal.at("/execution/members"))
-            ((ObjectNode) child).put("deploymentId", alias);
-        String skillRef = catalog.alias("skill", skill.get("versionId").asText());
-        String mcpRef = catalog.alias("mcp", mcp.get("versionId").asText());
+            ((ObjectNode) child).put("deploymentId", model);
+        String skillRef = skill.get("versionId").asText();
+        String mcpRef = mcp.get("versionId").asText();
         ((ObjectNode) proposal.at("/execution/members/0")).putArray("skillVersionIds").add(skillRef);
         int delivery = teams ? 0 : 1;
         ((ObjectNode) proposal.at("/execution/members/" + delivery)).putArray("mcpConnectionIds").add(mcpRef);
@@ -432,13 +432,13 @@ class CreationExecutionTest {
                         node(Map.of("reply", "建议", "changes", proposal)).toString(),
                         "session",
                         "run");
-        BuilderProposal.propose(state, catalog, "生成方案", result);
+        BuilderProposal.propose(state, "生成方案", result);
         assertEquals("react", state.at("/draft/execution/mode").asText());
         assertEquals("plan", state.at("/pending/execution/mode").asText());
         assertEquals(model, state.at("/pending/execution/members/0/deploymentId").asText());
         var summary = state.at("/turns/0/summary").toString();
-        assertTrue(summary.contains("校对 · 技能 → 订单校对规范"));
-        assertTrue(summary.contains((teams ? "校对" : "配送") + " · MCP 工具 → 配送查询"));
+        assertTrue(summary.contains("校对 · 技能 → 1 项"));
+        assertTrue(summary.contains((teams ? "校对" : "配送") + " · MCP 工具 → 1 项"));
         assertTrue(state.at("/draft/execution/members").isEmpty());
         var store = new BuilderStore(fixture.db);
         var lease =
@@ -454,10 +454,9 @@ class CreationExecutionTest {
         var approved =
                 builder.command(
                         actor, id, "approve", node(Map.of("action", "approve", "revision", 1)));
-        var context = BuilderProposal.context((ObjectNode) approved, catalog, "继续");
-        for (var secret : List.of(model, skill.get("versionId").asText(), mcp.get("versionId").asText(),
-                "仅供运行时使用的正文", "127.0.0.1")) assertFalse(context.contains(secret));
-        var plan = JSON.readTree(context).at("/draft/execution/members");
+        for (var secret : List.of("仅供运行时使用的正文", "127.0.0.1"))
+            assertFalse(approved.toString().contains(secret));
+        var plan = approved.at("/draft/execution/members");
         assertEquals(skillRef, plan.at("/0/skillVersionIds/0").asText());
         assertEquals(mcpRef, plan.at("/" + delivery + "/mcpConnectionIds/0").asText());
         assertEquals(model, approved.at("/draft/execution/members/0/deploymentId").asText());

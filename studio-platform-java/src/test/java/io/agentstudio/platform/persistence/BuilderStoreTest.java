@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import io.agentstudio.platform.commons.logging.JdbcTiming;
 import io.agentstudio.platform.context.WorkspacePrincipal;
 import io.agentstudio.platform.fixtures.ProjectionFixture;
 import io.agentstudio.platform.persistence.ConfigurationStore.Failure;
@@ -70,6 +71,221 @@ class BuilderStoreTest {
             throws Exception {
         return store.begin(
                 OWNER, id, revision, key, hash(key), revision == 0 ? "start" : "message");
+    }
+
+    @Test
+    void activityDetailsUseTheSelectedReceiptAndNeverProjectAnotherTurn() throws Exception {
+        var db = database();
+        var store = new BuilderStore(db);
+        var id = UUID.randomUUID().toString();
+        var first = state(id, 1, "smart");
+        var turn = first.putArray("turns").addObject().put("state", "pending")
+                .put("input", "synthetic").put("reply", "synthetic");
+        turn.putArray("records").addObject().put("step", "reply")
+                .put("at", "2026-12-26T01:02:06Z").put("body", "synthetic");
+        var started = begin(store, id, 0, "start-op");
+        store.complete(OWNER, started, first, true);
+        var saved = store.begin(OWNER, id, 1, "edit-op", hash("edit-op"), "edit");
+        store.complete(OWNER, saved, first.deepCopy().put("revision", 2), false);
+        var service = new BuilderActivity(db);
+        var detail = service.read(OWNER, id, "start", started.startedAt());
+        assertEquals("pending", detail.path("result").asText());
+        assertEquals("reply", detail.at("/steps/0/step").asText());
+        assertFalse(detail.toString().contains("synthetic"));
+        assertFalse(detail.has("lastRequestKey"));
+        assertTrue(detail.hasNonNull("finishedAt"));
+        var edit = service.read(OWNER, id, "edit", saved.startedAt());
+        assertTrue(edit.path("steps").isEmpty());
+        assertFalse(edit.has("result"));
+        var failed = begin(store, id, 2, "failed-op");
+        store.failOperation(OWNER, failed, 503, "BUILDER_RUNTIME_UNAVAILABLE");
+        var failure = service.read(OWNER, id, "message", failed.startedAt());
+        assertEquals("failed", failure.path("status").asText());
+        assertTrue(failure.path("steps").isEmpty());
+        for (var other : List.of(new WorkspacePrincipal("org", "space", "another"),
+                new WorkspacePrincipal("org", "another", "user"), new WorkspacePrincipal("other", "space", "user"))) {
+            error(404, "BUILDER_ACTIVITY_NOT_FOUND", () -> service.read(other, id, "start", started.startedAt()));
+        }
+        error(404, "BUILDER_ACTIVITY_NOT_FOUND", () -> service.read(OWNER, id, "start", started.startedAt() - 1));
+    }
+
+    @Test
+    void idleDispatchPersistsAndReservesWithoutReadingBackTheMessage() throws Exception {
+        var db = database();
+        var store = new BuilderStore(db);
+        String id = "immediate";
+        var first = JSON.createObjectNode().put("action", "start").put("input", "hello")
+                .put("builderDeploymentId", UUID.randomUUID().toString()).put("mode", "smart");
+        var next = JSON.createObjectNode().put("action", "message").put("input", "continue");
+        BuilderStore.Lease lease;
+        try (var timing = JdbcTiming.begin()) {
+            lease = store.claim(OWNER, id, 0, "qb-first", hash("first"), first);
+            assertEquals(4, timing.statements());
+        }
+        var restored = new BuilderStore(db);
+        var snapshot = restored.snapshot(OWNER, id);
+        assertEquals("qb-first", snapshot.at("/queue/runningKey").asText());
+        assertEquals("hello", snapshot.at("/queue/items/0/input").asText());
+        assertEquals(first.get("builderDeploymentId"), snapshot.get("builderDeploymentId"));
+        error(409, "BUILDER_OPERATION_IN_PROGRESS", () ->
+                restored.claim(OWNER, id, 0, "qb-first", hash("first"), first));
+        error(409, "IDEMPOTENCY_CONFLICT", () ->
+                restored.claim(OWNER, "other", 0, "qb-first", hash("first"), first));
+        error(404, "BUILDER_SESSION_NOT_FOUND", () -> restored.snapshot(OWNER, "other"));
+        var saved = state(id, 1, "smart");
+        store.complete(OWNER, lease, saved, true);
+        assertEquals(saved, restored.claim(OWNER, id, 0, "qb-first", hash("first"), first).replay());
+        error(409, "IDEMPOTENCY_CONFLICT", () ->
+                restored.claim(OWNER, id, 0, "qb-first", hash("changed"), first));
+        try (var timing = JdbcTiming.begin()) {
+            lease = restored.claim(OWNER, id, 1, "qb-next", hash("next"), next);
+            assertEquals(7, timing.statements());
+        }
+        assertEquals(saved, lease.state());
+        store.enqueue(OWNER, id, "later", next);
+        store.failOperation(OWNER, lease, 503, "BUILDER_RUNTIME_UNAVAILABLE");
+        error(409, "BUILDER_QUEUE_CHANGED", () ->
+                restored.claim(OWNER, id, 1, "qb-skip", hash("skip"), next));
+        var queue = restored.snapshot(OWNER, id).at("/queue/items");
+        assertEquals(2, queue.size());
+        assertEquals("failed", queue.at("/0/state").asText());
+        assertEquals("later", queue.at("/1/id").asText());
+    }
+
+    @Test
+    void queuedSendsStayWithinTheAdmissionBudget() throws Exception {
+        var db = database();
+        var store = new BuilderStore(db);
+        String id = "admission";
+        var first = JSON.createObjectNode().put("action", "start").put("input", "hello")
+                .put("builderDeploymentId", UUID.randomUUID().toString()).put("mode", "smart");
+        var next = JSON.createObjectNode().put("action", "message").put("input", "continue");
+        BuilderStore.Lease lease;
+        int initial, continued;
+        try (var timing = JdbcTiming.begin()) {
+            store.enqueue(OWNER, id, "one", first);
+            lease = store.claim(OWNER, id, 0, "qb-one", hash("one"));
+            initial = timing.statements();
+        }
+        assertEquals(first, lease.queuedCommand());
+        var saved = state(id, 1, "smart");
+        store.complete(OWNER, lease, saved, true);
+        try (var timing = JdbcTiming.begin()) {
+            store.enqueue(OWNER, id, "two", next);
+            lease = new BuilderStore(db).claim(OWNER, id, 1, "qb-two", hash("two"));
+            continued = timing.statements();
+        }
+        assertEquals(next, lease.queuedCommand());
+        assertEquals(saved, lease.state());
+        assertAll(
+                () -> assertTrue(initial > 0 && initial <= 8, "first admission SQL: " + initial),
+                () -> assertTrue(continued > 0 && continued <= 9, "next admission SQL: " + continued));
+    }
+
+    @Test
+    void queueKeepsIdempotencyAcrossFullAndNewSessions() throws Exception {
+        var store = new BuilderStore(database());
+        var first = JSON.createObjectNode().put("action", "start").put("input", "first");
+        var message = JSON.createObjectNode().put("action", "message").put("input", "next");
+        store.enqueue(OWNER, "full", "first", first);
+        for (int i = 1; i < 20; i++) store.enqueue(OWNER, "full", "m" + i, message);
+        store.enqueue(OWNER, "full", "first", first);
+        store.enqueue(OWNER, "full", "m1", message);
+        error(409, "BUILDER_QUEUE_FULL", () -> store.enqueue(OWNER, "full", "more", message));
+        error(409, "IDEMPOTENCY_CONFLICT", () ->
+                store.enqueue(OWNER, "full", "m1", message.deepCopy().put("input", "changed")));
+        error(409, "IDEMPOTENCY_CONFLICT", () -> store.enqueue(OWNER, "different", "first", first));
+        error(404, "BUILDER_SESSION_NOT_FOUND", () -> store.snapshot(OWNER, "different"));
+        assertEquals(20, store.snapshot(OWNER, "full").at("/queue/items").size());
+        store.enqueue(OWNER, "different", "another", first);
+        var lease = store.claim(OWNER, "full", 0, "qb-first", hash("first"));
+        error(409, "IDEMPOTENCY_CONFLICT", () ->
+                store.claim(OWNER, "different", 0, "qb-first", hash("first")));
+        assertEquals(first, lease.queuedCommand());
+    }
+
+    @Test
+    void queueSurvivesReloadAndOnlyTheHeadCanBeClaimed() throws Exception {
+        var db = database();
+        var store = new BuilderStore(db);
+        String id = "one";
+        var first =
+                JSON.createObjectNode()
+                        .put("action", "start")
+                        .put("input", "first")
+                        .put("mode", "smart")
+                        .put("builderDeploymentId", UUID.randomUUID().toString());
+        var next = JSON.createObjectNode().put("action", "message").put("input", "next");
+        next.putArray("attachments")
+                .addObject()
+                .put("name", "a.txt")
+                .put("contentBase64", "c2VjcmV0");
+        store.enqueue(OWNER, id, "a", first);
+        store.enqueue(OWNER, id, "b", next);
+        var reopened = new BuilderStore(db);
+        var snapshot = reopened.snapshot(OWNER, id);
+        assertEquals(0, snapshot.path("revision").asInt(-1));
+        assertEquals(2, snapshot.at("/queue/items").size());
+        assertEquals("smart", snapshot.path("mode").asText());
+        assertEquals(first.get("builderDeploymentId"), snapshot.get("builderDeploymentId"));
+        assertEquals("next", snapshot.at("/queue/items/1/input").asText());
+        assertEquals("a.txt", snapshot.at("/queue/items/1/attachmentNames/0").asText());
+        assertFalse(snapshot.toString().contains("c2VjcmV0"));
+        assertEquals(1, reopened.queuedSessions(OWNER, 1, 12).items().size());
+        error(
+                404,
+                "BUILDER_SESSION_NOT_FOUND",
+                () -> store.snapshot(new WorkspacePrincipal("org", "space", "another"), id));
+        error(409, "BUILDER_QUEUE_CHANGED", () -> reopened.claim(OWNER, id, 0, "qb-b", hash("b")));
+        var lease = reopened.claim(OWNER, id, 0, "qb-a", hash("a"));
+        error(
+                409,
+                "BUILDER_OPERATION_IN_PROGRESS",
+                () -> store.claim(OWNER, id, 0, "qb-a", hash("a")));
+        error(409, "BUILDER_OPERATION_IN_PROGRESS", () -> store.removeQueued(OWNER, id, "a"));
+        store.complete(OWNER, lease, state(id, 1, "smart"), true);
+        store.enqueue(OWNER, id, "a", first);
+        assertEquals(1, store.snapshot(OWNER, id).at("/queue/items").size());
+        assertNotNull(store.claim(OWNER, id, 0, "qb-a", hash("a")).replay());
+        var follow = store.claim(OWNER, id, 1, "qb-b", hash("b"));
+        assertEquals(next, follow.queuedCommand());
+        store.failOperation(OWNER, follow, 400, "BUILDER_MODEL_FAILED");
+        assertEquals("failed", reopened.snapshot(OWNER, id).at("/queue/items/0/state").asText());
+        store.enqueue(OWNER, id, "c", next);
+        error(409, "BUILDER_QUEUE_CHANGED", () -> store.claim(OWNER, id, 1, "qb-c", hash("c")));
+        store.retryQueued(OWNER, id, "b", "d");
+        store.retryQueued(OWNER, id, "b", "d");
+        store.removeQueued(OWNER, id, "c");
+        store.removeQueued(OWNER, id, "c");
+        var retry = store.claim(OWNER, id, 1, "qb-d", hash("d"));
+        assertEquals(next, retry.queuedCommand());
+        store.complete(OWNER, retry, state(id, 2, "smart"), false);
+        assertEquals(0, store.queuedSessions(OWNER, 1, 12).items().size());
+        assertEquals(0, reopened.snapshot(OWNER, id).at("/queue/items").size());
+    }
+
+    @Test
+    void queuePagesHaveStableOrderingAndAreScopedToTheirOwner() throws Exception {
+        var db = database();
+        var store = new BuilderStore(db);
+        var body = JSON.createObjectNode().put("action", "start").put("input", "first");
+        for (String key : List.of("b", "a", "c")) store.enqueue(OWNER, key, key, body);
+        var other = new WorkspacePrincipal("org", "other", "user");
+        store.enqueue(other, "d", "d", body);
+        db.tx(
+                c -> {
+                    Jdbc.update(c, "UPDATE studio_builder_operation_view SET created_at=42");
+                    return null;
+                });
+        var first = store.queuedSessions(OWNER, 1, 2);
+        assertEquals(2, first.items().size());
+        assertEquals("a", first.items().at("/0/id").asText());
+        assertTrue(first.hasNext());
+        var last = store.queuedSessions(OWNER, 2, 2);
+        assertEquals(1, last.items().size());
+        assertEquals("c", last.items().at("/0/id").asText());
+        assertFalse(last.hasNext());
+        assertEquals("d", store.queuedSessions(other, 1, 2).items().at("/0/id").asText());
     }
 
     @Test

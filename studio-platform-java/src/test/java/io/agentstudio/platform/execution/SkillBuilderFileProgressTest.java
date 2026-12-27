@@ -17,6 +17,96 @@ import org.junit.jupiter.api.Test;
 import java.util.HashMap;
 
 class SkillBuilderFileProgressTest {
+    private static final String LOAD_SKILL = "load_skill_through_path";
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void onlyObservedBuiltinCallsCountOnceWithoutGrantingFileAccess(boolean scoped) {
+        var progress = JSON.createArrayNode();
+        var records = new BuilderRunRecords(progress::add);
+        records.allowBuiltinSkillRead();
+        if (scoped) records.scopedRuntime(false);
+        else records.runtime();
+        records.submitted();
+        assertFalse(records.fileAccess());
+        var events = JSON.createArrayNode();
+        events.addObject().put("seq", 1).put("type", "session.run_started").putObject("payload").put("run_id", "run");
+        events.addObject().put("seq", 2).put("type", scoped ? "tool.call" : "agent.tool_use")
+                .put("sessionId", "session").putObject("payload").put("run_id", "run")
+                .put(scoped ? "toolName" : "name", LOAD_SKILL).put("toolCallId", "private-id")
+                .put("arguments", "private input");
+        records.observe("session", "run", events);
+        assertEquals("load_skill", progress.at("/2/step").asText());
+        assertEquals(2, progress.get(2).size());
+        var result = events.addObject().put("seq", 3).put("type", scoped ? "tool.result" : "agent.tool_result")
+                .putObject("payload").put("toolCallId", "private-id").put("output", "private output");
+        if (scoped) result.put("toolName", LOAD_SKILL).put("isError", true);
+        events.addObject().put("seq", 4).put("type", "tool.call").putObject("payload")
+                .put("toolName", LOAD_SKILL).put("toolCallId", "another");
+        events.addObject().put("seq", 5).put("type", "agent.message").putObject("payload")
+                .putArray("generatedFiles").add("private file");
+        records.observe("session", "run", events);
+        records.observe("session", "run", events);
+        assertEquals(3, progress.size());
+        records.reply();
+        if (scoped) records.sandboxClosed();
+        var answer = JSON.createObjectNode();
+        records.validated(answer);
+        assertEquals(JSON.createArrayNode().add(LOAD_SKILL), answer.get("tools"));
+        assertEquals(progress, answer.get("records"));
+        assertFalse(answer.has("generatedFiles"));
+        assertFalse(answer.has("attachments"));
+        assertFalse(answer.toString().contains("private"));
+    }
+
+    @Test
+    void builtinReadRejectsUnrelatedEventsAndDoesNotInferCallsFromResults() {
+        var progress = JSON.createArrayNode();
+        var records = new BuilderRunRecords(progress::add);
+        records.allowBuiltinSkillRead();
+        records.runtime();
+        var events = JSON.createArrayNode();
+        events.addObject().put("seq", 1).put("type", "session.run_started").putObject("payload").put("run_id", "run");
+        var event = events.addObject().put("seq", 2).put("type", "agent.tool_result");
+        var payload = event.putObject("payload").put("toolCallId", "unknown");
+        assertThrows(Failure.class, () -> records.observe("session", "run", events));
+        payload.put("name", LOAD_SKILL);
+        records.observe("session", "run", events);
+        event.put("type", "agent.tool_use").put("source", "child");
+        assertThrows(Failure.class, () -> records.observe("session", "run", events));
+        event.remove("source");
+        payload.put("session_id", "another");
+        assertThrows(Failure.class, () -> records.observe("session", "run", events));
+        payload.remove("session_id");
+        event.put("runId", "another");
+        assertThrows(Failure.class, () -> records.observe("session", "run", events));
+        assertEquals(1, progress.size());
+        records.reply();
+        var answer = JSON.createObjectNode();
+        records.validated(answer);
+        assertTrue(answer.path("tools").isEmpty());
+    }
+
+    @Test
+    void onlyTheSkillBuilderMayReadBuiltinsAndThisNeverEnablesOtherTools() {
+        var events = JSON.createArrayNode();
+        events.addObject().put("seq", 1).put("type", "session.run_started").putObject("payload").put("run_id", "run");
+        var tool = events.addObject().put("seq", 2).put("type", "tool.call").putObject("payload")
+                .put("toolName", LOAD_SKILL);
+        var home = new BuilderRunRecords(null);
+        home.files(id(), JSON.createArrayNode());
+        home.scopedRuntime(false);
+        assertThrows(Failure.class, () -> home.observe("session", "run", events));
+        var skill = new BuilderRunRecords(null);
+        skill.allowBuiltinSkillRead();
+        skill.scopedRuntime(true);
+        for (String name : new String[]{"studio_read_text", "studio_write_text", "python", "other"}) {
+            tool.put("toolName", name);
+            assertEquals("BUILDER_UNEXPECTED_TOOL_ACTIVITY", assertThrows(Failure.class,
+                    () -> skill.observe("session", "run", events)).getMessage());
+        }
+    }
+
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
     void fileProgressIsBasedOnRealWritesAndReplayedPollsNeverDuplicateIt(boolean export) throws Exception {

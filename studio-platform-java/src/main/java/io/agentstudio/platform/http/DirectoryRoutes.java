@@ -3,6 +3,7 @@ package io.agentstudio.platform.http;
 import static io.agentstudio.platform.persistence.Jdbc.fail;
 import static io.agentstudio.platform.transport.HttpApi.ok;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.sun.net.httpserver.HttpExchange;
 
 import io.agentstudio.platform.applications.AgentApplicationsApi;
@@ -20,7 +21,10 @@ import io.agentstudio.platform.transport.HttpApi;
 import io.agentstudio.platform.transport.HttpApi.Result;
 import io.agentstudio.platform.validation.RequestFields;
 
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Scope-aware reads perform authorization in the same query as their page data. */
 public record DirectoryRoutes(
@@ -49,21 +53,17 @@ public record DirectoryRoutes(
             x.getResponseHeaders().set("Cache-Control", "private, no-store");
             return mobileExperience.directory(WorkspaceScope.session(session), query);
         }
+        if (path.equals("/agent-resources")) {
+            x.getResponseHeaders().set("Cache-Control", "private, no-store");
+            return ok(Map.of("items", activeAgentResources(WorkspaceScope.session(session))));
+        }
         String kind =
-                switch (path) {
-                    case "/agent-resources" -> "agent-resource";
-                    case "/studio/design-documents" ->
-                            designDocuments == null
-                                    ? null
-                                    : DesignDocumentsApi.KINDS.get(
-                                            query.getOrDefault("kind", "mobile_home"));
-                    default -> null;
-                };
+                path.equals("/studio/design-documents") && designDocuments != null
+                        ? DesignDocumentsApi.KINDS.get(query.getOrDefault("kind", "mobile_home"))
+                        : null;
         if (kind != null) {
             var items = resources.privateLists(WorkspaceScope.session(session), kind).get(kind);
-            if (path.equals("/studio/design-documents"))
-                return ok(Map.of("items", items.stream().map(designDocuments::record).toList()));
-            return ok(path.equals("/agent-resources") ? Map.of("items", items) : items);
+            return ok(Map.of("items", items.stream().map(designDocuments::record).toList()));
         }
         if (agentApplications != null && path.equals("/agent-applications"))
             return ok(
@@ -112,6 +112,42 @@ public record DirectoryRoutes(
             return mcpWorkspaces.directory(x, WorkspaceScope.session(session));
 
         return null;
+    }
+
+    List<JsonNode> activeAgentResources(WorkspaceScope scope) throws Exception {
+        if (mcpWorkspaces == null && skillWorkspaces == null) {
+            return resources.privateLists(scope, "agent-resource").get("agent-resource");
+        }
+        var lists =
+                resources.privateLists(scope, "agent-resource", "mcp-workspace", "skill-workspace");
+        Set<String> activeMcpIds = new HashSet<>();
+        if (mcpWorkspaces != null) {
+            for (var ws : lists.getOrDefault("mcp-workspace", List.of())) {
+                String resId = ws.path("publication").path("resourceId").asText("");
+                if (!resId.isBlank()) activeMcpIds.add(resId);
+            }
+        }
+        Set<String> activeSkillIds = new HashSet<>();
+        if (skillWorkspaces != null) {
+            for (var ws : lists.getOrDefault("skill-workspace", List.of())) {
+                String skillId = ws.path("skillId").asText("");
+                if (!skillId.isBlank()) activeSkillIds.add(skillId);
+            }
+        }
+        return lists.getOrDefault("agent-resource", List.of()).stream()
+                .filter(
+                        item -> {
+                            String type = item.path("type").asText("");
+                            String id = item.path("id").asText("");
+                            if ("mcp".equals(type) && mcpWorkspaces != null) {
+                                return activeMcpIds.contains(id);
+                            }
+                            if ("skill".equals(type) && skillWorkspaces != null) {
+                                return activeSkillIds.contains(id);
+                            }
+                            return true;
+                        })
+                .toList();
     }
 
     Result handleAuthenticated(HttpExchange x, Accounts.Actor actor) throws Exception {

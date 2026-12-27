@@ -19,55 +19,6 @@ import java.util.*;
 class AgentBuilderTest {
     private final String model = UUID.randomUUID().toString();
     private final String version = UUID.randomUUID().toString();
-    private final BuilderCatalog catalog =
-            new BuilderCatalog(
-                    Map.of(
-                            "provider", List.of(node(Map.of("id", "p", "baseUrl", "PRIVATE", "protocol", "openai"))),
-                            "credential",
-                                    List.of(
-                                            node(
-                                                    Map.of(
-                                                            "id",
-                                                            "c",
-                                                            "providerId",
-                                                            "p",
-                                                            "enabled",
-                                                            true,
-                                                            "ciphertext",
-                                                            "PRIVATE"))),
-                            "deployment",
-                                    List.of(
-                                            node(
-                                                    Map.of(
-                                                            "id",
-                                                            model,
-                                                            "name",
-                                                            "Test",
-                                                            "providerId",
-                                                            "p",
-                                                            "credentialId",
-                                                            "c",
-                                                            "config",
-                                                            Map.of(
-                                                                    "model",
-                                                                    "gpt",
-                                                                    "capabilities",
-                                                                    Map.of(
-                                                                            "operations",
-                                                                            List.of("chat")))))),
-                            "agent-resource",
-                                    List.of(
-                                            node(
-                                                    Map.of(
-                                                            "versionId",
-                                                            version,
-                                                            "type",
-                                                            "skill",
-                                                            "name",
-                                                            "客服",
-                                                            "manifest",
-                                                            "PRIVATE")))));
-
     private ObjectNode fresh(String mode) {
         return AgentBuilderApi.start(
                 UUID.randomUUID().toString(),
@@ -77,7 +28,7 @@ class AgentBuilderTest {
     private void change(ObjectNode session, Object changes) {
         String text = node(Map.of("reply", "建议如下", "changes", changes)).toString();
         BuilderProposal.propose(
-                session, catalog, "客服", new BuilderRuntime.Result(text, "session", "run"));
+                session, "客服", new BuilderRuntime.Result(text, "session", "run"));
     }
 
     @Test
@@ -90,9 +41,9 @@ class AgentBuilderTest {
                         "name",
                         "客服",
                         "deploymentId",
-                        "model1",
+                        model,
                         "skillVersionIds",
-                        List.of("skill2"));
+                        List.of(version));
         for (var s : List.of(smart, step, auto)) change(s, changes);
         assertEquals(model, smart.at("/draft/deploymentId").asText());
         assertEquals(version, smart.at("/pending/skillVersionIds/0").asText());
@@ -114,20 +65,18 @@ class AgentBuilderTest {
         assertEquals("手动编辑", auto.at("/draft/systemPrompt").asText());
         change(auto, Map.of());
         assertEquals("answered", auto.at("/turns/2/state").asText());
-        String prompt = BuilderProposal.context(auto, catalog, "追问");
-        for (var secret : List.of("PRIVATE", model, version)) assertFalse(prompt.contains(secret));
     }
 
     @Test
-    void supervisorProposalResolvesOnlyCatalogModelsAndRequiresAVisibleMembershipChange()
+    void supervisorProposalPreservesDeploymentIdsAndRequiresAVisibleMembershipChange()
             throws Exception {
         var session = fresh("smart");
         var execution = (ObjectNode) JSON.readTree("""
                 {"collaboration":"supervisor","leader":"","members":[
                   {"id":"orders","name":"订单","role":"核对订单","deploymentId":""},
-                  {"id":"delivery","name":"配送","role":"核对运单","deploymentId":"model1"}
+                  {"id":"delivery","name":"配送","role":"核对运单","deploymentId":"%s"}
                 ]}
-                """);
+                """.formatted(model));
         change(session, Map.of("execution", execution));
         assertEquals("single", session.at("/draft/execution/collaboration").asText());
         assertEquals("", session.at("/pending/execution/members/0/deploymentId").asText());
@@ -135,9 +84,6 @@ class AgentBuilderTest {
         BuilderProposal.decide(session, "approve");
         var current = session.at("/draft/execution");
         assertEquals("supervisor", current.path("collaboration").asText());
-        var context = BuilderProposal.context(session, catalog, "追加成员");
-        assertFalse(context.contains(model));
-        assertEquals(execution.path("members"), JSON.readTree(context).at("/draft/execution/members"));
         change(session, Map.of("execution", Map.of("mode", "plan")));
         assertEquals(current.get("members"), session.at("/pending/execution/members"));
         BuilderProposal.decide(session, "reject");
@@ -153,7 +99,7 @@ class AgentBuilderTest {
     }
 
     @Test
-    void untrustedPlansCannotApproveOrSelectForeignResources() {
+    void untrustedPlansCannotApproveOrSupplyAliases() {
         for (var raw :
                 List.of(
                         "{\"reply\":\"a\",\"changes\":{},\"action\":\"save\"}",
@@ -166,10 +112,17 @@ class AgentBuilderTest {
                 List.of(
                         Map.of("mode", "auto"),
                         Map.of("deploymentId", "model2"),
+                        Map.of("memoryResourceIds", List.of("memory1")),
                         Map.of("skillVersionIds", List.of("memory1")),
+                        Map.of("a2uiCardIds", List.of("skill2")),
                         Map.of("mcpConnectionIds", List.of("skill2")))) {
             assertThrows(Failure.class, () -> change(fresh("auto"), changes));
         }
+        String prompt = BuilderProposal.systemPrompt();
+        assertTrue(prompt.contains("agent-builder-workflow"));
+        assertTrue(prompt.contains("a2uiEnabled"));
+        assertTrue(prompt.contains("a2uiCardIds"));
+        assertFalse(prompt.contains("memoryResourceIds"));
     }
 
     @Test

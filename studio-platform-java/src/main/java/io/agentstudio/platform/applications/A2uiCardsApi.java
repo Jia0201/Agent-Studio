@@ -7,6 +7,9 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpExchange;
 
+import io.agentstudio.platform.execution.BuilderRunRecords;
+import io.agentstudio.platform.execution.BuiltinAgent;
+import io.agentstudio.platform.execution.ExecutionLinks;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.identity.Passwords;
 import io.agentstudio.platform.persistence.ConfigurationSecrets;
@@ -57,11 +60,34 @@ public final class A2uiCardsApi {
     private static final Pattern HEX_COLOR = Pattern.compile("^#[0-9a-fA-F]{6}$");
 
     final Resources resources;
-    final SkillBuilderModel model;
+    private final CardDesignGateway designer;
 
-    public A2uiCardsApi(Resources resources, SkillBuilderModel model) {
+    record DesignTurn(String key, String conversationId) {}
+
+    @FunctionalInterface
+    interface CardDesignGateway {
+        String generate(Accounts.Actor actor, String deployment, String prompt, String context,
+                DesignTurn turn, ObjectNode evidence)
+                throws Exception;
+    }
+
+    public A2uiCardsApi(Resources resources, ExecutionLinks execution, boolean sandboxRequired) {
+        this(resources, (actor, deployment, prompt, context, turn, evidence) -> {
+            if (sandboxRequired && (execution == null || !execution.isolatedSessions()))
+                throw fail(503, "BUILDER_SESSION_SANDBOX_UNAVAILABLE");
+            if (execution == null) throw fail(503, "BUILDER_RUNTIME_UNAVAILABLE");
+            // BuilderRuntime checks the gateway and resolves the actor's available chat model once.
+            var records = BuilderRunRecords.forCard(null).conversation(turn.conversationId());
+            var result = execution.builderRuntime(resources)
+                    .generateCard(actor, deployment, prompt, context, turn.key(), records);
+            records.validated(evidence);
+            return result.text();
+        });
+    }
+
+    A2uiCardsApi(Resources resources, CardDesignGateway designer) {
         this.resources = Objects.requireNonNull(resources);
-        this.model = model;
+        this.designer = Objects.requireNonNull(designer);
     }
 
     public HttpApi.Result handle(HttpExchange x, Accounts.Actor a) throws Exception {
@@ -400,10 +426,14 @@ public final class A2uiCardsApi {
     }
 
     public static String systemPrompt() {
-        return A2uiCardDesigner.PROMPT;
+        return BuiltinAgent.CARD.catalog().compiledPrompt(A2uiCardDesigner.PROMPT);
     }
 
-    private static List<String> allowedComponents(JsonNode settings) {
+    static String runtimePrompt(List<String> allowed) {
+        return systemPrompt() + "\n当前空间仅允许以下组件：" + String.join(", ", allowed);
+    }
+
+    static List<String> allowedComponents(JsonNode settings) {
         var allowed = new ArrayList<String>();
         for (var item : settings.path("allowedComponents")) {
             if (!ALL_BASIC_COMPONENTS.contains(item.asText())) throw fail(400, "UNKNOWN_A2UI_COMPONENT");
@@ -414,17 +444,20 @@ public final class A2uiCardsApi {
     }
 
     public ObjectNode generateCard(Accounts.Actor a, String key, JsonNode input) throws Exception {
-        if (model == null) throw fail(503, "BUILDER_RUNTIME_UNAVAILABLE");
         var receipt = new A2uiGenerationReceipt(resources, a, key);
         var original = A2uiCardDesigner.validateRequest(input);
         return receipt.once(input, () -> {
             var settings = getSettings(a).path("settings");
             var allowed = allowedComponents(settings);
-            String prompt = systemPrompt() + "\n当前空间仅允许以下组件：" + String.join(", ", allowed);
-            var answer = model.createCard(a, input.path("deploymentId").asText(), prompt,
-                    A2uiCardDesigner.context(input, settings),
-                    RequestFields.versionId(a, "a2ui-design/" + key, input));
-            return A2uiCardDesigner.answer(answer, original, input.path("design"), allowed);
+            String prompt = runtimePrompt(allowed);
+            var evidence = ConfigurationStore.JSON.createObjectNode();
+            var turn = new DesignTurn(RequestFields.versionId(a, "a2ui-design/" + key, input),
+                    input.path("conversationId").textValue());
+            var answer = designer.generate(a, input.path("deploymentId").asText(), prompt,
+                    A2uiCardDesigner.context(input, settings), turn, evidence);
+            var result = A2uiCardDesigner.answer(answer, original, input.path("design"), allowed);
+            if (!evidence.path("agentSteps").isEmpty()) result.set("agentSteps", evidence.get("agentSteps"));
+            return result;
         });
     }
 }

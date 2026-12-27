@@ -14,7 +14,8 @@ import java.util.List;
 public final class SnapshotStorage {
     private static final String SEALED = "_studioSealedHeaders";
     private static final List<String> DOCUMENTS =
-            List.of(CompiledTeamDefinition.FILE, CompiledTeamDefinition.MODEL_ROLES, "studio/fixed-memory.json",
+            List.of(CompiledTeamDefinition.FILE, CompiledTeamDefinition.MODEL_ROLES, CompiledTeamDefinition.COMPLETION,
+                    "studio/fixed-memory.json",
                     "studio/harnessCompaction.json", "studio/adkCompaction.json", "studio/piCompaction.json");
 
     private SnapshotStorage() {}

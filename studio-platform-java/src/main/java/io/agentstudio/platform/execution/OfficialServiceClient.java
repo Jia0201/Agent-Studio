@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import io.agentstudio.platform.compilation.CompiledTeamDefinition;
+import io.agentstudio.contracts.GatewayTurnProtocol;
+import io.agentstudio.platform.config.GatewaySocketSettings;
 import io.agentstudio.platform.config.ServiceOrigins;
 import io.agentstudio.platform.config.SessionMode;
 import io.agentstudio.platform.context.WorkspacePrincipal;
@@ -17,9 +19,7 @@ import java.net.http.*;
 import java.nio.file.*;
 import java.time.Duration;
 import java.util.*;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /** Transport to the complete official Service. There is no local Agent execution fallback. */
@@ -30,6 +30,7 @@ public final class OfficialServiceClient {
 
     boolean isolated() { return origins.isolatedSessions(); }
     boolean scoped() { return scoped; }
+    boolean scopedGatewayConfigured() { return scoped && runtimeBase != null && internalToken != null; }
     SessionMode mode() { return origins.sessionMode(); }
 
     String managedBinding() {
@@ -50,6 +51,45 @@ public final class OfficialServiceClient {
     private final RuntimePreparationState.Locks provisionLocks =
             new RuntimePreparationState.Locks(128);
     private final RuntimePreparationState.Cache<Boolean> provisioned;
+
+    private GatewayTurns turns;
+
+    public OfficialServiceClient eventPort(int port) {
+        return eventSettings(GatewaySocketSettings.forPort(port));
+    }
+
+    public OfficialServiceClient eventSettings(GatewaySocketSettings settings) {
+        turns = new GatewayTurns(this, settings);
+        return this;
+    }
+
+    boolean pushesTurns() { return scoped && turns != null; }
+
+    GatewayTurnSocket connect(WorkspacePrincipal principal, JsonNode command, boolean submit, long deadline)
+            throws Exception {
+        if (!pushesTurns()) throw new ConfigurationStore.Failure(503, "STREAM_UNAVAILABLE");
+        if (!GatewayTurnProtocol.validCommand(command))
+            throw new GatewayTurns.Rejected(400, "INVALID_GATEWAY_TURN");
+        var identity = runtimeBuilder(principal, "/api/turns/ws");
+        if (submit) identity.header("Authorization", "Bearer " + bearer());
+        var socket = GatewayTurnSocket.open(http, identity.GET().build(), turns.settings(), command, deadline);
+        org.slf4j.LoggerFactory.getLogger(OfficialServiceClient.class)
+                .info("gateway_socket command={}", submit ? "submit" : "subscribe");
+        return socket;
+    }
+
+    JsonNode submitTurn(WorkspacePrincipal principal, String chatId, JsonNode turn) throws Exception {
+        if (!chatId.matches("[A-Za-z0-9_-]{1,128}")) throw new IllegalArgumentException("Invalid chat");
+        // The platform bootstrap configures this port unconditionally. Do not downgrade
+        // a configured gateway to the legacy, standalone native transport.
+        if (turns != null) return turns.submit(principal, chatId, turn);
+        return request(principal, "POST", "/api/v1/chats/" + chatId + "/turns", turn);
+    }
+
+    TurnStream followTurn(WorkspacePrincipal owner, String session, String run, long after) {
+        if (turns == null) throw new ConfigurationStore.Failure(503, "STREAM_UNAVAILABLE");
+        return turns.follow(owner, session, run, after);
+    }
 
     public OfficialServiceClient dynamicScopes(String tenant) {
         if (tenant == null || !tenant.matches("[A-Za-z0-9_-]{1,128}"))
@@ -204,23 +244,6 @@ public final class OfficialServiceClient {
                                         + scope.path("officialNamespace").asText());
     }
 
-    /** Subscribe in the authenticated data-plane namespace of a fresh private builder chat. */
-    CompletableFuture<?> builderPreviews(
-            WorkspacePrincipal owner, String sessionId, Consumer<byte[]> receiver) throws Exception {
-        var request = runtimeBuilder(owner, "/api/sessions/" + sessionId
-                        + "/events/stream?after=0&event_deltas=agent.message")
-                .timeout(Duration.ofSeconds(90))
-                .header("Accept", "text/event-stream")
-                .GET()
-                .build();
-        return http.sendAsync(request, info -> {
-            var type = info.headers().firstValue("Content-Type").orElse("").split(";", 2)[0];
-            if (info.statusCode() != 200 || !type.strip().equalsIgnoreCase("text/event-stream"))
-                throw new IllegalStateException("BUILDER_PREVIEW_UNAVAILABLE");
-            return HttpResponse.BodySubscribers.ofByteArrayConsumer(bytes -> bytes.ifPresent(receiver));
-        });
-    }
-
     JsonNode runtimeHistory(WorkspacePrincipal principal, String sessionId, String after)
             throws Exception {
         return runtimeHistory(principal, sessionId, after, false);
@@ -228,8 +251,14 @@ public final class OfficialServiceClient {
 
     JsonNode runtimeHistory(WorkspacePrincipal principal, String sessionId, String after, boolean replyPreview)
             throws Exception {
+        return runtimeHistory(principal, sessionId, after, replyPreview, null);
+    }
+
+    JsonNode runtimeHistory(WorkspacePrincipal principal, String sessionId, String after,
+            boolean replyPreview, String debugRun) throws Exception {
         String path = "/api/sessions/" + sessionId + "/events?after=";
-        String options = replyPreview ? "&reply_preview=true" : "";
+        String options = (replyPreview ? "&reply_preview=true" : "") +
+                (debugRun == null ? "" : "&debug_run=" + java.util.UUID.fromString(debugRun));
         if (!scoped) return runtimeRequest(principal, "GET", path + after + options, null);
         if (!mode().scopedId(sessionId))
             throw new ConfigurationStore.Failure(409, "SANDBOX_SESSION_MODE_MISMATCH");
@@ -315,6 +344,11 @@ public final class OfficialServiceClient {
 
     JsonNode request(WorkspacePrincipal principal, String method, String path, JsonNode body,
             ApplicationRuntime runtime, String registrationEpoch) throws Exception {
+        return request(principal, method, path, body, runtime, registrationEpoch, null);
+    }
+
+    JsonNode request(WorkspacePrincipal principal, String method, String path, JsonNode body,
+            ApplicationRuntime runtime, String registrationEpoch, BuiltinAgent builtin) throws Exception {
         var scope = scope(principal);
         String target = scopedPath(path, scope, body);
         if (externalCredentials == null) provision(scope);
@@ -330,16 +364,22 @@ public final class OfficialServiceClient {
                 definition.remove("defaultEnvironmentId");
                 definition.putArray("defaultVaultIds");
             }
-            if (!definition.path("definitionFiles").isEmpty())
-                copied.set("definition", stageDefinition(principal, definition, runtime,
-                        copied.path("agentKey").asText().matches("studio-builder-[a-f0-9]{64}"), registrationEpoch));
+            boolean builder = copied.path("agentKey").asText().matches("studio-builder-[a-f0-9]{64}");
+            if (builder != (builtin != null) || (builder && !builtin.matchesCompiled(definition)))
+                throw new ConfigurationStore.Failure(422, "BUILDER_DEFINITION_MISMATCH");
+            if (builtin != null && builtin.inlineFiles()) {
+                if (!scoped) throw new ConfigurationStore.Failure(503, "AGENT_GATEWAY_UNAVAILABLE");
+                definition.set("definitionFiles", builtin.registrationFiles(definition));
+                SkillRuntimeFiles.definitionBudget(definition);
+            } else if (!definition.path("definitionFiles").isEmpty())
+                copied.set("definition", stageDefinition(principal, definition, runtime, builder, registrationEpoch));
             body = copied;
         }
         boolean selecting = path.startsWith("/api/workspaces") || method.equals("POST")
                 && (path.equals("/api/v1/agents") || path.equals("/api/v1/chats"));
         var response = request(method, target, body, selecting ? runtime : null, principal);
         if ("POST".equals(method) && "/api/v1/agents".equals(path) && body != null
-                && body.path("agentKey").asText().startsWith("studio-builder-")) {
+                && builtin != null && !builtin.inlineFiles()) {
             for (String field : new String[]{"/definition/workspaceId", "/definition/workspaceBinding/version",
                     "/definition/workspaceBinding/digest"}) {
                 if (!body.at(field).equals(response.at(field)))
@@ -362,16 +402,29 @@ public final class OfficialServiceClient {
             var file = validatedFiles.next();
             if (!file.getValue().isTextual())
                 throw new ConfigurationStore.Failure(422, "SKILL_FILE_NOT_AUTHORIZED");
-            if (file.getKey().equals(BuilderRuntime.NO_MEMORY_FILE)) {
-                if (!builder || !"1".equals(file.getValue().textValue())
-                        || definition.path("definitionFiles").size() != 1
-                        || !definition.path("model").asText().matches("studio:[a-f0-9]{64}"))
+            if (file.getKey().equals(BuiltinAgent.NO_MEMORY_FILE)) {
+                if (!builder)
                     throw new ConfigurationStore.Failure(422, "BUILDER_DEFINITION_MISMATCH");
             } else if (file.getKey().equals(CompiledTeamDefinition.MODEL_ROLES)) {
                 if (mode() != SessionMode.EXECUTION || builder
                         || !new io.agentstudio.contracts.ContractValidator("model-roles.v1.schema.json")
                                 .valid(ConfigurationStore.JSON.readTree(file.getValue().textValue())))
                     throw new ConfigurationStore.Failure(422, "MODEL_ROLES_INVALID");
+            } else if (file.getKey().equals(CompiledTeamDefinition.COMPLETION)) {
+                // The compiler checks grants and the gateway revalidates the frozen lead's policy.
+                if (!scoped || builder || mode() != SessionMode.EXECUTION)
+                    throw new ConfigurationStore.Failure(422, "INVALID_COMPLETION_POLICY");
+                String raw = file.getValue().textValue();
+                if (raw.length() > 8192) throw new ConfigurationStore.Failure(422, "INVALID_COMPLETION_POLICY");
+                try {
+                    JsonNode policy = ConfigurationStore.JSON.reader()
+                            .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                            .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION).readTree(raw);
+                    if (policy == null || !policy.isObject() || policy.isEmpty())
+                        throw new ConfigurationStore.Failure(422, "INVALID_COMPLETION_POLICY");
+                } catch (IOException invalid) {
+                    throw new ConfigurationStore.Failure(422, "INVALID_COMPLETION_POLICY");
+                }
             } else if (file.getKey().equals("studio/harnessCompaction.json")
                     || file.getKey().equals("studio/adkCompaction.json")
                     || file.getKey().equals("studio/piCompaction.json")) {

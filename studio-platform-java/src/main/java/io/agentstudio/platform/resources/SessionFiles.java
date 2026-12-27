@@ -153,7 +153,7 @@ public final class SessionFiles {
 
     private Turn turn(Connection c, WorkspacePrincipal owner, String session, String run,
             boolean byPlatformId, boolean lock, ManagedTurn.Key nativeKey, boolean staging) throws Exception {
-        if (byPlatformId) uuid(session);
+        if (byPlatformId) RequestFields.experienceSession(session);
         else {
             uuid(run);
             if (nativeKey != null && !ManagedTurn.runtime(session)
@@ -192,7 +192,7 @@ public final class SessionFiles {
 
     private static Turn fileTurn(WorkspacePrincipal owner, String sessionId, String runtime, String run) {
         String scope = Passwords.digest(String.join("/", "agent-session-files", owner.tenantId(),
-                owner.workspaceId(), owner.userId(), uuid(sessionId), runtime, run));
+                owner.workspaceId(), owner.userId(), RequestFields.experienceSession(sessionId), runtime, run));
         return new Turn(owner.userId(), scope);
     }
 
@@ -247,7 +247,7 @@ public final class SessionFiles {
         });
     }
 
-    // Builder sessions own multiple independent official chats. Only a pending command can bind one.
+    // File grants belong to one pending operation and run even when the chat is retained.
     public ArrayNode beginBuilder(WorkspacePrincipal owner, String officialSession, String builderSessionId,
             String runId, ArrayNode files) throws Exception {
         uuid(builderSessionId);
@@ -356,6 +356,16 @@ public final class SessionFiles {
         return store(owner, officialSession, runId, INPUTS, attachments(files, scriptFiles));
     }
 
+    public void restrictOutputs(WorkspacePrincipal owner, String session, String run) throws Exception {
+        resources.db.tx(c -> {
+            var turn = turn(c, owner, session, run, false, true);
+            String digest = Passwords.digest("read-only");
+            if (record(c, turn, "read-only", digest) == null)
+                insert(c, turn, "read-only", digest, ready(JSON.getNodeFactory().booleanNode(true)));
+            return null;
+        });
+    }
+
     public ArrayNode save(WorkspacePrincipal owner, String officialSession, String runId,
             String operationId, JsonNode artifacts) throws Exception {
         return save(owner, officialSession, runId, operationId, artifacts, null);
@@ -406,7 +416,11 @@ public final class SessionFiles {
         String digest = Passwords.digest(json(index));
         var reservation = resources.db.tx(c -> {
             var turn = turn(c, owner, session, run, false, true, nativeKey, INPUTS.equals(key));
-            if (!key.equals(INPUTS)) record(c, turn, INPUTS, null);
+            if (!key.equals(INPUTS)) {
+                record(c, turn, INPUTS, null);
+                if (!files.isEmpty() && record(c, turn, "read-only", Passwords.digest("read-only")) != null)
+                    throw fail(403, "SESSION_FILE_WRITE_FORBIDDEN");
+            }
             var prior = record(c, turn, key, digest);
             if (prior != null) return new Reservation(turn, (ArrayNode) prior, true);
             if (!key.equals(INPUTS) && !files.isEmpty()) outputBudget(c, turn, files);

@@ -12,6 +12,8 @@ import io.agentstudio.platform.identity.Passwords;
 import io.agentstudio.platform.identity.WorkspaceScope;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 import io.agentstudio.platform.persistence.Jdbc;
+import io.agentstudio.platform.persistence.ResourceHeads;
+import io.agentstudio.platform.persistence.ToolReferences;
 import io.agentstudio.platform.transport.HttpApi;
 import io.agentstudio.platform.validation.DirectoryPageSize;
 import io.agentstudio.platform.validation.RequestFields;
@@ -745,13 +747,30 @@ public final class SkillWorkspaceApi {
         return saveRequest(a, id, doc, key, scope, hash);
     }
 
+    JsonNode delete(Accounts.Actor a, String id, long draft, long published, String key) throws Exception {
+        var input = ConfigurationStore.JSON.createObjectNode().put("draft", draft).put("published", published);
+        return new ResourceMutations(resources).once(a, "skills:delete:" + id, key, input, c -> {
+            ResourceHeads.requireSkillRevisions(c, a, draftId(id), id, draft, published);
+            if (published > 0) {
+                if (ToolReferences.inUse(c, a.principal(), id, "skills")) throw fail(409, "SKILL_IN_USE");
+                ToolReferences.retire(c, a.principal(), "agent-resource", id, published);
+                audit(c, a, "agent-resource.deleted", id);
+            }
+            if (draft > 0) {
+                ToolReferences.retire(c, a.principal(), KIND, draftId(id), draft);
+                audit(c, a, KIND + ".deleted", draftId(id));
+            }
+            return ConfigurationStore.JSON.createObjectNode().put("ok", true);
+        });
+    }
+
     static final String ELIGIBLE =
             "(r.kind='skill-workspace' OR (r.kind='agent-resource' AND sk.version_id IS NOT NULL"
                 + " AND NOT EXISTS (SELECT 1 FROM studio_res_item_view d JOIN studio_res_version_view dv"
                 + " ON dv.resource_id=d.id AND dv.revision=d.revision"
                 + " JOIN studio_skill_detail draft ON draft.version_id=dv.id"
-                + " WHERE d.kind='skill-workspace' AND d.tenant_id=r.tenant_id AND d.space_id=r.space_id"
-                + " AND d.owner_id=r.owner_id AND d.deleted=FALSE AND draft.skill_id=r.id)))";
+                + " WHERE d.kind='skill-workspace' AND d.deleted=FALSE AND d.tenant_id=r.tenant_id AND d.space_id=r.space_id"
+                + " AND d.owner_id=r.owner_id AND draft.skill_id=r.id)))";
 
     JsonNode list(Accounts.Actor a, int page, int pageSize, String search, String type)
             throws Exception {

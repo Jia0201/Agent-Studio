@@ -71,6 +71,55 @@ class AgentParameterSettingsTest {
     }
 
     @Test
+    void topKRequiresModelSupportAndPreservesZero() throws Exception {
+        var unsupported = create(gpt);
+        var first = member(unsupported);
+        first.putObject("parameterSettings").putObject("top_k").put("mode", "custom").put("value", 0);
+        assertEquals("PARAMETER_UNSUPPORTED",
+                assertThrows(ModelParameters.MemberFailure.class, () -> save(unsupported, first)).getMessage());
+
+        var supported = create(deploy("qwen", "qwen3.7-flash"));
+        var second = member(supported);
+        var topK = second.putObject("parameterSettings").putObject("top_k").put("mode", "custom");
+        topK.put("value", 1.5);
+        assertEquals("PARAMETER_TYPE",
+                assertThrows(ModelParameters.MemberFailure.class, () -> save(supported, second)).getMessage());
+        topK.put("value", 0);
+        assertEquals(0, effective(save(supported, second), 2).path("top_k").asInt(-1));
+    }
+
+    @Test
+    void responsesRouteRejectsTopKAndIgnoresAnObsoletePersonalDefault() throws Exception {
+        var model = (ObjectNode) fixture.resources.get(
+                fixture.actor, "deployment", deploy("qwen", "qwen3.7-flash"));
+        ((ObjectNode) model.at("/config/endpointConfig/chat")).put("adapter", "openai-responses");
+        var settings = JSON.createObjectNode();
+        settings.putObject("top_k").put("mode", "custom").put("value", 18);
+        model.putObject("personalDefaults").set("chat", settings);
+        assertFalse(ModelParameters.forMember(model, JSON.createObjectNode(), 1).has("top_k"));
+        assertEquals("PARAMETER_UNSUPPORTED", assertThrows(ModelParameters.MemberFailure.class,
+                () -> ModelParameters.forMember(model, settings, 1)).getMessage());
+    }
+
+    @Test
+    void memberInputLimitIsIndependentOfProviderParametersAndCannotExceedCapacity() throws Exception {
+        fixture.resources.updateModel(fixture.actor, gpt, node(Map.of("contextWindow", 2048)));
+        var agent = create(gpt);
+        var member = member(agent);
+        for (var value : JSON.readTree("[0,-1,1.5,null,\"1024\",2049,2147483648]")) {
+            member.set("maxInputTokens", value);
+            var failure = assertThrows(ModelParameters.MemberFailure.class, () -> save(agent, member));
+            assertEquals(0, failure.memberIndex());
+            assertEquals("最大输入 Token", failure.parameterLabel());
+        }
+        member.put("maxInputTokens", 2048);
+        var updated = save(agent, member);
+        assertEquals(2048, member(updated).path("maxInputTokens").asInt());
+        assertFalse(member(agent).has("maxInputTokens"));
+        assertTrue(effective(updated, 2).isEmpty());
+    }
+
+    @Test
     void createsAndSavesSolWithNoOverrides() throws Exception {
         var agent = create(gpt);
         var saved = save(agent, member(agent).put("systemPrompt", "编辑后"));

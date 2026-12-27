@@ -141,6 +141,8 @@ class ObservabilityApiTest {
                 405, assertThrows(Failure.class, () -> api.read("POST", TRACES, MEMBER)).status);
         for (String path :
                 List.of(
+                        "/v1/agents?q=support&limit=12&offset=0",
+                        "/v1/calls?agent_id=abc&offset=12&limit=12&status=ok",
                         "/v1/traces",
                         "/v1/traces/id-1",
                         "/v1/traces/id_1/signals?after=0&limit=500",
@@ -155,6 +157,10 @@ class ObservabilityApiTest {
                     ObservabilityApi.route(URI.create(BASE + path)).getPath());
         for (String path :
                 List.of(
+                        "/v1/agents?workspace_id=other",
+                        "/v1/agents?include=turns",
+                        "/v1/calls?tenant_id=other",
+                        "/v1/calls?agent_id=a&agent_id=b",
                         "/v1/alerts",
                         "/v1/alerts/notifications",
                         "/v1/sync/platform-session",

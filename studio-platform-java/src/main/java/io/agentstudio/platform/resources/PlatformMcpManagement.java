@@ -111,16 +111,19 @@ public final class PlatformMcpManagement {
         return request(path, token, body, false);
     }
 
-    /** Read only from the configured management origin, without forwarding browser headers. */
-    JsonNode policy() {
+    /** Both management paths are fixed. Never forward browser headers to the gateway. */
+    JsonNode policy(JsonNode update) {
         try {
-            var request = HttpRequest.newBuilder(base.resolve("/internal/v1/management/policy"))
+            String path = update == null ? "/internal/v1/management/policy" : "/internal/v1/management/rate-limit";
+            var request = HttpRequest.newBuilder(base.resolve(path))
                     .timeout(timeout.compareTo(Duration.ofSeconds(5)) < 0 ? timeout : Duration.ofSeconds(5))
                     .header("Accept", "application/json")
-                    .header("Authorization", "Bearer " + token)
-                    .GET()
-                    .build();
-            var response = send(request, false);
+                    .header("Authorization", "Bearer " + token);
+            if (update != null) request.header("Content-Type", "application/json")
+                    .PUT(HttpRequest.BodyPublishers.ofString(update.toString()));
+            var response = send(request.build(), false);
+            if (update != null && response.statusCode() == 409)
+                throw new ConfigurationStore.Failure(409, "MCP_RATE_LIMIT_CONFLICT");
             if (response.statusCode() == 200) {
                 JsonNode value = ConfigurationStore.JSON.readerFor(JsonNode.class)
                         .with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY)
@@ -128,6 +131,8 @@ public final class PlatformMcpManagement {
                         .readValue(response.body());
                 if (value.isObject() && !value.toString().contains(token)) return value;
             }
+        } catch (ConfigurationStore.Failure known) {
+            throw known;
         } catch (Exception unavailable) {
             // Never expose a gateway error body, parser diagnostics, or request headers.
         }
@@ -209,6 +214,8 @@ public final class PlatformMcpManagement {
         }
         if (response.statusCode() != 200) {
             String code = result.path("error").asText();
+            if (response.statusCode() == 429 && "MCP_RATE_LIMITED".equals(code))
+                throw new ConfigurationStore.Failure(429, code);
             if (!Set.of(
                             "MCP_GATEWAY_APPROVAL_REQUIRED",
                             "HTTP_TOOL_APPROVAL_REQUIRED",

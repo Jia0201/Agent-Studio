@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpServer;
 
+import io.agentstudio.platform.commons.logging.JdbcTiming;
 import io.agentstudio.platform.context.WorkspacePrincipal;
 import io.agentstudio.platform.execution.InternalModelAccess;
 import io.agentstudio.platform.persistence.ConfigurationApiTest;
@@ -99,6 +100,20 @@ class CompiledSnapshotsTest {
     }
 
     @Test
+    void completionPolicyIsStructuredAtRestAndRestoredAsWireJson() throws Exception {
+        var compiled = JSON.createObjectNode();
+        var files = compiled.putObject("definitionFiles");
+        var policy = JSON.createObjectNode();
+        policy.putArray("files").add("report.csv");
+        files.put(CompiledTeamDefinition.COMPLETION, JSON.writeValueAsString(policy));
+        var encoded = SnapshotStorage.encode(compiled, resources, "delivery");
+        assertEquals(policy, JSON.readTree(encoded).path("definitionFiles").path(CompiledTeamDefinition.COMPLETION));
+        assertEquals(compiled, SnapshotStorage.decode(encoded, resources, "delivery"));
+        assertThrows(ConfigurationStore.Failure.class,
+                () -> SnapshotStorage.decode(JSON.writeValueAsString(compiled), resources, "delivery"));
+    }
+
+    @Test
     void preservesNativeCompactionInFrozenSnapshot() throws Exception {
         ObjectNode def = (ObjectNode) saved.get("definition");
         var settings = def.putObject("execution").putObject("harnessCompaction").put("triggerMessages", 31);
@@ -117,6 +132,12 @@ class CompiledSnapshotsTest {
         try (var files = Files.list(directory)) { assertEquals(0, files.count()); }
         String raw = snapshots.model(id);
         assertEquals(id, ConfigurationStore.hash(raw));
+        try (var timing = JdbcTiming.begin()) {
+            var model = snapshots.modelPin(id);
+            assertEquals(2, timing.statements());
+            assertEquals(raw, model.encoded());
+            assertEquals(JSON.readTree(raw), model.pin());
+        }
         assertEquals(0, JSON.readTree(raw).at("/parameters/temperature").asInt(-1));
         assertEquals("u", JSON.readTree(raw).at("/owner/userId").asText());
         ((ObjectNode) catalog.at("/models/0/configuration")).put("modelName", "changed");

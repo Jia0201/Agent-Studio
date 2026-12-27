@@ -14,7 +14,7 @@ import com.sun.net.httpserver.HttpExchange;
 
 import io.agentstudio.platform.knowledge.KnowledgeService;
 import io.agentstudio.platform.knowledge.KnowledgeService.Upload;
-import io.agentstudio.platform.knowledge.engine.KnowledgeEngine;
+import io.agentstudio.contracts.KnowledgeProtocol;
 import io.agentstudio.platform.transport.HttpApi;
 
 import java.net.URLDecoder;
@@ -35,7 +35,7 @@ final class KnowledgeUpload {
                                                     .maxDocumentLength(JSON_LIMIT)
                                                     .maxStringLength(
                                                             KnowledgeService.MAX_BASE64_CHARS)
-                                                    .maxNestingDepth(2)
+                                                    .maxNestingDepth(6)
                                                     .build()))
                     .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
                     .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
@@ -58,7 +58,7 @@ final class KnowledgeUpload {
                 throw fail(400, "KNOWLEDGE_INVALID_REQUEST");
             }
             if (length < 0) throw fail(400, "KNOWLEDGE_INVALID_REQUEST");
-            if (length > (binary ? KnowledgeEngine.MAX_FILE_BYTES : JSON_LIMIT))
+            if (length > (binary ? KnowledgeProtocol.FILE_BYTES : JSON_LIMIT))
                 throw fail(413, "KNOWLEDGE_FILE_TOO_LARGE");
         }
         var in = exchange.getRequestBody();
@@ -77,8 +77,20 @@ final class KnowledgeUpload {
                 JSON.createObjectNode()
                         .put("name", metadata(exchange, "X-Knowledge-Name", 150))
                         .put("folder", metadata(exchange, "X-Knowledge-Folder", 180));
+        if (headers.containsKey("X-Knowledge-Chunk-Mode"))
+            fields.put("chunkMode", metadata(exchange, "X-Knowledge-Chunk-Mode", 16));
+        if (headers.containsKey("X-Knowledge-Processing")) {
+            try {
+                JsonNode plan = LEGACY.readValue(metadata(exchange, "X-Knowledge-Processing", 3000));
+                fields.set("processing", plan);
+            } catch (JsonProcessingException invalid) {
+                throw fail(400, "KNOWLEDGE_INVALID_REQUEST");
+            }
+        }
+        if (headers.containsKey("X-Knowledge-Profile-Revision"))
+            fields.put("profileRevision", metadata(exchange, "X-Knowledge-Profile-Revision", 18));
         if (length < 0)
-            return new Upload(fields, in.readNBytes(KnowledgeEngine.MAX_FILE_BYTES + 1));
+            return new Upload(fields, in.readNBytes(KnowledgeProtocol.FILE_BYTES + 1));
         byte[] bytes = new byte[(int) length];
         if (in.readNBytes(bytes, 0, bytes.length) != bytes.length || in.read() != -1)
             throw fail(400, "KNOWLEDGE_FILE_INVALID");

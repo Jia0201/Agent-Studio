@@ -73,8 +73,45 @@ public final class CompiledSnapshots implements DefinitionCompiler.SnapshotStore
                 && user.equals(scope.path("userId").asText());
     }
 
-    /** Only the authenticated internal broker may look up a model by its scoped fingerprint. */
     public String model(String fingerprint) throws Exception {
+        var model = modelPin(fingerprint);
+        return model == null ? null : model.encoded();
+    }
+
+    /** Read the immutable, non-secret descriptors once when installing a definition on a gateway. */
+    JsonNode registrationModels(WorkspacePrincipal owner, Set<String> ids) throws Exception {
+        if (ids.isEmpty() || ids.size() > 18) throw fail(409, "MODEL_PIN_INVALID");
+        var parameters = new java.util.ArrayList<String>();
+        java.util.Collections.addAll(parameters, owner.tenantId(), owner.workspaceId(), owner.userId());
+        for (var id : ids) {
+            if (!id.matches("studio:[a-f0-9]{64}")) throw fail(409, "MODEL_PIN_INVALID");
+            parameters.add(id.substring(7));
+        }
+        var sql = "SELECT fingerprint, pin_root_id AS body_json FROM studio_model_pin"
+                + " WHERE tenant_id=? AND space_id=? AND user_id=? AND fingerprint IN ("
+                + String.join(",", java.util.Collections.nCopies(ids.size(), "?")) + ")";
+        return db.read(c -> {
+            var result = JSON.createObjectNode();
+            for (var row : rows(c, sql, parameters.toArray())) {
+                String fingerprint = text(row, "fingerprint");
+                String encoded = text(row, "body_json");
+                var pin = checkedPin(fingerprint, encoded);
+                if (!legacyEnvironment(pin) && !sameOwner(pin, owner.tenantId(), owner.workspaceId(), owner.userId()))
+                    throw fail(409, "MODEL_PIN_CORRUPT");
+                result.put(fingerprint, encoded);
+            }
+            if (result.size() != ids.size()) throw fail(409, "MODEL_PIN_NOT_FOUND");
+            return result;
+        });
+    }
+
+    /** Keep the original bytes for fingerprint checks and the validated tree for this request only. */
+    public record ModelPin(String encoded, JsonNode pin) {
+        @Override public String toString() { return "ModelPin[redacted]"; }
+    }
+
+    /** Only the authenticated internal broker may look up a model by its scoped fingerprint. */
+    public ModelPin modelPin(String fingerprint) throws Exception {
         return db.read(
                 c -> {
                     var row =
@@ -93,7 +130,7 @@ public final class CompiledSnapshots implements DefinitionCompiler.SnapshotStore
                             text(row, "tenant_id"),
                             text(row, "space_id"),
                             text(row, "user_id"))) throw fail(409, "MODEL_PIN_CORRUPT");
-                    return encoded;
+                    return new ModelPin(encoded, pin);
                 });
     }
 

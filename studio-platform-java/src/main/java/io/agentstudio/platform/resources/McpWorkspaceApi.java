@@ -61,17 +61,14 @@ public final class McpWorkspaceApi {
                 empty(query);
                 return HttpApi.ok(workspaces.detail(actor, id));
             }
-            if (method.equals("PATCH")) {
+            if (method.equals("PATCH") || method.equals("DELETE")) {
                 String revision = x.getRequestHeaders().getFirst("If-Match");
                 if (revision == null) throw fail(428, "IF_MATCH_REQUIRED");
                 revision = revision.replaceAll("^\"|\"$", "");
-                return HttpApi.ok(
-                        workspaces.save(
-                                actor,
-                                id,
-                                McpWorkspace.revision(node(Map.of("expectedRevision", revision))),
-                                HttpApi.body(x),
-                                key));
+                long expected = McpWorkspace.revision(node(Map.of("expectedRevision", revision)));
+                if (method.equals("DELETE"))
+                    return HttpApi.ok(workspaces.delete(actor, id, expected, key));
+                return HttpApi.ok(workspaces.save(actor, id, expected, HttpApi.body(x), key));
             }
         }
         if (p.length == 6 && method.equals("POST")) {

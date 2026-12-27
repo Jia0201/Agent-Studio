@@ -11,36 +11,60 @@ import io.agentstudio.contracts.ContractValidator;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.transport.HttpApi;
 
-import java.io.IOException;
 import java.net.URI;
 import java.util.List;
 
-/** Only platform administrators can inspect the shared gateway's live policy. */
+/** Only platform administrators can read policy and configure the global tool rate. */
 public record McpGatewayPolicyApi(PlatformMcpManagement management) {
     private static final ContractValidator POLICY =
             new ContractValidator("mcp-gateway-policy.v1.schema.json");
 
-    public HttpApi.Result handle(HttpExchange exchange, Accounts.Actor actor) throws IOException {
-        if (!"/api/studio/mcp-gateway/policy".equals(exchange.getRequestURI().getPath())) return null;
+    private static final ContractValidator RATE_LIMIT =
+            new ContractValidator("mcp-gateway-policy.v1.schema.json", "rateLimitUpdate");
+
+    public HttpApi.Result handle(HttpExchange exchange, Accounts.Actor actor) throws Exception {
+        String path = exchange.getRequestURI().getPath();
+        boolean update = "/api/studio/mcp-gateway/rate-limit".equals(path);
+        if (!update && !"/api/studio/mcp-gateway/policy".equals(path)) return null;
         exchange.getResponseHeaders().set("Cache-Control", "private, no-store");
         if (!actor.platformAdmin()) throw fail(403, "PLATFORM_ADMIN_REQUIRED");
         actor.memberPrincipal();
-        if (!"GET".equals(exchange.getRequestMethod())) throw fail(405, "METHOD_NOT_ALLOWED");
-        if (exchange.getRequestURI().getRawQuery() != null || exchange.getRequestBody().read() != -1)
-            throw fail(400, "INVALID_REQUEST");
+        if (!(update ? "PUT" : "GET").equals(exchange.getRequestMethod())) throw fail(405, "METHOD_NOT_ALLOWED");
+        if (exchange.getRequestURI().getRawQuery() != null) throw fail(400, "INVALID_REQUEST");
+        if (update) return HttpApi.ok(configure(HttpApi.body(exchange, 1024)));
+        if (exchange.getRequestBody().read() != -1) throw fail(400, "INVALID_REQUEST");
         return HttpApi.ok(policy());
+    }
+
+    ObjectNode configure(JsonNode update) {
+        if (!RATE_LIMIT.valid(update) || !update.path("revision").isIntegralNumber()
+                || !update.path("requestsPerSecond").isIntegralNumber()
+                || update.path("revision").intValue() == Integer.MAX_VALUE)
+            throw fail(400, "INVALID_MCP_RATE_LIMIT");
+        if (management == null) throw fail(503, "MCP_GATEWAY_UNAVAILABLE");
+        int revision = update.path("revision").intValue();
+        int rate = update.path("requestsPerSecond").intValue();
+        var body = JSON.createObjectNode().put("revision", revision).put("requestsPerSecond", rate);
+        var result = management.policy(body);
+        var expected = body.put("revision", revision + 1).put("enabled", rate > 0);
+        if (!expected.equals(result)) throw fail(503, "MCP_GATEWAY_UNAVAILABLE");
+        return expected;
     }
 
     ObjectNode policy() {
         if (management == null) throw fail(503, "MCP_GATEWAY_UNAVAILABLE");
-        var source = management.policy();
+        var source = management.policy(null);
         if (!POLICY.valid(source)) throw fail(503, "MCP_GATEWAY_UNAVAILABLE");
         var result = JSON.createObjectNode();
         var listener = result.putObject("listener");
         listener.put("bindScope", source.at("/listener/bindScope").textValue());
         for (String key : List.of("port", "maxThreads", "maxConnections", "connectionTimeoutMs"))
             listener.put(key, source.path("listener").path(key).intValue());
-        result.putObject("rateLimit").put("enabled", source.at("/rateLimit/enabled").booleanValue());
+        var rate = result.putObject("rateLimit").put("enabled", source.at("/rateLimit/enabled").booleanValue());
+        if (source.path("rateLimit").has("revision")) {
+            for (String key : List.of("revision", "requestsPerSecond"))
+                rate.put(key, source.path("rateLimit").path(key).intValue());
+        }
         var limits = result.putObject("limits");
         for (String key : List.of("timeoutMs", "maxResponseBytes", "maxCatalogTools"))
             limits.put(key, source.path("limits").path(key).intValue());

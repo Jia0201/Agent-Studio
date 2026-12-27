@@ -42,12 +42,14 @@ public record ResourceEntry(
         return "WITH authority AS ("
                 + authority
                 + "), eligible AS (SELECT r.id,r.kind,r.revision,r.created_at AS"
-                + " home_created_at,v.created_at,v.id AS version_id,CASE WHEN r.kind='mobile-home'"
+                + " home_created_at," + WorkspaceDirectory.SKILL_CREATED_AT
+                + ",v.created_at,v.id AS version_id,CASE WHEN r.kind='mobile-home'"
                 + " THEN 'homes' WHEN r.kind='mcp-workspace' THEN 'mcp' ELSE 'skills' END AS"
                 + " section FROM authority a JOIN studio_res_item_view r ON r.tenant_id=a.tenant_id"
                 + " AND r.space_id=a.space_id AND r.owner_id=a.user_id JOIN"
                 + " studio_res_version_view v ON v.resource_id=r.id AND v.revision=r.revision"
                 + " LEFT JOIN " + WorkspaceDirectory.Directory.SKILLS.relation
+                + WorkspaceDirectory.SKILL_PUBLICATION
                 + " LEFT JOIN " + WorkspaceDirectory.Directory.MCP.relation
                 + " WHERE r.deleted=FALSE AND (r.kind='mobile-home' OR (r.kind='mcp-workspace'"
                 + " AND mc.version_id IS NOT NULL) OR "
@@ -55,9 +57,9 @@ public record ResourceEntry(
                 + ")), ranked AS (SELECT"
                 + " e.*,COUNT(*) OVER (PARTITION BY section) AS total,ROW_NUMBER() OVER (PARTITION"
                 + " BY section ORDER BY CASE WHEN section='homes' THEN home_created_at END,CASE"
-                + " WHEN section='skills' THEN home_created_at WHEN section='mcp' THEN created_at"
+                + " WHEN section='skills' THEN skill_created_at WHEN section='mcp' THEN created_at"
                 + " END DESC,id) AS position_in_list FROM eligible e) SELECT"
-                + " a.*,q.*,"
+                + " a.*,q.*,q.home_created_at AS resource_created_at,"
                 + (indexedMcp
                         ? "CASE WHEN q.section='homes' THEN v.body_json END AS body_json,"
                                 + "CASE WHEN q.section='mcp' THEN v.body_json END AS body_root,"

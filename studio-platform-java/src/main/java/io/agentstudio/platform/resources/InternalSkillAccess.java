@@ -34,6 +34,7 @@ public final class InternalSkillAccess implements HttpHandler {
     private final ServiceOrigins origins;
     private final SkillExecution execution;
     private final PythonAnalysis python;
+    private final CodeToolRunner codeTools;
     private final String runtime;
     private final Semaphore slots = new Semaphore(2);
 
@@ -58,7 +59,11 @@ public final class InternalSkillAccess implements HttpHandler {
         var sandbox = client(origins.skillSandbox(), node, runtime);
         execution = new SkillExecution(packages, scripts, sandbox);
         python = new PythonAnalysis(packages.resources, scripts, sandbox, slots);
+        codeTools = new CodeToolRunner(scripts, sandbox, slots);
+        packages.resources.codeTools = codeTools;
     }
+
+    public CodeToolRunner codeTools() { return codeTools; }
 
     public void sessionFiles(SessionFiles files) {
         execution.sessionFiles(files);
@@ -137,6 +142,9 @@ public final class InternalSkillAccess implements HttpHandler {
             public String execute(JsonNode spec) throws Exception {
                 return submit(client, origin, token, runtime, spec, Mode.SCRIPT).get("output").textValue();
             }
+            public JsonNode program(JsonNode spec) throws Exception {
+                return submit(client, origin, token, runtime, spec, Mode.PROGRAM);
+            }
             public String preview(JsonNode spec) throws Exception {
                 return submit(client, origin, token, runtime, spec, Mode.PREVIEW).get("output").textValue();
             }
@@ -146,11 +154,11 @@ public final class InternalSkillAccess implements HttpHandler {
         };
     }
 
-    private enum Mode { SCRIPT, FILES, PREVIEW }
+    private enum Mode { SCRIPT, FILES, PREVIEW, PROGRAM }
 
     private static JsonNode submit(OkHttpClient client, URI origin, String token, String runtime,
             JsonNode spec, Mode mode) throws Exception {
-        boolean transfer = mode == Mode.FILES;
+        boolean transfer = mode == Mode.FILES || mode == Mode.PROGRAM && spec.has("attachments");
         if (spec.has("attachments") != transfer || spec.has("collectArtifacts") != transfer
                 || transfer && (!spec.path("attachments").isArray() || !spec.path("collectArtifacts").booleanValue()))
             throw fail(400, "INVALID_SKILL_EXECUTION");
@@ -168,20 +176,22 @@ public final class InternalSkillAccess implements HttpHandler {
                 .header("X-Required-Runtime", runtime)
                 .header("Authorization", "Bearer " + token).post(body);
         if (mode == Mode.PREVIEW) request.header("X-Studio-Skill-Preview", "1");
+        if (mode == Mode.PROGRAM) request.header("X-Studio-Program", "1");
         var call = client.newCall(request.build());
         call.timeout().timeout(spec.path("timeoutSeconds").asInt() + 15L, TimeUnit.SECONDS);
         try (var response = call.execute()) {
-            boolean failedPreview = mode == Mode.PREVIEW && response.code() == 422;
-            if ((!failedPreview && response.code() != 200) || response.body() == null
+            boolean confirmedFailure = (mode == Mode.PREVIEW || mode == Mode.PROGRAM) && response.code() == 422;
+            if ((!confirmedFailure && response.code() != 200) || response.body() == null
                     || !response.headers("X-Sandbox-Runtime").equals(List.of(runtime)))
                 throw fail(502, "SKILL_NODE_REJECTED");
-            int limit = failedPreview ? 1024 : 6 * spec.path("maxOutputBytes").asInt() + 1024 + (transfer ? 3 << 20 : 0);
+            int limit = confirmedFailure ? 1024 : 6 * spec.path("maxOutputBytes").asInt() + 1024 + (transfer ? 3 << 20 : 0);
             var raw = response.body().byteStream().readNBytes(limit + 1);
             if (raw.length > limit) throw fail(502, "SKILL_OUTPUT_LIMIT_EXCEEDED");
             JsonNode result = JSON.readerFor(JsonNode.class)
                     .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
                     .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readValue(raw);
-            if (failedPreview) {
+            if (confirmedFailure) {
+                if (mode == Mode.PROGRAM) return ScriptSteps.failure(spec, result);
                 fields(result, "executionId", "error");
                 String code = result.path("error").textValue();
                 if (!spec.path("executionId").isTextual() || !spec.get("executionId").equals(result.get("executionId"))

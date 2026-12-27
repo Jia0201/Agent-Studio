@@ -70,7 +70,9 @@ final class A2uiGenerationReceipt {
             return result;
         } catch (Failure failure) {
             var code = failure.getMessage();
-            if (code == null || !code.matches("[A-Z0-9_]{1,96}") || UNKNOWN.equals(code))
+            // A result deadline can expire after the gateway accepted the turn.
+            if (code == null || !code.matches("[A-Z0-9_]{1,96}") || UNKNOWN.equals(code)
+                    || "BUILDER_RESULT_TIMEOUT".equals(code))
                 throw fail(409, UNKNOWN);
             finish(digest, JSON.createObjectNode().put("status", "failed")
                     .put("http", failure.status).put("code", code));

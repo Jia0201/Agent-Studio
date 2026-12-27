@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.*;
-import com.sun.net.httpserver.HttpServer;
 
 import io.agentstudio.contracts.ContractValidator;
 import io.agentstudio.platform.applications.AgentPublications;
@@ -17,7 +16,6 @@ import io.agentstudio.platform.compilation.DefinitionCompiler;
 import io.agentstudio.platform.context.KnowledgeAccess;
 import io.agentstudio.platform.context.WorkspacePrincipal;
 import io.agentstudio.platform.execution.ExecutionLinks;
-import io.agentstudio.platform.execution.OfficialServiceClient;
 import io.agentstudio.platform.fixtures.ProjectionFixture;
 import io.agentstudio.platform.http.PlatformServer;
 import io.agentstudio.platform.http.WorkbenchFixture;
@@ -37,18 +35,15 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Real platform HTTP boundary against H2 and a controlled official-service protocol fixture. No
+ * Real platform HTTP boundary against H2 and a controlled execution gateway. No
  * browser, shared database, model vendor, or production tool is used.
  */
 class ExperienceChannelApiTest {
     static final String H5 = "http://127.0.0.1:5181", PARENT = "http://127.0.0.1:5180";
     static final String PHONE = "19900000821",
-            PASSWORD = "Controlled-channel-only",
-            NONCE = "controlled-channel-nonce-123456";
+            PASSWORD = "Controlled-channel-only";
     static final String CHANNEL = "/api/mobile/experience-channel";
     @TempDir Path pins;
     Jdbc db;
@@ -65,17 +60,10 @@ class ExperienceChannelApiTest {
     GrantedExperienceExecution granted;
     ExperienceChannelApi channel;
     PlatformServer platform;
-    HttpServer official;
+    final ExperienceGatewayFixture gateway = new ExperienceGatewayFixture();
     String base, applicationId, homeId, experienceId;
     HttpClient anonymous = HttpClient.newHttpClient(), manager;
     CookieManager managerCookies;
-    final Map<String, JsonNode> registered = new ConcurrentHashMap<>();
-    final Map<String, ArrayNode> events = new ConcurrentHashMap<>();
-    final Map<String, String> officialIdentities = new ConcurrentHashMap<>();
-    final AtomicInteger chats = new AtomicInteger(),
-            turns = new AtomicInteger(),
-            cancels = new AtomicInteger();
-    boolean failCancel;
 
     @BeforeEach
     void setup() throws Exception {
@@ -133,7 +121,7 @@ class ExperienceChannelApiTest {
                 node(Map.of("versionId", home.path("versionId").asText(), "expectedRevision", 1)));
         experiences =
                 new ExperienceApplications(
-                        resources, configurations, H5, () -> true, () -> true, () -> true);
+                        resources, configurations, H5, () -> true, () -> true);
         experienceId =
                 experiences
                         .create(
@@ -151,7 +139,7 @@ class ExperienceChannelApiTest {
                         .asText();
         publish("public", "experience-release");
         consumers = new ExperienceConsumers(resources, accounts, experiences, Set.of(H5));
-        startOfficialFixture();
+        gateway.start();
         var catalog =
                 node(
                         Map.of(
@@ -182,16 +170,9 @@ class ExperienceChannelApiTest {
                                                         "CONTROLLED_MODEL_KEY"))),
                                 "mcpBindings",
                                 List.of()));
-        var uri = URI.create("http://127.0.0.1:" + official.getAddress().getPort());
         compiler = CompilerFixture.create(catalog, pins);
-        links =
-                new ExecutionLinks(
-                        ds,
-                        configurations,
-                        compiler,
-                        new OfficialServiceClient(uri, "controlled")
-                                .dynamicScopes("test")
-                                .runtime(uri, "controlled-internal-token-at-least-32-characters"));
+        links = new ExecutionLinks(ds, configurations, compiler, gateway.client());
+        links.preloadSaved(owner.principal(), configurations.get(owner.principal(), applicationId, 1L));
         startServer();
         managerCookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
         manager = HttpClient.newBuilder().cookieHandler(managerCookies).build();
@@ -208,7 +189,7 @@ class ExperienceChannelApiTest {
 
     private void startServer() throws Exception {
         granted = new GrantedExperienceExecution(configurations, links);
-        channel = new ExperienceChannelApi(consumers, configurations, granted);
+        channel = new ExperienceChannelApi(consumers, granted);
         var api = new WorkbenchFixture(accounts, resources, Set.of(PARENT), false);
         api.mobile = new MobileExperienceApi(resources, null);
         api.experienceConsumer = new ExperienceConsumerApi(consumers);
@@ -223,7 +204,7 @@ class ExperienceChannelApiTest {
     @AfterEach
     void stop() {
         if (platform != null) platform.close();
-        if (official != null) official.stop(0);
+        gateway.close();
     }
 
     ObjectNode homeDocument(String name) {
@@ -264,114 +245,8 @@ class ExperienceChannelApiTest {
                 key);
     }
 
-    void startOfficialFixture() throws Exception {
-        official = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        official.createContext(
-                "/",
-                x -> {
-                    try {
-                        String path = x.getRequestURI().getPath();
-                        JsonNode response = node(Map.of());
-                        int status = 200;
-                        if (path.startsWith("/api/v1/namespaces"))
-                            response = node(Map.of("name", "controlled"));
-                        else if (path.equals("/api/v1/agents")) {
-                            var body =
-                                    (ObjectNode)
-                                            ConfigurationStore.JSON.readTree(x.getRequestBody());
-                            var definition = (ObjectNode) body.path("definition").deepCopy();
-                            definition.put("version", 1);
-                            var agent = body.deepCopy();
-                            agent.remove("definition");
-                            agent.put("status", "active");
-                            var value = ConfigurationStore.JSON.createObjectNode();
-                            value.set("agent", agent);
-                            value.set("definition", definition);
-                            registered.put(agent.path("id").asText(), value);
-                            response = value;
-                        } else if (path.startsWith("/api/v1/agents/")) {
-                            response =
-                                    registered.get(
-                                            path.substring("/api/v1/agents/".length())
-                                                    .replace("/definition", ""));
-                            if (response == null) {
-                                status = 404;
-                                response = node(Map.of());
-                            }
-                        } else if (path.equals("/api/v1/chats")) {
-                            chats.incrementAndGet();
-                            var body = ConfigurationStore.JSON.readTree(x.getRequestBody());
-                            String id = UUID.randomUUID().toString();
-                            officialIdentities.put(
-                                    id,
-                                    "namespace:"
-                                            + body.path("tenant").asText()
-                                            + ":"
-                                            + body.path("namespace").asText());
-                            events.put(id, ConfigurationStore.JSON.createArrayNode());
-                            response =
-                                    node(
-                                            Map.of(
-                                                    "chat",
-                                                    Map.of(
-                                                            "id",
-                                                            id,
-                                                            "sessionId",
-                                                            id,
-                                                            "runtimeSessionId",
-                                                            id)));
-                        } else if (path.endsWith("/turns")) {
-                            turns.incrementAndGet();
-                            String id = path.split("/")[4];
-                            var body = ConfigurationStore.JSON.readTree(x.getRequestBody());
-                            if (body.path("message").asText().equals("unknown")) status = 503;
-                            else {
-                                add(
-                                        events.get(id),
-                                        "user.message",
-                                        Map.of("text", body.path("message").asText()));
-                                add(
-                                        events.get(id),
-                                        "session.run_started",
-                                        Map.of("run_id", UUID.randomUUID().toString()));
-                                status = 202;
-                                response =
-                                        node(
-                                                Map.of(
-                                                        "status",
-                                                        "running",
-                                                        "privateReceipt",
-                                                        "PRIVATE_RECEIPT"));
-                            }
-                        } else if (path.startsWith("/api/sessions/") && path.endsWith("/events")) {
-                            String id = path.split("/")[3];
-                            if (!Objects.equals(
-                                    officialIdentities.get(id),
-                                    x.getRequestHeaders().getFirst("X-Builder-Internal-User")))
-                                status = 403;
-                            else if (x.getRequestMethod().equals("POST")) {
-                                cancels.incrementAndGet();
-                                if (failCancel) status = 503;
-                                else response = node(Map.of("accepted", true));
-                            } else response = events.get(id);
-                        } else if (path.startsWith("/api/v1/sessions/") && path.endsWith("/events"))
-                            response = node(Map.of("events", List.of()));
-                        else status = 404;
-                        byte[] encoded = ConfigurationStore.JSON.writeValueAsBytes(response);
-                        x.getResponseHeaders().set("Content-Type", "application/json");
-                        x.sendResponseHeaders(status, encoded.length);
-                        x.getResponseBody().write(encoded);
-                    } catch (Exception problem) {
-                        x.sendResponseHeaders(500, -1);
-                    } finally {
-                        x.close();
-                    }
-                });
-        official.start();
-    }
-
     static void add(ArrayNode raw, String type, Map<String, Object> payload) {
-        GrantedExperienceExecutionTest.add(raw, type, payload);
+        ExperienceGatewayFixture.add(raw, type, payload);
     }
 
     HttpResponse<String> request(
@@ -573,62 +448,11 @@ class ExperienceChannelApiTest {
         return response.path("accessToken").asText();
     }
 
-    JsonNode exchange(JsonNode ticket) throws Exception {
-        return expect(
-                200,
-                request(
-                        anonymous,
-                        "POST",
-                        CHANNEL + "/exchange",
-                        Map.of(
-                                "ticket",
-                                ticket.path("ticket").asText(),
-                                "nonce",
-                                ticket.path("nonce").asText()),
-                        null,
-                        H5,
-                        null));
-    }
-
-    JsonNode customer(String integration, String user, String key) throws Exception {
-        var issued =
-                expect(
-                        200,
-                        request(
-                                anonymous,
-                                "POST",
-                                "/api/mobile/experiences/" + experienceId + "/customer-tickets",
-                                Map.of(
-                                        "externalUserId",
-                                        user,
-                                        "audienceOrigin",
-                                        H5,
-                                        "nonce",
-                                        NONCE),
-                                integration,
-                                null,
-                                key));
-        return exchange(issued);
-    }
-
     JsonNode preview() throws Exception {
-        var ticket =
-                management(
-                        "POST",
-                        "/api/studio/experiences/" + experienceId + "/preview-tickets",
-                        Map.of(
-                                "audienceOrigin",
-                                H5,
-                                "nonce",
-                                NONCE,
-                                "expectedRevision",
-                                Long.toString(
-                                        experiences
-                                                .owned(owner, experienceId)
-                                                .path("revision")
-                                                .asLong())),
-                        UUID.randomUUID().toString());
-        return exchange(ticket);
+        return management("POST", "/api/studio/experiences/" + experienceId + "/preview-access",
+                Map.of("audienceOrigin", H5, "expectedRevision",
+                        experiences.owned(owner, experienceId).path("revision").asText()),
+                UUID.randomUUID().toString());
     }
 
     HttpResponse<String> sendResponse(String access, String text, String sid, String key)
@@ -648,7 +472,7 @@ class ExperienceChannelApiTest {
 
     ArrayNode raw(String access, String sid) throws Exception {
         var c = consumers.authenticate("Bearer " + access, null);
-        return events.get(
+        return gateway.events.get(
                 links.session(c.runtimePrincipal(), sid).path("officialRuntimeSessionId").asText());
     }
 
@@ -658,11 +482,12 @@ class ExperienceChannelApiTest {
     }
 
     @Test
-    void knowledgePreviewUsesLoggedInMemberButKeepsItsOwnSession() throws Exception {
+    void knowledgePreviewChecksMembershipWithoutRetrievingOrCachingBeforeSubmit() throws Exception {
+        var checks = new ArrayList<WorkspacePrincipal>();
         var searches = new ArrayList<WorkspacePrincipal>();
         var knowledge = new KnowledgeAccess() {
             public ArrayNode catalog(WorkspacePrincipal p) { return ConfigurationStore.JSON.createArrayNode(); }
-            public void require(WorkspacePrincipal p, JsonNode pins) { assertEquals(owner.principal(), p); }
+            public void require(WorkspacePrincipal p, JsonNode pins) { assertEquals(owner.principal(), p); checks.add(p); }
             public boolean visible(WorkspacePrincipal p, JsonNode pin, String id, String revision) { return false; }
             public ArrayNode search(WorkspacePrincipal p, JsonNode pins, String query) {
                 searches.add(p);
@@ -677,6 +502,7 @@ class ExperienceChannelApiTest {
         configurations.save(owner.principal(), applicationId, 1L, "bind-base", definition);
         publications.publish(owner, applicationId,
                 node(Map.of("expectedRevision", 2, "expectedDeploymentRevision", 1)), "release-base");
+        links.preloadSaved(owner.principal(), configurations.get(owner.principal(), applicationId, 2L));
         publish("public", "experience-base");
         var external = token(guest());
         var denied = expect(403, sendResponse(external, "hello", null, "guest-turn"));
@@ -684,8 +510,12 @@ class ExperienceChannelApiTest {
         assertTrue(searches.isEmpty());
         var access = token(preview());
         get(access, "/agent-session-files");
+        checks.clear();
         var sid = send(access, "hello", null, "inside").path("sessionId").asText();
-        assertEquals(List.of(owner.principal()), searches);
+        assertTrue(searches.isEmpty());
+        assertTrue(checks.isEmpty());
+        var count = gateway.catalogReads.get();
+        assertFalse(raw(access, sid).toString().contains("[[studio-kb:"));
         assertEquals(404, assertThrows(ConfigurationStore.Failure.class,
                 () -> links.session(owner.principal(), sid)).status);
         assertEquals(sid, get(access, "/sessions/" + sid).path("sessionId").asText());
@@ -693,15 +523,15 @@ class ExperienceChannelApiTest {
                 null, external, null, null).statusCode());
         complete(access, sid, "done");
         send(access, "continue", sid, "next");
-        publish("customer", "customer-base");
-        var integration = expect(201, request(manager, "POST",
-                "/api/studio/experiences/" + experienceId + "/integration-keys",
-                Map.of("name", "Controlled backend"), null, PARENT, "integration-base"));
-        var customerAccess = token(customer(integration.path("integrationKey").asText(), "alice", "alice-base"));
-        expect(403, sendResponse(customerAccess, "hello", null, "customer-turn"));
         management("POST", "/api/auth/logout", Map.of(), null);
         expect(401, sendResponse(access, "hello", sid, "expired"));
-        assertEquals(List.of(owner.principal(), owner.principal()), searches);
+        assertTrue(searches.isEmpty());
+        assertEquals(count, gateway.catalogReads.get());
+        assertEquals(0, db.read(c -> number(one(c, """
+                SELECT COUNT(*) AS total FROM studio_agent_delivery d JOIN studio_value_node n
+                  ON n.root_id=d.receipt_root_id
+                 WHERE d.session_id=? AND n.field_name='knowledgeTurn'
+                """, sid), "total")).longValue());
     }
 
     @Test
@@ -716,7 +546,7 @@ class ExperienceChannelApiTest {
         var failed = assertThrows(ConfigurationStore.Failure.class,
                 () -> channel.send(consumer, node(Map.of("input", "test", "fileAccess", true)), "with-file"));
         assertEquals(409, failed.status);
-        assertEquals(0, chats.get());
+        assertEquals(0, gateway.chats.get());
     }
 
     @Test
@@ -745,16 +575,16 @@ class ExperienceChannelApiTest {
         String sid = first.path("sessionId").asText();
         var other = send(b, "hello", null, "same-key");
         assertNotEquals(sid, other.path("sessionId").asText());
-        assertEquals(2, chats.get());
-        assertEquals(2, turns.get());
-        assertEquals(2, new HashSet<>(officialIdentities.values()).size());
+        assertEquals(2, gateway.chats.get());
+        assertEquals(2, gateway.turns.get());
+        assertEquals(2, new HashSet<>(gateway.identities.values()).size());
         var consumer = consumers.authenticate("Bearer " + a, null);
         assertNotEquals(owner.userId(), consumer.runtimePrincipal().userId());
         assertDoesNotThrow(() -> UUID.fromString(consumer.id()));
         assertEquals(sid, send(a, "hello", null, "same-key").path("sessionId").asText());
-        assertEquals(2, turns.get());
+        assertEquals(2, gateway.turns.get());
         expect(409, sendResponse(a, "changed", null, "same-key"));
-        assertEquals(2, turns.get());
+        assertEquals(2, gateway.turns.get());
         expect(404, request(anonymous, "GET", CHANNEL + "/sessions/" + sid, null, b, null, null));
         assertEquals(1, get(a, "/sessions").path("items").size());
         expect(401, request(manager, "GET", CHANNEL + "/sessions", null, null, null, null));
@@ -781,91 +611,15 @@ class ExperienceChannelApiTest {
         assertEquals(1, sessions.size());
         String sid = sessions.get(0).path("sessionId").asText();
         assertFalse(sid.isBlank());
-        assertEquals(1, chats.get());
-        assertEquals(1, turns.get());
+        assertEquals(1, gateway.chats.get());
+        assertEquals(1, gateway.turns.get());
         assertEquals(sid, get(access, "/sessions/" + sid).path("sessionId").asText());
         var retry = sendResponse(access, "unknown", null, "unknown-request");
         assertEquals(first.statusCode(), retry.statusCode());
-        assertEquals(1, turns.get());
-        assertEquals(1, chats.get());
+        assertEquals(1, gateway.turns.get());
+        assertEquals(1, gateway.chats.get());
         expect(409, sendResponse(access, "different", null, "unknown-request"));
-        assertEquals(1, turns.get());
-    }
-
-    @Test
-    void customerIdentityIsStableButCannotReadOtherCustomersOrPublisherPreview() throws Exception {
-        publish("customer", "customer-mode");
-        var integration =
-                expect(
-                        201,
-                        request(
-                                manager,
-                                "POST",
-                                "/api/studio/experiences/" + experienceId + "/integration-keys",
-                                Map.of("name", "Controlled customer backend"),
-                                null,
-                                PARENT,
-                                "integration"));
-        String
-                a =
-                        token(
-                                customer(
-                                        integration.path("integrationKey").asText(),
-                                        "alice",
-                                        "alice-one")),
-                b = token(customer(integration.path("integrationKey").asText(), "bob", "bob-one"));
-        String sid = send(a, "hello", null, "first").path("sessionId").asText();
-        send(b, "hello", null, "first");
-        String again =
-                token(customer(integration.path("integrationKey").asText(), "alice", "alice-two"));
-        assertEquals(sid, get(again, "/sessions").at("/items/0/sessionId").asText());
-        expect(404, request(anonymous, "GET", CHANNEL + "/sessions/" + sid, null, b, null, null));
-        expect(
-                401,
-                request(
-                        anonymous,
-                        "GET",
-                        "/api/studio/experiences/" + experienceId + "/preview/sessions",
-                        null,
-                        a,
-                        null,
-                        null));
-        expect(
-                403,
-                request(
-                        anonymous,
-                        "POST",
-                        "/api/mobile/experiences/" + experienceId + "/guest",
-                        Map.of(),
-                        null,
-                        H5,
-                        null));
-        expect(
-                401,
-                request(
-                        anonymous,
-                        "GET",
-                        CHANNEL + "/sessions",
-                        null,
-                        integration.path("integrationKey").asText(),
-                        null,
-                        null));
-        expect(
-                403,
-                request(
-                        anonymous,
-                        "POST",
-                        "/api/mobile/experiences/" + experienceId + "/customer-tickets",
-                        Map.of(
-                                "externalUserId",
-                                "in-browser",
-                                "audienceOrigin",
-                                H5,
-                                "nonce",
-                                NONCE),
-                        integration.path("integrationKey").asText(),
-                        H5,
-                        "browser-key"));
+        assertEquals(1, gateway.turns.get());
     }
 
     @Test
@@ -894,6 +648,7 @@ class ExperienceChannelApiTest {
                 homeId,
                 "publish-home-two",
                 node(Map.of("versionId", home.path("versionId").asText(), "expectedRevision", 2)));
+        links.preloadSaved(owner.principal(), configurations.get(owner.principal(), applicationId, 2L));
         publish("public", "experience-two");
         assertEquals(
                 first.path("presentation"), get(access, "/sessions/" + sid).path("presentation"));
@@ -1084,7 +839,9 @@ class ExperienceChannelApiTest {
                 "HOME_NOT_PUBLISHED",
                 assertThrows(
                                 ConfigurationStore.Failure.class,
-                                () -> experiences.preview(owner, experienceId))
+                                () -> consumers.previewAccess(owner, experienceId,
+                                        node(Map.of("audienceOrigin", H5, "expectedRevision", Long.toString(revision + 1))),
+                                        "unpublished"))
                         .getMessage());
         assertEquals(publicOriginal, get(access, "/sessions/" + sid));
         assertEquals(sid, management("GET", route, null, null).at("/items/0/sessionId").asText());
@@ -1102,27 +859,27 @@ class ExperienceChannelApiTest {
         var sent = send(access, "active", null, "active");
         String sid = sent.path("sessionId").asText(), run = sent.at("/run/id").asText();
         String route = CHANNEL + "/sessions/" + sid + "/cancel?runId=" + run;
-        failCancel = true;
+        gateway.failCancel = true;
         assertEquals(
                 "CANCEL_RESULT_UNKNOWN",
                 expect(409, request(anonymous, "POST", route, Map.of(), access, H5, null))
                         .path("code")
                         .asText());
-        assertEquals(1, cancels.get());
-        failCancel = false;
+        assertEquals(1, gateway.cancels.get());
+        gateway.failCancel = false;
         assertEquals(
                 "CANCEL_RESULT_UNKNOWN",
                 expect(409, request(anonymous, "POST", route, Map.of(), access, H5, null))
                         .path("code")
                         .asText());
-        assertEquals(1, cancels.get());
+        assertEquals(1, gateway.cancels.get());
         assertEquals(
                 "running",
                 get(access, "/sessions/" + sid + "/events?runId=" + run)
                         .at("/run/status")
                         .asText());
-        assertEquals(1, turns.get());
-        assertEquals(1, chats.get());
+        assertEquals(1, gateway.turns.get());
+        assertEquals(1, gateway.chats.get());
     }
 
     @Test
@@ -1133,10 +890,10 @@ class ExperienceChannelApiTest {
         String route = CHANNEL + "/sessions/" + sid + "/cancel?runId=" + run;
         var first = expect(200, request(anonymous, "POST", route, Map.of(), access, H5, null));
         assertEquals("cancel_requested", first.path("status").asText());
-        assertEquals(1, cancels.get());
+        assertEquals(1, gateway.cancels.get());
         assertEquals(
                 first, expect(200, request(anonymous, "POST", route, Map.of(), access, H5, null)));
-        assertEquals(1, cancels.get());
+        assertEquals(1, gateway.cancels.get());
         assertEquals(
                 "running",
                 get(access, "/sessions/" + sid + "/events?runId=" + run)
@@ -1152,93 +909,7 @@ class ExperienceChannelApiTest {
                         access,
                         H5,
                         null));
-        assertEquals(1, cancels.get());
-    }
-
-    @Test
-    void revokedCustomerKeyStopsExistingSessionReadsCancellationAndOutstandingTicketExchange()
-            throws Exception {
-        publish("customer", "customer-mode");
-        var integration =
-                expect(
-                        201,
-                        request(
-                                manager,
-                                "POST",
-                                "/api/studio/experiences/" + experienceId + "/integration-keys",
-                                Map.of("name", "Revocable customer backend"),
-                                null,
-                                PARENT,
-                                "integration"));
-        String rawKey = integration.path("integrationKey").asText();
-        String access = token(customer(rawKey, "alice", "alice"));
-        var sent = send(access, "active", null, "active");
-        String sid = sent.path("sessionId").asText(), run = sent.at("/run/id").asText();
-        var outstanding =
-                expect(
-                        200,
-                        request(
-                                anonymous,
-                                "POST",
-                                "/api/mobile/experiences/" + experienceId + "/customer-tickets",
-                                Map.of(
-                                        "externalUserId",
-                                        "alice",
-                                        "audienceOrigin",
-                                        H5,
-                                        "nonce",
-                                        NONCE),
-                                rawKey,
-                                null,
-                                "outstanding"));
-        management(
-                "POST",
-                "/api/studio/experiences/"
-                        + experienceId
-                        + "/integration-keys/"
-                        + integration.path("id").asText()
-                        + "/revoke",
-                Map.of(),
-                null);
-        for (String route :
-                List.of(
-                        "/sessions",
-                        "/sessions/" + sid,
-                        "/sessions/" + sid + "/events?runId=" + run))
-            expect(401, request(anonymous, "GET", CHANNEL + route, null, access, null, null));
-        expect(401, sendResponse(access, "after revoke", sid, "after-revoke"));
-        expect(
-                401,
-                request(
-                        anonymous,
-                        "POST",
-                        CHANNEL + "/sessions/" + sid + "/cancel?runId=" + run,
-                        Map.of(),
-                        access,
-                        H5,
-                        null));
-        expect(
-                401,
-                request(
-                        anonymous,
-                        "POST",
-                        CHANNEL + "/exchange",
-                        Map.of("ticket", outstanding.path("ticket").asText(), "nonce", NONCE),
-                        null,
-                        H5,
-                        null));
-        expect(
-                401,
-                request(
-                        anonymous,
-                        "POST",
-                        "/api/mobile/experiences/" + experienceId + "/customer-tickets",
-                        Map.of("externalUserId", "alice", "audienceOrigin", H5, "nonce", NONCE),
-                        rawKey,
-                        null,
-                        "after-revoke-ticket"));
-        assertEquals(1, turns.get());
-        assertEquals(0, cancels.get());
+        assertEquals(1, gateway.cancels.get());
     }
 
     @Test
@@ -1360,8 +1031,8 @@ class ExperienceChannelApiTest {
                         H5,
                         null));
         assertEquals(sid, get(access, "/sessions").at("/items/0/sessionId").asText());
-        assertEquals(1, turns.get());
-        assertEquals(0, cancels.get());
+        assertEquals(1, gateway.turns.get());
+        assertEquals(0, gateway.cancels.get());
     }
 
     @Test
@@ -1385,7 +1056,7 @@ class ExperienceChannelApiTest {
         assertFalse(entry.toString().contains("PRIVATE"));
         String access = token(guest());
         send(access, "hello", null, "first");
-        int before = turns.get();
+        int before = gateway.turns.get();
         String revision =
                 Long.toString(experiences.owned(owner, experienceId).path("revision").asLong());
         management(
@@ -1405,6 +1076,6 @@ class ExperienceChannelApiTest {
                         null));
         expect(404, request(anonymous, "GET", CHANNEL + "/sessions", null, access, null, null));
         expect(404, sendResponse(access, "new", null, "after-offline"));
-        assertEquals(before, turns.get());
+        assertEquals(before, gateway.turns.get());
     }
 }

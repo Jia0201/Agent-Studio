@@ -121,12 +121,12 @@ final class ExecutionTurnDelivery {
         workbench.schedule(owner, id, turnKey, hash, () -> {
             ExecutionLinks.SessionSnapshot target = snapshot;
             try {
-                compiler.requireModelConnections(owner, saved);
+                if (!selected.scoped()) compiler.requireModelConnections(owner, saved);
                 if (first) {
                     var pin = registrar.register(owner, owner, saved,
                             debug ? RuntimeRegistrar.Preparation.DEFERRED_DEBUG : RuntimeRegistrar.Preparation.SESSION,
                             debug ? null : revision.registration(), python, nativeToolsEnabled);
-                    target = sessions.linkSession(owner, saved, id, origin, created, pin, selected, runtime);
+                    target = sessions.linkSession(owner, saved, id, origin, created, pin, selected, runtime, false);
                 }
             } catch (Exception error) {
                 workbench.reject(owner, id, turnKey, hash, error);
@@ -179,6 +179,10 @@ final class ExecutionTurnDelivery {
         String officialSession = sessions.officialId(link);
         boolean managed = selected != official;
         boolean fromReceipt = selected.scoped() || managed && workbench;
+        // Only granted H5 sessions use a consumer distinct from the publication owner.
+        boolean experience = !owner.equals(principal);
+        if (experience && (!selected.pushesTurns() || verified == null || revision == null))
+            throw Jdbc.fail(503, "AGENT_RUNTIME_UNAVAILABLE");
         boolean pythonDebug = links.scopedSessions() && "origin:python_debug".equals(snapshot.origin());
         var nativeTools = links.nativeTools();
         boolean nativeDebug = managed && nativeTools != null && owner.equals(principal) && pythonDebug;
@@ -186,7 +190,7 @@ final class ExecutionTurnDelivery {
         if (!claimed) files = validateTurnFiles(managed, nativeDebug, pythonDebug, files, python);
         String hash = claimed ? claimedHash : turnHash(text, files, python);
         if (!claimed) {
-            JsonNode replay = claimOrReplayTurn(principal, id, key, hash);
+            JsonNode replay = claimOrReplayTurn(principal, id, key, hash, snapshot.origin() != null);
             if (replay != null) return replay;
         }
         JdbcTiming.mark(TurnPhase.CLAIM);
@@ -197,20 +201,24 @@ final class ExecutionTurnDelivery {
         NativeToolTurns.Grant grant = null;
         try {
             runtime = ApplicationRuntime.byEngine(link.path("engine").textValue());
-            if (!snapshot.checkedOnCreate()) runtime.checkCatalog(selected, python != null);
+            if (!snapshot.checkedOnCreate() && (!experience || python != null))
+                runtime.checkCatalog(selected, python != null);
             if (claimed) links.workbench().requireActive(principal, link, snapshot.origin(), key, hash);
             if (python != null) python.requireCurrent(owner, db);
-            if (!fromReceipt) {
-                for (var event : links.readRuntimeEventsUnobserved(principal, link))
+            JsonNode history = fromReceipt ? null : links.readRuntimeEventsUnobserved(principal, link);
+            if (history != null) {
+                for (var event : history)
                     before = Math.max(before, event.path("seq").asLong());
             }
-            JdbcTiming.mark(TurnPhase.CURSOR);
+            if (!experience || python != null) JdbcTiming.mark(TurnPhase.CURSOR);
             JsonNode saved = revision;
-            if (saved == null && (nativeDebug || configurations.knowledge() != null))
+            if (saved == null && (files != null || nativeDebug || configurations.knowledge() != null))
                 saved = configurations.get(owner, link.get("agentId").asText(), link.get("configurationRevision").asLong());
-            if (!claimed && saved != null) compiler.requireModelConnections(owner, saved);
+            // Scoped runtimes check the live deployment when the model is actually invoked.
+            if (!claimed && saved != null && !selected.scoped()) compiler.requireModelConnections(owner, saved);
             if (!managed && selected.mode() == SessionMode.EXECUTION) {
                 turn.put("expectedAgentId", link.get("officialAgentId").asText());
+                if (snapshot.debug() && owner.equals(principal)) turn.put("debugCapture", true);
                 if (saved != null && owner.equals(principal)
                         && saved.at("/definition/presentation/versionId").isTextual()) {
                     if (!link.path("agentId").equals(saved.get("id"))
@@ -220,7 +228,14 @@ final class ExecutionTurnDelivery {
                             saved.at("/definition/presentation/versionId").textValue()));
                 }
             }
-            turn.put("message", knowledge.prepare(verifiedMember, principal, link, key, text, metadata, saved));
+            // H5 sends the original question. No pre-retrieval, in-memory passages or knowledge receipt.
+            turn.put("message", experience ? text
+                    : knowledge.prepare(verifiedMember, principal, link, key, text, metadata, saved,
+                            () -> history != null ? history : links.readRuntimeEventsUnobserved(principal, link)));
+            if (files != null && saved != null) {
+                links.checkAttachments(saved, files);
+                if (files.isEmpty() && !saved.at("/definition/sandbox/write").asBoolean(true)) files = null;
+            }
             if (files != null) {
                 String runId = UUID.nameUUIDFromBytes(("studio-files/" + id + "/" + key + "/" + hash)
                         .getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
@@ -230,6 +245,11 @@ final class ExecutionTurnDelivery {
                                 managed ? link.get("officialRuntimeSessionId").asText() : officialSession,
                                 runId,
                                 files));
+                if (saved != null && !saved.at("/definition/sandbox/write").asBoolean(true)) {
+                    if (managed) throw Jdbc.fail(403, "SESSION_FILE_WRITE_FORBIDDEN");
+                    links.sessionFiles().restrictOutputs(principal, officialSession, runId);
+                    ((ObjectNode) turn.get("fileContext")).put("write", false);
+                }
             }
             if (python != null) python.bind(link, key, turn, metadata);
             if (nativeDebug) {
@@ -244,7 +264,10 @@ final class ExecutionTurnDelivery {
             JdbcTiming.mark(TurnPhase.CONTEXT);
             metadata.put("requestKey", key).put("submittedAt", Instant.now().toString());
             if (!fromReceipt) metadata.put("beforeSequence", Long.toString(before));
-            if (!workbench || metadata.has("knowledgeTurn")) {
+            // Plain gateway turns have no pre-admission callback. Keep the durable
+            // dispatch claim and write the metadata once with the gateway receipt.
+            boolean plainGateway = fromReceipt && files == null && !nativeDebug && snapshot.origin() == null;
+            if ((!workbench && !plainGateway) || python != null || metadata.has("knowledgeTurn")) {
                 persistTurnMetadata(principal, id, key, hash, metadata);
             }
         } catch (Exception e) {
@@ -254,11 +277,9 @@ final class ExecutionTurnDelivery {
         JsonNode receipt;
         try {
             receipt =
-                    selected.request(
-                            principal,
-                            "POST",
-                            "/api/v1/chats/" + link.path("officialChatId").asText() + "/turns",
-                            turn);
+                    selected.submitTurn(principal, link.path("officialChatId").asText(), turn);
+        } catch (GatewayTurns.Rejected refused) {
+            throw markPreDispatchFailure(principal, id, key, hash, claimed, nativeDebug, files, python, refused);
         } catch (Exception e) {
             throw new ConfigurationStore.Failure(409, "DELIVERY_RESULT_UNKNOWN");
         }
@@ -268,26 +289,21 @@ final class ExecutionTurnDelivery {
                 || !managed && files != null && !turn.at("/fileContext/runId").equals(receipt.get("runId"))
                 || !managed && python != null && !turn.at("/scriptContext/grantId").equals(receipt.get("runId")))
             throw new ConfigurationStore.Failure(409, "DELIVERY_RESULT_UNKNOWN");
-        if (fromReceipt) {
-            String seq = receipt.path("inputEventSeq").asText("");
-            if (!seq.matches("[1-9][0-9]{0,18}"))
-                throw new ConfigurationStore.Failure(409, "DELIVERY_RESULT_UNKNOWN");
-            try {
-                metadata.put("beforeSequence", Long.toString(Long.parseLong(seq) - 1));
-            } catch (NumberFormatException invalid) {
-                throw new ConfigurationStore.Failure(409, "DELIVERY_RESULT_UNKNOWN");
-            }
-        }
+        if (fromReceipt) metadata.put("beforeSequence", Long.toString(GatewayTurns.beforeSequence(receipt)));
         if (receipt instanceof ObjectNode object) object.set("studio", metadata);
         acknowledgeTurn(principal, id, key, hash, metadata, fromReceipt, receipt);
         if (grant != null) grant.admitted.complete(receipt.deepCopy());
         return KnowledgeTurns.publicReceipt(receipt);
     }
 
-    private JsonNode claimOrReplayTurn(WorkspacePrincipal principal, String id, String key, String hash)
-            throws Exception {
+    private JsonNode claimOrReplayTurn(WorkspacePrincipal principal, String id, String key, String hash,
+            boolean hasHistoryMarker) throws Exception {
         try {
-            claimDelivery(principal, id, key, hash);
+            // Only debug and plaza sessions have a mutable visibility marker to lock.
+            if (hasHistoryMarker) claimDelivery(principal, id, key, hash);
+            else try (var connection = db.connection()) {
+                insertClaim(connection, principal, id, key, hash);
+            }
             return null;
         } catch (SQLException e) {
             if (!Set.of("23000", "23505").contains(e.getSQLState())) throw e;
@@ -373,6 +389,7 @@ final class ExecutionTurnDelivery {
             statement.setString(5, key);
             statement.executeUpdate();
         }
+        if (e instanceof GatewayTurns.Rejected refused) return refused;
         if (e instanceof ConfigurationStore.Failure failure
                 && (nativeDebug || files != null || python != null
                         || failure.getMessage().startsWith("KNOWLEDGE_")
@@ -451,12 +468,10 @@ final class ExecutionTurnDelivery {
                     .put("approvalId", confirmationId).put("runId", runId)
                     .put("inputSha256", ConfigurationStore.hash(ticket.code()));
         }
-        if (!selected.scoped() || links.analysis() == null
-                || !links.pythonSession(principal, id, link.get("agentId").asText(),
-                        link.get("configurationRevision").asLong()))
+        if (!selected.scoped() || links.analysis() == null)
             throw Jdbc.fail(404, "PYTHON_PREVIEW_UNAVAILABLE");
         var ticket = ToolConfirmations.current(link, links.runtimeEvents(principal, id, "0"), runId, confirmationId);
-        if (!"studio_python".equals(ticket.get("toolName").textValue()))
+        if (!ToolConfirmations.script(ticket.get("toolName").textValue()))
             throw Jdbc.fail(404, "PYTHON_PREVIEW_UNAVAILABLE");
         var response = selected.runtimeRequest(principal, "GET",
                 "/api/sessions/" + runtimeId + "/python-approvals/" + confirmationId + "?runId=" + runId, null);
@@ -484,7 +499,7 @@ final class ExecutionTurnDelivery {
         }
         var ticket = ToolConfirmations.current(link, links.runtimeEvents(principal, id, "0"), runId, confirmationId);
         return dispatchOnce(principal, id, key, hash, "TOOL_DECISION_RESULT_UNKNOWN", () -> {
-            boolean script = "studio_python".equals(ticket.path("toolName").asText());
+            boolean script = ToolConfirmations.script(ticket.path("toolName").asText());
             if (script) {
                 if (!selected.scoped() || links.analysis() == null) throw Jdbc.fail(403, "PYTHON_NOT_AUTHORIZED");
                 if (approve) db.tx(c -> {
@@ -519,7 +534,7 @@ final class ExecutionTurnDelivery {
             if (files != null && !files.isEmpty()) throw Jdbc.fail(422, "AGENTSCOPE_NATIVE_FILES_UNSUPPORTED");
             files = null;
         }
-        if (python != null && !nativeDebug && !pythonDebug)
+        if (python != null && !nativeDebug && !pythonDebug && !python.published())
             throw Jdbc.fail(403, "PYTHON_DEBUG_SESSION_REQUIRED");
         if (files != null && (!links.scopedSessions() || links.sessionFiles() == null))
             throw Jdbc.fail(409, "SESSION_FILES_DISABLED");

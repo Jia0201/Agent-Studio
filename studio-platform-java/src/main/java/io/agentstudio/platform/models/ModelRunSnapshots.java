@@ -80,7 +80,7 @@ final class ModelRunSnapshots {
             throw fail(400, "CREDENTIAL_UNAVAILABLE");
         ObjectNode systemTemplate =
                 variant.hasNonNull("systemPromptTemplate")
-                        ? template(c, a, variant.get("systemPromptTemplate"), "system")
+                        ? template(c, a, variant.get("systemPromptTemplate"))
                         : null;
         var parameters = runParameters(model, variant, input, systemTemplate);
         var resolved = parameters.resolved();
@@ -123,7 +123,7 @@ final class ModelRunSnapshots {
                         .put("input", input.path("input").asText())
                         .put("parameterDefinitionVersion", resolved.version());
         if (input.hasNonNull("promptTemplate")) {
-            var rendered = template(c, a, input.get("promptTemplate"), "chat");
+            var rendered = template(c, a, input.get("promptTemplate"));
             if (!rendered.path("renderedPrompt").asText().equals(input.path("input").asText()))
                 throw fail(400, "PROMPT_RENDER_MISMATCH");
             snap.setAll(rendered);
@@ -266,7 +266,7 @@ final class ModelRunSnapshots {
         out.set("assetPins", pins);
         out.putArray("messages");
         if (input.hasNonNull("promptTemplate")) {
-            var rendered = template(c, actor, input.get("promptTemplate"), op);
+            var rendered = template(c, actor, input.get("promptTemplate"));
             if (!rendered.path("renderedPrompt").asText().equals(input.path("input").asText()))
                 throw fail(400, "PROMPT_RENDER_MISMATCH");
             out.setAll(rendered);
@@ -275,17 +275,12 @@ final class ModelRunSnapshots {
         return out;
     }
 
-    ObjectNode template(Connection c, Accounts.Actor a, JsonNode use, String operation)
+    ObjectNode template(Connection c, Accounts.Actor a, JsonNode use)
             throws Exception {
         fields(use, "templateId", "templateVersion", "variables");
         long version = use.path("templateVersion").asLong();
         if (version < 1) throw fail(400, "PROMPT_VERSION_REQUIRED");
         var prompt = resources.get(c, a, "prompt", ModelConversations.uuid(use, "templateId"), version, false);
-        boolean allowed = false;
-        for (var op : prompt.path("supportedOperations"))
-            if (op.asText().equals(operation)
-                    || operation.equals("chat") && op.asText().equals("text")) allowed = true;
-        if (!allowed) throw fail(400, "PROMPT_OPERATION_UNSUPPORTED");
         var supplied = use.path("variables");
         if (!supplied.isMissingNode() && !supplied.isObject())
             throw fail(400, "INVALID_PROMPT_VARIABLES");
@@ -294,6 +289,8 @@ final class ModelRunSnapshots {
             String key = definition.path("name").asText();
             JsonNode value =
                     supplied.has(key) ? supplied.get(key) : definition.path("defaultValue");
+            // If a legacy definition has no value, preserve its literal placeholder.
+            if (!supplied.has(key) && value.asText("").isBlank()) continue;
             if (!value.isTextual()
                     || value.asText().length() > 50000
                     || definition.path("required").asBoolean() && value.asText().isBlank())
@@ -313,7 +310,7 @@ final class ModelRunSnapshots {
             matcher.appendReplacement(
                     result,
                     java.util.regex.Matcher.quoteReplacement(
-                            values.path(matcher.group(1)).asText()));
+                            values.path(matcher.group(1)).asText(matcher.group())));
         matcher.appendTail(result);
         if (result.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 256000)
             throw fail(400, "PROMPT_RENDER_TOO_LARGE");

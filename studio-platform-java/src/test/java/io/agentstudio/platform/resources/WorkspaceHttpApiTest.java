@@ -203,6 +203,19 @@ public class WorkspaceHttpApiTest {
     }
 
     @Test
+    void mcpDeletionRequiresRevisionAndCanReplayTheReceipt() throws Exception {
+        var created = body(201, send("POST", MCP, fixture.config("http"), "create-delete", null));
+        String path = MCP + "/" + created.at("/workspace/id").asText();
+        String revision = created.at("/draft/revision").asText();
+        body(428, send("DELETE", path, null, "delete", null));
+        body(409, send("DELETE", path, null, "stale-delete", "99"));
+        var receipt = body(200, send("DELETE", path, null, "delete", revision));
+        assertTrue(receipt.path("deleted").asBoolean());
+        assertEquals(receipt, body(200, send("DELETE", path, null, "delete", revision)));
+        body(404, send("GET", path, null, null, null));
+    }
+
+    @Test
     void skillAndMcpDirectoriesSharePageSizesIncludingOlderBookmarks() throws Exception {
         for (String path : List.of(MCP, SKILLS)) {
             var first = body(200, send("GET", path, null, null, null));
@@ -345,6 +358,8 @@ public class WorkspaceHttpApiTest {
                                         .getBytes(StandardCharsets.UTF_8)));
         var saved = body(201, send("POST", SKILLS, document, "new-skill-http", null));
         String path = SKILLS + "/" + saved.path("id").asText();
+        String createdAt = body(200, send("GET", SKILLS, null, null, null)).at("/items/0/createdAt").asText();
+        assertEquals(createdAt, java.time.Instant.parse(createdAt).toString());
         assertEquals(
                 0,
                 body(200, send("GET", path + "/versions", null, null, null)).path("items").size());
@@ -371,18 +386,21 @@ public class WorkspaceHttpApiTest {
         assertEquals(
                 1,
                 body(200, send("GET", path + "/versions", null, null, null)).path("items").size());
-        assertEquals(
-                1,
-                body(
-                                200,
-                                send(
-                                        "GET",
-                                        SKILLS
-                                                + "?page=1&pageSize=12&search=http_skill&type=instruction",
-                                        null,
-                                        null,
-                                        null))
-                        .path("total")
-                        .asInt());
+        var page = body(200, send("GET", SKILLS + "?page=1&pageSize=12&search=http_skill&type=instruction",
+                null, null, null));
+        assertEquals(1, page.path("total").asInt());
+        var skill = page.at("/items/0");
+        assertEquals(createdAt, skill.path("createdAt").asText());
+        var versions = "\"" + skill.path("draftRevision").asText() + ":" + skill.path("publishedRevision").asText() + "\"";
+        body(428, send("DELETE", path, null, "remove", null));
+        for (var invalid : List.of("3:1", "\"0:0\"", "\"3:01\"", "W/\"3:1\"", "\"3:1\", \"3:1\"", "*"))
+            body(400, send("DELETE", path, null, "remove", invalid));
+        body(400, send("DELETE", path, null, null, versions));
+        body(409, send("DELETE", path, null, "remove", "\"3:0\""));
+        var deleted = body(200, send("DELETE", path, null, "remove", versions));
+        assertTrue(deleted.path("ok").asBoolean());
+        assertEquals(deleted, body(200, send("DELETE", path, null, "remove", versions)));
+        body(404, send("GET", path, null, null, null));
+        assertEquals(0, body(200, send("GET", SKILLS, null, null, null)).path("total").asInt());
     }
 }

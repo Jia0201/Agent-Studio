@@ -152,7 +152,7 @@ public final class PlatformOrm {
         if (offset > 0) parameters.add(offset);
         parameters.add(size);
         String query =
-                "SELECT p.id AS resource_id,p.last_seen,p.created_at,p.total,p.content_hash,"
+                "SELECT p.id AS resource_id,p.last_seen,p.created_at,p.resource_created_at,p.total,p.content_hash,"
                         + "p.body_root,n.id,n.parent_id,n.position_no,n.field_name,n.value_type,n.value_text"
                         + " FROM (" + paged + ") p LEFT JOIN studio_value_node n ON n.root_id=p.body_root"
                         + " ORDER BY p.created_at DESC,p.id,n.position_no";
@@ -172,6 +172,7 @@ public final class PlatformOrm {
                     continue;
                 }
                 row.put("created_at", rs.getLong("created_at"));
+                row.put("resource_created_at", rs.getLong("resource_created_at"));
                 row.put("content_hash", rs.getString("content_hash"));
                 long root = rs.getLong("body_root");
                 var reader = new RelationalValues.Reader();

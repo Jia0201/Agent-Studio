@@ -5,6 +5,7 @@ import static io.agentstudio.platform.persistence.Jdbc.fail;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import java.util.List;
+import java.util.HashSet;
 
 /** Pure definition policy checks shared by ConfigurationStore and RuntimePolicy without package cycles. */
 public final class DefinitionPolicy {
@@ -16,7 +17,7 @@ public final class DefinitionPolicy {
 
     public static boolean gatewayRoles(JsonNode definition) {
         var execution = definition.path("execution");
-        return execution.has("modelRoles") || !agentScope(definition) && (
+        return execution.path("nativeExecution").asBoolean() || execution.has("modelRoles") || !agentScope(definition) && (
                 definition.path("members").size() > 1
                 || "multi".equals(definition.at("/presentation/kind").asText())
                 || !"single".equals(execution.path("collaboration").asText("single"))
@@ -25,7 +26,7 @@ public final class DefinitionPolicy {
 
     public static void requireRoleGateway(JsonNode definition, boolean executionMode) {
         if (!gatewayRoles(definition) || executionMode) return;
-        if (definition.at("/execution/modelRoles").isObject())
+        if (definition.at("/execution/nativeExecution").asBoolean() || definition.at("/execution/modelRoles").isObject())
             throw fail(422, "MODEL_ROLES_REQUIRE_EXECUTION");
         if ("plan".equals(definition.at("/execution/mode").asText()))
             throw fail(422, "EXECUTION_STRATEGY_REQUIRES_AGENTSCOPE");
@@ -57,12 +58,31 @@ public final class DefinitionPolicy {
                     || integer(cfg, "triggerMessages", 21, 4096));
             case "adkCompaction" -> cfg.size() == 2 && integer(cfg, "compactionInterval", 1, 100)
                     && integer(cfg, "overlapSize", 0, cfg.path("compactionInterval").intValue() - 1);
-            case "piCompaction" -> cfg.size() == 2 && integer(cfg, "reserveTokens", 0, 65535)
-                    && integer(cfg, "keepRecentTokens", 0, 65535 - cfg.path("reserveTokens").intValue());
+            case "piCompaction" -> {
+                // Deployment revisions and default bindings are resolved later in the owner scope.
+                int bound = Integer.MAX_VALUE;
+                for (var member : definition.path("members")) {
+                    if (member.hasNonNull("model") && !member.at("/model/id").asText().matches("[a-fA-F0-9-]{36}"))
+                        bound = 65536;
+                }
+                yield piBudgetFits(cfg, bound);
+            }
             default -> false;
         };
         if (!ok) throw fail(422, "NATIVE_COMPACTION_INVALID");
         return selected;
+    }
+
+    /** The same explicit budget must fit every execution member's pinned deployment. */
+    public static void validatePiWindow(JsonNode definition, JsonNode model) {
+        var cfg = definition.at("/execution/piCompaction");
+        if (!cfg.isMissingNode() && !piBudgetFits(cfg, model.path("contextWindow").asInt(65536)))
+            throw fail(422, "NATIVE_COMPACTION_INVALID");
+    }
+
+    private static boolean piBudgetFits(JsonNode cfg, int window) {
+        return window > 0 && cfg.size() == 2 && integer(cfg, "reserveTokens", 0, window - 1)
+                && integer(cfg, "keepRecentTokens", 0, window - 1 - cfg.path("reserveTokens").intValue());
     }
 
     private static boolean integer(JsonNode cfg, String field, int min, int max) {
@@ -72,6 +92,7 @@ public final class DefinitionPolicy {
 
     public static void validate(JsonNode definition) {
         compactionField(definition);
+        validateCompletion(definition);
         boolean roles = gatewayRoles(definition);
         if (!roles && agentScope(definition)) return;
         if (roles) {
@@ -87,6 +108,37 @@ public final class DefinitionPolicy {
                     || !member.path("memoryBindings").isEmpty()
                     || !"off".equals(ui.path("memoryWrite").asText("off")))
                 throw fail(422, roles ? "MODEL_ROLES_MEMORY_UNSUPPORTED" : "MEMORY_REQUIRES_AGENTSCOPE");
+        }
+    }
+
+    /** Check the frozen lead's grants before a draft can be persisted or compiled. */
+    private static void validateCompletion(JsonNode definition) {
+        var policy = definition.get("completionPolicy");
+        if (policy == null) return;
+        if (!policy.isObject() || policy.isEmpty() || policy.toString().length() > 8192)
+            throw fail(422, "INVALID_COMPLETION_POLICY");
+        if (policy.has("requirePlanCompletion") && ("google-adk".equals(definition.path("runtime").asText())
+                || !"plan".equals(definition.at("/execution/mode").asText())))
+            throw fail(422, "PLAN_RECEIPT_UNAVAILABLE");
+        var targets = new HashSet<String>();
+        boolean hasBindings = false;
+        for (var member : definition.path("members")) {
+            if (!member.path("key").equals(definition.path("entryMemberKey"))) continue;
+            member.path("allowTargets").forEach(key -> targets.add(key.asText()));
+            hasBindings = !member.path("mcpBindings").isEmpty() || !member.path("customToolBindings").isEmpty();
+        }
+        for (var key : policy.path("members"))
+            if (!targets.contains(key.asText())) throw fail(422, "INVALID_COMPLETION_POLICY");
+        for (var name : policy.path("files"))
+            if (name.asText().isBlank() || !name.asText().matches("[^/\\\\\\p{Cntrl}]{1,256}"))
+                throw fail(422, "INVALID_COMPLETION_POLICY");
+        var tools = new HashSet<String>();
+        for (var receipt : policy.path("receipts")) {
+            var expected = receipt.path("equals");
+            if (!hasBindings || !tools.add(receipt.path("tool").asText())
+                    || expected.isTextual() && (expected.asText().isBlank() || expected.asText().length() > 128)
+                    || expected.isNumber() && !expected.isIntegralNumber())
+                throw fail(422, "INVALID_COMPLETION_POLICY");
         }
     }
 }

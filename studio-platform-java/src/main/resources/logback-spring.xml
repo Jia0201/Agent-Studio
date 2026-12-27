@@ -36,5 +36,7 @@
   <logger name="io.agentstudio.platform.persistence" level="INFO"/>
   <logger name="com.zaxxer.hikari" level="WARN"/>
   <logger name="org.apache.ibatis" level="WARN"/>
+  <!-- WebSocket frame dumps may contain service identities or provider credentials. -->
+  <logger name="org.java_websocket" level="OFF"/>
   <root level="INFO"><appender-ref ref="CONSOLE"/><appender-ref ref="BUSINESS"/></root>
 </configuration>

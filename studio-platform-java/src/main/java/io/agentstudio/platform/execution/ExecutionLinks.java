@@ -11,7 +11,9 @@ import io.agentstudio.platform.config.SessionMode;
 import io.agentstudio.platform.context.WorkspacePrincipal;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 import io.agentstudio.platform.persistence.Jdbc;
+import io.agentstudio.platform.persistence.ExperienceSessionDirectory.First;
 import io.agentstudio.platform.resources.PythonAnalysis;
+import io.agentstudio.platform.resources.ExecutionResources.BuilderModel;
 import io.agentstudio.platform.resources.Resources;
 import io.agentstudio.platform.resources.SessionFiles;
 import io.agentstudio.platform.validation.RequestFields;
@@ -22,10 +24,12 @@ import javax.sql.DataSource;
 
 /** Correlation and delivery receipts only; official Service owns running/terminal state. */
 public final class ExecutionLinks {
-    /** Existing sessions keep their original engine ID across the 2.0.5 maintenance upgrade. */
+    public static String experienceRuntime(String engine) {
+        return (engine == null ? ApplicationRuntime.AGENTSCOPE : ApplicationRuntime.byEngine(engine)).id;
+    }
+
     public static boolean isAgentScopeEngine(String engine) {
-        return ApplicationRuntime.AGENTSCOPE.engine.equals(engine)
-                || "agentscope-service-java-2.0.4".equals(engine);
+        return ApplicationRuntime.AGENTSCOPE.engine.equals(engine);
     }
 
     public static boolean matchesEngine(JsonNode definition, String engine) {
@@ -184,7 +188,7 @@ public final class ExecutionLinks {
     public void enableNativeTools(io.agentstudio.platform.resources.InternalSkillAccess skills) {
         routing.enableNativeTools(skills != null);
         sessionFiles.enableManaged();
-        nativeTools = new NativeToolTurns(db, this, sessionFiles, skills);
+        nativeTools = new NativeToolTurns(db, this::nativeEvents, sessionFiles, skills);
     }
 
     JsonNode nativeToolCall(JsonNode body) throws Exception {
@@ -234,6 +238,10 @@ public final class ExecutionLinks {
         return analysis.permit(owner, saved, mode, false);
     }
 
+    public PythonAnalysis.Turn publishedTurn(WorkspacePrincipal owner, JsonNode saved) throws Exception {
+        return scopedSessions() && analysis != null ? analysis.published(owner, saved) : null;
+    }
+
     public void sessionFiles(SessionFiles files) {
         sessionFiles = Objects.requireNonNull(files);
     }
@@ -252,18 +260,125 @@ public final class ExecutionLinks {
     }
 
     public BuilderRuntime builderRuntime(Resources resources) {
-        return new BuilderRuntime(resources, this, official);
+        return new BuilderRuntime(resources, this, official, db);
     }
 
     public boolean isolatedSessions() { return official != null && official.isolated(); }
 
+    public boolean pushesTurns() { return official != null && official.pushesTurns(); }
+
+    /** Private built-ins use the admitted session instead of a persisted application session link. */
+    BuilderSandboxSession.Receipt send(WorkspacePrincipal principal, BuilderSandboxSession session, JsonNode turn)
+            throws Exception {
+        if (!scopedGatewayConfigured() || !pushesTurns()) throw Jdbc.fail(503, "AGENT_GATEWAY_UNAVAILABLE");
+        String chat = session.claim(official, principal);
+        try {
+            return session.submitted(official.submitTurn(principal, chat, turn), turn);
+        } catch (GatewayTurns.Rejected refused) {
+            throw BuilderSandboxSession.unavailable(official);
+        }
+    }
+
+    TurnStream followTurn(WorkspacePrincipal principal, BuilderSandboxSession session,
+            BuilderSandboxSession.Receipt receipt) {
+        String id = session.takeStream(official, principal, receipt);
+        return followTurn(official, principal, id, receipt.runId(), receipt.beforeSequence());
+    }
+
+    public TurnStream followTurn(WorkspacePrincipal principal, String sessionId, String runId, long after)
+            throws Exception {
+        return turnSession(principal, sessionId).followTurn(runId, after);
+    }
+
+    /** Reuse the verified binding for release checks, stream handoff and terminal observations. */
+    public TurnSession turnSession(WorkspacePrincipal owner, String id) throws Exception {
+        return new TurnSession(owner, sessionSnapshot(owner, id));
+    }
+
+    public TurnSession lookupPublished(WorkspacePrincipal owner, String key) throws Exception {
+        ExecutionSessions.requireKey(key);
+        String id = ExecutionSessions.sessionId(owner, key);
+        try {
+            return new TurnSession(owner, sessions.sessionSnapshot(owner, id, true));
+        } catch (ConfigurationStore.Failure missing) {
+            if (missing.status == 404 && "SESSION_NOT_FOUND".equals(missing.getMessage())) return null;
+            throw missing;
+        }
+    }
+
+    public TurnSession openPublished(ConfigurationStore.Revision revision, String key) throws Exception {
+        ExecutionSessions.requireKey(key);
+        var owner = revision.owner();
+        var saved = revision.saved();
+        var selected = routing.select(saved.path("definition"));
+        return new TurnSession(owner, sessions.createMissing(owner, owner, saved, ExecutionSessions.sessionId(owner, key),
+                null, false, null, revision.registration(), nativeTools != null, selected));
+    }
+
+    public final class TurnSession {
+        private final WorkspacePrincipal owner;
+        private final SessionSnapshot snapshot;
+
+        private TurnSession(WorkspacePrincipal owner, SessionSnapshot snapshot) {
+            this.owner = owner;
+            this.snapshot = snapshot;
+        }
+
+        public JsonNode link() { return snapshot.link().deepCopy(); }
+
+        public boolean created() { return snapshot.checkedOnCreate(); }
+
+        public boolean publishedChannel() { return snapshot.origin() == null; }
+
+        public JsonNode sendPublished(ConfigurationStore.Revision revision, String key, String input, ArrayNode files)
+                throws Exception {
+            var saved = revision.saved();
+            var link = snapshot.link();
+            if (!owner.equals(revision.owner()) || !publishedChannel()
+                    || !link.path("agentId").equals(saved.path("id"))
+                    || link.path("configurationRevision").asLong() != saved.path("revision").asLong())
+                throw Jdbc.fail(409, "PUBLICATION_CONFIGURATION_MISMATCH");
+            var program = publishedTurn(owner, saved);
+            // Creation checked the base catalogue. Scripts require a separate capability.
+            var target = program == null ? snapshot : new SessionSnapshot(link, snapshot.origin());
+            return delivery.dispatch(owner, owner, link.path("id").asText(), key, input, files, program, false,
+                    target, saved, null, null);
+        }
+
+        public TurnStream followTurn(String runId, long after) throws Exception {
+            return ExecutionLinks.this.followTurn(owner, snapshot.link(), runId, after);
+        }
+
+        public void observe(JsonNode events, TurnStream feed) throws Exception {
+            observePushed(owner, snapshot, events, feed);
+        }
+    }
+
+    TurnStream followTurn(WorkspacePrincipal principal, JsonNode link, String runId, long after) throws Exception {
+        return followTurn(routing.forSession(link), principal,
+                link.path("officialRuntimeSessionId").asText(), runId, after);
+    }
+
+    private TurnStream followTurn(OfficialServiceClient selected, WorkspacePrincipal principal,
+            String sessionId, String runId, long after) {
+        if (!selected.pushesTurns()) throw Jdbc.fail(503, "STREAM_UNAVAILABLE");
+        return selected.followTurn(principal, sessionId, runId, after);
+    }
+
     public boolean scopedSessions() { return official != null && official.scoped(); }
+
+    public boolean scopedGatewayConfigured() { return official != null && official.scopedGatewayConfigured(); }
+
+    public boolean executionGateway() {
+        return scopedGatewayConfigured() && official.mode() == SessionMode.EXECUTION && pushesTurns();
+    }
 
     public ExecutionLinks memoryProjection(OfficialMemoryProjection projection) {
         registrar.memoryProjection(projection);
         return this;
     }
 
+    OfficialRunExport observations() { return observations; }
     public void observations(OfficialRunExport exporter) {
         this.observations = Objects.requireNonNull(exporter);
     }
@@ -281,6 +396,8 @@ public final class ExecutionLinks {
     }
 
     public void checkAttachments(JsonNode saved, ArrayNode files) {
+        if (files != null && !files.isEmpty() && !saved.at("/definition/sandbox/read").asBoolean(true))
+            throw Jdbc.fail(403, "SESSION_FILE_READ_FORBIDDEN");
         if (files != null && !files.isEmpty() && (!scopedSessions() || sessionFiles == null))
             throw Jdbc.fail(409, "SESSION_FILES_DISABLED");
     }
@@ -349,25 +466,58 @@ public final class ExecutionLinks {
         return runtimePage(owner, link, Long.toString(cursor - 1), true, Observation.NONE);
     }
 
+    RuntimePage debugPage(WorkspacePrincipal principal, SessionSnapshot session, String runId) throws Exception {
+        if (!session.debug() || routing.forSession(session.link()).mode() != SessionMode.EXECUTION)
+            return projectionPage(principal, session, true);
+        // No fan-out to observation, session summaries or other consumers on this private read.
+        // The completed reply is in agent.message. Do not replay every token of every prior turn.
+        return runtimePage(principal, session.link(), "0", false, Observation.NONE, runId);
+    }
+
     private RuntimePage runtimePage(
             WorkspacePrincipal principal, JsonNode link, String after, boolean replyAllowed, Observation observe)
             throws Exception {
+        return runtimePage(principal, link, after, replyAllowed, observe, null);
+    }
+
+    private RuntimePage runtimePage(WorkspacePrincipal principal, JsonNode link, String after,
+            boolean replyAllowed, Observation observe, String debugRun) throws Exception {
         var selected = routing.forSession(link);
         sessions.officialId(link);
         String runtimeId = link.path("officialRuntimeSessionId").asText();
-        var page = selected.runtimeHistory(principal, runtimeId, after, replyAllowed);
+        var page = debugRun == null ? selected.runtimeHistory(principal, runtimeId, after, replyAllowed)
+                : selected.runtimeHistory(principal, runtimeId, after, replyAllowed, debugRun);
         boolean envelope = replyAllowed && !selected.scoped() && page.isObject();
         var raw = envelope ? page.path("events") : page;
         if (!raw.isArray()) throw Jdbc.fail(502, "OFFICIAL_EVIDENCE_UNAVAILABLE");
-        for (var event : raw)
-            if (event instanceof ObjectNode object && object.has("seq"))
-                object.put("seq", event.path("seq").asText());
+        normalizeEvents(raw, debugRun);
         knowledge.project(principal, link.get("id").asText(), raw);
         if (observe != Observation.NONE && "0".equals(after)) {
             if (sessionHistory != null) sessionHistory.observe(principal, link, raw);
             if (observations != null) observeRuntime(principal, link, selected, raw, observe == Observation.DEBUG);
         }
         return new RuntimePage(raw, envelope ? page.get("replyPreview") : null, replyAllowed);
+    }
+
+    void observePushed(WorkspacePrincipal principal, SessionSnapshot session, JsonNode raw, TurnStream feed)
+            throws Exception {
+        var link = session.link();
+        knowledge.project(principal, link.get("id").asText(), raw);
+        // Only debug and plaza sessions have a history drawer. External API sessions
+        // cannot match DebugSessionHistory.observed and need no summary job or lookup.
+        if (sessionHistory != null && session.origin() != null) sessionHistory.observe(principal, link, raw);
+        // WebSocket frames already carry the complete control-plane window, including deltas.
+        // Only filtered history reads need to fetch that window separately.
+        if (observations != null) observations.observe(principal, link, feed.observationWindow(raw), session.debug());
+    }
+
+    static void normalizeEvents(JsonNode raw, String debugRun) {
+        for (var event : raw) {
+            if (!(event instanceof ObjectNode object)) continue;
+            if (object.has("seq")) object.put("seq", object.path("seq").asText());
+            if (object.has("debugDetails") || object.path("payload").has("debugDetails"))
+                DebugEventDetails.filter(object, debugRun);
+        }
     }
 
     private void observeRuntime(
@@ -382,6 +532,10 @@ public final class ExecutionLinks {
         return registrar.prepareConfigurationFor(principal, principal, supplied, nativeTools != null);
     }
 
+    public JsonNode preparePublication(ConfigurationStore.Revision revision) throws Exception {
+        return registrar.prepareStored(revision.owner(), revision.owner(), revision.saved(), nativeTools != null);
+    }
+
     public JsonNode prepareGrantedConfiguration(
             WorkspacePrincipal resourcePrincipal, WorkspacePrincipal runtimePrincipal, JsonNode supplied)
             throws Exception {
@@ -389,8 +543,8 @@ public final class ExecutionLinks {
         return registrar.prepareConfigurationFor(resourcePrincipal, runtimePrincipal, supplied, nativeTools != null);
     }
 
-    JsonNode registerBuilder(WorkspacePrincipal principal, JsonNode saved) throws Exception {
-        return registrar.registerBuilder(principal, saved, nativeTools != null);
+    JsonNode registerBuilder(WorkspacePrincipal principal, JsonNode saved, BuilderModel preparedModel) throws Exception {
+        return registrar.registerBuilder(principal, saved, nativeTools != null, preparedModel);
     }
 
     public void preloadSaved(WorkspacePrincipal owner, JsonNode saved) {
@@ -445,16 +599,66 @@ public final class ExecutionLinks {
         }
     }
 
-    public JsonNode createGrantedSession(
-            WorkspacePrincipal resourcePrincipal,
-            WorkspacePrincipal runtimePrincipal,
-            String agentId,
-            long revision,
-            String key)
-            throws Exception {
-        sessions.requireGrantedScope(resourcePrincipal, runtimePrincipal);
-        return sessions.createSessionFor(resourcePrincipal, runtimePrincipal, agentId, revision, key, null, false,
-                null, nativeTools != null);
+    /** One authenticated channel request. Reuse only the immutable revision and its exact session. */
+    public final class GrantedSession {
+        private final WorkspacePrincipal owner;
+        private final WorkspacePrincipal consumer;
+        private final JsonNode saved;
+        private final SessionSnapshot snapshot;
+
+        private GrantedSession(ConfigurationStore.Revision revision, WorkspacePrincipal consumer,
+                String id, String sessionKey, First first) throws Exception {
+            this.owner = revision.owner();
+            this.consumer = consumer;
+            // An existing attachment is authorized locally even when the execution gateway is offline.
+            if (id == null) sessions.requireGrantedScope(owner, consumer);
+            else ExecutionSessions.requireGrantedIdentity(owner, consumer);
+            saved = revision.saved();
+            if (id != null) snapshot = sessionSnapshot(consumer, RequestFields.experienceSession(id));
+            else if (first != null)
+                snapshot = sessions.openExperience(owner, consumer, saved, first);
+            else snapshot = sessions.openSession(owner, consumer, saved, sessionKey, null, false, null, null, nativeTools != null);
+            var link = snapshot.link();
+            // Origin is read with the session row. Debug and plaza sessions cannot use a channel grant.
+            if (snapshot.origin() != null || !link.path("agentId").equals(saved.get("id"))
+                    || link.path("configurationRevision").asLong() != saved.get("revision").asLong())
+                throw Jdbc.fail(404, "SESSION_NOT_FOUND");
+        }
+
+        public String id() { return snapshot.link().get("id").asText(); }
+        public JsonNode link() { return snapshot.link().deepCopy(); }
+        public JsonNode configuration() { return saved.deepCopy(); }
+
+        public JsonNode send(String key, String input, ArrayNode files, WorkspacePrincipal verifiedMember,
+                boolean authenticated) throws Exception {
+            sessions.requireGrantedScope(owner, consumer);
+            var program = authenticated ? publishedTurn(owner, saved) : null;
+            if (program != null && !program.published()) throw Jdbc.fail(403, "SCRIPT_NOT_AUTHORIZED");
+            // Registration did not request scripting. Keep the capability check on the first scripted turn.
+            var target = program == null ? snapshot : new SessionSnapshot(snapshot.link(), snapshot.origin());
+            return delivery.dispatch(owner, consumer, id(), key, input, files, program, false,
+                    target, saved, null, verifiedMember);
+        }
+
+        public JsonNode events(String after) throws Exception {
+            if (after == null || !after.matches("[0-9]{1,18}")) throw Jdbc.fail(400, "INVALID_CURSOR");
+            sessions.requireGrantedScope(owner, consumer);
+            return runtimePage(consumer, snapshot.link(), after, false, Observation.METADATA).events();
+        }
+
+        public TurnStream followTurn(String runId, long after) throws Exception {
+            sessions.requireGrantedScope(owner, consumer);
+            return ExecutionLinks.this.followTurn(consumer, snapshot.link(), runId, after);
+        }
+
+        public JsonNode replyDelta(String runId, JsonNode event) {
+            return ExecutionEventProjector.experienceDelta(runId, event);
+        }
+    }
+
+    public GrantedSession grantedSession(ConfigurationStore.Revision revision, WorkspacePrincipal consumer,
+            String id, String sessionKey, First first) throws Exception {
+        return new GrantedSession(revision, consumer, id, sessionKey, first);
     }
 
     public JsonNode session(WorkspacePrincipal principal, String id) throws Exception {
@@ -493,9 +697,7 @@ public final class ExecutionLinks {
                 Long.parseLong(link.path("configurationRevision").asText())));
         result.set("officialEvents", events(principal, id, "0"));
         var raw = selected.runtimeHistory(principal, link.path("officialRuntimeSessionId").asText(), "0");
-        for (var event : raw)
-            if (event instanceof ObjectNode object && object.has("seq"))
-                object.put("seq", event.path("seq").asText());
+        normalizeEvents(raw, null);
         knowledge.project(principal, id, raw);
         result.set("runtimeEvents", raw);
         if (observations != null && !selected.mode().scoped())
@@ -530,26 +732,6 @@ public final class ExecutionLinks {
             WorkspacePrincipal principal, String id, String key, String text, ArrayNode files, PythonAnalysis.Turn python)
             throws Exception {
         return delivery.dispatch(principal, principal, id, key, text, files, python, true);
-    }
-
-    public JsonNode sendGranted(
-            WorkspacePrincipal owner, WorkspacePrincipal consumer, String id, String key, String text)
-            throws Exception {
-        return sendGranted(owner, consumer, id, key, text, null);
-    }
-
-    public JsonNode sendGranted(
-            WorkspacePrincipal owner, WorkspacePrincipal consumer, String id, String key, String text, ArrayNode files)
-            throws Exception {
-        return sendGranted(owner, consumer, id, key, text, files, null);
-    }
-
-    public JsonNode sendGranted(
-            WorkspacePrincipal owner, WorkspacePrincipal consumer, String id, String key, String text,
-            ArrayNode files, WorkspacePrincipal verifiedMember) throws Exception {
-        sessions.requireGrantedScope(owner, consumer);
-        return delivery.dispatch(owner, consumer, id, key, text, files, null, false,
-                null, null, null, verifiedMember);
     }
 
     public Submission submitWorkbench(

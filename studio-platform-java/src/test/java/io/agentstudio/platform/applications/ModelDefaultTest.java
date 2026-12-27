@@ -117,12 +117,8 @@ class ModelDefaultTest {
     }
 
     @Test
-    void latestManualModelGuidesNextTurnWithoutSwitchingAssistantOrLeakingIdentifiers()
+    void manualModelSurvivesAReplyWithoutSwitchingAssistantOrLeakingIdentifiers()
             throws Exception {
-        var models =
-                catalog(
-                        deployment(first, "one", "c", "chat"),
-                        deployment(second, "two", "c", "chat"));
         var session =
                 AgentBuilderApi.start(
                         UUID.randomUUID().toString(),
@@ -131,14 +127,13 @@ class ModelDefaultTest {
         var draft = (ObjectNode) session.get("draft");
         draft.put("name", "手动修改").put("systemPrompt", "先核对订单").put("deploymentId", second);
         ((ObjectNode) draft.get("execution")).put("steps", 9);
-        var context = JSON.readTree(BuilderProposal.context(session, models, "继续"));
-        assertEquals("手动修改", context.at("/draft/name").asText());
-        assertEquals("先核对订单", context.at("/draft/systemPrompt").asText());
-        assertEquals(9, context.at("/draft/execution/steps").asInt());
-        assertEquals("model2", context.at("/draft/deploymentId").asText());
-        assertEquals("model2", context.get("defaultModel").asText());
+        BuilderProposal.propose(session, "继续", new io.agentstudio.platform.execution.BuilderRuntime.Result(
+                node(Map.of("reply", "收到", "changes", Map.of())).toString(), "session", "run"));
+        assertEquals("手动修改", draft.path("name").asText());
+        assertEquals("先核对订单", draft.path("systemPrompt").asText());
+        assertEquals(9, draft.at("/execution/steps").asInt());
+        assertEquals(second, draft.path("deploymentId").asText());
         assertEquals(first, session.get("builderDeploymentId").asText());
-        assertFalse(context.toString().contains(second));
-        assertFalse(context.toString().contains(first));
+        assertFalse(session.get("turns").toString().contains(second));
     }
 }

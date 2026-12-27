@@ -120,7 +120,7 @@ final class ModelMediaProvider {
         out.set("assetPins", pins);
         out.putArray("messages");
         if (input.hasNonNull("promptTemplate")) {
-            var rendered = models.template(c, actor, input.get("promptTemplate"), op);
+            var rendered = models.template(c, actor, input.get("promptTemplate"));
             if (!rendered.path("renderedPrompt").asText().equals(input.path("input").asText()))
                 throw fail(400, "PROMPT_RENDER_MISMATCH");
             out.setAll(rendered);
@@ -176,17 +176,7 @@ final class ModelMediaProvider {
                 .followSslRedirects(false)
                 .retryOnConnectionFailure(false)
                 .callTimeout(Math.max(1000, Math.min(timeout, 600000)), TimeUnit.MILLISECONDS)
-                .dns(
-                        host -> {
-                            if (!host.equals(uri.getHost()))
-                                throw new UnknownHostException("Host mismatch");
-                            var resolved = List.of(InetAddress.getAllByName(host));
-                            if (!controlled
-                                    && resolved.stream()
-                                            .anyMatch(v -> !CredentialProbe.publicAddress(v)))
-                                throw new UnknownHostException("Non-public endpoint rejected");
-                            return resolved;
-                        })
+                .addInterceptor(io.agentstudio.contracts.model.GatewayInterceptor.SHARED)
                 .build();
     }
 

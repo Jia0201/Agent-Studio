@@ -33,6 +33,8 @@ class KnowledgeTurnsTest implements KnowledgeAccess {
     private final String base = UUID.randomUUID().toString();
     private final String doc = UUID.randomUUID().toString();
     private final AtomicInteger searches = new AtomicInteger();
+    private final AtomicReference<String> previous = new AtomicReference<>();
+    private String noMatchQuery;
     private volatile boolean visible = true;
 
     public ArrayNode catalog(WorkspacePrincipal principal) {
@@ -54,10 +56,110 @@ class KnowledgeTurnsTest implements KnowledgeAccess {
         require(principal, pins);
         searches.incrementAndGet();
         var hits = JSON.createArrayNode();
+        if (query.equals(noMatchQuery)) return hits;
         hits.addObject().put("baseId", base).put("documentId", doc).put("name", "手册.md")
                 .put("revision", "7").putObject("chunk").put("index", 3).put("page", 0)
                 .put("startLine", 8).put("endLine", 12).put("heading", "保修").put("text", "保修期限为两年");
         return hits;
+    }
+
+    @Override
+    public ArrayNode search(WorkspacePrincipal principal, JsonNode pins, String query, String prior) {
+        previous.set(prior);
+        return search(principal, pins, query);
+    }
+
+    @Test
+    void keepsOnlyOriginalTextAndBoundImagePointersForTheAudience() throws Exception {
+        var pins = JSON.createArrayNode();
+        pins.addObject().put("id", base).put("revision", "1");
+        var hits = search(owner, pins, "保修");
+        var first = (ObjectNode) hits.at("/0/chunk");
+        first.put("kind", "text").put("parentText", "产品说明\n保修期限为两年")
+                .put("parentIndex", 2).put("summary", "不能引用的摘要");
+        first.putArray("faq").addObject().put("question", "不能引用的问答");
+        String path = "/api/knowledge-bases/" + base + "/documents/" + doc;
+        first.putArray("imageUrls").add(path + "/images/2").add("https://other.invalid")
+                .add(path + "/images/3?secret");
+        first.putArray("imageCaptions").add("图片提示一").add("外部提示").add("跨域");
+        var image = hits.get(0).deepCopy();
+        ((ObjectNode) image).putObject("chunk").put("index", 4).put("kind", "image")
+                .put("text", "无法证明的内容").put("caption", "图片提示二").put("imageUrl", "https://other.invalid");
+        hits.add(image);
+        var evidence = KnowledgeEvidence.collect(pins, hits);
+        assertTrue(evidence.context().contains("产品说明"));
+        assertTrue(evidence.context().contains("保修期限为两年"));
+        assertTrue(evidence.context().contains("图片提示一"));
+        assertTrue(evidence.context().contains("图片提示二"));
+        assertFalse(evidence.context().contains("不能引用的"));
+        assertFalse(evidence.context().contains("无法证明的内容"));
+        assertFalse(evidence.context().contains("外部提示"));
+        assertFalse(evidence.sources().toString().contains("图片提示"));
+        assertFalse(evidence.sources().toString().contains("两年"));
+        assertEquals(1, evidence.sources().at("/0/chunk/imageUrls").size());
+        assertEquals(path + "/images/2", evidence.sources().at("/0/chunk/imageUrls/0").asText());
+        assertEquals(2, evidence.sources().at("/0/chunk/parentIndex").asInt());
+        assertEquals(path + "/original", evidence.sources().at("/1/chunk/imageUrl").asText());
+    }
+
+    @Test
+    void sameTurnCanRetryOnlyAnOfferedMissAndHistoryRequiresLiveSessionEvidence() throws Exception {
+        var source = new JdbcDataSource();
+        source.setURL("jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL;DB_CLOSE_DELAY=-1");
+        try (var connection = source.getConnection()) { ProjectionFixture.install(connection); }
+        var db = new Jdbc(source);
+        var turns = new KnowledgeTurns(db, new ConfigurationStore(source).knowledge(this));
+        String session = UUID.randomUUID().toString();
+        var link = JSON.createObjectNode().put("id", session);
+        var saved = JSON.createObjectNode().put("id", UUID.randomUUID().toString())
+                .put("revision", 1).put("contentSha256", "a".repeat(64));
+        saved.putObject("definition").putArray("members").addObject().putArray("knowledgeBindings")
+                .addObject().put("id", base).put("revision", "1");
+        noMatchQuery = "请问 A-12 保修期限是什么？";
+        assertEquals("A-12 保修期限", KnowledgeTurns.compact(noMatchQuery));
+        assertEquals("", KnowledgeTurns.compact("A-12 退货政策？"));
+        var metadata = JSON.createObjectNode();
+        turns.prepare(owner, owner, link, "first", noMatchQuery, metadata, saved);
+        var request = JSON.createObjectNode().put("turnId", metadata.path("knowledgeTurn").asText())
+                .put("questionSha256", ConfigurationStore.hash(noMatchQuery));
+        var model = JSON.createObjectNode().put("studioKnowledge", DefinitionCompiler.knowledgeScope(owner, saved));
+        model.set("owner", JSON.valueToTree(owner));
+        var receipt = JSON.createObjectNode().put("inputEventId", "event-1").put("runId", "run-a");
+        receipt.set("studio", metadata);
+        db.tx(c -> Jdbc.update(c, """
+                INSERT INTO studio_agent_delivery_view
+                    (tenant_id,workspace_id,user_id,session_id,request_key,request_sha256,delivery_status,receipt_json)
+                VALUES (?,?,?,?,?,?,'acknowledged',?)
+                """, owner.tenantId(), owner.workspaceId(), owner.userId(), session,
+                "first", "a".repeat(64), Jdbc.document(c, receipt.toString())));
+        var retry = request.deepCopy().put("retry", true);
+        assertThrows(ConfigurationStore.Failure.class, () -> turns.resolve(model, retry));
+        var miss = turns.resolveContext(model, request);
+        assertTrue(miss.path("context").asText().contains("未找到依据"));
+        assertTrue(miss.path("retrySuggested").asBoolean());
+        var answer = turns.resolveContext(model, retry);
+        assertFalse(answer.has("retrySuggested"));
+        assertTrue(answer.path("context").asText().contains("两年"));
+        assertEquals(answer, turns.resolveContext(model, retry));
+        assertEquals(answer, turns.resolveContext(model, request));
+        assertEquals(2, searches.get());
+        var timeline = JSON.createArrayNode();
+        event(timeline, "user.message").put("text", noMatchQuery);
+        event(timeline, "session.status_running").put("status", "running");
+        event(timeline, "session.run_started").put("run_id", "run-a");
+        event(timeline, "agent.message").put("text", "不能被带入检索的答复 [1]");
+        event(timeline, "session.status_idle").put("status", "idle");
+        turns.prepare(owner, owner, link, "next", "那续保呢？", JSON.createObjectNode(), saved, () -> timeline);
+        assertEquals(noMatchQuery, previous.get());
+        turns.prepare(owner, owner, link, "new", "今天天气怎么样？", JSON.createObjectNode(), saved,
+                () -> { throw new AssertionError("Unrelated prompts must not read history"); });
+        assertEquals("", previous.get());
+        var other = link.deepCopy().put("id", UUID.randomUUID().toString());
+        turns.prepare(owner, owner, other, "other", "那续保呢？", JSON.createObjectNode(), saved, () -> timeline);
+        assertEquals("", previous.get());
+        visible = false;
+        turns.prepare(owner, owner, link, "hidden", "那续保呢？", JSON.createObjectNode(), saved, () -> timeline);
+        assertEquals("", previous.get());
     }
 
     @Test

@@ -43,16 +43,17 @@ final class PromptAndAgentResources {
                     resources.validate("prompt", b);
                     if (b.path("content").asText().getBytes(StandardCharsets.UTF_8).length > 51200)
                         throw fail(400, "PROMPT_TOO_LARGE");
-                    if (!b.has("category")) b.put("category", "通用");
                     if (!b.has("description")) b.put("description", "");
-                    if (!b.has("tags")) b.putArray("tags");
+                    // Plain text is the default. Keep definitions already used by older clients
+                    // without interpreting every pair of braces in a new document as a variable.
+                    boolean inferVariables = input.has("supportedOperations") || input.hasNonNull("variables") && !input.path("variables").isEmpty();
                     var variables = ConfigurationStore.JSON.createArrayNode();
                     var names = new LinkedHashSet<String>();
                     var matcher =
                             java.util.regex.Pattern.compile("\\{\\{([a-zA-Z_][a-zA-Z0-9_]*)\\}\\}")
                                     .matcher(b.path("content").asText());
                     while (matcher.find()) names.add(matcher.group(1));
-                    if (names.size() > 100) throw fail(400, "PROMPT_VARIABLE_LIMIT");
+                    if (inferVariables && names.size() > 100) throw fail(400, "PROMPT_VARIABLE_LIMIT");
                     Set<String> supplied = new HashSet<>();
                     for (var v : b.path("variables"))
                         if (!supplied.add(v.path("name").asText()))
@@ -61,6 +62,7 @@ final class PromptAndAgentResources {
                         JsonNode match = null;
                         for (var v : b.path("variables"))
                             if (v.path("name").asText().equals(name)) match = v;
+                        if (match == null && !inferVariables) continue;
                         if (match == null)
                             match =
                                     ConfigurationStore.JSON

@@ -6,11 +6,16 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import io.agentstudio.contracts.ContractValidator;
+import io.agentstudio.contracts.model.ModelGateway;
+import io.agentstudio.platform.persistence.ModelGatewayStore;
 import io.agentstudio.platform.config.SessionMode;
+import io.agentstudio.platform.context.WorkspacePrincipal;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.identity.Passwords;
 import io.agentstudio.platform.identity.WorkspaceScope;
+import io.agentstudio.platform.persistence.AgentKeyStore;
 import io.agentstudio.platform.persistence.ConfigurationStore;
+import io.agentstudio.platform.persistence.ResourceHeads;
 import io.agentstudio.platform.persistence.Jdbc;
 
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -26,9 +31,12 @@ import javax.crypto.spec.*;
 
 /** Platform resource authority. Credentials are encrypted per immutable resource version. */
 public final class Resources {
+    public static final int DEFAULT_API_KEY_REQUESTS_PER_SECOND = 30;
     static final List<String> MODEL_URL_SUFFIXES = ModelResourceService.MODEL_URL_SUFFIXES;
 
     public final Jdbc db;
+    public final ModelGatewayStore gatewayStore;
+    public final ModelGateway gatewayTraffic;
     private final byte[] key;
     final CredentialProtection protection = new CredentialProtection(this);
     private final ModelResourceService modelResources = new ModelResourceService(this);
@@ -38,6 +46,8 @@ public final class Resources {
     private final Map<String, ContractValidator> validators = new HashMap<>();
     private final Set<String> modelOrigins;
     public final SessionMode sessionMode;
+    // Installed alongside the authorized script runner. Absence must never enable a local fallback.
+    volatile CodeToolRunner codeTools;
 
     public Resources(Jdbc db, byte[] key, Set<String> testEndpoints) throws Exception {
         this(db, key, testEndpoints, Set.of());
@@ -54,6 +64,8 @@ public final class Resources {
         this.sessionMode = Objects.requireNonNull(sessionMode);
         this.modelOrigins = Set.copyOf(modelOrigins);
         this.db = db;
+        gatewayStore = new ModelGatewayStore(db);
+        gatewayTraffic = io.agentstudio.contracts.model.ModelGatewayFactory.installed().create(gatewayStore);
         this.key = key.clone();
         if (key.length != 32)
             throw new IllegalArgumentException("Resource encryption key must be 32 bytes");
@@ -142,29 +154,20 @@ public final class Resources {
         return kind.equals("prompt");
     }
 
-    private static final String RESOURCE_VERSION =
-            "SELECT r.id,r.tenant_id,r.space_id,r.owner_id,r.kind,r.revision,r.deleted,r.created_at,"
-                    + "v.id AS version_id,v.body_json,v.created_at AS version_time,v.content_hash"
-                    + " FROM studio_res_item_view r JOIN studio_res_version_view v"
-                    + " ON v.resource_id=r.id AND v.revision=";
-
     public JsonNode get(
             Connection c, Accounts.Actor a, String kind, String id, Long revision, boolean lock)
             throws Exception {
-        var r =
-                one(
-                        c,
-                        RESOURCE_VERSION
-                                + (revision == null ? "r.revision" : "?")
-                                + " WHERE r.id=? AND r.kind=? AND r.tenant_id=? AND r.space_id=?"
-                                + " AND r.deleted=FALSE"
-                                + (shared(kind) ? "" : " AND r.owner_id=?")
-                                + (lock ? " FOR UPDATE" : ""),
-                        args(revision, id, kind, a));
-        if (r == null) throw fail(404, "RESOURCE_NOT_FOUND");
-        var resource = resourceBody(r).put("id", id);
+        var resource = resourceBody(resourceRow(c, a, kind, id, revision, lock)).put("id", id);
         if (revision != null) resource.put("revision", revision.longValue());
         return resource;
+    }
+
+    private Map<String, Object> resourceRow(
+            Connection c, Accounts.Actor a, String kind, String id, Long revision, boolean lock)
+            throws Exception {
+        var row = ResourceHeads.version(c, a, kind, id, revision, shared(kind), lock);
+        if (row == null) throw fail(404, "RESOURCE_NOT_FOUND");
+        return row;
     }
 
     private static ObjectNode resourceBody(Map<String, Object> row) throws Exception {
@@ -173,6 +176,37 @@ public final class Resources {
 
     record ResourceKey(String kind, String id) {}
 
+    record ModelVersions(Map<ResourceKey, JsonNode> fixed, Map<ResourceKey, JsonNode> current) {}
+
+    /** Fetch each distinct revision once. Offline verification only needs the frozen chain. */
+    ModelVersions modelVersions(Connection c, Accounts.Actor owner, JsonNode source, boolean includeCurrent)
+            throws Exception {
+        String dependency = includeCurrent ? "v.revision IN (?,r.revision)" : "v.revision=?";
+        String sql = """
+                SELECT r.id,r.kind,r.owner_id,r.created_at,r.revision AS current_revision,
+                       v.revision,v.id AS version_id,v.body_json,v.created_at AS version_time,v.content_hash
+                FROM studio_res_item_view r JOIN studio_res_version_view v ON v.resource_id=r.id
+                WHERE r.tenant_id=? AND r.space_id=? AND r.owner_id=? AND r.deleted=FALSE
+                  AND ((r.kind='deployment' AND r.id=? AND v.revision=?)
+                    OR (r.kind='provider' AND r.id=? AND %s)
+                    OR (r.kind='credential' AND r.id=? AND %s))
+                """.formatted(dependency, dependency);
+        var versions = rows(c, sql, owner.tenantId(), owner.spaceId(), owner.userId(),
+                source.path("deploymentId").asText(), source.path("deploymentRevision").asLong(),
+                source.path("providerId").asText(), source.path("providerRevision").asLong(),
+                source.path("credentialId").asText(), source.path("credentialRevision").asLong());
+        var fixed = new HashMap<ResourceKey, JsonNode>();
+        var current = new HashMap<ResourceKey, JsonNode>();
+        for (var row : versions) {
+            var key = new ResourceKey(text(row, "kind"), text(row, "id"));
+            var resource = resourceBody(row);
+            long revision = number(row, "revision");
+            if (revision == source.path(key.kind() + "Revision").asLong()) fixed.put(key, resource);
+            if (includeCurrent && revision == number(row, "current_revision")) current.put(key, resource);
+        }
+        return new ModelVersions(fixed, current);
+    }
+
     Map<ResourceKey, JsonNode> currentOwned(
             Connection c, Accounts.Actor owner, Set<ResourceKey> keys) throws Exception {
         var out = new HashMap<ResourceKey, JsonNode>();
@@ -180,24 +214,21 @@ public final class Resources {
         var args = new ArrayList<Object>();
         Collections.addAll(args, owner.tenantId(), owner.spaceId(), owner.userId());
         for (var key : keys) Collections.addAll(args, key.kind(), key.id());
-        String sql = RESOURCE_VERSION + "r.revision"
-                + " WHERE r.tenant_id=? AND r.space_id=? AND r.owner_id=? AND r.deleted=FALSE"
-                + " AND (r.kind,r.id) IN (" + String.join(",", Collections.nCopies(keys.size(), "(?,?)")) + ")";
-        for (var row : rows(c, sql, args.toArray()))
+        for (var row : ResourceHeads.owned(c, keys.size(), args))
             out.put(new ResourceKey(text(row, "kind"), text(row, "id")), resourceBody(row));
         return out;
     }
 
-    private Object[] args(Long rev, String id, String kind, Accounts.Actor a) {
-        var list = new ArrayList<Object>();
-        if (rev != null) list.add(rev);
-        Collections.addAll(list, id, kind, a.tenantId(), a.spaceId());
-        if (!shared(kind)) list.add(a.userId());
-        return list.toArray();
-    }
-
     public JsonNode get(Accounts.Actor a, String kind, String id) throws Exception {
-        return db.read(c -> publicView(kind, get(c, a, kind, id, null, false)));
+        return db.read(c -> {
+            var item = get(c, a, kind, id, null, false);
+            if (kind.equals("prompt") && item instanceof ObjectNode prompt) {
+                prompt.put("canEdit", a.role().equals("admin")
+                        || a.userId().equals(item.path("createdByUserId").asText())
+                        || io.agentstudio.platform.identity.RoleAccess.canEditPrompt(c, a, id));
+            }
+            return publicView(kind, item);
+        });
     }
 
     public List<JsonNode> list(Accounts.Actor a, String kind) throws Exception {
@@ -205,19 +236,7 @@ public final class Resources {
                 c -> {
                     var args = new ArrayList<Object>(List.of(kind, a.tenantId(), a.spaceId()));
                     if (!shared(kind)) args.add(a.userId());
-                    var rows =
-                            rows(
-                                    c,
-                                    "SELECT"
-                                        + " r.id,r.tenant_id,r.space_id,r.owner_id,r.kind,r.revision,r.deleted,r.created_at,v.id"
-                                        + " AS version_id,v.body_json,v.created_at AS version_time"
-                                        + " FROM studio_res_item_view r JOIN"
-                                        + " studio_res_version_view v ON v.resource_id=r.id AND"
-                                        + " v.revision=r.revision WHERE r.kind=? AND r.tenant_id=?"
-                                        + " AND r.space_id=? AND r.deleted=FALSE"
-                                            + (shared(kind) ? "" : " AND r.owner_id=?")
-                                            + " ORDER BY r.created_at,r.id",
-                                    args.toArray());
+                    var rows = ResourceHeads.list(c, args, shared(kind));
                     var out = new ArrayList<JsonNode>();
                     for (var row : rows) out.add(resourceView(kind, listBody(row), true));
                     return out;
@@ -230,6 +249,7 @@ public final class Resources {
 
     private static ObjectNode listBody(Map<String, Object> row) throws Exception {
         ObjectNode body = (ObjectNode) ConfigurationStore.JSON.readTree(text(row, "body_json"));
+        if ("api-key".equals(row.get("kind"))) body.put("requestsPerSecond", apiKeyRate(row));
         body.put("id", text(row, "id"))
                 .put("versionId", text(row, "version_id"))
                 .put("revision", number(row, "revision"))
@@ -237,6 +257,13 @@ public final class Resources {
                 .put("createdAt", java.time.Instant.ofEpochMilli(number(row, "created_at")).toString())
                 .put("updatedAt", java.time.Instant.ofEpochMilli(number(row, "version_time")).toString());
         return body;
+    }
+
+    public static int apiKeyRate(Map<String, Object> row) {
+        if (row.get("api_key_requests_per_second") == null) return DEFAULT_API_KEY_REQUESTS_PER_SECOND;
+        long rate = number(row, "api_key_requests_per_second");
+        if (rate < 1 || rate > Integer.MAX_VALUE) throw fail(503, "INVALID_KEY_RATE_LIMIT");
+        return (int) rate;
     }
 
     public Map<String, List<JsonNode>> privateLists(WorkspaceScope scope, String... kinds) throws Exception {
@@ -255,19 +282,7 @@ public final class Resources {
         var args = new ArrayList<Object>();
         String authority = scope.authority(args, now);
         Collections.addAll(args, kinds);
-        String sql =
-                "SELECT"
-                    + " sc.last_seen,r.kind,r.id,r.owner_id,r.created_at,r.revision,v.id"
-                    + " AS version_id,v.body_json,v.created_at AS version_time FROM ("
-                        + authority
-                        + ") sc LEFT JOIN (studio_res_item_view r JOIN"
-                        + " studio_res_version_view v ON v.resource_id=r.id AND"
-                        + " v.revision=r.revision) ON r.tenant_id=sc.tenant_id AND"
-                        + " r.space_id=sc.space_id AND r.owner_id=sc.user_id AND"
-                        + " r.deleted=FALSE AND r.kind IN ("
-                        + String.join(",", Collections.nCopies(kinds.length, "?"))
-                        + ") ORDER BY r.created_at,r.id";
-        var records = rows(c, sql, args.toArray());
+        var records = ResourceHeads.privateLists(c, authority, args, kinds.length);
         scope.verify(c, records, now);
         for (var row : records)
             if (row.get("id") != null) {
@@ -282,6 +297,20 @@ public final class Resources {
     }
 
     private static JsonNode resourceView(String kind, JsonNode original, boolean runtime) {
+        if ("api-key".equals(kind)) {
+            var safe = ConfigurationStore.JSON.createObjectNode().put("mask", CredentialProtection.MASK);
+            for (String field : List.of("id", "versionId", "revision", "createdByUserId", "createdAt",
+                    "updatedAt", "name", "requestsPerSecond", "expiresAt", "revokedAt", "lastUsedAt"))
+                if (original.has(field) && original.get(field).isValueNode())
+                    safe.set(field, original.get(field));
+            var applications = safe.putArray("applicationIds");
+            for (var application : original.path("applicationIds")) {
+                if (!application.isTextual() || !application.textValue().matches("[A-Za-z0-9_-]{1,64}"))
+                    throw fail(503, "INVALID_KEY_GRANT");
+                applications.add(application.textValue());
+            }
+            return safe;
+        }
         if (CredentialProtection.protects(kind)) {
             var safe = ConfigurationStore.JSON.createObjectNode().put("mask", CredentialProtection.MASK);
             for (String field : List.of("id", "versionId", "revision", "createdByUserId", "createdAt",
@@ -292,10 +321,6 @@ public final class Resources {
         }
         ObjectNode v = original.deepCopy();
         v.remove(List.of("ciphertext", "secretHash"));
-        if ("api-key".equals(kind)) {
-            v.remove("secret");
-            v.put("mask", CredentialProtection.MASK);
-        }
         if (kind.equals("deployment")) v.put("version", v.path("revision").asLong());
         if (kind.equals("prompt")) {
             v.put("currentVersion", v.path("revision").asLong());
@@ -312,6 +337,10 @@ public final class Resources {
         return v;
     }
 
+    public static void lockTenant(Connection c, String tenantId) throws Exception {
+        ResourceHeads.lockTenant(c, tenantId);
+    }
+
     private static final Object WRITE_CONTEXT_TX_KEY = new Object();
 
     @SuppressWarnings("unchecked")
@@ -326,13 +355,12 @@ public final class Resources {
                 return cached.get(actorKey);
             }
         }
-        one(c, "SELECT id FROM studio_org_tenant WHERE tenant_id=? FOR UPDATE", a.tenantId());
+        lockTenant(c, a.tenantId());
         Map<String, Object> current;
         if (a.sessionHash() != null && !a.sessionHash().isBlank()) {
             current = WorkspaceScope.lockSession(c, a);
         } else {
-            current = one(c, Accounts.CONTEXT + " AND u.id=? AND s.id=? AND t.id=?",
-                    a.userId(), a.spaceId(), a.tenantId());
+            current = ResourceHeads.member(c, a);
             if (current == null) throw fail(403, "WORKSPACE_FORBIDDEN");
         }
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
@@ -359,43 +387,27 @@ public final class Resources {
     public void writeVersion(
             Connection c, String actor, String kind, String version, String resource, long revision, String encoded, long now)
             throws Exception {
-        String contentHash = Passwords.digest(encoded);
-        update(
-                c,
-                "INSERT INTO studio_res_version_view"
-                    + " (id,resource_id,revision,body_json,content_hash,created_at) VALUES"
-                    + " (?,?,?,?,?,?)",
-                version,
-                resource,
-                revision,
-                Jdbc.document(c, encoded),
-                contentHash,
-                now);
         var scope = one(c, "SELECT tenant_id,space_id FROM studio_res_item_view WHERE id=? AND kind=?", resource, kind);
         if (scope == null) throw fail(409, "RESOURCE_SCOPE_MISSING");
-        io.agentstudio.platform.persistence.BusinessLinks.resource(
-                c, db.schema, text(scope, "tenant_id"), text(scope, "space_id"), actor, version, resource,
-                revision, kind, ConfigurationStore.JSON.readTree(encoded), false);
+        writeScopedVersion(c, text(scope, "tenant_id"), text(scope, "space_id"), actor, kind, version,
+                resource, revision, ConfigurationStore.JSON.readTree(encoded), encoded, now);
+    }
+
+    /** The caller inserted or conditionally updated the scoped resource in this transaction. */
+    public void writeChannelVersion(Connection c, WorkspacePrincipal owner, String actor, String kind,
+            String resource, long revision, JsonNode body, long now) throws Exception {
+        writeScopedVersion(c, owner.tenantId(), owner.workspaceId(), actor, kind, id(), resource,
+                revision, body, json(body), now);
     }
 
     private String writeScopedVersion(
-            Connection c, Accounts.Actor a, String kind, String version, String resource, long revision,
-            JsonNode body, String encoded, long now)
+            Connection c, String tenant, String space, String actor, String kind, String version,
+            String resource, long revision, JsonNode body, String encoded, long now)
             throws Exception {
         String contentHash = Passwords.digest(encoded);
-        update(
-                c,
-                "INSERT INTO studio_res_version_view"
-                    + " (id,resource_id,revision,body_json,content_hash,created_at) VALUES"
-                    + " (?,?,?,?,?,?)",
-                version,
-                resource,
-                revision,
-                Jdbc.document(c, encoded),
-                contentHash,
-                now);
+        ResourceHeads.insertVersion(c, version, resource, revision, encoded, contentHash, now);
         io.agentstudio.platform.persistence.BusinessLinks.resource(
-                c, db.schema, a.tenantId(), a.spaceId(), a.userId(), version, resource,
+                c, db.schema, tenant, space, actor, version, resource,
                 revision, kind, body, false);
         return contentHash;
     }
@@ -407,24 +419,103 @@ public final class Resources {
         return saveVersion(c, a, kind, id, body, expected, null);
     }
 
+    /** Reuse the locked key on revocation without exposing credential material. */
+    public JsonNode revokeApiKey(Connection c, Accounts.Actor owner, String id) throws Exception {
+        writeContext(c, owner);
+        var locked = (ObjectNode) get(c, owner, "api-key", id, null, true);
+        if (!locked.path("revokedAt").isNull()) return publicView("api-key", locked);
+        var body = locked.deepCopy();
+        body.put("revokedAt", java.time.Instant.now().toString());
+        strip(body);
+        return publicView("api-key", saveVersion(c, owner, "api-key", id, body, null, null, locked));
+    }
+
+    public record ApiKeyEdit(String name, Set<String> applications, Integer expiresInDays) {}
+
+    public static String apiKeyExpiry(int days) {
+        return days == 0 ? null : java.time.Instant.now().plusSeconds(days * 86400L).toString();
+    }
+
+    public JsonNode updateApiKeyRate(Connection c, Accounts.Actor owner, String id, long expected, int limit)
+            throws Exception {
+        return updateApiKey(c, owner, id, expected, limit, null);
+    }
+
+    /** Only update the locked owner's grant, never accept credential material from the caller. */
+    public JsonNode updateApiKey(Connection c, Accounts.Actor owner, String id, long expected,
+            int limit, ApiKeyEdit edit) throws Exception {
+        if (limit < 1 || expected < 1 || expected >= 9007199254740991L)
+            throw fail(400, "INVALID_KEY_RATE_LIMIT");
+        writeContext(c, owner);
+        var row = resourceRow(c, owner, "api-key", id, null, true);
+        var saved = resourceBody(row);
+        boolean revoked = !saved.path("revokedAt").isNull();
+        if (revoked && edit == null) throw fail(409, "API_KEY_INACTIVE");
+        var expiry = saved.path("expiresAt");
+        boolean renew = edit != null && edit.expiresInDays() != null;
+        if (!revoked && !renew && !expiry.isNull()
+                && !java.time.Instant.parse(expiry.asText()).isAfter(java.time.Instant.now()))
+            throw fail(409, "API_KEY_INACTIVE");
+        if (saved.path("revision").longValue() != expected) throw fail(409, "KEY_REVISION_CONFLICT");
+        if (edit != null) {
+            var apps = node(edit.applications());
+            boolean changedScope = !apps.equals(saved.path("applicationIds"));
+            // A revoked record retains its original grant even if an application was later deleted.
+            if (revoked && changedScope) throw fail(409, "API_KEY_SCOPE_LOCKED");
+            if (!revoked && !AgentKeyStore.ownsApplications(c, owner, edit.applications()))
+                throw fail(404, "AGENT_NOT_FOUND");
+            if (renew || !edit.name().equals(saved.path("name").asText()) || changedScope) {
+                var body = saved.deepCopy();
+                strip(body);
+                body.put("name", edit.name()).put("requestsPerSecond", limit);
+                if (changedScope) body.set("applicationIds", apps);
+                if (renew) body.put("expiresAt", apiKeyExpiry(edit.expiresInDays()));
+                return publicView("api-key", saveVersion(c, owner, "api-key", id, body, expected, null, saved));
+            }
+        }
+        // A rate-only change reuses the immutable authorization root, keeping current streams valid.
+        long revision = expected + 1;
+        String version = id();
+        long now = System.currentTimeMillis();
+        if (!AgentKeyStore.advanceRate(c, owner, id, expected, limit, version, now, row))
+            throw fail(409, "KEY_REVISION_CONFLICT");
+        saved.put("requestsPerSecond", limit).put("revision", revision).put("versionId", version)
+                .put("updatedAt", java.time.Instant.ofEpochMilli(now).toString());
+        io.agentstudio.platform.persistence.BusinessLinks.resource(c, db.schema, owner.tenantId(), owner.spaceId(),
+                owner.userId(), version, id, revision, "api-key", saved, false);
+        audit(c, owner, "api-key.rate-updated", id);
+        return publicView("api-key", saved);
+    }
+
     JsonNode saveVersion(
             Connection c, Accounts.Actor a, String kind, String id, JsonNode body, Long expected, String secret)
             throws Exception {
+        return saveVersion(c, a, kind, id, body, expected, secret, null);
+    }
+
+    private JsonNode saveVersion(Connection c, Accounts.Actor a, String kind, String id, JsonNode body,
+            Long expected, String secret, JsonNode locked) throws Exception {
         var current = writeContext(c, a);
         long revision = 1, now = System.currentTimeMillis();
+        Integer apiKeyLimit = null;
+        if ("api-key".equals(kind)) {
+            if (body.has("secret") || !body.path("secretHash").asText().matches("[a-f0-9]{64}"))
+                throw fail(400, "INVALID_API_KEY_DIGEST");
+            var keyBody = (ObjectNode) body.deepCopy();
+            var limit = keyBody.remove("requestsPerSecond");
+            if (limit != null && (!limit.isIntegralNumber() || !limit.canConvertToInt() || limit.intValue() < 1))
+                throw fail(400, "INVALID_KEY_RATE_LIMIT");
+            apiKeyLimit = limit == null ? DEFAULT_API_KEY_REQUESTS_PER_SECOND : limit.intValue();
+            body = keyBody.put("mask", CredentialProtection.MASK);
+        }
         String createdAt;
         String ownerId = a.userId();
         if (id == null) {
             id = id();
             createdAt = java.time.Instant.ofEpochMilli(now).toString();
-            update(
-                    c,
-                    "INSERT INTO studio_res_item_view"
-                        + " (id,tenant_id,space_id,owner_id,kind,revision,deleted,created_at)"
-                        + " VALUES (?,?,?,?,?,1,FALSE,?)",
-                    id, a.tenantId(), a.spaceId(), a.userId(), kind, now);
+            ResourceHeads.insert(c, a, kind, id, now, apiKeyLimit);
         } else {
-            var old = get(c, a, kind, id, null, true);
+            var old = locked != null ? locked : get(c, a, kind, id, null, true);
             ownerId = old.path("createdByUserId").asText(a.userId());
             createdAt = old.path("createdAt").asText();
             if (shared(kind)
@@ -436,14 +527,14 @@ public final class Resources {
             revision = old.path("revision").asLong() + 1;
             if (expected != null && expected != revision - 1)
                 throw fail(409, "RESOURCE_VERSION_CONFLICT");
-            update(c, "UPDATE studio_res_item_view SET revision=? WHERE id=?", revision, id);
+            if (apiKeyLimit != null) {
+                if (!AgentKeyStore.advance(c, a, id, revision - 1, apiKeyLimit))
+                    throw fail(409, "KEY_REVISION_CONFLICT");
+            } else if (!ResourceHeads.advance(c, a, kind, ownerId, id, revision)) {
+                throw fail(409, "RESOURCE_VERSION_CONFLICT");
+            }
         }
         String version = id();
-        if ("api-key".equals(kind)) {
-            if (body.has("secret") || !body.path("secretHash").asText().matches("[a-f0-9]{64}"))
-                throw fail(400, "INVALID_API_KEY_DIGEST");
-            body = ((ObjectNode) body.deepCopy()).put("mask", CredentialProtection.MASK);
-        }
         if (CredentialProtection.protects(kind)) {
             if (secret == null && revision > 1) {
                 var previous = get(c, a, kind, id, revision - 1, false);
@@ -454,9 +545,11 @@ public final class Resources {
         }
         String encoded = json(body);
         JsonNode storedBody = ConfigurationStore.JSON.readTree(encoded);
-        String contentHash = writeScopedVersion(c, a, kind, version, id, revision, storedBody, encoded, now);
+        String contentHash = writeScopedVersion(c, a.tenantId(), a.spaceId(), a.userId(),
+                kind, version, id, revision, storedBody, encoded, now);
         audit(c, a, kind + ".saved", id);
         ObjectNode out = (ObjectNode) storedBody.deepCopy();
+        if (apiKeyLimit != null) out.put("requestsPerSecond", apiKeyLimit);
         out.put("id", id)
                 .put("versionId", version)
                 .put("revision", revision)
@@ -519,12 +612,9 @@ public final class Resources {
     public Object delete(Accounts.Actor a, String kind, String id) throws Exception {
         return db.tx(
                 c -> {
-                    var current = writeContext(c, a);
-                    var old = get(c, a, kind, id, null, true);
-                    if (shared(kind)
-                            && !text(current, "space_role").equals("admin")
-                            && !old.path("createdByUserId").asText().equals(a.userId()))
-                        throw fail(403, "RESOURCE_OWNER_REQUIRED");
+                    writeContext(c, a);
+                    // Any current member may delete a shared prompt. Private rows stay owner-scoped.
+                    resourceRow(c, a, kind, id, null, true);
                     update(c, "UPDATE studio_res_item_view SET deleted=TRUE WHERE id=?", id);
                     audit(c, a, kind + ".deleted", id);
                     return Map.of("ok", true);

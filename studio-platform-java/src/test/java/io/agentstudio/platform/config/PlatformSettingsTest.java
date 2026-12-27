@@ -9,6 +9,20 @@ import java.util.Map;
 
 class PlatformSettingsTest {
     @Test
+    void gatewaySocketSettingsBindWithoutLeakingBadValues() {
+        var settings = GatewaySocketSettings.from(new PlatformConfiguration(Map.of(
+                "STUDIO_AGENT_EVENT_WS_PORT", "19108", "STUDIO_AGENT_EVENT_WS_RECONNECTS", "0")));
+        assertEquals(19108, settings.port());
+        assertEquals(0, settings.reconnects());
+        assertEquals(512, settings.pendingLimit());
+        for (String value : java.util.List.of("secret-bad-val", "0", "65536")) {
+            var invalid = assertThrows(IllegalArgumentException.class, () -> GatewaySocketSettings.from(
+                    new PlatformConfiguration(Map.of("STUDIO_AGENT_EVENT_WS_PENDING_LIMIT", value))));
+            assertEquals("Invalid STUDIO_AGENT_EVENT_WS_PENDING_LIMIT", invalid.getMessage());
+        }
+    }
+
+    @Test
     void bindsNonSecretDefaultsFromApplicationYaml() {
         var config = new PlatformConfiguration(Map.of());
         var settings = config.settings();

@@ -11,13 +11,21 @@ import io.agentstudio.platform.context.WorkspacePrincipal;
 import io.agentstudio.platform.resources.SessionFiles;
 
 import java.time.Instant;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 
 /** One command owns both its ephemeral progress and the ordered records in its final receipt. */
 public final class BuilderRunRecords {
+    private static final String LOAD_SKILL = "load_skill_through_path";
     private final ArrayNode records = JSON.createArrayNode();
+    private final Set<String> observedTools = new LinkedHashSet<>();
     private final Consumer<JsonNode> progress;
+    private final BuilderAgentSteps agentSteps;
+    private final boolean homeBuilder;
     private Consumer<String> skillPreview;
     private boolean modelObserved;
     private boolean complete;
@@ -34,7 +42,76 @@ public final class BuilderRunRecords {
     private ArrayNode pendingFiles;
     private ArrayNode inputs;
     private JsonNode outputs;
-    private final java.util.Set<String> fileTools = new java.util.LinkedHashSet<>();
+    private boolean builtinSkillRead;
+    private ObjectNode draftContext;
+    private ObjectNode binding;
+    private String conversationId;
+    private Runnable discardFresh;
+    private java.util.function.BiConsumer<String, String> observation;
+
+    void capture(java.util.function.BiConsumer<String, String> publish) {
+        observation = publish;
+    }
+
+    public void committed(ObjectNode session) {
+        discardFresh = null;
+        if (observation == null) return;
+        var turns = session.path("turns");
+        observation.accept(session.path("id").asText(), turns.get(turns.size() - 1).path("reply").asText());
+    }
+
+    JsonNode binding() { return binding; }
+    boolean retainsSession() { return homeBuilder || conversationId != null; }
+
+    /** A business UUID selects the server-owned receipt. Never accept a runtime ID from a client. */
+    public BuilderRunRecords conversation(String id) {
+        if (homeBuilder || conversationId != null || sandbox) throw new IllegalStateException();
+        if (id != null) conversationId = io.agentstudio.platform.validation.RequestFields.uuid(id);
+        return this;
+    }
+
+    String conversationId() { return conversationId; }
+
+    void resume(ObjectNode saved) {
+        if (conversationId == null || binding != null) throw new IllegalStateException();
+        binding = saved;
+    }
+
+    void retained(JsonNode chat, Runnable discard) {
+        if (!retainsSession() || !sandbox || !complete || closed) throw fail(409, "BUILDER_DELIVERY_RESULT_UNKNOWN");
+        binding = ((ObjectNode) chat).deepCopy().retain("id", "tenant", "namespace", "agentId", "runtime",
+                "sessionId", "runtimeSessionId", "engine", "runner", "isolation");
+        discardFresh = discard;
+        add(step("session_retained", Instant.now()));
+    }
+
+    public void bind(ObjectNode session) {
+        if (binding == null || !complete) throw fail(409, "BUILDER_DELIVERY_RESULT_UNKNOWN");
+        session.set("runtimeBinding", binding);
+    }
+
+    public void discardUncommitted() {
+        if (discardFresh != null) discardFresh.run();
+    }
+
+    /** A fresh, private handoff for this command only. Never add the draft to progress records. */
+    public void resumeDraft(JsonNode session) {
+        if (!homeBuilder || draftContext != null) throw new IllegalStateException();
+        draftContext = BuilderDraftContext.from(session);
+        if (session.has("runtimeBinding")) binding = (ObjectNode) session.required("runtimeBinding");
+    }
+
+    void attachDraft(ObjectNode turn, String agentId) {
+        if (draftContext != null) {
+            turn.put("expectedAgentId", agentId).set("builderContext", draftContext);
+            draftContext = null;
+        }
+    }
+
+    /** Only for builders with pinned skills. This grants no session file access. */
+    void allowBuiltinSkillRead() {
+        builtinSkillRead = true;
+    }
 
     public void files(String id, ArrayNode files) {
         if (fileAccess()) throw fail(409, "FILE_SESSION_FORBIDDEN");
@@ -47,9 +124,10 @@ public final class BuilderRunRecords {
         skillRequest = requestKey;
     }
 
-    /** A successful, closed Skill run can export validated texts without granting guest tools. */
+    /** A successful, verified Skill run can export validated texts without granting guest tools. */
     public void skillExports(String key, SessionFiles storage, WorkspacePrincipal owner, BuilderRuntime.Result result) {
-        if (fileAccess() || exports != null || outputs != null || !sandbox || !closed || !complete || key == null)
+        if (fileAccess() || exports != null || outputs != null || !sandbox
+                || (!closed && binding == null) || !complete || key == null)
             throw fail(409, "FILE_SESSION_FORBIDDEN");
         exports = new TextExports(key, storage, owner, result.sessionId(), result.runId());
     }
@@ -87,7 +165,30 @@ public final class BuilderRunRecords {
     }
 
     public BuilderRunRecords(Consumer<JsonNode> progress) {
+        this(progress, null);
+    }
+
+    public static BuilderRunRecords forAgent(Consumer<JsonNode> progress) {
+        return new BuilderRunRecords(progress, BuiltinAgent.AGENT);
+    }
+
+    BuilderDraftProgress draftProgress() {
+        return homeBuilder && progress != null ? new BuilderDraftProgress(progress) : null;
+    }
+
+    public static BuilderRunRecords forCard(Consumer<JsonNode> progress) {
+        return new BuilderRunRecords(progress, BuiltinAgent.CARD);
+    }
+
+    public static BuilderRunRecords forSkill(Consumer<JsonNode> progress) {
+        return new BuilderRunRecords(progress, BuiltinAgent.SKILL);
+    }
+
+    private BuilderRunRecords(Consumer<JsonNode> progress, BuiltinAgent builder) {
         this.progress = progress;
+        this.agentSteps = builder == null ? null : new BuilderAgentSteps(progress);
+        // Skill receipts also require one summary record per tool for evidence validation.
+        this.homeBuilder = builder == BuiltinAgent.AGENT;
     }
 
     /** In-memory input to the Skill proposal parser, never a record or a browser frame. */
@@ -116,20 +217,6 @@ public final class BuilderRunRecords {
         add(step("context", Instant.now()).put("materials", materials).put("files", files));
     }
 
-    /** Count only the alias directory visible in this turn. Do not include resource metadata. */
-    public void catalog(ObjectNode references) {
-        int models = 0, skills = 0, mcp = 0, memory = 0;
-        for (var aliases = references.fieldNames(); aliases.hasNext(); ) {
-            String key = aliases.next();
-            if (key.startsWith("model")) models++;
-            else if (key.startsWith("skill")) skills++;
-            else if (key.startsWith("mcp")) mcp++;
-            else if (key.startsWith("memory")) memory++;
-        }
-        add(step("catalog", Instant.now()).put("models", models).put("skills", skills)
-                .put("mcp", mcp).put("memory", memory));
-    }
-
     void runtime() {
         add(step("runtime", Instant.now()));
     }
@@ -150,9 +237,10 @@ public final class BuilderRunRecords {
         add(step("submitted", Instant.now()));
     }
 
-    /** Polls replay the full snapshot. Never expose event payloads or count a child's model call. */
+    /** Each event extends the turn snapshot. Never expose event payloads or count a child's model call. */
     void observe(String sessionId, String runId, JsonNode events) {
         if (fileRun != null && !fileRun.equals(runId)) throw fail(409, "BUILDER_DELIVERY_RESULT_UNKNOWN");
+        var skillCalls = new HashSet<String>();
         for (var event : LegacyExecutionProjection.forRun(events, runId)) {
             if (event.has("sessionId") && !sessionId.equals(event.path("sessionId").textValue()))
                 throw fail(409, "BUILDER_DELIVERY_RESULT_UNKNOWN");
@@ -160,22 +248,64 @@ public final class BuilderRunRecords {
             // Building a draft never conveys the draft's business tool permissions.
             if (type.equals("agent.tool_use") || type.equals("agent.tool_result")
                     || type.equals("tool.call") || type.equals("tool.result")) {
-                String name = event.at("/payload/toolName").asText();
-                if (!sandbox || !fileAccess() || !LegacyExecutionProjection.root(event)
-                        || !java.util.Set.of("studio_read_text", "studio_write_text").contains(name))
+                if (!LegacyExecutionProjection.root(event))
                     throw fail(502, "BUILDER_UNEXPECTED_TOOL_ACTIVITY");
-                if (fileTools.add(name) && skillRequest != null)
+                if (builtinSkillRead && observeSkillRead(event, type, sessionId, runId, skillCalls)) {
+                    if (agentSteps != null) agentSteps.tool(event, type, LOAD_SKILL);
+                    continue;
+                }
+                String name = event.at("/payload/toolName").asText();
+                boolean directory = homeBuilder && Set.of("studio_list_skills", "studio_list_mcp",
+                        "studio_list_prompts", "studio_list_models").contains(name);
+                if (!sandbox || !(directory || fileAccess() && Set.of("studio_read_text", "studio_write_text").contains(name)))
+                    throw fail(502, "BUILDER_UNEXPECTED_TOOL_ACTIVITY");
+                if (agentSteps != null && BuilderAgentSteps.belongsToRoot(event, sessionId, runId))
+                    agentSteps.tool(event, type, name);
+                if (observedTools.add(name) && skillRequest != null)
                     add(step(name.equals("studio_read_text") ? "read_text" : "write_text", Instant.now()));
             }
             if (sandbox && fileAccess() && type.equals("agent.message")
                     && LegacyExecutionProjection.root(event) && event.at("/payload/generatedFiles").isArray())
                 outputs = event.at("/payload/generatedFiles");
-            if (!modelObserved && LegacyExecutionProjection.root(event)
-                    && (type.equals("span.model_request_start") || type.equals("span.model_request_end"))) {
+            if (!type.equals("span.model_request_start") && !type.equals("span.model_request_end")) continue;
+            if (!LegacyExecutionProjection.root(event)) continue;
+            if (agentSteps != null && !BuilderAgentSteps.belongsToRoot(event, sessionId, runId)) continue;
+            if (agentSteps != null) agentSteps.model(event, type);
+            if (!modelObserved) {
                 modelObserved = true;
                 add(step("model", Instant.now()));
             }
         }
+    }
+
+    // AgentScope can use "name" and omit it on a result. Correlate unnamed results
+    // only with calls in this same replay. A result alone never counts as a call.
+    private boolean observeSkillRead(JsonNode event, String type, String sessionId, String runId,
+            Set<String> skillCalls) {
+        var payload = event.path("payload");
+        String name = payload.path("toolName").asText(payload.path("name").asText());
+        if (payload.hasNonNull("name") && !name.equals(payload.path("name").textValue()))
+            throw fail(502, "BUILDER_UNEXPECTED_TOOL_ACTIVITY");
+        String id = payload.path("toolCallId").asText(
+                payload.path("tool_call_id").asText(payload.path("tool_use_id").asText()));
+        boolean unnamedResult = !sandbox && type.equals("agent.tool_result") && name.isBlank()
+                && skillCalls.contains(id);
+        if (!LOAD_SKILL.equals(name) && !unnamedResult) return false;
+        if (!ExecutionEventProjector.unambiguousRoot(event))
+            throw fail(502, "BUILDER_UNEXPECTED_TOOL_ACTIVITY");
+        for (var node : List.of(event, payload)) {
+            for (var key : List.of("runId", "run_id"))
+                if (node.hasNonNull(key) && !runId.equals(node.path(key).textValue()))
+                    throw fail(409, "BUILDER_DELIVERY_RESULT_UNKNOWN");
+            for (var key : List.of("sessionId", "session_id"))
+                if (node.hasNonNull(key) && !sessionId.equals(node.path(key).textValue()))
+                    throw fail(409, "BUILDER_DELIVERY_RESULT_UNKNOWN");
+        }
+        if (type.equals("agent.tool_use") || type.equals("tool.call")) {
+            if (!sandbox && !id.isBlank()) skillCalls.add(id);
+            if (observedTools.add(LOAD_SKILL) && !homeBuilder) add(step("load_skill", Instant.now()));
+        } else skillCalls.remove(id);
+        return true;
     }
 
     void reply() {
@@ -185,13 +315,13 @@ public final class BuilderRunRecords {
 
     public void validated(ObjectNode turn) {
         if (!complete) throw fail(409, "BUILDER_DELIVERY_RESULT_UNKNOWN");
-        if (sandbox && !closed) throw fail(502, "BUILDER_SANDBOX_CLEANUP_UNCONFIRMED");
+        if (sandbox && !closed && binding == null) throw fail(502, "BUILDER_SANDBOX_CLEANUP_UNCONFIRMED");
         if (fileAccess() && inputs == null) throw fail(409, "BUILDER_DELIVERY_RESULT_UNKNOWN");
         if (skillRequest != null) {
             if (!skillRequest.equals(turn.path("requestKey").textValue()))
                 throw fail(409, "BUILDER_DELIVERY_RESULT_UNKNOWN");
             if (outputs != null) {
-                if (!outputs.isEmpty() && !fileTools.contains("studio_write_text"))
+                if (!outputs.isEmpty() && !observedTools.contains("studio_write_text"))
                     throw fail(502, "BUILDER_UNEXPECTED_TOOL_ACTIVITY");
                 outputs = verifySkillOutputs.apply(outputs);
             }
@@ -201,11 +331,12 @@ public final class BuilderRunRecords {
         if (fileRun != null) turn.put("runId", fileRun);
         add(step("validated", Instant.now()));
         turn.set("records", records.deepCopy());
+        if (agentSteps != null) agentSteps.attach(turn);
         turn.put("environment", environment);
         if (sandbox) turn.put("runner", "harness");
         if (inputs != null && skillRequest == null) turn.set("attachments", inputs);
         if (outputs != null) turn.set("generatedFiles", outputs);
-        turn.set("tools", JSON.valueToTree(fileTools));
+        turn.set("tools", JSON.valueToTree(observedTools));
         turn.putArray("scripts");
     }
 }

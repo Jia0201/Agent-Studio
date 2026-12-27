@@ -10,7 +10,10 @@ import io.agentstudio.platform.applications.DesignDocumentsApi;
 import io.agentstudio.platform.applications.EvaluationAgent;
 import io.agentstudio.platform.applications.ModelDefaultApi;
 import io.agentstudio.platform.applications.PublicationApi;
+import io.agentstudio.platform.applications.SkillBuilderAgent;
 import io.agentstudio.platform.applications.SkillBuilderApi;
+import io.agentstudio.platform.applications.SkillBuilderService;
+import io.agentstudio.platform.persistence.SkillBuilderStore;
 import io.agentstudio.platform.applications.SkillBuilderModel;
 import io.agentstudio.platform.channels.ExperienceApplications;
 import io.agentstudio.platform.channels.ExperienceApplicationsApi;
@@ -28,10 +31,12 @@ import io.agentstudio.platform.commons.concurrent.StudioExecutors;
 import io.agentstudio.platform.compilation.DefinitionCompiler;
 import io.agentstudio.platform.config.PlatformConfiguration;
 import io.agentstudio.platform.evaluation.EvaluationApi;
+import io.agentstudio.platform.evaluation.EvaluationChecks;
 import io.agentstudio.platform.execution.ExecutionLinks;
 import io.agentstudio.platform.execution.SandboxSettingsApi;
 import io.agentstudio.platform.execution.WorkbenchDispatch;
 import io.agentstudio.platform.http.AgentGatewaySettingsApi;
+import io.agentstudio.platform.http.ModelGatewaySettingsApi;
 import io.agentstudio.platform.http.ConsumerRoutes;
 import io.agentstudio.platform.http.ContextCompactionApi;
 import io.agentstudio.platform.http.DirectoryRoutes;
@@ -43,6 +48,8 @@ import io.agentstudio.platform.identity.AccountApi;
 import io.agentstudio.platform.identity.AccountAssets;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.knowledge.KnowledgeService;
+import io.agentstudio.platform.knowledge.KnowledgeModels;
+import io.agentstudio.platform.knowledge.KnowledgeClient;
 import io.agentstudio.platform.models.ArtifactApi;
 import io.agentstudio.platform.models.AssetLibraryApi;
 import io.agentstudio.platform.models.ModelApi;
@@ -173,19 +180,20 @@ public class WorkbenchConfiguration {
 
     @Bean
     KnowledgeService knowledgeService(
+            PlatformConfiguration config,
             PlatformApplication.Inputs inputs,
             ConfigurationStore store,
             Optional<Resources> resources,
-            Optional<SkillPackagesApi.Blobs> packages,
             Optional<SkillPackagesApi> archive,
             Optional<SkillScripts> scripts,
             Optional<InternalSkillAccess> access,
             Optional<DefinitionCompiler> compiler) {
         if (inputs.account == null) return null;
         return buildKnowledge(
+                config,
                 store,
                 resources.orElseThrow(),
-                packages.orElse(null),
+                inputs.assets,
                 archive.orElseThrow(),
                 scripts.orElse(null),
                 access.orElse(null),
@@ -206,9 +214,7 @@ public class WorkbenchConfiguration {
             Optional<Resources> resources,
             Optional<ExecutionLinks> execution) {
         if (inputs.account == null) return null;
-        var exec = execution.orElse(null);
-        return new PublicationApi(
-                store, resources.orElseThrow(), exec == null ? null : exec::prepareConfiguration);
+        return PublicationApi.connected(store, resources.orElseThrow(), execution.orElse(null));
     }
 
     @Bean
@@ -241,7 +247,8 @@ public class WorkbenchConfiguration {
             Optional<Resources> resources,
             Optional<ExecutionLinks> execution,
             Optional<PublicationApi> publication,
-            Optional<MobileExperienceApi> mobile)
+            Optional<MobileExperienceApi> mobile,
+            Optional<AccountAssets> avatars)
             throws Exception {
         if (inputs.account == null) return null;
         return channels(
@@ -252,6 +259,7 @@ public class WorkbenchConfiguration {
                 execution.orElse(null),
                 publication.orElseThrow(),
                 mobile.orElseThrow(),
+                avatars.orElse(null),
                 config);
     }
 
@@ -272,6 +280,22 @@ public class WorkbenchConfiguration {
                 config,
                 scripts.orElse(null),
                 access.orElse(null));
+    }
+
+    @Bean
+    SkillBuilderApi skillBuilderApi(PlatformConfiguration config, Optional<SkillWorkspaceApi> skills,
+            Optional<ExecutionLinks> execution) {
+        return skills.map(workspace -> skillBuilder(config, workspace, execution.orElse(null))).orElse(null);
+    }
+
+    static SkillBuilderApi skillBuilder(PlatformConfiguration config, SkillWorkspaceApi skills,
+            ExecutionLinks execution) {
+        boolean isolated = config.enabled("STUDIO_BUILDER_SESSION_SANDBOX_REQUIRED")
+                || config.origins().isolatedSessions();
+        var model = SkillBuilderModel.agent(skills.resources, execution, isolated);
+        var service = new SkillBuilderService(skills, new SkillBuilderAgent(model),
+                new SkillBuilderStore(skills.resources.db));
+        return new SkillBuilderApi(service);
     }
 
     @Bean
@@ -308,13 +332,14 @@ public class WorkbenchConfiguration {
 
     @Bean(destroyMethod = "close")
     AgentTestingApi agentTestingApi(
+            PlatformConfiguration config,
             PlatformApplication.Inputs inputs,
             ConfigurationStore store,
             Optional<Resources> resources,
             Optional<ExecutionLinks> execution,
             StudioExecutors pools) {
         if (inputs.account == null) return null;
-        return new AgentTestingApi(resources.orElseThrow(), store, execution.orElse(null), pools);
+        return new AgentTestingApi(resources.orElseThrow(), store, execution.orElse(null), pools, config);
     }
 
     @Bean(destroyMethod = "close")
@@ -442,11 +467,11 @@ public class WorkbenchConfiguration {
             Optional<Resources> resources,
             Optional<ExecutionLinks> execution,
             Optional<KnowledgeService> knowledge,
-            Optional<AccountAssets> avatars,
             Optional<PublishedExecution> published,
             Optional<Channels> channels,
             Optional<SkillPackagesApi> archive,
             Optional<SkillWorkspaceApi> skills,
+            Optional<SkillBuilderApi> skillBuilder,
             Optional<SessionFiles> files,
             Optional<ModelAssets> media,
             Optional<ModelApi> models,
@@ -465,11 +490,11 @@ public class WorkbenchConfiguration {
                 execution.orElse(null),
                 inputs.management,
                 knowledge.orElseThrow(),
-                avatars.orElse(null),
                 published.orElseThrow(),
                 channels.orElseThrow(),
                 archive.orElseThrow(),
                 skills.orElseThrow(),
+                skillBuilder.orElseThrow(),
                 files.orElse(null),
                 media.orElseThrow(),
                 models.orElseThrow(),
@@ -482,6 +507,19 @@ public class WorkbenchConfiguration {
     }
 
     @Bean
+    ApplicationRunner preloadAgents(ConfigurationStore store, Optional<ExecutionLinks> execution,
+            Optional<StudioDirectoryApi> directory, Optional<AgentApplicationsApi> applications,
+            PlatformConfiguration config) {
+        if (execution.isEmpty() || !execution.get().scopedSessions() || directory.isEmpty()) return args -> {};
+        var loader = new AgentPreloader(store, execution.get(), directory.get().historyReaders());
+        store.afterSave(loader::saved);
+        return args -> {
+            loader.start();
+            applications.ifPresent(app -> app.builders.start(config.value("STUDIO_BUILDER_MODEL")));
+        };
+    }
+
+    @Bean
     ApplicationRunner modelRecoveryRunner(
             PlatformConfiguration config, Optional<ModelApi> models) {
         return args -> {
@@ -489,7 +527,7 @@ public class WorkbenchConfiguration {
         };
     }
 
-    record Channels(ConsumerRoutes routes, ExperienceApplicationsApi applications) {}
+    record Channels(ConsumerRoutes routes, ExperienceApplicationsApi applications, AgentIconsApi icons) {}
 
     static InternalSkillAccess buildSkillAccess(
             PlatformConfiguration config,
@@ -529,18 +567,24 @@ public class WorkbenchConfiguration {
     }
 
     static KnowledgeService buildKnowledge(
+            PlatformConfiguration config,
             ConfigurationStore store,
             Resources resources,
-            SkillPackagesApi.Blobs packages,
+            JsonNode asset,
             SkillPackagesApi archive,
             SkillScripts scripts,
             InternalSkillAccess access,
             DefinitionCompiler compiler) {
         var knowledge =
                 new KnowledgeService(
-                        resources, packages, access == null ? null : access.knowledge(archive, scripts));
+                        resources, knowledgeBlobs(config, asset),
+                        access == null ? null : access.knowledge(archive, scripts),
+                        KnowledgeModels.platform(resources), new KnowledgeClient(config));
         store.knowledge(knowledge);
-        if (compiler != null) compiler.knowledge(knowledge);
+        if (compiler != null) {
+            compiler.knowledge(knowledge);
+            store.staticMcp(compiler::hasStaticMcp);
+        }
         store.freezeWith(new ExecutionResources(resources, scripts)::freezeDefinition);
         return knowledge;
     }
@@ -552,11 +596,11 @@ public class WorkbenchConfiguration {
             ExecutionLinks execution,
             PlatformMcpManagement management,
             KnowledgeService knowledge,
-            AccountAssets avatars,
             PublishedExecution published,
             Channels channels,
             SkillPackagesApi archive,
             SkillWorkspaceApi skills,
+            SkillBuilderApi skillBuilder,
             SessionFiles files,
             ModelAssets media,
             ModelApi models,
@@ -576,14 +620,16 @@ public class WorkbenchConfiguration {
                         new EvaluationApi(
                                         config,
                                         resources,
-                                        new EvaluationAgent(testing, builderSandbox, config.evaluation()))
+                                        new EvaluationAgent(testing, builderSandbox, config.evaluation()),
+                                        new EvaluationChecks(knowledge, skills))
                                 ::handle,
                         channels.routes.consumers()::handleManagement,
                         channels.routes.experience()::management,
                         channels.applications::handle,
                         new ExternalAgentConnectionsApi(resources)::handle,
-                        new ModelDefaultApi(resources)::handle,
+                        new ModelDefaultApi(resources, applications.builders)::handle,
                         new AgentGatewaySettingsApi(execution)::handle,
+                        new ModelGatewaySettingsApi(resources.gatewayTraffic, resources.gatewayStore)::handle,
                         new ContextCompactionApi(execution, resources.db)::handle,
                         new SandboxSettingsApi(config.origins().sessionMode(), execution, scripts)::handle,
                         new McpGatewayPolicyApi(management)::handle,
@@ -593,20 +639,13 @@ public class WorkbenchConfiguration {
                                         builderSandbox,
                                         config.evaluation())
                                 ::handle,
-                        new SkillBuilderApi(
-                                        skills,
-                                        SkillBuilderModel.agent(resources, execution, builderSandbox))
-                                ::handle,
-                        new A2uiCardsApi(
-                                        resources,
-                                        SkillBuilderModel.agent(resources, execution, builderSandbox))
-                                ::handle,
+                        skillBuilder::handle,
+                        new A2uiCardsApi(resources, execution, builderSandbox)::handle,
                         testing::handle,
                         (exchange, actor) -> SessionFiles.handle(exchange, actor, files),
                         new AssetLibraryApi(models.models, config)::handle,
                         new ArtifactApi(media)::handle,
-                        new AgentIconsApi(accounts, resources, avatars == null ? null : avatars.blobs)
-                                ::handle,
+                        channels.icons::handle,
                         new McpManagementApi(resources, management)::handle,
                         new McpWorkspaceCredentialApi(resources, management)::handle,
                         mcp::handle,
@@ -622,7 +661,7 @@ public class WorkbenchConfiguration {
                 channels.routes,
                 routes,
                 models,
-                new ExternalAgentApi(resources, published, accounts));
+                new ExternalAgentApi(resources, published, io.agentstudio.platform.config.ExternalStreamSettings.from(config)));
     }
 
     static Channels channels(
@@ -633,17 +672,18 @@ public class WorkbenchConfiguration {
             ExecutionLinks execution,
             PublicationApi publication,
             MobileExperienceApi mobile,
+            AccountAssets avatars,
             PlatformConfiguration config)
             throws Exception {
         var mobileOrigins = config.mobileOrigins();
-        var channel = new MobileChannelApi(resources, mobile, origins, mobileOrigins);
-        boolean ready = execution != null && !mobileOrigins.isEmpty();
+        var icons = new AgentIconsApi(accounts, resources, avatars == null ? null : avatars.blobs);
+        var channel = new MobileChannelApi(resources, mobile, origins, mobileOrigins, icons);
+        boolean ready = execution != null && execution.executionGateway() && !mobileOrigins.isEmpty();
         var experiences =
                 new ExperienceApplications(
                         resources,
                         store,
                         config.value("STUDIO_MOBILE_PUBLIC_BASE_URL"),
-                        () -> ready,
                         () -> ready,
                         () -> ready);
         var consumers = new ExperienceConsumers(resources, accounts, experiences, mobileOrigins);
@@ -654,12 +694,12 @@ public class WorkbenchConfiguration {
                         new ExperienceConsumerApi(consumers),
                         new ExperienceChannelApi(
                                 consumers,
-                                store,
                                 execution == null
                                         ? null
-                                        : new GrantedExperienceExecution(store, execution)),
+                                        : new GrantedExperienceExecution(store, execution),
+                                icons),
                         channel);
-        return new Channels(routes, new ExperienceApplicationsApi(experiences));
+        return new Channels(routes, new ExperienceApplicationsApi(experiences), icons);
     }
 
     static AccountAssets avatars(Accounts accounts, JsonNode asset) {
@@ -675,11 +715,35 @@ public class WorkbenchConfiguration {
 
     static SkillPackagesApi.Blobs packages(JsonNode asset) {
         if (asset == null) return null;
+        return blobs(asset, asset.path("bucket").asText());
+    }
+
+    static SkillPackagesApi.Blobs knowledgeBlobs(PlatformConfiguration config, JsonNode asset) {
+        if (asset == null) return null;
+        // Existing production installations without the knowledge service can still use assets.
+        if (config.production() && config.value("STUDIO_KNOWLEDGE_SERVICE_TOKEN") == null
+                && config.value("STUDIO_KNOWLEDGE_BUCKET") == null) return null;
+        return blobs(asset, knowledgeBucket(config, asset));
+    }
+
+    static String knowledgeBucket(PlatformConfiguration config, JsonNode asset) {
+        String bucket = config.production()
+                ? config.required("STUDIO_KNOWLEDGE_BUCKET")
+                : config.value("STUDIO_KNOWLEDGE_BUCKET");
+        if (bucket == null) bucket = "ai-studio-knowledge-" + config.configured("STUDIO_ENV");
+        if (!bucket.matches("[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]") || bucket.contains("..")
+                || bucket.matches("[0-9]+([.][0-9]+){3}")
+                || bucket.equalsIgnoreCase(asset.path("bucket").asText().strip()))
+            throw new IllegalArgumentException("Invalid or shared STUDIO_KNOWLEDGE_BUCKET");
+        return bucket;
+    }
+
+    private static SkillPackagesApi.Blobs blobs(JsonNode asset, String bucket) {
         return SkillPackagesApi.minio(
                 asset.path("endpoint").asText(),
                 asset.path("accessKey").asText(),
                 asset.path("secretKey").asText(),
-                asset.path("bucket").asText());
+                bucket);
     }
 
     static SkillWorkspaceApi skills(

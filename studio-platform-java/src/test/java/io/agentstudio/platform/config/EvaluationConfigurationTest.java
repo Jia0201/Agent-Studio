@@ -25,7 +25,6 @@ class EvaluationConfigurationTest {
         assertEquals(80000, settings.modelTimeoutMs());
         assertEquals(90000, settings.roleTimeoutMs());
         assertEquals(120000, settings.targetTimeoutMs());
-        assertEquals(400, settings.pollIntervalMs());
         assertTrue(settings.seedPrompt().contains("expand"));
         assertTrue(settings.judgePrompt().contains("needs_review"));
         assertFalse(settings.toString().contains(settings.seedPrompt()));
@@ -64,9 +63,9 @@ class EvaluationConfigurationTest {
         for (var invalid : List.of(
                 Map.of("STUDIO_EVAL_PROXY_ENABLED", "yes"), Map.of("STUDIO_EVAL_PORT", "65536"),
                 Map.of("STUDIO_EVAL_CONNECT_TIMEOUT_MS", "0"), Map.of("STUDIO_EVAL_PROXY_TIMEOUT_MS", "bad-value"),
-                Map.of("STUDIO_EVAL_POLL_INTERVAL_MS", "1000", "STUDIO_EVAL_TARGET_TIMEOUT_MS", "1000"),
+                Map.of("STUDIO_EVAL_TARGET_TIMEOUT_MS", "0"),
                 Map.of("STUDIO_EVAL_ROLE_TIMEOUT_MS", "1000"), Map.of("STUDIO_EVAL_MODEL_TIMEOUT_MS", "999"),
-                Map.of("STUDIO_EVAL_MAX_REQUEST_BYTES", "2097153"), Map.of("STUDIO_EVAL_MAX_RESPONSE_BYTES", "8388609"),
+                Map.of("STUDIO_EVAL_REPORT_BATCH_SIZE", "0"), Map.of("STUDIO_EVAL_MAX_REQUEST_BYTES", "16777217"), Map.of("STUDIO_EVAL_MAX_RESPONSE_BYTES", "33554433"),
                 Map.of("STUDIO_EVAL_JUDGE_PROMPT", "  "), Map.of("STUDIO_EVAL_SEED_PROMPT", "${STUDIO_EVAL_SERVICE_TOKEN}"))) {
             var failure = assertThrows(IllegalArgumentException.class, () -> EvaluationConfiguration.from(invalid));
             assertFalse(failure.getMessage().contains("bad-value"));

@@ -10,6 +10,7 @@ import io.agentstudio.platform.config.SessionMode;
 import io.agentstudio.platform.compilation.CompiledSnapshots;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 import io.agentstudio.platform.resources.ExecutionResources;
+import io.agentstudio.platform.resources.InternalToolAccess;
 import io.agentstudio.platform.resources.Resources;
 import io.agentstudio.platform.resources.SessionFileAccess;
 import io.agentstudio.platform.resources.SessionFiles;
@@ -21,6 +22,9 @@ import java.security.MessageDigest;
 /** Internal service credential broker. Browser credentials are never accepted. */
 public final class InternalModelAccess implements HttpHandler {
     private final ExecutionResources resources;
+    private final InternalToolAccess tools;
+    private final io.agentstudio.platform.resources.WorkspaceTools directory;
+    private static final ContractValidator TOOLS = new ContractValidator("workspace-tools.v1.schema.json");
     private final CompiledSnapshots snapshots;
     private final ServiceOrigins origins;
     private final byte[] authorization;
@@ -63,6 +67,8 @@ public final class InternalModelAccess implements HttpHandler {
         nativeAuthorization = nativeToken == null ? null
                 : ("Bearer " + nativeToken).getBytes(StandardCharsets.UTF_8);
         this.resources = new ExecutionResources(resources);
+        this.tools = new InternalToolAccess(resources);
+        this.directory = new io.agentstudio.platform.resources.WorkspaceTools(resources);
         this.snapshots = new CompiledSnapshots(resources.db);
         authorization = ("Bearer " + token).getBytes(StandardCharsets.UTF_8);
     }
@@ -83,8 +89,11 @@ public final class InternalModelAccess implements HttpHandler {
             response = java.util.Map.of("error", failure.getMessage());
         } catch (Exception failure) {
             status = 503;
-            response = java.util.Map.of("error", SessionFileAccess.PATH.equals(exchange.getRequestURI().getPath())
-                    ? "SESSION_FILE_UNAVAILABLE" : "MODEL_CREDENTIAL_UNAVAILABLE");
+            response = java.util.Map.of("error", switch (exchange.getRequestURI().getPath()) {
+                case SessionFileAccess.PATH -> "SESSION_FILE_UNAVAILABLE";
+                case InternalToolAccess.PATH -> "TOOL_EXECUTION_UNKNOWN";
+                default -> "MODEL_CREDENTIAL_UNAVAILABLE";
+            });
         }
         byte[] bytes =
                 response instanceof byte[] raw
@@ -118,20 +127,39 @@ public final class InternalModelAccess implements HttpHandler {
         if (NativeToolTurns.PATH.equals(path) && execution != null
                 && path.equals(exchange.getRequestURI().getRawPath()) && "POST".equals(exchange.getRequestMethod()))
             return execution.nativeToolCall(HttpApi.body(exchange, 128 * 1024));
+        if (InternalToolAccess.PATH.equals(path)) {
+            if (!path.equals(exchange.getRequestURI().getRawPath()) || !"POST".equals(exchange.getRequestMethod()))
+                throw new ConfigurationStore.Failure(404, "NOT_FOUND");
+            return tools.execute(HttpApi.body(exchange, 128 * 1024), files);
+        }
         if (SessionFileAccess.PATH.equals(path)) {
             if (files == null || !path.equals(exchange.getRequestURI().getRawPath())
                     || !exchange.getRequestMethod().equals("POST"))
                 throw new ConfigurationStore.Failure(404, "NOT_FOUND");
             return SessionFileAccess.execute(files, HttpApi.body(exchange, 400 * 1024));
         }
+        boolean tool = exchange.getRequestMethod().equals("POST")
+                && path.equals(exchange.getRequestURI().getRawPath())
+                && path.matches("/internal/agent-models/[a-f0-9]{64}/workspace-tools");
         boolean context = execution != null && exchange.getRequestMethod().equals("POST")
+                && path.equals(exchange.getRequestURI().getRawPath())
                 && path.matches("/internal/agent-models/[a-f0-9]{64}/knowledge");
-        if (!context && (!exchange.getRequestMethod().equals("GET")
-                || !path.matches("/internal/agent-models/[a-f0-9]{64}(/pin)?")))
+        if (!tool && !context && (!exchange.getRequestMethod().equals("GET")
+                || !path.matches("/internal/agent-models/[a-f0-9]{64}(/pin|/credential)?")))
             throw new ConfigurationStore.Failure(404, "NOT_FOUND");
         String fingerprint = path.substring("/internal/agent-models/".length()).split("/")[0];
-        String encoded = snapshots.model(fingerprint);
-        if (encoded == null) throw new ConfigurationStore.Failure(404, "MODEL_PIN_NOT_FOUND");
+        // The scoped gateway already holds the verified model descriptor for this release.
+        if (path.endsWith("/credential"))
+            return java.util.Map.of("apiKey", resources.credentialByFingerprint(fingerprint),
+                    "fingerprint", fingerprint);
+        var model = snapshots.modelPin(fingerprint);
+        if (model == null) throw new ConfigurationStore.Failure(404, "MODEL_PIN_NOT_FOUND");
+        var pin = model.pin();
+        if (tool) {
+            var input = HttpApi.body(exchange, 4096);
+            if (!TOOLS.valid(input)) throw new ConfigurationStore.Failure(400, "INVALID_WORKSPACE_QUERY");
+            return directory.read(pin.path("source"), input);
+        }
         if (context) {
             var bytes = exchange.getRequestBody().readNBytes(513);
             if (bytes.length > 512)
@@ -141,13 +169,10 @@ public final class InternalModelAccess implements HttpHandler {
                     .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(bytes);
             if (!KNOWLEDGE.valid(input))
                 throw new ConfigurationStore.Failure(400, "INVALID_KNOWLEDGE_TURN");
-            return java.util.Map.of("context", execution.knowledge.resolve(
-                    CompiledSnapshots.checkedPin(fingerprint, encoded), input));
+            return execution.knowledge.resolveContext(pin, input);
         } else if (path.endsWith("/pin")) {
-            CompiledSnapshots.checkedPin(fingerprint, encoded);
-            return encoded.getBytes(StandardCharsets.UTF_8);
+            return model.encoded().getBytes(StandardCharsets.UTF_8);
         } else {
-            var pin = CompiledSnapshots.checkedPin(fingerprint, encoded);
             if (!pin.path("credentialRef").asText().equals("platform-version"))
                 throw new ConfigurationStore.Failure(404, "MODEL_PIN_NOT_FOUND");
             return java.util.Map.of(

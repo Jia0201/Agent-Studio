@@ -1,43 +1,25 @@
-# 体验应用消费身份
+# 智能体验访问与会话
 
-本模块使用 `ExperienceApplications` 的真实发布快照。公开标识只定位体验，不构成访问凭据。现有平台账号、预览身份、外部访客、客户系统用户互相区分。
-
-## 路由与客户端约定
+## 入口
 
 | 请求 | 身份与输入 | 返回 |
 |---|---|---|
-| `POST /api/mobile/experiences/{publicId}/guest` | H5 Origin + `X-Studio-Request: 1`，JSON `{}` | 独立访客消费令牌、到期时间、展示快照 |
-| `POST /api/mobile/experiences/{publicId}/customer-tickets` | 客户服务器 `Authorization: Bearer <integrationKey>`，`Idempotency-Key`，JSON `externalUserId,nonce,audienceOrigin` | 60 秒一次性票据 |
-| `POST /api/mobile/experience-channel/exchange` | H5 Origin + `X-Studio-Request: 1`，JSON `ticket,nonce` | 15 分钟消费令牌、展示快照 |
-| `GET/POST /api/studio/experiences/{id}/integration-keys` | 平台管理登录；POST `{name}` + `Idempotency-Key` | 脱敏列表／签发结果 |
-| `POST /api/studio/experiences/{id}/integration-keys/{keyId}/revoke` | 平台管理登录，JSON `{}` | 撤销结果 |
-| `POST /api/studio/experiences/{id}/preview-tickets` | 平台管理登录、`Idempotency-Key`，JSON `nonce,audienceOrigin,expectedRevision` | 绑定原登录态及当前草稿的预览票据 |
+| `POST /api/studio/experiences/{id}/preview-access` | 工作台登录、`Idempotency-Key`、`{expectedRevision,audienceOrigin}` | `accessToken,expiresAt,experienceId,presentation` |
+| `POST /api/mobile/preview-access` | 工作台登录、可信宿主、`{homeId,applicationId?,audienceOrigin}` | `accessToken,expiresAt,presentation` |
+| `POST /api/mobile/experiences/{publicId}/guest` | 可信 H5 来源、`X-Studio-Request: 1`、`{}` | 独立访客凭证、截止时间、当前展示快照 |
 
-所有票据和密钥放在响应 JSON 或 Authorization 中，不进入 URL。请求 JSON 最多 8 KiB，未知字段拒绝。`expectedRevision` 是必填十进制字符串，必须匹配手机工作区当前草稿；变更后返回 `EXPERIENCE_DRAFT_CHANGED`。nonce 是 16–128 位字母数字、下划线或连字符。
+工作台请求直接返回预览权限与首页。H5 校验宿主窗口、精确来源、协议版本、握手随机数及体验标识后接收结果，凭证只存在内存。工作台 Cookie 不传给 H5。协议见 [H5 文档](../studio-mobile/README.md)。
 
-客户长期接入密钥仅保存在客户后端；客户后端必须先验证自身用户，再提交 externalUserId。携带浏览器 Origin 的客户出票请求被拒绝。前端传入 userId/tenantId 不构成身份认证。H5 audience 来自服务可信配置，与体验允许嵌入的宿主 origin 是不同概念；宿主限制仍须由部署 CSP 和 H5 握手落实。
+## 访问与数据
 
-匿名 guest 没有已有登录身份，因此每次授权创建独立访客，不通过客户端可猜的幂等键重取他人的令牌。匿名用户重新授权后不承诺跨设备/跨身份恢复历史。owner 密钥签发、customer 出票和 preview 出票使用认证主体范围的幂等回执；过期票据需要新请求标识。一次性 exchange 重放返回 409，不返回旧访问令牌。
+- `expectedRevision` 为当前草稿修订的十进制字符串。修订变化返回 `EXPERIENCE_DRAFT_CHANGED`。一次查询核对当前登录、成员资格、草稿和已发布的首页与智能体引用。固定首页正文按版本及摘要复用。
+- 智能体验预览有效期为 15 分钟。`studio_experience_preview_access` 保存范围内的幂等键摘要、来源、登录摘要、固定版本、凭证摘要及用于重试的认证密文。同一登录以同一键重试相同请求时返回原授权。请求冲突、过期或撤销后禁止重放。每次访问均校验凭证、原登录、当前成员资格与来源。
+- 公开入口仅支持 `public`。每次授权创建独立访客，重新授权后无法恢复前一访客的历史。旧的非公开发布保持不可访问，需所有者明确重新发布。访客不能借用发布者的知识库权限。
+- 会话绑定在 `studio_experience_binding`，按体验与消费身份过滤。新会话直接使用网关的 `exec_` 标识，回执校验通过后一次写入完整绑定。既有 UUID 会话仍可续聊。续聊和恢复沿用原会话的固定版本。新会话使用当前授权首页。普通发送复用已发布注册引用，不编译配置、不读取智能体正文、不检索知识库、不读取事件列表。缺失引用时只请求授权范围内的注册摘要。首发创建键由网关按访问身份防重，平台仅在网关确认后写入真实会话及体验绑定。每轮消息按投递幂等键通过 WebSocket 提交一次。断线续订使用网关回执提供的序号。
+- 消息经平台执行网关提交。按回执订阅，断线只恢复订阅。独立 H5 接收渠道允许的 SSE 内容，约定见[回复增量合同](../studio-contracts/docs/experience-reply-delta.md)。
 
-## 数据归属与隔离
+## 升级与验证
 
-所有数据使用现有 MySQL `studio_res_item`、`studio_res_version` 与 `studio_biz_request`。无新增表或数据库迁移。种类分别为 integration-key、consumer-ticket、consumer-access；数据归属配置 owner，但运行主体始终是独立 consumer UUID。
+现有平台库先执行 [预览授权表脚本](src/main/resources/db/platform/experience-preview.sql)。已有会话绑定表无需重建。应用启动只核验结构。切换平台、工作台和 H5 后重新打开预览，验证授权、重试、发送和历史恢复。确认旧版服务全部退出后再清理旧预览表，保留会话绑定。
 
-客户身份 UUID 由租户、体验、integration key ID、外部用户标识确定。相同接入密钥下同一用户再次出票复用身份，不同客户用户、体验或密钥不会共享会话。轮换密钥目前创建新的接入身份范围，不能承诺自动合并旧历史。外部用户原始标识不写入凭据资源；只用于派生身份与请求摘要。
-
-随机凭据只存哈希。需要幂等返回的密钥/票据回执使用资源密钥 AES-GCM 加密并绑定 owner、空间和请求 AAD；普通列表不返回明文、哈希、内部票据或系统提示词。凭据查找由哈希派生资源主键定位，不扫描整个资源表。
-
-每次消费鉴权重新检查令牌到期、可信 audience、体验是否下线、owner 当前租户/空间权限、访问模式与 integration key 撤销。外部用户不检查 publisher 浏览器登录态；publisher 登出不会结束正常外部消费。预览明确复核原登录会话。
-
-发行事务内重新检查体验版本、访问模式与启停状态；交换票据加锁并重查密钥撤销。新发布影响新会话：现有外部凭据鉴权返回当前发布快照，但身份保持不变；既有会话由消费运行层读取该会话固定的旧快照，不静默更换执行版本。预览仍固定票据草稿快照，编辑后需重新授权。具体会话归属、发送、事件、取消由消费运行适配层使用 `Consumer.runtimePrincipal()` 与独立 `snapshot.owner()` 承接，本模块不自行实现 Run 状态机。
-
-GET 在浏览器同源不带 Origin 时，可以从已校验的凭据取绑定 audience 并核对服务白名单；POST 必须在 HTTP 边界检查实际 Origin 和 `X-Studio-Request: 1`。auth API 对非鉴权的 `/experience-channel/*` 路由返回 null，由根消费处理器继续处理，不能落到管理权限接口。
-
-## 验证与运行边界
-
-- 共享输入合同：`node --test studio-contracts/test/experience-consumers.test.mjs`，15 个正反例已通过。
-- `ExperienceConsumerContractTest` 与 JavaScript 使用同一批 JSON；由根统一运行合同 Maven。
-- `ExperienceConsumersTest` 覆盖独立访客、两个客户用户、发布者登出、key 撤销、体验下线、版本固定、Origin/nonce、过期、并发单次交换、hash/加密回执与预览权限；通过 H2 和本地 HTTP 运行，平台 Maven 由根统一执行。
-- 发行限流使用既有账户限流表，按入口/IP 每分钟限制；没有后台定时查询或自动续签。
-
-本文件不表示共享服务已重启、H5/UI 已联调或公网部署成功。旧 `/api/mobile/channel/*` 内部预览暂保留兼容。停用新消费处理器并下线体验即可停止新授权；保留资源与历史，不能清空未知执行结果后重发。
+共享合同运行 `node --test studio-contracts/test/experience-*.test.mjs`。后端由根 Maven 运行 ExperienceConsumersTest、ExperienceStorageTest、ExperienceChannelApiTest 和 GrantedExperienceExecutionTest。

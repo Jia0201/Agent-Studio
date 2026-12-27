@@ -18,16 +18,38 @@ import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
-/** Reads a server-selected directory. No vendor metadata other than model IDs leaves this client. */
+/** Only model IDs and bounded numeric capacity leave the server-selected directory client. */
 final class ProviderModelClient {
     private static final int MAX_BYTES = 2 * 1024 * 1024;
     private static final int MAX_PAGES = 20;
     private static final int MAX_MODELS = 5000;
     private static final Pattern ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,159}");
 
-    record Result(List<String> ids, int requests) {}
+    record Result(List<String> ids, int requests, Map<String, Integer> contextWindows) {}
+
+    // A separately reported input ceiling is a conservative upper bound for compaction.
+    // Never infer capacity from output tokens, model names or vendor-supplied descriptions.
+    static int contextWindow(JsonNode model) {
+        int window = 0;
+        for (String field : List.of("contextWindow", "context_window", "context_length", "max_context_length",
+                "max_model_len", "inputTokenLimit", "max_input_tokens")) {
+            var value = model.get(field);
+            if (value == null || !value.isIntegralNumber() || !value.canConvertToInt() || value.intValue() <= 0)
+                continue;
+            window = window == 0 ? value.intValue() : Math.min(window, value.intValue());
+        }
+        return window;
+    }
 
     private ProviderModelClient() {}
+
+    static String directoryProtocol(String providerId) {
+        return switch (providerId) {
+            case "google" -> "gemini";
+            case "anthropic" -> "anthropic";
+            default -> "openai";
+        };
+    }
 
     static Result list(Resources resources, String providerId, String url, String secret) {
         if (secret == null || secret.length() < 4 || secret.length() > 8192
@@ -38,9 +60,10 @@ final class ProviderModelClient {
             throw fail(400, "INVALID_CREDENTIAL_METADATA");
         boolean google = "google".equals(providerId);
         boolean anthropic = "anthropic".equals(providerId);
-        String protocol = google ? "gemini" : anthropic ? "anthropic" : "openai";
+        String protocol = directoryProtocol(providerId);
         String parameter = google ? "pageToken" : anthropic ? "after_id" : "after";
         var modelsById = new LinkedHashMap<String, ProviderModelOrder>();
+        var windows = new HashMap<String, Integer>();
         var cursors = new HashSet<String>();
         int remaining = MAX_BYTES;
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
@@ -70,11 +93,15 @@ final class ProviderModelClient {
                 if (!models.isArray() || root.hasNonNull("error")) throw invalid();
                 for (var model : models) {
                     String id = model.path(google ? "name" : "id").textValue();
-                    if (id == null || (google && !generatesContent(model))) continue;
+                    if (id == null || unavailable(model)) continue;
                     if (google && id.startsWith("models/")) id = id.substring("models/".length());
-                    if (ID.matcher(id).matches() && echoes.stream().noneMatch(id::contains))
+                    if (ID.matcher(id).matches() && echoes.stream().noneMatch(id::contains)) {
                         modelsById.merge(id, ProviderModelOrder.from(id, model),
                                 java.util.function.BinaryOperator.minBy(ProviderModelOrder.NEWEST_FIRST));
+                        int window = contextWindow(model);
+                        if (window > 0 && echoes.stream().noneMatch(Integer.toString(window)::contains))
+                            windows.merge(id, window, Math::min);
+                    }
                     if (modelsById.size() > MAX_MODELS) throw invalid();
                 }
                 String cursor = nextCursor(root, google);
@@ -83,7 +110,7 @@ final class ProviderModelClient {
                             .sorted(ProviderModelOrder.NEWEST_FIRST)
                             .map(ProviderModelOrder::id)
                             .toList();
-                    return new Result(ids, page);
+                    return new Result(ids, page, Map.copyOf(windows));
                 }
                 if (cursor.isBlank() || cursor.length() > 2048 || !cursors.add(cursor)
                         || echoes.stream().anyMatch(cursor::contains)
@@ -110,13 +137,13 @@ final class ProviderModelClient {
         }
     }
 
-    private static boolean generatesContent(JsonNode model) {
-        var methods = model.path("supportedGenerationMethods");
-        if (methods.isMissingNode()) return true;
-        if (methods.isArray())
-            for (var method : methods)
-                if ("generateContent".equals(method.textValue())) return true;
-        return false;
+    private static boolean unavailable(JsonNode model) {
+        // Missing capabilities or a deprecation notice do not mean the vendor retired a model.
+        if (model.path("available").isBoolean() && !model.path("available").asBoolean()) return true;
+        return switch (model.path("status").asText("").toLowerCase(Locale.ROOT)) {
+            case "unavailable", "disabled", "offline", "retired", "removed", "deleted", "decommissioned" -> true;
+            default -> false;
+        };
     }
 
     private static String nextCursor(JsonNode root, boolean google) {

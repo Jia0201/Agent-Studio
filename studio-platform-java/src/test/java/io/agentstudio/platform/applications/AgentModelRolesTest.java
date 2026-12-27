@@ -20,6 +20,7 @@ import io.agentstudio.platform.execution.DebugSessionHistory;
 import io.agentstudio.platform.execution.ExecutionLinks;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.identity.Passwords;
+import io.agentstudio.platform.parameters.ModelParameters;
 import io.agentstudio.platform.persistence.BuilderStore;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 import io.agentstudio.platform.persistence.ConfigurationStore.Failure;
@@ -76,7 +77,6 @@ class AgentModelRolesTest {
                 .put("systemPrompt", "交付").put("runtime", runtime).put("deploymentId", executor);
         var policy = creation.putObject("execution").put("mode", "plan").put("collaboration", "supervisor")
                 .put("timeoutSeconds", 42).put("steps", 20).put("maxTokens", 0);
-        policy.putObject("modelRoles").put("decisionType", "llm").put("decisionDeploymentId", decider);
         policy.putArray("members").addObject().put("id", "audit").put("name", "审核")
                 .put("role", "检查").put("deploymentId", "");
         return creation;
@@ -86,6 +86,166 @@ class AgentModelRolesTest {
         var adapter = new LegacyDefinitions(resources);
         return (ObjectNode) adapter.canonical(fixture.actor, "售后", "查物流",
                 adapter.initial(creation(runtime)), UUID.randomUUID().toString());
+    }
+
+    @Test
+    void completionChecksAreFrozenOnTheLeadAndPreservedOnAnOlderClientSave() throws Exception {
+        var actor = fixture.actor;
+        var api = new AgentApplicationsApi(fixture.store, resources, null);
+        var request = creation("pi");
+        var policy = completionFixtures().at("/valid/0");
+        request.set("completionPolicy", policy);
+        var created = api.create(actor, request, "delivery-plan");
+        var id = created.at("/application/id").asText();
+        assertEquals(policy, created.at("/draft/definition/completionPolicy"));
+        var draft = (ObjectNode) created.at("/draft/definition");
+        draft.remove("completionPolicy");
+        api.save(actor, id, 1L, JSON.createObjectNode().set("definition", draft));
+        var stored = fixture.store.get(actor.principal(), id, 2L);
+        var compiler = new DefinitionCompiler(node(Map.of("vaultIds", List.of())), resources)
+                .fixedTeams(true).executionStrategies(true);
+        var compiled = compiler.compile(actor.principal(), stored);
+        assertEquals(policy, JSON.readTree(compiled.path("definitionFiles").path(CompiledTeamDefinition.COMPLETION).asText()));
+        var team = JSON.readTree(compiled.path("definitionFiles").get(CompiledTeamDefinition.FILE).asText());
+        assertFalse(team.at("/members/1/definition/definitionFiles").has(CompiledTeamDefinition.COMPLETION));
+        var restarted = new DefinitionCompiler(node(Map.of("vaultIds", List.of())), resources)
+                .fixedTeams(true).executionStrategies(true);
+        assertEquals(compiled, restarted.compile(actor.principal(), stored));
+        draft.putNull("completionPolicy");
+        var removed = api.save(actor, id, 2L, JSON.createObjectNode().set("definition", draft));
+        assertTrue(removed.at("/draft/definition/completionPolicy").isMissingNode());
+        assertTrue(fixture.store.get(actor.principal(), id, 3L).at("/definition/completionPolicy").isMissingNode());
+        assertEquals(policy, stored.at("/definition/completionPolicy"));
+    }
+
+    private static JsonNode completionFixtures() throws Exception {
+        return JSON.readTree(java.nio.file.Path.of("../studio-contracts/fixtures/completion-policy-v1.json").toFile());
+    }
+
+    @Test
+    void completionChecksRejectInvalidPoliciesBeforeSaving() throws Exception {
+        var api = new AgentApplicationsApi(fixture.store, resources, null);
+        var actor = fixture.actor;
+        var created = api.create(actor, creation("pi"), "delivery-validation");
+        var id = created.at("/application/id").asText();
+        var draft = (ObjectNode) created.at("/draft/definition");
+        var input = JSON.createObjectNode();
+        input.set("definition", draft);
+        var fixtures = completionFixtures();
+        for (String group : List.of("invalid", "invalidSemantic"))
+            for (var policy : fixtures.path(group)) {
+                draft.set("completionPolicy", policy);
+                assertThrows(Failure.class, () -> api.save(actor, id, 1L, input));
+            }
+        draft.putObject("completionPolicy").putArray("members").add("unknown_member");
+        assertThrows(Failure.class, () -> api.save(actor, id, 1L, input));
+        draft.set("completionPolicy", fixtures.at("/valid/1")); // The lead has no tool grants.
+        assertThrows(Failure.class, () -> api.save(actor, id, 1L, input));
+        draft.set("completionPolicy", fixtures.at("/valid/2"));
+        var saved = api.save(actor, id, 1L, input);
+        assertEquals(2, saved.at("/draft/revision").asInt());
+        assertTrue(saved.at("/draft/definition/completionPolicy/requirePlanCompletion").asBoolean());
+    }
+
+    @Test
+    void freezesInputBudgetsAndSamplingForExplicitAndDefaultTeamModels() throws Exception {
+        var actor = fixture.actor;
+        var api = new AgentApplicationsApi(fixture.store, resources, null);
+        resources.updateModel(actor, personal, node(Map.of("contextWindow", 4096, "capabilities",
+                Map.of("operations", List.of("chat"), "parameters", List.of("top_k", "max_tokens")))));
+        var editor = api.definitions.initial(creation("agentscope"));
+        var leader = (ObjectNode) editor.at("/members/0");
+        var worker = (ObjectNode) editor.at("/members/1");
+        leader.put("maxInputTokens", 1024);
+        leader.putObject("parameterSettings").putObject("temperature").put("mode", "custom").put("value", 0);
+        worker.put("maxInputTokens", 4097);
+        var settings = worker.putObject("parameterSettings");
+        settings.putObject("top_k").put("mode", "custom").put("value", 42);
+        settings.putObject("max_tokens").put("mode", "custom").put("value", 256);
+        var invalid = node(Map.of("name", "售后", "definition", editor));
+        var failure = assertThrows(ModelParameters.MemberFailure.class,
+                () -> api.create(actor, invalid, "too-large"));
+        assertEquals(1, failure.memberIndex());
+        assertEquals("PARAMETER_RANGE", failure.getMessage());
+
+        worker.put("maxInputTokens", 4096);
+        var created = api.create(actor, node(Map.of("name", "售后", "definition", editor)), "budgets");
+        var owner = actor.principal();
+        var saved = fixture.store.get(owner, created.at("/application/id").asText(), 1L);
+        var reopened = api.detail(actor, saved);
+        assertEquals(1024, reopened.at("/draft/definition/members/0/maxInputTokens").asInt());
+        assertEquals(4096, reopened.at("/draft/definition/members/1/maxInputTokens").asInt());
+        var compiler = new DefinitionCompiler(node(Map.of("vaultIds", List.of())), resources)
+                .fixedTeams(true).executionStrategies(true);
+        var compiled = compiler.compile(owner, saved);
+        var team = JSON.readTree(compiled.get("definitionFiles").get(CompiledTeamDefinition.FILE).asText());
+        var snapshots = new CompiledSnapshots(fixture.db, resources);
+        var mainPin = JSON.readTree(snapshots.model(compiled.get("model").asText().substring(7)));
+        var subPin = JSON.readTree(snapshots.model(team.at("/members/1/definition/model").asText().substring(7)));
+        assertEquals(1024, mainPin.path("maxInputTokens").asInt());
+        assertEquals(4096, subPin.path("maxInputTokens").asInt());
+        assertEquals(node(Map.of("temperature", 0)), mainPin.path("parameters"));
+        assertEquals(node(Map.of("top_k", 42, "max_tokens", 256)), subPin.path("parameters"));
+        var modified = (ObjectNode) reopened.at("/draft/definition");
+        ((ObjectNode) modified.at("/members/1")).remove("maxInputTokens");
+        var updated = api.save(actor, saved.path("id").asText(), 1L, node(Map.of("definition", modified)));
+        assertEquals(1024, updated.at("/draft/definition/members/0/maxInputTokens").asInt());
+        assertTrue(updated.at("/draft/definition/members/1/maxInputTokens").isMissingNode());
+        assertEquals(42, updated.at("/draft/definition/members/1/parameterSettings/top_k/value").asInt());
+    }
+
+    @Test
+    void rawDefinitionsCannotBypassThePinnedDeploymentCapabilities() throws Exception {
+        var owner = fixture.actor.principal();
+        resources.updateModel(fixture.actor, executor, node(Map.of("contextWindow", 2048)));
+        var definition = canonical("agentscope");
+        var member = (ObjectNode) definition.at("/members/0");
+        member.put("maxInputTokens", 2049);
+        assertEquals("PARAMETER_RANGE", assertThrows(ModelParameters.MemberFailure.class,
+                () -> fixture.store.save(owner, null, null, "oversized", definition)).getMessage());
+        member.put("maxInputTokens", 1);
+        ((ObjectNode) member.get("parameters")).put("top_k", 5);
+        assertEquals("PARAMETER_UNSUPPORTED", assertThrows(ModelParameters.MemberFailure.class,
+                () -> fixture.store.save(owner, null, null, "unsupported", definition)).getMessage());
+        assertTrue(fixture.store.list(owner).isEmpty());
+        ((ObjectNode) member.get("parameters")).remove("top_k");
+        ((ObjectNode) definition.at("/members/1/parameters")).put("temperature", 0.5);
+        var saved = fixture.store.save(owner, null, null, "native-default", definition);
+        assertEquals(0.5, saved.at("/definition/members/1/parameters/temperature").asDouble());
+    }
+
+    @Test
+    void customToolPinsRoundTripOnlyOnTheSelectedMember() throws Exception {
+        var actor = fixture.actor;
+        var api = new AgentApplicationsApi(fixture.store, resources, null);
+        var editor = new LegacyDefinitions(resources).initial(creation("google-adk"));
+        var resource = JSON.createObjectNode().put("type", "tool").put("name", "订单查询");
+        resource.putObject("manifest").put("workspaceId", UUID.randomUUID().toString())
+                .put("workspaceRevision", "2").put("kind", "http").put("functionName", "order_lookup")
+                .put("description", "查询订单").putObject("inputSchema").put("type", "object");
+        var published = fixture.db.tx(c -> resources.save(c, actor, "agent-resource", null, resource, null));
+        var selected = ((ObjectNode) editor.at("/members/1")).putArray("customToolVersionIds");
+        var request = JSON.createObjectNode().put("name", "查询助手").put("goal", "");
+        request.set("definition", editor);
+        selected.add(published.get("id"));
+        assertThrows(Failure.class, () -> api.create(actor, request, "reject-resource-id"));
+        selected.removeAll().add(published.get("versionId"));
+        var created = api.create(actor, request, "tool-save");
+        var draft = created.at("/draft/definition");
+        assertEquals(selected, draft.at("/members/1/customToolVersionIds"));
+        var id = created.at("/application/id").asText();
+        var saved = fixture.store.get(actor.principal(), id, 1L);
+        var compiler = new DefinitionCompiler(node(Map.of("vaultIds", List.of())), resources)
+                .fixedTeams(true).executionStrategies(true);
+        var compiled = compiler.compile(actor.principal(), saved);
+        assertFalse(compiled.has("customTools"));
+        var team = JSON.readTree(compiled.get("definitionFiles").get(CompiledTeamDefinition.FILE).asText());
+        assertEquals("member_audit", team.at("/members/1/definition/customTools/0/memberKey").asText());
+        assertEquals(published.get("versionId"), team.at("/members/1/definition/customTools/0/resourceVersionId"));
+        ((ObjectNode) draft.at("/members/1")).putArray("customToolVersionIds");
+        var updated = api.save(actor, id, 1L, JSON.createObjectNode().set("definition", draft));
+        assertTrue(updated.at("/draft/definition/members/1/customToolVersionIds").isEmpty());
+        assertFalse(saved.at("/definition/members/1/customToolBindings").isEmpty());
     }
 
     @Test
@@ -103,7 +263,7 @@ class AgentModelRolesTest {
         });
         var saved = api.create(fixture.actor, request, "editor-save");
         assertEquals(2, saved.at("/draft/definition/members").size());
-        assertEquals(decider, saved.at("/draft/definition/execution/modelRoles/decisionDeploymentId").asText());
+        assertFalse(saved.at("/draft/definition/execution").has("modelRoles"));
         String id = saved.at("/application/id").asText();
         assertEquals(id, api.create(fixture.actor, request, "editor-save").at("/application/id").asText());
         assertEquals(List.of(id), committed);
@@ -120,11 +280,8 @@ class AgentModelRolesTest {
         var created = api.create(fixture.actor, body, "playground");
         String id = created.at("/application/id").asText();
         var definition = created.at("/draft/definition").deepCopy();
-        var roles = (ObjectNode) definition.at("/execution/modelRoles");
-        assertEquals(decider, roles.path("decisionDeploymentId").asText());
-        assertEquals(personal, roles.path("orchestrationDeploymentId").asText());
+        assertFalse(definition.path("execution").has("modelRoles"));
         assertEquals(personal, definition.at("/members/1/deploymentId").asText());
-        roles.put("orchestrationDeploymentId", executor);
         ((ObjectNode) definition.at("/members/1")).put("deploymentId", decider);
         var patch = node(Map.of("definition", definition));
         var updated = api.save(fixture.actor, id, 1, patch);
@@ -138,9 +295,9 @@ class AgentModelRolesTest {
                     requested.at("/definition/presentation/versionId").asText()).saved());
         }
         assertEquals(decider, saved.at("/definition/members/1/model/id").asText());
-        assertEquals(executor, saved.at("/definition/execution/modelRoles/orchestrationPin/id").asText());
+        assertFalse(saved.at("/definition/execution").has("modelRoles"));
         assertEquals(personal, fixture.store.get(fixture.actor.principal(), id, 1L)
-                .at("/definition/execution/modelRoles/orchestrationPin/id").asText());
+                .at("/definition/members/1/model/id").asText());
         var compiler = new DefinitionCompiler(node(Map.of("vaultIds", List.of())), resources)
                 .fixedTeams(true).executionStrategies(true).confirmTeamDelegation(true);
         assertEquals("TEAM_DELEGATION_CONFIRMATION_UNSUPPORTED", assertThrows(Failure.class,
@@ -159,8 +316,7 @@ class AgentModelRolesTest {
         var definition = created.at("/draft/definition");
         assertEquals(2, definition.path("members").size());
         assertEquals(executor, definition.at("/members/0/deploymentId").asText());
-        assertEquals(decider, definition.at("/execution/modelRoles/decisionDeploymentId").asText());
-        assertEquals(personal, definition.at("/execution/modelRoles/orchestrationDeploymentId").asText());
+        assertFalse(definition.path("execution").has("modelRoles"));
         var body = node(Map.of("definition", definition, "applicationName", "团队修改"));
         var accounts = new Accounts(fixture.db, true);
         var token = Passwords.token();
@@ -249,17 +405,17 @@ class AgentModelRolesTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"agentscope", "pi", "google-adk"})
-    void freezesEveryRoleAtSaveAndCompilesOnlyScopedPins(String runtime) throws Exception {
+    void freezesOnlyExecutionPinsAcrossEngines(String runtime) throws Exception {
         var owner = fixture.actor.principal();
         var definition = canonical(runtime);
-        // A caller cannot substitute the entry's deployment as the persisted routing binding.
-        ((ObjectNode) definition.at("/execution/modelRoles")).set("decisionPin", definition.at("/members/0/model"));
+        // A pre-upgrade client may still submit legacy choices. They never become model grants.
+        ((ObjectNode) definition.get("execution")).putObject("modelRoles").put("decisionType", "llm")
+                .put("decisionDeploymentId", decider).set("decisionPin", definition.at("/members/0/model"));
         var response = fixture.store.save(owner, null, null, "save", definition);
         var saved = fixture.store.get(owner, response.path("id").asText(), 1L);
         var frozen = saved.get("definition");
         assertTrue(RuntimePolicy.gatewayRoles(frozen));
-        assertEquals(decider, frozen.at("/execution/modelRoles/decisionPin/id").asText());
-        assertEquals(personal, frozen.at("/execution/modelRoles/orchestrationPin/id").asText());
+        assertFalse(frozen.get("execution").has("modelRoles"));
         assertEquals(executor, frozen.at("/members/0/model/id").asText());
         assertEquals(personal, frozen.at("/members/1/model/id").asText());
         assertFalse(new LegacyDefinitions(resources).workbench(fixture.actor, frozen)
@@ -275,10 +431,13 @@ class AgentModelRolesTest {
         assertEquals("plan", policy.path("mode").asText());
         var team = JSON.readTree(files.get(CompiledTeamDefinition.FILE).asText());
         assertEquals(node(List.of("member_audit")), team.at("/members/0/allowTargets"));
+        assertEquals("检查", team.at("/members/1/definition/role").asText());
         for (var config : compiled.at("/tools/0/configs"))
             if ("agent_spawn".equals(config.path("name").asText())) assertFalse(config.path("enabled").asBoolean());
-        assertPin(policy.get("decisionModel"), decider);
-        assertPin(policy.get("orchestrationModel"), personal);
+        assertFalse(policy.has("decisionModel") || policy.has("orchestrationModel"));
+        var registration = (ObjectNode) compiled.deepCopy();
+        compiler.prepareGatewayModels(owner, registration);
+        assertEquals(2, registration.path("_studioModelPins").size());
         assertPin(compiled.get("model"), executor);
         assertPin(team.at("/members/1/definition/model"), personal);
         assertEquals(compiled, compiler.compile(owner, saved));
@@ -326,10 +485,10 @@ class AgentModelRolesTest {
         assertEquals(0, history.page(actor, app, Map.of()).path("total").asInt());
         fixture.store.save(owner, app, 1L, "next", legacy);
         publisher.publish(actor, app, node(Map.of("expectedRevision", 2, "expectedDeploymentRevision", 1)), "second");
-        assertFalse(links.plazaSession(owner, session));
-        assertEquals(0, history.page(actor, app, query).path("total").asInt());
-        fixture.store.save(owner, app, 2L, "roles", canonical("agentscope"));
-        assertFalse(links.plazaSession(owner, session)); // unpublished draft
+        assertTrue(links.plazaSession(owner, session));
+        assertEquals(1, history.page(actor, app, query).path("total").asInt());
+        fixture.store.save(owner, app, 2L, "next-draft", canonical("agentscope"));
+        assertTrue(links.plazaSession(owner, session)); // the current release stays active
         publisher.publish(actor, app, node(Map.of("expectedRevision", 3, "expectedDeploymentRevision", 2)), "third");
         assertTrue(links.plazaSession(owner, session));
         assertEquals(session, history.page(actor, app, query).at("/items/0/sessionId").asText());
@@ -360,20 +519,23 @@ class AgentModelRolesTest {
         assertEquals(saved.get("draft"), saved.get("saved"));
         assertEquals(personal, saved.at("/draft/deploymentId").asText());
         assertEquals(personal, saved.at("/draft/execution/members/0/deploymentId").asText());
-        assertEquals(personal, saved.at("/draft/execution/modelRoles/orchestrationDeploymentId").asText());
-        assertEquals(saved.at("/draft/execution/modelRoles"),
-                saved.at("/application/draft/definition/execution/modelRoles"));
+        assertFalse(saved.at("/draft/execution").has("modelRoles"));
+        assertFalse(saved.at("/application/draft/definition/execution").has("modelRoles"));
+        var policy = saved.at("/application/draft/definition/sandbox");
+        assertEquals("auto", policy.path("mode").asText());
+        var persisted = fixture.store.get(owner, saved.at("/application/application/id").asText(), null);
+        assertEquals(policy, persisted.at("/definition/sandbox"));
         assertFalse(saved.toString().contains("decisionPin"));
         assertFalse(saved.toString().contains(connection.path("credentialId").asText()));
     }
 
     @Test
-    void explicitMissingDecisionDoesNotFallBackToADifferentDeployment() throws Exception {
+    void retiredDeploymentsCannotBlockSavingOrBecomeAnExecutionDependency() throws Exception {
         var definition = canonical("agentscope");
-        ((ObjectNode) definition.at("/execution/modelRoles"))
+        ((ObjectNode) definition.path("execution")).putObject("modelRoles").put("decisionType", "llm")
                 .put("decisionDeploymentId", UUID.randomUUID().toString());
-        assertEquals("RESOURCE_NOT_FOUND", assertThrows(Failure.class, () ->
-                fixture.store.save(fixture.actor.principal(), null, null, "missing", definition)).getMessage());
+        var saved = fixture.store.save(fixture.actor.principal(), null, null, "missing", definition);
+        assertFalse(saved.at("/definition/execution").has("modelRoles"));
     }
 
     @Test
@@ -390,27 +552,19 @@ class AgentModelRolesTest {
         policy.put("maxTokens", 0).put("leader", "audit");
         assertEquals("MODEL_ROLES_LEADER_UNSUPPORTED", assertThrows(Failure.class,
                 () -> RuntimePolicy.validate(definition)).getMessage());
-        assertEquals("MODEL_ROLES_REQUIRE_EXECUTION", assertThrows(Failure.class,
+        assertEquals("EXECUTION_STRATEGY_REQUIRES_AGENTSCOPE", assertThrows(Failure.class,
                 () -> RuntimePolicy.requireRoleGateway(definition, SessionMode.OFF)).getMessage());
     }
 
     @Test
-    void builderUsesOnlyCurrentCatalogueAliasesInBothDirections() throws Exception {
-        var catalog = BuilderCatalog.load(resources, fixture.actor);
+    void builderRejectsRetiredRoleChoices() throws Exception {
         var state = AgentBuilderApi.start(UUID.randomUUID().toString(),
                 node(Map.of("builderDeploymentId", executor, "mode", "auto")));
         var roles = JSON.createObjectNode().put("decisionType", "llm")
-                .put("decisionDeploymentId", catalog.alias("model", decider))
-                .put("orchestrationDeploymentId", catalog.alias("model", personal));
+                .put("decisionDeploymentId", decider)
+                .put("orchestrationDeploymentId", personal);
         var proposal = node(Map.of("reply", "已配置", "changes", Map.of("execution", Map.of("modelRoles", roles))));
-        BuilderProposal.propose(state, catalog, "修改分工", new BuilderRuntime.Result(proposal.toString(), "s", "r"));
-        assertEquals(decider, state.at("/draft/execution/modelRoles/decisionDeploymentId").asText());
-        var context = BuilderProposal.context(state, catalog, "查看");
-        assertFalse(context.contains(decider));
-        assertFalse(context.contains(personal));
-        assertEquals(roles, JSON.readTree(context).at("/draft/execution/modelRoles"));
-        ((ObjectNode) proposal.at("/changes/execution/modelRoles")).put("decisionDeploymentId", "model999");
-        assertThrows(Failure.class, () -> BuilderProposal.propose(state, catalog, "错误选择",
+        assertThrows(Failure.class, () -> BuilderProposal.propose(state, "错误选择",
                 new BuilderRuntime.Result(proposal.toString(), "s", "r")));
     }
 }

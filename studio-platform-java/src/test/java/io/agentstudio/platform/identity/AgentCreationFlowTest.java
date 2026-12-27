@@ -129,7 +129,9 @@ class AgentCreationFlowTest {
             var save = Map.of("action","save","revision",1);
             var saved = client.ok(client.call("POST",path,save,true,"home-save"));
             assertEquals(saved, client.ok(client.call("POST",path,save,true,"home-save")));
-            assertEquals(saved, client.ok(client.call("GET",path,null)));
+            var sessionView = (ObjectNode) client.ok(client.call("GET",path,null));
+            assertEquals(node(Map.of("items", List.of())), sessionView.remove("queue"));
+            assertEquals(saved, sessionView);
             String home = saved.at("/application/application/id").asText();
             assertNotEquals(first,home);
             checkRevision(db, store, p, home, 1);

@@ -18,6 +18,13 @@ public record AgentModelEndpoint(String url, String protocol) {
                 || "anthropic".equals(adapter);
     }
 
+    public static boolean supportsChat(JsonNode provider, JsonNode config) {
+        if (!supports(provider, config)) return false;
+        for (var operation : config.at("/capabilities/operations"))
+            if ("chat".equals(operation.asText())) return true;
+        return false;
+    }
+
     /** Protocol recorded in a supported chat pin, independent of any credential or URL. */
     public static String pinProtocol(JsonNode provider, JsonNode config) {
         String adapter = adapter(provider, config);
@@ -36,10 +43,7 @@ public record AgentModelEndpoint(String url, String protocol) {
                             ? "AGENT_MODEL_ADAPTER_UNSUPPORTED"
                             : "AGENT_MODEL_PROTOCOL_UNSUPPORTED");
         }
-        boolean chat = false;
-        for (var operation : config.at("/capabilities/operations"))
-            if (operation.asText().equals("chat")) chat = true;
-        if (!chat) throw fail(422, "AGENT_CHAT_MODEL_REQUIRED");
+        if (!supportsChat(provider, config)) throw fail(422, "AGENT_CHAT_MODEL_REQUIRED");
         String mode = endpoint.path("addressMode").asText("inherit");
         String providerUrl = provider.path("baseUrl").asText();
         String protocol = pinProtocol(provider, config);

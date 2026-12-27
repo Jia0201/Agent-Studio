@@ -25,7 +25,19 @@ public final class LegacyDefinitions {
         this.resources = resources;
     }
 
-    JsonNode initial(JsonNode input) {
+    /** Apply only at creation. A missing policy on a stored revision keeps its original permissions. */
+    static void initializeSandbox(ObjectNode definition) {
+        if (definition.has("sandbox")) return;
+        var sandbox = definition.putObject("sandbox")
+                .put("mode", "auto")
+                .put("skills", true)
+                .put("read", true)
+                .put("write", true)
+                .put("workspace", true);
+        sandbox.putArray("languages").add("python").add("node").add("java").add("shell");
+    }
+
+    ObjectNode initial(JsonNode input) {
         fields(
                 input,
                 "name",
@@ -34,8 +46,11 @@ public final class LegacyDefinitions {
                 "templateKey",
                 "deploymentId",
                 "knowledgeBindings",
+                "a2uiEnabled",
+                "a2uiCardIds",
                 "systemPrompt",
                 "runtime",
+                "completionPolicy",
                 "execution");
         String name = required(input, "name", 80),
                 kind = input.path("kind").asText("single"),
@@ -55,6 +70,8 @@ public final class LegacyDefinitions {
         member.putArray("skillVersionIds");
         member.putArray("mcpConnectionIds");
         if (input.has("knowledgeBindings")) member.set("knowledgeBindings", input.get("knowledgeBindings"));
+        if (input.has("a2uiEnabled")) member.set("a2uiEnabled", input.get("a2uiEnabled"));
+        if (input.has("a2uiCardIds")) member.set("a2uiCardIds", input.get("a2uiCardIds"));
         var definition =
                 ConfigurationStore.JSON
                         .createObjectNode()
@@ -62,15 +79,17 @@ public final class LegacyDefinitions {
                         .put("templateKey", template);
         definition.putArray("members").add(member);
         if (input.has("runtime")) definition.set("runtime", input.get("runtime"));
+        if (input.has("completionPolicy")) definition.set("completionPolicy", input.get("completionPolicy"));
         if (input.has("execution"))
-            CreationExecution.attach(definition, member, input.get("execution"));
+            CreationExecution.attach(definition, member, input.get("execution"),
+                    resources != null && resources.sessionMode == io.agentstudio.platform.config.SessionMode.EXECUTION);
         return definition;
     }
 
     public JsonNode canonical(
             Accounts.Actor a, String name, String goal, JsonNode legacy, String versionId)
             throws Exception {
-        fields(legacy, "kind", "templateKey", "icon", "members", "execution", "runtime");
+        fields(legacy, "kind", "templateKey", "icon", "members", "execution", "runtime", "sandbox", "completionPolicy");
         String kind = required(legacy, "kind", 10), template = required(legacy, "templateKey", 20);
         if (!Set.of("single", "multi").contains(kind)
                 || !Set.of("single", "supervisor", "sequential", "parallel").contains(template)
@@ -90,6 +109,7 @@ public final class LegacyDefinitions {
                         .createObjectNode()
                         .put("schemaVersion", "agent-definition/1")
                         .put("name", name);
+        if (legacy.has("sandbox")) output.set("sandbox", legacy.get("sandbox"));
         if (legacy.has("runtime")) output.set("runtime", legacy.get("runtime"));
         var presentation =
                 output.putObject("presentation")
@@ -98,6 +118,7 @@ public final class LegacyDefinitions {
                         .put("templateKey", template)
                         .put("goal", goal);
         if (legacy.has("icon")) presentation.set("icon", legacy.get("icon"));
+        if (legacy.hasNonNull("completionPolicy")) output.set("completionPolicy", legacy.get("completionPolicy"));
         var options = presentation.putObject("members");
         var members = output.putArray("members");
         output.set("limits", node(Map.of("maxIterations", 8, "timeoutMs", 120000)));
@@ -116,12 +137,14 @@ public final class LegacyDefinitions {
                                 "skillVersionIds",
                                 "knowledgeBindings",
                                 "mcpConnectionIds",
+                                "customToolVersionIds",
                                 "toolIds",
                                 "memoryResourceIds",
                                 "memoryWrite",
                                 "a2uiEnabled",
                                 "a2uiCardIds",
                                 "parameterSettings",
+                                "maxInputTokens",
                                 "contextPolicy",
                                 "allowTargets",
                                 "executionPolicy");
@@ -164,9 +187,11 @@ public final class LegacyDefinitions {
                         }
                         m.putNull("model");
                         m.putObject("parameters");
+                        JsonNode config = MissingNode.getInstance();
                         if (member.hasNonNull("deploymentId")) {
                             String id = RequestFields.uuid(member.path("deploymentId").asText());
                             var model = resources.get(c, a, "deployment", id, null, false);
+                            config = model.path("config");
                             m.set("model", pin(model));
                             var overrides = member.path("parameterSettings");
                             if (!overrides.isMissingNode())
@@ -174,6 +199,10 @@ public final class LegacyDefinitions {
                             if (overrides.has("system"))
                                 throw fail(400, "MEMBER_SYSTEM_PROMPT_ONLY");
                             m.set("parameters", ModelParameters.forMember(model, overrides, members.size()));
+                        }
+                        if (member.has("maxInputTokens")) {
+                            ModelParameters.validateInputLimit(member, config, members.size());
+                            m.set("maxInputTokens", member.get("maxInputTokens"));
                         }
                         m.set(
                                 "skills",
@@ -183,6 +212,8 @@ public final class LegacyDefinitions {
                         m.set(
                                 "mcpBindings",
                                 resourcePins(c, a, member.path("mcpConnectionIds"), "mcp"));
+                        if (member.has("customToolVersionIds"))
+                            m.set("customToolBindings", resourcePins(c, a, member.get("customToolVersionIds"), "tool"));
                         var targets = member.path("allowTargets");
                         if (!targets.isMissingNode() && !targets.isArray())
                             throw fail(400, "INVALID_DELEGATION_TARGET");
@@ -211,11 +242,10 @@ public final class LegacyDefinitions {
                             }
                         }
                     }
-                    if (kind.equals("single")) {
-                        output.put("name", members.get(0).path("name").asText());
-                        var firstUi = options.path(members.get(0).path("key").asText());
-                        if (firstUi.has("icon")) presentation.set("icon", firstUi.get("icon"));
-                    }
+                    if (kind.equals("single")) output.put("name", members.get(0).path("name").asText());
+                    var firstUi = options.path(members.get(0).path("key").asText());
+                    if (firstUi.has("icon") && (kind.equals("single") || !presentation.has("icon")))
+                        presentation.set("icon", firstUi.get("icon"));
                     for (int i = 0; i < members.size(); i++)
                         if (!members.get(i).path("allowTargets").isEmpty()
                                 && (!template.equals("supervisor") || i != 0))
@@ -232,6 +262,7 @@ public final class LegacyDefinitions {
         Set<String> seen = new HashSet<>();
         for (var id : ids) {
             String value = RequestFields.uuid(id.asText());
+            if ("tool".equals(type) && !value.equals(id.textValue())) throw fail(400, "INVALID_RESOURCE_BINDINGS");
             if (!seen.add(value)) throw fail(400, "DUPLICATE_RESOURCE_BINDING");
             // Old pages submit immutable version UUIDs. Restrict the lookup before resolving the
             // version.
@@ -246,6 +277,8 @@ public final class LegacyDefinitions {
                             a.tenantId(),
                             a.spaceId(),
                             a.userId());
+            // Business tools always require a published version, never a mutable resource id.
+            if (row == null && "tool".equals(type)) throw fail(404, "TOOL_VERSION_NOT_FOUND");
             JsonNode resource =
                     row == null
                             ? resources.get(c, a, "agent-resource", value, null, false)
@@ -291,6 +324,8 @@ public final class LegacyDefinitions {
                                                         : "supervisor"));
         if (definition.has("execution"))
             out.set("execution", CreationExecution.editablePolicy(definition.get("execution")));
+        if (definition.has("completionPolicy")) out.set("completionPolicy", definition.get("completionPolicy"));
+        if (definition.has("sandbox")) out.set("sandbox", definition.get("sandbox"));
         if (definition.has("runtime")) out.set("runtime", definition.get("runtime"));
         if (p.has("icon")) out.set("icon", p.get("icon"));
         var members = out.putArray("members");
@@ -305,6 +340,7 @@ public final class LegacyDefinitions {
                                         .put("systemPrompt", m.path("systemPrompt").asText());
                         var ui = p.path("members").path(m.path("key").asText());
                         if (ui.isObject()) member.setAll((ObjectNode) ui);
+                        if (m.has("maxInputTokens")) member.set("maxInputTokens", m.get("maxInputTokens"));
                         member.set(
                                 "deploymentId",
                                 m.path("model").isObject()
@@ -313,25 +349,16 @@ public final class LegacyDefinitions {
                         // A workbench draft stores explicit settings in its presentation.
                         // Compiled values may merely be inherited defaults of the previous model.
                         // Only native definitions without an editor record need this backfill.
-                        if (!ui.isObject() && !m.path("parameters").isEmpty()) {
-                            var settings = member.putObject("parameterSettings");
-                            m.path("parameters")
-                                    .fields()
-                                    .forEachRemaining(
-                                            e -> {
-                                                var setting =
-                                                        settings.putObject(e.getKey())
-                                                                .put("mode", "custom");
-                                                setting.set("value", e.getValue());
-                                            });
-                        }
+                        if (!ui.isObject() && !m.path("parameters").isEmpty())
+                            member.set("parameterSettings", ModelParameters.customSettings(m.path("parameters")));
                         if (m.has("knowledgeBindings")) member.set("knowledgeBindings", m.get("knowledgeBindings"));
-                        for (String type : List.of("skills", "mcpBindings")) {
-                            var ids =
-                                    member.putArray(
-                                            type.equals("skills")
-                                                    ? "skillVersionIds"
-                                                    : "mcpConnectionIds");
+                        for (String type : List.of("skills", "mcpBindings", "customToolBindings")) {
+                            if ("customToolBindings".equals(type) && !m.has(type)) continue;
+                            var ids = member.putArray(switch (type) {
+                                case "skills" -> "skillVersionIds";
+                                case "customToolBindings" -> "customToolVersionIds";
+                                default -> "mcpConnectionIds";
+                            });
                             for (var pin : m.path(type)) {
                                 // Historical pins remain visible after a resource is removed; do
                                 // not substitute the current resource.

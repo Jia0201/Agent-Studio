@@ -103,7 +103,15 @@ class McpDirectoryCacheTest {
         var mobile = new MobileExperienceApi(store.resources, null);
         var api = new McpWorkspace(store.resources, (McpWorkspace.Gateway) null, cache);
         var entry = new ResourceEntry(accounts, fixture.api, new McpWorkspaceApi(api), mobile.homes::directoryRecord);
-        api.save(store.actor, null, null, new McpWorkspaceTest().config("http"), "first");
+        var config = new McpWorkspaceTest().config("http");
+        var first = api.save(store.actor, null, null, config, "first");
+        String id = first.at("/workspace/id").asText();
+        var createdAt = java.time.Instant.parse("2025-03-01T13:28:31Z");
+        store.db.tx(c -> update(c, "UPDATE studio_res_item_view SET created_at=? WHERE id=?",
+                createdAt.toEpochMilli(), id));
+        var revised = api.save(store.actor, id, 1L, config.put("name", "Renamed"), "edit");
+        assertEquals(createdAt.toString(), revised.at("/workspace/createdAt").asText());
+        assertNotEquals(revised.at("/workspace/createdAt"), revised.at("/workspace/updatedAt"));
         var scope = WorkspaceScope.session("d".repeat(64));
         long now = System.currentTimeMillis();
         store.db.read(c -> update(c, "INSERT INTO studio_auth_session_view "
@@ -111,7 +119,10 @@ class McpDirectoryCacheTest {
                 scope.sessionHash(), store.actor.userId(), store.actor.spaceId(), now + 600000, now));
         var snapshot = node(entry.read(scope));
         assertEquals(1, snapshot.at("/mcp/total").asInt());
+        assertEquals(revised.get("workspace"), snapshot.at("/mcp/items/0"));
         assertEquals(snapshot.get("mcp"), page(api, store.actor, 1));
+        var direct = new McpWorkspace(store.resources, (McpWorkspace.Gateway) null);
+        assertEquals(snapshot.get("mcp"), direct.list(store.actor, "", 1, 12));
         int reads = memory.reads;
         store.db.read(c -> update(c, "UPDATE studio_auth_session_view SET revoked=TRUE WHERE token_hash=?",
                 scope.sessionHash()));

@@ -5,6 +5,7 @@ import static io.agentstudio.platform.persistence.Jdbc.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import io.agentstudio.platform.fixtures.ProjectionFixture;
 import io.agentstudio.platform.identity.Accounts;
@@ -15,6 +16,7 @@ import io.agentstudio.platform.resources.Resources;
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.*;
 
+import java.nio.file.Path;
 import java.util.*;
 
 public class MobileHomesTest {
@@ -58,7 +60,7 @@ public class MobileHomesTest {
         homes = new MobileHomes(new Resources(db, new byte[32], Set.of()));
     }
 
-    JsonNode doc(String name) {
+    ObjectNode doc(String name) {
         var b =
                 ConfigurationStore.JSON
                         .createObjectNode()
@@ -78,6 +80,30 @@ public class MobileHomesTest {
     }
 
     @Test
+    void homeIconsRequireAnOwnedResourceAndRejectExternalImages() throws Exception {
+        var cases =
+                ConfigurationStore.JSON.readTree(
+                        Path.of("../studio-contracts/fixtures/mobile-home-icons.json").toFile());
+        var absent = doc("图标").setAll((ObjectNode) cases.at("/valid/1"));
+        var missing =
+                assertThrows(
+                        ConfigurationStore.Failure.class,
+                        () -> homes.save(actor, null, null, "missing", absent));
+        assertEquals(404, missing.status);
+        assertEquals("RESOURCE_NOT_FOUND", missing.getMessage());
+        for (var example : cases.path("invalid")) {
+            var input = doc("图标").setAll((ObjectNode) example);
+            var failure =
+                    assertThrows(
+                            ConfigurationStore.Failure.class,
+                            () -> homes.save(actor, null, null, id(), input));
+            assertEquals(400, failure.status);
+            assertEquals("INVALID_MOBILE_HOME", failure.getMessage());
+        }
+        assertTrue(node(homes.list(actor)).path("items").isEmpty());
+    }
+
+    @Test
     void initializesRealPrivateTemplatesOnce() throws Exception {
         homes.initialize(actor);
         homes.initialize(actor);
@@ -85,6 +111,10 @@ public class MobileHomesTest {
         assertEquals(5, items.size());
         for (var home : items) {
             assertTrue(home.hasNonNull("publishedVersionId"));
+            assertEquals(1, home.at("/document/inputsVersion").asInt());
+            assertTrue(home.at("/document/showAttachments").asBoolean());
+            assertTrue(home.at("/document/showVoice").isBoolean());
+            assertFalse(home.at("/document/showVoice").asBoolean());
             assertEquals(
                     home.path("versionId"),
                     homes.presentation(actor, home.path("id").asText()).path("versionId"));
@@ -140,7 +170,50 @@ public class MobileHomesTest {
     }
 
     @Test
-    void conflictsForeignOwnerAndUnsupportedAttachmentsAreRejected() throws Exception {
+    void controlsRoundTripThroughDraftAndPublicationAndInvalidUpdatesDoNotWrite() throws Exception {
+        var cases =
+                ConfigurationStore.JSON.readTree(
+                        Path.of("../studio-contracts/fixtures/mobile-home-controls.json").toFile());
+        var body = doc("入口开关");
+        body.remove(List.of("showAttachments", "showVoice"));
+        String id = null;
+        long revision = 0;
+        for (var example : cases.path("valid")) {
+            var input = body.deepCopy().setAll((ObjectNode) example);
+            var saved =
+                    homes.save(actor, id, id == null ? null : revision, "save-" + revision, input);
+            id = saved.path("id").asText();
+            revision++;
+            assertEquals(revision, saved.path("revision").asLong());
+            assertEquals(input, homes.get(actor, id).path("document"));
+            homes.publish(
+                    actor,
+                    id,
+                    "publish-" + revision,
+                    node(
+                            Map.of(
+                                    "versionId", saved.path("versionId").asText(),
+                                    "expectedRevision", revision)));
+            assertEquals(input, homes.presentation(actor, id).path("document"));
+        }
+        var homeId = id;
+        var expectedRevision = revision;
+        var before = homes.get(actor, homeId);
+        for (var example : cases.path("invalid")) {
+            var input = body.deepCopy().setAll((ObjectNode) example);
+            var key = UUID.randomUUID().toString();
+            var error =
+                    assertThrows(
+                            ConfigurationStore.Failure.class,
+                            () -> homes.save(actor, homeId, expectedRevision, key, input));
+            assertEquals(400, error.status);
+            assertEquals("INVALID_MOBILE_HOME", error.getMessage());
+        }
+        assertEquals(before, homes.get(actor, homeId));
+    }
+
+    @Test
+    void conflictsAndForeignOwnerAreRejected() throws Exception {
         var first = homes.save(actor, null, null, "create", doc("安全首页"));
         String id = first.path("id").asText();
         assertEquals(json(first), json(homes.save(actor, null, null, "create", doc("安全首页"))));
@@ -171,14 +244,6 @@ public class MobileHomesTest {
         assertEquals(
                 404,
                 assertThrows(ConfigurationStore.Failure.class, () -> homes.get(foreign, id))
-                        .status);
-        var invalid = (com.fasterxml.jackson.databind.node.ObjectNode) doc("非法附件");
-        invalid.put("showAttachments", true);
-        assertEquals(
-                400,
-                assertThrows(
-                                ConfigurationStore.Failure.class,
-                                () -> homes.save(actor, null, null, "bad", invalid))
                         .status);
     }
 

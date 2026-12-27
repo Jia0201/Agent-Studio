@@ -4,6 +4,7 @@ import static io.agentstudio.platform.persistence.Jdbc.fail;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
+import io.agentstudio.platform.config.SessionMode;
 import io.agentstudio.platform.persistence.Jdbc;
 
 import java.nio.charset.StandardCharsets;
@@ -19,6 +20,13 @@ public final class RequestFields {
         } catch (IllegalArgumentException e) {
             throw fail(400, "INVALID_IDENTIFIER");
         }
+    }
+
+    /** Only H5 session references accept execution IDs. File and run IDs remain UUIDs. */
+    public static String experienceSession(String id) {
+        if (SessionMode.EXECUTION.scopedId(id)) return id;
+        if (id == null || id.length() != 36 || !id.equals(uuid(id))) throw fail(400, "INVALID_IDENTIFIER");
+        return id;
     }
 
     public static String versionId(Jdbc.AuditActor a, String key, JsonNode body) {

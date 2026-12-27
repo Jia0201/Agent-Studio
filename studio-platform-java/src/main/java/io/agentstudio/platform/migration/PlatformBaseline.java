@@ -19,7 +19,8 @@ public final class PlatformBaseline {
                 .append(" CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;\nUSE ")
                 .append(catalog).append(";\n");
         for (var name : List.of("schema", "organization", "model-attempt", "values",
-                "resource-details", "compiled", "agent-builder", "user-model-defaults", "grants")) {
+                "resource-details", "compiled", "agent-builder", "user-model-defaults",
+                "model-gateway", "experience", "experience-preview", "grants")) {
             sql.append(resource(name)).append('\n');
         }
         // The reserved seed ID is distinct from runtime Snowflake nodes.

@@ -23,6 +23,8 @@ import io.agentstudio.platform.resources.Resources;
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.net.CookieManager;
 import java.net.CookiePolicy;
@@ -104,10 +106,61 @@ class A2uiCardsApiTest {
         api =
                 new A2uiCardsApi(
                         resources,
-                        (a, dep, prompt, context, key) -> {
+                        (a, dep, prompt, context, key, evidence) -> {
                             capturedPrompt.set(prompt + "\n" + context);
                             return "```a2ui\n" + SAMPLE_A2UI + "\n```";
                         });
+    }
+
+    @Test
+    void forwardsOnlyTheBusinessConversationIdToTheRuntimeAndKeepsRequestKeysPerTurn() throws Exception {
+        var inputs = examples().path("valid");
+        var first = inputs.get(inputs.size() - 2);
+        var followUp = inputs.get(inputs.size() - 1);
+        var conversation = first.required("conversationId").asText();
+        var turns = new ArrayList<A2uiCardsApi.DesignTurn>();
+        var designer = new A2uiCardsApi(resources, (a, deployment, prompt, context, turn, evidence) -> {
+            turns.add(turn);
+            assertFalse(context.contains(conversation));
+            assertFalse(context.contains(deployment));
+            if (turns.size() == 1) return "{\"reply\":\"由谁使用？\"}";
+            if (turns.size() == 2) {
+                assertTrue(context.contains(followUp.path("scenario").asText()));
+                assertFalse(context.contains(first.path("scenario").asText()));
+            }
+            return SAMPLE_A2UI;
+        });
+        var clarification = designer.generateCard(actor, "start", first);
+        assertEquals(clarification, designer.generateCard(actor, "start", first));
+        designer.generateCard(actor, "answer", followUp);
+        designer.generateCard(actor, "legacy", inputs.get(0));
+        assertEquals(3, turns.size());
+        assertEquals(conversation, turns.get(0).conversationId());
+        assertEquals(conversation, turns.get(1).conversationId());
+        assertNotEquals(turns.get(0).key(), turns.get(1).key());
+        assertNull(turns.get(2).conversationId());
+    }
+
+    @Test
+    void dialogueIsReadOnlyAndReplaysOnlyPublicStepsFromThisRun() throws Exception {
+        var examples = JSON.readTree(Files.readString(Path.of("../studio-contracts/fixtures/a2ui-card-dialogue.json")));
+        var reply = examples.at("/valid/0");
+        var assistant = new A2uiCardsApi(resources, (a, deployment, prompt, context, key, evidence) -> {
+            assertTrue(prompt.contains("追问"));
+            evidence.put("runner", "harness").putArray("agentSteps").addObject()
+                    .put("step", "agent").put("kind", "tool_start").put("tool", "load_skill_through_path")
+                    .put("at", "2026-12-26T02:10:12Z").put("seq", "3");
+            evidence.putArray("records").addObject().put("step", "validated");
+            return reply.toString();
+        });
+        var result = assistant.generateCard(actor, "discuss", examples().at("/valid/1"));
+        assertEquals(reply.get("reply"), result.get("reply"));
+        assertEquals("load_skill_through_path", result.at("/agentSteps/0/tool").asText());
+        assertEquals(2, result.size());
+        assertEquals(result, new A2uiGenerationReceipt(resources, actor, "discuss").read());
+        for (var bad : examples.path("invalid"))
+            assertThrows(ConfigurationStore.Failure.class, () -> A2uiCardDesigner.answer(
+                    bad.toString(), JSON.createObjectNode(), JSON.createObjectNode(), A2uiCardsApi.ALL_BASIC_COMPONENTS));
     }
 
     @Test
@@ -124,7 +177,7 @@ class A2uiCardsApiTest {
         assertTrue(capturedPrompt.get().contains("示例"));
         assertTrue(capturedPrompt.get().contains("生成订单卡"));
 
-        var refine = new A2uiCardsApi(resources, (a, dep, prompt, context, key) -> {
+        var refine = new A2uiCardsApi(resources, (a, dep, prompt, context, key, evidence) -> {
             capturedPrompt.set(prompt + "\n" + context);
             return "private reasoning\n```a2ui\n" + SPLIT_A2UI + "\n```";
         });
@@ -168,7 +221,7 @@ class A2uiCardsApiTest {
         var data = JSON.createObjectNode().put("label", "退款金额").put("value", 0);
         data.set("series", series);
         data.putArray("captions").add("周一").add("周二").add("周三");
-        var designer = new A2uiCardsApi(resources, (a, deployment, prompt, context, key) -> {
+        var designer = new A2uiCardsApi(resources, (a, deployment, prompt, context, key, evidence) -> {
             capturedPrompt.set(prompt);
             return visualCard("spotlight", data);
         });
@@ -231,7 +284,7 @@ class A2uiCardsApiTest {
         var titles = SAMPLE_A2UI.replace("\"component\":\"Card\",\"child\":\"t1\"",
                 "\"component\":\"Row\",\"children\":[\"t1\",\"t2\"]},"
                         + "{\"id\":\"t2\",\"component\":\"Text\",\"text\":\"标题\"");
-        var titlesOnly = new A2uiCardsApi(resources, (a, dep, prompt, context, key) -> titles);
+        var titlesOnly = new A2uiCardsApi(resources, (a, dep, prompt, context, key, evidence) -> titles);
         assertEquals("INVALID_A2UI_SPLIT", assertThrows(ConfigurationStore.Failure.class,
                 () -> titlesOnly.generateCard(actor, "titles", examples().at("/valid/1"))).getMessage());
     }
@@ -348,7 +401,7 @@ class A2uiCardsApiTest {
             assertEquals(404, missing.status);
             assertEquals("A2UI_GENERATION_NOT_FOUND", missing.getMessage());
         }
-        var invalid = new A2uiCardsApi(resources, (a, deployment, prompt, context, key) -> "invalid");
+        var invalid = new A2uiCardsApi(resources, (a, deployment, prompt, context, key, evidence) -> "invalid");
         var failed = assertThrows(ConfigurationStore.Failure.class,
                 () -> invalid.generateCard(actor, "failed", request));
         var saved = receipts();
@@ -359,13 +412,15 @@ class A2uiCardsApiTest {
         assertEquals(saved, receipts());
     }
 
-    @Test
-    void unknownAndRepeatedDeliveriesCannotRunTheModelAgain() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void unknownAndRepeatedDeliveriesCannotRunTheModelAgain(boolean gatewayTimeout) throws Exception {
         var request = examples().at("/valid/0");
         var count = new AtomicInteger();
-        var generator = new A2uiCardsApi(resources, (a, dep, prompt, context, key) -> {
-            if (count.incrementAndGet() > 1) throw new java.io.IOException("upstream unavailable");
-            return SAMPLE_A2UI;
+        var generator = new A2uiCardsApi(resources, (a, dep, prompt, context, key, evidence) -> {
+            if (count.incrementAndGet() == 1) return SAMPLE_A2UI;
+            if (gatewayTimeout) throw new ConfigurationStore.Failure(504, "BUILDER_RESULT_TIMEOUT");
+            throw new java.io.IOException("upstream unavailable");
         });
         var first = generator.generateCard(actor, "once", request);
         assertEquals(first, generator.generateCard(actor, "once", request));
@@ -373,8 +428,10 @@ class A2uiCardsApiTest {
         assertEquals("IDEMPOTENCY_CONFLICT", assertThrows(ConfigurationStore.Failure.class,
                 () -> generator.generateCard(actor, "once", changed)).getMessage());
         for (int attempt = 0; attempt < 2; attempt++) {
-            assertEquals("BUILDER_DELIVERY_RESULT_UNKNOWN", assertThrows(ConfigurationStore.Failure.class,
-                    () -> generator.generateCard(actor, "unknown", request)).getMessage());
+            var failure = assertThrows(ConfigurationStore.Failure.class,
+                    () -> generator.generateCard(actor, "unknown", request));
+            assertEquals(409, failure.status);
+            assertEquals("BUILDER_DELIVERY_RESULT_UNKNOWN", failure.getMessage());
             var pending = assertThrows(ConfigurationStore.Failure.class,
                     () -> new A2uiGenerationReceipt(resources, actor, "unknown").read());
             assertEquals(409, pending.status);
@@ -393,7 +450,7 @@ class A2uiCardsApiTest {
         assertEquals("INVALID_A2UI_SPLIT", assertThrows(ConfigurationStore.Failure.class,
                 () -> api.generateCard(actor, "no-data-row", examples.at("/valid/1"))).getMessage());
         var malicious = SPLIT_A2UI.replace("\"leftPercent\":30", "\"css\":\"position:fixed\"");
-        var badDesign = new A2uiCardsApi(resources, (a, dep, prompt, context, key) -> malicious);
+        var badDesign = new A2uiCardsApi(resources, (a, dep, prompt, context, key, evidence) -> malicious);
         assertEquals("INVALID_A2UI_DESIGN", assertThrows(ConfigurationStore.Failure.class,
                 () -> badDesign.generateCard(actor, "bad-design", examples.at("/valid/0"))).getMessage());
         var guide = JSON.createObjectNode().put("name", "测试").put("description", "测试场景")
@@ -403,7 +460,7 @@ class A2uiCardsApiTest {
         api.saveSettings(actor, null, "limits", node(Map.of(
                 "allowedComponents", List.of("Card", "Column", "Row", "Text"))));
         var blocked = SAMPLE_A2UI.replace("\"component\":\"Text\"", "\"component\":\"Image\"");
-        var badComponent = new A2uiCardsApi(resources, (a, dep, prompt, context, key) -> blocked);
+        var badComponent = new A2uiCardsApi(resources, (a, dep, prompt, context, key, evidence) -> blocked);
         assertEquals("A2UI_COMPONENT_NOT_ALLOWED", assertThrows(ConfigurationStore.Failure.class,
                 () -> badComponent.generateCard(actor, "bad-component", examples.at("/valid/0"))).getMessage());
         guide.put("a2uiJsonl", blocked);

@@ -86,11 +86,6 @@ public final class DecisionService {
         String encodedRequest = ConfigurationStore.JSON.writeValueAsString(upstreamBody);
 
         String secret = resources.modelSecret(actor, credential, provider.path("id").asText());
-        URI uri = URI.create(targetUrl);
-        boolean controlled =
-                resources.testEndpoints.contains(targetUrl)
-                        || resources.testEndpoints.contains(provider.path("baseUrl").asText());
-
         var client =
                 new OkHttpClient.Builder()
                         .proxy(Proxy.NO_PROXY)
@@ -100,21 +95,7 @@ public final class DecisionService {
                         .connectTimeout(10, TimeUnit.SECONDS)
                         .readTimeout(30, TimeUnit.SECONDS)
                         .callTimeout(35, TimeUnit.SECONDS)
-                        .dns(
-                                host -> {
-                                    if (!host.equals(uri.getHost()))
-                                        throw new UnknownHostException("Host mismatch");
-                                    var addresses = List.of(InetAddress.getAllByName(host));
-                                    if (!controlled
-                                            && addresses.stream()
-                                                    .anyMatch(
-                                                            addr ->
-                                                                    !CredentialProbe.publicAddress(
-                                                                            addr)))
-                                        throw new UnknownHostException(
-                                                "Non-public endpoint rejected");
-                                    return addresses;
-                                })
+                        .addInterceptor(io.agentstudio.contracts.model.GatewayInterceptor.SHARED)
                         .build();
 
         long started = System.nanoTime();

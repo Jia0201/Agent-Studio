@@ -87,7 +87,7 @@ public final class LegacyExecutionProjection {
         return projectRuns(a, link, configuration, raw, start -> true);
     }
 
-    private record Turn(JsonNode link, JsonNode configuration) {}
+    record Turn(JsonNode link, JsonNode configuration) {}
 
     private ArrayNode projectRuns(Accounts.Actor actor, JsonNode link, JsonNode current, JsonNode raw,
             Predicate<JsonNode> include) throws Exception {
@@ -102,7 +102,7 @@ public final class LegacyExecutionProjection {
     }
 
     // Only the execution gateway can rebind an idle chat. Never route a request using event metadata.
-    private Turn turn(Accounts.Actor actor, JsonNode link, JsonNode current, JsonNode start,
+    Turn turn(Accounts.Actor actor, JsonNode link, JsonNode current, JsonNode start,
             Map<String, JsonNode> versions) throws Exception {
         var original = new Turn(link, current);
         String session = link.path("officialRuntimeSessionId").textValue();
@@ -220,6 +220,14 @@ public final class LegacyExecutionProjection {
     }
 
     /** Only the authenticated workbench route may request a plaza reply preview. */
+    public io.agentstudio.platform.transport.HttpApi.EventStream workbenchStream(
+            Accounts.Actor actor, String session, String runId, String input, String cursor) throws Exception {
+        if (input == null || !input.matches("[1-9][0-9]{0,17}") || !cursor.matches("[0-9]{1,18}"))
+            throw fail(400, "INVALID_CURSOR");
+        return new WorkbenchTurnStream(this, actor, RequestFields.uuid(session), RequestFields.uuid(runId),
+                Long.parseLong(input), Long.parseLong(cursor));
+    }
+
     public Object workbenchEvents(Accounts.Actor a, String sessionId, String runId, String after)
             throws Exception {
         return workbenchEvents(a, sessionId, runId, null, after);
@@ -245,8 +253,18 @@ public final class LegacyExecutionProjection {
         return events(a, target(a, sessionId, null, attemptId, null), null, attemptId, after, false, false, false);
     }
 
+    public Object debugEvents(Accounts.Actor a, String sessionId, String runId, String attemptId, String after)
+            throws Exception {
+        return events(a, target(a, sessionId, runId, attemptId, null), runId, attemptId, after, true, false, false, true);
+    }
+
     private Object events(Accounts.Actor a, Target target, String runId, String attemptId,
-            String after, boolean workbench, boolean minimal, boolean allowDeltas)
+            String after, boolean workbench, boolean minimal, boolean allowDeltas) throws Exception {
+        return events(a, target, runId, attemptId, after, workbench, minimal, allowDeltas, false);
+    }
+
+    private Object events(Accounts.Actor a, Target target, String runId, String attemptId,
+            String after, boolean workbench, boolean minimal, boolean allowDeltas, boolean debugDetails)
             throws Exception {
         if (!after.matches("[0-9]{1,18}")) throw fail(400, "INVALID_CURSOR");
         var session = execution.sessionSnapshot(a.principal(), target.sessionId());
@@ -278,7 +296,9 @@ public final class LegacyExecutionProjection {
                 live.remove(identity, marker);
             }
         }
-        var page = execution.projectionPage(a.principal(), session, workbench);
+        var page = debugDetails && session.debug()
+                ? execution.debugPage(a.principal(), session, runId)
+                : execution.projectionPage(a.principal(), session, workbench);
         var raw = page.events();
         target.verify(raw);
         var timeline = ordered(raw);
@@ -333,7 +353,7 @@ public final class LegacyExecutionProjection {
             var preview = replyPreview(link, runId, selected, page.preview());
             if (preview != null) response.set("replyPreview", preview);
         }
-        associations.observe(a, link, raw);
+        if (!debugDetails) associations.observe(a, link, raw);
         if (workbench && page.replyAllowed()) {
             String text = response.at("/replyPreview/text").asText("");
             JdbcTiming.recordReplyCounts(text.codePointCount(0, text.length()), deltas);

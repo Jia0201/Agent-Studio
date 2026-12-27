@@ -12,11 +12,11 @@ import java.util.Map;
 public record EvaluationConfiguration(
         boolean proxyEnabled, int port, String url, int connectTimeoutMs, int proxyTimeoutMs,
         int maxRequestBytes, int maxResponseBytes, int modelTimeoutMs, int roleTimeoutMs,
-        int targetTimeoutMs, int pollIntervalMs, String seedPrompt, String judgePrompt) {
+        int targetTimeoutMs, int reportBatchSize, String seedPrompt, String judgePrompt) {
     private static final List<String> SETTINGS = List.of(
             "PROXY_ENABLED", "PORT", "URL", "CONNECT_TIMEOUT_MS", "PROXY_TIMEOUT_MS",
             "MAX_REQUEST_BYTES", "MAX_RESPONSE_BYTES", "MODEL_TIMEOUT_MS", "ROLE_TIMEOUT_MS",
-            "TARGET_TIMEOUT_MS", "POLL_INTERVAL_MS", "SEED_PROMPT", "JUDGE_PROMPT");
+            "TARGET_TIMEOUT_MS", "REPORT_BATCH_SIZE", "SEED_PROMPT", "JUDGE_PROMPT");
 
     public EvaluationConfiguration {
         range("PORT", port, 1, 65535);
@@ -24,12 +24,12 @@ public record EvaluationConfiguration(
         range("CONNECT_TIMEOUT_MS", connectTimeoutMs, 1, 3_600_000);
         range("PROXY_TIMEOUT_MS", proxyTimeoutMs, 1, 3_600_000);
         // Deployments can tighten the transport limits up to the existing safety ceilings.
-        range("MAX_REQUEST_BYTES", maxRequestBytes, 1, 2 << 20);
-        range("MAX_RESPONSE_BYTES", maxResponseBytes, 1, 8 << 20);
+        range("MAX_REQUEST_BYTES", maxRequestBytes, 1, 16 << 20);
+        range("MAX_RESPONSE_BYTES", maxResponseBytes, 1, 32 << 20);
+        range("REPORT_BATCH_SIZE", reportBatchSize, 1, 512);
         range("MODEL_TIMEOUT_MS", modelTimeoutMs, 1000, 300_000);
         range("ROLE_TIMEOUT_MS", roleTimeoutMs, modelTimeoutMs, 3_600_000);
         range("TARGET_TIMEOUT_MS", targetTimeoutMs, 1, 3_600_000);
-        range("POLL_INTERVAL_MS", pollIntervalMs, 1, targetTimeoutMs - 1);
         seedPrompt = prompt("SEED_PROMPT", seedPrompt);
         judgePrompt = prompt("JUDGE_PROMPT", judgePrompt);
     }

@@ -1,32 +1,30 @@
 package io.agentstudio.platform.channels;
 
+import static io.agentstudio.platform.channels.ExperienceGatewayFixture.add;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.*;
-import com.sun.net.httpserver.HttpServer;
 
 import io.agentstudio.platform.compilation.CompilerFixture;
 import io.agentstudio.platform.compilation.DefinitionCompiler;
 import io.agentstudio.platform.context.WorkspacePrincipal;
 import io.agentstudio.platform.execution.ExecutionLinks;
-import io.agentstudio.platform.execution.OfficialServiceClient;
 import io.agentstudio.platform.fixtures.ProjectionFixture;
 import io.agentstudio.platform.persistence.ConfigurationApiTest;
 import io.agentstudio.platform.persistence.ConfigurationStore;
+import io.agentstudio.platform.persistence.Jdbc;
 
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.net.*;
 import java.nio.file.Path;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Controlled official HTTP service: exercises ownership and durable delivery, never calls a model.
+ * Checks ownership and durable delivery through the isolated execution gateway protocol.
  */
 class GrantedExperienceExecutionTest {
     @TempDir Path pins;
@@ -38,15 +36,7 @@ class GrantedExperienceExecutionTest {
     WorkspacePrincipal owner, first, second;
     GrantedExperienceExecution.Grant grant;
     JsonNode saved;
-    HttpServer server;
-    URI base;
-    final Map<String, JsonNode> agents = new ConcurrentHashMap<>();
-    final Map<String, ArrayNode> events = new ConcurrentHashMap<>();
-    final Map<String, String> identities = new ConcurrentHashMap<>();
-    final AtomicInteger chats = new AtomicInteger(),
-            turns = new AtomicInteger(),
-            cancels = new AtomicInteger();
-    boolean failChat, failRegistration;
+    final ExperienceGatewayFixture gateway = new ExperienceGatewayFixture();
 
     static JsonNode json(Object value) {
         return ConfigurationStore.JSON.valueToTree(value);
@@ -102,131 +92,14 @@ class GrantedExperienceExecutionTest {
                 .put("systemPrompt", "PRIVATE_OWNER_INSTRUCTIONS");
         saved = store.save(owner, null, null, "save", definition);
         grant = grant(saved);
-        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext(
-                "/",
-                x -> {
-                    try {
-                        String path = x.getRequestURI().getPath();
-                        JsonNode response = json(Map.of());
-                        int status = 200;
-                        if (path.startsWith("/api/v1/namespaces")) {
-                            response = json(Map.of("name", "controlled"));
-                        } else if (path.equals("/api/v1/agents")) {
-                            if (failRegistration) {
-                                status = 503;
-                            } else {
-                                var body =
-                                        (ObjectNode)
-                                                ConfigurationStore.JSON.readTree(
-                                                        x.getRequestBody());
-                                var definitionNode =
-                                        (ObjectNode) body.path("definition").deepCopy();
-                                definitionNode.put("version", 1);
-                                var agent = body.deepCopy();
-                                agent.remove("definition");
-                                agent.put("status", "active");
-                                var registered = ConfigurationStore.JSON.createObjectNode();
-                                registered.set("agent", agent);
-                                registered.set("definition", definitionNode);
-                                agents.put(agent.path("id").asText(), registered);
-                                response = registered;
-                            }
-                        } else if (path.startsWith("/api/v1/agents/")) {
-                            response =
-                                    agents.get(
-                                            path.substring("/api/v1/agents/".length())
-                                                    .replace("/definition", ""));
-                            if (response == null) {
-                                status = 404;
-                                response = json(Map.of());
-                            }
-                        } else if (path.equals("/api/v1/chats")) {
-                            chats.incrementAndGet();
-                            var body = ConfigurationStore.JSON.readTree(x.getRequestBody());
-                            String id = UUID.randomUUID().toString();
-                            identities.put(
-                                    id,
-                                    "namespace:"
-                                            + body.path("tenant").asText()
-                                            + ":"
-                                            + body.path("namespace").asText());
-                            events.put(id, ConfigurationStore.JSON.createArrayNode());
-                            response =
-                                    json(
-                                            Map.of(
-                                                    "chat",
-                                                    Map.of(
-                                                            "id",
-                                                            id,
-                                                            "sessionId",
-                                                            id,
-                                                            "runtimeSessionId",
-                                                            id)));
-                            if (failChat) status = 503;
-                        } else if (path.endsWith("/turns")) {
-                            turns.incrementAndGet();
-                            String id = path.split("/")[4];
-                            var body = ConfigurationStore.JSON.readTree(x.getRequestBody());
-                            if (body.path("message").asText().equals("unknown")) {
-                                status = 503;
-                            } else {
-                                var raw = events.get(id);
-                                add(
-                                        raw,
-                                        "user.message",
-                                        Map.of("text", body.path("message").asText()));
-                                add(
-                                        raw,
-                                        "session.run_started",
-                                        Map.of("run_id", UUID.randomUUID().toString()));
-                                status = 202;
-                                response =
-                                        json(
-                                                Map.of(
-                                                        "status",
-                                                        "running",
-                                                        "privateReceipt",
-                                                        "PRIVATE_RECEIPT"));
-                            }
-                        } else if (path.startsWith("/api/sessions/") && path.endsWith("/events")) {
-                            String id = path.split("/")[3];
-                            if (!Objects.equals(
-                                    identities.get(id),
-                                    x.getRequestHeaders().getFirst("X-Builder-Internal-User"))) {
-                                status = 403;
-                            } else if (x.getRequestMethod().equals("POST")) {
-                                cancels.incrementAndGet();
-                                response = json(Map.of("accepted", true));
-                            } else response = events.get(id);
-                        } else if (path.startsWith("/api/v1/sessions/")
-                                && path.endsWith("/events")) {
-                            response = json(Map.of("events", List.of()));
-                        } else status = 404;
-                        var bytes = ConfigurationStore.JSON.writeValueAsBytes(response);
-                        x.sendResponseHeaders(status, bytes.length);
-                        x.getResponseBody().write(bytes);
-                        x.close();
-                    } catch (Exception failure) {
-                        x.close();
-                    }
-                });
-        server.start();
-        base = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
-        links =
-                new ExecutionLinks(
-                        db,
-                        store,
-                        compiler,
-                        new OfficialServiceClient(base, "controlled")
-                                .dynamicScopes("test")
-                                .runtime(base, "controlled-internal-token-at-least-32-characters"));
+        gateway.start();
+        links = new ExecutionLinks(db, store, compiler, gateway.client());
         granted = new GrantedExperienceExecution(store, links);
     }
 
     @AfterEach
     void stop() {
-        if (server != null) server.stop(0);
+        gateway.close();
     }
 
     WorkspacePrincipal consumer() {
@@ -248,33 +121,17 @@ class GrantedExperienceExecutionTest {
     void refusesPiEngineDriftBeforeReadingFilesOrCreatingConsumerSessions() throws Exception {
         var changed = ((ObjectNode) saved.path("definition").deepCopy()).put("runtime", "pi");
         var pi = store.save(owner, grant.applicationId(), 1L, "pi", changed);
-        var nativePi = new GrantedExperienceExecution.Grant(owner, grant.applicationId(), 2L,
-                pi.path("contentSha256").asText(), grant.publicationId(), "pi-coding-agent-1.10.0");
+        var oldPi = new GrantedExperienceExecution.Grant(owner, grant.applicationId(), 2L,
+                pi.path("contentSha256").asText(), grant.publicationId(), "pi-agent-java-0.1.0");
         assertEquals("PUBLICATION_CONFIGURATION_MISMATCH", assertThrows(ConfigurationStore.Failure.class,
-                () -> granted.currentFiles(nativePi, first)).getMessage());
+                () -> granted.currentFiles(oldPi, first)).getMessage());
         assertEquals("PUBLICATION_CONFIGURATION_MISMATCH", assertThrows(ConfigurationStore.Failure.class,
-                () -> granted.createSession(nativePi, first, "no-switch")).getMessage());
+                () -> granted.createSession(oldPi, first, "no-switch")).getMessage());
         assertEquals("SESSION_ENGINE_MISMATCH", assertThrows(ConfigurationStore.Failure.class,
-                () -> PublishedExecution.requireSessionEngine(changed, nativePi.engine(), "pi-agent-java-0.1.0"))
+                () -> PublishedExecution.requireSessionEngine(changed, oldPi.engine(), "pi-coding-agent-1.10.0"))
                 .getMessage());
-        assertTrue(agents.isEmpty());
-        assertEquals(0, chats.get());
-    }
-
-    static void add(ArrayNode raw, String type, Map<String, Object> payload) {
-        raw.add(
-                json(
-                        Map.of(
-                                "id",
-                                UUID.randomUUID().toString(),
-                                "type",
-                                type,
-                                "seq",
-                                raw.size() + 1,
-                                "createdAt",
-                                System.currentTimeMillis(),
-                                "payload",
-                                payload)));
+        assertTrue(gateway.agents.isEmpty());
+        assertEquals(0, gateway.chats.get());
     }
 
     String session(JsonNode sent) {
@@ -282,7 +139,7 @@ class GrantedExperienceExecutionTest {
     }
 
     ArrayNode raw(String sid) throws Exception {
-        return events.get(links.session(first, sid).path("officialRuntimeSessionId").asText());
+        return gateway.events.get(links.session(first, sid).path("officialRuntimeSessionId").asText());
     }
 
     @Test
@@ -298,9 +155,13 @@ class GrantedExperienceExecutionTest {
         var a = granted.send(grant, first, null, "hello", "same-key");
         var b = granted.send(grant, second, null, "hello", "same-key");
         assertNotEquals(session(a), session(b));
-        assertEquals(2, agents.size());
-        assertEquals(2, new HashSet<>(identities.values()).size());
-        assertEquals(2, turns.get());
+        assertEquals(first.tenantId() + "/" + first.workspaceId() + "/" + first.userId(),
+                gateway.subject(links.session(first, session(a)).get("officialChatId").asText()));
+        assertEquals(second.tenantId() + "/" + second.workspaceId() + "/" + second.userId(),
+                gateway.subject(links.session(second, session(b)).get("officialChatId").asText()));
+        assertEquals(1, gateway.agents.size());
+        assertEquals(2, new HashSet<>(gateway.identities.values()).size());
+        assertEquals(2, gateway.turns.get());
         assertEquals(
                 404,
                 assertThrows(
@@ -318,7 +179,7 @@ class GrantedExperienceExecutionTest {
         assertFalse(a.toString().contains("Instructions"));
         var replay = granted.send(grant, first, null, "hello", "same-key");
         assertEquals(session(a), session(replay));
-        assertEquals(2, turns.get());
+        assertEquals(2, gateway.turns.get());
         assertEquals(
                 409,
                 assertThrows(
@@ -372,22 +233,11 @@ class GrantedExperienceExecutionTest {
                                         "test",
                                         "officialNamespace",
                                         "shared")));
-        var unsafe =
-                new ExecutionLinks(
-                        db,
-                        store,
-                        compiler,
-                        new OfficialServiceClient(base, "controlled", scopes)
-                                .dynamicScopes("test"));
-        assertEquals(
-                "GRANTED_RUNTIME_REQUIRES_ISOLATED_SCOPE",
-                assertThrows(
-                                ConfigurationStore.Failure.class,
-                                () ->
-                                        unsafe.createGrantedSession(
-                                                owner, first, grant.applicationId(), 1, "static"))
-                        .getMessage());
-        assertEquals(0, chats.get());
+        var unsafe = new GrantedExperienceExecution(store,
+                new ExecutionLinks(db, store, compiler, gateway.client("execution", scopes)));
+        assertEquals("GRANTED_RUNTIME_REQUIRES_ISOLATED_SCOPE", assertThrows(ConfigurationStore.Failure.class,
+                () -> unsafe.createSession(grant, first, "static")).getMessage());
+        assertEquals(0, gateway.chats.get());
     }
 
     @Test
@@ -415,41 +265,115 @@ class GrantedExperienceExecutionTest {
 
     @Test
     void unknownCreationAndDispatchAreNeverAutomaticallyReplayed() throws Exception {
-        failRegistration = true;
+        gateway.failRegistration = true;
         assertThrows(
                 ConfigurationStore.Failure.class,
                 () -> granted.createSession(grant, first, "preparation"));
-        assertEquals(0, chats.get());
-        failRegistration = false;
+        assertEquals(0, gateway.chats.get());
+        gateway.failRegistration = false;
         granted.createSession(grant, first, "preparation");
-        assertEquals(1, chats.get());
-        failChat = true;
+        assertEquals(1, gateway.chats.get());
+        gateway.failChat = true;
         assertThrows(
                 ConfigurationStore.Failure.class,
                 () -> granted.createSession(grant, first, "lost-chat"));
-        int before = chats.get();
-        failChat = false;
+        int before = gateway.chats.get();
+        gateway.failChat = false;
         assertEquals(
                 "SESSION_PROVISIONING_RESULT_UNKNOWN",
                 assertThrows(
                                 ConfigurationStore.Failure.class,
                                 () -> granted.createSession(grant, first, "lost-chat"))
                         .getMessage());
-        assertEquals(before, chats.get());
+        assertEquals(before, gateway.chats.get());
         assertEquals(
                 "DELIVERY_RESULT_UNKNOWN",
                 assertThrows(
                                 ConfigurationStore.Failure.class,
                                 () -> granted.send(grant, first, null, "unknown", "lost-turn"))
                         .getMessage());
-        int dispatched = turns.get();
+        int dispatched = gateway.turns.get();
         assertEquals(
                 "DELIVERY_RESULT_UNKNOWN",
                 assertThrows(
                                 ConfigurationStore.Failure.class,
                                 () -> granted.send(grant, first, null, "unknown", "lost-turn"))
                         .getMessage());
-        assertEquals(dispatched, turns.get());
+        assertEquals(dispatched, gateway.turns.get());
+    }
+
+    @Test
+    void sendChecksThePinnedRevisionOncePerRequestAndReadsFromTheReceipt() throws Exception {
+        var reads = new AtomicInteger();
+        var counted = new ConfigurationStore(db) {
+            @Override
+            public JsonNode get(WorkspacePrincipal actor, String id, Long revision) throws Exception {
+                reads.incrementAndGet();
+                return super.get(actor, id, revision);
+            }
+        };
+        var scoped = new GrantedExperienceExecution(counted, new ExecutionLinks(db, counted, compiler, gateway.client()));
+        var opened = scoped.prepare(grant, first, null, "first-session", null);
+        var firstTurn = scoped.send(opened, "first", "first-turn", null, null, true);
+        assertEquals("first", firstTurn.at("/run/input").asText());
+        assertEquals(1, reads.get());
+        var raw = raw(opened.id());
+        add(raw, "agent.message", Map.of("text", "first answer"));
+        add(raw, "session.status_idle", Map.of());
+        gateway.eventQueries.clear();
+        var next = scoped.send(grant, first, opened.id(), "next", "second-turn", null, true);
+        assertEquals("next", next.at("/run/input").asText());
+        assertEquals(2, reads.get());
+        // The gateway returns the input sequence on dispatch, so no pre-delivery history read is needed.
+        assertEquals("4", next.at("/run/lastSequence").asText());
+        assertTrue(gateway.eventQueries.isEmpty());
+        assertEquals(0, gateway.httpTurns.get());
+        assertEquals(2, gateway.turns.get());
+    }
+
+    @Test
+    void gatewayWithoutWebSocketCannotFallBackToHttpDelivery() {
+        var primary = new ExecutionLinks(db, store, compiler,
+                gateway.withoutPush("execution", ConfigurationStore.JSON.createArrayNode()));
+        var channel = new GrantedExperienceExecution(store, primary);
+        assertEquals("AGENT_RUNTIME_UNAVAILABLE", assertThrows(ConfigurationStore.Failure.class,
+                () -> channel.send(grant, first, null, "no delivery", "disabled")).getMessage());
+        assertEquals(0, gateway.requests.get());
+        assertEquals(0, gateway.httpTurns.get());
+    }
+
+    @Test
+    void gatewayChannelRejectsDirectAndSessionOnlyTransportsBeforeDelivery() throws Exception {
+        for (String mode : List.of("off", "required")) {
+            String session = UUID.randomUUID().toString();
+            bindSession(session, mode.equals("off") ? UUID.randomUUID().toString()
+                    : "sbx_" + UUID.randomUUID().toString().replace("-", ""));
+            var primary = new ExecutionLinks(db, store, compiler,
+                    gateway.client(mode, ConfigurationStore.JSON.createArrayNode()));
+            var channel = new GrantedExperienceExecution(store, primary);
+            assertEquals(session, channel.session(grant, first, session).get("id").asText());
+            assertEquals(404, assertThrows(ConfigurationStore.Failure.class,
+                    () -> channel.session(grant, second, session)).status);
+            assertEquals(503, assertThrows(ConfigurationStore.Failure.class,
+                    () -> channel.files(json(Map.of("input", "hello")))).status);
+            for (var id : Arrays.asList(null, session))
+                assertEquals("AGENT_RUNTIME_UNAVAILABLE", assertThrows(ConfigurationStore.Failure.class,
+                        () -> channel.send(grant, first, id, "no delivery", "blocked")).getMessage());
+        }
+        assertEquals(0, gateway.requests.get());
+        assertEquals(0, gateway.chats.get());
+        assertEquals(0, gateway.turns.get());
+    }
+
+    private void bindSession(String sid, String runtime) throws Exception {
+        new Jdbc(db).tx(c -> Jdbc.update(c, """
+                INSERT INTO studio_agent_session_view (tenant_id,workspace_id,user_id,session_id,
+                    agent_id,configuration_revision,engine,created_at,official_session_id,
+                    official_agent_id,official_chat_id,official_runtime_session_id)
+                VALUES (?,?,?,?,?,?,?,?,?,'controlled','test-chat',?)
+                """, first.tenantId(), first.workspaceId(), first.userId(), sid, grant.applicationId(),
+                grant.revision(), "agentscope-service-java-2.0.5", java.time.Instant.now().toString(),
+                runtime, runtime));
     }
 
     @Test
@@ -491,10 +415,10 @@ class GrantedExperienceExecutionTest {
                                         granted.cancel(
                                                 grant, first, sid, UUID.randomUUID().toString()))
                         .status);
-        assertEquals(0, cancels.get());
+        assertEquals(0, gateway.cancels.get());
         assertEquals(
                 "cancel_requested", granted.cancel(grant, first, sid, run).path("status").asText());
-        assertEquals(1, cancels.get());
+        assertEquals(1, gateway.cancels.get());
         add(
                 raw,
                 "session.error",

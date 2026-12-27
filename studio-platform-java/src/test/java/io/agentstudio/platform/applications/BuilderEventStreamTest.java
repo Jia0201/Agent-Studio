@@ -56,6 +56,8 @@ class BuilderEventStreamTest {
                         if (!accepted.await(10, TimeUnit.SECONDS)) throw new IllegalStateException();
                     }
                     delta.accept("第一行\n下一行");
+                    progress.accept(JSON.createObjectNode().put("step", "draft").put("field", "execution")
+                            .put("at", "2026-12-27T09:09:08Z"));
                     if (path.equals("/error")) throw fail(409, "BUILDER_DELIVERY_RESULT_UNKNOWN");
                     if (path.equals("/private")) throw new IllegalStateException("internal data");
                     if (path.equals("/disconnect")) {
@@ -97,6 +99,14 @@ class BuilderEventStreamTest {
                 assertEquals("done", done.path("type").asText());
                 assertEquals(1, done.at("/session/revision").asInt());
                 assertNull(reader.readLine());
+            }
+            var request = HttpRequest.newBuilder(URI.create(base + "/progress"))
+                    .header("Prefer", "draft-progress").POST(HttpRequest.BodyPublishers.noBody())
+                    .timeout(Duration.ofSeconds(15)).build();
+            try (var reader = reader(client.send(request, HttpResponse.BodyHandlers.ofInputStream()))) {
+                assertEquals("delta", next(reader).path("type").asText());
+                assertEquals("draft", next(reader).at("/record/step").asText());
+                assertEquals("done", next(reader).path("type").asText());
             }
             try (var reader = reader(post(client, base + "/error"))) {
                 next(reader);

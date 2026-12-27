@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpExchange;
 
 import io.agentstudio.platform.applications.AgentApiKeys;
+import io.agentstudio.platform.commons.logging.JdbcTiming;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.models.ModelApi;
 import io.agentstudio.platform.persistence.ConfigurationStore;
@@ -16,6 +17,9 @@ import io.agentstudio.platform.validation.RequestFields;
 
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import io.agentstudio.platform.config.ExternalStreamSettings;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
 /** API-key-only published channel. No raw official model/tool events cross this boundary. */
@@ -25,56 +29,51 @@ public final class ExternalAgentApi {
     final Resources resources;
     final PublishedExecution execution;
     final AgentApiKeys keys;
-    final Accounts accounts;
-    final long streamMillis, pollMillis;
-    final Map<String, Integer> connections = new HashMap<>();
+    private final AgentKeyRateLimit requests;
+    private final Semaphore streams;
+    private final int perKey;
+    final long streamMillis;
+    final Map<String, Semaphore> connections = new ConcurrentHashMap<>();
 
-    public ExternalAgentApi(Resources resources, PublishedExecution execution, Accounts accounts) {
-        this(resources, execution, accounts, 300000, 2000);
+    public ExternalAgentApi(Resources resources, PublishedExecution execution, ExternalStreamSettings settings) {
+        this(resources, execution, settings.timeoutMillis(), settings, System::currentTimeMillis);
     }
 
-    ExternalAgentApi(
-            Resources resources,
-            PublishedExecution execution,
-            Accounts accounts,
-            long streamMillis,
-            long pollMillis) {
+    ExternalAgentApi(Resources resources, PublishedExecution execution, long streamMillis) {
+        this(resources, execution, streamMillis, ExternalStreamSettings.defaults(), System::currentTimeMillis);
+    }
+
+    ExternalAgentApi(Resources resources, PublishedExecution execution, long streamMillis,
+            ExternalStreamSettings settings, java.util.function.LongSupplier clock) {
+        this.requests = new AgentKeyRateLimit(clock, settings);
+        this.streams = new Semaphore(settings.streams());
+        this.perKey = settings.streamsPerKey();
         this.resources = resources;
         this.execution = execution;
-        this.accounts = accounts;
         this.keys = new AgentApiKeys(resources);
         this.streamMillis = streamMillis;
-        this.pollMillis = pollMillis;
     }
 
     public static boolean owns(String path) {
         return path.startsWith("/agent/chat_stream/");
     }
 
-    record Access(Accounts.Actor actor, String keyId) {}
+    record Access(AgentApiKeys.StreamGrant grant) {
+        Accounts.Actor actor() { return grant.consumer().actor(); }
+        String keyId() { return grant.consumer().keyId(); }
+    }
 
     Access authenticate(String authorization, String space, String app) throws Exception {
         if (authorization == null || !authorization.startsWith("Bearer "))
             throw fail(401, "INVALID_API_KEY");
-        var scope = keys.authorize(authorization.substring(7), space, app);
-        var actor =
-                resources.db.read(
-                        c -> {
-                            var context =
-                                    one(
-                                            c,
-                                            Accounts.CONTEXT + " AND u.id=? AND s.id=?",
-                                            scope.userId(),
-                                            space);
-                            if (context == null
-                                    || !text(context, "tenant_id").equals(scope.tenantId()))
-                                throw fail(403, "API_KEY_SCOPE_DENIED");
-                            return Accounts.actor(context, "");
-                        });
-        return new Access(actor, scope.keyId());
+        return new Access(keys.authorizeStream(authorization.substring(7), space, app));
     }
 
     JsonNode send(Access access, String app, String key, JsonNode input) throws Exception {
+        return submit(access, app, key, input).response();
+    }
+
+    private PublishedExecution.Delivery submit(Access access, String app, String key, JsonNode input) throws Exception {
         fields(input, "input", "sessionId", "fileAccess", "attachments");
         String message = required(input, "input", 32768);
         if (key == null || !key.matches("[A-Za-zA-Z0-9._:-]{1,120}"))
@@ -89,90 +88,38 @@ public final class ExternalAgentApi {
         if (session != null) requireSession(access, app, session);
         // The immutable receipt in ExecutionLinks prevents retransmitting an uncertain paid
         // request.
-        var sent = execution.send(actor, app, session, message, requestKey, true, execution.files(input));
+        var delivery = execution.sendPublished(actor, app, session, message, requestKey, true, execution.files(input));
         if (session == null) {
-            String selected = sent.path("sessionId").asText();
-            resources.db.tx(
-                    c -> {
-                        resources.writeContext(c, actor);
-                        String scope =
-                                ConfigurationStore.hash(
-                                        "external-session:"
-                                                + actor.tenantId()
-                                                + ":"
-                                                + actor.spaceId()
-                                                + ":"
-                                                + access.keyId());
-                        String digest = ConfigurationStore.hash(json(input));
-                        var previous =
-                                one(
-                                        c,
-                                        "SELECT digest FROM studio_biz_request_view WHERE"
-                                                + " actor_id=? AND scope_id=? AND request_key=?",
-                                        actor.userId(),
-                                        scope,
-                                        requestKey);
-                        if (previous != null) {
-                            if (!text(previous, "digest").equals(digest))
-                                throw fail(409, "IDEMPOTENCY_CONFLICT");
-                            return null;
-                        }
-                        var binding =
-                                resources.save(
-                                        c,
-                                        actor,
-                                        "external-session",
-                                        null,
-                                        node(
-                                                Map.of(
-                                                        "keyId",
-                                                        access.keyId(),
-                                                        "applicationId",
-                                                        app,
-                                                        "sessionId",
-                                                        selected)),
-                                        null);
-                        update(
-                                c,
-                                "INSERT INTO studio_biz_request_view"
-                                    + " (actor_id,scope_id,request_key,digest,response_json) VALUES"
-                                    + " (?,?,?,?,?)",
-                                actor.userId(),
-                                scope,
-                                requestKey,
-                                digest,
-                                io.agentstudio.platform.persistence.Jdbc.document(c,json(binding)));
-                        return null;
-                    });
+            ExternalSessionBindings.bind(resources.db, access, app, requestKey,
+                    delivery.response().path("sessionId").asText(), input, delivery.owner().created());
         }
-        return sent;
+        return delivery;
     }
 
     private void requireSession(Access access, String app, String session) throws Exception {
-        var actor = access.actor();
-        boolean owned = resources.db.read(c -> one(c, """
-                SELECT r.id FROM studio_res_item_view r JOIN studio_res_version_view v
-                ON v.resource_id=r.id AND v.revision=r.revision
-                WHERE r.tenant_id=? AND r.space_id=? AND r.owner_id=?
-                  AND r.kind='external-session' AND r.deleted=FALSE
-                  AND JSON_VALUE(v.body_json,'$.keyId')=?
-                  AND JSON_VALUE(v.body_json,'$.applicationId')=?
-                  AND JSON_VALUE(v.body_json,'$.sessionId')=?
-                """, actor.tenantId(), actor.spaceId(), actor.userId(), access.keyId(), app, session) != null);
-        if (!owned) throw fail(404, "SESSION_NOT_FOUND");
+        ExternalSessionBindings.require(resources.db, access, app, session);
     }
 
-    synchronized void acquire(String key) {
-        int total = connections.values().stream().mapToInt(Integer::intValue).sum();
-        if (total >= 8 || connections.getOrDefault(key, 0) >= 4)
-            throw fail(429, "CONCURRENCY_LIMIT");
-        connections.merge(key, 1, Integer::sum);
+    void acquire(String key) {
+        if (!streams.tryAcquire()) throw fail(429, "CONCURRENCY_LIMIT");
+        try {
+            connections.compute(key, (id, current) -> {
+                var permits = current == null ? new Semaphore(perKey) : current;
+                if (!permits.tryAcquire()) throw fail(429, "CONCURRENCY_LIMIT");
+                return permits;
+            });
+        } catch (RuntimeException failure) {
+            streams.release();
+            throw failure;
+        }
     }
 
-    synchronized void release(String key) {
-        int count = connections.getOrDefault(key, 0);
-        if (count <= 1) connections.remove(key);
-        else connections.put(key, count - 1);
+    void release(String key) {
+        connections.computeIfPresent(key, (id, permits) -> {
+            permits.release();
+            streams.release();
+            return permits.availablePermits() == perKey ? null : permits;
+        });
     }
 
     public void stream(HttpExchange x) throws Exception {
@@ -180,12 +127,27 @@ public final class ExternalAgentApi {
         String[] p = x.getRequestURI().getPath().split("/", -1);
         boolean fileRequest = p.length >= 6 && p[5].equals("agent-session-files");
         if (!fileRequest && !x.getRequestMethod().equals("POST")) throw fail(405, "METHOD_NOT_ALLOWED");
-        if (!fileRequest && p.length != 5) throw fail(404, "ROUTE_NOT_FOUND");
+        boolean approval = p.length == 8 && p[5].equals("approval");
+        if (!fileRequest && !approval && p.length != 5) throw fail(404, "ROUTE_NOT_FOUND");
         String space = RequestFields.uuid(p[3]), app = RequestFields.uuid(p[4]);
         String authorization = x.getRequestHeaders().getFirst("Authorization");
         var access = authenticate(authorization, space, app);
+        if (!requests.admit(access.keyId(), access.grant().requestsPerSecond())) {
+            x.getResponseHeaders().set("Retry-After", "1");
+            throw fail(429, "RATE_LIMITED");
+        }
+        if (approval) {
+            String session = RequestFields.uuid(p[6]), run = RequestFields.uuid(p[7]);
+            requireSession(access, app, session);
+            var result = execution.approval(access.actor(), app, session, run, HttpApi.body(x));
+            x.getResponseHeaders().set("Cache-Control", "no-store");
+            x.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+            var bytes = ConfigurationStore.JSON.writeValueAsBytes(result);
+            x.sendResponseHeaders(200, bytes.length);
+            try (var out = x.getResponseBody()) { out.write(bytes); }
+            return;
+        }
         if (fileRequest) {
-            accounts.rate("external:" + access.keyId(), 30);
             var response = ChannelFiles.handle(
                     x, "/agent/chat_stream/" + space + "/" + app, execution.sessionFiles(),
                     () -> execution.currentFiles(access.actor(), app, true),
@@ -216,16 +178,17 @@ public final class ExternalAgentApi {
         String after = cursor(body, x.getRequestHeaders().getFirst("Last-Event-ID"));
         // Transport preferences must never change the durable request digest or start another turn.
         body.remove(List.of("after", "stream"));
-        accounts.rate("external:" + access.keyId(), 30);
+        JdbcTiming.mark(JdbcTiming.TurnPhase.AUTH);
         acquire(access.keyId());
         try {
-            var receipt =
-                    send(access, app, x.getRequestHeaders().getFirst("Idempotency-Key"), body);
+            var delivery = submit(access, app, x.getRequestHeaders().getFirst("Idempotency-Key"), body);
+            JdbcTiming.mark(JdbcTiming.TurnPhase.ACK);
+            var receipt = delivery.response();
             x.getResponseHeaders().set("Cache-Control", "no-store");
             if (!streaming) {
                 Observation result;
                 try {
-                    result = observe(access, authorization, app, receipt, after, null);
+                    result = observe(access, app, delivery, after, null);
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
                     throw fail(503, "STREAM_UNAVAILABLE");
@@ -252,7 +215,7 @@ public final class ExternalAgentApi {
                 emit(out, "run.accepted",
                         node(Map.of("sessionId", receipt.path("sessionId").asText(), "accepted", true)), null);
                 try {
-                    var result = observe(access, authorization, app, receipt, after, out);
+                    var result = observe(access, app, delivery, after, out);
                     emit(out, result.event(), result.payload(), result.cursor());
                 } catch (java.io.IOException disconnected) {
                     /* A disconnected stream never cancels or repeats a paid turn. */
@@ -289,57 +252,73 @@ public final class ExternalAgentApi {
     /** Only the shared public projection may supply either transport's result. */
     private Observation observe(
             Access access,
-            String authorization,
             String app,
-            JsonNode receipt,
+            PublishedExecution.Delivery delivery,
             String cursor,
             java.io.OutputStream stream)
             throws Exception {
+        var receipt = delivery.response();
         String session = receipt.path("sessionId").asText();
         String runId = receipt.at("/run/id").asText("");
         long before = receipt.at("/receipt/studio/beforeSequence").asLong(-1);
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(streamMillis);
-        while (System.nanoTime() - deadline < 0 && !Thread.currentThread().isInterrupted()) {
-            authenticate(authorization, access.actor().spaceId(), app);
-            if (runId.isBlank() && before >= 0) {
-                for (var run : execution.runs(access.actor(), app, session)) {
-                    if (run.path("startSequence").asLong() > before
-                            && PublishedExecution.matchesReceipt(receipt.path("receipt"), run)) {
-                        runId = run.path("id").asText();
-                        break;
+        var admitted = receipt.path("receipt");
+        if (runId.isBlank()) runId = admitted.path("runId").asText("");
+        boolean push = execution.pushesTurns();
+        if (push && (runId.isBlank() || before < 0)) throw fail(409, "DELIVERY_RESULT_UNKNOWN");
+        try (var live = push ? delivery.open(runId, before) : null) {
+            var projection = live == null ? null : new ExternalTurnProjection(
+                    live.link(), live.configuration(), admitted, runId, cursor, stream,
+                    () -> keys.requireCurrent(access.grant()));
+            do {
+                JsonNode run;
+                if (live == null) {
+                    // A direct native snapshot can be resumed by the caller. Never poll it.
+                    if (runId.isBlank()) break;
+                    var page = execution.publicEvents(access.actor(), app, session, cursor, runId);
+                    if (stream != null) {
+                        for (var event : page.path("items")) {
+                            String type = event.path("eventType").asText();
+                            String sequence = event.path("eventSequence").asText();
+                            if (type.equals("agent.output.completed"))
+                                emit(stream, "message.completed", event.path("payload"), sequence);
+                            else if (type.equals("run.started"))
+                                emit(stream, "run.started",
+                                        node(Map.of("runId", runId, "sessionId", session)), sequence);
+                        }
                     }
+                    cursor = page.path("nextCursor").asText(cursor);
+                    run = page.path("run");
+                } else {
+                    var frame = live.feed().next(deadline);
+                    if (frame == null) break;
+                    run = projection.accept(frame, live.feed());
+                    if (run == null) continue;
+                    cursor = projection.cursor();
                 }
-            }
-            if (!runId.isBlank()) {
-                var page = execution.publicEvents(access.actor(), app, session, cursor, runId);
-                if (stream != null) {
-                    for (var event : page.path("items")) {
-                        String type = event.path("eventType").asText();
-                        String sequence = event.path("eventSequence").asText();
-                        if (type.equals("agent.output.completed"))
-                            emit(stream, "message.completed", event.path("payload"), sequence);
-                        else if (type.equals("run.started"))
-                            emit(stream, "run.started",
-                                    node(Map.of("runId", runId, "sessionId", session)), sequence);
-                    }
-                }
-                cursor = page.path("nextCursor").asText(cursor);
-                var run = page.path("run");
                 String status = run.path("status").asText();
+                if ("waiting_tool_confirmation".equals(status) && run.has("scriptApproval")) {
+                    requireSession(access, app, session);
+                    var ticket = run.get("scriptApproval");
+                    var preview = execution.approval(access.actor(), app, session, runId,
+                            ConfigurationStore.JSON.createObjectNode().set("approvalId",ticket.get("approvalId")));
+                    var payload = ConfigurationStore.JSON.createObjectNode().put("sessionId",session)
+                            .put("runId",runId).put("status",status);
+                    var action = payload.putObject("scriptApproval");
+                    action.setAll((ObjectNode)ticket);
+                    action.set("code",preview.get("code"));
+                    return new Observation("run.requires_action", payload, cursor);
+                }
                 if (TERMINAL.contains(status)) {
+                    if (live != null) live.owner().observe(projection.evidence(), live.feed());
                     String event = status.equals("succeeded") ? "run.completed" : "run.failed";
                     return new Observation(event, terminal(session, runId, run), cursor);
                 }
                 if (stream != null)
                     emit(stream, "run.progress",
                             node(Map.of("runId", runId, "sessionId", session, "status", status)), cursor);
-            } else if (stream != null) {
-                emit(stream, "run.pending",
-                        node(Map.of("sessionId", session, "message", "已接收，等待执行服务创建运行")), cursor);
-            }
-            long remaining = deadline - System.nanoTime();
-            if (remaining > 0)
-                TimeUnit.NANOSECONDS.sleep(Math.min(remaining, TimeUnit.MILLISECONDS.toNanos(pollMillis)));
+            } while (live != null && !Thread.currentThread().isInterrupted());
+            if (projection != null) cursor = projection.cursor();
         }
         var pending = ConfigurationStore.JSON.createObjectNode()
                 .put("sessionId", session)
@@ -359,7 +338,7 @@ public final class ExternalAgentApi {
         ChannelFiles.project(run, result);
         if (status.equals("succeeded")) result.put("text", run.at("/result/text").asText(""));
         else result.put("code", "RUN_" + status.toUpperCase(Locale.ROOT))
-                .put("message", "运行未成功，请在平台查看记录");
+                .put("message", ExecutionFailureView.message(run));
         return result;
     }
 

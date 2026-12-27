@@ -13,32 +13,77 @@ import io.agentstudio.platform.applications.AgentPublicationsTest;
 import io.agentstudio.platform.applications.AgentTestingApi;
 import io.agentstudio.platform.applications.EvaluationAgent;
 import io.agentstudio.platform.compilation.DefinitionCompiler;
-import io.agentstudio.platform.config.EvaluationConfiguration;
+import io.agentstudio.platform.config.ServiceOrigins;
+import io.agentstudio.platform.config.SessionMode;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 import io.agentstudio.platform.resources.ExecutionResources;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 
-/** Actual model pinning, private AgentScope definitions, published target and receipt matching.
- * Only the official runtime HTTP peer is a synthetic fixture. */
-class EvaluationAgentIntegrationTest {
-    private final EvaluationConfiguration evaluation = EvaluationConfiguration.from(Map.of(
-            "STUDIO_EVAL_SEED_PROMPT", "seed override", "STUDIO_EVAL_JUDGE_PROMPT", "judge override"));
-    private final Map<String,JsonNode> registered = new ConcurrentHashMap<>();
-    private final Map<String,JsonNode> history = new ConcurrentHashMap<>();
-    private final Map<String,String> systems = new ConcurrentHashMap<>();
-    private final CopyOnWriteArrayList<String> messages = new CopyOnWriteArrayList<>();
-
+/** Real pinning and registration against a synthetic, owner-scoped Agent execution gateway. */
+class EvaluationAgentIntegrationTest extends EvaluationGatewayFixture {
     @Test
-    void seedAndJudgeHaveSeparateDefinitionsAndOnlyTheJudgeSeesTheReference() throws Exception {
+    void nativeClientCannotRunAnyEvaluationAndFullIsolationCannotBeDowngraded() throws Exception {
+        var f = BuilderRuntimeTest.fixture();
+        var store = new ConfigurationStore(f.source());
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", x -> {
+            try (x) {
+                violations.add(x.getRequestURI().getPath());
+                x.sendResponseHeaders(503, -1);
+            }
+        });
+        server.start();
+        try {
+            var base = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
+            for (var mode : List.of(SessionMode.OFF, SessionMode.EXECUTION, SessionMode.REQUIRED)) {
+                var origins = new ServiceOrigins(Map.of("STUDIO_SESSION_SANDBOX_MODE", mode.setting));
+                var official = new OfficialServiceClient(base, id(), JSON.createArrayNode(), 8, origins)
+                        .dynamicScopes("default");
+                // Native, a downgrade from full isolation, and a scoped client missing its runtime.
+                if (mode != SessionMode.REQUIRED) official.runtime(base, id());
+                official.eventPort(base.getPort());
+                var links = new ExecutionLinks(f.source(), store, new DefinitionCompiler(JSON.createObjectNode(),
+                        f.resources()), official);
+                try (var testing = new AgentTestingApi(f.resources(), store, links)) {
+                    var agent = new EvaluationAgent(testing, mode == SessionMode.EXECUTION, evaluation);
+                    var body = JSON.createObjectNode().put("deployment_id", f.deployment());
+                    for (String stage : List.of("seed", "expand")) {
+                        var failure = assertThrows(ConfigurationStore.Failure.class,
+                                () -> agent.generate(f.actor(), id(), body.put("stage", stage)));
+                        assertEquals(503, failure.status);
+                        assertEquals("EVALUATION_RUNTIME_UNAVAILABLE", failure.getMessage());
+                    }
+                    assertEquals("EVALUATION_RUNTIME_UNAVAILABLE", assertThrows(ConfigurationStore.Failure.class,
+                            () -> agent.prepare(f.actor(), body, body)).getMessage());
+                    if (mode != SessionMode.EXECUTION) {
+                        assertEquals("EVALUATION_RUNTIME_UNAVAILABLE", assertThrows(ConfigurationStore.Failure.class,
+                                () -> links.builderRuntime(f.resources()).evaluation(
+                                        f.actor(), f.deployment(), evaluation, false)).getMessage());
+                    }
+                }
+            }
+            assertTrue(violations.isEmpty(), violations::toString);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = SessionMode.class, names = {"EXECUTION", "REQUIRED"})
+    void seedExpansionTargetAndJudgeUseGatewayAndOnlyJudgeSeesReference(SessionMode mode) throws Exception {
         var f = BuilderRuntimeTest.fixture();
         var actor = f.actor();
+        String owner = String.join("/", actor.tenantId(), actor.spaceId(), actor.userId());
         var store = new ConfigurationStore(f.source());
         var target = (ObjectNode) AgentPublicationsTest.definition("查询助手");
         String version = id();
@@ -48,47 +93,106 @@ class EvaluationAgentIntegrationTest {
         var member = (ObjectNode) target.at("/members/0");
         member.put("systemPrompt", "只负责回答问题");
         member.putObject("model").put("id", f.deployment()).put("revision","1");
-        var frozen = new ExecutionResources(f.resources()).freezeDefinition(actor.principal(), target);
-        String application = store.save(actor.principal(), null, null, "create", frozen).path("id").asText();
+        var resources = new ExecutionResources(f.resources());
+        String baseline = id();
+        var previous = target.deepCopy();
+        ((ObjectNode) previous.get("presentation")).put("versionId", baseline);
+        ((ObjectNode) previous.at("/members/0")).put("systemPrompt", "历史回答口径");
+        String application = store.save(actor.principal(), null, null, "create",
+                resources.freezeDefinition(actor.principal(), previous)).path("id").asText();
         var publications = new AgentPublications(store, f.resources(), (a,s) -> AgentPublicationsTest.receipt(s));
         publications.publish(actor, application, JSON.createObjectNode().put("expectedRevision",1)
-                .put("expectedDeploymentRevision",0), "publish");
-        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/", x -> {
-            try (x) {
-                String path = x.getRequestURI().getPath();
-                var data = JSON.readTree(x.getRequestBody());
-                var input = data instanceof ObjectNode n ? n : JSON.createObjectNode();
-                JsonNode answer = respond(path, input);
-                byte[] bytes = JSON.writeValueAsBytes(answer);
-                x.sendResponseHeaders(answer == null ? 404 : 200, bytes.length);
-                x.getResponseBody().write(bytes);
-            }
-        });
-        server.start();
-        try {
+                .put("expectedDeploymentRevision",0), "publish-baseline");
+        store.save(actor.principal(), application, 1L, "update", resources.freezeDefinition(actor.principal(), target));
+        publications.publish(actor, application, JSON.createObjectNode().put("expectedRevision",2)
+                .put("expectedDeploymentRevision",1), "publish-candidate");
+        var server = gateway(mode, owner);
+        try (var sockets = new SkillTurnSocketFixture()) {
+            String token = id();
+            String controlToken = id();
             var base = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
-            var official = new OfficialServiceClient(base, id()).dynamicScopes("default").runtime(base, id());
+            var origins = new ServiceOrigins(Map.of("STUDIO_SESSION_SANDBOX_MODE", mode.setting));
+            var official = new OfficialServiceClient(base, controlToken, JSON.createArrayNode(), 8, origins)
+                    .dynamicScopes("default").runtime(base, token);
+            var peer = new FutureTask<Void>(() -> {
+                try {
+                    serveTurns(sockets, owner, token, controlToken, mode);
+                    return null;
+                } finally {
+                    sockets.close();
+                }
+            });
             var links = new ExecutionLinks(f.source(), store, new DefinitionCompiler(JSON.createObjectNode(), f.resources()), official);
             try (var testing = new AgentTestingApi(f.resources(), store, links)) {
-                var agent = new EvaluationAgent(testing, false, evaluation);
+                var agent = new EvaluationAgent(testing, mode == SessionMode.REQUIRED, evaluation);
                 var request = JSON.createObjectNode().put("deployment_id", f.deployment()).put("count",1)
+                        .put("conversation_id", id())
                         .put("stage","seed").put("scenario","订单查询").put("criteria","引用接口状态");
                 request.putArray("materials").addObject().put("name","PRD.md").put("content","缺失订单返回 404");
+                assertEquals("EVALUATION_RUNTIME_UNAVAILABLE", assertThrows(ConfigurationStore.Failure.class,
+                        () -> agent.generate(actor, id(), request)).getMessage());
+                official.eventPort(sockets.port());
+                // The gateway already has both releases. Evaluation must reuse these registrations.
+                for (long revision : List.of(1L, 2L))
+                    links.preparePublication(store.byRevision(actor.principal(), application, revision));
+                assertEquals(2, registered.size());
+                var thread = new Thread(peer, "eval-test-peer");
+                thread.setDaemon(true);
+                thread.start();
                 var seeds = agent.generate(actor, id(), request);
                 assertEquals("查询缺失订单", seeds.at("/items/0/input").asText());
+                request.put("stage", "expand").put("confirmed_seeds", true).set("seeds", seeds.get("items"));
+                var expanded = agent.generate(actor, id(), request);
+                assertEquals("另一个不存在的订单", expanded.at("/items/0/input").asText());
                 var suite = JSON.createObjectNode().put("application_id", application);
                 suite.putObject("evaluation_plan").put("scenario","订单").put("criteria","引用状态").put("threshold",0.7);
-                var job = JSON.createObjectNode().put("candidate_version_id", version).put("judge_deployment_id", f.deployment());
-                var observation = agent.prepare(actor, suite, job).observe(version,seeds.at("/items/0"),id());
+                var job = JSON.createObjectNode().put("candidate_version_id", version)
+                        .put("baseline_version_id", baseline).put("judge_deployment_id", f.deployment());
+                var experiment = agent.prepare(actor, suite, job);
+                String candidateJudge = id(), baselineJudge = id();
+                var observation = experiment.observe(version, seeds.at("/items/0"), id(), candidateJudge);
+                var next = experiment.observe(version, expanded.at("/items/0"), id(), candidateJudge);
+                var comparison = experiment.observe(baseline, seeds.at("/items/0"), id(), baselineJudge);
+                var previousNext = experiment.observe(baseline, expanded.at("/items/0"), id(), baselineJudge);
                 assertEquals("good_case", observation.at("/judge/label").asText());
                 assertNotEquals(observation.at("/judge/run_id"), observation.at("/transcript/run_id"));
-                assertEquals(3, messages.size());
+                assertNotEquals(observation.at("/judge/run_id"), next.at("/judge/run_id"));
+                assertNotEquals(comparison.at("/judge/run_id"), previousNext.at("/judge/run_id"));
+                assertNotEquals(observation.at("/judge/run_id"), comparison.at("/judge/run_id"));
+                peer.get(10, TimeUnit.SECONDS);
+                assertEquals(10, messages.size());
+                assertEquals(7, sessions.size());
+                assertEquals(7, turnSessions.stream().distinct().count());
+                assertEquals(turnSessions.get(0), turnSessions.get(1));
+                assertEquals(turnSessions.get(3), turnSessions.get(5));
+                assertEquals(turnSessions.get(7), turnSessions.get(9));
+                assertNotEquals(turnSessions.get(3), turnSessions.get(7));
+                for (int index : List.of(0, 3, 7)) {
+                    var events = history.get(turnSessions.get(index));
+                    assertEquals(8, events.size());
+                    assertEquals(5, events.get(4).get("seq").asInt());
+                }
                 assertTrue(messages.get(0).contains("缺失订单返回 404"));
-                assertEquals("查询缺失订单",messages.get(1));
-                assertEquals("预期 404",JSON.readTree(messages.get(2)).get("expected_text").asText());
-                assertEquals("返回 404",JSON.readTree(messages.get(2)).get("output_text").asText());
-                assertEquals(3, registered.size());
+                assertEquals("expand", JSON.readTree(messages.get(1)).path("stage").asText());
+                assertFalse(JSON.readTree(messages.get(1)).has("conversation_id"));
+                assertEquals("查询缺失订单",messages.get(2));
+                assertEquals("预期 404",JSON.readTree(messages.get(3)).get("expected_text").asText());
+                assertEquals("返回 404",JSON.readTree(messages.get(3)).get("output_text").asText());
+                var calls = JSON.readTree(messages.get(3)).path("tool_calls");
+                assertEquals(1, calls.size());
+                assertEquals("load_skill_through_path", calls.at("/0/name").textValue());
+                assertEquals(JSON.createObjectNode(), calls.at("/0/arguments"));
+                assertFalse(messages.get(3).contains("excluded-tool-content"));
+                assertEquals("另一个不存在的订单", messages.get(4));
+                assertEquals(messages.get(4), JSON.readTree(messages.get(5)).get("input").asText());
+                assertFalse(JSON.readTree(messages.get(5)).has("threshold"));
+                assertEquals("查询缺失订单", messages.get(6));
+                assertEquals("历史版本未找到订单",JSON.readTree(messages.get(7)).get("output_text").asText());
+                assertTrue(JSON.readTree(messages.get(7)).path("tool_calls").isEmpty());
+                assertEquals(messages.get(4), messages.get(8));
+                assertEquals(4, registered.size());
+                assertTrue(closed.isEmpty(), closed::toString);
+                assertTrue(violations.isEmpty(), violations::toString);
 
                 // An already compiled release must not start a chat after its deployment is removed.
                 try (var c = f.source().getConnection();
@@ -99,51 +203,85 @@ class EvaluationAgentIntegrationTest {
                 var unavailable = assertThrows(ConfigurationStore.Failure.class, () -> agent.prepare(actor, suite, job));
                 assertEquals("EVALUATION_TARGET_MODEL_UNAVAILABLE", unavailable.getMessage());
                 assertEquals(422, unavailable.status);
-                assertEquals(3, messages.size());
+                assertEquals(10, messages.size());
+            } catch (Exception failure) {
+                if (peer.isDone()) peer.get();
+                throw failure;
             }
         } finally {
             server.stop(0);
         }
     }
 
-    private JsonNode respond(String path, ObjectNode input) {
-        var response = JSON.createObjectNode();
-        if (path.equals("/api/workspaces")) return response.put("id","test-workspace");
-        if (path.endsWith("/publish")) return response.put("version",1).put("digest","test-digest");
-        if (path.startsWith("/api/v1/agents/")) return registered.get(path.substring("/api/v1/agents/".length()));
-        if (path.equals("/api/v1/agents")) {
-            var definition = (ObjectNode) input.remove("definition");
-            response.set("agent",input.put("status","active"));
-            response.set("definition",definition.put("version",1));
-            registered.put(input.get("id").asText(), response);
-        } else if (path.equals("/api/v1/chats")) {
-            String session = id();
-            var system = registered.get(input.get("agentId").asText()).at("/definition/system").asText();
-            systems.put(session, system);
-            history.put(session, JSON.createArrayNode());
-            response.set("chat", input.put("id",session).put("sessionId",session).put("runtimeSessionId",session));
-        } else if (path.endsWith("/turns")) {
-            String session = path.split("/")[4];
-            String system = systems.get(session), message = input.get("message").asText(), run = id();
-            messages.add(message);
-            String output = system.equals(evaluation.seedPrompt())
-                    ? """
-                    {"items":[{"input":"查询缺失订单","expected_text":"预期 404","rubrics":[]}]}
-                    """ : system.equals(evaluation.judgePrompt())
-                    ? """
-                    {"meaningful":true,"needs_review":false,"score":0.8,"explanation":"符合接口定义"}
-                    """ : "返回 404";
-            var raw = JSON.createArrayNode();
-            raw.addObject().put("seq",1).put("type","user.message").putObject("payload").put("text", message).put("turn_id",run);
-            raw.addObject().put("seq",2).put("type","session.run_started").putObject("payload").put("run_id",run).put("turn_id",run);
-            raw.addObject().put("seq",3).put("type","agent.message").putObject("payload").put("text",output);
-            raw.addObject().put("seq",4).put("type","session.status_idle").putObject("payload");
-            history.put(session,raw);
-            response.put("sessionId",session).put("runtimeSessionId",session).put("chatId",session)
-                    .put("inputEventSeq","1").put("runId", run).put("accepted",true);
-        } else if (path.endsWith("/events")) {
-            return history.get(path.split("/")[3]);
+    private void serveTurns(SkillTurnSocketFixture sockets, String owner, String token, String controlToken, SessionMode mode)
+            throws Exception {
+        for (int turn = 0; turn < 10; turn++) {
+            String session;
+            JsonNode events;
+            try (var connection = sockets.accept(owner, token, controlToken)) {
+                var command = connection.command();
+                assertEquals("submit", command.path("op").asText());
+                String chat = command.path("chatId").asText();
+                session = sessions.get(chat);
+                var receipt = answer(mode, session, (ObjectNode) command.get("turn"));
+                connection.emit(((ObjectNode) receipt).put("chatId", chat));
+                events = history.get(session);
+                if (turn != 2) {
+                    int start = receipt.get("inputEventSeq").asInt() - 1;
+                    for (int i = start; i < events.size(); i++) connection.emit(events.get(i));
+                    awaitClientClose(connection);
+                    continue;
+                }
+                // Drop the candidate's socket after admission and two events.
+                connection.emit(events.get(0));
+                connection.emit(events.get(1));
+                connection.disconnect();
+            }
+            try (var subscription = sockets.accept(owner, token, null)) {
+                var command = subscription.command();
+                assertEquals("subscribe", command.path("op").asText());
+                assertEquals(session, command.path("sessionId").asText());
+                // The client resumes from the last consumed frame, which may be behind the sender.
+                int cursor = command.path("after").asInt(-1);
+                assertTrue(cursor >= 0 && cursor <= 2);
+                for (int i = cursor; i < events.size(); i++) subscription.emit(events.get(i));
+                awaitClientClose(subscription);
+            }
         }
+    }
+
+    private JsonNode answer(SessionMode mode, String session, ObjectNode input) throws java.io.IOException {
+        var response = JSON.createObjectNode();
+        String system = systems.get(session), message = input.get("message").asText(), run = id();
+        messages.add(message);
+        String output = system.equals(evaluation.seedPrompt()) && "expand".equals(JSON.readTree(message).path("stage").asText())
+                ? """
+                {"items":[{"input":"另一个不存在的订单","expected_text":"预期 404","rubrics":[]}]}
+                """ : system.equals(evaluation.seedPrompt())
+                ? """
+                {"items":[{"input":"查询缺失订单","expected_text":"预期 404","rubrics":[]}]}
+                """ : system.equals(evaluation.judgePrompt())
+                ? """
+                {"meaningful":true,"needs_review":false,"score":0.8,"explanation":"符合接口定义"}
+                """ : system.equals("历史回答口径") ? "历史版本未找到订单" : "返回 404";
+        var raw = JSON.createArrayNode();
+        raw.addObject().put("id",id()).put("type","user.message").putObject("payload").put("text", message).put("turn_id",run);
+        raw.addObject().put("type","session.run_started").putObject("payload").put("run_id",run).put("turn_id",run);
+        if (system.equals("只负责回答问题")) {
+            raw.addObject().put("type","tool.call").put("source","member_orders")
+                    .putObject("payload").put("toolName","load_skill_through_path")
+                    .putObject("arguments").put("input","excluded-tool-content");
+            raw.addObject().put("type","tool.result").put("source","member_orders")
+                    .putObject("payload").put("output","excluded-tool-content");
+        }
+        raw.addObject().put("type","agent.message").putObject("payload").put("text",output);
+        raw.addObject().put("type","session.status_idle").putObject("payload");
+        raw.forEach(event -> ((ObjectNode) event.path("payload")).put("run_id",run));
+        appendTurn(session, raw);
+        response.put("sessionId",session).put("runtimeSessionId",session).put("chatId",session)
+                .put("runtime","agentscope").put("engine",ENGINE).put("isolation",mode.isolation)
+                .put("inputEventId", raw.get(0).get("id").asText())
+                .put("inputEventSeq",raw.get(0).get("seq").asText()).put("runId", run).put("accepted",true);
         return response;
     }
 }

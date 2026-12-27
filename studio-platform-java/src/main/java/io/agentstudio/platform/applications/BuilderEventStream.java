@@ -68,10 +68,13 @@ public final class BuilderEventStream implements HttpApi.EventStream {
 
     @Override
     public void write(HttpExchange exchange, Callable<WorkspacePrincipal> current) throws Exception {
+        boolean draftProgress = "session".equals(terminalField)
+                && "draft-progress".equals(exchange.getRequestHeaders().getFirst("Prefer"));
         try {
             var result = command.execute(text -> {
                 if (authorized(current, false)) emit(exchange, Map.of("type", "delta", "text", text));
             }, record -> {
+                if (!draftProgress && "draft".equals(record.path("step").asText())) return;
                 if (authorized(current, false)) emit(exchange, Map.of("type", "progress", "record", record));
             }, patch -> {
                 if (authorized(current, false)) emit(exchange, Map.of("type", "preview", "patch", patch));

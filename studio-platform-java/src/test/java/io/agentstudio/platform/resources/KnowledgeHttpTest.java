@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-import io.agentstudio.platform.fixtures.KnowledgeDocument;
+import io.agentstudio.knowledge.fixtures.KnowledgeDocument;
 import io.agentstudio.platform.http.KnowledgeApi;
 import io.agentstudio.platform.http.PlatformServer;
 import io.agentstudio.platform.http.WorkbenchApi;
@@ -65,7 +65,7 @@ class KnowledgeHttpTest {
         var fixture = new SkillPackagesApiTest();
         fixture.setup();
         var store = new ConfigurationStore(fixture.db.source);
-        var service = new KnowledgeService(fixture.resources, fixture.api.blobs, null);
+        var service = KnowledgePeer.create(fixture.resources, fixture.api.blobs, null);
         var route = new KnowledgeApi(service);
         var accounts = new Accounts(fixture.db, true);
         var core = new WorkbenchFixture(accounts, fixture.resources, Set.of(ORIGIN), false).build();
@@ -142,6 +142,10 @@ class KnowledgeHttpTest {
             assertEquals("资料/售后+", raw.path("folder").asText());
             assertEquals("info 1+.md", raw.path("name").asText());
             if (Boolean.getBoolean("studio.knowledge.uploadBoundary")) verifyLimit(path);
+            var draft = Map.of("profileRevision", "0", "retrieval", Map.of("bm25Min", 0.7));
+            send(request(path + "/retrieval").POST(BodyPublishers.ofByteArray(JSON.writeValueAsBytes(draft))), 400);
+            assertTrue(post(path + "/retrieval", draft).path("saved").asBoolean());
+            assertEquals(0.7, post(path + "/search", Map.of("query", "退货")).at("/thresholds/bm25Min").asDouble());
         }
     }
 

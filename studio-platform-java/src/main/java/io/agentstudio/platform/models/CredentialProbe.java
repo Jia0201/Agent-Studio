@@ -16,22 +16,6 @@ import java.util.concurrent.TimeUnit;
  * disclosure.
  */
 public final class CredentialProbe {
-    static boolean publicAddress(InetAddress a) {
-        byte[] b = a.getAddress();
-        return !a.isAnyLocalAddress()
-                && !a.isLoopbackAddress()
-                && !a.isLinkLocalAddress()
-                && !a.isSiteLocalAddress()
-                && !a.isMulticastAddress()
-                && !(b.length == 4
-                        && ((b[0] & 255) == 0
-                                || (b[0] & 255) >= 224
-                                || (b[0] & 255) == 100
-                                        && (b[1] & 255) >= 64
-                                        && (b[1] & 255) <= 127))
-                && !(b.length == 16 && (b[0] & 254) == 252);
-    }
-
     public static Object testDeployment(Resources r, Accounts.Actor a, String deploymentId)
             throws Exception {
         var triple =
@@ -131,13 +115,27 @@ public final class CredentialProbe {
             com.fasterxml.jackson.databind.JsonNode provider,
             com.fasterxml.jackson.databind.JsonNode credential)
             throws Exception {
-        var client = directoryClient(r, base);
+        String directory = base.replaceAll("/$", "") + "/models";
+        String protocol = provider.path("protocol").asText();
+        // A vector/media deployment may have no chat endpoint. Reuse discovery for built-ins.
+        String catalogId = provider.path("catalogProviderId").asText("");
+        if ("builtin".equals(provider.path("origin").asText()) && !catalogId.isBlank()) {
+            for (var entry : r.catalog.path("providers")) {
+                if (!catalogId.equals(entry.path("id").asText())) continue;
+                directory = new ProviderDirectory(r, entry).directoryUrl(
+                        provider.path("profileId").asText("default"),
+                        provider.at("/connectionConfig/workspaceId").asText(""));
+                protocol = ProviderModelClient.directoryProtocol(catalogId);
+                break;
+            }
+        }
+        var client = directoryClient(r, catalogId.isBlank() ? base : directory);
         int status;
         try {
             String secret = r.modelSecret(a, credential, provider.path("id").asText());
-            var request = new Request.Builder().url(base.replaceAll("/$", "") + "/models");
+            var request = new Request.Builder().url(directory);
             try (var response = client.newCall(
-                    directoryRequest(request, provider.path("protocol").asText(), secret)).execute()) {
+                    directoryRequest(request, protocol, secret)).execute()) {
                 status = response.code();
             }
         } catch (java.io.IOException e) {
@@ -161,29 +159,13 @@ public final class CredentialProbe {
 
     static OkHttpClient directoryClient(Resources resources, String url) {
         resources.modelEndpoint(url);
-        URI uri = URI.create(url);
-        boolean controlled = resources.testEndpoints.contains(url);
         return new OkHttpClient.Builder()
                 .proxy(Proxy.NO_PROXY)
                 .followRedirects(false)
                 .followSslRedirects(false)
                 .retryOnConnectionFailure(false)
                 .callTimeout(10, TimeUnit.SECONDS)
-                .dns(host -> {
-                    if (!host.equals(uri.getHost()))
-                        throw new UnknownHostException("Host mismatch");
-                    var addresses = List.of(InetAddress.getAllByName(host));
-                    if (!controlled && addresses.stream().anyMatch(v -> !publicAddress(v)))
-                        throw new UnknownHostException("Non-public endpoint rejected");
-                    return addresses;
-                })
-                .addNetworkInterceptor(chain -> {
-                    // OkHttp may replay a 503 with Retry-After: 0 even with connection retries off.
-                    var response = chain.proceed(chain.request());
-                    return response.code() == 503
-                            ? response.newBuilder().removeHeader("Retry-After").build()
-                            : response;
-                })
+                .addInterceptor(io.agentstudio.contracts.model.GatewayInterceptor.SHARED)
                 .build();
     }
 

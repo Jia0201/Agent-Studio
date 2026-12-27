@@ -19,11 +19,12 @@ public enum PlatformSchema {
                     SELECT table_name,table_type FROM information_schema.tables
                     WHERE table_schema=DATABASE() AND table_name IN
                     ('studio_iam_user_view','studio_builder_session_view','studio_builder_operation_view',
-                     'studio_builder_preference_view','studio_user_model_default_view','studio_schema_check')
+                     'studio_builder_preference_view','studio_user_model_default_view','studio_schema_check',
+                     'studio_experience_preview_access','studio_experience_binding')
                     """);
-            if (tables.size() != 6 || tables.stream().anyMatch(row ->
-                    !"studio_schema_check".equals(text(row, "table_name"))
-                            && !"VIEW".equals(text(row, "table_type")))
+            if (tables.size() != 8 || tables.stream().anyMatch(row ->
+                    !(text(row, "table_name").endsWith("_view") ? "VIEW" : "BASE TABLE")
+                            .equals(text(row, "table_type")))
                     || one(c, "SELECT id FROM studio_schema_check WHERE schema_code=?",
                             VERIFIED_VERSION) == null)
                 throw new IllegalStateException("Platform schema incomplete or not verified");
@@ -33,6 +34,13 @@ public enum PlatformSchema {
                 query.executeQuery().close();
             } catch (java.sql.SQLException unavailable) {
                 throw new IllegalStateException("Agent strategy schema is unavailable", unavailable);
+            }
+            try (var query = c.prepareStatement(
+                    "SELECT api_key_requests_per_second FROM studio_res_item_view LIMIT 0")) {
+                query.executeQuery().close();
+            } catch (java.sql.SQLException unavailable) {
+                throw new IllegalStateException(
+                        "Missing API key rate column. Apply db/platform/upgrade-agent-key-limit.sql", unavailable);
             }
             // Detect the write constraint once per pool. Fresh and expanded schemas omit the column.
             return one(c, """

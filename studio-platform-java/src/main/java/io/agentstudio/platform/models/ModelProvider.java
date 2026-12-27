@@ -36,6 +36,8 @@ final class ModelProvider {
                         e -> {
                             if (!e.getKey().equals("system")) body.set(e.getKey(), e.getValue());
                         });
+        if (adapter.equals("openai") && !body.has("stream_options"))
+            body.putObject("stream_options").put("include_usage", true);
         if (adapter.equals("openai") && body.has("thinking_mode")) {
             switch (snapshot.at("/endpoint/parameterDialect").asText()) {
                 case "deepseek" -> body.putObject("thinking").set("type", body.remove("thinking_mode"));
@@ -65,7 +67,6 @@ final class ModelProvider {
     static void execute(Resources resources, JsonNode snapshot, String secret, Sink sink)
             throws Exception {
         String url = snapshot.path("endpoint").path("requestUrl").asText();
-        URI uri = URI.create(url);
         String base = snapshot.path("baseUrl").asText();
         boolean controlled =
                 resources.testEndpoints.contains(base)
@@ -80,19 +81,7 @@ final class ModelProvider {
                         .callTimeout(
                                 snapshot.path("endpoint").path("timeoutMs").asLong(120000),
                                 TimeUnit.MILLISECONDS)
-                        .dns(
-                                host -> {
-                                    if (!host.equals(uri.getHost()))
-                                        throw new UnknownHostException("Host mismatch");
-                                    var addresses = List.of(InetAddress.getAllByName(host));
-                                    if (!controlled
-                                            && addresses.stream()
-                                                    .anyMatch(
-                                                            v -> !CredentialProbe.publicAddress(v)))
-                                        throw new UnknownHostException(
-                                                "Non-public endpoint rejected");
-                                    return addresses;
-                                })
+                        .addInterceptor(io.agentstudio.contracts.model.GatewayInterceptor.SHARED)
                         .build();
         String adapter = snapshot.path("endpoint").path("adapter").asText();
         var req =

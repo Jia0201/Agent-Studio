@@ -55,7 +55,9 @@ final class CreationExecution {
     static ObjectNode complete(JsonNode input) {
         if (!DRAFT.valid(input)) throw fail(400, "INVALID_EXECUTION_SETTINGS");
         // The prompt adapter replaces member deployment IDs with aliases on its own copy.
-        return defaults().setAll((ObjectNode) input.deepCopy());
+        ObjectNode value = defaults().setAll((ObjectNode) input.deepCopy());
+        value.remove("modelRoles");
+        return value;
     }
 
     // Older editors and partial proposals may omit per-member bindings. Only the same stable
@@ -121,6 +123,10 @@ final class CreationExecution {
     }
 
     static void attach(ObjectNode definition, ObjectNode main, JsonNode input) {
+        attach(definition, main, input, false);
+    }
+
+    static void attach(ObjectNode definition, ObjectNode main, JsonNode input, boolean gateway) {
         var value = complete(input);
         validateTeam(value);
         var resources = value.remove("resources");
@@ -137,15 +143,18 @@ final class CreationExecution {
         ObjectNode entry = main;
         for (var spec : team) {
             String id = spec.get("id").asText();
+            String role = spec.get("role").asText().strip();
+            // The roster exposes the short role entered here, never a member's private system prompt.
+            if (role.length() > 80) role = role.substring(0, Character.isHighSurrogate(role.charAt(79)) ? 79 : 80);
             var member =
                     JSON.createObjectNode()
                             .put("key", "member_" + id)
                             .put("name", required(spec, "name", 80))
-                            .put("role", "worker")
+                            .put("role", gateway && !role.isEmpty() ? role : "worker")
                             .put("systemPrompt", spec.get("role").asText());
             if (!spec.get("deploymentId").asText().isEmpty())
                 member.set("deploymentId", spec.get("deploymentId"));
-            else if (RuntimePolicy.gatewayRoles(definition))
+            else if (gateway || RuntimePolicy.gatewayRoles(definition))
                 member.putNull("deploymentId"); // resolved from the owner's preference on save
             else member.set("deploymentId", main.get("deploymentId"));
             for (String field : MEMBER_BINDINGS)
@@ -185,16 +194,15 @@ final class CreationExecution {
     // Copy deployment choices into editable documents, never provider/credential revision pins.
     static ObjectNode editablePolicy(JsonNode policy) {
         ObjectNode copy = policy.deepCopy();
-        if (copy.get("modelRoles") instanceof ObjectNode roles)
-            roles.remove(List.of("decisionPin", "orchestrationPin"));
+        copy.remove(List.of("modelRoles", "nativeExecution"));
         return copy;
     }
 
     static void applySavedModels(JsonNode frozen, JsonNode legacy, JsonNode draft) {
-        if (!frozen.at("/execution/modelRoles").isObject()) return;
+        if (!RuntimePolicy.gatewayRoles(frozen)) return;
         var policy = editablePolicy(frozen.get("execution"));
         ((ObjectNode) legacy).set("execution", policy);
-        ((ObjectNode) draft.path("execution")).set("modelRoles", policy.get("modelRoles").deepCopy());
+        ((ObjectNode) draft.path("execution")).remove("modelRoles");
         var ids = new HashMap<String, String>();
         for (var member : frozen.path("members"))
             ids.put(member.get("key").asText(), member.at("/model/id").asText());

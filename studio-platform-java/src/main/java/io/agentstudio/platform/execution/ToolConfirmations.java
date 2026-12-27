@@ -87,7 +87,7 @@ final class ToolConfirmations {
     }
 
     private boolean valid(JsonNode data) {
-        boolean python = "studio_python".equals(data.path("toolName").textValue());
+        boolean python = script(data.path("toolName").textValue());
         if (python != isolated || python && (runId.isBlank() || !runId.equals(data.path("run_id").textValue())
                 || !data.path("inputSha256").asText("").matches("[a-f0-9]{64}"))) return false;
         return personal && "tool_confirmation".equals(data.path("kind").asText())
@@ -113,7 +113,7 @@ final class ToolConfirmations {
     }
 
     private static boolean matches(JsonNode ticket, JsonNode event) {
-        if ("studio_python".equals(ticket.path("toolName").textValue())) {
+        if (script(ticket.path("toolName").textValue())) {
             for (String field : List.of("inputSha256", "run_id", "expiresAt"))
                 if (!ticket.path(field).equals(event.path(field))) return false;
         }
@@ -166,8 +166,12 @@ final class ToolConfirmations {
         return approvals.pending.get(id);
     }
 
+    static boolean script(String tool) {
+        return tool != null && Set.of("studio_python", "studio_node", "studio_java", "studio_shell").contains(tool);
+    }
+
     static JsonNode checkedPreview(JsonNode ticket, JsonNode response) throws Exception {
-        if (!"studio_python".equals(ticket.path("toolName").textValue())
+        if (!script(ticket.path("toolName").textValue())
                 || !PREVIEW.valid(response)
                 || !ticket.path("run_id").equals(response.get("runId"))
                 || !ticket.path("approvalId").equals(response.get("approvalId"))
@@ -177,14 +181,15 @@ final class ToolConfirmations {
         String code = response.get("code").textValue();
         if (!StandardCharsets.UTF_8.newEncoder().canEncode(code)
                 || code.getBytes(StandardCharsets.UTF_8).length > 16_384
-                || !ConfigurationStore.hash(code)
+                || !ConfigurationStore.hash("studio_python".equals(ticket.path("toolName").asText()) ? code
+                        : ticket.get("toolName").asText() + "\0" + code)
                         .equals(ticket.get("inputSha256").textValue()))
             throw fail(409, "PYTHON_PREVIEW_UNAVAILABLE");
         return response;
     }
 
     static JsonNode request(JsonNode ticket, boolean approve) {
-        if ("studio_python".equals(ticket.path("toolName").textValue())) {
+        if (script(ticket.path("toolName").textValue())) {
             return JSON.valueToTree(Map.of("events", List.of(Map.of(
                     "type", "user.tool_confirmation", "payload", Map.of(
                             "tool_use_id", ticket.get("toolUseId").asText(), "allow", approve,

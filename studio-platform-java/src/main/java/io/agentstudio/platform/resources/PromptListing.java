@@ -19,24 +19,9 @@ public final class PromptListing {
     public static Object list(Resources resources, Accounts.Actor a, Map<String, String> query)
             throws Exception {
         String search = query.getOrDefault("search", query.getOrDefault("q", "")),
-                category = query.getOrDefault("category", ""),
-                operation = query.getOrDefault("operation", ""),
                 sort = query.getOrDefault("sort", "updated");
-        if (search.length() > 200
-                || category.length() > 80
-                || !Set.of("updated", "created", "name").contains(sort)
-                || !Set.of(
-                                "",
-                                "chat",
-                                "text",
-                                "image",
-                                "image-edit",
-                                "video",
-                                "tts",
-                                "system",
-                                "agent",
-                                "skill")
-                        .contains(operation)) throw fail(400, "INVALID_PROMPT_FILTER");
+        if (search.length() > 200 || !Set.of("updated", "created", "name").contains(sort))
+            throw fail(400, "INVALID_PROMPT_FILTER");
         int limit;
         try {
             limit = Integer.parseInt(query.getOrDefault("limit", DirectoryPageSize.DEFAULT_TEXT));
@@ -71,24 +56,8 @@ public final class PromptListing {
             params.add(pattern);
             params.add(pattern);
         }
-        if (!category.isEmpty()) {
-            where.append(" AND JSON_VALUE(v.body_json,'$.category')=?");
-            params.add(category);
-        }
-        if (!operation.isEmpty()) {
-            where.append(" AND JSON_CONTAINS(v.body_json,?,'$.supportedOperations')=1");
-            params.add(json(operation));
-        }
-        String fingerprint =
-                Passwords.digest(
-                        json(
-                                List.of(
-                                        a.tenantId(),
-                                        a.spaceId(),
-                                        search,
-                                        category,
-                                        operation,
-                                        sort)));
+        // Legacy scene/category query parameters no longer narrow the shared directory.
+        String fingerprint = Passwords.digest(json(List.of(a.tenantId(), a.spaceId(), search, sort)));
         String cursor = query.getOrDefault("cursor", "");
         if (!cursor.isEmpty()) {
             JsonNode value;

@@ -239,6 +239,22 @@ class OfficialRunExportTest {
     }
 
     @Test
+    void builderSharesTheValidatedReplyOnlyAndKeepsItsRealRun() {
+        var events = turn("需求 13812345678", "private raw proposal", "session.status_idle");
+        var window = BuilderObservation.projection(events, "需要接入哪些系统？");
+        assertFalse(window.toString().contains("private"));
+        var ordered = new java.util.ArrayList<JsonNode>();
+        window.forEach(ordered::add);
+        var result = ObservedTurn.preview(ConfigurationStore.JSON.createObjectNode(), ordered, ordered.get(1),
+                ordered.get(4), true, true);
+        assertEquals("需求 [REDACTED]", result.path("query").asText());
+        assertEquals("需要接入哪些系统？", result.path("reply").asText());
+        var metadata = BuilderObservation.projection(events, null);
+        assertFalse(metadata.toString().contains("需求"));
+        assertFalse(metadata.toString().contains("private"));
+    }
+
+    @Test
     void signsOnlyRedactedDebugTurnsFromTheSameGatewayWindow() throws Exception {
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         var requests = new LinkedBlockingQueue<Received>();
@@ -292,6 +308,27 @@ class OfficialRunExportTest {
                     assertFalse(span.toString().contains("private"));
                 }
                 assertEquals(List.of("0", "6", "12", "18"), List.copyOf(cursors));
+                // Exercise the actual signed envelope, including the metadata-only children.
+                var conversation = turn("新提问", "新回复", "session.status_idle");
+                for (String type : List.of("span.model_request_start", "span.model_request_end")) {
+                    var call = (ObjectNode) conversation.get(1).deepCopy();
+                    call.put("type", type);
+                    ((ObjectNode) call.get("payload")).put("request_id", "decision").put("purpose", "route")
+                            .putObject("debugDetails").put("request", "private");
+                    conversation.insert(type.endsWith("start") ? 2 : 3, call);
+                }
+                for (int i = 0; i < conversation.size(); i++) ((ObjectNode) conversation.get(i)).put("seq", i + 1);
+                exporter.observe(OWNER, link, conversation, true);
+                var batch = requests.poll(5, TimeUnit.SECONDS);
+                assertNotNull(batch);
+                assertEquals(List.of(access.signIngest("tenant", "space", batch.bytes())), batch.signatures());
+                var spans = ConfigurationStore.JSON.readTree(batch.bytes()).path("spans");
+                assertEquals(2, spans.size());
+                assertEquals("新提问", spans.at("/0/turn_preview/query").asText());
+                assertEquals("新回复", spans.at("/0/turn_preview/reply").asText());
+                assertEquals("选择智能体", spans.at("/1/name").asText());
+                assertEquals(spans.at("/0/span_id"), spans.at("/1/parent_span_id"));
+                assertFalse(spans.toString().contains("private"));
                 // Non-debug channels may not opt in through an event, link or the presence of a key.
                 exporter.observe(OWNER, link.deepCopy().put("debug", true),
                         turn("private question", "private answer", "session.status_idle"), false);

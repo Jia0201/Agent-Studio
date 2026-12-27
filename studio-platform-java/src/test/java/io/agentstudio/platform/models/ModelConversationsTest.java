@@ -445,6 +445,23 @@ class ModelConversationsTest {
     }
 
     @Test
+    void plainAndLegacyPromptsCanBeUsedAcrossScenesWithoutLosingPlaceholders() throws Exception {
+        String text = "保留 {{order}} 和 {{unknown}}";
+        var plain = resources.prompt(actor, null, node(Map.of("name", "通用模板", "content", text)));
+        assertTrue(plain.path("variables").isEmpty());
+        var legacy = resources.prompt(actor, null, node(Map.of(
+                "name", "旧模板", "content", text, "supportedOperations", List.of("image"))));
+        for (var prompt : List.of(plain, legacy)) {
+            var submission = (com.fasterxml.jackson.databind.node.ObjectNode) input(false);
+            submission.put("input", text);
+            submission.set("promptTemplate", node(Map.of(
+                    "templateId", prompt.path("id").asText(), "templateVersion", 1)));
+            var run = models.submit(actor, submission).get(0);
+            assertEquals(text, done(run.path("id").asText()).path("snapshot").path("renderedPrompt").asText());
+        }
+    }
+
+    @Test
     void templateAndExperimentReplayUseFrozenVersions() throws Exception {
         var prompt =
                 resources.prompt(

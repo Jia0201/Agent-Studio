@@ -10,6 +10,7 @@ import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.identity.WorkspaceScope;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 import io.agentstudio.platform.resources.Resources;
+import io.agentstudio.platform.resources.SessionFiles;
 import io.agentstudio.platform.transport.HttpApi;
 import io.agentstudio.platform.validation.RequestFields;
 
@@ -17,11 +18,11 @@ import java.util.*;
 
 public final class MobileExperienceApi {
     public final MobileHomes homes;
-    public final PublishedExecution execution;
+    private final PublishedExecution published;
 
-    public MobileExperienceApi(Resources resources, PublishedExecution execution) {
+    public MobileExperienceApi(Resources resources, PublishedExecution published) {
         homes = new MobileHomes(resources);
-        this.execution = execution;
+        this.published = published;
     }
 
     public HttpApi.Result directory(WorkspaceScope scope, Map<String, String> query) throws Exception {
@@ -86,20 +87,36 @@ public final class MobileExperienceApi {
             }
             if (p.length == 6 && p[4].equals("sessions") && method.equals("GET")) {
                 var b = binding(a, home, RequestFields.uuid(p[5]));
-                runtime();
                 return HttpApi.ok(
                         Map.of(
                                 "presentation",
                                 b.path("presentation"),
                                 "runs",
-                                execution.runs(a, b.path("applicationId").asText(), p[5])));
+                                runtime().runs(a, b.path("applicationId").asText(), p[5])));
             }
         }
         return null;
     }
 
-    void runtime() {
-        if (execution == null) throw fail(503, "AGENT_RUNTIME_UNAVAILABLE");
+    PublishedExecution runtime() {
+        if (published == null || !published.executionGateway())
+            throw fail(503, "AGENT_RUNTIME_UNAVAILABLE");
+        return published;
+    }
+
+    SessionFiles sessionFiles() {
+        return published == null ? null : published.sessionFiles();
+    }
+
+    SessionFiles currentFiles(Accounts.Actor actor, String app) throws Exception {
+        return published != null && published.executionGateway()
+                ? published.currentFiles(actor, app, false) : null;
+    }
+
+    // Historical downloads only need a local ownership check, independent of today's transport.
+    void authorizeDownload(Accounts.Actor actor, String app, String session) throws Exception {
+        if (published == null) throw fail(503, "AGENT_RUNTIME_UNAVAILABLE");
+        published.session(actor, app, session);
     }
 
     JsonNode binding(Accounts.Actor a, String home, String session) throws Exception {
@@ -121,7 +138,7 @@ public final class MobileExperienceApi {
             JsonNode input,
             JsonNode expectedPresentation)
             throws Exception {
-        runtime();
+        var execution = runtime();
         if (key == null || !key.matches("[A-Za-z0-9_-]{1,64}"))
             throw fail(400, "IDEMPOTENCY_KEY_REQUIRED");
         fields(input, "input", "sessionId", "applicationId", "fileAccess", "attachments");
@@ -154,10 +171,7 @@ public final class MobileExperienceApi {
                                                 home,
                                                 p.path("revisionPinned").asLong(),
                                                 false);
-                                // The one-use H5 ticket binds what was shown. Check under
-                                // homes.once's tenant
-                                // transaction lock, before creating a session binding; publish uses
-                                // the same lock.
+                                // Check the displayed version under the same tenant lock used for publishing.
                                 if (expectedPresentation != null
                                         && (!expectedPresentation
                                                         .path("homeId")

@@ -25,8 +25,10 @@ final class ChannelFileFixture {
     // The send fixture speaks the old native protocol. The download fixture represents a
     // persisted execution-mode session and must verify it without contacting any runtime.
     static ExecutionLinks downloads(Resources resources, ConfigurationStore store) {
-        var gateway = new OfficialServiceClient(URI.create("http://127.0.0.1:1"), "test",
-                ConfigurationStore.JSON.createArrayNode(), 1, new ServiceOrigins(Map.of()));
+        var origin = URI.create("http://127.0.0.1:1");
+        var gateway = new OfficialServiceClient(origin, "test",
+                ConfigurationStore.JSON.createArrayNode(), 1, new ServiceOrigins(Map.of()))
+                .runtime(origin, UUID.randomUUID().toString()).eventPort(1);
         return new ExecutionLinks(resources.db.source, store,
                 new DefinitionCompiler(ConfigurationStore.JSON.createObjectNode(), resources), gateway);
     }

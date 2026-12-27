@@ -2,144 +2,16 @@ package io.agentstudio.platform.identity;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.fasterxml.jackson.databind.JsonNode;
-
-import io.agentstudio.platform.applications.AgentApiKeys;
-import io.agentstudio.platform.context.WorkspacePrincipal;
-import io.agentstudio.platform.fixtures.ProjectionFixture;
-import io.agentstudio.platform.http.PlatformServer;
-import io.agentstudio.platform.http.WorkbenchFixture;
-import io.agentstudio.platform.persistence.ConfigurationApiTest;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 import io.agentstudio.platform.persistence.Jdbc;
-import io.agentstudio.platform.persistence.PlatformSchema;
-import io.agentstudio.platform.resources.Resources;
 
-import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.*;
 
 import java.net.*;
 import java.net.http.*;
 import java.util.*;
 
-public class AccountsApiTest {
-    static final String PASSWORD = "Controlled-password-2026";
-    Jdbc db;
-    Accounts accounts;
-    Resources resources;
-    PlatformServer server;
-    Map<String, String> admin;
-    HttpClient client;
-    CookieManager cookies;
-
-    @BeforeEach
-    void start() throws Exception {
-        var ds = new JdbcDataSource();
-        ds.setURL("jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL;DB_CLOSE_DELAY=-1");
-        db = new Jdbc(ds, PlatformSchema.CURRENT);
-        db.read(
-                c -> {
-                    ProjectionFixture.install(c);
-                    return null;
-                });
-        accounts = new Accounts(db, true);
-        resources = new Resources(db, new byte[32], Set.of("http://127.0.0.1:18107/v1"));
-        admin = accounts.bootstrap("19900000001", PASSWORD, "测试管理员");
-        var accountApi =
-                new WorkbenchFixture(accounts, resources, Set.of("http://127.0.0.1:5180"), false);
-        var blobs = new java.util.concurrent.ConcurrentHashMap<String, byte[]>();
-        accountApi.assets =
-                new AccountAssets(
-                        accounts,
-                        new AccountAssets.Blobs() {
-                            public void put(String k, byte[] v) {
-                                blobs.put(k, v);
-                            }
-
-                            public byte[] get(String k) {
-                                return blobs.get(k);
-                            }
-                        });
-        server =
-                new PlatformServer(
-                        0,
-                        new ConfigurationStore(ds, db.schema),
-                        Map.of(),
-                        null,
-                        accountApi.build());
-        server.start();
-        resetClient();
-        login("19900000001", PASSWORD);
-    }
-
-    @AfterEach
-    void stop() {
-        if (server != null) server.close();
-    }
-
-    void resetClient() {
-        cookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
-        client = HttpClient.newBuilder().cookieHandler(cookies).build();
-    }
-
-    HttpResponse<String> call(String method, String path, Object body) throws Exception {
-        return call(method, path, body, true, null);
-    }
-
-    HttpResponse<String> call(String method, String path, Object body, boolean csrf, String key)
-            throws Exception {
-        var b =
-                HttpRequest.newBuilder(
-                        URI.create("http://127.0.0.1:" + server.port() + "/api" + path));
-        if (csrf) b.header("Origin", "http://127.0.0.1:5180").header("X-Studio-Request", "1");
-        if (key != null) b.header("Idempotency-Key", key);
-        if (body != null) b.header("Content-Type", "application/json");
-        b.method(
-                method,
-                body == null
-                        ? HttpRequest.BodyPublishers.noBody()
-                        : HttpRequest.BodyPublishers.ofString(Jdbc.json(body)));
-        return client.send(b.build(), HttpResponse.BodyHandlers.ofString());
-    }
-
-    JsonNode json(HttpResponse<String> r) {
-        try {
-            return ConfigurationStore.JSON.readTree(r.body());
-        } catch (Exception e) {
-            throw new AssertionError(r.body());
-        }
-    }
-
-    JsonNode ok(HttpResponse<String> r) {
-        assertTrue(r.statusCode() >= 200 && r.statusCode() < 300, r.statusCode() + " " + r.body());
-        return json(r);
-    }
-
-    void login(String phone, String password) throws Exception {
-        var captcha = ok(call("GET", "/auth/captcha", null));
-        ok(
-                call(
-                        "POST",
-                        "/auth/login/password",
-                        Map.of(
-                                "phone",
-                                phone,
-                                "password",
-                                password,
-                                "challengeId",
-                                captcha.path("challengeId").asText(),
-                                "captcha",
-                                "T3ST")));
-    }
-
-    String session() {
-        return cookies.getCookieStore().getCookies().stream()
-                .filter(c -> c.getName().equals("studio_session"))
-                .findFirst()
-                .orElseThrow()
-                .getValue();
-    }
-
+public class AccountsApiTest extends AccountHttpFixture {
     @Test
     void argon2MatchesActualLegacyNodeHashAndRejectsMalformedParameters() {
         assertTrue(
@@ -494,6 +366,11 @@ public class AccountsApiTest {
         var prompt = ok(call("POST", "/prompt-templates", input));
         String id = prompt.path("id").asText();
         assertEquals("name", prompt.path("variables").get(0).path("name").asText());
+        var universal = ok(call("POST", "/prompt-templates",
+                Map.of("name", "通用模板", "description", "", "content", "文字 {{name}}")));
+        assertTrue(universal.path("variables").isEmpty());
+        var shared = ok(call("GET", "/prompt-templates?operation=video&category=legacy", null));
+        assertEquals(2, shared.path("items").size());
         ok(
                 call(
                         "PATCH",
@@ -513,9 +390,30 @@ public class AccountsApiTest {
                         .size());
         ok(call("POST", "/admin/members", Map.of("phone", "19900000002", "password", PASSWORD)));
         resetClient();
+        String sharedPath = "/prompt-templates/" + universal.path("id").asText();
+        assertEquals(401, call("DELETE", sharedPath, null).statusCode());
         login("19900000002", PASSWORD);
-        assertEquals(200, call("GET", "/prompt-templates/" + id, null).statusCode());
-        assertEquals(403, call("DELETE", "/prompt-templates/" + id, null).statusCode());
+        var member = ok(call("GET", "/auth/me", null));
+        assertFalse(ok(call("GET", sharedPath, null)).path("canEdit").asBoolean(true));
+        assertEquals(403, call("PATCH", sharedPath,
+                Map.of("expectedVersion", 1, "content", "无权编辑")).statusCode());
+        assertEquals(403, call("DELETE", sharedPath, null, false, null).statusCode());
+        assertTrue(ok(call("DELETE", sharedPath, null)).path("ok").asBoolean());
+        assertEquals(404, call("GET", sharedPath, null).statusCode());
+        assertEquals(404, call("DELETE", sharedPath, null).statusCode());
+        var remaining = ok(call("GET", "/prompt-templates", null)).path("items");
+        assertEquals(1, remaining.size());
+        assertEquals(id, remaining.get(0).path("id").asText());
+        db.read(c -> {
+            String deletedId = universal.path("id").asText();
+            assertEquals(1, Jdbc.rows(c, "SELECT id FROM studio_res_version_view WHERE resource_id=?",
+                    deletedId).size());
+            var events = Jdbc.rows(c, "SELECT user_id FROM studio_iam_audit_view"
+                    + " WHERE action='prompt.deleted' AND target_id=?", deletedId);
+            assertEquals(1, events.size());
+            assertEquals(member.path("userId").asText(), Jdbc.text(events.get(0), "user_id"));
+            return null;
+        });
         var space =
                 ok(
                         call(
@@ -526,6 +424,11 @@ public class AccountsApiTest {
                                 "private-space"));
         ok(call("POST", "/me/context", Map.of("workspaceId", space.path("id").asText())));
         assertEquals(404, call("GET", "/prompt-templates/" + id, null).statusCode());
+        assertEquals(404, call("DELETE", "/prompt-templates/" + id, null).statusCode());
+        resetClient();
+        login("19900000001", PASSWORD);
+        assertEquals(200, call("GET", "/prompt-templates/" + id, null).statusCode());
+        assertEquals(404, call("GET", sharedPath, null).statusCode());
     }
 
     @Test
@@ -731,90 +634,6 @@ public class AccountsApiTest {
         assertTrue(last.path("nextCursor").isNull());
         assertEquals(400, call("GET", "/prompt-templates?limit=101", null).statusCode());
         assertTrue(ok(call("GET", "/prompt-templates?search=%25", null)).path("items").isEmpty());
-    }
-
-    @Test
-    void apiKeysAreHashedScopedRevocableAndDoNotGrantAdministration() throws Exception {
-        var actor = accounts.authenticate(session());
-        var application =
-                new ConfigurationStore(db.source, db.schema)
-                        .save(
-                                new WorkspacePrincipal(
-                                        actor.tenantId(), actor.spaceId(), actor.userId()),
-                                null,
-                                null,
-                                "key-application",
-                                ConfigurationStore.JSON.readTree(ConfigurationApiTest.DEFINITION));
-        String app = application.path("id").asText();
-        assertEquals(
-                app,
-                ok(call("GET", "/agent-api-keys/options", null))
-                        .path("items")
-                        .get(0)
-                        .path("id")
-                        .asText());
-        var created =
-                ok(
-                        call(
-                                "POST",
-                                "/agent-api-keys",
-                                Map.of(
-                                        "name",
-                                        "网页调用",
-                                        "applicationIds",
-                                        List.of(app),
-                                        "expiresInDays",
-                                        30)));
-        String secret = created.path("secret").asText(), id = created.path("id").asText();
-        assertFalse(created.has("secretHash"));
-        assertEquals("••••", created.path("mask").asText());
-        var keys = new AgentApiKeys(resources);
-        assertEquals(actor.userId(), keys.authorize(secret, actor.spaceId(), app).userId());
-        assertThrows(
-                ConfigurationStore.Failure.class,
-                () -> keys.authorize(secret, actor.spaceId(), "foreign-agent"));
-        assertThrows(
-                ConfigurationStore.Failure.class,
-                () -> keys.authorize(secret, "foreign-space", app));
-        var listed = call("GET", "/agent-api-keys", null);
-        assertFalse(listed.body().contains(secret));
-        assertFalse(listed.body().contains("secretHash"));
-        assertFalse(
-                db.read(
-                                c ->
-                                        Jdbc.rows(
-                                                c,
-                                                "SELECT body_json FROM studio_res_version_view"
-                                                        + " WHERE resource_id=?",
-                                                id))
-                        .toString()
-                        .contains(secret.substring(42)));
-        ok(call("POST", "/admin/members", Map.of("phone", "19900000002", "password", PASSWORD)));
-        var ownerClient = client;
-        var ownerCookies = cookies;
-        resetClient();
-        login("19900000002", PASSWORD);
-        assertTrue(ok(call("GET", "/agent-api-keys", null)).path("items").isEmpty());
-        assertEquals(404, call("DELETE", "/agent-api-keys/" + id, null).statusCode());
-        assertEquals(
-                404,
-                call(
-                                "POST",
-                                "/agent-api-keys",
-                                Map.of(
-                                        "name",
-                                        "越权",
-                                        "applicationIds",
-                                        List.of(app),
-                                        "expiresInDays",
-                                        30))
-                        .statusCode());
-        client = ownerClient;
-        cookies = ownerCookies;
-        ok(call("DELETE", "/agent-api-keys/" + id, null));
-        assertThrows(
-                ConfigurationStore.Failure.class,
-                () -> keys.authorize(secret, actor.spaceId(), app));
     }
 
     @Test

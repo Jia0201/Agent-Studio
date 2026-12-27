@@ -11,9 +11,11 @@ import io.agentstudio.platform.models.CredentialProbe;
 import io.agentstudio.platform.models.ProviderCatalog;
 import io.agentstudio.platform.resources.PromptListing;
 import io.agentstudio.platform.resources.Resources;
+import io.agentstudio.platform.resources.ToolWorkspaceApi;
 import io.agentstudio.platform.transport.HttpApi;
 import io.agentstudio.platform.transport.HttpApi.Result;
 
+import java.util.List;
 import java.util.Map;
 
 public record ResourceRoutes(Accounts accounts, Resources resources) {
@@ -21,15 +23,10 @@ public record ResourceRoutes(Accounts accounts, Resources resources) {
             HttpExchange x, Accounts.Actor a, String path, String[] p, Map<String, String> query)
             throws Exception {
         String method = x.getRequestMethod();
-        if (path.equals("/agent-api-keys")) {
-            var keys = new AgentApiKeys(resources);
-            if (method.equals("GET")) return ok(keys.list(a));
-            if (method.equals("POST")) return new Result(201, keys.create(a, HttpApi.body(x)));
-        }
-        if (path.equals("/agent-api-keys/options") && method.equals("GET"))
-            return ok(new AgentApiKeys(resources).options(a));
-        if (p.length == 3 && p[1].equals("agent-api-keys") && method.equals("DELETE"))
-            return ok(new AgentApiKeys(resources).revoke(a, p[2]));
+        if (path.equals("/studio/tools") || path.startsWith("/studio/tools/"))
+            return new ToolWorkspaceApi(resources).handle(x, a, query);
+        if (p.length >= 2 && p[1].equals("agent-api-keys"))
+            return apiKeys(x, a, path, p, query);
         if (path.equals("/provider-catalog") && method.equals("GET"))
             return ok(new ProviderCatalog(resources).cards());
         if (p.length == 4 && p[1].equals("provider-catalog") && method.equals("POST")) {
@@ -93,5 +90,40 @@ public record ResourceRoutes(Accounts accounts, Resources resources) {
         }
 
         return null;
+    }
+
+    private Result apiKeys(HttpExchange x, Accounts.Actor actor, String path, String[] parts,
+            Map<String, String> query) throws Exception {
+        x.getResponseHeaders().set("Cache-Control", "private, no-store");
+        var keys = new AgentApiKeys(resources);
+        String method = x.getRequestMethod();
+        if ("GET".equals(method)) {
+            if (path.equals("/agent-api-keys")) return ok(keys.list(actor, query));
+            if (path.equals("/agent-api-keys/options")) return ok(keys.options(actor, query));
+            if (parts.length == 4 && parts[2].equals("requests"))
+                return ok(keys.receipt(actor, parts[3], query));
+            if (!query.isEmpty()) throw fail(400, "INVALID_QUERY");
+            if (parts.length == 3) return ok(keys.get(actor, parts[2]));
+            return null;
+        }
+        if (!query.isEmpty()) throw fail(400, "INVALID_QUERY");
+        if ("POST".equals(method) && path.equals("/agent-api-keys")) {
+            var response = keys.create(actor, requestKey(x), HttpApi.body(x, 16384));
+            return new Result(response.has("secret") ? 201 : 200, response);
+        }
+        if ("PUT".equals(method) && parts.length == 3)
+            return ok(keys.update(actor, parts[2], requestKey(x), HttpApi.body(x, 16384)));
+        if ("PUT".equals(method) && parts.length == 4 && parts[3].equals("rate-limit"))
+            return ok(keys.updateRate(actor, parts[2], requestKey(x), HttpApi.body(x, 1024)));
+        if ("DELETE".equals(method) && parts.length == 4 && parts[3].equals("record"))
+            return ok(keys.delete(actor, parts[2]));
+        if ("DELETE".equals(method) && parts.length == 3) return ok(keys.revoke(actor, parts[2]));
+        return null;
+    }
+
+    private static String requestKey(HttpExchange x) {
+        var values = x.getRequestHeaders().getOrDefault("Idempotency-Key", List.of());
+        if (values.size() != 1) throw fail(400, "IDEMPOTENCY_KEY_REQUIRED");
+        return values.get(0);
     }
 }

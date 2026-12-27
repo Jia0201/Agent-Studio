@@ -9,7 +9,9 @@ import com.sun.net.httpserver.HttpExchange;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.identity.Passwords;
 import io.agentstudio.platform.persistence.ConfigurationStore;
+import io.agentstudio.platform.persistence.ExperienceCredentials;
 import io.agentstudio.platform.persistence.Jdbc;
+import io.agentstudio.platform.resources.AgentIconsApi;
 import io.agentstudio.platform.resources.Resources;
 import io.agentstudio.platform.transport.HttpApi;
 import io.agentstudio.platform.validation.RequestFields;
@@ -22,19 +24,30 @@ import java.time.Instant;
 import java.util.*;
 
 /**
- * One-use bootstrap tickets and consumption-only mobile credentials. No management/Debug routes.
+ * Direct access for a published homepage preview. No management/Debug routes.
  */
 public final class MobileChannelApi {
-    static final String TICKET = "mobile-bootstrap", ACCESS = "mobile-access";
+    static final String ACCESS = "mobile-access";
     final Resources resources;
     final MobileExperienceApi experience;
     final Set<String> parentOrigins, audienceOrigins;
+    private final AgentIconsApi icons;
 
     public MobileChannelApi(
             Resources resources,
             MobileExperienceApi experience,
             Set<String> parentOrigins,
             Set<String> audienceOrigins) {
+        this(resources, experience, parentOrigins, audienceOrigins, null);
+    }
+
+    public MobileChannelApi(
+            Resources resources,
+            MobileExperienceApi experience,
+            Set<String> parentOrigins,
+            Set<String> audienceOrigins,
+            AgentIconsApi icons) {
+        this.icons = icons;
         this.resources = resources;
         this.experience = experience;
         this.parentOrigins = origins(parentOrigins);
@@ -73,38 +86,28 @@ public final class MobileChannelApi {
     private Accounts.Actor parent(Connection c, JsonNode claims) throws Exception {
         long now = System.currentTimeMillis();
         String hash = claims.path("parentSessionHash").asText();
-        var login =
-                one(
-                        c,
-                        "SELECT token_hash,user_id,space_id,expires_at,last_seen,revoked FROM"
-                            + " studio_auth_session_view WHERE token_hash=? AND revoked=FALSE AND"
-                            + " expires_at>? AND last_seen>?",
-                        hash,
-                        now,
-                        now - 1800000);
-        if (login == null
-                || !text(login, "user_id").equals(claims.path("userId").asText())
-                || !text(login, "space_id").equals(claims.path("spaceId").asText()))
-            throw fail(401, "MOBILE_PARENT_SESSION_EXPIRED");
-        var context =
-                one(
-                        c,
-                        Accounts.CONTEXT + " AND u.id=? AND s.id=?",
-                        text(login, "user_id"),
-                        text(login, "space_id"));
-        if (context == null || !text(context, "tenant_id").equals(claims.path("tenantId").asText()))
+        var context = one(c, Accounts.SESSION_CONTEXT + " AND u.id=? AND s.id=? AND t.id=?",
+                hash, now, now - Accounts.SESSION_IDLE_MS, claims.path("userId").asText(),
+                claims.path("spaceId").asText(), claims.path("tenantId").asText());
+        if (context == null) {
+            // Distinguish revoked login from removed membership only on the error path.
+            if (one(c, """
+                    SELECT 1 FROM studio_auth_session_view WHERE token_hash=? AND user_id=? AND space_id=?
+                      AND revoked=FALSE AND expires_at>? AND last_seen>?
+                    """, hash, claims.path("userId").asText(), claims.path("spaceId").asText(),
+                    now, now - Accounts.SESSION_IDLE_MS) == null)
+                throw fail(401, "MOBILE_PARENT_SESSION_EXPIRED");
             throw fail(403, "WORKSPACE_FORBIDDEN");
+        }
         return Accounts.actor(context, hash);
     }
 
-    JsonNode issue(Accounts.Actor actor, String origin, String requestHeader, JsonNode body)
+    JsonNode previewAccess(Accounts.Actor actor, String origin, String requestHeader, JsonNode body)
             throws Exception {
         mutation(origin, requestHeader, parentOrigins);
-        fields(body, "homeId", "applicationId", "audienceOrigin", "nonce");
-        String audience = required(body, "audienceOrigin", 500),
-                nonce = required(body, "nonce", 128);
+        fields(body, "homeId", "applicationId", "audienceOrigin");
+        String audience = required(body, "audienceOrigin", 500);
         if (!audienceOrigins.contains(audience)) throw fail(403, "MOBILE_AUDIENCE_DENIED");
-        if (!nonce.matches("[A-Za-z0-9_-]{16,128}")) throw fail(400, "INVALID_MOBILE_NONCE");
         String home = RequestFields.uuid(required(body, "homeId", 64));
         var presentation = (ObjectNode) experience.homes.presentation(actor, home).deepCopy();
         String fixed = presentation.path("applicationId").asText("");
@@ -115,7 +118,7 @@ public final class MobileChannelApi {
         if (app.isBlank()) throw fail(400, "APPLICATION_REQUIRED");
         if (!fixed.isBlank() && !fixed.equals(app)) throw fail(403, "MOBILE_APPLICATION_MISMATCH");
         String token = Passwords.token(), hash = Passwords.digest(token);
-        long expires = System.currentTimeMillis() + 60000;
+        long expires = System.currentTimeMillis() + 900_000;
         ObjectNode claims =
                 ConfigurationStore.JSON
                         .createObjectNode()
@@ -127,42 +130,26 @@ public final class MobileChannelApi {
                         .put("homeId", home)
                         .put("applicationId", app)
                         .put("audienceOrigin", audience)
-                        .put("nonce", nonce)
-                        .put("expiresAt", expires)
-                        .put("consumed", false);
-        resources.db.tx(
-                c -> {
-                    var fresh = parent(c, claims);
-                    if (one(
-                                    c,
-                                    "SELECT agent_id FROM studio_agent_app_view WHERE agent_id=? AND"
-                                            + " tenant_id=? AND workspace_id=? AND created_by=?",
-                                    app,
-                                    fresh.tenantId(),
-                                    fresh.spaceId(),
-                                    fresh.userId())
-                            == null) throw fail(404, "AGENT_NOT_FOUND");
-                    var pointer =
-                            one(
-                                    c,
-                                    "SELECT id FROM studio_agent_deployment_view WHERE agent_id=? AND"
-                                            + " tenant_id=? AND space_id=? AND user_id=?",
-                                    app,
-                                    fresh.tenantId(),
-                                    fresh.spaceId(),
-                                    fresh.userId());
-                    if (pointer == null) throw fail(409, "AGENT_NOT_PUBLISHED");
-                    presentation.put("applicationId", app).put("deploymentId", text(pointer, "id"));
-                    claims.set("presentation", presentation);
-                    insert(c, fresh, TICKET, identifier(TICKET, hash), claims);
-                    return null;
-                });
-        return ConfigurationStore.JSON
-                .createObjectNode()
-                .put("ticket", token)
+                        .put("expiresAt", expires);
+        resources.db.tx(c -> {
+            var fresh = parent(c, claims);
+            var pointer = one(c, """
+                    SELECT d.id FROM studio_agent_app_view a
+                      LEFT JOIN studio_agent_deployment_view d ON d.agent_id=a.agent_id
+                       AND d.tenant_id=a.tenant_id AND d.space_id=a.workspace_id AND d.user_id=a.created_by
+                     WHERE a.agent_id=? AND a.tenant_id=? AND a.workspace_id=? AND a.created_by=?
+                    """, app, fresh.tenantId(), fresh.spaceId(), fresh.userId());
+            if (pointer == null) throw fail(404, "AGENT_NOT_FOUND");
+            if (pointer.get("id") == null) throw fail(409, "AGENT_NOT_PUBLISHED");
+            presentation.put("applicationId", app).put("deploymentId", text(pointer, "id"));
+            claims.set("presentation", presentation);
+            insert(c, fresh, ACCESS, identifier(ACCESS, hash), claims);
+            audit(c, fresh, "mobile.preview.opened", home);
+            return null;
+        });
+        return ConfigurationStore.JSON.createObjectNode().put("accessToken", token)
                 .put("expiresAt", Instant.ofEpochMilli(expires).toString())
-                .put("audienceOrigin", audience)
-                .put("nonce", nonce);
+                .set("presentation", presentation);
     }
 
     private void insert(Connection c, Accounts.Actor actor, String kind, String id, JsonNode body)
@@ -185,31 +172,14 @@ public final class MobileChannelApi {
         resources.writeVersion(c, actor.userId(), kind, version, id, 1, json(body), now);
     }
 
-    private JsonNode lookup(Connection c, String kind, String raw, boolean lock) throws Exception {
+    private JsonNode lookup(Connection c, String raw) throws Exception {
         if (raw == null || !raw.matches("[a-f0-9]{64}"))
             throw fail(401, "MOBILE_CREDENTIAL_INVALID");
-        String hash = Passwords.digest(raw), id = identifier(kind, hash);
-        // Lock the authority row first. A joined locking read can resume after a competing
-        // exchange with the new revision but an obsolete joined version (or no joined row).
-        var row =
-                one(
-                        c,
-                        "SELECT tenant_id,space_id,owner_id,revision FROM studio_res_item_view WHERE"
-                                + " id=? AND kind=? AND deleted=FALSE"
-                                + (lock ? " FOR UPDATE" : ""),
-                        id,
-                        kind);
+        String hash = Passwords.digest(raw);
+        var row = ExperienceCredentials.current(
+                c, identifier(ACCESS, hash), ACCESS);
         if (row == null) throw fail(401, "MOBILE_CREDENTIAL_INVALID");
-        var version =
-                one(
-                        c,
-                        "SELECT body_json FROM studio_res_version_view WHERE resource_id=? AND"
-                                + " revision=?"
-                                + (lock ? " FOR UPDATE" : ""),
-                        id,
-                        number(row, "revision"));
-        if (version == null) throw fail(401, "MOBILE_CREDENTIAL_INVALID");
-        var claims = ConfigurationStore.JSON.readTree(text(version, "body_json"));
+        var claims = ConfigurationStore.JSON.readTree(text(row, "body_json"));
         if (!equal(hash, claims.path("tokenHash").asText())
                 || !text(row, "tenant_id").equals(claims.path("tenantId").asText())
                 || !text(row, "space_id").equals(claims.path("spaceId").asText())
@@ -217,57 +187,6 @@ public final class MobileChannelApi {
                 || claims.path("expiresAt").asLong() <= System.currentTimeMillis())
             throw fail(401, "MOBILE_CREDENTIAL_EXPIRED");
         return claims;
-    }
-
-    JsonNode exchange(String origin, String requestHeader, JsonNode body) throws Exception {
-        mutation(origin, requestHeader, audienceOrigins);
-        fields(body, "ticket", "nonce");
-        String ticket = required(body, "ticket", 64), nonce = required(body, "nonce", 128);
-        String access = Passwords.token(), hash = Passwords.digest(access);
-        long expires = System.currentTimeMillis() + 900000;
-        var result =
-                resources.db.tx(
-                        c -> {
-                            var claims = (ObjectNode) lookup(c, TICKET, ticket, true);
-                            if (!claims.path("audienceOrigin").asText().equals(origin)
-                                    || !equal(claims.path("nonce").asText(), nonce))
-                                throw fail(403, "MOBILE_TICKET_BINDING_MISMATCH");
-                            if (claims.path("consumed").asBoolean())
-                                throw fail(409, "MOBILE_TICKET_CONSUMED");
-                            var actor = parent(c, claims);
-                            var consumed = claims.deepCopy();
-                            consumed.put("consumed", true);
-                            String ticketId = identifier(TICKET, Passwords.digest(ticket));
-                            if (update(
-                                            c,
-                                            "UPDATE studio_res_item_view SET revision=2 WHERE id=?"
-                                                    + " AND revision=1",
-                                            ticketId)
-                                    != 1) throw fail(409, "MOBILE_TICKET_CONSUMED");
-                            resources.writeVersion(
-                                    c,
-                                    actor.userId(),
-                                    TICKET,
-                                    Jdbc.id(),
-                                    ticketId,
-                                    2,
-                                    json(consumed),
-                                    System.currentTimeMillis());
-                            audit(c, actor, "mobile.ticket.exchanged", ticketId);
-                            var tokenClaims = claims.deepCopy();
-                            tokenClaims.remove("consumed");
-                            tokenClaims.remove("nonce");
-                            tokenClaims.put("tokenHash", hash).put("expiresAt", expires);
-                            insert(c, actor, ACCESS, identifier(ACCESS, hash), tokenClaims);
-                            return tokenClaims.path("presentation");
-                        });
-        var response =
-                ConfigurationStore.JSON
-                        .createObjectNode()
-                        .put("accessToken", access)
-                        .put("expiresAt", Instant.ofEpochMilli(expires).toString());
-        response.set("presentation", result);
-        return response;
     }
 
     record Consumer(Accounts.Actor actor, JsonNode claims) {}
@@ -280,7 +199,7 @@ public final class MobileChannelApi {
             mutation(origin, requestHeader, audienceOrigins);
         return resources.db.read(
                 c -> {
-                    var claims = lookup(c, ACCESS, authorization.substring(7), false);
+                    var claims = lookup(c, authorization.substring(7));
                     String audience = claims.path("audienceOrigin").asText();
                     if (!audienceOrigins.contains(audience)
                             || origin != null && !origin.equals(audience))
@@ -290,11 +209,11 @@ public final class MobileChannelApi {
     }
 
     public HttpApi.Result bootstrap(HttpExchange x, Accounts.Actor actor) throws Exception {
-        if (!x.getRequestURI().getPath().equals("/api/mobile/bootstrap-tickets")) return null;
+        if (!x.getRequestURI().getPath().equals("/api/mobile/preview-access")) return null;
         if (!x.getRequestMethod().equals("POST")) throw fail(405, "METHOD_NOT_ALLOWED");
         x.getResponseHeaders().set("Cache-Control", "no-store");
         return HttpApi.ok(
-                issue(
+                previewAccess(
                         actor,
                         x.getRequestHeaders().getFirst("Origin"),
                         x.getRequestHeaders().getFirst("X-Studio-Request"),
@@ -311,23 +230,29 @@ public final class MobileChannelApi {
         x.getResponseHeaders().set("Cache-Control", "no-store");
         String origin = x.getRequestHeaders().getFirst("Origin"),
                 header = x.getRequestHeaders().getFirst("X-Studio-Request");
-        if (path.equals("/api/mobile/channel/exchange") && method.equals("POST"))
-            return HttpApi.ok(exchange(origin, header, HttpApi.body(x)));
         var consumer =
                 authenticate(
                         x.getRequestHeaders().getFirst("Authorization"), origin, method, header);
         var a = consumer.actor();
         var claims = consumer.claims();
+        var icon =
+                ChannelIcons.handle(
+                        x,
+                        "/api/mobile/channel",
+                        icons,
+                        a,
+                        claims.path("presentation"),
+                        session -> bound(consumer, RequestFields.uuid(session)).path("presentation"));
+        if (icon != null) return icon;
         String home = claims.path("homeId").asText(), app = claims.path("applicationId").asText();
         var files = ChannelFiles.handle(
                 x, "/api/mobile/channel",
-                experience.execution == null ? null : experience.execution.sessionFiles(),
-                () -> experience.execution.currentFiles(a, app, false),
+                experience.sessionFiles(),
+                () -> experience.currentFiles(a, app),
                 a.principal(),
                 session -> {
                     bound(consumer, session);
-                    experience.runtime();
-                    experience.execution.session(a, app, session);
+                    experience.authorizeDownload(a, app, session);
                 });
         if (files != null) return files;
         if (path.equals("/api/mobile/channel/presentation") && method.equals("GET"))
@@ -366,7 +291,7 @@ public final class MobileChannelApi {
                             .put("accepted", sent.path("accepted").asBoolean())
                             .put("sessionId", sent.path("sessionId").asText())
                             .putNull("run");
-            if (sent.hasNonNull("run")) response.set("run", safeRun(sent.path("run")));
+            if (sent.hasNonNull("run")) response.set("run", GrantedExperienceExecution.safeRun(sent.path("run")));
             response.set("presentation", sent.path("presentation"));
             return new HttpApi.Result(202, response);
         }
@@ -374,9 +299,8 @@ public final class MobileChannelApi {
         if (p.length == 6 && p[4].equals("sessions") && method.equals("GET")) {
             String session = RequestFields.uuid(p[5]);
             var binding = bound(consumer, session);
-            experience.runtime();
             var runs = new ArrayList<JsonNode>();
-            for (var run : experience.execution.runs(a, app, session)) runs.add(safeRun(run));
+            for (var run : experience.runtime().runs(a, app, session)) runs.add(GrantedExperienceExecution.safeRun(run));
             return HttpApi.ok(
                     Map.of(
                             "sessionId",
@@ -390,38 +314,34 @@ public final class MobileChannelApi {
             String session = RequestFields.uuid(p[5]);
             bound(consumer, session);
             var query = HttpApi.query(x.getRequestURI().getRawQuery());
-            experience.runtime();
-            if (p[6].equals("events") && method.equals("GET"))
-                return HttpApi.ok(
-                        experience.execution.publicEvents(
-                                a,
-                                app,
-                                session,
-                                query.getOrDefault("after", "0"),
-                                query.get("runId")));
+            var execution = experience.runtime();
+            if (p[6].equals("events") && method.equals("GET")) {
+                if (!Set.of("runId", "after").containsAll(query.keySet())) throw fail(400, "INVALID_QUERY");
+                String run = query.get("runId"), after = query.getOrDefault("after", "0");
+                if (HttpApi.acceptsEvents(x.getRequestHeaders())) {
+                    String authorization = x.getRequestHeaders().getFirst("Authorization");
+                    return HttpApi.ok(execution.mobileStream(a, app, session, run, after, () -> {
+                        var current = authenticate(authorization, origin, method, header);
+                        if (!a.principal().equals(current.actor().principal()) || !claims.equals(current.claims()))
+                            throw fail(403, "MOBILE_ORIGIN_DENIED");
+                        bound(current, session);
+                    }));
+                }
+                return HttpApi.ok(execution.publicEvents(a, app, session, after, run));
+            }
+            if (p[6].equals("approval") && method.equals("POST")) {
+                x.getResponseHeaders().set("Cache-Control","no-store");
+                return HttpApi.ok(execution.approval(a, app, session,
+                        RequestFields.uuid(query.getOrDefault("runId", "")), HttpApi.body(x)));
+            }
             if (p[6].equals("cancel") && method.equals("POST")) {
                 if (!query.containsKey("runId")) throw fail(400, "RUN_ID_REQUIRED");
                 return HttpApi.ok(
-                        experience.execution.cancel(
+                        execution.cancel(
                                 a, app, session, RequestFields.uuid(query.get("runId"))));
             }
         }
         throw fail(404, "MOBILE_ROUTE_NOT_FOUND");
-    }
-
-    private static JsonNode safeRun(JsonNode source) {
-        var out = ConfigurationStore.JSON.createObjectNode();
-        for (String field :
-                List.of(
-                        "id",
-                        "sessionId",
-                        "input",
-                        "status",
-                        "result",
-                        "createdAt",
-                        "lastSequence")) if (source.has(field)) out.set(field, source.get(field));
-        ChannelFiles.project(source, out);
-        return out;
     }
 
     private JsonNode bound(Consumer consumer, String session) throws Exception {

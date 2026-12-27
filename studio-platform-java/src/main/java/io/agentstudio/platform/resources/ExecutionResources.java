@@ -8,10 +8,13 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.agentstudio.platform.config.SessionMode;
 import io.agentstudio.platform.context.WorkspacePrincipal;
 import io.agentstudio.platform.identity.Accounts;
+import io.agentstudio.platform.identity.WorkspaceScope;
 import io.agentstudio.platform.parameters.ModelParameters;
 import io.agentstudio.platform.persistence.ConfigurationStore;
+import io.agentstudio.platform.persistence.DefinitionPolicy;
 import io.agentstudio.platform.persistence.UserModelDefaults;
 import io.agentstudio.platform.resources.Resources.ResourceKey;
+import io.agentstudio.platform.validation.RequestFields;
 import io.agentstudio.platform.validation.RuntimePolicy;
 
 import java.util.*;
@@ -34,19 +37,15 @@ public final class ExecutionResources {
         return resources.sessionMode;
     }
 
-    private Accounts.Actor actor(WorkspacePrincipal p) throws Exception {
-        return resources.db.read(
-                c -> {
-                    var row =
-                            one(
-                                    c,
-                                    Accounts.CONTEXT + " AND u.id=? AND s.id=? AND t.id=?",
-                                    p.userId(),
-                                    p.workspaceId(),
-                                    p.tenantId());
-                    if (row == null) throw fail(403, "WORKSPACE_FORBIDDEN");
-                    return Accounts.actor(row, "");
-                });
+    Accounts.Actor actor(WorkspacePrincipal p) throws Exception {
+        return resources.db.read(c -> actor(c, p));
+    }
+
+    private static Accounts.Actor actor(java.sql.Connection c, WorkspacePrincipal p) throws Exception {
+        var row = one(c, Accounts.CONTEXT + " AND u.id=? AND s.id=? AND t.id=?",
+                p.userId(), p.workspaceId(), p.tenantId());
+        if (row == null) throw fail(403, "WORKSPACE_FORBIDDEN");
+        return Accounts.actor(row, "");
     }
 
     public JsonNode resource(WorkspacePrincipal p, String kind, JsonNode pin) throws Exception {
@@ -89,10 +88,47 @@ public final class ExecutionResources {
         return resources.list(actor(p), kind);
     }
 
+    /** Resolve the exact publication for each member. Only model-facing metadata may leave the platform. */
+    public JsonNode customTools(WorkspacePrincipal p, JsonNode member) throws Exception {
+        if (!sessionMode().scoped()) throw fail(422, "CUSTOM_TOOL_GATEWAY_REQUIRED");
+        return resources.db.read(c -> {
+            var actor = actor(c, p);
+            var tools = ConfigurationStore.JSON.createArrayNode();
+            var names = new HashSet<String>();
+            for (var pin : member.path("customToolBindings")) {
+                var tool = resources.get(c, actor, "agent-resource", pin.path("id").asText(),
+                        RequestFields.revision(pin.path("revision").asText()), false);
+                var manifest = tool.path("manifest");
+                String name = manifest.path("functionName").asText("");
+                if (!"tool".equals(tool.path("type").textValue()) || !ToolValidation.validFunctionName(name)
+                        || !manifest.path("workspaceId").isTextual()
+                        || !manifest.path("workspaceRevision").isTextual()
+                        || !ToolValidation.KINDS.contains(manifest.path("kind").asText(""))
+                        || manifest.path("description").asText("").isBlank()
+                        || !"object".equals(manifest.at("/inputSchema/type").textValue()))
+                    throw fail(422, "INVALID_CUSTOM_TOOL_BINDING");
+                if (!names.add(name)) throw fail(422, "DUPLICATE_TOOL_NAME");
+                tools.addObject().put("memberKey", member.path("key").asText())
+                        .put("resourceVersionId", tool.path("versionId").asText())
+                        .put("name", name).put("description", manifest.get("description").asText())
+                        .set("parametersSchema", manifest.get("inputSchema"));
+            }
+            return tools;
+        });
+    }
+
     public JsonNode freezeDefinition(WorkspacePrincipal p, JsonNode input) throws Exception {
+        if (input.has("completionPolicy") && sessionMode() != SessionMode.EXECUTION)
+            throw fail(422, "COMPLETION_POLICY_REQUIRES_EXECUTION");
         ObjectNode frozen = input.deepCopy();
         RuntimePolicy.requireRoleGateway(frozen, sessionMode());
-        if (RuntimePolicy.gatewayRoles(frozen)) freezeRoles(p, frozen);
+        // Preserve the gateway binding used for revision checks and session continuation
+        // without retaining model choices from retired editors.
+        if (sessionMode() == SessionMode.EXECUTION && frozen.get("execution") instanceof ObjectNode policy) {
+            policy.remove("modelRoles");
+            policy.put("nativeExecution", true);
+        }
+        if (RuntimePolicy.gatewayRoles(frozen)) freezeMembers(p, frozen);
         Accounts.Actor a = null;
         var icons = new ArrayList<JsonNode>();
         if (frozen.path("presentation").has("icon")) icons.add(frozen.at("/presentation/icon"));
@@ -102,7 +138,22 @@ public final class ExecutionResources {
             if (icon.path("kind").asText().equals("upload") && a == null) a = actor(p);
             AgentIconsApi.validate(resources, a, icon);
         }
+        int memberIndex = 0;
         for (var member : frozen.path("members")) {
+            int number = ++memberIndex;
+            var bindings = member.path("customToolBindings").isEmpty() ? null : customTools(p, member);
+            if (member.path("key").equals(frozen.path("entryMemberKey"))
+                    && !frozen.at("/completionPolicy/receipts").isEmpty()) {
+                var tools = new HashSet<String>();
+                if (bindings != null) bindings.forEach(tool -> tools.add(tool.path("name").asText()));
+                for (var pin : member.path("mcpBindings")) {
+                    var mcp = resource(p, "agent-resource", pin);
+                    if (!"mcp".equals(mcp.path("type").asText())) throw fail(422, "MCP_RESOURCE_TYPE_MISMATCH");
+                    mcp.at("/manifest/allowedTools").forEach(name -> tools.add(name.asText()));
+                }
+                for (var receipt : frozen.at("/completionPolicy/receipts"))
+                    if (!tools.contains(receipt.path("tool").asText())) throw fail(422, "INVALID_COMPLETION_POLICY");
+            }
             for (var pin : member.path("skills")) {
                 var skill = resource(p, "agent-resource", pin);
                 if (!"skill".equals(skill.path("type").textValue()))
@@ -121,7 +172,7 @@ public final class ExecutionResources {
                         .set(
                                 "memoryBindings",
                                 FixedMemoryDefinition.bindings(this, p, frozen, member));
-            // Role-enabled applications bind every model in one resource snapshot above.
+            // Gateway applications bind the execution models in one resource snapshot above.
             if (RuntimePolicy.gatewayRoles(frozen)) continue;
             var model = member.path("model");
             if (!model.isObject() || !model.path("id").asText().matches("[a-fA-F0-9-]{36}"))
@@ -139,6 +190,8 @@ public final class ExecutionResources {
                                                 model.path("id").asText(),
                                                 Long.valueOf(model.path("revision").asText()),
                                                 false);
+                                DefinitionPolicy.validatePiWindow(frozen, deployment.path("config"));
+                                ModelParameters.validateFrozenMember(member, deployment, number);
                                 ObjectNode result = ConfigurationStore.JSON.createObjectNode();
                                 for (String kind : List.of("provider", "credential")) {
                                     String id = deployment.path(kind + "Id").asText();
@@ -174,26 +227,15 @@ public final class ExecutionResources {
         return frozen;
     }
 
-    /** Resolve the personal default once per save. Neither member order nor a browser pin
-     * can select a decision or orchestration credential. Keep the resulting versions fixed. */
-    private void freezeRoles(WorkspacePrincipal p, ObjectNode definition) throws Exception {
+    /** Resolve the personal default once, and only for members without an execution model. */
+    private void freezeMembers(WorkspacePrincipal p, ObjectNode definition) throws Exception {
         RuntimePolicy.validate(definition);
-        var policy = (ObjectNode) definition.path("execution");
-        var roles = policy.has("modelRoles") ? (ObjectNode) policy.get("modelRoles")
-                : policy.putObject("modelRoles").put("decisionType", "llm");
-        if (!"llm".equals(roles.path("decisionType").textValue())) throw fail(422, "INVALID_EXECUTION_SETTINGS");
-        boolean useDefault = !roles.hasNonNull("decisionDeploymentId") || !roles.hasNonNull("orchestrationDeploymentId");
+        boolean useDefault = false;
         for (var member : definition.path("members")) useDefault |= !member.hasNonNull("model");
         String fallback = useDefault ? new UserModelDefaults(resources.db).get(p) : null;
         if (useDefault && fallback == null) throw fail(422, "MODEL_DEFAULT_UNAVAILABLE");
         var owner = actor(p);
-        var roleNames = List.of("decision", "orchestration");
         var deployments = new LinkedHashSet<ResourceKey>();
-        for (String role : roleNames) {
-            String id = roles.path(role + "DeploymentId").asText(fallback);
-            roles.put(role + "DeploymentId", id);
-            deployments.add(new ResourceKey("deployment", id));
-        }
         for (var member : definition.path("members"))
             deployments.add(new ResourceKey("deployment", member.at("/model/id").asText(fallback)));
 
@@ -208,24 +250,27 @@ public final class ExecutionResources {
             return models;
         });
         // Read in batches but validate every binding in its original order.
-        for (String role : roleNames) {
-            String id = roles.path(role + "DeploymentId").asText();
-            roles.set(role + "Pin", currentModel(definition, id, loaded));
-        }
         int index = 0;
         for (var member : definition.path("members")) {
             index++;
             String id = member.at("/model/id").asText(fallback);
             var model = currentModel(definition, id, loaded);
+            var deployment = loaded.get(new ResourceKey("deployment", id));
             if (!member.hasNonNull("model")) {
+                ModelParameters.validateInputLimit(member, deployment.path("config"), index);
                 var ui = definition.at("/presentation/members").path(member.path("key").asText());
                 var overrides = ui.path("parameterSettings");
+                if (overrides.isMissingNode() && !member.path("parameters").isEmpty()) {
+                    overrides = ModelParameters.customSettings(member.path("parameters"));
+                    if (ui instanceof ObjectNode metadata) metadata.set("parameterSettings", overrides);
+                }
                 if (!overrides.isMissingNode()) resources.validate("parameter-settings", overrides);
                 if (overrides.has("system")) throw fail(400, "MEMBER_SYSTEM_PROMPT_ONLY");
-                ((ObjectNode) member).set("parameters", ModelParameters.forMember(
-                        loaded.get(new ResourceKey("deployment", id)), overrides, index));
-            } else if (!member.at("/model/revision").equals(model.path("revision"))) {
-                throw fail(409, "MODEL_DEPLOYMENT_REVISION_CHANGED");
+                ((ObjectNode) member).set("parameters", ModelParameters.forMember(deployment, overrides, index));
+            } else {
+                if (!member.at("/model/revision").equals(model.path("revision")))
+                    throw fail(409, "MODEL_DEPLOYMENT_REVISION_CHANGED");
+                ModelParameters.validateFrozenMember(member, deployment, index);
             }
             ((ObjectNode) member).set("model", model);
         }
@@ -247,6 +292,7 @@ public final class ExecutionResources {
             throw fail(403, "CREDENTIAL_PROVIDER_MISMATCH");
         var route = AgentModelEndpoint.resolve(resources, provider, deployment.path("config"));
         RuntimePolicy.validateProtocol(definition, route.protocol(), sessionMode());
+        DefinitionPolicy.validatePiWindow(definition, deployment.path("config"));
         var model = pin(deployment);
         var dependencies = model.putObject("dependencies");
         dependencies.set("provider", pin(provider));
@@ -265,9 +311,6 @@ public final class ExecutionResources {
     public void requireModelConnections(WorkspacePrincipal owner, JsonNode definition) throws Exception {
         var keys = new LinkedHashSet<ResourceKey>();
         for (var member : definition.path("members")) collectConnection(keys, member.path("model"));
-        var roles = definition.at("/execution/modelRoles");
-        collectConnection(keys, roles.path("decisionPin"));
-        collectConnection(keys, roles.path("orchestrationPin"));
         if (keys.isEmpty()) return;
         var args = new ArrayList<Object>(List.of(owner.tenantId(), owner.workspaceId(), owner.userId()));
         for (var key : keys) Collections.addAll(args, key.kind(), key.id());
@@ -319,30 +362,91 @@ public final class ExecutionResources {
                         if (credentialRevision != currentCredential.get("revision").longValue())
                             credential = resources.get(c, a, "credential", credentialId, credentialRevision, false);
                     }
-                    available(provider, credential);
-                    if (!credential.path("providerId").equals(provider.path("id")))
-                        throw fail(403, "CREDENTIAL_PROVIDER_MISMATCH");
-                    var config = deployment.path("config");
-                    var route = AgentModelEndpoint.resolve(resources, provider, config);
-                    var out =
-                            ConfigurationStore.JSON
-                                    .createObjectNode()
-                                    .put("baseUrl", route.url())
-                                    .put("modelName", config.path("model").asText())
-                                    .put("credentialRef", "platform-version");
-                    if (route.protocol() != null) out.put("protocol", route.protocol());
-                    out.putObject("source")
-                            .put("tenantId", p.tenantId())
-                            .put("workspaceId", p.workspaceId())
-                            .put("userId", p.userId())
-                            .put("deploymentId", deployment.path("id").asText())
-                            .put("deploymentRevision", deployment.path("revision").asLong())
-                            .put("providerId", provider.path("id").asText())
-                            .put("providerRevision", provider.path("revision").asLong())
-                            .put("credentialId", credential.path("id").asText())
-                            .put("credentialRevision", credential.path("revision").asLong());
-                    return out;
+                    return resolveModel(p, deployment, provider, credential);
                 });
+    }
+
+    private ObjectNode resolveModel(WorkspacePrincipal p, JsonNode deployment, JsonNode provider, JsonNode credential) {
+        available(provider, credential);
+        if (!credential.path("providerId").equals(provider.path("id")))
+            throw fail(403, "CREDENTIAL_PROVIDER_MISMATCH");
+        var config = deployment.path("config");
+        var route = AgentModelEndpoint.resolve(resources, provider, config);
+        var out =
+                ConfigurationStore.JSON
+                        .createObjectNode()
+                        .put("baseUrl", route.url())
+                        .put("modelName", config.path("model").asText())
+                        .put("credentialRef", "platform-version");
+        if (route.protocol() != null) out.put("protocol", route.protocol());
+        if (config.has("contextWindow")) out.set("contextWindow", config.get("contextWindow"));
+        out.putObject("source")
+                .put("tenantId", p.tenantId())
+                .put("workspaceId", p.workspaceId())
+                .put("userId", p.userId())
+                .put("deploymentId", deployment.path("id").asText())
+                .put("deploymentRevision", deployment.path("revision").asLong())
+                .put("providerId", provider.path("id").asText())
+                .put("providerRevision", provider.path("revision").asLong())
+                .put("credentialId", credential.path("id").asText())
+                .put("credentialRevision", credential.path("revision").asLong());
+        return out;
+    }
+
+    /** A single authorized directory read supplies both the immutable references and the compiler input.
+     * No credential value, JDBC connection or resource catalogue is retained by the request. */
+    public static final class BuilderModel {
+        private final WorkspacePrincipal owner;
+        private final ObjectNode reference;
+        private final ObjectNode resolved;
+
+        private BuilderModel(WorkspacePrincipal owner, ObjectNode reference, ObjectNode resolved) {
+            this.owner = owner;
+            this.reference = reference;
+            this.resolved = resolved;
+        }
+
+        public boolean usesResponses() {
+            return "openai-responses".equals(resolved.path("protocol").asText());
+        }
+
+        public ObjectNode reference(WorkspacePrincipal principal) {
+            if (!owner.equals(principal)) throw fail(403, "MODEL_PIN_SCOPE_MISMATCH");
+            return reference.deepCopy();
+        }
+
+        public ObjectNode resolve(WorkspacePrincipal principal, JsonNode pin) {
+            if (!owner.equals(principal) || !reference.equals(pin)) throw fail(403, "MODEL_PIN_SCOPE_MISMATCH");
+            return resolved.deepCopy();
+        }
+    }
+
+    public BuilderModel builderModel(Accounts.Actor actor, String deploymentId) throws Exception {
+        var directory = resources.privateLists(WorkspaceScope.member(actor), "provider", "credential", "deployment");
+        var deployment = selected(directory, "deployment", deploymentId);
+        var provider = selected(directory, "provider", deployment.path("providerId").asText());
+        var credential = selected(directory, "credential", deployment.path("credentialId").asText());
+        if (!deployment.path("enabled").asBoolean(true) || !provider.path("enabled").asBoolean(true)
+                || !credential.path("enabled").asBoolean() || credential.path("revoked").asBoolean()
+                || !provider.path("id").equals(credential.path("providerId"))
+                || !AgentModelEndpoint.supportsChat(provider, deployment.path("config")))
+            throw fail(409, "BUILDER_MODEL_UNAVAILABLE");
+        var reference = pin(deployment);
+        var dependencies = reference.putObject("dependencies");
+        dependencies.set("provider", pin(provider));
+        dependencies.set("credential", pin(credential));
+        var owner = actor.principal();
+        return new BuilderModel(owner, reference, resolveModel(owner, deployment, provider, credential));
+    }
+
+    private static JsonNode selected(Map<String, List<JsonNode>> directory, String kind, String id) {
+        for (var item : directory.get(kind)) if (item.path("id").asText().equals(id)) return item;
+        throw fail(409, "BUILDER_MODEL_UNAVAILABLE");
+    }
+
+    /** Runtime credential broker. Only accepts the server-issued model fingerprint. */
+    public String credentialByFingerprint(String fingerprint) throws Exception {
+        return ModelCredentialLookup.resolve(resources, fingerprint);
     }
 
     public String credential(JsonNode pin) throws Exception {
@@ -352,8 +456,7 @@ public final class ExecutionResources {
                         source.path("tenantId").asText(),
                         source.path("workspaceId").asText(),
                         source.path("userId").asText());
-        var a = actor(p);
-        return resources.db.read(c -> resolveCredential(c, a, pin, true));
+        return resources.db.read(c -> resolveCredential(c, actor(c, p), pin, true));
     }
 
     /** Validate the immutable resource chain without issuing a credential or re-enabling old access. */
@@ -367,58 +470,25 @@ public final class ExecutionResources {
     private String resolveCredential(java.sql.Connection c, Accounts.Actor a, JsonNode pin,
             boolean issuing) throws Exception {
         var source = pin.path("source");
-        var deployment =
-                resources.get(
-                        c,
-                        a,
-                        "deployment",
-                        source.path("deploymentId").asText(),
-                        source.path("deploymentRevision").asLong(),
-                        false);
-        if (!deployment
-                        .path("credentialId")
-                        .asText()
-                        .equals(source.path("credentialId").asText())
-                || !deployment
-                        .path("providerId")
-                        .asText()
-                        .equals(source.path("providerId").asText()))
+        var versions = resources.modelVersions(c, a, source, issuing);
+        var deployment = modelResource(versions.fixed(), "deployment", source.path("deploymentId").asText());
+        String providerId = source.path("providerId").asText();
+        String credentialId = source.path("credentialId").asText();
+        if (!deployment.path("credentialId").asText().equals(credentialId)
+                || !deployment.path("providerId").asText().equals(providerId))
             throw fail(403, "MODEL_PIN_SCOPE_MISMATCH");
         if (issuing) {
-            var currentProvider =
-                    resources.get(
-                            c,
-                            a,
-                            "provider",
-                            source.path("providerId").asText(),
-                            null,
-                            false);
-            var currentCredential =
-                    resources.get(
-                            c,
-                            a,
-                            "credential",
-                            source.path("credentialId").asText(),
-                            null,
-                            false);
-            available(currentProvider, currentCredential);
+            available(modelResource(versions.current(), "provider", providerId),
+                    modelResource(versions.current(), "credential", credentialId));
         }
-        var credential =
-                resources.get(
-                        c,
-                        a,
-                        "credential",
-                        source.path("credentialId").asText(),
-                        source.path("credentialRevision").asLong(),
-                        false);
-        var provider = resources.get(c, a, "provider", source.path("providerId").asText(),
-                source.path("providerRevision").asLong(), false);
+        var credential = modelResource(versions.fixed(), "credential", credentialId);
+        var provider = modelResource(versions.fixed(), "provider", providerId);
         if (issuing) available(provider, credential);
         var config = deployment.path("config");
         var route = AgentModelEndpoint.resolve(resources, provider, config);
         if (!route.matches(pin) || !config.path("model").equals(pin.path("modelName")))
             throw fail(403, "MODEL_PIN_SCOPE_MISMATCH");
-        return resources.modelSecret(a, credential, source.path("providerId").asText());
+        return resources.modelSecret(a, credential, providerId);
     }
 
     private static void available(JsonNode provider, JsonNode credential) {

@@ -67,7 +67,11 @@ class DeploymentDirectoryTest {
                     ops.add("tts").add("asr");
                     config.putObject("endpointConfig").putObject("chat")
                             .put("addressMode", "full-url").put("requestUrl", "https://full.invalid/v1/responses");
-                } else ops.add("chat");
+                } else {
+                    ops.add("chat");
+                    if (i == 3) ops.add("embedding");
+                    if (i == 4) ops.add("rerank");
+                }
                 id = resources.save(c, owner, "deployment", null, model, null).path("id").asText();
             }
             return id;
@@ -109,6 +113,9 @@ class DeploymentDirectoryTest {
         seed(14);
         assertEquals(12, page("capability=chat").path("total").asInt());
         assertEquals(2, page("capability=tts").path("total").asInt());
+        assertEquals(1, page("capability=embedding&search=Embed").path("total").asInt());
+        assertEquals(1, page("capability=rerank&search=Re%20Rank").path("total").asInt());
+        assertEquals(12, page("search=Text").path("total").asInt());
         assertEquals(1, page("search=%25_%21").path("total").asInt());
         assertEquals(14, page("search=EXAMPLE%20provider").path("total").asInt());
         assertEquals(12, page("search=provider.invalid").path("total").asInt());

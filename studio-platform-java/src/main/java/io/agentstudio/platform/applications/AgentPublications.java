@@ -23,6 +23,10 @@ public final class AgentPublications {
     @FunctionalInterface
     public interface Prepare {
         JsonNode load(WorkspacePrincipal principal, JsonNode saved) throws Exception;
+
+        default JsonNode load(ConfigurationStore.Revision revision) throws Exception {
+            return load(revision.owner(), revision.saved());
+        }
     }
 
     final ConfigurationStore store;
@@ -116,17 +120,13 @@ public final class AgentPublications {
                 System.currentTimeMillis());
     }
 
-    void lockAgent(Connection c, Accounts.Actor a, String agent) throws Exception {
+    long lockAgent(Connection c, Accounts.Actor a, String agent) throws Exception {
         resources.writeContext(c, a);
-        if (one(
-                        c,
-                        "SELECT current_revision FROM studio_agent_app WHERE tenant_id=? AND"
-                                + " space_id=? AND agent_id=? AND created_by=? FOR UPDATE",
-                        a.tenantId(),
-                        a.spaceId(),
-                        agent,
-                        a.userId())
-                == null) throw fail(404, "AGENT_NOT_FOUND");
+        var row = one(c, "SELECT current_revision FROM studio_agent_app WHERE tenant_id=? AND"
+                        + " space_id=? AND agent_id=? AND created_by=? FOR UPDATE",
+                a.tenantId(), a.spaceId(), agent, a.userId());
+        if (row == null) throw fail(404, "AGENT_NOT_FOUND");
+        return number(row, "current_revision");
     }
 
     static void matchPointer(Map<String, Object> pointer, long expected) {
@@ -135,12 +135,17 @@ public final class AgentPublications {
     }
 
     JsonNode registered(Accounts.Actor a, JsonNode saved) throws Exception {
+        return registered(a, saved, null);
+    }
+
+    private JsonNode registered(Accounts.Actor a, JsonNode saved, ConfigurationStore.Revision revision)
+            throws Exception {
         if (prepare == null) throw fail(503, "AGENT_RUNTIME_UNAVAILABLE");
         var definition = saved.path("definition");
         JsonNode result;
         try {
             RuntimePolicy.validate(definition);
-            result = prepare.load(a.principal(), saved);
+            result = revision == null ? prepare.load(a.principal(), saved) : prepare.load(revision);
         } catch (ConfigurationStore.Failure e) {
             throw fail(e.status, "PUBLICATION_LOAD_FAILED_" + e.getMessage());
         } catch (Exception e) {
@@ -185,29 +190,21 @@ public final class AgentPublications {
         String digest = ConfigurationStore.hash("publish:" + agent + ":" + json(body));
         var replay = db.read(c -> replay(c, a, requestKey, digest));
         if (replay != null) return replay;
-        var saved = store.get(a.principal(), agent, expected);
-        var current = store.get(a.principal(), agent, null);
-        if (current.path("revision").asLong() != expected) throw fail(409, "REVISION_CONFLICT");
+        var revision = store.currentRevision(a.principal(), agent);
+        var saved = revision.saved();
+        if (saved.path("revision").asLong() != expected) throw fail(409, "REVISION_CONFLICT");
         db.read(
                 c -> {
                     matchPointer(pointer(c, a, agent, false), expectedPointer);
                     return null;
                 });
-        var receipt = registered(a, saved);
+        var receipt = registered(a, saved, revision);
         return db.tx(
                 c -> {
-                    lockAgent(c, a, agent);
+                    long lockedRevision = lockAgent(c, a, agent);
                     var previous = replay(c, a, requestKey, digest);
                     if (previous != null) return previous;
-                    var row =
-                            one(
-                                    c,
-                                    "SELECT current_revision FROM studio_agent_app_view WHERE tenant_id=?"
-                                            + " AND workspace_id=? AND agent_id=?",
-                                    a.tenantId(),
-                                    a.spaceId(),
-                                    agent);
-                    if (number(row, "current_revision") != expected)
+                    if (lockedRevision != expected)
                         throw fail(409, "REVISION_CONFLICT");
                     var pointer = pointer(c, a, agent, true);
                     matchPointer(pointer, expectedPointer);
@@ -300,8 +297,9 @@ public final class AgentPublications {
                             return release;
                         });
         String agent = text(selected, "agent_id");
-        var saved = store.get(a.principal(), agent, number(selected, "configuration_revision"));
-        var receipt = registered(a, saved);
+        var revision = store.byRevision(a.principal(), agent, number(selected, "configuration_revision"));
+        var saved = revision.saved();
+        var receipt = registered(a, saved, revision);
         return db.tx(
                 c -> {
                     lockAgent(c, a, agent);
