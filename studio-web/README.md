@@ -4,13 +4,33 @@
 保留工作台导航、模型单/双对话、参数调试、资源管理、设置与 Agent 工作区；记忆管理入口按本轮要求暂时下线。
 `java.html` 是第一条 Java 执行链的隔离验证入口，不替代完整工作台。
 
-## 构建与检查
+## Windows 和 macOS 本地开发
 
-要求 Node >=22.12、pnpm 10.32.0；依赖锁定在 pnpm-lock.yaml。
+安装 Node.js 22.12 及以上和 pnpm 10.32.0。保留仓库内同级的 `studio-contracts/`，工作台会直接安装它。无需全局安装 React 或 Vite。在仓库根目录执行以下命令，PowerShell 和终端通用。
 
 ```sh
-cd /Users/ahs/project/Agents/AI-Studio/project/studio-web
+cd studio-web
 pnpm install --frozen-lockfile
+pnpm dev
+```
+
+打开 <http://127.0.0.1:5180/>。首次安装或依赖变动时执行安装命令，之后在 `studio-web` 下执行 `pnpm dev` 即可。默认无需创建配置文件。登录需要[Java 平台](../studio-deploy/BACKENDS.md)已启动，启动前端不会创建后端服务、数据库或账号。
+
+如果工作台的 5180 端口已被占用，可执行 `pnpm dev --port 5200`。在[本地开发配置](../studio-deploy/LOCAL_DEV.md) `.local/dev/application-dev.yml` 中将 `platform.webPort` 同步设为 `5200`，重启平台后访问 `http://127.0.0.1:5200/`。若同时使用 H5 预览，请把 `studio-mobile` 的 `VITE_STUDIO_PARENT_ORIGINS` 也改为 `http://127.0.0.1:5200`。
+
+| 变量 | 开发默认值 | 用途 |
+| --- | --- | --- |
+| `STUDIO_COMPAT_API_URL` | `http://127.0.0.1:18100` | Java 平台的 `/api`、`/agent/chat_stream`、`/v2` |
+| `STUDIO_AGENT_RUNTIME_URL` | `http://127.0.0.1:18108` | 执行网关的 `/agent-runtime` 代理 |
+| `VITE_STUDIO_H5_URL` | `http://127.0.0.1:5181/` | 智能体验预览，需要时另启 [H5](../studio-mobile/README.md) |
+
+需要换端口时，把 [.env.example](.env.example) 复制为 `studio-web/.env.development.local`，修改后重启 `pnpm dev`。进程环境优先于 `.env.development.local`，后者优先于 `.env.development`。两个代理地址仅支持本机 `http://127.0.0.1:端口`。请勿把密钥、密码或令牌写入前端配置。生产构建只接受由进程显式提供的公开 H5 地址，不会把开发默认地址写入产物。
+
+## 构建与检查
+
+在已安装依赖的 `studio-web` 目录执行。
+
+```sh
 pnpm typecheck
 pnpm build
 pnpm test
@@ -23,20 +43,14 @@ DOM 单元测试同样不能代替浏览器渲染验收。当前内置浏览器�
 Skills、MCP、智能体验页面改动及本轮检查记录见 [UI-SKILLS-MCP-20261102.md](docs/UI-SKILLS-MCP-20261102.md)。
 Run／Attempt 定位、真实时间采集与本批定向检查见 [DEBUG-LOCATOR-20261102.md](docs/DEBUG-LOCATOR-20261102.md)。
 
-## 启动和接口边界
-
-```sh
-pnpm dev
-```
+## 接口边界
 
 - 完整工作台：http://127.0.0.1:5180/ 。账户及资源页面仍使用原 `/api` 合同。
 - Java 配置/对话/Debug：http://127.0.0.1:5180/java.html 。只使用 `/v2` 合同。
-- 未配置兼容 API 时 `/api` 返回明确 503，不伪造用户、空数据或登录成功。
-- 本轮兼容 API 指向新 Java `STUDIO_COMPAT_API_URL=http://127.0.0.1:18100`。
-  账户、空间、模型资源、提示词、头像和 API Key 管理通过现有页面连接 Java；原平台未启动。
+- 隔离测试可显式将 `STUDIO_COMPAT_API_URL` 设为空，此时 `/api` 和 `/agent/chat_stream` 返回 503。
 - 普通账户通过 HttpOnly Cookie 调用 Java `/api` 和 `/v2`，写入要求同源 CSRF 标识。
   只有无账户 Cookie 且显式声明受控入口的 `/v2` 请求才使用 Vite 本地测试身份；
-  不将测试 Bearer 注入普通账户请求。旧账户正式导入和公网部署仍未完成。
+  该入口始终固定到本机 18100，不将测试 Bearer 注入普通账户请求。旧账户正式导入和公网部署仍未完成。
 - 不自动读取旧工程 `.env`，不导入旧 ORM 或业务实现。旧会话不会自动转入 Java。
 
 ## 来源与剩余工作

@@ -68,7 +68,7 @@ SDK 的部分用量字段是数值原始类型，缺失时仍可能规范化为 
 以下只构建和测试；使用新的输出目录，不能覆盖已归档候选。依赖缓存已就绪时 Maven 使用 `-o`。第一次在新机器执行需按锁文件获取构建依赖。
 
 ```sh
-cd /Users/ahs/project/Agents/AI-Studio/project
+# 在仓库根目录（project/）执行
 export JAVA_HOME=/usr/local/opt/openjdk@23/libexec/openjdk.jdk/Contents/Home
 MVN="$PWD/.local/toolchains/mcp-java/apache-maven-3.9.11/bin/mvn"
 REPO="$PWD/.local/toolchains/mcp-java/repository"

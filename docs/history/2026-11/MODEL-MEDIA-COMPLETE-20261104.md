@@ -30,12 +30,12 @@
 复验使用新输出目录，不覆盖冻结记录；磁盘至少预留768MiB供大文件测试：
 
 ```sh
-cd /Users/ahs/project/Agents/AI-Studio/project
+# 在仓库根目录（project/）执行
 MODEL_VERIFY_OUTPUT=$(mktemp -d /tmp/agent-studio-media-verify.XXXXXX)
 JAVA_HOME=/usr/local/opt/openjdk@23/libexec/openjdk.jdk/Contents/Home \
  .local/toolchains/mcp-java/apache-maven-3.9.11/bin/mvn -o \
  -s .local/toolchains/mcp-java/settings.xml \
- -Dmaven.repo.local=/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository \
+ -Dmaven.repo.local=$PWD/.local/toolchains/mcp-java/repository \
  -f .local/verification/model-media-complete-final-20261104/project/pom.xml \
  -Dstudio.build.directory="$MODEL_VERIFY_OUTPUT" \
  '-Dtest=Model*Test,ArtifactApiTest' -DargLine=-Xmx128m package

@@ -31,7 +31,7 @@
 
 ## 复现
 
-在`/Users/ahs/project/Agents/AI-Studio/project`执行；Maven工具和配置只指向已安装的本地锁定工具链。
+在仓库根目录 `project/`执行；Maven工具和配置只指向已安装的本地锁定工具链。
 
 ```sh
 cd studio-contracts
@@ -40,12 +40,12 @@ npm test
 JAVA_HOME=/usr/local/opt/openjdk@23/libexec/openjdk.jdk/Contents/Home \
  ../.local/toolchains/mcp-java/apache-maven-3.9.11/bin/mvn -o \
  -s ../.local/toolchains/mcp-java/settings.xml \
- -Dmaven.repo.local=/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository install
+ -Dmaven.repo.local=$PWD/.local/toolchains/mcp-java/repository install
 cd ../studio-platform-java
 JAVA_HOME=/usr/local/opt/openjdk@23/libexec/openjdk.jdk/Contents/Home \
  ../.local/toolchains/mcp-java/apache-maven-3.9.11/bin/mvn -o \
  -s ../.local/toolchains/mcp-java/settings.xml \
- -Dmaven.repo.local=/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository package
+ -Dmaven.repo.local=$PWD/.local/toolchains/mcp-java/repository package
 cd ..
 python3 studio-deploy/local_stack.py status --components platform,mobile
 # 仅对应组件已停止时启动；不得对正在工作的共享服务重复启动

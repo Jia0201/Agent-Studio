@@ -106,7 +106,7 @@ MCP 列表和工作台首屏先校验 MySQL 中的当前身份和资源版本，
 ## 启动已有隔离环境
 
 ```sh
-cd /Users/ahs/project/Agents/AI-Studio/project
+# 在仓库根目录（project/）执行
 python3 studio-deploy/local_stack.py status --components platform,web
 # 仅在对应组件已停止时启动；不会重置或迁移数据库
 python3 studio-deploy/local_stack.py start --components platform,web
@@ -211,7 +211,7 @@ API Key 管理与消费身份已分离；外部 SSE 的鉴权、重连与未知�
 它们含真实页面测试、独立尝试、时间与指纹；不是 Live 模型验证。
 
 ```sh
-cd /Users/ahs/project/Agents/AI-Studio/project
+# 在仓库根目录（project/）执行
 python3 studio-deploy/local_stack.py stop --components platform,web
 ```
 

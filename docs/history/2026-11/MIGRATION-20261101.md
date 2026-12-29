@@ -49,7 +49,7 @@ V004/V005 步骤与回退分别见 `studio-platform-java/docs/model-playground-m
 
 ## 启动、验证与停用
 
-从 `/Users/ahs/project/Agents/AI-Studio/project` 执行：
+从 仓库根目录 `project/` 执行：
 
 ```sh
 python3 studio-deploy/local_stack.py status --components platform,web,mcp,fixtures,control,scheduler,gateway,data

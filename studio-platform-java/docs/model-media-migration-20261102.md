@@ -41,7 +41,7 @@
 源码快照和输出独立存放于 `.local/verification/model-media-20261102/`，不覆盖旧验收目录：
 
 ```sh
-cd /Users/ahs/project/Agents/AI-Studio/project
+# 在仓库根目录（project/）执行
 MODEL_VERIFY_OUTPUT="$(mktemp -d "${TMPDIR:-/tmp}/agentstudio-model-verify.XXXXXX")"
 JAVA_HOME=/usr/local/opt/openjdk@23/libexec/openjdk.jdk/Contents/Home \
 .local/toolchains/mcp-java/apache-maven-3.9.11/bin/mvn \

@@ -17,8 +17,8 @@ MySQL 测试库；原 Python 运行服务仍保留。受控模型与只读工具
 ## 迁移边界
 
 2026-11-01 从外层同名目录原地移动，未复制替换 `.git`，未删除任何业务配置或数据库数据。
-旧路径 `/Users/ahs/project/Agents/AI-Studio/studio` 已改为
-`/Users/ahs/project/Agents/AI-Studio/project/studio`，没有留下旧目录兼容符号链接。
+旧路径 `<old-workspace>/studio` 已改为
+`<repo-root>/studio`，没有留下旧目录兼容符号链接。
 已关闭的终端、IDE 收藏和外部自动化如仍记住旧绝对路径，需要改用新入口。
 历史报告正文中的旧路径是当时记录，不应直接作为新启动命令。
 

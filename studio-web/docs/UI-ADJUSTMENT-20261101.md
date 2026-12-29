@@ -31,7 +31,7 @@
 
 ## 运行
 
-工作目录：`/Users/ahs/project/Agents/AI-Studio/project/studio-web`。
+工作目录：`studio-web`。
 
 ```sh
 pnpm install --frozen-lockfile

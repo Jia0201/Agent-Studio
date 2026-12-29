@@ -49,7 +49,7 @@ http://127.0.0.1:5180/#/observability/debug?attempt=<实际 Attempt UUID>
 ## 实际检查
 
 ```sh
-cd /Users/ahs/project/Agents/AI-Studio/project/studio-web
+cd studio-web
 pnpm typecheck
 node --experimental-strip-types --test src/evidence.test.ts src/boundaries.test.ts
 pnpm exec vitest run src/workbench/features/studio/DebugLocator.test.tsx src/workbench/features/studio/DebugLocatorInteractions.test.tsx src/workbench/features/agents/AgentDebug.test.tsx

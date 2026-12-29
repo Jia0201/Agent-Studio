@@ -35,7 +35,7 @@
 Node `v24.18.0`、pnpm `10.32.0`。CodeMirror 7 个直接依赖锁定确切版本，编辑器按需加载；DOM 测试依赖 `jsdom@26.1.0`，兼容工程声明的 Node 版本范围。
 
 ```sh
-cd /Users/ahs/project/Agents/AI-Studio/project/studio-web
+cd studio-web
 pnpm install --frozen-lockfile
 pnpm typecheck
 pnpm test

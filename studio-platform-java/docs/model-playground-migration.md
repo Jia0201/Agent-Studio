@@ -50,7 +50,7 @@ Unit/integration test command (run from `project/studio-platform-java`, using th
 JAVA_HOME=/usr/local/opt/openjdk@23/libexec/openjdk.jdk/Contents/Home \
 ../.local/toolchains/mcp-java/apache-maven-3.9.11/bin/mvn -o \
 -s ../.local/toolchains/mcp-java/settings.xml \
--Dmaven.repo.local=/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository \
+-Dmaven.repo.local=$PWD/.local/toolchains/mcp-java/repository \
 -Dtest=ModelConversationsTest test
 ```
 

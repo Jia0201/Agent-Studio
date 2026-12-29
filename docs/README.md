@@ -4,7 +4,7 @@
 
 | 内容 | 入口 |
 |---|---|
-| 内置创建助手 | [首页、卡片、Skill 和评测续聊、工具与统一观测](changes/2026-12-27-builder-conversation.md) · [2026-12-27 首页多轮草稿、团队提案与评测工具事件](changes/2026-12-27-builtin-agent-compatibility.md) · [2026-12-26 首页、Skill 与卡片的统一预注册](changes/2026-12-26-builtin-builder-preload.md) |
+| 内置创建助手 | [2026-12-28 首页创建助手的任务设计和资源查询](changes/2026-12-28-builder-instructions.md) · [首页、卡片、Skill 和评测续聊、工具与统一观测](changes/2026-12-27-builder-conversation.md) · [2026-12-27 首页多轮草稿、团队提案与评测工具事件](changes/2026-12-27-builtin-agent-compatibility.md) · [2026-12-26 首页、Skill 与卡片的统一预注册](changes/2026-12-26-builtin-builder-preload.md) |
 | 模型网关 | [2026-12-26 本机预览端点授权](changes/2026-12-26-preview-model-endpoints.md) · [2026-12-26 内部模型调用、流量管理与迁移](changes/2026-12-26-model-gateway.md) |
 | 工具 | [2026-12-27 自定义工具、试运行和成员绑定](changes/2026-12-27-custom-tools.md) |
 | 脚本沙箱 | [2026-12-26 对话编程与七天工作区](changes/2026-12-26-sandbox-programs.md) |
@@ -41,7 +41,7 @@
 | 工程和服务边界 | [0001 后端依赖、配置与归档](decisions/0001-backend-boundaries.md) |
 | 评测服务 | [2026-12-16 统一使用 studio-eval-java](changes/2026-12-16-eval-service.md) |
 | A2UI 动态卡片 | [2026-12-20 卡片库、草稿与空间发布](changes/2026-12-20-a2ui-card-library.md) · [2026-12-19 卡片设计助手与跨端视觉](changes/2026-12-19-a2ui-card-designer.md) · [2026-12-15 接入官方 @a2ui/react 与动态拼装开关](changes/2026-12-15-a2ui-dynamic-cards.md) |
-| 知识库 | [增强检索、图文加工和共享范围](changes/knowledge-enhanced.md) · [2026-12-15 租户共享、文本检索、脚本分析和引用](changes/2026-12-15-knowledge.md) |
+| 知识库 | [2026-12-29 合并生成与精排复测](changes/2026-12-29-knowledge-query-ranking.md) · [加工、检索试算与单库图谱](changes/2026-12-29-knowledge-retrieval.md) · [2026-12-28 自动查询与工作台动效](changes/2026-12-28-knowledge-query.md) · [0007 知识库摘要](decisions/0007-knowledge-query-context.md) · [增强检索、图文加工和共享范围](changes/knowledge-enhanced.md) · [2026-12-15 租户共享、文本检索、脚本分析和引用](changes/2026-12-15-knowledge.md) |
 | 部署后验收 | [项目与三底座沙箱检查清单](changes/2026-12-14-post-deployment.md) · [可填写的验收记录表](changes/2026-12-14-post-deployment.csv) |
 | AgentScope Java | [2026-12-13 升级到 2.0.5、构建与会话兼容](changes/2026-12-13-agentscope-2.0.5.md) |
 | 会话文件 | [2026-12-15 附件、模型输入与生成文件](changes/2026-12-15-session-files.md) |

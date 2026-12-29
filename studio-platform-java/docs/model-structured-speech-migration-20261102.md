@@ -39,7 +39,7 @@ TTS 已保存“生成成功”回执后，启动恢复可确认生成成功、�
 可复核隔离源而不覆盖原验收产物：
 
 ```sh
-cd /Users/ahs/project/Agents/AI-Studio/project
+# 在仓库根目录（project/）执行
 MODEL_VERIFY_OUTPUT="$(mktemp -d "${TMPDIR:-/tmp}/agentstudio-model-verify.XXXXXX")"
 JAVA_HOME=/usr/local/opt/openjdk@23/libexec/openjdk.jdk/Contents/Home \
 .local/toolchains/mcp-java/apache-maven-3.9.11/bin/mvn \

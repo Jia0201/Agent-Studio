@@ -35,13 +35,13 @@
 可复制的本地构建命令（不启动服务）：
 
 ```sh
-cd /Users/ahs/project/Agents/AI-Studio/project
+# 在仓库根目录（project/）执行
 JAVA_HOME=/usr/local/opt/openjdk@23/libexec/openjdk.jdk/Contents/Home \
  .local/toolchains/mcp-java/apache-maven-3.9.11/bin/mvn -o \
  -s .local/toolchains/mcp-java/settings.xml \
- -Dmaven.repo.local=/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/mcp-java/repository \
- -Dstudio.build.directory=/Users/ahs/project/Agents/AI-Studio/project/.local/verification/skill-reference-20261102/platform \
- -Dstudio.test.ruff=/Users/ahs/project/Agents/AI-Studio/project/.local/toolchains/skill-checks/bin/ruff \
+ -Dmaven.repo.local=$PWD/.local/toolchains/mcp-java/repository \
+ -Dstudio.build.directory=$PWD/.local/verification/skill-reference-20261102/platform \
+ -Dstudio.test.ruff=$PWD/.local/toolchains/skill-checks/bin/ruff \
  -f studio-platform-java/pom.xml package
 ```
 

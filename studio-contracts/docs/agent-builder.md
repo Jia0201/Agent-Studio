@@ -6,9 +6,9 @@
 - GET /agent-builder/sessions/{uuid} 返回当前用户自己的会话。POST 到相同路径，带 Idempotency-Key 和符合 [命令合同](../schemas/agent-builder.v1.schema.json) 的正文。成功返回完整快照，包含 id、revision、mode、builderDeploymentId、lastRequestKey、draft、turns 和适用的 pending、undo、saved、application。revision 每次成功递增一。同一键和相同命令返回原回执。相同键不同内容、过期版本、进行中操作均拒绝。响应丢失只读核对 lastRequestKey。
 - GET /agent-builder/builtin 只允许平台管理员，包含 name、version、engine、systemPrompt、tools、models、defaultDeploymentId 和当前用户在本空间的最近操作，不返回模型密钥。禁止修改。
 - [模型提案](../schemas/agent-builder-plan.v1.schema.json) 只含 reply 和 changes。变更使用与手动编辑相同的资源 UUID，知识库使用 id 和 revision。首页校验提案结构和草稿修改权限。执行侧负责发现可用资源，缺少可靠标识时不得猜测。确认写入私人草稿，正式保存由应用配置服务授权。回答可以不含变更。模型不能设置权限、审批或提交保存。
-- auto 直接应用草稿，step 在任何自动变更前等待，smart 对技能、MCP 和记忆变更等待。确认前锁定其他命令。拒绝只丢弃等待确认的部分。模式按会话保存，新会话读取该用户在该工作空间上次选择。仅 save 写入正式应用草稿，不发布。
+- auto 直接应用草稿，step 在任何自动变更前等待，smart 对技能、MCP、知识库和卡片挂载等敏感变更等待。确认前锁定其他命令。拒绝只丢弃等待确认的部分。模式按会话保存，新会话读取该用户在该工作空间上次选择。仅 save 写入正式应用草稿，不发布。
 
-`GET /agent-builder/builtin` 的 `agents` 数组列出 `agent-builder`（首页 Agent 创建助手）、`skill-builder`（Skill 创建助手）、`a2ui-builder`（卡片设计助手）、`evaluation-seed`（种子问题生成助手）和 `evaluation`（评测助手）。每项包含 `id`、`name`、`engine`、`version`、`systemPrompt` 和字符串数组 `tools`。没有工具时 `tools` 为空数组。首页通过 `skills` 数组展示 `agent-builder-workflow`。Skill 创建助手的 `skills` 数组展示两个只读挂载 `skill-creator` 和 `verification-before-completion`，额外提供 `sourceUrl`、`revision`（上游提交）及 `license`。每项包括 `id`、`name`、`description`、`instructions` 和相对文件路径数组 `files`。这些助手共用当前空间的模型目录与隔离策略。创建 Skill、设计卡片和评测时可单独选择模型。保留首页助手的原顶层字段，`activity` 只记录本人在本空间的首页助手操作。无平台管理员身份的成员访问此接口返回 403，普通会话索引不返回内置提示词。
+`GET /agent-builder/builtin` 的 `agents` 数组列出 `agent-builder`（首页 Agent 创建助手）、`skill-builder`（Skill 创建助手）、`a2ui-builder`（卡片设计助手）、`evaluation-seed`（种子问题生成助手）和 `evaluation`（评测助手）。每项包含 `id`、`name`、`engine`、`version`、`systemPrompt` 和字符串数组 `tools`。没有工具时 `tools` 为空数组。首页通过 `skills` 数组展示 `agent-builder-workflow` 和 `agent-prompt-design`。首页助手注册两个只读包和读取入口，智能体通过 `load_skill_through_path` 按需读取规范和示例。挂载列表只说明可用能力，执行步骤仅据本轮真实事件展示。Skill 创建助手的 `skills` 数组展示两个只读挂载 `skill-creator` 和 `verification-before-completion`，额外提供 `sourceUrl`、`revision`（上游提交）及 `license`。每项包括 `id`、`name`、`description`、`instructions` 和相对文件路径数组 `files`。这些助手共用当前空间的模型目录与隔离策略。创建 Skill、设计卡片和评测时可单独选择模型。保留首页助手的原顶层字段，`activity` 只记录本人在本空间的首页助手操作。无平台管理员身份的成员访问此接口返回 403，普通会话索引不返回内置提示词。
 
 系统设置仅按各助手自身的 `skills` 展示内置挂载。顶层模型目录、沙箱策略与用户在创建页选择的会话权限不属于某个助手的挂载清单。
 
@@ -108,7 +108,20 @@ POST /agent-runs 返回 accepted、sessionId、receipt、run。receipt.studio.re
 
 ## 工作空间只读工具
 
-创建助手的根成员声明 studio_list_skills、studio_list_mcp、studio_list_prompts、studio_list_models。通过既有工具调用和网关服务凭据 POST /internal/agent-models/{fingerprint}/workspace-tools。请求见 [合同](../schemas/workspace-tools.v1.schema.json) 和[样例](../fixtures/workspace-tools.json)。身份来自网关认证会话。模型只能指定可选的 query、page。返回 total、page、pageSize、items，名称和挂载标识均按当前可见范围读取，不返回凭证和连接配置。未声明能力的应用不注册这些工具。调用、返回及失败按真实 seq 进入 agentSteps，浏览器不接收工具参数、原始结果或模型私有推理。
+首页创建助手的根成员通过执行网关发起只读目录查询。网关用服务凭据访问 `POST /internal/agent-models/{fingerprint}/workspace-tools`，传入认证会话的租户、空间和用户。平台按模型快照核对身份。请求见[契约](../schemas/workspace-tools.v1.schema.json)和[样例](../fixtures/workspace-tools.json)。
+
+模型只可指定 `query`（名称关键词，最多 100 字符）和 `page`（从 1 开始）。返回 `total`、`page`、`pageSize`、`items`，每页 12 项。查询不会创建、发布、授权或自动绑定任何资源。
+
+| 目录工具 | 可见范围 | 返回的挂载信息 |
+| --- | --- | --- |
+| `studio_list_skills` | 当前用户在空间内可见的 Skills | 可用版本的 `skillVersionId` |
+| `studio_list_mcp` | 当前用户在空间内可见的 MCP 连接 | 可用版本的 `mcpConnectionId` |
+| `studio_list_cards` | 空间已发布卡片，含本人卡片也只取发布版本 | `name`、`category`、`cardId`，选定后用于 `a2uiCardIds` |
+| `studio_list_knowledge` | 当前租户的共享库和当前空间的空间库 | 最新名称 `name`、库 `id` 和用于 `knowledgeBindings` 的字符串 `revision` |
+| `studio_list_prompts` | 空间提示词模板 | 名称和状态 |
+| `studio_list_models` | 可用对话模型 | `deploymentId` 和兼容底座 |
+
+卡片和知识库目录不返回卡片源文件、示例数据、知识文档和连接凭证。助手可依据任务提出挂载建议。未找到时建议创建对应资源，权限不足和查询失败不代表目录为空。普通应用和其他创建助手不声明这些工具。调用、返回及失败按真实 `seq` 进入 `agentSteps`，浏览器不接收工具参数、原始结果或模型私有推理。
 
 ## 会话和观测
 
