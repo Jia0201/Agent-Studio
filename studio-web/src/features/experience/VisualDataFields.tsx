@@ -12,8 +12,9 @@ export function VisualDataFields({ kind, data = {}, onChange }: {
 }) {
   const chart = kind === 'bars' || kind === 'trend';
   if (!chart && kind !== 'delivery' && kind !== 'progress') return null;
-  const series = data.series ?? [];
-  const labels = chart ? data.captions ?? series.map(() => '') : data.steps ?? [];
+  const labels = chart ? data.captions ?? (data.series ?? []).map(() => '') : data.steps ?? [];
+  const rawSeries = data.series ?? [];
+  const series = chart ? labels.map((_, i) => rawSeries[i] ?? 0) : rawSeries;
   const active = data.activeStep ?? 0;
   const label = chart ? '数据点' : '步骤';
   const count = labels.length;
@@ -44,7 +45,7 @@ export function VisualDataFields({ kind, data = {}, onChange }: {
               }} />
             {chart && <Input type="number" step="any" value={series[i]} aria-label={'图表数值' + (i + 1)}
               onChange={e => onChange({ series: series.map((value, n) => n === i ? Number(e.target.value) : value) })} />}
-            <button aria-label={'移除' + label + (i + 1)} disabled={count <= 2} onClick={() => remove(i)}><Trash2 /></button>
+            <button type="button" aria-label={'移除' + label + (i + 1)} disabled={count <= 2} onClick={() => remove(i)}><Trash2 /></button>
           </div>
         ))}
       </div>

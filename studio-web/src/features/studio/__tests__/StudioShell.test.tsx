@@ -10,7 +10,8 @@ import { A2UI_DEMO_PRESETS } from '@agent-studio/contracts/a2ui';
 
 describe('20260927 新版工作台导航合同',()=>{
   it('智能创建作为 Skills 子页，模板中心只保留页面路由，保留 P24 空位',()=>{
-    expect(studioPages).toHaveLength(40);
+    expect(studioPages).toHaveLength(41);
+    expect(readStudioLocation('/knowledge/graph')).toMatchObject({page:'knowledge-graph',navigationPage:'P22',label:'知识图谱'});
     expect(readStudioLocation('/knowledge/test')).toMatchObject({page:'knowledge-test',navigationPage:'P22',label:'检索测试'});
     expect(readStudioLocation('/knowledge/tasks')).toMatchObject({page:'knowledge-tasks',navigationPage:'P22',label:'加工任务'});
     expect(readStudioLocation('/knowledge/recalls')).toMatchObject({page:'knowledge-recalls',navigationPage:'P22',label:'召回记录'});

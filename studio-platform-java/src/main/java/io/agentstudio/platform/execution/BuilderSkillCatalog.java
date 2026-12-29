@@ -17,9 +17,11 @@ import java.util.Map;
 public enum BuilderSkillCatalog {
     HOME("agent-builder", "Agent 创建助手",
             new Bundle("agent-builder-workflow", "Agent 创建工作流规范",
-            "规范 Agent 创建助手辅助用户完成需求澄清、平台资源盘点、底座与模型分工、协作编排、"
-                    + "Skills/MCP/知识库/A2UI 动态交互卡片挂载及安全确认边界的完整流程。",
-            "references/platform-capabilities.md", null)),
+            "拆解需求，检索空间能力，选择执行方式和协作结构，判断资源归属、挂载条件与缺口。",
+            "references/platform-capabilities.md", null),
+            new Bundle("agent-prompt-design", "智能体提示词设计",
+                    "编写或完善单智能体、团队主智能体的提示词和成员职责。",
+                    "references/examples.md", null)),
     SKILL("skill-builder", "Skill 创建助手",
             new Bundle("skill-creator", "Skill 创建规范",
                     "从实际需求提炼触发条件、文件结构、脚本接口和迭代规则。",
@@ -97,7 +99,7 @@ public enum BuilderSkillCatalog {
             for (var bundle : bundles) {
                 if (!"agent-builder".equals(id) && bundle.source == null)
                     throw new IOException("Missing built-in skill revision");
-                String base = "/builtin-skills/" + id + "/" + (bundle.source != null ? bundle.id + "/" : "");
+                String base = "/builtin-skills/" + id + "/" + ("agent-builder-workflow".equals(bundle.id) ? "" : bundle.id + "/");
                 for (String path : bundle.paths()) {
                     String content = loadResource(base + path);
                     if (content.isBlank() || contents.putIfAbsent(bundle.prefix() + path, content) != null)
@@ -166,16 +168,16 @@ public enum BuilderSkillCatalog {
         return skills;
     }
 
-    // Preload the rules on every deployment. Upstream CLI instructions are reference-only.
+    // The home assistant discovers the mounted instructions through the native Skill reader.
     public String compiledPrompt(String protocolPrompt) {
         requireAvailable();
         var prompt = new StringBuilder(protocolPrompt.strip());
         for (var bundle : bundles) {
-            prompt.append("\n\n[已挂载内置 Skill：").append(bundle.id).append("]\n")
-                    .append(instructions(bundle));
+            prompt.append("\n\n[已挂载内置 Skill：").append(bundle.id).append("]\n");
             if (this == HOME) {
-                prompt.append("\n按需用 load_skill_through_path 查阅平台能力，skill_name=")
-                        .append(bundle.id).append("，path=").append(bundle.referencePath);
+                prompt.append(bundle.description).append(" 参考文件：").append(bundle.referencePath);
+            } else {
+                prompt.append(instructions(bundle));
             }
         }
         return prompt.append('\n').toString();

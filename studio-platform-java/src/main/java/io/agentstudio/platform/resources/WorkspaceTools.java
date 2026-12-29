@@ -9,7 +9,10 @@ import io.agentstudio.platform.context.WorkspacePrincipal;
 import io.agentstudio.platform.identity.WorkspaceScope;
 import io.agentstudio.platform.persistence.PlatformOrm;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.function.BiConsumer;
 import java.util.Locale;
 
 /** Projections of the workspace directories for agent tools. Never expose resource documents to the model. */
@@ -49,6 +52,18 @@ public final class WorkspaceTools {
             return output.put("scope", "可配置的对话模型").put("total", count);
         }
         String pattern = "%" + query.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
+        if ("studio_list_cards".equals(tool)) {
+            var params = new ArrayList<Object>();
+            var sql = A2uiCardDirectory.publishedNames(actor, params);
+            params.add(pattern);
+            return page(output, sql, params, (item, row) -> item.put("cardId", text(row, "id"))
+                    .put("category", text(row, "category")));
+        }
+        if ("studio_list_knowledge".equals(tool)) {
+            return page(output, KNOWLEDGE, List.of(actor.tenantId(), actor.spaceId(), pattern),
+                    (item, row) -> item.put("id", text(row, "id"))
+                            .put("revision", Long.toString(number(row, "revision"))));
+        }
         var directory = switch (tool) {
             case "studio_list_skills" -> new Directory(
                     "JOIN studio_skill_detail sk ON sk.version_id=v.id",
@@ -65,23 +80,47 @@ public final class WorkspaceTools {
             default -> throw fail(400, "INVALID_WORKSPACE_QUERY");
         };
         if (directory.mount == null) output.put("scope", "空间提示词模板，未标记内置来源");
+        var params = new ArrayList<Object>(List.of(actor.tenantId(), actor.spaceId()));
+        if (directory.mount != null) params.add(actor.userId());
+        params.add(pattern);
+        return page(output, directory.select(), params, (item, row) -> {
+            item.put("status", text(row, "state_code"));
+            if (directory.mount != null && row.get("mount_id") != null)
+                item.put(directory.mount, text(row, "mount_id"));
+        });
+    }
+
+    private ObjectNode page(ObjectNode output, String sql, List<?> params,
+            BiConsumer<ObjectNode, Map<String, Object>> project) throws Exception {
+        int page = output.get("page").intValue();
         return resources.db.read(c -> {
-            var params = new java.util.ArrayList<Object>(List.of(actor.tenantId(), actor.spaceId()));
-            if (directory.mount != null) params.add(actor.userId());
-            params.add(pattern);
-            var rows = PlatformOrm.page(c, directory.select(), params, offset, SIZE);
+            var rows = PlatformOrm.page(c, sql, params, (long) (page - 1) * SIZE, SIZE);
             if (rows.isEmpty() && page > 1) {
-                var first = PlatformOrm.page(c, directory.select(), params, 0, 1);
+                var first = PlatformOrm.page(c, sql, params, 0, 1);
                 return output.put("total", first.isEmpty() ? 0 : number(first.get(0), "total"));
             }
-            for (var row : rows) {
-                var item = items.addObject().put("name", text(row, "label")).put("status", text(row, "state_code"));
-                if (directory.mount != null && row.get("mount_id") != null)
-                    item.put(directory.mount, text(row, "mount_id"));
-            }
+            for (var row : rows)
+                project.accept(output.withArray("items").addObject().put("name", text(row, "label")), row);
             return output.put("total", rows.isEmpty() ? 0 : number(rows.get(0), "total"));
         });
     }
+
+    // Like KnowledgeService.catalog, the current details supply the display name, never the binding revision.
+    private static final String KNOWLEDGE = """
+            SELECT b.id,b.revision,COALESCE(d.value_text,n.value_text) AS label,COUNT(*) OVER() AS total
+              FROM studio_res_item_view b
+              JOIN studio_res_version_view v ON v.resource_id=b.id AND v.revision=b.revision
+              JOIN studio_value_node n ON n.parent_id=v.body_json AND n.field_name='name'
+              LEFT JOIN studio_res_item_view mi ON mi.id=CONCAT('kbm-',b.id)
+                AND mi.kind='knowledge-details' AND mi.tenant_id=b.tenant_id
+                AND mi.space_id=b.space_id AND mi.deleted=FALSE
+              LEFT JOIN studio_res_version_view mv ON mv.resource_id=mi.id AND mv.revision=mi.revision
+              LEFT JOIN studio_value_node d ON d.parent_id=mv.body_json AND d.field_name='name'
+             WHERE b.tenant_id=? AND b.deleted=FALSE
+               AND (b.kind='knowledge-base' OR (b.kind='knowledge-workspace' AND b.space_id=?))
+               AND LOWER(COALESCE(d.value_text,n.value_text)) LIKE ? ESCAPE '!'
+             ORDER BY b.created_at DESC,b.id
+            """;
 
     /** Only server constants enter the projection. A draft has no mount ID until publication. */
     private record Directory(String join, String filter, String label, String status,

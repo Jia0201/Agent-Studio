@@ -12,7 +12,7 @@
 
 | 底座 | 计划执行 | 委派及返回 |
 |---|---|---|
-| AgentScope Java 2.0.5 | Harness 的任务清单与 `todo_write`。聊天中自动推进，未启用需要人工批准退出的只读 Plan Mode | `fixedSubagents` 注册授权名单，`agent_spawn` 同步创建 ReActAgent。子智能体用自己的工具集执行任务，结果返回主智能体 |
+| AgentScope Java 2.0.5 | Harness 的任务清单与 `todo_write`。聊天中自动推进，未启用需要人工批准退出的只读 Plan Mode | `SubagentsMiddleware` 注册授权名单，`agent_spawn` 同步创建 ReActAgent。子智能体用自己的工具集执行任务，结果返回主智能体 |
 | Google ADK | 主 LlmAgent 开启 `planning(true)` | 每个授权成员暴露一个工具，收到 request 时按授权组装 LlmAgent，由 ADK 的 `AgentTool` 运行和返回结果 |
 | Pi SDK 1.10.0 | 通过 SDK 的 `customTools` 扩展实现 `update_plan`。任务清单和修订随当前会话分支的工具结果保存 | 同一受限进程内通过 `subagent` 扩展创建独立的内存 AgentSession。结果返回父会话，子会话退出后释放。没有加载外部扩展或另起 CLI |
 

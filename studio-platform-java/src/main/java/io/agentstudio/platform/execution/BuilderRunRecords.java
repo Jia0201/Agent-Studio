@@ -255,8 +255,7 @@ public final class BuilderRunRecords {
                     continue;
                 }
                 String name = event.at("/payload/toolName").asText();
-                boolean directory = homeBuilder && Set.of("studio_list_skills", "studio_list_mcp",
-                        "studio_list_prompts", "studio_list_models").contains(name);
+                boolean directory = homeBuilder && BuiltinAgent.directoryTool(name);
                 if (!sandbox || !(directory || fileAccess() && Set.of("studio_read_text", "studio_write_text").contains(name)))
                     throw fail(502, "BUILDER_UNEXPECTED_TOOL_ACTIVITY");
                 if (agentSteps != null && BuilderAgentSteps.belongsToRoot(event, sessionId, runId))

@@ -46,6 +46,7 @@ export type StudioPageId =
   | 'knowledge-tasks'
   | 'knowledge-recalls'
   | 'knowledge-test'
+  | 'knowledge-graph'
   | 'P23'
   | 'P25'
   | 'P26'

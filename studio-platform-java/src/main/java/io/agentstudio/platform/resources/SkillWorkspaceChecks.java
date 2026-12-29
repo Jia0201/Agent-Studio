@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.node.*;
 
 import io.agentstudio.platform.persistence.ConfigurationStore;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
@@ -334,39 +335,51 @@ public final class SkillWorkspaceChecks {
 
     private Output process(List<String> args, String input) throws Exception {
         if (!slots.tryAcquire(1, TimeUnit.SECONDS)) throw fail(429, "SKILL_VALIDATOR_BUSY");
-        Path dir = null;
-        Process child = null;
         try {
-            dir = Files.createTempDirectory("studio-skill-check-");
-            Path in = dir.resolve("input"), out = dir.resolve("output"), err = dir.resolve("error");
-            Files.writeString(in, input, StandardCharsets.UTF_8);
-            var cmd = new ArrayList<String>();
-            cmd.add(ruff.toString());
-            cmd.addAll(args);
-            var b =
-                    new ProcessBuilder(cmd)
-                            .directory(dir.toFile())
-                            .redirectInput(in.toFile())
-                            .redirectOutput(out.toFile())
-                            .redirectError(err.toFile());
-            b.environment().clear();
-            b.environment().put("LANG", "C.UTF-8");
-            child = b.start();
-            if (!child.waitFor(5, TimeUnit.SECONDS)) throw fail(504, "SKILL_VALIDATOR_TIMEOUT");
-            if (Files.size(out) > 4194304 || Files.size(err) > 1048576)
-                throw fail(413, "SKILL_VALIDATOR_OUTPUT_LIMIT");
-            return new Output(child.exitValue(), Files.readString(out, StandardCharsets.UTF_8));
-        } finally {
-            if (child != null && child.isAlive()) {
-                child.descendants().forEach(ProcessHandle::destroyForcibly);
-                child.destroyForcibly();
-                child.waitFor(1, TimeUnit.SECONDS);
-            }
-            if (dir != null)
-                try (var entries = Files.list(dir)) {
-                    for (var p : entries.toList()) Files.deleteIfExists(p);
+            Path dir = null;
+            Process child = null;
+            try {
+                dir = Files.createTempDirectory("studio-skill-check-");
+                Path in = dir.resolve("input"), out = dir.resolve("output"), err = dir.resolve("error");
+                Files.writeString(in, input, StandardCharsets.UTF_8);
+                var cmd = new ArrayList<String>();
+                cmd.add(ruff.toString());
+                cmd.addAll(args);
+                var b =
+                        new ProcessBuilder(cmd)
+                                .directory(dir.toFile())
+                                .redirectInput(in.toFile())
+                                .redirectOutput(out.toFile())
+                                .redirectError(err.toFile());
+                b.environment().clear();
+                b.environment().put("LANG", "C.UTF-8");
+                child = b.start();
+                if (!child.waitFor(5, TimeUnit.SECONDS)) throw fail(504, "SKILL_VALIDATOR_TIMEOUT");
+                if (Files.size(out) > 4194304 || Files.size(err) > 1048576)
+                    throw fail(413, "SKILL_VALIDATOR_OUTPUT_LIMIT");
+                return new Output(child.exitValue(), Files.readString(out, StandardCharsets.UTF_8));
+            } finally {
+                if (child != null && child.isAlive()) {
+                    child.descendants().forEach(ProcessHandle::destroyForcibly);
+                    child.destroyForcibly();
+                    try {
+                        child.waitFor(1, TimeUnit.SECONDS);
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                    }
                 }
-            if (dir != null) Files.deleteIfExists(dir);
+                if (dir != null) {
+                    try (var entries = Files.list(dir)) {
+                        for (var p : entries.toList()) Files.deleteIfExists(p);
+                    } catch (IOException ignored) {
+                    }
+                    try {
+                        Files.deleteIfExists(dir);
+                    } catch (IOException ignored) {
+                    }
+                }
+            }
+        } finally {
             slots.release();
         }
     }

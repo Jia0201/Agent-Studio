@@ -24,8 +24,8 @@ type RouteQuery = URLSearchParams | Record<string, string>;
 
 function withQuery(pathname: string, query: RouteQuery = {}): string {
   const params = new URLSearchParams(query);
-  // `view` was a legacy selector; clean paths carry route identity directly.
-  params.delete('view');
+  // `view` was a legacy selector for agent routes; keep `?view=debug` on `/mcp`.
+  if (pathname !== '/mcp') params.delete('view');
   return `${pathname}${params.size ? `?${params}` : ''}`;
 }
 
@@ -69,10 +69,9 @@ export function readStudioLocation(
   searchInput = '',
   vectorEnabled = false
 ): StudioLocation {
-  const hasInlineQuery = pathnameInput.includes('?');
-  const [rawPath, inlineQuery = ''] = hasInlineQuery
-    ? pathnameInput.split('?')
-    : [pathnameInput, ''];
+  const qIndex = pathnameInput.indexOf('?');
+  const rawPath = qIndex >= 0 ? pathnameInput.slice(0, qIndex) : pathnameInput;
+  const inlineQuery = qIndex >= 0 ? pathnameInput.slice(qIndex + 1) : '';
   const rawQuery = searchInput
     ? searchInput.replace(/^\?/, '')
     : inlineQuery;
@@ -112,9 +111,10 @@ export function readStudioLocation(
     };
   }
 
-  const isObservation = target.id === 'P20' || target.parent === 'P20';
+  const isObservation = target.route !== 'agent' && (target.id === 'P20' || target.parent === 'P20');
   if (isObservation) {
     const legacyTab = params.get('tab');
+    params.delete('tab');
     const observationTab: ObservationTab = target.id === 'P20'
       ? (legacyTab && Object.hasOwn(observationDestinations, legacyTab) ? legacyTab as ObservationTab : 'telemetry')
       : target.id === 'observation-models' ? 'models' : target.id === 'observation-usage' ? 'usage' : 'debug';

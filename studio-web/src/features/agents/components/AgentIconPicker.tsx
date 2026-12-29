@@ -8,7 +8,7 @@ import { AGENT_BUILTIN_ICONS, type AgentIcon } from '@agent-studio/contracts/leg
 import { useIconUpload } from '@/shared/lib/useIconUpload';
 
 export function AgentAvatar({ icon }: { icon?: AgentIcon }) {
-  if (icon?.kind === 'upload') return <img src={`/api/agent-icons/${icon.assetId}`} alt="智能体图标"/>;
+  if (icon?.kind === 'upload') return <img src={`/api/agent-icons/${encodeURIComponent(icon.assetId)}`} alt="智能体图标"/>;
   return <AgentMascot name={icon?.name ?? 'bot'} />;
 }
 

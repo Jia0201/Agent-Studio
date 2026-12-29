@@ -66,7 +66,7 @@ test('agent progress separates root model and tool events from private runtime p
   const { $defs } = load('../schemas/agent-builder.v1.schema.json');
   const valid = new Ajv2020({strict:false}).compile($defs.agentStep);
   const cases = load('../fixtures/agent-builder-steps.json');
-  for (const item of cases.valid) assert.ok(valid(item));
+  for (const item of [...cases.valid, ...cases.directory]) assert.ok(valid(item));
   for (const item of cases.invalid) assert.ok(!valid(item));
   const start = cases.valid[0];
   const call = {...start,kind:'tool_start',tool:'studio_read_text'};

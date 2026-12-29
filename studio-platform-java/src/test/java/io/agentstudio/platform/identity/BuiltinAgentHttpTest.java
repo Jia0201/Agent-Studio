@@ -113,7 +113,7 @@ class BuiltinAgentHttpTest {
             var response = client.call("GET", "/agent-builder/builtin", null);
             assertEquals(200, response.statusCode());
             var catalog = client.json(response);
-            var counts = Map.of("agent-builder", 1, "skill-builder", 2, "a2ui-builder", 5);
+            var counts = Map.of("agent-builder", 2, "skill-builder", 2, "a2ui-builder", 5);
             int checked = 0;
             for (JsonNode agent : catalog.path("agents")) {
                 String id = agent.path("id").asText();

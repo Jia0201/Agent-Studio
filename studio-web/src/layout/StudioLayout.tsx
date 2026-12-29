@@ -101,15 +101,19 @@ export function StudioLayout({
     [routerLocation.pathname, routerLocation.search]
   );
 
+  const lastSyncedHref = useRef(`${routerLocation.pathname}${routerLocation.search}`);
+
   // Sync legacy/standalone commitStudioLocation events into React Router state.
   useEffect(() => {
     const syncExternal = (event: Event) => {
-      const detail = (event as CustomEvent<{ href?: string; replace?: boolean }>)
+      const detail = (event as CustomEvent<{ href?: string; replace?: boolean; fromRouter?: boolean }>)
         .detail;
+      if (detail?.fromRouter) return;
       const target =
         detail?.href ?? `${window.location.pathname}${window.location.search}`;
       const current = `${routerLocation.pathname}${routerLocation.search}`;
       if (target && target !== current) {
+        lastSyncedHref.current = target;
         void routerNavigate(target, { replace: Boolean(detail?.replace) });
       }
     };
@@ -117,6 +121,18 @@ export function StudioLayout({
     return () =>
       window.removeEventListener(STUDIO_LOCATION_CHANGE, syncExternal);
   }, [routerLocation.pathname, routerLocation.search, routerNavigate]);
+
+  // Broadcast React Router navigations back to legacy subscribeLocationChange subscribers.
+  useEffect(() => {
+    const current = `${routerLocation.pathname}${routerLocation.search}`;
+    if (lastSyncedHref.current === current) return;
+    lastSyncedHref.current = current;
+    window.dispatchEvent(
+      new CustomEvent(STUDIO_LOCATION_CHANGE, {
+        detail: { href: current, fromRouter: true },
+      })
+    );
+  }, [routerLocation.pathname, routerLocation.search]);
 
   // Normalize non-canonical paths (e.g. trailing slash or disabled vector route).
   useEffect(() => {
@@ -164,7 +180,10 @@ export function StudioLayout({
   const showAgentWorkbench = useVisited(route === 'agent');
   const observing = route === 'studio' && navigationPage === 'P20';
   const showObservation = useVisited(observing);
-  const needsModelFilters = observing && routeLocation.observationTab === 'usage';
+  const needsModelFilters =
+    observing &&
+    (routeLocation.observationTab === 'usage' ||
+      routeLocation.observationTab === 'models');
 
   const deployments = useQuery({
     queryKey: ['deployments'],
@@ -271,7 +290,16 @@ export function StudioLayout({
   const sidebar = (
     <AgentSidebar
       onDirectoryIntent={prefetchDirectory}
-      page={page === 'skill-builder' || navigationPage === 'P20' || navigationPage === 'P22' || navigationPage === 'evaluations' ? page : navigationPage}
+      page={
+        route === 'agent'
+          ? navigationPage
+          : page === 'skill-builder' ||
+              navigationPage === 'P20' ||
+              navigationPage === 'P22' ||
+              navigationPage === 'evaluations'
+            ? page
+            : navigationPage
+      }
       expand={() => setSidebarOpen(true)}
       onNavigate={navigatePage}
       close={() => setSidebarOpen(false)}

@@ -5,6 +5,7 @@ import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 
 import com.fasterxml.jackson.databind.*;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.agentstudio.contracts.PrivateFiles;
 import io.agentstudio.platform.context.WorkspacePrincipal;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 import java.io.IOException;
@@ -16,8 +17,6 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFileAttributes;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.util.*;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
@@ -140,10 +139,7 @@ public final class ToolConnections {
         try {
             if (file == null || file.isBlank()) throw new IOException();
             var path = Path.of(file);
-            var attr = Files.readAttributes(path, PosixFileAttributes.class, NOFOLLOW_LINKS);
-            if (!attr.isRegularFile() || !attr.permissions().equals(PosixFilePermissions.fromString("rw-------"))
-                    || !attr.owner().getName().equals(System.getProperty("user.name")) || attr.size() > 1048576)
-                throw new IOException();
+            if (PrivateFiles.requireFile(path) > 1048576) throw new IOException();
             try (var in = Files.newInputStream(path, NOFOLLOW_LINKS)) {
                 var bytes = in.readNBytes(1048577);
                 try {
@@ -272,6 +268,9 @@ public final class ToolConnections {
                 JsonNode result = JSON.readTree(bytes);
                 if (result == null || result.isMissingNode()) throw new IOException();
                 return result;
+            } finally {
+                client.connectionPool().evictAll();
+                client.dispatcher().executorService().shutdown();
             }
         } catch (ConfigurationStore.Failure failure) {
             throw failure;

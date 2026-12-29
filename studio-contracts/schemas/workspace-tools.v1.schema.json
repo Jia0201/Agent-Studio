@@ -27,7 +27,9 @@
         "studio_list_skills",
         "studio_list_mcp",
         "studio_list_prompts",
-        "studio_list_models"
+        "studio_list_models",
+        "studio_list_cards",
+        "studio_list_knowledge"
       ]
     },
     "arguments": {

@@ -77,6 +77,16 @@ public final class A2uiCardDirectory {
         return scope + " AND (r.owner_id=? OR " + VISIBLE_PUBLICATION + "=v.revision)";
     }
 
+    /** Use the same published snapshot and membership filter as the workbench picker. */
+    static String publishedNames(Accounts.Actor actor, List<Object> args) {
+        return """
+                SELECT r.id,JSON_VALUE(v.body_json,'$.name') AS label,
+                       JSON_VALUE(v.body_json,'$.category') AS category,COUNT(*) OVER() AS total
+                """ + visible(actor, true, args)
+                + " AND LOWER(JSON_VALUE(v.body_json,'$.name')) LIKE ? ESCAPE '!'"
+                + " ORDER BY v.created_at DESC,v.studio_row_id DESC";
+    }
+
     public static Map<String, Object> list(
             Resources resources, Accounts.Actor actor, Map<String, String> query) throws Exception {
         if (!FILTERS.containsAll(query.keySet())

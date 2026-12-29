@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, Check, Copy, Play, RotateCcw, Sparkles, Terminal } from 'lucide-react';
 import type {
   McpHttpToolDraft, McpJson, McpSchema, McpToolCatalog, McpWorkspaceDetail, McpWorkspaceTestReceipt,
@@ -89,6 +89,10 @@ export function McpDebugPage({
   const [submittedErrors, setSubmittedErrors] = useState<string[]>([]);
   const [resultTab, setResultTab] = useState<'result' | 'request' | 'history'>('result');
   const [copied, setCopied] = useState(false);
+  const copyTimer = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
+  }, []);
   const tool = tools.find(item => item.name === selected);
   const canTest = !!detail?.capabilities.test && !!tool && enabled && !dirty && !locked && !unknownTest;
   const sending = busy && busyLabel === '调用工具';
@@ -148,7 +152,13 @@ export function McpDebugPage({
     if (!payload || !navigator.clipboard) return;
     void navigator.clipboard.writeText(payload).then(() => {
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
+      if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
+      copyTimer.current = window.setTimeout(() => {
+        setCopied(false);
+        copyTimer.current = null;
+      }, 1600);
+    }).catch(() => {
+      setCopied(false);
     });
   };
 

@@ -183,8 +183,13 @@ function StatusCodes({
   onInvalid: (message: string) => void;
   disabled: boolean;
 }) {
-  const [text, setText] = useState(value.join(', '));
+  const joined = value.join(', ');
+  const [text, setText] = useState(joined);
   const [bad, setBad] = useState(false);
+  useEffect(() => {
+    setText(joined);
+    setBad(false);
+  }, [joined]);
   return (
     <Input
       aria-label="成功 HTTP 状态码"
@@ -683,12 +688,61 @@ export function McpWorkspaceView({
 
   const configInvalid = Object.values(configurationErrors).some(Boolean);
   const configurationIssue = (key: string, nextMessage: string) => {
-    const next = { ...configurationErrors, [key]: nextMessage };
-    setConfigurationErrors(next);
-    onInvalidConfiguration(Object.values(next).find(Boolean) ?? '');
+    setConfigurationErrors((prev) => {
+      const next = { ...prev };
+      if (nextMessage) next[key] = nextMessage;
+      else delete next[key];
+      onInvalidConfiguration(Object.values(next).find(Boolean) ?? '');
+      return next;
+    });
   };
 
   const remote = configuration.sourceType === 'remote_mcp';
+
+  useEffect(() => {
+    setConfigurationErrors((prev) => {
+      const entries = Object.entries(prev);
+      if (!entries.length) return prev;
+      const validTools = new Map(
+        (remote ? [] : configuration.tools).map((item) => [item.name, item]),
+      );
+      let changed = false;
+      const next: Record<string, string> = {};
+      for (const [key, msg] of entries) {
+        if (!msg) {
+          changed = true;
+          continue;
+        }
+        const httpMatch = /^http:([^:]+):(.+)$/.exec(key);
+        if (httpMatch) {
+          const [, toolKey, sub] = httpMatch;
+          const target = validTools.get(toolKey);
+          if (!target) {
+            changed = true;
+            continue;
+          }
+          const assertionMatch = /^assertion:(\d+)$/.exec(sub);
+          if (assertionMatch) {
+            const idx = Number(assertionMatch[1]);
+            const assertion = target.response?.success.assertions[idx];
+            if (!assertion || assertion.operator !== 'equals') {
+              changed = true;
+              continue;
+            }
+          }
+        }
+        const schemaMatch = /^(?:input|output):(.+)$/.exec(key);
+        if (schemaMatch && !remote && !validTools.has(schemaMatch[1])) {
+          changed = true;
+          continue;
+        }
+        next[key] = msg;
+      }
+      if (!changed) return prev;
+      onInvalidConfiguration(Object.values(next).find(Boolean) ?? '');
+      return next;
+    });
+  }, [configuration.tools, remote, onInvalidConfiguration]);
 
   useEffect(() => {
     setToolTab(remote ? 'input' : 'request');
@@ -1136,6 +1190,7 @@ export function McpWorkspaceView({
                 <div className="mcp-inspector-body">
                   {!remote && toolTab === 'request' && httpTool && (
                     <HttpRequest
+                      key={selected}
                       onInvalid={(key, msg) =>
                         configurationIssue('http:' + selected + ':' + key, msg)
                       }

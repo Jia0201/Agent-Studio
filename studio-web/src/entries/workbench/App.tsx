@@ -38,10 +38,15 @@ export function App() {
     clearEnterTimers();
     setEntering(null);
     setJustEntered(false);
+    try {
+      sessionStorage.removeItem('studio.toolConfirmation.guards');
+    } catch {
+      // Ignore storage access errors in restricted browser contexts.
+    }
     void client.cancelQueries();
+    client.clear();
     client.setQueryData(['actor'], null);
     void navigate(HOME_HREF, { replace: true });
-    client.removeQueries({ predicate: (query) => query.queryKey[0] !== 'actor' });
   }, [clearEnterTimers, client, navigate]);
 
   useEffect(() => {

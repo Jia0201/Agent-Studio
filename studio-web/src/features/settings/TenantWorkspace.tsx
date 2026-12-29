@@ -47,13 +47,14 @@ export function TenantWorkspace() {
     requestLock.current=true;setBusy(true); setError('');
     try {
       await api(path, { method, headers: { 'Idempotency-Key': keys.current.get(identity)! }, body });
-      await Promise.all(['studio-contexts', 'platform-tenants', 'tenant-workspaces', 'tenant-members', 'tenant-workspace-candidates', 'auth'].map(key => client.invalidateQueries({ queryKey: [key] })));
+      keys.current.delete(identity);
+      await Promise.all(['studio-contexts', 'platform-tenants', 'tenant-workspaces', 'tenant-members', 'tenant-workspace-candidates', 'actor'].map(key => client.invalidateQueries({ queryKey: [key] })));
       setEditor(null);
     } catch (cause) { setError(errorText(cause)); } finally { requestLock.current=false;setBusy(false); }
   };
   const visibleSpaces = (spaces.data?.items ?? []).filter(item => item.name.toLowerCase().includes(query.toLowerCase()));
   const choices = (candidates.data?.items ?? []).filter(item => `${item.displayName ?? ''} ${item.phone}`.toLowerCase().includes(memberSearch.toLowerCase()));
-  const visibleMembers = (members.data?.items ?? []).filter(item => `${item.displayName ?? ''} ${item.phone}`.includes(query));
+  const visibleMembers = (members.data?.items ?? []).filter(item => `${item.displayName ?? ''} ${item.phone}`.toLowerCase().includes(query.toLowerCase()));
   const title = editor?.kind === 'tenant' ? '开通租户' : editor?.kind === 'space' ? '创建项目空间' : editor?.kind === 'rename' ? '修改空间名称' : editor?.member ? '成员与角色' : workspace ? '邀请空间成员' : '添加租户成员';
   const memberInvalid = editor?.kind === 'member' && !editor.member && (workspace ? !userId : !phone.trim());
   const description = editor?.kind === 'tenant' ? '新租户不会复制个人凭据。'

@@ -149,6 +149,7 @@ public final class OfficialServiceClient {
 
     private final HttpClient http =
             HttpClient.newBuilder()
+                    .proxy(HttpClient.Builder.NO_PROXY)
                     .connectTimeout(Duration.ofSeconds(5))
                     .followRedirects(HttpClient.Redirect.NEVER)
                     .build();

@@ -68,12 +68,13 @@ class BuilderSandboxTest {
                                         "card-a2ui-compose",
                                         "card-code-quality")
                                 : home
-                                        ? Set.of("agent-builder-workflow")
+                                        ? Set.of("agent-builder-workflow", "agent-prompt-design")
                                         : Set.of("skill-creator", "verification-before-completion");
                 var actual = new java.util.HashSet<String>();
                 for (var skill : agent.path("skills")) {
                     assertTrue(actual.add(skill.path("id").asText()));
-                    assertTrue(prompts.get(id).contains(skill.path("instructions").asText()));
+                    assertTrue(prompts.get(id).contains(skill.path("id").asText()));
+                    assertEquals(!home, prompts.get(id).contains(skill.path("instructions").asText()));
                     assertEquals(home ? 2 : card ? 3 : 4, skill.path("files").size());
                     if (!home) {
                         assertTrue(skill.path("revision").asText().matches("[a-f0-9]{40}"));

@@ -73,12 +73,14 @@ export function isH5Notice(value: unknown): value is H5Notice {
 
 export function previewUrl(raw: string, id: string, parentOrigin: string) {
   const url = new URL(raw);
+  const parent = new URL(parentOrigin);
   if (
     !['http:', 'https:'].includes(url.protocol) ||
     url.username ||
     url.password ||
     url.search ||
     url.hash ||
+    url.origin === parent.origin ||
     !uuid.test(id)
   ) {
     throw new Error('H5 连接配置无效');

@@ -92,6 +92,35 @@ describe('React Router History 路径映射与模块化路由配置', () => {
       agentView: 'member',
       canonicalPath: '/agents/members?application=app',
     });
+    const mcpDebug = readStudioLocation('/mcp', '?resource=mcp-1&view=debug');
+    expect(mcpDebug).toMatchObject({
+      page: 'P15',
+      route: 'mcp',
+      href: '/mcp?resource=mcp-1&view=debug',
+    });
+    expect(mcpDebug.canonicalPath).toBeUndefined();
+    const obsTrace = readStudioLocation('/observability/agents/trace?application=app&run=run');
+    expect(obsTrace).toMatchObject({
+      route: 'agent',
+      page: 'P08',
+      agentView: 'trace',
+      navigationPage: 'P20',
+    });
+    expect(obsTrace.canonicalPath).toBeUndefined();
+    const obsContext = readStudioLocation('/observability/agents/context?application=app&run=run');
+    expect(obsContext).toMatchObject({
+      route: 'agent',
+      page: 'P09',
+      agentView: 'context',
+      navigationPage: 'P20',
+    });
+    expect(obsContext.canonicalPath).toBeUndefined();
+    expect(
+      readStudioLocation('/cards/edit?id=a?b')
+    ).toMatchObject({
+      page: 'P27',
+      href: '/cards/edit?id=a%3Fb',
+    });
     expect(readStudioLocation('/experience/')).toMatchObject({
       page: 'P17',
       canonicalPath: '/experience',

@@ -85,11 +85,15 @@ class BuilderRunRecordsTest {
         });
         records.files("builder", JSON.createArrayNode());
         records.scopedRuntime(false);
-        var types = List.of("span.model_request_start", "span.model_request_end", "tool.call",
-                "tool.result", "span.model_request_start", "span.model_request_end", "tool.call", "tool.result");
-        int index = 0;
         for (var expected : cases.path("valid")) {
-            var event = events.addObject().put("type", types.get(index++));
+            String type = switch (expected.path("kind").asText()) {
+                case "model_start" -> "span.model_request_start";
+                case "model_end" -> "span.model_request_end";
+                case "tool_start" -> "tool.call";
+                case "tool_end" -> "tool.result";
+                default -> throw new AssertionError(expected);
+            };
+            var event = events.addObject().put("type", type);
             event.set("seq", expected.get("seq"));
             event.set("occurredAt", expected.get("at"));
             var body = event.putObject("payload").put("arguments", "private").put("output", "private");

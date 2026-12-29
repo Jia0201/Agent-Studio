@@ -1,25 +1,35 @@
 import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Eye, EyeOff, LogOut, MoreHorizontal, Settings, Shield, X } from 'lucide-react';
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, ErrorMessage, Field, Input, Popover, PopoverContent, PopoverTrigger, Tooltip } from '@/shared/ui';
-import { api, errorText, patch, post } from '@/shared/api/client';
+import { api, errorText, patch, post, type Actor } from '@/shared/api/client';
 import '@/shared/styles/settings.css';
 
 type Me = {id:string;displayName:string;phone:string;avatar:{id:string;url:string}|null;role:string;workspace:{id:string;name:string}};
-export function UserMenu({logout,compact=false}:{logout:()=>void;compact?:boolean}) {
+function safeAvatarUrl(avatar: Me['avatar'] | undefined): string | null {
+  if (!avatar || typeof avatar.id !== 'string' || !/^[\w-]+$/.test(avatar.id)) return null;
+  return avatar.url === '/api/me/avatar?v=' + avatar.id ? avatar.url : null;
+}
+
+export function UserMenu({actor: passedActor,logout,compact=false}:{actor?:Actor;logout:()=>void;compact?:boolean}) {
   const client=useQueryClient();
-  const me=useQuery({queryKey:['me'],queryFn:()=>api<Me>('/me')});
+  const actor=passedActor??client.getQueryData<Actor>(['actor']);
+  const meKey=actor?['me',actor.userId,actor.workspaceId]:['me'];
+  const me=useQuery({queryKey:meKey,queryFn:({signal})=>api<Me>('/me',{signal})});
   const [open,setOpen]=useState(false),[settings,setSettings]=useState<'profile'|'security'|null>(null);
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
   const trigger=useRef<HTMLButtonElement>(null);
   const user=me.data;
-  const avatar=<span className="avatar">{user?.avatar?<img src={user.avatar.url} alt="用户头像"/>:(user?.displayName||user?.phone?.slice(-4)||'我').slice(0,1)}</span>;
+  const avatarUrl=safeAvatarUrl(user?.avatar);
+  const avatar=<span className="avatar">{avatarUrl?<img src={avatarUrl} alt="用户头像"/>:(user?.displayName||user?.phone?.slice(-4)||'我').slice(0,1)}</span>;
   return <><Popover open={open} onOpenChange={setOpen}><PopoverTrigger asChild><Button ref={trigger} variant="ghost" className={compact?'user-entry':'user-avatar-button'} aria-label="用户菜单">{avatar}{compact&&<><span className="user-entry-copy"><strong>{user?.displayName||'个人账户'}</strong><small>{user?.role==='admin'?'管理员':'成员'}</small></span><MoreHorizontal className="user-entry-more"/></>}</Button></PopoverTrigger><PopoverContent side={compact?'right':'bottom'} align="end" className="user-menu">
     <div className="user-summary">{avatar}<div><strong>{user?.displayName||'个人账户'}</strong><span>{user?.phone}</span><small>{user?.role==='admin'?'管理员':'成员'}</small></div></div>
     <ErrorMessage message={error|| (me.error?errorText(me.error):'')}/>
-    <Button variant="ghost" onClick={()=>{setOpen(false);setSettings('profile');}}><Settings/>个人设置</Button>
-    <Button variant="ghost" onClick={()=>{setOpen(false);setSettings('security');}}><Shield/>修改密码</Button>
-    <div className="user-menu-separator"/><Button variant="ghost" className="danger-text" disabled={busy} onClick={async()=>{setBusy(true);setError('');try{await post('/auth/logout');logout();}catch(err){setError(errorText(err));}finally{setBusy(false);}}}><LogOut/>{busy?'正在退出…':'退出登录'}</Button>
+    {me.isError&&<Button variant="ghost" onClick={()=>void me.refetch()}>重新加载账号信息</Button>}
+    <Button variant="ghost" disabled={!user} onClick={()=>{setOpen(false);setSettings('profile');}}><Settings/>个人设置</Button>
+    <Button variant="ghost" disabled={!user} onClick={()=>{setOpen(false);setSettings('security');}}><Shield/>修改密码</Button>
+    <div className="user-menu-separator"/><Button variant="ghost" className="danger-text" disabled={busy} onClick={async()=>{setBusy(true);setError('');try{await post('/auth/logout');await client.cancelQueries();flushSync(()=>logout());}catch(err){setError(errorText(err));}finally{setBusy(false);}}}><LogOut/>{busy?'正在退出…':'退出登录'}</Button>
   </PopoverContent></Popover>
   {user&&settings&&<UserSettingsDialog user={user} initialTab={settings} onClose={()=>{setSettings(null);requestAnimationFrame(()=>trigger.current?.focus());}} refresh={async()=>{await client.invalidateQueries({queryKey:['me']});}}/>}</>;
 }

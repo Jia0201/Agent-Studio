@@ -201,6 +201,14 @@ describe('首页正式创建会话', () => {
     await emit(6);
     expect(host.textContent).toContain('正在调用工具 · 查询 Skills');
     await emit(7);
+    await emit(8);
+    expect(host.textContent).toContain('正在调用工具 · 查询已发布卡片');
+    await emit(9);
+    expect(host.textContent).toContain('收到工具结果 · 查询已发布卡片');
+    await emit(10);
+    expect(host.textContent).toContain('正在调用工具 · 查询知识库');
+    await emit(11);
+    expect(host.textContent).toContain('收到工具结果 · 查询知识库');
     expect(host.textContent).toContain('收到工具结果 · 查询 Skills');
     expect(host.textContent).not.toContain('PRIVATE');
     const part = encoder.encode(': keep-alive\n\ndata: {"type":"delta","text":"售后"}\n\n');
@@ -220,7 +228,7 @@ describe('首页正式创建会话', () => {
     await flush(() => push({type:'done',session:done}));
     expect(field('Agent 名称').value).toBe('新助手');
     expect(host.querySelector(current)?.hasAttribute('open')).toBe(false);
-    expect(host.textContent).toContain('执行步骤 · 7');
+    expect(host.textContent).toContain('执行步骤 · 11');
     expect(host.textContent).toContain('调用工具 · 查询 Skills');
     expect(host.textContent).toContain('收到工具结果 · 查询 Skills');
     expect(host.textContent).toContain('第 2 轮循环 · 模型思考');

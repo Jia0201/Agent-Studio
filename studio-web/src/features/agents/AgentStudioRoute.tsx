@@ -72,7 +72,7 @@ export function AgentStudioRoute({active=true,sidebarOpen,openSidebar,view:contr
     setLocalView(next);setActionError('');
     if(onViewChange)onViewChange(next,params,owner);else commitStudioLocation(agentHref(next,params,owner));
   };
-  useEffect(()=>{registerNavigation?.(navigate);return()=>registerNavigation?.(null);});
+  useEffect(()=>{if(!active){registerNavigation?.(null);return;}registerNavigation?.(navigate);return()=>registerNavigation?.(null);});
   const client=useQueryClient();
   const [applicationId,setApplicationId]=useState<string|null>(()=>currentSearchParams().get('application')),[selectedKey,setSelectedKey]=useState<string>();
   const [createForm, setCreateForm] = useState<{ value: AgentCreateValue; initial: AgentCreateValue }>();
@@ -227,7 +227,7 @@ export function AgentStudioRoute({active=true,sidebarOpen,openSidebar,view:contr
     return subscribeLocationChange(synchronizeApplication);
   },[applicationId,client,dirty,view,navigationPage]);
   useEffect(()=>{if(detail.data){if(!dirtyRef.current){setApplicationName(detail.data.application.name);setDraft(detail.data.draft.definition);setSavedDraft(detail.data.draft.definition);setRevision(detail.data.draft.revision);}setSelectedKey(current=>current??detail.data.draft.definition.members[0]?.key);}},[detail.data]);
-  useEffect(()=>{if(!dirty)return;const prevent=(event:BeforeUnloadEvent)=>{event.preventDefault();};window.addEventListener('beforeunload',prevent);return()=>window.removeEventListener('beforeunload',prevent);},[dirty]);
+  useEffect(()=>{if(!active||!dirty)return;const prevent=(event:BeforeUnloadEvent)=>{event.preventDefault();};window.addEventListener('beforeunload',prevent);return()=>window.removeEventListener('beforeunload',prevent);},[active,dirty]);
   const openApplication=(id:string,discard=false)=>{if(dirty&&!discard){setPendingApplication(id);return;}if(discard){dirtyRef.current=false;setPendingApplication(null);setPendingNavigation(null);}const cached=client.getQueryData<AgentApplicationDetail>(['agent-application',id]);setApplicationId(id);setApplicationName(cached?.application.name??'');setDraft(cached?.draft.definition??null);setSavedDraft(cached?.draft.definition??null);setRevision(cached?.draft.revision??0);setSelectedKey(cached?.draft.definition.members[0]?.key);performNavigation('preview',{applicationId:id,params:applicationDirectoryParams(),owner:'P04'});};
   const submitCreate = async(value:AgentCreateValue) => {
     if (saving) return;
@@ -320,9 +320,22 @@ export function AgentStudioRoute({active=true,sidebarOpen,openSidebar,view:contr
   const requestDebug=()=>{if(dirtyRef.current)setDebugConfirm(true);else enterDebug();};
   useEffect(()=>{if(!notice)return;const timer=setTimeout(()=>setNotice(''),2500);return()=>clearTimeout(timer);},[notice]);
   useEffect(()=>{
-    const guard=(event:Event)=>{const e=event as CustomEvent<{href:string;proceed:()=>void}>;if(!dirtyRef.current)return;const next=readStudioLocation(e.detail.href);const id=new URLSearchParams(e.detail.href.split('?')[1]??'').get('application');if(next.route==='agent'&&id===applicationId&&['orchestration','member'].includes(next.agentView))return;e.preventDefault();setExternalLeave(()=>e.detail.proceed);};
+    if(!active){setExternalLeave(null);return;}
+    const guard=(event:Event)=>{
+      const e=event as CustomEvent<{href?:string;proceed:()=>void}>;
+      if(!dirtyRef.current)return;
+      const href=e.detail?.href;
+      if(href){
+        const next=readStudioLocation(href);
+        const qIdx=href.indexOf('?');
+        const id=new URLSearchParams(qIdx>=0?href.slice(qIdx+1):'').get('application');
+        if(next.route==='agent'&&id===applicationId&&['orchestration','member'].includes(next.agentView))return;
+      }
+      e.preventDefault();
+      setExternalLeave(()=>e.detail.proceed);
+    };
     window.addEventListener('studio:before-navigate',guard);return()=>window.removeEventListener('studio:before-navigate',guard);
-  },[applicationId]);
+  },[active,applicationId]);
   const actions:FeatureAction[]=[];
   if(view==='applications'||view==='external')actions.push({label:'接入外部 Agent',onClick:()=>setExternalOpen(true),icon:<Link2/>},{label:'创建应用',onClick:()=>navigate('create'),kind:'primary',icon:<Plus/>});
   const inside=applicationViews.includes(view);

@@ -5,6 +5,7 @@ type RecordTime = {step: string; at: string};
 const toolNames = {
   studio_read_text: '读取文件', studio_write_text: '写入文件', load_skill_through_path: '加载 Skill',
   studio_list_skills: '查询 Skills', studio_list_mcp: '查询 MCP',
+  studio_list_cards: '查询已发布卡片', studio_list_knowledge: '查询知识库',
   studio_list_prompts: '查询提示词模板', studio_list_models: '查询模型',
 };
 const clock = new Intl.DateTimeFormat('zh-CN', {hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});

@@ -26,7 +26,7 @@ const mcpDetail = {
       name: 'OpenStreetMap · 地图查询',
       sourceType: 'remote_mcp',
       connection: {
-        url: 'https://openstreetmap.caseyjhand.com/mcp',
+        url: 'https://mcp.example.test/mcp',
         transport: 'streamable-http',
       },
       tools: [

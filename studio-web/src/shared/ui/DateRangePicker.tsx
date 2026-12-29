@@ -89,8 +89,14 @@ export function DateRangePicker({start,end,onChange,label='日期范围',precisi
         const text = event.target.value;
         const value = text.replace(' ','T');
         const valid = validDay(value.slice(0,10)) && (timed ? /^T([01]\d|2[0-3]):[0-5]\d$/.test(value.slice(10)) : value.length === 10);
-        if ((!value && !required) || (valid && value>=min && (!max || value<=max))) apply({...shown,[key]:value});
-        else setEdit({key,value:text});
+        const boundOk = (!value && !required) || (valid && value>=min && (!max || value<=max));
+        if (boundOk) {
+          const next = {...shown,[key]:value};
+          if (open) { setDraft(next); setEdit(undefined); }
+          else apply(next);
+        } else {
+          setEdit({key,value:text});
+        }
       }}/>;
   }
   const active = draft[side];

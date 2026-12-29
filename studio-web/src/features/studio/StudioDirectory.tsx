@@ -96,7 +96,7 @@ export function StudioGallery({ onHref }: { onHref: (href: string) => void }) {
                 .slice((current - 1) * pageSize, current * pageSize)
                 .map((item) => (
                   <article className="studio-app-card" key={item.id} onClick={event => {
-                    if ((event.target as Element).closest('button, a, p, [tabindex]')) return;
+                    if ((event.target as Element).closest('button, a, p')) return;
                     openExperience(item);
                   }}>
                     <div className="studio-card-heading">
@@ -106,7 +106,7 @@ export function StudioGallery({ onHref }: { onHref: (href: string) => void }) {
                         </span>
                         <div className="studio-card-title-wrap">
                           <h2 title={item.name}>
-                            <NameText name={item.name} />
+                            <NameText name={item.name} focusable={false} />
                           </h2>
                           <div className="studio-card-sub">
                             <span className="studio-status studio-status--succeeded">

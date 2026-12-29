@@ -187,6 +187,13 @@ function AgentWorkspacePage() {
 
   useEffect(() => {
     let alive = true;
+    stream.current?.abort();
+    setLoaded(false);
+    setSession(null);
+    setEvents([]);
+    setRunId('');
+    setRunning(false);
+    cursor.current = '0';
     void (async () => {
       try {
         const [config, catalog] = await Promise.all([
@@ -330,7 +337,16 @@ function AgentWorkspacePage() {
   const managed = !!sessionIdParam && !awaitingSession && session?.runner === 'managed';
   const files = useSessionFiles(tab === 'chat' && !awaitingSession && !managed ? JSON.stringify([id, sessionIdParam]) : null);
   useEffect(() => {
-    if (tab !== 'chat' || !sessionIdParam) return;
+    if (tab !== 'chat') return;
+    if (!sessionIdParam) {
+      stream.current?.abort();
+      setSession(null);
+      setEvents([]);
+      setRunId('');
+      setRunning(false);
+      cursor.current = '0';
+      return;
+    }
     let alive = true;
     void (async () => {
       try {
@@ -819,8 +835,8 @@ function JavaDebugPage() {
                   root.end !== undefined ? (
                     <i
                       style={{
-                        marginLeft: `${Math.max(0, ((item.start - root.start) / (root.end - root.start)) * 100)}%`,
-                        width: `${Math.max(1, ((item.end - item.start) / (root.end - root.start)) * 100)}%`,
+                        marginLeft: `${root.end > root.start ? Math.max(0, ((item.start - root.start) / (root.end - root.start)) * 100) : 0}%`,
+                        width: `${root.end > root.start ? Math.max(1, ((item.end - item.start) / (root.end - root.start)) * 100) : 100}%`,
                       }}
                     />
                   ) : (

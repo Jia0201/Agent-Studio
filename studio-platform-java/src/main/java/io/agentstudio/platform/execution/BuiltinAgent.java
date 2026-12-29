@@ -11,11 +11,18 @@ import io.agentstudio.platform.compilation.BuiltinDefinition;
 
 /** Shared identity, version and capability registry for registration and the administrator directory. */
 public enum BuiltinAgent implements BuiltinDefinition {
-    AGENT("studio-internal-builder-v2", "1.1", BuilderSkillCatalog.HOME),
+    AGENT("studio-internal-builder-v2", "1.2", BuilderSkillCatalog.HOME),
     SKILL("studio-internal-skill-builder-v1", "1.2", BuilderSkillCatalog.SKILL),
     CARD("studio-internal-a2ui-builder-v1", "1.1", BuilderSkillCatalog.CARD),
     SEED("studio-internal-eval-seed-v1", "1.0", "evaluation-seed", "种子问题生成助手", null),
     JUDGE("studio-internal-eval-judge-v1", "1.0", "evaluation", "评测助手", null);
+
+    private static final java.util.List<String> HOME_DIRECTORIES =
+            java.util.List.of("skills", "mcp", "prompts", "models", "cards", "knowledge");
+
+    static boolean directoryTool(String name) {
+        return name.startsWith("studio_list_") && HOME_DIRECTORIES.contains(name.substring("studio_list_".length()));
+    }
 
     static final String NO_MEMORY_FILE = ".studio-builder-no-memory-v1";
     private final String runtimeId;
@@ -49,7 +56,7 @@ public enum BuiltinAgent implements BuiltinDefinition {
 
     public ObjectNode files() {
         var files = JSON.createObjectNode().put(NO_MEMORY_FILE, "1");
-        if (this == AGENT) files.put(".studio-workspace-tools-v1", "skills,mcp,prompts,models");
+        if (this == AGENT) files.put(".studio-workspace-tools-v1", String.join(",", HOME_DIRECTORIES));
         if (catalog != null) catalog.definitionFiles().forEach(files::put);
         return files;
     }

@@ -50,6 +50,7 @@ const MobileHomePage = lazy(() =>
   }))
 );
 const KnowledgeActivity = lazy(() => import('@/features/knowledge/KnowledgeActivity'));
+const KnowledgeGraph = lazy(() => import('@/features/knowledge/KnowledgeGraph'));
 const KnowledgePage = lazy(() => import('@/features/knowledge/KnowledgePage'));
 const SkillsPage = lazy(() =>
   import('@/features/resources/SkillsPage').then((m) => ({
@@ -320,6 +321,12 @@ export function WorkbenchRoutes({
       path: '/knowledge/test',
       element: <StudioPageHost>
         <KnowledgePage testing key={JSON.stringify([actor.workspaceId, actor.userId, 'test'])}/>
+      </StudioPageHost>,
+    },
+    {
+      path: '/knowledge/graph',
+      element: <StudioPageHost>
+        <KnowledgeGraph key={JSON.stringify([actor.workspaceId, actor.userId])}/>
       </StudioPageHost>,
     },
     ...(['tasks','recalls'] as const).map(kind => ({

@@ -289,7 +289,23 @@ export function a2uiThemeCssVars(
 }
 
 const FORBIDDEN_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
-const UNSAFE_URL_SCHEME = /^\s*(?:javascript|vbscript|data\s*:\s*text\/html)/i;
+const URL_KEYS = new Set(['url', 'href', 'posterUrl', 'iconUrl', 'src']);
+const SAFE_DATA_IMAGE = /^data:image\/(?:png|jpeg|jpg|gif|webp);base64,[A-Za-z0-9+/=\s]+$/i;
+const SAFE_EXTERNAL_URL = /^https?:\/\/[^\s/$.?#].[^\s]*$/i;
+const SAFE_ANCHOR_URL = /^#[\w-]+$/;
+
+/** Allow only safe http(s), raster data-image, or in-page anchor URLs; block control chars, script/SVG schemes, and internal /api paths. */
+export function isSafeA2uiUrl(raw: string): boolean {
+  for (let i = 0; i < raw.length; i++) {
+    const code = raw.charCodeAt(i);
+    if (code <= 31 || code === 127) return false;
+  }
+  const value = raw.trim();
+  if (!value) return true;
+  if (value.startsWith('//') || /^\/api(?:\/|$)/i.test(value)) return false;
+  return SAFE_EXTERNAL_URL.test(value) || SAFE_DATA_IMAGE.test(value) || SAFE_ANCHOR_URL.test(value);
+}
+
 const MESSAGE_KEYS = [
   'createSurface',
   'updateComponents',
@@ -321,7 +337,7 @@ function sanitizeNode(value: unknown, depth = 0): { ok: boolean; value: unknown 
     const out: Record<string, unknown> = {};
     for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
       if (FORBIDDEN_KEYS.has(key)) return { ok: false, value: null };
-      if ((key === 'url' || key === 'href') && typeof entry === 'string' && UNSAFE_URL_SCHEME.test(entry)) {
+      if (URL_KEYS.has(key) && typeof entry === 'string' && !isSafeA2uiUrl(entry)) {
         return { ok: false, value: null };
       }
       if ((key === 'path' || key === '@path') && typeof entry === 'string') {

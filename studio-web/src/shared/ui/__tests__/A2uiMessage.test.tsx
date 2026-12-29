@@ -56,6 +56,30 @@ describe('A2uiMessage (official @a2ui/react + @a2ui/web_core)', () => {
     const html = renderToStaticMarkup(createElement(A2uiMessage, { text: unsafe }));
     expect(html).not.toContain('javascript:alert(1)');
   });
+
+  it('rejects disallowed workspace components and unsafe bound media URLs', () => {
+    const [create] = parseA2uiMessages(A2UI_DEMO_PRESETS[0].jsonl);
+    const messages = [
+      create,
+      {
+        version: '1.0',
+        updateComponents: {
+          surfaceId: 'order-card',
+          components: [{ id: 'root', component: 'Image', url: { path: '/img' } }],
+        },
+      },
+      {
+        version: '1.0',
+        updateDataModel: {
+          surfaceId: 'order-card',
+          path: '/',
+          value: { img: '/api/me' },
+        },
+      },
+    ];
+    expect(validateA2uiPreview(messages, ['Card', 'Column', 'Row', 'Text'])).toContain('未允许的组件');
+    expect(validateA2uiPreview(messages, ['Card', 'Column', 'Row', 'Text', 'Image'])).toContain('不安全的媒体链接');
+  });
 });
 
 describe('A2UI draft validation', () => {

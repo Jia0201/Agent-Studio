@@ -79,7 +79,8 @@ export interface BuilderAgentStep {
   at: string;
   kind: 'model_start' | 'model_end' | 'tool_start' | 'tool_end';
   tool?: 'studio_read_text' | 'studio_write_text' | 'load_skill_through_path'
-    | 'studio_list_skills' | 'studio_list_mcp' | 'studio_list_prompts' | 'studio_list_models';
+    | 'studio_list_skills' | 'studio_list_mcp' | 'studio_list_prompts' | 'studio_list_models'
+    | 'studio_list_cards' | 'studio_list_knowledge';
   iteration?: number;
   failed?: boolean;
 }

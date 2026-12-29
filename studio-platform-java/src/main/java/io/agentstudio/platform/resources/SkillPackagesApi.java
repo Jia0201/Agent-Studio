@@ -74,6 +74,7 @@ public final class SkillPackagesApi {
                         .region("us-east-1")
                         .httpClient(
                                 new okhttp3.OkHttpClient.Builder()
+                                        .proxy(java.net.Proxy.NO_PROXY)
                                         .connectTimeout(5, TimeUnit.SECONDS)
                                         .callTimeout(20, TimeUnit.SECONDS)
                                         .retryOnConnectionFailure(false)

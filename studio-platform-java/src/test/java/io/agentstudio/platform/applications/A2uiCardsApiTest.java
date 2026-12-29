@@ -665,6 +665,23 @@ class A2uiCardsApiTest {
         assertEquals("RESOURCE_VERSION_CONFLICT", assertThrows(ConfigurationStore.Failure.class,
                 () -> api.publishCard(actor, id, 1, "stale")).getMessage());
         var modified = api.saveCard(actor, id, 2L, "work", card("尚未发布", "analytics"));
+        var tools = new io.agentstudio.platform.resources.WorkspaceTools(resources);
+        for (var reader : List.of(actor, outsider)) {
+            var scope = JSON.createObjectNode().put("tenantId", reader.tenantId())
+                    .put("workspaceId", reader.spaceId()).put("userId", reader.userId());
+            var request = scope.deepCopy().put("tool", "studio_list_cards");
+            var query = request.putObject("arguments").put("query", "包裹");
+            var found = tools.read(scope, request);
+            assertEquals(1, found.get("total").asInt());
+            assertEquals(JSON.createObjectNode().put("cardId", id).put("name", "包裹").put("category", "order"),
+                    found.at("/items/0"));
+            query.put("page", 2);
+            var empty = tools.read(scope, request);
+            assertEquals(1, empty.get("total").asInt());
+            assertTrue(empty.get("items").isEmpty());
+            query.put("page", 1).put("query", "尚未发布");
+            assertEquals(0, tools.read(scope, request).get("total").asInt());
+        }
         assertEquals("modified", modified.path("status").asText());
         assertEquals(published.get("versionId"), modified.get("publishedVersionId"));
         assertEquals(published.get("updatedAt"), modified.get("publishedAt"));

@@ -31,6 +31,7 @@ public final class AccountAssets {
                         .region("us-east-1")
                         .httpClient(
                                 new okhttp3.OkHttpClient.Builder()
+                                        .proxy(java.net.Proxy.NO_PROXY)
                                         .connectTimeout(5, TimeUnit.SECONDS)
                                         .callTimeout(15, TimeUnit.SECONDS)
                                         .retryOnConnectionFailure(false)

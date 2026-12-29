@@ -398,6 +398,9 @@ class BuilderIsolatedRuntimeTest {
             assertEquals("1", stub.files.path(BuiltinAgent.NO_MEMORY_FILE).textValue());
             assertTrue(stub.files.path("skills/agent-builder-workflow/SKILL.md").asText()
                     .contains("agent-builder-workflow"));
+            assertTrue(stub.files.path("skills/agent-prompt-design/SKILL.md").asText()
+                    .contains("## 协作与交接"));
+            assertTrue(stub.files.has("skills/agent-prompt-design/references/examples.md"));
             String id = stub.definition.path("model").asText().substring("studio:".length());
             var pin = JSON.readTree(new CompiledSnapshots(db).model(id));
             assertEquals(fixture.deployment(), pin.at("/source/deploymentId").asText());

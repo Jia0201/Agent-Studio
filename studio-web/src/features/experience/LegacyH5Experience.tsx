@@ -26,11 +26,13 @@ export function h5Url(
   applicationId?: string
 ) {
   const url = new URL(raw);
+  const parent = new URL(parentOrigin);
   if (
     !['http:', 'https:'].includes(url.protocol) ||
     url.username ||
     url.password ||
     url.hash ||
+    url.origin === parent.origin ||
     [...url.searchParams.keys()].some((key) =>
       /key|token|ticket|secret|auth/i.test(key)
     )

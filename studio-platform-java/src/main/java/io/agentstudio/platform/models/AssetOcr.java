@@ -60,7 +60,7 @@ final class AssetOcr {
                 long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
                 while (!process.waitFor(100, TimeUnit.MILLISECONDS)) {
                     if (stopped.getAsBoolean()) throw new CancellationException();
-                    if (System.nanoTime() >= deadline) throw fail(504, "OCR_TIMEOUT");
+                    if (System.nanoTime() - deadline >= 0) throw fail(504, "OCR_TIMEOUT");
                     if (io.isDone()) io.get();
                 }
                 if (process.exitValue() != 0) throw fail(502, "OCR_FAILED");
@@ -69,9 +69,21 @@ final class AssetOcr {
                 if (result.length() > 65536) throw fail(413, "OCR_OUTPUT_LIMIT");
                 return result;
             } finally {
-                if (process.isAlive()) process.destroyForcibly().waitFor(2, TimeUnit.SECONDS);
-                process.getInputStream().close();
-                process.getOutputStream().close();
+                if (process.isAlive()) {
+                    try {
+                        process.destroyForcibly().waitFor(2, TimeUnit.SECONDS);
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+                try {
+                    process.getInputStream().close();
+                } catch (IOException ignored) {
+                }
+                try {
+                    process.getOutputStream().close();
+                } catch (IOException ignored) {
+                }
             }
         } finally {
             CAPACITY.release();

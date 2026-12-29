@@ -7,6 +7,7 @@ import { NativeContextSettings } from './NativeContextSettings';
 import { clearCompaction, existingContextScope, modelWindows, nativeContextError, runtimeSettingError, type ContextScope } from './nativeContext';
 import { executionFromDefinition, initialExecution, withExecution, type ExecutionDraft } from './execution';
 import { createRequestBody } from '../components/ApplicationCreate';
+import { editorDefinition } from './draftSettings';
 import type { AgentDraftDefinition } from '../types';
 
 const single: AgentDraftDefinition = {
@@ -26,7 +27,7 @@ describe('底座上下文参数', () => {
     expect(runtimeSettingError(execution, {...engine, runtime})).toBe('');
     const definition = withExecution({...single, runtime}, execution);
     const request = createRequestBody({name:'订单助手', goal:'', definition});
-    expect(createAgentFromDraftSchema.parse(JSON.parse(request)).definition).toEqual(definition);
+    expect(createAgentFromDraftSchema.parse(JSON.parse(request)).definition).toEqual(editorDefinition(definition));
     const patch = patchAgentDraftSchema.parse({definition});
     const restored = agentDraftDefinitionSchema.parse(patch.definition);
     expect(executionFromDefinition(restored)).toEqual(execution);

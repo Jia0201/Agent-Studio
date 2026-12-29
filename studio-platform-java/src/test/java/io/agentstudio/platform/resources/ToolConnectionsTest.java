@@ -13,7 +13,7 @@ import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermissions;
+import io.agentstudio.contracts.PrivateFiles;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -39,8 +39,7 @@ class ToolConnectionsTest {
         }
 
         Endpoint(int status, String pathTemplate) throws Exception {
-            file = Files.createFile(tmp.resolve("endpoint.json"),
-                    PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+            file = PrivateFiles.createFile(tmp.resolve("endpoint.json"));
             server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
             url = "http://127.0.0.1:" + server.getAddress().getPort() + "/target" + pathTemplate;
             var policy = JSON.createObjectNode();
@@ -299,8 +298,7 @@ class ToolConnectionsTest {
             var rule = cfg.deepCopy().put("address","127.0.0.1")
                     .put("tenantId","t").put("workspaceId","s").put("userId","u");
             rules.add(rule).add(rule.deepCopy().put("method","GET"));
-            var file = Files.createFile(tmp.resolve("test.json"),
-                    PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+            var file = PrivateFiles.createFile(tmp.resolve("test.json"));
             Files.writeString(file, policy.toString());
             assertEquals(args, ToolConnections.execute(owner,cfg,args,file.toString()));
             assertThrows(Failure.class, () -> ToolConnections.execute(new WorkspacePrincipal("t","s","v"),cfg,args,file.toString()));

@@ -144,7 +144,7 @@ export function AgentApplicationList({
                       </span>
                       <span className="as-app-card__title-wrap">
                         <strong title={application.name}>
-                          <NameText name={application.name} />
+                          <NameText name={application.name} focusable={false} />
                         </strong>
                         <span className="as-app-card__sub">
                           <span>

@@ -88,6 +88,7 @@ public final class ModelAssets {
                         .region("us-east-1")
                         .httpClient(
                                 new okhttp3.OkHttpClient.Builder()
+                                        .proxy(java.net.Proxy.NO_PROXY)
                                         .connectTimeout(5, TimeUnit.SECONDS)
                                         .callTimeout(600, TimeUnit.SECONDS)
                                         .retryOnConnectionFailure(false)

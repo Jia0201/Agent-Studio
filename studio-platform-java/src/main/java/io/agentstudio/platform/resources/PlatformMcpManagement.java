@@ -40,6 +40,7 @@ public final class PlatformMcpManagement {
         this.token = token;
         http =
                 HttpClient.newBuilder()
+                        .proxy(HttpClient.Builder.NO_PROXY)
                         .connectTimeout(Duration.ofSeconds(3))
                         .followRedirects(HttpClient.Redirect.NEVER)
                         .build();

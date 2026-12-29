@@ -5,10 +5,11 @@ import static io.agentstudio.platform.persistence.Jdbc.*;
 
 import com.sun.net.httpserver.HttpExchange;
 
+import io.agentstudio.contracts.PrivateFiles;
+
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.util.*;
 import java.util.regex.Pattern;
 
@@ -76,20 +77,10 @@ final class ModelMultipartUpload implements AutoCloseable {
         String mime = headers.getOrDefault("content-type", "").toLowerCase(Locale.ROOT);
         if (!mime.matches("[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+"))
             throw fail(400, "ASSET_MIME_REQUIRED");
-        Path directory =
-                Files.createTempDirectory(
-                        "studio-model-upload-",
-                        PosixFilePermissions.asFileAttribute(
-                                PosixFilePermissions.fromString("rwx------")));
+        Path directory = PrivateFiles.temporaryDirectory("studio-model-upload-");
         Path path;
         try {
-            path =
-                    Files.createTempFile(
-                            directory,
-                            "content-",
-                            ".part",
-                            PosixFilePermissions.asFileAttribute(
-                                    PosixFilePermissions.fromString("rw-------")));
+            path = PrivateFiles.temporaryFile(directory, "content-", ".part");
         } catch (Exception e) {
             Files.deleteIfExists(directory);
             throw e;

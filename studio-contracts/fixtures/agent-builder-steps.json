@@ -31,7 +31,11 @@
   ],
   "directory": [
     {"step":"agent","seq":"9007199254740999","kind":"tool_start","at":"2026-12-26T01:02:09Z","tool":"studio_list_skills"},
-    {"step":"agent","seq":"9007199254741000","kind":"tool_end","at":"2026-12-26T01:02:10Z","tool":"studio_list_skills"}
+    {"step":"agent","seq":"9007199254741000","kind":"tool_end","at":"2026-12-26T01:02:10Z","tool":"studio_list_skills"},
+    {"step":"agent","seq":"9007199254741001","kind":"tool_start","at":"2026-12-26T01:02:11Z","tool":"studio_list_cards"},
+    {"step":"agent","seq":"9007199254741002","kind":"tool_end","at":"2026-12-26T01:02:12Z","tool":"studio_list_cards"},
+    {"step":"agent","seq":"9007199254741003","kind":"tool_start","at":"2026-12-26T01:02:13Z","tool":"studio_list_knowledge"},
+    {"step":"agent","seq":"9007199254741004","kind":"tool_end","at":"2026-12-26T01:02:14Z","tool":"studio_list_knowledge"}
   ],
   "invalid": [
     {"step":"agent","seq":1,"kind":"model_start","at":"2026-12-26T01:02:03Z"},

@@ -18,7 +18,9 @@ final class BuiltinAgentDirectory {
     static void addDefinitions(ObjectNode output, EvaluationConfiguration evaluation) {
         var home = builderDefinition(BuiltinAgent.AGENT, BuilderProposal::systemPrompt,
                 "查询可用对话模型", "查询 Skills", "查询 MCP", "查询空间提示词模板",
-                "按内置创建工作流 Skill 引导配置智能体",
+                "查询已发布 A2UI 卡片", "查询知识库",
+                "分析任务依赖并选择执行和协作方式", "评估 Skill、MCP 和知识库的挂载需求",
+                "按内置 Skill 设计主智能体提示词和成员职责",
                 "配置并挂载已发布 A2UI 动态交互卡片",
                 "提出草稿修改", "撤销修改", "由用户确认保存 Agent");
         var skill = builderDefinition(BuiltinAgent.SKILL, SkillBuilderAgent::systemPrompt,

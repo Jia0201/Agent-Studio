@@ -148,6 +148,8 @@ export async function selectActiveAgentRuntime(
 ): Promise<AgentRuntimesPayload> {
   const response = await fetch(`${RUNTIME_BASE}/active`, {
     method: 'PUT',
+    credentials: 'same-origin',
+    redirect: 'error',
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/json',
@@ -166,6 +168,8 @@ export async function bindAgentRuntime(
     `${RUNTIME_BASE}/bindings/${encodeURIComponent(agentId)}`,
     {
       method: 'PUT',
+      credentials: 'same-origin',
+      redirect: 'error',
       headers: {
         'Content-Type': 'application/json',
         Accept: 'application/json',

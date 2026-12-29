@@ -36,6 +36,7 @@ import { basicCatalog as basicCatalogV09 } from '@a2ui/web_core/v0_9/basic_catal
 import {
   DEFAULT_A2UI_WORKSPACE_SETTINGS,
   a2uiThemeCssVars,
+  isSafeA2uiUrl,
   parseA2uiContent,
   type A2uiEnvelope,
   type A2uiUserAction,
@@ -102,7 +103,48 @@ function createProcessor(onAction?: (event: ActionPayload) => void) {
   });
 }
 
-function loadSurfaces(processor: MessageProcessor, messages: A2uiEnvelope[], pending: boolean) {
+const MEDIA_COMPONENTS = new Set(['Image', 'Video', 'AudioPlayer']);
+const MEDIA_URL_FIELDS = ['url', 'posterUrl', 'iconUrl', 'src'] as const;
+
+function resolveBoundUrl(surface: SurfaceModel, raw: unknown): string | null {
+  if (typeof raw === 'string') return raw;
+  if (raw && typeof raw === 'object') {
+    const record = raw as Record<string, unknown>;
+    const path = typeof record.path === 'string' ? record.path : typeof record['@path'] === 'string' ? record['@path'] : null;
+    if (path) {
+      const bound = surface.dataModel.get(path);
+      return typeof bound === 'string' ? bound : null;
+    }
+    if (typeof record.literalString === 'string') return record.literalString;
+  }
+  return null;
+}
+
+function validateSurfacePolicy(surface: SurfaceModel, allowedComponents?: readonly string[]): string {
+  const allowed = allowedComponents?.length ? new Set(allowedComponents) : null;
+  for (const component of surface.componentsModel.values) {
+    if (allowed && !allowed.has(component.type)) {
+      return '卡片包含当前工作空间未允许的组件类型。';
+    }
+    if (MEDIA_COMPONENTS.has(component.type)) {
+      const props = component.properties as Record<string, unknown> | undefined;
+      for (const field of MEDIA_URL_FIELDS) {
+        const resolved = resolveBoundUrl(surface, props?.[field]);
+        if (resolved !== null && !isSafeA2uiUrl(resolved)) {
+          return '卡片包含不安全的媒体链接，已阻止渲染。';
+        }
+      }
+    }
+  }
+  return '';
+}
+
+function loadSurfaces(
+  processor: MessageProcessor,
+  messages: A2uiEnvelope[],
+  pending: boolean,
+  allowedComponents?: readonly string[]
+) {
   const { error } = processor.processMessagesWithErrors(messages)[0] ?? {};
   if (error) {
     const index = /^\/components\/(\d+)/.exec(error.path ?? '')?.[1];
@@ -112,8 +154,10 @@ function loadSurfaces(processor: MessageProcessor, messages: A2uiEnvelope[], pen
     if (error.path?.endsWith('/id')) return `${where}的 ID 无效，请使用字母、数字和下划线，且不要以数字开头。`;
     return `${where}的类型或属性不符合 A2UI 规范。`;
   }
-  if (!pending) {
-    for (const surface of processor.getSurfaces().values()) {
+  for (const surface of processor.getSurfaces().values()) {
+    const policyError = validateSurfacePolicy(surface, allowedComponents);
+    if (policyError) return policyError;
+    if (!pending) {
       if (!surface.componentsModel.has(surface.rootId)) return missingRoot;
       if (surface.componentsModel.validateReferences({ rootId: surface.rootId }).length) {
         return '请检查子组件引用，确保所有组件都能从根组件访问。';
@@ -124,10 +168,10 @@ function loadSurfaces(processor: MessageProcessor, messages: A2uiEnvelope[], pen
 }
 
 /** Validate a complete draft against the same catalog and binding resolver used by React. */
-export function validateA2uiPreview(messages: A2uiEnvelope[]): string {
+export function validateA2uiPreview(messages: A2uiEnvelope[], allowedComponents?: readonly string[]): string {
   const processor = createProcessor();
   try {
-    const error = loadSurfaces(processor, messages, false);
+    const error = loadSurfaces(processor, messages, false, allowedComponents);
     if (error) return error;
     if (!processor.getSurfaces().size) return '请先创建可预览的卡片。';
     for (const surface of processor.getSurfaces().values()) {
@@ -181,7 +225,8 @@ export function A2uiSurfaceBlock({
   const settings = themeSettings ? { ...workspaceTheme, ...themeSettings } : workspaceTheme;
   const callbacks = useRef({ onAction, onError });
   callbacks.current = { onAction, onError };
-  const signature = useMemo(() => JSON.stringify(messages), [messages]);
+  const allowedSignature = useMemo(() => JSON.stringify(settings.allowedComponents ?? null), [settings.allowedComponents]);
+  const signature = useMemo(() => JSON.stringify(messages) + '|' + allowedSignature, [messages, allowedSignature]);
   const [state, setState] = useState<SurfaceState>();
   const current = state?.signature === signature ? state : undefined;
   const fail = () => setState((prev) => prev?.signature === signature
@@ -192,7 +237,7 @@ export function A2uiSurfaceBlock({
     const processor = createProcessor((event) => callbacks.current.onAction?.(toUserAction(event), event));
     try {
       injectBasicCatalogStyles();
-      const error = loadSurfaces(processor, messages, pending);
+      const error = loadSurfaces(processor, messages, pending, settings.allowedComponents);
       const surfaces = error ? [] : Array.from(processor.getSurfaces().values());
       for (const surface of surfaces) surface.onError.subscribe(fail);
       setState({

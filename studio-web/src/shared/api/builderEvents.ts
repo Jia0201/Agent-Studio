@@ -2,7 +2,8 @@ import type {BuilderAgentStep as AgentStep} from '@agent-studio/contracts/skill-
 import {ApiError} from './client';
 
 const tools = ['studio_read_text', 'studio_write_text', 'load_skill_through_path',
-  'studio_list_skills', 'studio_list_mcp', 'studio_list_prompts', 'studio_list_models'] as const;
+  'studio_list_skills', 'studio_list_mcp', 'studio_list_prompts', 'studio_list_models',
+  'studio_list_cards', 'studio_list_knowledge'] as const;
 const kinds = ['model_start', 'model_end', 'tool_start', 'tool_end'] as const;
 export function deliveryUnknown(): never {
   const code = 'BUILDER_DELIVERY_RESULT_UNKNOWN';

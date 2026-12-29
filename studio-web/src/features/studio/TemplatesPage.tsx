@@ -21,7 +21,7 @@ export function TemplatesPage({onHref}:{onHref:(href:string)=>void}) {
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
   const pending=useRef<{body:string;key:string}|null>(null);
   const apps=useQuery({queryKey:['template-source-applications'],queryFn:()=>api<AgentApplicationList>('/agent-applications?limit=100'),enabled:creating});
-  const items=(list.data?.items??[]).filter(item=>(category==='all'||item.document.category===category)&&`${item.document.name} ${item.document.description}`.includes(search));
+  const items=(list.data?.items??[]).filter(item=>(category==='all'||item.document.category===category)&&`${item.document.name} ${item.document.description}`.toLowerCase().includes(search.toLowerCase()));
   const current = Math.min(page, Math.max(1, Math.ceil(items.length / pageSize)));
   const categories={general:'通用',customer_service:'客服',knowledge:'知识',business:'业务'};
   const create=async()=>{

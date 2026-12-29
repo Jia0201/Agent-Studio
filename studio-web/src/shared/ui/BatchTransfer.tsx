@@ -67,7 +67,7 @@ function TransferPanel<Item extends Row, Draft extends Named>(props: TransferPro
       if (checked) next.set(key, value);
       else next.delete(key);
     }
-    if (next.size > maxBatchItems) { setError('一次最多导出 100 项，请分批选择。'); return; }
+    if (next.size > maxBatchItems) { setError(`一次最多${importing ? '导入' : '导出'} ${maxBatchItems} 项，请分批选择。`); return; }
     setError('');
     setSelected(next);
   }
