@@ -189,6 +189,7 @@ const base = {
   id:baseId, name:'售后', canManage:true, documentCount:1, description:'', updatedAt:1, revision:'1', visibility:'workspace',
 };
 const processing = {
+  autoQuerySupported:true,
   revision:'5', canConfigure:true, enabled:true, parentChild:true, multimodal:true, elastic:false, elasticConfigured:false,
   embedding:{id:'embed',version:2}, vision:{id:'vision',version:3},
   models:[
@@ -408,8 +409,10 @@ it('标题层级和行切分仅在所选策略下提交，普通切片上限为 
 it('独立导入页首批文件预选平台模型，语义预览不写配置，确认后只初始化一次', async () => {
   let saved = false;
   const fetch = await directory(base,(path) => {
-    const fresh = {...processing,revision:'0',enabled:false,embedding:undefined,vision:undefined,multimodal:false};
-    const configured = {...processing,revision:'1',rerank:{id:'rerank',version:1}};
+    const defaults = {models:processing.models.map(m => ({...m,chat:m.id === 'vision'})),generation:processing.vision,
+      enrichment:{queryRewrite:true,queryExpand:true,queryPolicy:{rewrite:'auto',expand:'auto',limit:2}}};
+    const fresh = {...processing,...defaults,revision:'0',enabled:false,embedding:undefined,vision:undefined,multimodal:false};
+    const configured = {...processing,...defaults,revision:'1',rerank:{id:'rerank',version:1}};
     if (path === detailPath) return Response.json({...detail,documents:[],processing:saved ? configured : fresh});
     if (path === detailPath + '/processing') { saved = true; return Response.json({saved}); }
     if (path === detailPath + '/preview') return Response.json({chunkMode:'semantic',chunkCount:1,chunks:[{index:0,text:'预览结果'}]});
@@ -438,6 +441,8 @@ it('独立导入页首批文件预选平台模型，语义预览不写配置，�
   expect(policy).toHaveLength(1);
   expect(JSON.parse(String(policy[0][1].body))).toMatchObject({
     revision:'0',embedding:processing.embedding,rerank:{id:'rerank',version:1},retrieval:{mode:'hybrid',fusion:'weighted',recallDepth:20,semanticWeight:0.75},
+    generation:processing.vision,enrichment:{queryRewrite:true,queryExpand:true,
+      queryPolicy:{rewrite:'auto',expand:'auto',limit:2,vocabulary:''}},
   });
   const uploads = fetch.mock.calls.filter(([path]) => path.endsWith('/documents'));
   expect(uploads).toHaveLength(2);
@@ -447,27 +452,61 @@ it('独立导入页首批文件预选平台模型，语义预览不写配置，�
 
 it('改写与扩写按库独立保存，不覆盖原向量和检索阈值', async () => {
   const profile = {...processing,models:processing.models.map(m => ({...m,chat:m.id === 'vision'})),
+    librarySummary:'售后条款与仓储规范',
     retrieval:{mode:'hybrid',fusion:'weighted',vectorMin:0.42}};
   const fetch = await workspace({...detail,processing:profile}, () => Response.json({saved:true}));
   history.replaceState(null, '', '/knowledge?resource=' + baseId);
   try {
     await click('[aria-label="查询策略"]');
     expect(location.search).toContain('tab=query');
-    await click('.kb-strategies section:first-of-type input[type="checkbox"]');
-    await click('[name="rewrite"][value="keywords"]');
-    await click('.kb-strategies section:nth-of-type(2) input[type="checkbox"]');
-    await click('[name="expand"][value="domain"]');
-    await enter('[aria-label="领域词表"]',' 库位 = 存放位置 ');
+    expect(host.querySelector<HTMLDetailsElement>('.kb-library-summary')?.open).toBe(false);
+    expect(host.querySelector('.kb-library-summary')?.textContent).toContain(profile.librarySummary);
+    expect(host.querySelector('[name="rewrite"], [name="expand"], [aria-label="领域词表"], [aria-label="最多扩写"]')).toBeNull();
+    expect(host.querySelector('[aria-label="查询模型"]')?.textContent).toContain('图片助手');
+    await click('[aria-label="Query 改写"]');
+    await click('[aria-label="Query 扩写"]');
     await click('.kb-query-page header button:last-child');
     const writes = fetch.mock.calls.filter(([path]) => path.endsWith('/processing'));
     expect(writes).toHaveLength(1);
     expect(JSON.parse(String(writes[0][1].body))).toMatchObject({
       generation:processing.vision,embedding:processing.embedding,retrieval:profile.retrieval,
       enrichment:{queryRewrite:true,queryExpand:true,queryDecompose:false,
-        queryPolicy:{rewrite:'keywords',expand:'domain',limit:2,vocabulary:'库位 = 存放位置'}},
+        queryPolicy:{rewrite:'auto',expand:'auto',limit:2,vocabulary:''}},
     });
     expect(location.search).not.toContain('tab=query');
   } finally {history.replaceState(null,'','/knowledge');}
+});
+
+it('连接旧平台时沿用已有策略，不向旧接口发送 auto 枚举', async () => {
+  const queryPolicy = {rewrite:'keywords',expand:'domain',limit:1,vocabulary:'保修 = 质保'};
+  const profile = {...processing,autoQuerySupported:undefined,generation:processing.vision,
+    models:processing.models.map(m => ({...m,chat:m.id === 'vision'})),
+    enrichment:{queryRewrite:true,queryExpand:false,queryPolicy}};
+  const fetch = await workspace({...detail,processing:profile},()=>Response.json({saved:true}));
+  await openSettings();
+  await click('[aria-label="Query 扩写"]');
+  await click('.kb-query-page button[type="submit"]');
+  const write = fetch.mock.calls.find(([path])=>path.endsWith('/processing'))!;
+  expect(JSON.parse(String(write[1].body)).enrichment).toMatchObject({queryExpand:true,queryPolicy});
+});
+
+it('旧库保留独立开关，查询模型失效时可关闭已开启的改写', async () => {
+  const profile = {...processing,generation:{id:'expired',version:1},enrichment:{queryRewrite:true,queryExpand:false,
+    queryPolicy:{rewrite:'keywords',expand:'aliases',limit:1,vocabulary:'旧词表'}}};
+  const fetch = await workspace({...detail,processing:profile},()=>Response.json({saved:true}));
+  await openSettings();
+  const submit = host.querySelector<HTMLButtonElement>('.kb-query-page button[type="submit"]')!;
+  expect(submit.disabled).toBe(true);
+  expect(host.querySelector<HTMLInputElement>('[aria-label="Query 改写"]')?.checked).toBe(true);
+  expect(host.querySelector<HTMLInputElement>('[aria-label="Query 扩写"]')?.disabled).toBe(true);
+  await click('[aria-label="Query 改写"]');
+  expect(submit.disabled).toBe(false);
+  await click('.kb-query-page button[type="submit"]');
+  const write = fetch.mock.calls.find(([path])=>path.endsWith('/processing'))!;
+  const value = JSON.parse(String(write[1].body));
+  expect(value).not.toHaveProperty('generation');
+  expect(value.enrichment).toMatchObject({queryRewrite:false,queryExpand:false,
+    queryPolicy:{rewrite:'auto',expand:'auto',limit:2,vocabulary:'旧词表'}});
 });
 
 it('可从默认模型切换到 RRF 并清理模型阈值，再切回精排', () => {
@@ -512,7 +551,8 @@ it('列表只读成员没有快捷操作，显示维护权限说明，导入前�
 });
 
 it('仅当前空间可见，限制只读成员的编辑、重建入口和模型详情', async () => {
-  await workspace({...detail, base:{...base,canManage:false}, processing:{...processing, canConfigure:false}});
+  const profile = {...processing,canConfigure:false,librarySummary:'不可见的摘要',generation:processing.vision};
+  await workspace({...detail, base:{...base,canManage:false}, processing:profile});
   expect(host.textContent).toContain('知识库 ID');
   expect(host.textContent).toContain('请重建索引');
   expect(host.textContent).not.toContain('导入文档');
@@ -526,6 +566,8 @@ it('仅当前空间可见，限制只读成员的编辑、重建入口和模型�
   expect(settings.querySelector('button[type="submit"]')).toBeNull();
   expect(settings.textContent).not.toContain('语义向量');
   expect(settings.textContent).not.toContain('图片助手');
+  expect(settings.textContent).not.toContain(profile.librarySummary);
+  expect(settings.querySelector('[aria-label="查询模型"]')).toBeNull();
 });
 
 it('仅修改混排方式复用原授权，保存检索参数并保留模型版本，不自动重建', async () => {
@@ -533,6 +575,9 @@ it('仅修改混排方式复用原授权，保存检索参数并保留模型版�
   await openSettings();
   const submit = () => document.querySelector<HTMLButtonElement>('.kb-query-page button[type="submit"]')!;
   expect(submit().disabled).toBe(false);
+  expect(host.querySelector('.kb-library-summary')).toBeNull();
+  expect(host.querySelector<HTMLInputElement>('[aria-label="Query 改写"]')?.disabled).toBe(true);
+  expect(host.querySelector<HTMLInputElement>('[aria-label="Query 扩写"]')?.disabled).toBe(true);
   expect(document.querySelector('[aria-label="向量模型"]')?.textContent).toContain('语义向量');
   expect(document.querySelector('[aria-label="图片理解模型"]')?.textContent).toContain('图片助手');
   expect(document.querySelector('.kb-query-page .kb-consent')).toBeNull();
@@ -587,6 +632,38 @@ it('关闭增强不携带模型引用，撤销成员调用授权', async () => {
   expect(disabled).toMatchObject({
     revision:'5', shareWithTenant:false, multimodal:false, elastic:false, parentChild:true,
   });
+});
+
+it('文档列表只为失败项提供重新加工，确认后仅提交该文档并刷新状态', async () => {
+  const failed = {...doc,id:baseId,name:'售后说明.md',indexStatus:'failed',indexError:'KNOWLEDGE_STORAGE_UNAVAILABLE'};
+  const path = detailPath + '/documents/' + failed.id + '/reindex';
+  const fetch = await workspace({...detail,documents:[doc,failed,{...doc,id:documentId.replace(/^2/,'3'),indexStatus:'processing'}]}, url => {
+    if (url === path) {
+      failed.indexStatus = 'pending';
+      return Response.json({accepted:true});
+    }
+    return Response.json(original);
+  });
+  expect(host.querySelectorAll('.kb-file-choice .kb-retry')).toHaveLength(1);
+  await click('.kb-shelf-title button.btn');
+  expect(host.querySelector('.kb-retry')).toBeNull();
+  await click('.kb-shelf-title button.btn');
+  await click('[aria-label="重新加工 售后说明.md"]');
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain('售后说明.md');
+  expect(fetch.mock.calls.some(([,init]) => init.method === 'POST')).toBe(false);
+  await click('[role="dialog"] .btn.primary');
+  const posts = fetch.mock.calls.filter(([,init]) => init.method === 'POST');
+  expect(posts).toHaveLength(1);
+  expect(posts[0][0]).toBe(path);
+  expect(posts[0][1].body).toBe('{}');
+  expect(host.querySelector('.kb-retry')).toBeNull();
+  expect(host.querySelector('.kb-file-list')?.textContent).toContain('排队中');
+});
+
+it('只读成员在文档列表能查看失败状态但不能重新加工', async () => {
+  await workspace({...detail,base:{...base,canManage:false},documents:[{...doc,indexStatus:'failed'}]});
+  expect(host.querySelector('.kb-file-list')?.textContent).toContain('加工失败');
+  expect(host.querySelector('.kb-retry')).toBeNull();
 });
 
 it('批量重建逐份提交并保持幂等键独立，遇到未知结果停下，不把排队视为加工完成', async () => {
@@ -796,6 +873,51 @@ it('侧栏检索测试从空选择开始，可直接选库，切换参数不离�
   } finally {history.replaceState(null,'',before);}
 });
 
+it.each(['auto','context','keywords'])('试算沿用查询处理设置，%s 按策略传递同库上一问',async rewrite=>{
+  const profile = {...processing,models:processing.models.map(m => ({...m,chat:m.id === 'vision'})),
+    generation:processing.vision,enrichment:{queryRewrite:true,queryExpand:true,queryPolicy:{rewrite,expand:'auto'}}};
+  const fetch = await workspace({...detail,processing:profile},()=>Response.json({mode:'hybrid',tookMs:1,hits:[]}));
+  await openSearch();
+  await click('[aria-label="查询策略"]');
+  const overview = host.querySelector('.kb-trial-query');
+  expect(overview?.textContent).toContain('改写已开');
+  expect(overview?.textContent).toContain('扩写已开');
+  expect(overview?.textContent).toContain('图片助手 · v3');
+  expect(overview?.querySelector('input,select,button')).toBeNull();
+  await click('[aria-label="关闭查询策略"]');
+  for (const question of ['如何退款','那退货呢？']) {
+    await enter('[aria-label="检索词"]',question);
+    await click('.kb-query button[type="submit"]');
+  }
+  const searches = fetch.mock.calls.filter(([url]) => url.endsWith('/search')).map(([,init]) => JSON.parse(String(init.body)));
+  expect(searches).toHaveLength(2);
+  expect(searches[0]).not.toHaveProperty('previousQuestion');
+  expect(searches[1].previousQuestion).toBe(rewrite === 'keywords' ? undefined : '如何退款');
+  expect(searches[1]).not.toHaveProperty('generation');
+  expect(searches[1]).not.toHaveProperty('enrichment');
+});
+
+it('可试算查询模型和改写扩写，提交搜索不保存，保存时只更新改动项',async()=>{
+  const profile={...processing,queryTrialSupported:true,queryConfigured:false,
+    models:processing.models.map(m=>({...m,chat:m.id==='vision'}))};
+  const fetch=await workspace({...detail,processing:profile},url=>Response.json(url.endsWith('/search') ?
+    {mode:'hybrid',tookMs:1,hits:[]} : {saved:true}));
+  await openSearch();
+  await click('[aria-label="查询策略"]');
+  expect(host.querySelector('.kb-trial-query [aria-label="查询模型"]')?.textContent).toContain('图片助手');
+  await click('.kb-trial-query [aria-label="Query 改写"]');
+  await click('.kb-trial-query [aria-label="Query 扩写"]');
+  await enter('[aria-label="检索词"]','怎么退货');
+  await click('.kb-query button[type="submit"]');
+  const expected={profileRevision:'5',queryProcessing:{generation:processing.vision,queryRewrite:true,
+    queryExpand:true,queryDecompose:false,semanticConfirm:false}};
+  const calls=(suffix:string)=>fetch.mock.calls.filter(([url])=>url.endsWith(suffix)).map(([,init])=>JSON.parse(String(init.body)));
+  expect(calls('/search')).toEqual([{query:'怎么退货',mode:'auto',...expected}]);
+  expect(calls('/retrieval')).toHaveLength(0);
+  await click('.kb-trial footer button:last-child');
+  expect(calls('/retrieval')).toEqual([expected]);
+});
+
 it('阈值仅用于本轮试算，重检保留旧结果，明确保存时只写参数和原版本',async()=>{
   const fetch = await workspace(detail,(url,init)=>{
     if (url.endsWith('/retrieval')) return Response.json({saved:true});
@@ -829,13 +951,15 @@ it('阈值仅用于本轮试算，重检保留旧结果，明确保存时只写�
 });
 
 it('只读成员可临时试算，精排模型不可同时使用 RRF，配置变更后停止使用过期参数',async()=>{
-  const readOnly = {...detail,base:{...base,canManage:false},processing:{...processing,canConfigure:false,modelRerank:true}};
+  const readOnly = {...detail,base:{...base,canManage:false},processing:{...processing,canConfigure:false,modelRerank:true,
+    generation:processing.vision,models:processing.models.map(m => ({...m,chat:m.id === 'vision'}))}};
   await workspace(readOnly);
   await openSearch();
   await click('[aria-label="查询策略"]');
   expect(host.querySelector('.kb-trial')?.textContent).toContain('Rerank 精排');
   expect(host.querySelector('.kb-trial')?.textContent).not.toContain('RRF');
   expect(host.querySelector('.kb-trial')?.textContent).not.toContain('保存到知识库');
+  expect(host.querySelector('.kb-trial-query')?.textContent).not.toContain('图片助手');
   await enter('[aria-label="BM25 最低分"]','0.5');
   await enter('[aria-label="检索词"]','售后');
   expect(host.querySelector<HTMLButtonElement>('.kb-query button[type="submit"]')?.disabled).toBe(false);
@@ -843,6 +967,43 @@ it('只读成员可临时试算，精排模型不可同时使用 RRF，配置变
     {...readOnly,processing:{...readOnly.processing,revision:'6'}}); });
   expect(host.querySelector('.kb-trial')?.textContent).toContain('查询策略已更新');
   expect(host.querySelector<HTMLButtonElement>('.kb-query button[type="submit"]')?.disabled).toBe(true);
+});
+
+it('检索范围左右独立搜索和翻页，选定文档跨库保留，取消不改变本次试算', async () => {
+  const previous = location.href;
+  const items = Array.from({length:13},(_,i) => ({...base,id:baseId.slice(0,-2)+String(i).padStart(2,'0'),name:'知识库'+i}));
+  const docs = Array.from({length:13},(_,i) => ({...doc,id:documentId.slice(0,-2)+String(i).padStart(2,'0'),name:'说明'+i+'.md'}));
+  const fetch = vi.fn(async (url:string,init:RequestInit) => {
+    if (url === '/api/knowledge-bases') return Response.json({items,scripts:[],sandboxEnabled:false});
+    if (init.method === 'POST') return Response.json({mode:'hybrid',tookMs:7,hits:[]});
+    const b = items.find(item => url.endsWith(item.id))!;
+    return Response.json({...detail,base:b,documents:b === items[0] ? docs : [doc]});
+  });
+  vi.stubGlobal('fetch',fetch);
+  history.replaceState(null,'','/knowledge/test');
+  try {
+    await render(<KnowledgePage testing/>);
+    await click('.kb-attachments button');
+    await click('.kb-picker [aria-label="文档下一页"]');
+    await click('[aria-label="选择文档 说明12.md"]');
+    await enter('[aria-label="搜索文档"]','说明2');
+    await click('[aria-label="选择文档 说明2.md"]');
+    await click('.kb-picker [aria-label="知识库下一页"]');
+    await click('[aria-label="查看文档 知识库12"]');
+    await click('[aria-label="选择文档 退款.md"]');
+    await enter('[aria-label="搜索知识库"]','知识库0');
+    expect(document.querySelector<HTMLInputElement>('[aria-label="选择文档 说明2.md"]')?.checked).toBe(true);
+    await click('.kb-picker footer button:last-child');
+    expect(host.querySelector('.kb-attachments')?.textContent).toContain('2 份');
+    await click('.kb-attachments button');
+    await click('.kb-pick-documents input');
+    await click('.kb-picker footer button:first-of-type');
+    await enter('[aria-label="检索词"]','如何退货');
+    await click('.kb-query button[type="submit"]');
+    const posts=fetch.mock.calls.filter(([,init]) => init.method === 'POST');
+    expect(posts.map(([url]) => url)).toEqual([items[0],items[12]].map(b => '/api/knowledge-bases/'+b.id+'/search'));
+    expect(posts.map(([,init]) => JSON.parse(String(init.body)).documentIds)).toEqual([[docs[12].id,docs[2].id],[doc.id]]);
+  } finally {history.replaceState(null,'',previous);}
 });
 
 it('多库独立检索，零命中保留过滤原因和折叠的召回明细', async () => {
@@ -861,7 +1022,7 @@ it('多库独立检索，零命中保留过滤原因和折叠的召回明细', a
     await render(<KnowledgePage/>);
     await enter('[aria-label="检索词"]','第一轮');
     await click('.kb-attachments button');
-    await click('.kb-pick-list label:last-child input');
+    await click('[aria-label="选择整库 手册"]');
     await click('.kb-picker footer button:last-child');
     await click('.kb-query button[type="submit"]');
     expect(host.querySelectorAll('.kb-round .kb-results')).toHaveLength(2);
@@ -923,7 +1084,9 @@ it('知识服务菜单展开后保留知识库，任务和记录分别走独立�
   const go=vi.fn();
   await render(<AgentSidebar page="P00" expanded onNavigate={go} close={()=>{}}/>);
   await click('[aria-label="知识服务"]');
-  expect([...host.querySelectorAll('.studio-kb-links a')].map(a=>a.textContent)).toEqual(['知识库','加工任务','召回记录','检索测试']);
+  expect([...host.querySelectorAll('.studio-kb-links a')].map(a=>a.textContent)).toEqual(['知识库','加工任务','召回记录','检索测试','知识图谱']);
+  await click('[href="/knowledge/graph"]');
+  expect(go).toHaveBeenCalledWith('knowledge-graph');
   await click('[href="/knowledge/tasks"]');
   expect(go).toHaveBeenCalledWith('knowledge-tasks');
   await click('[href="/knowledge/recalls"]');
@@ -937,7 +1100,10 @@ it.each(['tasks','recalls'] as const)('知识服务 %s 从列表读取详情和�
   const item={id:documentId,baseId,query:'退货',name:'条款.pdf',status:task?'processing':'hit',mode:'hybrid',
     time:100,updated:101,progress:35,stage:'enrichment',tookMs:320,count:1};
   const details=task?{...item,document:doc,generation:'taskid',started:100,steps:[{stage:'pending',progress:0,time:100}]}:
-    {...item,policy:{revision:'2',queryExpand:true},trace:{preparation:[{stage:'query_expand',output:['退货流程'],ms:32}]},
+    {...item,policy:{revision:'2',queryRewrite:true,queryExpand:true,modelRerank:true},
+      counts:{unique:2,fused:2,ranked:1},trace:{rerankInputs:2,rerankQuery:'如何申请退货',preparation:[
+        {stage:'query_rewrite',output:['如何申请退货'],ms:32,sharedCall:true},
+        {stage:'query_expand',output:['退货流程'],ms:0,sharedCall:true}]},
       hits:[{...citation,score:0.89,chunk:original.chunks[1]}]};
   vi.stubGlobal('fetch',async (path:string,init:RequestInit)=>{
     if(path==='/api/knowledge-bases') return Response.json({items:[base]});
@@ -949,10 +1115,80 @@ it.each(['tasks','recalls'] as const)('知识服务 %s 从列表读取详情和�
     await render(<KnowledgeActivity kind={kind}/>);
     await click('.ka-row');
     expect(host.textContent).toContain(task?'等待调度':'退货流程');
-    if(!task)expect(host.textContent).toContain('退款政策原文');
+    if(!task){
+      expect(host.textContent).toContain('退款政策原文');
+      expect(host.textContent).toContain('合并用时');
+      expect(host.textContent).toContain('与改写共用一次调用');
+      expect(host.textContent).toContain('精排查询　如何申请退货');
+    }
     await click('[aria-label="返回列表"]');
     expect(host.querySelector('.ka-row')).toBeTruthy();
   }finally{history.replaceState(null,'',before);}
+});
+
+it('召回记录按目录分页，支持数字跳页、详情返回、改变每页数量及筛选重置',async()=>{
+  const before=location.href;
+  const requests=vi.fn();
+  const item={id:documentId,baseId,query:'退货',source:'test',status:'hit',mode:'hybrid',
+    month:'2026-12',time:Date.parse('2026-12-01T00:00:03+08:00'),tookMs:31,count:1};
+  vi.stubGlobal('fetch',async (path:string,init:RequestInit)=>{
+    if(path==='/api/knowledge-bases') return Response.json({items:[base],recallPagination:true});
+    const body=JSON.parse(String(init.body));
+    if(body.id) return Response.json({...item,policy:{},trace:{},hits:[]});
+    requests(body);
+    return Response.json({items:[item],pageSize:body.pageSize,total:70,cursor:'next'});
+  });
+  try {
+    history.replaceState(null,'','/knowledge/recalls');
+    await render(<KnowledgeActivity kind="recalls"/>);
+    expect(requests.mock.lastCall?.[0].pageSize).toBe(12);
+    expect(host.querySelector('.pagination-total')?.textContent).toContain('70');
+    expect(host.querySelector('.pagination-position')?.textContent).toBe('1 / 6');
+    await click('[aria-label="召回记录第 4 页"]');
+    expect(requests.mock.lastCall?.[0]).toMatchObject({pageSize:12,offset:36});
+    expect(requests.mock.lastCall?.[0]).not.toHaveProperty('cursor');
+    const scroll=host.querySelector<HTMLElement>('.studio-directory-scroll')!;
+    scroll.scrollTop=164;
+    await click('.ka-row');
+    await click('[aria-label="返回列表"]');
+    expect(host.querySelector('.pagination-position')?.textContent).toBe('4 / 6');
+    expect(host.querySelector('.studio-directory-scroll')?.scrollTop).toBe(164);
+    await click('[aria-label="召回记录下一页"]');
+    expect(requests.mock.lastCall?.[0]).toMatchObject({pageSize:12,cursor:'next'});
+    expect(requests.mock.lastCall?.[0]).not.toHaveProperty('offset');
+    await click('[aria-label="召回记录上一页"]');
+    expect(requests.mock.lastCall?.[0]).toMatchObject({pageSize:12,offset:36});
+    await click('[aria-label="召回记录每页数量"]');
+    await click('[role="listbox"] [role="option"]:nth-child(2)');
+    expect(requests.mock.lastCall?.[0]).toMatchObject({pageSize:24});
+    expect(host.querySelector('.pagination-position')?.textContent).toBe('1 / 3');
+    await click('[aria-label="召回记录下一页"]');
+    await click('[aria-label="召回来源"]');
+    await click('[role="listbox"] [role="option"]:nth-child(3)');
+    expect(requests.mock.lastCall?.[0]).toMatchObject({source:'test',pageSize:24});
+    expect(requests.mock.lastCall?.[0]).not.toHaveProperty('cursor');
+    expect(host.querySelector('.pagination-position')?.textContent).toBe('1 / 3');
+  } finally {history.replaceState(null,'',before);}
+});
+
+it('超过 ES 窗口的召回记录仍显示精确总数并用游标逐页读取',async()=>{
+  const before=location.href;
+  const requests=vi.fn();
+  vi.stubGlobal('fetch',async (path:string,init:RequestInit)=>{
+    if(path==='/api/knowledge-bases') return Response.json({items:[base],recallPagination:true});
+    requests(JSON.parse(String(init.body)));
+    return Response.json({items:[],total:20001,pageSize:12,cursor:'next'});
+  });
+  try {
+    history.replaceState(null,'','/knowledge/recalls');
+    await render(<KnowledgeActivity kind="recalls"/>);
+    expect(host.querySelector('.ka-recall-pagination')?.textContent).toContain('共 20001 项 · 1667 页');
+    expect(host.querySelector('.pagination-pages')).toBeNull();
+    await click('[aria-label="召回记录下一页"]');
+    expect(requests.mock.lastCall?.[0]).toMatchObject({cursor:'next',pageSize:12});
+    expect(requests.mock.lastCall?.[0]).not.toHaveProperty('offset');
+    expect(host.querySelector('.pagination-position')?.textContent).toBe('第 2 页');
+  } finally {history.replaceState(null,'',before);}
 });
 
 it('召回记录按北京时间跨月筛选，翻页游标随区间重置，详情按记录所属月份读取',async()=>{
@@ -987,6 +1223,61 @@ it('召回记录按北京时间跨月筛选，翻页游标随区间重置，详�
     await click('.ka-row');
     expect(requests).toHaveBeenLastCalledWith({id:documentId,baseId,month:'2026-02'});
   } finally {now.mockRestore();history.replaceState(null,'',before);}
+});
+
+it.each(['列表','详情'])('失败任务可在%s重新加工，提交时防止连点并刷新排队状态',async locationName=>{
+  const before=location.href;
+  const retry=vi.fn();
+  const item={id:documentId,baseId,name:doc.name,status:'failed',started:10,updated:11,
+    progress:0,stage:'failed',generation:baseId,revision:'3'};
+  let accept!:()=>void;
+  const accepted=new Promise<void>(resolve=>{accept=resolve;});
+  vi.stubGlobal('fetch',async (path:string,init:RequestInit)=>{
+    if(path==='/api/knowledge-bases') return Response.json({items:[base]});
+    if(path===documentPath+'/resume') {
+      retry(JSON.parse(String(init.body)),new Headers(init.headers).get('Idempotency-Key'));
+      await accepted;
+      item.status=item.stage='pending';
+      return Response.json({accepted:true});
+    }
+    if(path!=='/api/knowledge-bases/tasks') throw Error(path);
+    return Response.json(JSON.parse(String(init.body)).id?
+      {...item,document:doc,steps:[],canRetry:true,error:item.status==='failed'?'KNOWLEDGE_VERSION_CONFLICT':undefined}:{items:[item]});
+  });
+  try {
+    history.replaceState(null,'','/knowledge/tasks');
+    await render(<KnowledgeActivity kind="tasks"/>);
+    if(locationName==='详情') {
+      await click('.ka-row');
+      expect(host.textContent).toContain('加工任务版本冲突');
+    }
+    const button=host.querySelector<HTMLButtonElement>('.ka-start')!;
+    expect(button.textContent).toBe('重新加工');
+    expect(retry).not.toHaveBeenCalled();
+    await flush(()=>{button.click();button.click();});
+    expect(button.disabled).toBe(true);
+    expect(retry).toHaveBeenCalledExactlyOnceWith({generation:baseId,revision:'3'},expect.any(String));
+    await flush(accept);
+    expect(host.querySelector('.ka-status')?.textContent).toBe('排队中');
+    expect(host.querySelector('.ka-start')).toBeNull();
+    expect(!!host.querySelector('.ka-row')).toBe(locationName==='列表');
+  } finally {history.replaceState(null,'',before);}
+});
+
+it('只读成员无法在列表和详情重新加工失败任务',async()=>{
+  const before=location.href;
+  const item={id:documentId,baseId,name:doc.name,status:'failed',progress:0,generation:baseId,revision:'3'};
+  vi.stubGlobal('fetch',async (path:string,init:RequestInit)=>path==='/api/knowledge-bases'
+    ?Response.json({items:[{...base,canManage:false}]})
+    :Response.json(JSON.parse(String(init.body)).id?{...item,document:doc,steps:[],canRetry:false}:{items:[item]}));
+  try {
+    history.replaceState(null,'','/knowledge/tasks');
+    await render(<KnowledgeActivity kind="tasks"/>);
+    expect(host.querySelector('.ka-start')).toBeNull();
+    await click('.ka-row');
+    expect(host.querySelector('.ka-status')?.textContent).toBe('失败');
+    expect(host.querySelector('.ka-start')).toBeNull();
+  } finally {history.replaceState(null,'',before);}
 });
 
 it('服务中断后等待手动继续，仅提交当前加工代次和版本',async()=>{
@@ -1027,6 +1318,8 @@ it('选择加工链路步骤时只展示当前步骤的指标和调用', async()
     {stage:'parse',time:20,updated:20,progress:5},
     {stage:'vision',time:30,updated:32,progress:15,item:{ordinal:1,total:2,chunk:2},
       calls:[{op:'describe',time:31,ms:6,count:1,chunk:2,model:'图片模型',chars:90,tokens:12}]},
+    {stage:'enrichment',time:33,updated:36,progress:35,
+      calls:[{op:'summary',time:34,ms:2,count:1,model:'对话模型',version:2,chars:26,tokens:7}]},
     {stage:'embedding',time:40,updated:40,progress:65},
     {stage:'ready',time:50,updated:50,progress:100},
   ];
@@ -1041,6 +1334,8 @@ it('选择加工链路步骤时只展示当前步骤的指标和调用', async()
     expect(facts()).toContain('图片模型');
     expect(facts()).toContain('切片 #2');
     expect(facts()).not.toContain('已发布切片');
+    await click('.ka-node:nth-child(4) button');
+    expect(facts()).toContain('知识库摘要 · 对话模型 · v2');
     await click('.ka-node:nth-child(2) button');
     expect(facts()).toContain('切片方式');
     expect(facts()).not.toContain('图片模型');

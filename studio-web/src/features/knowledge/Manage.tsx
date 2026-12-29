@@ -4,7 +4,7 @@ import { ArrowLeft, Building2, FileText, Folder, UploadCloud, X } from 'lucide-r
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Input, Textarea } from '@/shared/ui';
 import { useEditorGuard } from '@/features/studio/useNavigationGuard';
 import {
-  bases, basePath, chunkModes, docPath, enhanced, locationLabel, maintenance, defaultRetrieval, scopeLabel, useDetail, useRequest,
+  autoQueryPolicy, bases, basePath, chunkModes, docPath, enhanced, locationLabel, maintenance, defaultRetrieval, scopeLabel, useDetail, useRequest,
   type Base, type Detail, type Doc, type Preview,
 } from './api';
 
@@ -233,7 +233,8 @@ export function UploadPage({base,detail,initialFiles,initialFolder = '',onClose,
     let currentRevision = revision;
     if (configure && processing) {
       setProgress('配置模型');
-      const {queryRewrite,queryExpand,queryDecompose,semanticConfirm} = processing.enrichment ?? {};
+      const {queryRewrite,queryExpand,queryDecompose,semanticConfirm,queryPolicy:policy} = processing.enrichment ?? {};
+      const queryPolicy = policy?.rewrite === 'auto' && policy.expand === 'auto' ? {...autoQueryPolicy,...policy} : policy;
       const retrieval = {...defaultRetrieval,mode:'hybrid',fusion:'rrf',...processing.retrieval};
       if (processing.rerank) retrieval.fusion = 'weighted';
       if (!processing.rerank) retrieval.rerankMin = 0;
@@ -242,7 +243,7 @@ export function UploadPage({base,detail,initialFiles,initialFolder = '',onClose,
         vision:vision && {id:vision.id,version:vision.version},
         multimodal:!!vision || !!processing.nativeImage, shareWithTenant:true,
         elastic:processing.elasticConfigured, parentChild:processing.parentChild, retrieval,
-        generation:processing.generation,enrichment:{queryRewrite,queryExpand,queryDecompose,semanticConfirm,queryPolicy:processing.enrichment?.queryPolicy},
+        generation:processing.generation,enrichment:{queryRewrite,queryExpand,queryDecompose,semanticConfirm,queryPolicy},
       });
       if (!result?.saved) {setProgress(''); return;}
       const updated = await query.refetch();

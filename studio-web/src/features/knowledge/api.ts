@@ -34,15 +34,17 @@ export const defaultEnrichment = {
 };
 export type Enrichment = typeof defaultEnrichment;
 export type QueryPolicy = {
-  rewrite:'normalize'|'keywords'|'context'; expand:'synonyms'|'aliases'|'domain'; limit:number; vocabulary:string;
+  rewrite:'auto'|'normalize'|'keywords'|'context'; expand:'auto'|'synonyms'|'aliases'|'domain'; limit:number; vocabulary:string;
 };
+export const autoQueryPolicy:QueryPolicy = {rewrite:'auto',expand:'auto',limit:2,vocabulary:''};
 export type FileProcessing = {
   chunking:Chunking; vector:Vector; parentChild:boolean; multimodal:boolean;
   enrichment:Pick<Enrichment,'chunkSummary'|'entities'|'keywords'|'faq'> & {times?:boolean};
   segmentation?:ModelRef; generation?:ModelRef; vision?:ModelRef;
 };
 export type Processing = {
-  modelRerank?:boolean; nativeImage?:boolean;
+  modelRerank?:boolean; nativeImage?:boolean; autoQuerySupported?:boolean; librarySummary?:string;
+  queryTrialSupported?:boolean; queryConfigured?:boolean;
   revision:string; enabled?:boolean; embedding?:ModelRef; rerank?:ModelRef; vision?:ModelRef;
   generation?:ModelRef; enrichment?:Partial<Enrichment> & {queryPolicy?:Partial<QueryPolicy>}; retrieval?:Partial<Retrieval>;
   chunking?:Partial<Chunking>; vector?:Partial<Vector>;
@@ -59,7 +61,7 @@ export type Doc = Pin & {
   indexStatus?:'paused'|'pending'|'processing'|'ready'|'failed'|'outdated'|'unconfigured';
 };
 export type Catalog = {
-  items: Base[]; scripts: (Pin & {name: string})[]; sandboxEnabled: boolean;
+  items: Base[]; scripts: (Pin & {name: string})[]; sandboxEnabled: boolean; recallPagination?:boolean;
 };
 export type Detail = {base: Base; documents: Doc[]; processing?:Processing};
 export type Locator = {index: number; page: number; startLine: number; endLine: number; heading: string};
@@ -161,12 +163,17 @@ const errors: Record<string,string> = {
   KNOWLEDGE_ES_UNAVAILABLE: 'Elasticsearch 暂不可用，请检查服务配置。',
   KNOWLEDGE_RERANK_UNAVAILABLE: '重排模型暂不可用。',
   KNOWLEDGE_REINDEX_REQUIRED: '部分文档缺少当前配置的索引，请在文档页重建。',
+  KNOWLEDGE_RECALL_FAILED_DOCUMENT: '部分文档加工失败，未参与向量召回。',
+  KNOWLEDGE_RECALL_PROCESSING_DOCUMENT: '部分文档尚未加工完成，未参与向量召回。',
+  KNOWLEDGE_RECALL_PAUSED_DOCUMENT: '部分文档加工中断，未参与向量召回。',
+  KNOWLEDGE_RECALL_UNCONFIGURED_DOCUMENT: '部分文档尚未配置索引，未参与向量召回。',
   KNOWLEDGE_VERSION_CONFLICT: '配置已变更，请关闭后重新打开并核对。',
   SKILL_VERSION_FORBIDDEN: '脚本版本已失效，请重新选择已获批脚本。',
   SKILL_EXECUTION_BUSY: '沙箱正在处理其他任务，请稍后再试。',
   SKILL_EXECUTION_MODE_NOT_AUTHORIZED: '当前环境未授权此脚本，请检查脚本审批及沙箱配置。',
 };
 export const processingIssue = (code?:string) =>
+  code === 'KNOWLEDGE_VERSION_CONFLICT' ? '加工任务版本冲突，请重新加工。' :
   code && Object.hasOwn(errors, code) ? errors[code] : '加工或检索未完整执行，请核对设置后重试。';
 export const message = (e: unknown) => {
   if (e instanceof ApiError) {

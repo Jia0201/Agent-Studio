@@ -61,7 +61,7 @@ final class ElasticTransport implements AutoCloseable {
 
     /** Null signals a missing index, or a concurrent index creation requiring a mapping check. */
     JsonNode send(String method, String path, byte[] bytes) {
-        boolean read = method.equals("GET") || path.endsWith("/_msearch");
+        boolean read = method.equals("GET") || path.endsWith("/_msearch") || path.contains("/_search?routing=");
         if (!slots.tryAcquire()) throw fail(429, "KNOWLEDGE_ES_BUSY");
         try {
             Response response = perform(request(method, path, bytes));

@@ -111,6 +111,69 @@ class KnowledgeProcessingTest {
     }
 
     @Test
+    void transientIndexReadWhileParsingRecoversWithoutRepeatingUploadOrModelWork() throws Exception {
+        var pending = new ArrayDeque<Runnable>();
+        var storage = new FaultingStorage();
+        service.close();
+        service = new KnowledgeService(f.fixture.resources, storage, null, models,
+                KnowledgePeer.local(projection, pending::add));
+        enable();
+        service.upload(f.owner, f.base, id(), f.file);
+        assertEquals(1, pending.size());
+        // The original and initial index were already uploaded and verified. Only the worker's
+        // read of these encrypted parts fails, first on an idle socket, then on a 503.
+        storage.failures.add(new java.io.IOException(new java.io.EOFException()));
+        storage.failures.add(new io.minio.errors.ServerException("unavailable", 503, ""));
+        pending.remove().run();
+        assertEquals("ready", service.detail(f.owner, f.base).at("/documents/0/indexStatus").asText());
+        assertTrue(storage.failures.isEmpty());
+        assertEquals(1, storage.indexWrites);
+        assertEquals(1, models.documentBatches);
+        assertEquals(1, projection.puts);
+    }
+
+    @Test
+    void storageReadsRespectRetryLimitPermanentErrorsAndInterruption() throws Exception {
+        var storage = new FaultingStorage();
+        service.close();
+        service = KnowledgePeer.create(f.fixture.resources, storage, null);
+        var doc = service.upload(f.owner, f.base, id(), f.file).path("id").asText();
+        org.junit.jupiter.api.function.Executable read = () -> service.original(f.owner, f.base, doc);
+        storage.reads = 0;
+        for (int i = 0; i < 4; i++) storage.failures.add(new java.net.SocketException("disconnect"));
+        assertEquals("KNOWLEDGE_STORAGE_UNAVAILABLE", assertThrows(Failure.class, read).getMessage());
+        assertEquals(3, storage.reads);
+        storage.failures.clear();
+        storage.failures.add(new io.minio.errors.ServerException("forbidden", 403, ""));
+        assertEquals("KNOWLEDGE_STORAGE_UNAVAILABLE", assertThrows(Failure.class, read).getMessage());
+        assertEquals(4, storage.reads);
+        storage.failures.add(new InterruptedException());
+        try {
+            assertEquals("KNOWLEDGE_STORAGE_UNAVAILABLE", assertThrows(Failure.class, read).getMessage());
+            assertTrue(Thread.currentThread().isInterrupted());
+            assertEquals(5, storage.reads);
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
+    private final class FaultingStorage implements SkillPackagesApi.Blobs {
+        final Queue<Exception> failures = new ArrayDeque<>();
+        int reads, indexWrites;
+
+        public void put(String key, byte[] bytes) throws Exception {
+            if (key.endsWith("/index-0.bin")) indexWrites++;
+            f.fixture.api.blobs.put(key, bytes);
+        }
+
+        public byte[] get(String key) throws Exception {
+            reads++;
+            if (!failures.isEmpty()) throw failures.remove();
+            return f.fixture.api.blobs.get(key);
+        }
+    }
+
+    @Test
     void wholeTableSurvivesPreviewEncryptedStorageAndHybridRecall() throws Exception {
         enable();
         var input = JSON.createObjectNode().put("name", "codes.md")
@@ -239,6 +302,57 @@ class KnowledgeProcessingTest {
         assertEquals(0, models.documentBatches);
         assertEquals(0, projection.puts);
         assertEquals("unconfigured", service.detail(f.owner, f.base).at("/documents/0/indexStatus").asText());
+    }
+
+    @Test
+    void failedBuildCanBeRestartedOnceFromTheTaskWithoutReplacingItsSource() throws Exception {
+        var pending = new ArrayDeque<Runnable>();
+        var peer = KnowledgePeer.local(projection, pending::add);
+        var first = new java.util.concurrent.atomic.AtomicBoolean(true);
+        service = new KnowledgeService(f.fixture.resources, f.fixture.api.blobs, null, models,
+                (action,actor,body,callback) -> {
+                    if (action.equals("build") && first.getAndSet(false)) {
+                        // A terminal callback can arrive before the build acknowledgement.
+                        callback.call("fail", JSON.createObjectNode().put("error","KNOWLEDGE_VERSION_CONFLICT"));
+                        return JSON.createObjectNode().put("accepted",true).put("workerId",id());
+                    }
+                    return peer.invoke(action,actor,body,callback);
+                });
+        enable();
+        var file = service.upload(f.owner,f.base,id(),f.file).get("id").asText();
+        var select = JSON.createObjectNode().put("baseId",f.base).put("id",file);
+        var row = service.activity(f.owner,"tasks",JSON.createObjectNode().put("status","failed")).at("/items/0");
+        var task = service.activity(f.owner,"tasks",select);
+        assertEquals("failed",task.path("status").asText());
+        assertTrue(task.path("canRetry").asBoolean());
+        var warnings = service.test(f.owner,f.base,JSON.createObjectNode().put("query","AX-700").put("mode","hybrid")).path("warnings");
+        assertTrue(warnings.toString().contains("KNOWLEDGE_RECALL_FAILED_DOCUMENT"));
+        assertFalse(warnings.toString().contains("KNOWLEDGE_REINDEX_REQUIRED"));
+        assertEquals(row.get("generation"), task.get("generation"));
+        assertEquals(row.get("revision"), task.get("revision"));
+        var retry = JSON.createObjectNode().put("generation",row.get("generation").asText())
+                .put("revision",row.get("revision").asText());
+        var member = reader();
+        assertFalse(service.activity(member,"tasks",select).path("canRetry").asBoolean());
+        assertEquals(403, assertThrows(Failure.class,()->service.resume(member,f.base,file,id(),retry)).status);
+        assertEquals(409, assertThrows(Failure.class,()->service.resume(f.owner,f.base,file,id(),
+                retry.deepCopy().put("generation",id()))).status);
+        assertTrue(pending.isEmpty());
+        var key = id();
+        assertTrue(service.resume(f.owner,f.base,file,key,retry).path("accepted").asBoolean());
+        service.resume(f.owner,f.base,file,key,retry);
+        assertEquals(409, assertThrows(Failure.class,()->service.resume(f.owner,f.base,file,id(),retry)).status);
+        assertEquals(1,pending.size());
+        var waiting = service.activity(f.owner,"tasks",select);
+        assertEquals("pending",waiting.path("status").asText());
+        assertFalse(waiting.has("error"));
+        assertNotEquals(task.get("generation"),waiting.get("generation"));
+        pending.remove().run();
+        var done = service.activity(f.owner,"tasks",select);
+        assertEquals("ready",done.path("status").asText());
+        assertEquals(task.at("/document/revision"),done.at("/document/revision"));
+        assertEquals(1,projection.puts);
+        assertEquals(file,search(f.owner,"vector","特殊型号").get("documentId").asText());
     }
 
     @Test

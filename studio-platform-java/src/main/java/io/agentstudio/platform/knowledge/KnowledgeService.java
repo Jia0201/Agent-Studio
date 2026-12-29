@@ -95,7 +95,7 @@ public final class KnowledgeService implements KnowledgeAccess, AutoCloseable {
     }
 
     public JsonNode directory(Actor actor) throws Exception {
-        var result = JSON.createObjectNode().put("sandboxEnabled", scripts != null);
+        var result = JSON.createObjectNode().put("sandboxEnabled", scripts != null).put("recallPagination", true);
         result.set("items", store.list(actor, true));
         result.set("scripts", scripts == null ? JSON.createArrayNode() : scripts.list(actor));
         return result;
@@ -103,7 +103,9 @@ public final class KnowledgeService implements KnowledgeAccess, AutoCloseable {
 
     public JsonNode create(Actor actor, String key, JsonNode input) throws Exception {
         check("create", input);
-        var config = metadata(input).put("visibility", input.path("visibility").asText("tenant"));
+        // An old library may also have no profile. Only opt in libraries created from now on.
+        var config = metadata(input).put("visibility", input.path("visibility").asText("tenant"))
+                .put("autoQueryDefaults", true);
         String publicId = input.path("knowledgeId").asText("").strip();
         if (publicId.codePointCount(0, publicId.length()) > 80
                 || publicId.codePoints().anyMatch(cp -> Character.isISOControl(cp)
@@ -140,16 +142,17 @@ public final class KnowledgeService implements KnowledgeAccess, AutoCloseable {
                 ((ObjectNode) result.path("documents").get(i)).put("indexStatus",
                         KnowledgeProcessing.compatible(state.base(),file) ? "paused" : "outdated");
         }
-        result.set("processing", processing.view(actor, state.base(), settings)
+        result.set("processing", processing.view(actor, state, settings)
                 .put("modelRerank", state.base().profile().has("rerank")));
         return result;
     }
 
     public JsonNode saveRetrieval(Actor actor, String id, String key, JsonNode input) throws Exception {
         check("saveRetrieval", input);
+        if (input.has("queryProcessing")) processing.validateQueryModel(actor, store.snapshot(actor, id).base(), input);
         return store.mutations.once(actor, "knowledge/retrieval/" + id, key, input, c -> {
             var profile = store.base(c, actor, id, true).profile();
-            var next = KnowledgePolicy.withRetrieval(profile, input);
+            var next = KnowledgePolicy.withRetrieval(profile, input, actor.userId());
             store.writeState(c, actor, KnowledgeStore.PROFILE, id, profile, next);
             return JSON.createObjectNode().put("saved", true);
         });
@@ -187,6 +190,31 @@ public final class KnowledgeService implements KnowledgeAccess, AutoCloseable {
     public byte[] picture(Actor actor, String id, String doc, int index) throws Exception {
         var state = store.snapshot(actor, id);
         return processing.artifacts.picture(state.base(), state.doc(doc), index);
+    }
+
+    /** A document's graph projection never returns full text, images, model pins or uncommitted features. */
+    public JsonNode graph(Actor actor, String id, String docId) throws Exception {
+        var state = store.snapshot(actor, id);
+        var file = state.doc(docId);
+        var revision = KnowledgeProcessing.chunkRevision(state.base(), file);
+        var result = JSON.createObjectNode().put("id",docId).put("chunkRevision",revision);
+        var chunks = result.putArray("chunks");
+        var index = KnowledgeProcessing.active(state.base(), file);
+        if (!index.has("featureBytes") && !file.data().has("annotationId")) return result;
+        for (var entry : processing.artifacts.entries(state.base(), file).path("entries")) {
+            var features = entry.path("enrichment");
+            if (features.path("entities").isEmpty() && features.path("keywords").isEmpty()) continue;
+            var chunk = chunks.addObject().put("index",entry.at("/chunk/index").asInt());
+            for (var field : List.of("entities","keywords")) {
+                var terms = chunk.putArray(field);
+                for (var term : features.path(field)) if (term.isTextual() && !term.asText().isBlank())
+                    terms.add(term.asText());
+            }
+        }
+        var live = store.snapshot(actor, id);
+        if (!revision.equals(KnowledgeProcessing.chunkRevision(live.base(), live.doc(docId))))
+            throw fail(409, "KNOWLEDGE_VERSION_CONFLICT");
+        return result;
     }
 
     public JsonNode document(Actor actor, String id, String docId) throws Exception {
@@ -366,8 +394,10 @@ public final class KnowledgeService implements KnowledgeAccess, AutoCloseable {
         long start = System.nanoTime();
         var snapshot = store.snapshot(actor, id);
         // Keep overrides request-local all the way through model authorization and recall logging.
-        if (input.has("retrieval"))
-            snapshot = new KnowledgeStore.Snapshot(snapshot.base().forTest(input), snapshot.files());
+        if (input.has("retrieval") || input.has("queryProcessing")) {
+            processing.validateQueryModel(actor,snapshot.base(),input);
+            snapshot = new KnowledgeStore.Snapshot(snapshot.base().forTest(input, actor), snapshot.files());
+        }
         if (input.has("documentIds") || input.has("folder")) {
             var ids = new HashSet<String>();
             for (var doc : input.path("documentIds")) ids.add(snapshot.doc(doc.asText()).id());
@@ -386,7 +416,7 @@ public final class KnowledgeService implements KnowledgeAccess, AutoCloseable {
         String query = image.isEmpty() ? required(input, "query", 500) : "";
         var settings = snapshot.base().profile().path("enrichment");
         String previous = settings.path("queryRewrite").asBoolean()
-                && "context".equals(settings.at("/queryPolicy/rewrite").asText())
+                && Set.of("context", "auto").contains(settings.at("/queryPolicy/rewrite").asText())
                 ? input.path("previousQuestion").asText("") : "";
         return retrieve(actor.principal(), snapshot, "test", query, previous, image, mode, input.path("limit").asInt(KnowledgePolicy.topK(snapshot.base().profile(), 5)), start);
     }

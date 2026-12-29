@@ -73,6 +73,9 @@ final class KnowledgeTasks {
                             .put("nextStage",index.path("nextStage").asText("parse"));
                     doc.put("indexStatus",result.get("status").asText());
                     doc.remove("indexError");
+                } else if ("failed".equals(index.path("status").asText())) {
+                    result.put("revision", index.path("revision").asText())
+                            .put("canRetry", snapshot.base().manages(actor));
                 }
                 if ("ready".equals(result.path("status").asText())) doc.put("indexProgress",100);
                 result.set("document", doc);
@@ -122,7 +125,7 @@ final class KnowledgeTasks {
                         .put("stage",text(record,"job_stage")).put("progress",number(record,"pct"))
                         .put("started",number(record,"started_at")).put("updated",number(record,"changed_at"));
                 if ("ready".equals(text(record,"job_status"))) item.put("progress",100);
-                if ("paused".equals(text(record,"job_status")))
+                if ("paused".equals(text(record,"job_status")) || "failed".equals(text(record,"job_status")))
                     item.put("generation",text(record,"generation")).put("revision",Long.toString(number(record,"task_revision")));
                 if ("pending".equals(text(record,"job_status"))) item.put("position",number(record,"queue_no"));
             }

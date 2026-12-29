@@ -16,6 +16,9 @@ import java.util.*;
 
 /** Encrypted immutable parts, each small enough to reuse the bounded platform blob transport. */
 final class KnowledgeFiles {
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(KnowledgeFiles.class);
+    private static final int READ_ATTEMPTS = 3;
+
     record Chunk(int index, int page, int startLine, int endLine, String heading, String text,
             @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean table) {
         public Chunk(int index, int page, int startLine, int endLine, String heading, String text) {
@@ -60,6 +63,55 @@ final class KnowledgeFiles {
                 + ".bin";
     }
 
+    private record ReadFailure(String reason, boolean retryable) {}
+
+    // Log only a bounded category or HTTP status, never the object key or MinIO response.
+    private static ReadFailure classify(Exception error) {
+        int status = 0;
+        if (error instanceof io.minio.errors.ServerException server) status = server.statusCode();
+        if (error instanceof io.minio.errors.ErrorResponseException response && response.response() != null)
+            status = response.response().code();
+        if (status > 0)
+            return new ReadFailure("HTTP_" + status, switch (status) {
+                case 408, 429, 500, 502, 503, 504 -> true;
+                default -> false;
+            });
+        if (error instanceof java.net.SocketTimeoutException) return new ReadFailure("TIMEOUT", true);
+        if (error instanceof java.net.SocketException || error instanceof EOFException
+                || error.getCause() instanceof EOFException || error instanceof io.minio.errors.InsufficientDataException)
+            return new ReadFailure("CONNECTION", true);
+        return new ReadFailure("UNAVAILABLE", false);
+    }
+
+    // Encrypted parts are immutable. Recover a dropped GET on an idle connection but never
+    // replay the upload, a model call or a build. A slow request consumes the retry window.
+    private byte[] readPart(String key, String kind) {
+        long start = System.nanoTime();
+        for (int attempt = 1; attempt <= READ_ATTEMPTS; attempt++) {
+            try {
+                byte[] content = blobs.get(key);
+                if (content != null) return content;
+                LOG.warn("Knowledge storage read part={} reason=MISSING", kind);
+                break;
+            } catch (Exception failure) {
+                if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
+                var cause = classify(failure);
+                if (!cause.retryable() || attempt == READ_ATTEMPTS || Thread.currentThread().isInterrupted()
+                        || System.nanoTime() - start >= java.util.concurrent.TimeUnit.SECONDS.toNanos(2)) {
+                    LOG.warn("Knowledge storage read part={} reason={} attempts={}", kind, cause.reason(), attempt);
+                    break;
+                }
+                try {
+                    Thread.sleep(100L << (attempt - 1));
+                } catch (InterruptedException stop) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+        }
+        throw fail(503, "KNOWLEDGE_STORAGE_UNAVAILABLE");
+    }
+
     void write(JsonNode data, String kind, byte[] bytes) throws Exception {
         available();
         if (bytes.length > LIMIT) throw fail(413, "KNOWLEDGE_INDEX_LIMIT");
@@ -72,12 +124,11 @@ final class KnowledgeFiles {
                             .getBytes(StandardCharsets.US_ASCII);
             try {
                 blobs.put(key, cipher);
-                if (!Arrays.equals(cipher, blobs.get(key)))
-                    throw new IOException("Readback failed");
             } catch (Exception unavailable) {
                 if (unavailable instanceof InterruptedException) Thread.currentThread().interrupt();
                 throw fail(503, "KNOWLEDGE_STORAGE_UNAVAILABLE");
             }
+            if (!Arrays.equals(cipher, readPart(key, kind))) throw fail(503, "KNOWLEDGE_STORAGE_UNAVAILABLE");
         }
     }
 
@@ -87,14 +138,7 @@ final class KnowledgeFiles {
         byte[] result = new byte[bytes];
         for (int offset = 0; offset < bytes; offset += PART) {
             String key = key(data, kind, offset / PART);
-            byte[] content;
-            try {
-                content = blobs.get(key);
-            } catch (Exception unavailable) {
-                if (unavailable instanceof InterruptedException) Thread.currentThread().interrupt();
-                throw fail(503, "KNOWLEDGE_STORAGE_UNAVAILABLE");
-            }
-            if (content == null) throw fail(503, "KNOWLEDGE_STORAGE_UNAVAILABLE");
+            byte[] content = readPart(key, kind);
             try {
                 var encrypted = new String(content, StandardCharsets.US_ASCII);
                 byte[] part = Base64.getDecoder().decode(resources.decrypt(encrypted, key));

@@ -26,12 +26,20 @@ export function queryVision(p:Processing) {
   return ref(p.models.find(m => m.vision));
 }
 
+// The platform decides whether to enable query processing. A saved model version stays pinned.
+export function queryModel(p:Processing) {
+  return p.generation ?? ref(p.models.find(model => model.chat));
+}
+
 // Keep configured libraries pinned. Defaults only apply to a library with no saved policy.
 export function importDefaults(p?:Processing):Processing|undefined {
   if (!p || enhanced(p) || p.revision !== '0' || !p.canConfigure) return p;
   const vector = p.models.find(m => m.embedding);
   if (!vector) return p;
+  const settings = p.enrichment;
+  const queries = settings?.queryRewrite || settings?.queryExpand || settings?.queryDecompose || settings?.semanticConfirm;
   return {...p,enabled:true,embedding:ref(vector),rerank:ref(p.models.find(m => m.rerank)),
+    generation:queries ? queryModel(p) : p.generation,
     elastic:p.elasticConfigured,nativeImage:vector.multimodal};
 }
 

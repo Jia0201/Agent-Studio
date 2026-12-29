@@ -5,28 +5,29 @@ import { Button } from '@/shared/ui';
 import { commitStudioLocation } from '@/router';
 import { Identifier } from './Identifier';
 import { ModelUsage } from './KnowledgeItems';
-import { chunkIdentifier, defaultRetrieval, locationLabel, message, processingIssue, type Doc, type Result, type Retrieval } from './api';
+import { chunkIdentifier, defaultRetrieval, locationLabel, message, processingIssue, useDetail, type Doc, type Result, type Retrieval } from './api';
 import { useActivity, useResumeTask } from './activity';
 
 export type Activity = {
   id:string;baseId:string;month?:string;name:string;source:string;query:string;time:number;updated:number;started:number;
   generation?:string;revision?:string;stage:string;progress:number;status:string;position?:number;mode:string;tookMs:number;count:number;
 };
+const operations = {describe:'图片理解',embed:'向量化',generate:'内容生成',summary:'知识库摘要'};
 type StepCall = {
-  op:string;time:number;ms:number;count:number;chunk?:number;model?:string;version?:number;
+  op:keyof typeof operations;time:number;ms:number;count:number;chunk?:number;model?:string;version?:number;
   tokens?:number;chars?:number;dimensions?:number;failed?:boolean;
 };
 type Step = {stage:string;time:number;progress:number;updated:number;calls?:StepCall[];
   item?:{ordinal:number;total:number;chunk:number}};
-type Job = {generation:string;revision?:string;canResume?:boolean;nextStage?:string;document:Doc;status:string;started:number;updated:number;error?:string;
+type Job = {generation:string;revision?:string;canResume?:boolean;canRetry?:boolean;nextStage?:string;document:Doc;status:string;started:number;updated:number;error?:string;
   lanes?:number;elastic?:boolean;dimensions?:number;chunkCount?:number;
   steps:Step[];inputChunks?:number;resumes?:number;pictures?:number;terms?:number;vectorBytes?:number;
   featureTotals?:Record<string,number>};
 type Sample = {rank:number;score:number;documentId:string;name:string;chunkId:string;index:number;fusionRank?:number};
 type Trace = {
-  preparation?:{stage:string;ms:number;output:string[];failed?:boolean}[];
+  preparation?:{stage:string;ms:number;output:string[];failed?:boolean;sharedCall?:boolean}[];
   rounds?:{term:string;ms:number;channels:Record<string,{samples?:Sample[];count?:number;elastic?:boolean;local?:boolean}>}[];
-  fused?:Sample[];reranked?:Sample[];confirmed?:Sample[];rerankInputs?:number;imageQuery?:string;effectiveSemanticWeight?:number;
+  fused?:Sample[];reranked?:Sample[];confirmed?:Sample[];rerankInputs?:number;rerankQuery?:string;imageQuery?:string;effectiveSemanticWeight?:number;
 };
 type RecordData = Activity & Result & {error?:string;limit:number;trace?:Trace;
   policy:Partial<Retrieval>&{revision:string;modelRerank:boolean;queryRewrite:boolean;queryExpand:boolean;
@@ -36,7 +37,7 @@ const labels:Record<string,string>={
   parse:'解析与切片',vision:'图片理解',enrichment:'切片增强',embedding:'向量化',index:'写入索引',
   query:'查询处理',query_rewrite:'Query 改写',query_expand:'Query 扩写',query_decompose:'复杂问题拆解',context:'追问补全',
   bm25:'BM25',character:'字符相似度',faq:'FAQ',entity:'实体标签',es_bm25:'ES 全文',vector:'向量',
-  hybrid:'混合检索',text:'关键词',normalize:'语句规范化',keywords:'关键词提取',synonyms:'同义词',aliases:'别名',domain:'领域词汇',
+  hybrid:'混合检索',text:'关键词',auto:'自动',normalize:'语句规范化',keywords:'关键词提取',synonyms:'同义词',aliases:'别名',domain:'领域词汇',
   weighted:'加权分数融合',rrf:'RRF 融合',rerank:'模型精排',
 };
 export const stageName=(stage:string)=>labels[stage] || stage;
@@ -47,6 +48,19 @@ export const when=(time:number)=>new Date(time).toLocaleString('zh-CN',{timeZone
 const score=(n:number)=>Number(n.toFixed(5));
 export function Status({value,count}:{value:string;count?:number}) {
   return <span className="ka-status" data-state={value}>{stageName(value)}{value==='hit'?' '+count+' 条':''}</span>;
+}
+type ActionProps = {baseId:string;docId:string;generation:string;revision:string;status:string;name?:string};
+export function TaskAction({baseId,docId,generation,revision,status,name}:ActionProps) {
+  const request=useResumeTask();
+  const label=status==='failed'?'重新加工':'开始加工';
+  return <>
+    <Button type="button" size="sm" variant={name?'outline':'default'} className="ka-start"
+      aria-label={name?label+' '+name:label} disabled={request.pending || request.unknown || request.data?.accepted}
+      onClick={()=>void request.start(baseId,docId,generation,revision)}>
+      {request.pending?'提交中…':request.data?.accepted?'已提交':label}
+    </Button>
+    {request.error && <span className="ka-warning" role="alert">{request.error}</span>}
+  </>;
 }
 type Props={kind:'tasks'|'recalls';id:string;baseId:string;month:string;name?:string;back:()=>void};
 export function ActivityDetail({kind,id,baseId,month,name,back}:Props) {
@@ -78,7 +92,6 @@ const plannedStep:Record<string,string>={
 };
 const featureNames:Record<string,string>={chunkSummary:'摘要',faq:'FAQ 问答对',entities:'实体',keywords:'关键词',times:'时间'};
 function JobDetail({baseId,job}:{baseId:string;job:Job}) {
-  const resume=useResumeTask();
   const {document:doc,steps,status}=job;
   const [choice,select]=useState<{index:number;stage:string}>();
   const live=['processing','pending'].includes(status);
@@ -124,12 +137,12 @@ function JobDetail({baseId,job}:{baseId:string;job:Job}) {
     </div>
     {(job.error || doc.indexError) && <p role="alert">{processingIssue(job.error || doc.indexError)}</p>}
     <div className="ka-trace-label"><strong>加工链路</strong>
-      {paused && <div className="ka-resume">
-        <span>{job.nextStage===stages[active] ? '从「'+stepTitle(stages[active])+'」继续' :
-          '上次停在「'+stepTitle(stages[active])+'」'}</span>
-        {job.canResume && job.revision && <Button size="sm" disabled={resume.pending || resume.unknown}
-          onClick={()=>void resume.start(baseId,doc.id,job.generation,job.revision!)}>{resume.pending?'提交中…':'开始加工'}</Button>}
-        {resume.error && <span role="alert">{resume.error}</span>}
+      {(paused || (status==='failed' && job.canRetry)) && <div className="ka-resume">
+        {paused && <span>{job.nextStage===stages[active] ? '从「'+stepTitle(stages[active])+'」继续' :
+          '上次停在「'+stepTitle(stages[active])+'」'}</span>}
+        {(paused ? job.canResume : job.canRetry) && job.revision &&
+          <TaskAction key={job.revision} baseId={baseId} docId={doc.id} generation={job.generation}
+            revision={job.revision} status={status}/>}
       </div>}
       {live && choice!==undefined && <Button variant="ghost" size="sm" onClick={()=>select(undefined)}>跟随当前步骤</Button>}
     </div>
@@ -222,7 +235,7 @@ function CallList({calls}:{calls:StepCall[]}) {
     <table><thead><tr>{['序号','开始时间','模型','输入','返回','Token','耗时'].map(v=><th key={v}>{v}</th>)}</tr></thead>
       <tbody>{calls.slice(0,size).map((call,i)=><tr key={i}>
         <td>{i+1}</td><td>{when(call.time)}</td>
-        <td>{call.model || ({describe:'图片理解',embed:'向量化',generate:'内容生成'} as Record<string,string>)[call.op]}
+        <td>{call.op === 'summary' && call.model && '知识库摘要 · '}{call.model || operations[call.op]}
           {call.version?' · v'+call.version:''}</td>
         <td>{call.chunk?'切片 #'+call.chunk:call.op==='describe'?'原图':call.count+' 条'}</td>
         <td>{call.failed?'调用失败':call.dimensions?call.dimensions+' 维':call.chars!=null?call.chars+' 字':'已返回'}</td>
@@ -238,6 +251,22 @@ function Samples({rows}:{rows:Sample[]}) {
     {item.fusionRank!==undefined && item.fusionRank!==item.rank && <small>原 #{item.fusionRank}</small>}
     <code>{score(item.score)}</code><small>{item.chunkId}</small>
   </div>)}</div>;
+}
+
+function IndexWarning({record}:{record:RecordData}) {
+  const detail=useDetail(record.baseId);
+  const docs=detail.isSuccess ? detail.data.documents : undefined;
+  const issues=docs?.filter(d=>d.indexStatus && d.indexStatus!=='ready');
+  const historic=record.warnings?.filter(w=>w==='KNOWLEDGE_REINDEX_REQUIRED'||w.startsWith('KNOWLEDGE_RECALL_'));
+  return <div className="ka-index-warning">
+    {historic?.map(code=><p key={code}>当时{code==='KNOWLEDGE_REINDEX_REQUIRED'?'部分文档缺少可用索引。':processingIssue(code)}</p>)}
+    {issues?.length ? <div>当前有 {issues.length} 份文档未就绪
+      {issues.slice(0,3).map(doc=><Button key={doc.id} variant="ghost" size="sm"
+        onClick={()=>commitStudioLocation('/knowledge?resource='+record.baseId+'&document='+doc.id)}>
+        {doc.name} · {doc.indexStatus==='unconfigured'?'未配置':stageName(doc.indexStatus!)}<ArrowUpRight/>
+      </Button>)}
+    </div> : docs && <span>{docs.length?'当前文档索引均已就绪':'当前库暂无文档'}</span>}
+  </div>;
 }
 
 function RecallDetail({record:r}:{record:RecordData}) {
@@ -262,14 +291,17 @@ function RecallDetail({record:r}:{record:RecordData}) {
       {Object.entries(r.thresholds || {}).map(([key,v])=><span key={key}>{thresholdNames[key]} ≥ {v}</span>)}
     </div>
     {r.error && <p role="alert">{processingIssue(r.error)}</p>}
-    {r.warnings?.map(w=><p className="ka-warning" key={w}>{processingIssue(w)}</p>)}
+    {r.warnings?.some(w=>w==='KNOWLEDGE_REINDEX_REQUIRED'||w.startsWith('KNOWLEDGE_RECALL_')) && <IndexWarning record={r}/>}
+    {r.warnings?.filter(w=>w!=='KNOWLEDGE_REINDEX_REQUIRED'&&!w.startsWith('KNOWLEDGE_RECALL_'))
+      .map(w=><p className="ka-warning" key={w}>{processingIssue(w)}</p>)}
     {!r.error && <>
       <h4>召回链路</h4>
       <ol className="ka-flow">
         {stages.includes('context') && <li>已使用上文补全问题</li>}
         {t.preparation?.map(step=><li key={step.stage} data-error={step.failed}>
           <div className="ka-step"><b>{stageName(step.stage)}</b>
-            {editNames[step.stage] && <span>{stageName(editNames[step.stage])}</span>}<time>{duration(step.ms)}</time></div>
+            {editNames[step.stage] && <span>{stageName(editNames[step.stage])}</span>}
+            <time>{step.sharedCall ? (step.stage==='query_expand' ? '与改写共用一次调用' : '合并用时 '+duration(step.ms)) : duration(step.ms)}</time></div>
           {step.failed?<p>本次未完成，保留原始查询</p>:step.output.length?step.output.map(q=><p key={q}>{q}</p>):<p>未产生新的检索词</p>}
         </li>)}
         <li><div className="ka-step"><b>读取索引</b><time>{duration(r.timings?.index ?? 0)}</time></div></li>
@@ -289,6 +321,7 @@ function RecallDetail({record:r}:{record:RecordData}) {
         {c && (p.modelRerank||stages.includes('rerank')) && <li><div className="ka-step"><b>模型精排</b>
           <span>{t.rerankInputs ? '送入 '+t.rerankInputs+' 片，保留 '+c.ranked+' 片':'本次未执行'}</span>
           <time>{duration(r.timings?.rerank ?? 0)}</time></div>
+          {t.rerankQuery && <p>精排查询　{t.rerankQuery}</p>}
           {t.reranked?.length ? <details><summary>查看精排前 {t.reranked.length} 片</summary><Samples rows={t.reranked}/></details>:null}</li>}
         {c && p.semanticConfirm && <li><div className="ka-step"><b>语义确认</b><span>{stages.includes('semantic_confirm')?
           c.ranked+' → '+c.confirmed+' 片':r.warnings?.includes('KNOWLEDGE_CONFIRM_FAILED')?'确认失败':'本次未执行'}</span>

@@ -202,6 +202,51 @@ class KnowledgeElasticTest {
     }
 
     @Test
+    void recallPagesRequestExactFilteredCountsAndUseCursorsBeyondTheResultWindow() throws Exception {
+        var es = index();
+        var filter = JSON.createObjectNode().put("month", "2026-12").put("pageSize", 12)
+                .put("offset", 24).put("queryKey", "test-key");
+        filter.putArray("allowed").add(BASE);
+        var response = JSON.createObjectNode();
+        var hits = response.putObject("hits");
+        var total = hits.putObject("total").put("value", 50_001).put("relation", "eq");
+        var rows = hits.putArray("hits");
+        long time = 1_796_054_400_000L;
+        for (int i = 12; i >= 0; i--)
+            rows.addObject().putObject("_source").put("time", time).put("id", new UUID(0, i).toString())
+                    .put("baseId", BASE);
+        ok(response.toString());
+        var page = es.journal("tenant", "space", false, filter);
+        assertEquals(50_001, page.required("total").asInt());
+        assertEquals(12, page.required("items").size());
+        assertEquals(time + "_" + new UUID(0, 1), page.required("cursor").asText());
+        var search = JSON.readTree(requests.get(0).body());
+        assertTrue(search.required("track_total_hits").asBoolean());
+        assertEquals(13, search.required("size").asInt());
+        assertEquals(24, search.required("from").asInt());
+        assertEquals(BASE, search.at("/query/bool/filter/1/terms/baseId/0").asText());
+        assertEquals("test-key", search.at("/query/bool/filter/2/term/queryKey").asText());
+        filter.set("cursor", page.get("cursor"));
+        assertThrows(Failure.class, () -> es.journal("tenant", "space", false, filter));
+        filter.remove("offset");
+        total.put("relation", "gte");
+        ok(response.toString());
+        var next = es.journal("tenant", "space", false, filter);
+        assertFalse(next.has("total"));
+        assertTrue(next.has("cursor"));
+        var after = JSON.readTree(requests.get(1).body());
+        assertFalse(after.has("from"));
+        assertEquals(time, after.at("/search_after/0").asLong());
+        filter.remove("cursor");
+        filter.put("pageSize", 48).put("offset", 9984);
+        assertThrows(Failure.class, () -> es.journal("tenant", "space", false, filter));
+        filter.put("offset", 9936);
+        absent();
+        assertEquals(0, es.journal("tenant", "space", false, filter).required("total").asLong());
+        assertEquals(49, JSON.readTree(requests.get(2).body()).required("size").asInt());
+    }
+
+    @Test
     void credentialsAndOriginAreStrictlyServerControlled() {
         var empty = client(Map.of());
         assertFalse(empty.configured());

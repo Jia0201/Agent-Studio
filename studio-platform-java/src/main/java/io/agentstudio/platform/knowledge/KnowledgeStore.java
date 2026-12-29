@@ -92,9 +92,9 @@ SELECT d.id,d.tenant_id,d.space_id,d.revision,v.body_json,v.created_at,v.id AS v
             JsonNode config) {
         JsonNode profile() { return config.path("_profile"); }
 
-        Base forTest(JsonNode input) {
+        Base forTest(JsonNode input, Actor actor) {
             ObjectNode local = config.deepCopy();
-            local.set("_profile", KnowledgePolicy.withRetrieval(profile(), input));
+            local.set("_profile", KnowledgePolicy.withRetrieval(profile(), input, actor.userId()));
             return new Base(id, tenant, space, owner, revision, createdAt, local);
         }
 

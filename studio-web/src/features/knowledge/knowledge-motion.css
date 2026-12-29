@@ -1,68 +1,103 @@
-.kb-directory .studio-app-card .studio-card-sub {
-  color: #4c5056;
-}
-.kb-directory .studio-app-card > p, .kb-directory .kb-card-updated {
-  cursor: text;
-  user-select: text;
-}
-.kb-directory .kb-list :is(td, th) { border-bottom: 0; }
-.kb-directory .kb-list th { color: #383a3e; font-weight: 550; }
-.kb-directory .kb-list td { color: #323439; }
-.kb-directory .kb-list tbody tr:is(:hover, :focus-within) { background-color: #f6f6f7; }
-.kb-workbench .kb-file-choice:focus-within { box-shadow: inset 0 0 0 1px var(--kb-accent); }
-.kb-modal .kb-choice-row label:not(:has(:disabled, :checked)):hover { background: var(--kb-soft); }
-.kb-state[role="status"]::before, .kb-passages .kb-hint[role="status"]::before {
+/* The shell owns page, directory card and Radix portal transitions. Only animate
+   the local surface that changes, never the full workbench on a polling update. */
+.kb-state[role="status"]::before, .kb-bind > p[role=status]::before, .kb-empty[role=status]::before,
+.kb-passages .kb-hint[role="status"]::before,
+.kb-results > p[role="status"]::before,
+.kb-preview > p[role="status"]::before,
+.kb-original-preview [role="status"]::before {
   content: '';
   display: inline-block;
   vertical-align: middle;
-  width: 1.15em;
-  height: 1.15em;
+  width: 1.1em;
+  height: 1.1em;
+  margin-right: 7px;
   border: 2px solid #e1e2e5;
   border-top-color: #40434a;
   border-radius: 50%;
-  animation: interaction-spin 800ms linear infinite;
 }
-.kb-passages .kb-hint[role="status"]::before { margin-right: 8px; }
+.kb-state[role="status"]::before { margin: 0; }
 
 @media (prefers-reduced-motion: no-preference) {
   html:not([data-studio-motion="off"]) {
-    .kb-directory .kb-book, .kb-file-choice .kb-doc-icon, .kb-modal .kb-drop svg {
-      transition: transform var(--motion-enter) var(--motion-spring);
+    .kb-state[role="status"]::before, .kb-bind > p[role=status]::before, .kb-empty[role=status]::before,
+    .kb-passages .kb-hint[role="status"]::before,
+    .kb-results > p[role="status"]::before,
+    .kb-preview > p[role="status"]::before,
+    .kb-original-preview [role="status"]::before {
+      animation: interaction-spin 800ms linear infinite;
     }
-    .kb-directory :is(.studio-app-card, tbody tr):is(:hover, :focus-within) .kb-book {
-      transform: translateY(-2px) rotate(8deg);
+    .kb-directory .kb-book, .kb-directory .kb-list-actions .btn > svg,
+    .kb-file-choice .kb-doc-icon, .kb-plan-files button > svg, .kb-hit .kb-doc-icon,
+    .kb-first-import > svg, .kb-drop > svg, .kb-attachments .kb-book,
+    .kb-match-arrow, .kb-identifier button svg, .kb-top .btn > svg {
+      transition: transform var(--motion-enter) var(--motion-spring), color var(--motion-fast);
     }
-    .kb-file:is(:hover, :focus-visible) .kb-doc-icon { transform: rotate(-5deg); }
-    .kb-drop:not(:has(:disabled)):is(:hover, :focus-within) svg { transform: translateY(-3px); }
-    .kb-directory .kb-list tbody tr, .kb-file-choice, .kb-passage,
-    .kb-modal :is(.kb-drop, .kb-choice-row label, .kb-visibility label) {
-      transition: background-color var(--motion-panel), border-color var(--motion-panel), box-shadow var(--motion-panel);
+    .kb-directory :is(.studio-app-card, tbody tr):focus-within .kb-book,
+    .kb-attachments button:focus-visible .kb-book { transform: translateY(-1px) rotate(6deg) scale(1.05); }
+    @media (hover: hover) and (pointer: fine) {
+      .kb-directory :is(.studio-app-card, tbody tr):hover .kb-book,
+      .kb-attachments button:hover .kb-book { transform: translateY(-1px) rotate(6deg) scale(1.05); }
+      .kb-file:hover .kb-doc-icon, .kb-hit:hover .kb-doc-icon,
+      .kb-plan-files button:enabled:hover > svg:first-child { transform: rotate(-5deg) translateY(-1px); }
+      .kb-directory .kb-list-actions .btn:enabled:hover > svg { transform: translateX(3px); }
+      .kb-top .btn:enabled:hover > .lucide-arrow-left { transform: translateX(-2px); }
+      .kb-top .btn:enabled:hover > .lucide-upload, .kb-first-import:hover > svg,
+      .kb-drop:not(:has(:disabled)):hover > svg { transform: translateY(-3px); }
+      .kb-match:hover, .kb-first-import:hover { translate: 0 -1px; }
     }
-    .kb-space, .kb-workbench :is(.kb-side-notes, .kb-inline-notes, .kb-passages) {
-      animation: interaction-fade var(--motion-panel) var(--motion-ease);
+    .kb-list tbody tr, .kb-file-choice, .kb-state-filter button,
+    .kb-plan-files li, .kb-identifier button, .kb-terms button, .kb-pick-row,
+    .kb-bind label, .kb-inline, .kb-citations button, .kb-modal .kb-scroll article,
+    .kb-space :is(summary, .kb-toggle-query, .kb-features label) {
+      transition: background-color var(--motion-fast), color var(--motion-fast),
+        box-shadow var(--motion-panel), border-color var(--motion-fast);
+    }
+    .kb-passage, .kb-compose, .kb-match, .kb-attachments > span, .kb-drop,
+    .kb-first-import, .kb-choice-row label, .kb-visibility label {
+      transition: background-color var(--motion-panel), border-color var(--motion-panel),
+        box-shadow var(--motion-panel), translate var(--motion-panel) var(--motion-spring);
+    }
+    .kb-state-filter button:active, .kb-terms button:active, .kb-identifier button:active { scale: .97; }
+    .kb-list, .kb-main, .kb-bind, .kb-quality, .kb-content-head, .kb-side-notes,
+    .kb-inline-notes, .kb-trial-body, .kb-file-plan, .kb-original-pane, .kb-original-image,
+    .kb-query .kb-query-preview, .kb-reader .kb-analysis, .kb-analysis pre,
+    .kb-strategies section > :not(.kb-toggle-query), .kb-qa-edit,
+    .kb-modal .kb-scroll, .kb-match-full, .kb-match-preview, .kb-preview img, .kb-pick-list {
+      animation: studio-view-in var(--motion-panel) var(--motion-spring);
+    }
+    .kb-upload-layout > *, .kb-policy-column, .kb-search .kb-start, .kb-first-import,
+    .kb-attachments > span, .kb-question-line, .kb-match, .kb-preview article:nth-of-type(-n+8),
+    .kb-passages > .kb-passage:nth-child(-n+8) {
+      animation: studio-item-in var(--motion-enter) var(--motion-spring) backwards;
+    }
+    .kb-upload-layout > :nth-child(2), .kb-policy-column + .kb-policy-column,
+    :is(.kb-preview, .kb-passages, .kb-results) > article:nth-of-type(2) { animation-delay: 20ms; }
+    .kb-upload-layout > :nth-child(3),
+    :is(.kb-preview, .kb-passages, .kb-results) > article:nth-of-type(n+3) { animation-delay: 40ms; }
+    .kb-trial {
+      --sheet-offset: 20px;
+      animation: sheet-arrive var(--motion-enter) var(--motion-spring);
+    }
+    @container kb (max-width: 830px) {
+      .kb-trial { animation-name: studio-item-in; }
+    }
+    .kb-trial-dot, .kb-index[data-status="ready"] i,
+    .kb-directory-actions .segment .active > svg { animation: studio-icon-in var(--motion-enter) var(--motion-spring); }
+    :is(.kb-space, .kb-modal, .kb-bind, .kb-activity, .ka-detail) [role=alert] {
+      animation: interaction-fade var(--motion-fast) var(--motion-ease);
     }
   }
 }
 
-@keyframes kb-trial-in {
-  from { opacity:0; transform:translateX(18px); }
-  to { opacity:1; transform:none; }
-}
-@keyframes kb-round-in {
-  from { opacity:0; transform:translateY(6px); }
-  to { opacity:1; transform:none; }
-}
-@media (prefers-reduced-motion:no-preference) {
-  html:not([data-studio-motion="off"]) {
-    .kb-match-arrow { transition:transform var(--motion-enter) var(--motion-ease); }
-    .kb-trial { animation:kb-trial-in var(--motion-enter) var(--motion-ease); }
-    .kb-round, .kb-start, .kb-attachments > span, .kb-match {
-      animation:kb-round-in var(--motion-panel) var(--motion-ease);
+/* Same scroll cue as the workbench directories. Keep the trial panel and
+   reader free of fixed overlays over text, scores and document previews. */
+@supports (animation-timeline: scroll(self block)) {
+  @media (prefers-reduced-motion: no-preference) and (pointer: fine) {
+    html:not([data-studio-motion=off]) :is(.kb-passages, .kb-file-list, .kb-thread,
+      .kb-query-scroll, .ka-scroll) {
+      animation: studio-scroll-edge linear both;
+      animation-timeline: scroll(self block);
+      animation-range: 0px 24px;
     }
-    .kb-query, .kb-match, .kb-attachments > span {
-      transition:background-color var(--motion-panel), border-color var(--motion-panel), box-shadow var(--motion-panel);
-    }
-    .kb-attachments .kb-book { transition:transform var(--motion-enter) var(--motion-spring); }
-    .kb-attachments button:hover .kb-book { transform:translateY(-1px) rotate(7deg); }
   }
 }

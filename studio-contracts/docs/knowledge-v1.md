@@ -65,7 +65,11 @@ knowledgeId 为租户内唯一的展示标识，可在创建时指定，留空�
 - 文件加工选项 `enrichment.times` 用于提取切片中的时间。默认关闭。开启后仅保留能在当前切片正文或图像描述中逐字找到的时间表达，最多 8 项，每项最多 48 个字符。相对时间按原文保留。结果随切片的 `times` 数组返回，参与关键词和实体标签召回，向量补充遵循 includeEntities。历史文档需开启该项重新加工。
 - enrichment 中的 chunkSummary、entities、keywords、faq 分别启用切片摘要、实体、关键词和推演问答。模型逐片处理，单次输入不含其他切片。每个切片最多两组 QA，字段为 question、answer、evidence。服务检查摘录属于本片文本或本片图像描述。未命中摘录则不收录该问答。摘要和 QA 仅在 chunks 的对应元素下返回。单片模型输出格式异常时，该片返回 enrichmentError 并保留原文，文档返回 enrichmentFailures 数量。全部切片失败时不发布新索引。
 - vector.strategy 支持 combined 和 multi。服务按 batchSize 自动分批，每批 1 至 10 个向量输入。合并策略下每份参与向量化的切片生成一个向量。includeTitle、includeSummary、includeEntities、includeFaq 控制标题、摘要、实体与关键词、推演问题是否参与向量生成。答案不参与索引。切换生成方式后需要对历史文件重建。
-- queryRewrite、queryExpand、queryDecompose 控制改写、扩展和拆解。保留原问。旧配置共享一次生成，最多两条变体。按库在「查询策略」页设置 enrichment.queryPolicy 后，改写、扩写、拆解独立调用，任一路出错时其余路径仍然执行。rewrite 可选 normalize、keywords、context，expand 可选 synonyms、aliases、domain，limit 控制扩写 1 至 3 条，vocabulary 最长 500 字符。检索测试只在开启 context 改写时附上同库上一条问题 previousQuestion，图片查询不附带历史。queryVariants 最多返回六条去重后的查询，queryOrigins 逐项标记来源。semanticConfirm 对文本查询排序的前 2 倍返回条数、最多 20 个候选按原文确认相关性，模型不得新增或修改候选。确认失败返回空结果和警告。以上四项均可在查询时单独开启，需要 generation。
+- 新建库在首次配置向量和可用对话模型时默认启用 `queryRewrite` 和 `queryExpand`。老库沿用原有开关，包含尚未配置的老库。查询模型使用库级 `generation`，文件的内容生成模型只负责文件加工。查询策略中可分别关闭改写、扩写或更换模型。详情中 `processing.autoQuerySupported` 表明平台接受自动策略。未返回该标记的旧平台沿用已有策略。新策略 `enrichment.queryPolicy` 的 `rewrite` 和 `expand` 均为 `auto`，默认扩写至多 2 条。服务仍接受原策略和词表。检索测试在 auto 或 context 改写时可带同库的上一轮问题 `previousQuestion`，图片查询不带历史。
+- 启用任一开关后，索引发布时用库级模型更新知识库摘要。摘要随当前索引版本加密保存，管理者可从详情的 `processing.librarySummary` 查看，最长 2000 字符。模型调用失败时仍发布索引，改用文档内容摘录。删除、重建、并发发布和按文件或目录过滤时，只有与授权范围完全匹配的摘要可被复用。旧索引没有摘要时，知识服务从已加载的本次检索范围提取上下文。
+- 原问题始终参与召回。改写和扩写同时开启时只发一次生成请求，分别校验改写问题与扩写词。一个字段无效时保留另一个字段的有效结果。整个请求失败时沿用原问题，不再串行重试两路。查询变体去重后由 `queryVariants` 和 `queryOrigins` 逐项返回，显式策略最多六条，未保存策略的老库最多两条。
+- Rerank 使用通过校验的改写问题，缺省沿用原问题。扩写词和拆解子问题只补充召回。摘要仅辅助查询处理，不作为原文证据或精排输入。召回记录中 `trace.rerankQuery` 是实际送入精排的查询。共用生成时 `trace.preparation` 中两步都带 `sharedCall: true`，总耗时仅在改写步骤记一次。旧记录不含这两个可选字段。
+- 复杂问题拆解 `queryDecompose` 和排序后语义确认 `semanticConfirm` 保留独立开关。确认阶段按原文检查最终返回条数两倍、最多 20 个候选，不能新增或修改候选，失败返回空结果和警告。
 - 启用视觉模型后可提取 PDF、Word、Excel 和 PowerPoint 内嵌图，切片上的 imageUrls 和 imageCaptions 按序对应。附图识别结果会参与向量化、关键词召回、精排和语义确认，摘要和推演问答不能替代原文证据。无视觉描述时，独立图片的原生图文向量不产生文字问答。
 
 ## 检索与来源
@@ -115,8 +119,17 @@ print(json.dumps(matches, ensure_ascii=False))
 ## 加工任务与试算
 
 - POST /api/knowledge-bases/recalls 列表可传成对的 from 和 to，均为包含端点的 Unix 毫秒时间戳。按北京时间选择月分区，使用返回的 month 和记录 id 查询详情。原 month 参数继续兼容。
+- 目录返回 `recallPagination: true` 时，召回记录列表接受 `pageSize` 为 12、24、48，未传时沿用每页 20 条的游标协议。新协议下，`total` 表示筛选后当前工作空间有权查看的精确总条数，缺省表示未取得精确计数。列表按时间、记录 ID 倒序排列，下一页沿用响应的 `cursor`。跳页可传从 0 开始的 `offset`，须为 `pageSize` 的整数倍且两者之和小于 10000，与 `cursor` 互斥。超过 Elasticsearch 结果窗口时继续用游标翻页，变更筛选或每页条数时从第一页开始。
 - 任务详情 steps 按实际执行顺序返回阶段。item 标识当前处理项，calls 仅包含已记录的调用元数据。旧记录可缺省这些字段。
 
-- POST /api/knowledge-bases/tasks 支持 status=paused。中断任务详情返回 generation、revision、nextStage 和 canResume。空间成员可看，管理知识库的成员可恢复。
-- POST /api/knowledge-bases/{base}/documents/{doc}/resume 携带幂等键及任务 generation、revision。复用当前代次，从最近的有效阶段开始。活动任务、过期版本和加工配置不兼容时返回 409。
-- POST /api/knowledge-bases/{base}/search 文本、图片都可成对提交 retrieval 和 profileRevision。试算不写配置。POST /api/knowledge-bases/{base}/retrieval 接收同一对字段及幂等键，仅维护者可保存。模型授权继承库配置，试算不能替换模型。
+- POST /api/knowledge-bases/tasks 对 paused、failed 任务在列表和详情中返回任务 generation、revision。中断任务详情另有 nextStage、canResume，失败任务详情另有 canRetry。空间成员可查看，知识库维护者可操作。
+- POST /api/knowledge-bases/{base}/documents/{doc}/resume 携带幂等键及任务 generation、revision。中断任务复用原代次，从最近的有效阶段继续。失败任务使用已保存的文档和加工设置开启新代次，保留手动修改及上次可用索引。已启动的任务、过期版本或中断后加工配置不兼容时返回 409。
+- 文本和图片试算使用 POST /api/knowledge-bases/{base}/search。覆盖检索参数 `retrieval` 或查询处理 `queryProcessing` 时须带 `profileRevision`。两组参数可独立提交。试算只影响本次请求，保存使用 POST /api/knowledge-bases/{base}/retrieval 及幂等键。仅维护者可保存，配置版本过期返回 409。目录和指定文档只影响试算。
+- `processing.queryTrialSupported` 为真且已开启增强检索时，可提交 `queryProcessing`。须同时传入布尔开关 `queryRewrite`、`queryExpand`、`queryDecompose`、`semanticConfirm`。可选的 `generation` 由维护者从当前有权调用的对话模型中选择，省略时沿用库内查询模型。普通成员通过 `queryConfigured` 判断是否可用。变更查询模型不替换文档加工及向量模型。
+- 召回记录保留查询发生时的告警。打开详情时另查当前库内文档状态，区分当时缺失索引和当前加工失败、中断、待重建等情况。
+
+## 知识图谱
+
+GET /api/knowledge-bases/{base}/documents/{doc}/graph 只返回指定库内已授权文档的 `id`、`chunkRevision` 和 `chunks`。数组项包含从 0 开始的切片序号 `index`、实体 `entities` 和关键词 `keywords`。不返回正文、图片或模型配置。未提取词项时数组为空。读取过程中切片版本变化返回 409。
+
+视图只合并当前库中同版本的词项，连线表示文档归属或同一切片中出现。选择节点后再按权限加载来源切片和原件。切换知识库或工作空间后重新取数，无需重新调用模型。

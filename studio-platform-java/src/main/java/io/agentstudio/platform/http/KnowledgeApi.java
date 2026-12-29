@@ -66,6 +66,7 @@ public record KnowledgeApi(KnowledgeService service) {
                 if (p.length >= 6) {
                     String doc = RequestFields.uuid(p[5]);
                     if (p.length == 6 && get) return ok(service.document(actor, base, doc));
+                    if (p.length == 7 && get && p[6].equals("graph")) return ok(service.graph(actor, base, doc));
                     if (p.length == 6 && delete)
                         return ok(service.delete(actor, base, doc, key(x)));
                     if (p.length == 8 && get && p[6].equals("images") && p[7].matches("[0-9]{1,3}")) {

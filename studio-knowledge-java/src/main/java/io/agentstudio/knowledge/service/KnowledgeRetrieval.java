@@ -160,10 +160,10 @@ final class KnowledgeRetrieval {
     }
 
     ObjectNode search(String query, String picture, String mode, int limit) throws Exception {
-        return search(query, picture, mode, limit, List.of());
+        return search(query, picture, mode, limit, Map.of());
     }
 
-    ObjectNode search(String query, String picture, String mode, int limit, List<String> variants) throws Exception {
+    ObjectNode search(String query, String picture, String mode, int limit, Map<String, String> variants) throws Exception {
         long started = System.nanoTime();
         if (limit == 0) limit = settings.topK();
         if (limit < 1 || limit > 20) throw fail(400, "KNOWLEDGE_INVALID_REQUEST");
@@ -173,13 +173,16 @@ final class KnowledgeRetrieval {
         boolean enabled = profile.path("enabled").asBoolean();
         var queries = new LinkedHashSet<String>();
         queries.add(query.strip());
-        if (picture.isEmpty() && variants != null) {
+        String rankQuery = query;
+        if (picture.isEmpty()) {
             // Older profiles authorize at most two alternatives. Explicit strategies can
             // add one rewrite, three expansions and two independent subqueries.
             int capacity = profile.at("/enrichment/queryPolicy").isObject() ? 7 : 3;
-            for (var variant : variants) {
+            for (var variant : variants.entrySet()) {
                 if (queries.size() == capacity) break;
-                if (variant != null && !variant.isBlank() && variant.length() <= 2048) queries.add(variant.strip());
+                String term = variant.getKey();
+                if (term == null || term.isBlank() || term.length() > 2048) continue;
+                if (queries.add(term.strip()) && "query_rewrite".equals(variant.getValue())) rankQuery = term.strip();
             }
         }
         var original = KnowledgeEngine.filter(query);
@@ -282,7 +285,7 @@ final class KnowledgeRetrieval {
         boolean reranking = picture.isEmpty() && (settings.rerankMin() > 0
                 || (hybrid || profile.has("retrieval")) && profile.path("enabled").asBoolean(true)
                         && profile.path("rerank").asBoolean());
-        if (reranking && !ranked.isEmpty()) rerank(query, ranked, limit);
+        if (reranking && !ranked.isEmpty()) rerank(rankQuery, ranked, limit);
         counts.put("ranked", ranked.size());
         if (reranking && stages.contains("rerank")) positions("reranked", ranked);
         long reranked = System.nanoTime();
@@ -372,7 +375,13 @@ final class KnowledgeRetrieval {
         for (var doc : snapshot.files()) {
             var state = active(base, doc);
             if (state.isMissingNode()) {
-                warnings.add("KNOWLEDGE_REINDEX_REQUIRED");
+                warnings.add(switch (doc.data().path("indexStatus").asText()) {
+                    case "failed" -> "KNOWLEDGE_RECALL_FAILED_DOCUMENT";
+                    case "processing", "pending" -> "KNOWLEDGE_RECALL_PROCESSING_DOCUMENT";
+                    case "paused" -> "KNOWLEDGE_RECALL_PAUSED_DOCUMENT";
+                    case "unconfigured" -> "KNOWLEDGE_RECALL_UNCONFIGURED_DOCUMENT";
+                    default -> "KNOWLEDGE_REINDEX_REQUIRED";
+                });
                 continue;
             }
             boolean useES = profile.path("elastic").asBoolean();
@@ -523,7 +532,7 @@ final class KnowledgeRetrieval {
             return;
         }
         try {
-            processing.trace.put("rerankInputs", text.size());
+            processing.trace.put("rerankInputs", text.size()).put("rerankQuery", query);
             var scores = processing.rerank(query,
                     text.stream().map(h -> KnowledgeChunks.rankingText(h.entry, query)).toList());
             if (scores.length != text.size() || Arrays.stream(scores).anyMatch(s -> !Double.isFinite(s)))

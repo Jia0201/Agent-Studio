@@ -21,6 +21,28 @@ final class KnowledgePolicy {
         return flags.stream().anyMatch(key -> profile.path("enrichment").path(key).asBoolean());
     }
 
+    static boolean usesSummary(JsonNode profile) {
+        var settings = profile.path("enrichment");
+        return profile.path("enabled").asBoolean() && profile.has("generation")
+                && (settings.path("queryRewrite").asBoolean() || settings.path("queryExpand").asBoolean());
+    }
+
+    // Only suggest a deployment before the first save. An explicit false is always authoritative.
+    static void queryDefaults(KnowledgeStore.Base base, ObjectNode target, List<KnowledgeModels.Option> models) {
+        if (!base.config().path("autoQueryDefaults").asBoolean() || base.profile().has("revision")
+                || models.stream().noneMatch(KnowledgeModels.Option::embedding)) return;
+        var chat = models.stream().filter(KnowledgeModels.Option::chat).findFirst();
+        if (chat.isEmpty()) return;
+        var flags = target.withObject("/enrichment");
+        for (var key : List.of("queryRewrite", "queryExpand"))
+            if (!flags.has(key)) flags.put(key, true);
+        if (!flags.path("queryRewrite").asBoolean() && !flags.path("queryExpand").asBoolean()) return;
+        if (!target.has("generation"))
+            target.putObject("generation").put("id", chat.get().id()).put("version", chat.get().version());
+        if (!flags.has("queryPolicy"))
+            flags.putObject("queryPolicy").put("rewrite","auto").put("expand","auto").put("limit",2);
+    }
+
     // Both the UI and the private service must see the same effective policy for legacy records.
     static ObjectNode retrieval(JsonNode profile) {
         ObjectNode policy = profile.path("retrieval").isObject()
@@ -32,15 +54,33 @@ final class KnowledgePolicy {
         return policy;
     }
 
-    // Search tests and explicit saves share the same validation. Model grants never come from a test draft.
-    static ObjectNode withRetrieval(JsonNode profile, JsonNode input) {
+    // Search and save share a revision check. Only the platform supplies the validated grant owner.
+    static ObjectNode withRetrieval(JsonNode profile, JsonNode input, String actorId) {
         if (!profile.path("revision").asText("0").equals(input.path("profileRevision").asText()))
             throw fail(409, "KNOWLEDGE_VERSION_CONFLICT");
         ObjectNode next = profile.isObject() ? profile.deepCopy() : JSON.createObjectNode().put("enabled", false);
-        var settings = retrieval(profile).setAll((ObjectNode) input.get("retrieval"));
-        if (profile.has("rerank") && "rrf".equals(settings.path("fusion").asText()))
-            throw fail(400, "KNOWLEDGE_INVALID_REQUEST");
-        next.set("retrieval", settings);
+        if (input.has("retrieval")) {
+            var settings = retrieval(profile).setAll((ObjectNode) input.get("retrieval"));
+            if (profile.has("rerank") && "rrf".equals(settings.path("fusion").asText()))
+                throw fail(400, "KNOWLEDGE_INVALID_REQUEST");
+            next.set("retrieval", settings);
+        }
+        if (input.has("queryProcessing")) {
+            var query = input.get("queryProcessing");
+            var flags = next.withObject("/enrichment");
+            if (query.has("generation")) {
+                // Old documents used the same pin for building and querying. Keep their build inputs.
+                if (!profile.has("legacyBuild") && enabled(profile, BUILD)) {
+                    var build = next.putObject("legacyBuild");
+                    for (String field : List.of("owner","generation","enrichment")) build.set(field, profile.get(field));
+                }
+                next.set("generation", query.get("generation"));
+                next.put("queryOwner", actorId);
+            }
+            for (String name : QUERY) flags.set(name, query.required(name));
+            if (!flags.has("queryPolicy"))
+                flags.putObject("queryPolicy").put("rewrite","auto").put("expand","auto").put("limit",2);
+        }
         validate(next, next.path("enabled").asBoolean());
         return next;
     }

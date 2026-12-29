@@ -150,15 +150,28 @@ final class KnowledgeRecords implements AutoCloseable {
             }
         }
         if (input.has("baseId") && visible.isEmpty()) throw fail(404,"KNOWLEDGE_BASE_NOT_FOUND");
-        for (var field : List.of("id","cursor","source","status"))
+        for (var field : List.of("id","cursor","source","status","pageSize","offset"))
             if (input.has(field)) request.set(field,input.get(field));
         if (input.has("query")) request.put("queryKey",key(principal,input.path("query").asText()));
         var out = JSON.createObjectNode();
         var list = out.putArray("items");
-        if (visible.isEmpty()) return out;
+        if (visible.isEmpty()) {
+            if (input.has("pageSize")) out.put("pageSize", input.get("pageSize").asInt()).put("total", 0);
+            return out;
+        }
         var result = client.invoke("recalls",principal,request,null);
-        if (!result.path("items").isArray() || result.path("items").size()>(detail ? 1 : 20))
+        // An older knowledge service only understands the original cursor and 20-row limit.
+        boolean paged = input.has("pageSize") && (result.has("total") || result.has("pageSize"));
+        int size = detail ? 1 : paged ? input.get("pageSize").asInt() : 20;
+        if (!result.path("items").isArray() || result.path("items").size() > size
+                || result.has("pageSize") && !input.path("pageSize").equals(result.get("pageSize")))
             throw fail(502,"KNOWLEDGE_INVALID_RESPONSE");
+        if (paged) {
+            out.put("pageSize", size);
+            var total = result.path("total");
+            if (total.isIntegralNumber() && total.canConvertToLong() && total.asLong() >= result.path("items").size())
+                out.put("total", total.asLong());
+        }
         String field = detail ? "detail" : "summary";
         for (var row : result.path("items")) {
             String base = row.path("baseId").asText();

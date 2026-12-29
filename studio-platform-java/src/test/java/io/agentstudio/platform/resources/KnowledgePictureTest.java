@@ -123,12 +123,27 @@ class KnowledgePictureTest {
             public String generate(Actor actor, Ref ref, String prompt) {
                 generations[0]++;
                 assertEquals(vision, ref.id());
+                if (prompt.contains("\"documents\"")) {
+                    assertTrue(prompt.contains("蓝鲸仓库"));
+                    return "{\"summary\":\"仓储与工单定位\"}";
+                }
                 if (prompt.contains("\"passages\"")) {
                     assertTrue(prompt.contains(caption));
                     assertFalse(prompt.contains("模拟摘要"));
                     return "{\"keep\":[0]}";
                 }
+                if (prompt.contains("\"expansions\"")) {
+                    assertTrue(prompt.contains("\"rewrite\""));
+                    assertTrue(prompt.contains("仓储与工单定位"));
+                    assertTrue(prompt.contains("库位 = 存放位置"));
+                    assertTrue(prompt.contains("提炼实体"));
+                    assertTrue(prompt.contains("行业术语"));
+                    return """
+                           {"rewrite":"ZKT-9316 库位","expansions":["ZKT-9316 存放位置","ZKT-9316 库位","错误 ZKT-1111"]}
+                           """;
+                }
                 if (prompt.contains("\"queries\"")) {
+                    assertTrue(prompt.contains("仓储与工单定位"));
                     assertTrue(prompt.contains("库位 = 存放位置"));
                     if (prompt.contains("提炼实体"))
                         return "{\"intent\":\"位置\",\"queries\":[\"ZKT-9316 库位\"]}";
@@ -144,7 +159,7 @@ class KnowledgePictureTest {
 
             public double[] rerank(Actor actor, Ref ref, String question, List<String> passages) {
                 assertEquals(ranker, ref.id());
-                assertEquals("ZKT-9316 在哪里", question);
+                assertEquals("ZKT-9316 库位", question);
                 assertEquals(1, passages.size());
                 assertTrue(passages.get(0).contains(caption));
                 assertFalse(passages.get(0).contains("模拟摘要"));
@@ -211,9 +226,15 @@ class KnowledgePictureTest {
                     .put("revision",paused.get("revision").asText()));
         }
         assertEquals(1,descriptions[0]);
-        assertEquals(1,generations[0]);
+        assertEquals(2,generations[0]);
         var trace = service.activity(f.owner,"tasks",JSON.createObjectNode().put("baseId",f.base).put("id",file));
         assertEquals(1,trace.at("/featureTotals/faq").asInt());
+        var graph = service.graph(f.owner,f.base,file);
+        assertEquals(file,graph.path("id").asText());
+        assertEquals("蓝鲸仓库",graph.at("/chunks/0/entities/0").asText());
+        assertEquals("工单",graph.at("/chunks/0/keywords/0").asText());
+        assertEquals(3, graph.at("/chunks/0").size());
+        assertFalse(graph.path("chunkRevision").asText().isBlank());
         assertEquals(1,trace.path("pictures").asInt());
         var calls = new java.util.ArrayList<String>();
         for (var step : trace.path("steps")) for (var call : step.path("calls")) {
@@ -222,7 +243,7 @@ class KnowledgePictureTest {
             assertTrue(call.has("model"));
             assertFalse(call.has("prompt") || call.has("image"));
         }
-        assertEquals(List.of("describe","generate","embed"),calls);
+        assertEquals(List.of("describe","generate","embed","summary"),calls);
         var doc = service.document(f.owner, f.base, file);
         assertEquals("ready", doc.at("/document/indexStatus").asText(), doc.at("/document/indexError").asText());
         assertFalse(doc.at("/chunks/0/text").asText().contains("ZKT-9316"));
@@ -230,6 +251,7 @@ class KnowledgePictureTest {
         assertEquals("七号柜", doc.at("/chunks/0/faq/0/answer").asText());
         assertTrue(service.picture(f.owner, f.base, file, 0).length > 0);
         var result = service.test(f.owner, f.base, JSON.createObjectNode().put("query", "ZKT-9316 在哪里"));
+        assertEquals(4, generations[0], "一次联合改写与扩写，另一次进行语义确认");
         assertEquals(List.of(List.of("ZKT-9316 在哪里", "ZKT-9316 库位", "ZKT-9316 存放位置")), batches);
         assertEquals("query_rewrite", result.at("/queryOrigins/0").asText());
         assertEquals("query_expand", result.at("/queryOrigins/1").asText());

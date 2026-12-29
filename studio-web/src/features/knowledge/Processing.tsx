@@ -18,7 +18,7 @@ export function IndexStatus({doc,compact=false}: {doc:Doc;compact?:boolean}) {
   const issue = !status || !!doc.indexError;
   const label = <span className="kb-index" data-status={issue ? 'failed' : status}>
     {issue ? <CircleAlert/> : <i/>}
-    {status ? statusLabels[status] : doc.indexStatus === 'failed' ? '加工失败，请重试' : '请重建索引'}
+    {status ? statusLabels[status] : doc.indexStatus === 'failed' ? '加工失败' : '请重建索引'}
     {status === 'processing' && doc.indexProgress != null && ' ' + doc.indexProgress + '%'}
   </span>;
   if (compact) return label;
@@ -36,6 +36,7 @@ export function ReindexDialog({base,processing,selected,documents,onClose,refres
   const [busy, setBusy] = useState(false);
   const [resplit, setResplit] = useState(false);
   const single = selected.length === 1 ? selected[0] : undefined;
+  const retry = single?.indexStatus === 'failed';
   const requiresVision = !!single?.mimeType?.startsWith('image/') && !(single.processing?.multimodal ?? processing.multimodal);
   const [adjust, setAdjust] = useState(requiresVision);
   const [planDraft, setPlanDraft] = useState(() => fileDraft(selected[0],processing,selected[0].processing));
@@ -72,7 +73,7 @@ export function ReindexDialog({base,processing,selected,documents,onClose,refres
   }
   return <Dialog open onOpenChange={open => {if (!open) close();}}>
     <DialogContent className={adjust ? 'kb-modal kb-configure' : 'kb-modal'}>
-      <DialogTitle>{done ? '重建任务已提交' : '重建索引？'}</DialogTitle>
+      <DialogTitle>{done ? '加工任务已提交' : retry ? '重新加工文档？' : '重建索引？'}</DialogTitle>
       <DialogDescription>{done ? '请在文档列表查看加工进度和结果。' :
         (selected.length === 1 ? '「' + selected[0].name + '」' : '当前筛选范围内 ' + selected.length + ' 份待处理文档') +
         (adjust || resplit ? '将从原件重新切片。' : '将按各文件原设置重新加工并保留手动修改。') + (enhanced(processing) ? '内容会发送给所选模型。' : '')}</DialogDescription>
@@ -91,7 +92,7 @@ export function ReindexDialog({base,processing,selected,documents,onClose,refres
       <footer>
         <Button disabled={busy} onClick={close}>{done ? '完成' : '关闭'}</Button>
         {!done && <Button variant="default" disabled={request.unknown || stale || invalid} loading={busy} loadingLabel="提交中…" onClick={rebuild}>
-          {accepted ? '继续提交' : (resplit || adjust) ? '确认覆盖并重切' : '确认重建'}</Button>}
+          {accepted ? '继续提交' : (resplit || adjust) ? '确认覆盖并重切' : retry ? '重新加工' : '确认重建'}</Button>}
       </footer>
     </DialogContent>
   </Dialog>;

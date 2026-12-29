@@ -20,7 +20,7 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 /** Outbound peer selected at startup. A ticket grants only one operation on one live snapshot. */
-final class PlatformCallbacks {
+final class PlatformCallbacks implements AutoCloseable {
     private static final int LARGE = 72 * 1024 * 1024;
     private static final ObjectReader READER = JSON.readerFor(JsonNode.class)
             .with(JSON.getFactory().copy().setStreamReadConstraints(StreamReadConstraints.builder()
@@ -70,5 +70,12 @@ final class PlatformCallbacks {
                 throw fail(502, "KNOWLEDGE_PLATFORM_UNAVAILABLE");
             }
         };
+    }
+
+    @Override
+    public void close() {
+        http.dispatcher().cancelAll();
+        http.connectionPool().evictAll();
+        http.dispatcher().executorService().shutdown();
     }
 }

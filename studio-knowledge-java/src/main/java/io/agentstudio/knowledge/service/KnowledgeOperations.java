@@ -57,6 +57,9 @@ public final class KnowledgeOperations implements AutoCloseable {
                 Thread.currentThread().interrupt();
             }
         }
+        if (callbacks != null) {
+            callbacks.close();
+        }
     }
 
     public JsonNode handle(String action, String tenant, String space, String user, JsonNode body)
@@ -125,37 +128,60 @@ public final class KnowledgeOperations implements AutoCloseable {
         var settings = profile.path("enrichment");
         long start = System.nanoTime();
         if (previous.length() > 1024) throw fail(400, "KNOWLEDGE_INVALID_REQUEST");
-        if (!image.isEmpty() || settings.has("queryPolicy") && !(settings.path("queryRewrite").asBoolean()
-                && "context".equals(settings.at("/queryPolicy/rewrite").asText()))) previous = "";
-        String context = previous.isBlank() ? query : previous + " " + query;
-        if (context.length() > 2048) context = query;
-        // Keep the original question as an independent route. Generated alternatives
-        // carry their origin and can fail independently without cancelling recall.
+        var policy = settings.path("queryPolicy");
+        boolean legacy = !policy.isObject();
+        if (!image.isEmpty() || !legacy && !(settings.path("queryRewrite").asBoolean()
+                && Set.of("auto", "context").contains(policy.path("rewrite").asText()))) previous = "";
+        // Load the authorized entries exactly once, before deriving legacy query background.
+        var engine = indexes.index(snapshot, processing);
+        long indexed = System.nanoTime();
         var variants = new LinkedHashMap<String, String>();
+        var seen = new HashSet<String>();
+        seen.add(KnowledgeEnrichment.queryKey(query));
         boolean failed = false;
         if (profile.path("enabled").asBoolean() && profile.has("generation") && image.isEmpty()) {
-            boolean separate = settings.has("queryPolicy");
-            for (String flag : separate ? List.of("queryRewrite","queryExpand","queryDecompose") : List.of("all")) {
-                if (separate && !settings.path(flag).asBoolean()) continue;
+            boolean rewrite = settings.path("queryRewrite").asBoolean();
+            boolean expand = settings.path("queryExpand").asBoolean();
+            boolean useSummary = rewrite || expand;
+            var context = KnowledgeQueryContext.of(useSummary ? profile.path("librarySummary").asText("") : "",
+                    useSummary ? engine.entries() : List.of());
+            var rules = legacy ? JSON.createObjectNode().put("rewrite", "auto").put("expand", "auto") : policy;
+            KnowledgeEnrichment.QueryPair pair = null;
+            int budget = legacy ? 2 : 6;
+            for (String flag : List.of("queryRewrite", "queryExpand", "queryDecompose")) {
+                if (!settings.path(flag).asBoolean() || variants.size() >= budget) continue;
                 String origin = switch (flag) {
                     case "queryRewrite" -> "query_rewrite";
                     case "queryExpand" -> "query_expand";
-                    case "queryDecompose" -> "query_decompose";
-                    default -> "query";
+                    default -> "query_decompose";
                 };
-                if (!separate && !settings.path("queryRewrite").asBoolean()
-                        && !settings.path("queryExpand").asBoolean() && !settings.path("queryDecompose").asBoolean()) continue;
                 var step = processing.trace.withArray("preparation").addObject().put("stage", origin);
                 var generated = step.putArray("output");
                 long stepStart = System.nanoTime();
-                JsonNode selected = settings;
-                if (separate) selected = JSON.createObjectNode().put(flag, true).set("queryPolicy", settings.get("queryPolicy"));
+                boolean shared = rewrite && expand && !flag.equals("queryDecompose");
+                boolean first = flag.equals("queryRewrite");
                 try {
-                    String source = !separate || "queryRewrite".equals(flag) ? context : query;
-                    for (String term : KnowledgeEnrichment.queries(processing.callback, source, selected)) {
+                    List<String> terms;
+                    if (shared) {
+                        step.put("sharedCall", true);
+                        // The expansion step consumes the same reply, even on failure. Never retry serially.
+                        if (first) pair = KnowledgeEnrichment.rewriteAndExpand(processing.callback, query, rules, context, previous);
+                        if (pair == null || (first ? pair.rewriteFailed() : pair.expandFailed())) {
+                            failed = true;
+                            step.put("failed", true);
+                            continue;
+                        }
+                        terms = first ? pair.rewrite() : pair.expansions();
+                    } else {
+                        var selected = JSON.createObjectNode().put(flag, true);
+                        selected.set("queryPolicy", rules);
+                        terms = KnowledgeEnrichment.queries(processing.callback, query, selected, context, first ? previous : "");
+                    }
+                    for (String term : terms) {
+                        if (variants.size() >= budget) break;
+                        if (!seen.add(KnowledgeEnrichment.queryKey(term))) continue;
                         generated.add(term);
-                        if (!term.equalsIgnoreCase(query.strip())
-                                && variants.keySet().stream().noneMatch(term::equalsIgnoreCase)) variants.put(term, origin);
+                        variants.put(term, origin);
                     }
                 } catch (InterruptedException interrupted) {
                     throw interrupted;
@@ -163,36 +189,31 @@ public final class KnowledgeOperations implements AutoCloseable {
                     failed = true;
                     step.put("failed", true);
                 } finally {
-                    step.put("ms", (System.nanoTime() - stepStart) / 1_000_000);
+                    step.put("ms", shared && !first ? 0L : (System.nanoTime() - stepStart) / 1_000_000);
                 }
             }
         }
-        if (!previous.isBlank() && variants.isEmpty() && !context.equals(query) && context.length() <= 512)
-            variants.put(context, "context");
+        // An automatic rewrite may deliberately find that this is an unrelated new question.
+        if (!previous.isBlank() && !"auto".equals(policy.path("rewrite").asText())
+                && variants.isEmpty() && previous.length() + 1 + query.length() <= 512)
+            variants.put(previous + " " + query, "context");
         long prepared = System.nanoTime();
-        var engine = indexes.index(snapshot, processing);
-        long indexed = System.nanoTime();
-        var result = new KnowledgeRetrieval(processing, snapshot, engine).search(query, image, mode, limit, List.copyOf(variants.keySet()));
+        var result = new KnowledgeRetrieval(processing, snapshot, engine).search(query, image, mode, limit, variants);
         var routes = result.path("stages");
         var stages = result.putArray("stages");
         if (!previous.isBlank()) stages.add("context");
         if (!variants.isEmpty()) {
             result.set("queryVariants", JSON.valueToTree(variants.keySet()));
             result.set("queryOrigins", JSON.valueToTree(variants.values()));
-            for (String origin : new LinkedHashSet<>(variants.values())) {
-                if ("query".equals(origin)) {
-                    if (settings.path("queryRewrite").asBoolean()) stages.add("query_rewrite");
-                    if (settings.path("queryExpand").asBoolean()) stages.add("query_expand");
-                    if (settings.path("queryDecompose").asBoolean()) stages.add("query_decompose");
-                } else if (!"context".equals(origin)) stages.add(origin);
-            }
+            for (String origin : new LinkedHashSet<>(variants.values()))
+                if (!"context".equals(origin)) stages.add(origin);
         }
         if (failed) result.withArray("warnings").add("KNOWLEDGE_QUERY_EXPANSION_FAILED");
         if (engine.entries().stream().anyMatch(e -> e.enrichment() != null)) stages.add("enrichment");
         for (var stage : routes) stages.add(stage);
-        result.withObject("/timings").put("query", (prepared - start) / 1_000_000)
-                .put("index", (indexed - prepared) / 1_000_000)
-                .put("search", (System.nanoTime() - indexed) / 1_000_000);
+        result.withObject("/timings").put("query", (prepared - indexed) / 1_000_000)
+                .put("index", (indexed - start) / 1_000_000)
+                .put("search", (System.nanoTime() - prepared) / 1_000_000);
         return result;
     }
 
@@ -279,23 +300,27 @@ public final class KnowledgeOperations implements AutoCloseable {
             return;
         }
         if (!generations.isArray() || generations.isEmpty()) throw fail(400, "KNOWLEDGE_INVALID_REQUEST");
-        var groups = new HashMap<Scope, List<String>>();
+        var groups = new HashMap<Scope, LinkedHashSet<String>>();
         for (var state : generations) {
             var scope = KnowledgeProcessing.scope(tenant, base, state);
-            groups.computeIfAbsent(scope, ignored -> new ArrayList<>()).add(state.path("generation").asText());
+            groups.computeIfAbsent(scope, ignored -> new LinkedHashSet<>()).add(state.path("generation").asText());
         }
-        workers.execute(() -> cleanup(groups));
+        if (elastic.configured()) workers.execute(() -> cleanup(groups));
     }
 
-    private void cleanup(Map<Scope, List<String>> groups) {
+    private void cleanup(Map<Scope, LinkedHashSet<String>> groups) {
         for (var batch : groups.entrySet()) {
-            try {
-                elastic.removeAll(batch.getKey(), List.copyOf(batch.getValue()));
-            } catch (InterruptedException stopped) {
-                Thread.currentThread().interrupt();
-                return;
-            } catch (Exception unavailable) {
-                LOG.warn("Retired knowledge projection cleanup failed");
+            var all = List.copyOf(batch.getValue());
+            for (int from = 0; from < all.size(); from += 256) {
+                var slice = all.subList(from, Math.min(all.size(), from + 256));
+                try {
+                    elastic.removeAll(batch.getKey(), slice);
+                } catch (InterruptedException stopped) {
+                    Thread.currentThread().interrupt();
+                    return;
+                } catch (Exception unavailable) {
+                    LOG.warn("Retired knowledge projection cleanup failed");
+                }
             }
         }
     }

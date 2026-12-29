@@ -31,6 +31,11 @@ function rebuildable({base,processing}:Detail, doc:Doc) {
     (!doc.mimeType?.startsWith('image/') || enhanced(processing) && (doc.processing?.multimodal ?? processing.multimodal));
 }
 
+function canRebuildSingle(detail:Detail, doc:Doc) {
+  return rebuildable(detail,doc) || (doc.mimeType?.startsWith('image/') &&
+    detail.base.canManage && !working(doc) && enhanced(detail.processing));
+}
+
 export function Documents(props:Props) {
   const {detail, selectedId, selectDocument, upload, rebuild} = props;
   const {base, documents, processing} = detail;
@@ -89,6 +94,9 @@ export function Documents(props:Props) {
               </span>
             </button>
           </Tooltip>
+          {!selection && item.indexStatus === 'failed' && canRebuildSingle(detail,item) &&
+            <Button size="sm" variant="outline" className="kb-retry" aria-label={'重新加工 ' + item.name}
+              onClick={() => rebuild([item])}>重新加工</Button>}
         </div>)}
       </div>
     </aside>
@@ -154,7 +162,7 @@ function DocumentBody({detail,doc,read,edited,remove,rebuild}:Props & {doc:Doc})
             <Tooltip content="下载原件"><Button asChild size="icon" variant="ghost">
               <a href={'/api' + path + '/original'} download={doc.name} aria-label="下载原件"><Download/></a>
             </Button></Tooltip>
-            {(rebuildable(detail,doc) || (image && base.canManage && !working(doc) && enhanced(detail.processing))) &&
+            {canRebuildSingle(detail,doc) &&
               <Tooltip content="重建索引或调整加工方式"><Button size="icon" variant="ghost"
               aria-label={'重建索引 ' + doc.name} onClick={() => rebuild([doc])}><RotateCw/></Button></Tooltip>}
             {base.canManage && <Tooltip content="删除文档"><Button size="icon" variant="ghost" className="kb-danger"

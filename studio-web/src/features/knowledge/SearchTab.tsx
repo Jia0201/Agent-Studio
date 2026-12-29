@@ -4,7 +4,8 @@ import { HomeLinkArt } from '@/features/studio/HomeLinkArt';
 import { useQueries } from '@tanstack/react-query';
 import { ArrowLeft, ArrowUp, ChevronDown, ChevronRight, ImagePlus, Plus, RotateCcw, SlidersHorizontal, TextCursorInput, X } from 'lucide-react';
 import { api } from '@/shared/api/client';
-import { Button, Dialog, DialogContent, DialogTitle, Input, Textarea } from '@/shared/ui';
+import { Button, Textarea } from '@/shared/ui';
+import { LibraryPicker, type LibraryRanges } from './LibraryPicker';
 import { BookIcon, DocumentIcon, ModelUsage } from './KnowledgeItems';
 import { Identifier } from './Identifier';
 import { Reader, type Target } from './Reader';
@@ -84,9 +85,10 @@ export function RetrievalPage({baseId,catalog,catalogError,back,refresh}:PagePro
     setTuning(id);
     if (!id) trigger.current?.focus();
   }
-  function choose(next:string[]) {
+  function choose(next:string[], ranges?:LibraryRanges) {
     setSelection(next);
-    setDrafts(old => Object.fromEntries(Object.entries(old).filter(([id]) => next.includes(id))));
+    setDrafts(old => Object.fromEntries(next.map(id =>
+      [id,ranges ? {...old[id],range:ranges.get(id)} : old[id] ?? {}])));
     if (picking === 'strategy' || (tuning && !next.includes(tuning))) tune(next[0] ?? '');
     pick(undefined);
   }
@@ -118,7 +120,8 @@ export function RetrievalPage({baseId,catalog,catalogError,back,refresh}:PagePro
       try {
         const trial = trials.get(base.id);
         const rules = processing?.enrichment;
-        const previousQuestion = payload.query && rules?.queryRewrite && rules.queryPolicy?.rewrite === 'context'
+        const rewrite = rules?.queryPolicy?.rewrite ?? 'auto';
+        const previousQuestion = payload.query && trial?.query?.queryRewrite && (rewrite === 'auto' || rewrite === 'context')
           ? (repeat ? rounds.slice(0,rounds.indexOf(repeat)) : [...rounds]).reverse()
             .find(r => r.text && r.batches.some(b => b.base.id === base.id && b.data))?.text
           : undefined;
@@ -141,7 +144,7 @@ export function RetrievalPage({baseId,catalog,catalogError,back,refresh}:PagePro
     }));
     if (!controller.signal.aborted) {inflight.current = null; setPending(false);}
   }
-  const altered = selected.some(({base}) => drafts[base.id]?.policy || drafts[base.id]?.range);
+  const altered = selected.some(({base}) => drafts[base.id]?.policy || drafts[base.id]?.query || drafts[base.id]?.range);
   return <section className="kb-space kb-retrieval">
     <header className="kb-top">
       {back && <Button variant="ghost" size="icon" aria-label="返回知识库详情" onClick={back}><ArrowLeft/></Button>}
@@ -183,7 +186,7 @@ export function RetrievalPage({baseId,catalog,catalogError,back,refresh}:PagePro
           })}
         </div>)}
       </div>
-      <div className="kb-compose">
+      <div className="kb-compose" role="search" aria-label="检索知识库">
         {catalogError ? <div className="kb-controls" role="alert">{catalogError}<Button variant="ghost" size="sm" onClick={refresh}>重试</Button></div>
           : catalog && !catalog.items.length ? <small role="status">当前空间暂无可用的知识库</small>
           : !loaded && !!selection.length && <div className="kb-controls" role="status">
@@ -194,15 +197,17 @@ export function RetrievalPage({baseId,catalog,catalogError,back,refresh}:PagePro
           {invalid.base.name} · {trials.get(invalid.base.id)?.issue}
           <Button size="sm" variant="ghost" onClick={() => tune(invalid.base.id)}>调整策略</Button>
         </div>}
-        <div className="kb-attachments" aria-label="本次检索知识库">
+        <div className="kb-attachments" role="group" aria-label="本次检索知识库">
           <Button size="sm" variant="ghost" disabled={pending || save.pending || !catalog?.items.length} onClick={() => pick('select')}><Plus/>选择知识库</Button>
           {selection.map(id => {
             const base = catalog?.items.find(b => b.id === id);
+            const range = drafts[id]?.range;
             return <span key={id} title={base?.knowledgeId || id} data-editing={id === editing?.base.id}>
               <button type="button" aria-label={'调整策略 · ' + base?.name} disabled={save.pending || !details.get(id)}
                 onClick={() => tune(id)}>
                 <BookIcon id={id}/><strong>{base?.name ?? '不可用'}</strong>
-                {(drafts[id]?.policy || drafts[id]?.range) && <i className="kb-trial-dot" title="试算中"/>}
+                {range && <small>{range.documentIds.length ? range.documentIds.length+' 份' : '指定目录'}</small>}
+                {(drafts[id]?.policy || drafts[id]?.query || drafts[id]?.range) && <i className="kb-trial-dot" title="试算中"/>}
               </button>
               <button type="button" disabled={pending || save.pending} aria-label={'移除 ' + base?.name}
                 onClick={() => choose(selection.filter(key => key !== id))}><X/></button>
@@ -217,34 +222,10 @@ export function RetrievalPage({baseId,catalog,catalogError,back,refresh}:PagePro
       choose={tune} close={() => tune('')} save={persist} pending={save.pending} unknown={save.unknown}
       error={save.error} saved={!!save.data?.saved}/>}
     </div>
-    {picking && catalog && <LibraryPicker items={catalog.items} selected={selection}
+    {picking && catalog && <LibraryPicker items={catalog.items} selected={selection} drafts={drafts}
       close={() => pick(undefined)} save={choose}/>}
     {reader && active && <Reader target={reader} chunkRevision={active.chunkRevision} catalog={catalog} onClose={() => read(undefined)}/>}
   </section>;
-}
-
-function LibraryPicker({items,selected,close,save}:{items:Base[];selected:string[];close:()=>void;save:(ids:string[])=>void}) {
-  const [search,setSearch] = useState('');
-  const [chosen,setChosen] = useState(selected);
-  const valid = chosen.filter(id => items.some(b => b.id === id));
-  const filtered = items.filter(b => (b.name + ' ' + (b.knowledgeId || b.id)).toLowerCase().includes(search.trim().toLowerCase()));
-  return <Dialog open onOpenChange={open => {if (!open) close();}}>
-    <DialogContent className="kb-modal kb-picker" aria-describedby={undefined}>
-      <header><DialogTitle>选择知识库</DialogTitle>
-        <Button size="icon" variant="ghost" aria-label="关闭" onClick={close}><X/></Button></header>
-      <Input type="search" placeholder="搜索名称或知识库 ID" aria-label="搜索知识库" value={search} onChange={e => setSearch(e.target.value)}/>
-      <div className="kb-pick-list">
-        {filtered.map(b => <label key={b.id}>
-          <input type="checkbox" checked={chosen.includes(b.id)} onChange={e => setChosen(e.target.checked
-            ? [...chosen,b.id] : chosen.filter(id => id !== b.id))}/>
-          <span>{b.name}<small>{b.knowledgeId || b.id}</small></span><small>{b.documentCount} 份文档</small>
-        </label>)}
-        {!filtered.length && <small>没有匹配的知识库</small>}
-      </div>
-      <footer><Button onClick={close}>取消</Button>
-        <Button variant="default" disabled={!valid.length} onClick={() => save(valid)}>确定 ({valid.length})</Button></footer>
-    </DialogContent>
-  </Dialog>;
 }
 
 function Composer({selected,submit,pending,ready:availableBases,canImage,query,setQuery}:{

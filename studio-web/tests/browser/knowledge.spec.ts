@@ -64,6 +64,46 @@ async function shot(page: Page, scene: string, width: number, height: number) {
   expect(overflow).toBe(0);
 }
 
+test('知识图谱按库展示，点选实体可查看同片共现和原文', async ({page}) => {
+  await prepare(page,true);
+  await page.route('**/api/knowledge-bases/'+baseId+'/documents/'+docId+'/graph', route=>route.fulfill({json:{
+    id:docId,chunkRevision:'1',chunks:[
+      {index:0,entities:['线上商城','客服中心','售后服务部','未拆封商品'],keywords:['服务范围','签收','退换货']},
+      {index:1,entities:['客服中心','售后服务部','订单编号','门店'],keywords:['七天退货','退货时限','签收','退运费']},
+    ],
+  }}));
+  await page.goto('/knowledge/graph');
+  const node=page.getByRole('button',{name:'实体 客服中心'});
+  await expect(node).toBeVisible();
+  await shot(page,'graph',1920,1080);
+  await node.locator('circle').last().click();
+  const panel=page.getByLabel('节点详情',{exact:true});
+  await expect(panel.getByRole('heading',{name:'客服中心'})).toBeVisible();
+  await expect(panel.getByRole('button',{name:'查看切片 #2'})).toContainText(chunks[1].text);
+  await shot(page,'graph-details',1280,800);
+  await shot(page,'graph-details',390,844);
+  await panel.getByRole('button',{name:'关闭节点详情'}).click();
+  await expect(panel).toBeHidden();
+});
+
+test('检索范围双栏搜索和指定文档能用于试算', async ({page}) => {
+  const state=await prepare(page,true);
+  await page.goto('/knowledge/test');
+  await page.getByRole('button',{name:'选择知识库'}).click();
+  const picker=page.getByRole('dialog');
+  await picker.getByLabel('搜索知识库').fill('手册');
+  await picker.getByLabel('搜索文档').fill('售后');
+  await picker.getByLabel('选择文档 '+document.name).check();
+  await shot(page,'search-scope',1920,1080);
+  await shot(page,'search-scope',390,844);
+  await picker.getByRole('button',{name:'确定'}).click();
+  await page.getByLabel('检索词').fill('退货时限');
+  await shot(page,'composer-focus',1280,800);
+  await page.getByRole('button',{name:'检索',exact:true}).click();
+  await expect.poll(()=>state.searches[0]).toMatchObject({documentIds:[docId]});
+  expect(state.writes).toHaveLength(0);
+});
+
 test('知识库卡片和列表在宽窄屏均可筛选、切换并打开详情', async ({page}) => {
   const extraBases = [
     ['产品使用指南', '产品操作流程和使用说明。'],
@@ -128,6 +168,44 @@ test('知识库卡片和列表在宽窄屏均可筛选、切换并打开详情',
   await expect(search).toHaveValue('售后');
   await expect(table.getByRole('button',{name:'查看详情'})).toHaveCount(1);
   expect(state.writes).toHaveLength(0);
+});
+
+test('自动查询策略在宽窄屏展示摘要并遵循减少动态效果偏好', async ({page}) => {
+  await uiFixture(page);
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  const embedding = {id:docId,version:1};
+  const generation = {id:skill.id,version:1};
+  const librarySummary = '退货政策和保修范围，包含门店及线上订单的售后服务。';
+  const processing = {revision:'1', enabled:true, canConfigure:true, parentChild:true,
+    multimodal:false,elastic:true,elasticConfigured:true,embedding,generation,librarySummary,
+    enrichment:{queryRewrite:true,queryExpand:true,queryPolicy:{rewrite:'auto',expand:'auto',limit:2}},
+    models:[{...embedding,embedding:true,name:'文档向量模型'},
+      {...generation,chat:true,name:'知识检索与文本处理模型'}]};
+  await page.route('**/api/knowledge-bases/'+baseId, route => route.fulfill({json:{
+    base:{...base,documentCount:1},documents:[document],processing,
+  }}));
+  await page.goto('/knowledge?resource='+baseId+'&tab=query');
+  const policy = page.locator('.kb-strategies');
+  await expect(policy.getByLabel('查询模型')).toContainText('知识检索与文本处理模型');
+  await expect(policy).toHaveCSS('animation-name','studio-item-in');
+  for (const name of ['Query 改写','Query 扩写']) {
+    await expect(policy.getByRole('checkbox',{name})).toBeChecked();
+  }
+  await expect(policy.getByText(librarySummary)).toBeHidden();
+  await policy.getByText('知识库摘要',{exact:true}).click();
+  await expect(policy.getByText(librarySummary)).toBeVisible();
+  for (const [width,height] of [[1920,1080],[390,844]]) {
+    await page.setViewportSize({width,height});
+    await policy.scrollIntoViewIfNeeded();
+    await page.screenshot({path:'output/playwright/kb-ui-knowledge/query-'+width+'.png',animations:'disabled'});
+    expect((await policy.getByLabel('查询模型').boundingBox())?.height).toBeGreaterThanOrEqual(32);
+    expect(await page.locator('.kb-query-scroll').evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+  }
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await expect(policy).toHaveCSS('animation-name','none');
+  await policy.getByRole('checkbox',{name:'Query 扩写'}).uncheck();
+  await expect(policy.getByRole('checkbox',{name:'Query 改写'})).toBeChecked();
+  await expect(page.getByRole('button',{name:'保存策略',exact:true})).toBeEnabled();
 });
 
 test('同租户建库、导入、检索、定位、分析与删除', async ({page}) => {

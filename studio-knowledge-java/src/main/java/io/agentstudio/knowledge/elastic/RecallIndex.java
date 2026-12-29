@@ -13,7 +13,8 @@ import java.util.concurrent.ConcurrentHashMap;
 /** Calendar partitions for execution history, separate from document projections.
  * Only the gateway can decrypt the two payloads. Routing is not an authorization filter. */
 final class RecallIndex {
-    private static final int SIZE = 20;
+    private static final int LEGACY_SIZE = 20;
+    private static final int RESULT_WINDOW = 10_000;
     private final ElasticTransport transport;
     private final String prefix;
     private final Set<String> initialized = ConcurrentHashMap.newKeySet();
@@ -59,6 +60,16 @@ final class RecallIndex {
     }
 
     JsonNode handle(String scope, boolean write, JsonNode input) throws Exception {
+        boolean paged = input.has("pageSize");
+        int size = paged ? input.path("pageSize").asInt() : LEGACY_SIZE;
+        int offset = input.path("offset").asInt();
+        if (paged && (write || input.has("id") || !input.get("pageSize").isIntegralNumber()
+                || !input.get("pageSize").canConvertToInt() || !Set.of(12, 24, 48).contains(size)))
+            throw fail(400, "KNOWLEDGE_INVALID_REQUEST");
+        // One extra hit determines whether a search_after cursor is available.
+        if (input.has("offset") && (!paged || input.has("cursor") || !input.get("offset").isIntegralNumber()
+                || !input.get("offset").canConvertToInt() || offset < 0 || offset >= RESULT_WINDOW - size
+                || offset % size != 0)) throw fail(400, "KNOWLEDGE_INVALID_REQUEST");
         boolean range = input.has("from") || input.has("to");
         long from = input.path("from").asLong(-1), to = input.path("to").asLong(-1);
         String path;
@@ -87,11 +98,13 @@ final class RecallIndex {
         }
 
         var out = JSON.createObjectNode();
+        if (paged) out.put("pageSize", size).put("total", 0);
         var rows = out.putArray("items");
         var allowed = input.path("allowed");
         if (!allowed.isArray() || allowed.isEmpty()) return out;
         boolean detail = input.has("id");
-        var search = JSON.createObjectNode().put("track_total_hits", false).put("size", detail ? 1 : SIZE+1);
+        var search = JSON.createObjectNode().put("track_total_hits", paged).put("size", detail ? 1 : size+1);
+        if (offset > 0) search.put("from", offset);
         search.putArray("_source").add("id").add("baseId").add("time").add(detail ? "detail" : "summary");
         var filters = search.putObject("query").putObject("bool").putArray("filter");
         filters.addObject().putObject("term").put("scope", scope);
@@ -112,9 +125,18 @@ final class RecallIndex {
         if (result == null) return out;
         if (!result.at("/hits/hits").isArray() || result.at("/_shards/failed").asInt() > 0
                 || result.path("timed_out").asBoolean()) throw ElasticTransport.unavailable(true);
+        if (paged) {
+            var total = result.at("/hits/total");
+            var count = total.path("value");
+            // A lower bound must never be shown as the last page.
+            if ("eq".equals(total.path("relation").asText()) && count.isIntegralNumber()
+                    && count.canConvertToLong() && count.asLong() >= result.at("/hits/hits").size())
+                out.put("total", count.asLong());
+            else out.remove("total");
+        }
         for (var item : result.at("/hits/hits")) {
-            if (rows.size() == SIZE) {
-                var last = rows.get(SIZE-1);
+            if (rows.size() == size) {
+                var last = rows.get(size-1);
                 out.put("cursor", last.path("time").asLong() + "_" + last.path("id").asText());
                 break;
             }

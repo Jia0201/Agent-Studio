@@ -386,7 +386,7 @@ final class KnowledgeParser {
             // Rebalance a short tail within this section, without erasing any source text.
             if (stop < end && end - stop + overlap < minSize)
                 stop = Math.max(start + overlap + 1, end + overlap - minSize);
-            if (Character.isHighSurrogate(section.charAt(stop - 1))) stop--;
+            if (stop - 1 > start + overlap && Character.isHighSurrogate(section.charAt(stop - 1))) stop--;
             String text = section.substring(start, stop);
             if (!text.isBlank()) {
                 if (chunks.size() >= 2048) throw indexLimit();
@@ -394,7 +394,7 @@ final class KnowledgeParser {
                         heading, text));
             }
             if (stop == end) break;
-            start = stop - overlap;
+            start = Math.max(start + 1, stop - overlap);
             if (Character.isLowSurrogate(section.charAt(start))) start++;
             if (!mode.equals("fixed") && overlap == 0 && rowEnds.get(start)
                     && section.charAt(start) == '\n') start++;

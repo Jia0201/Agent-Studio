@@ -1,5 +1,26 @@
 import { Button, Input, Slider } from '@/shared/ui';
-import { defaultRetrieval, type Retrieval, type Fusion, type RecallMode } from './api';
+import { defaultRetrieval, enhanced, type Processing, type Retrieval, type Fusion, type RecallMode } from './api';
+
+export function QueryOverview({processing:p,canManage}:{processing:Processing;canManage:boolean}) {
+  const enabled = enhanced(p);
+  const rewrite = enabled && p.enrichment?.queryRewrite;
+  const expand = enabled && p.enrichment?.queryExpand;
+  const policy = p.enrichment?.queryPolicy;
+  const automatic = (rewrite && policy?.rewrite === 'auto') || (expand && policy?.expand === 'auto');
+  const editable = canManage && p.canConfigure;
+  const pin = p.generation;
+  const model = editable && pin && p.models.find(m => m.chat && m.id === pin.id && m.version === pin.version);
+  const label = !editable ? '由库管理员配置' : !enabled ? '未启用'
+    : model ? model.name + ' · v' + model.version : pin ? '该版本已不可用'
+      : rewrite || expand || p.enrichment?.queryDecompose || p.enrichment?.semanticConfirm ? '沿用知识库配置' : '未配置';
+  return <details className="kb-tuning kb-trial-query">
+    <summary>查询处理<small>改写{rewrite ? '已开' : '已关'} · 扩写{expand ? '已开' : '已关'}</small></summary>
+    <div>
+      <div className="kb-trial-rank"><span>查询模型</span><strong title={label}>{label}</strong></div>
+      <small>{automatic ? '沿用知识库设置，模型会参考知识库摘要处理问题。' : '试算沿用知识库的查询处理设置。'}</small>
+    </div>
+  </details>;
+}
 
 const rules = {
   recallDepth:['单路召回数', 5, 100, true],

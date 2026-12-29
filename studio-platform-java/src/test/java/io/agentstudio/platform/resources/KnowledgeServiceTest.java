@@ -116,6 +116,10 @@ class KnowledgeServiceTest {
                     assertEquals(boundary - 1, input.path("from").asLong());
                     assertEquals(boundary, input.path("to").asLong());
                     assertFalse(input.has("month"));
+                    if (response.has("pageSize")) {
+                        assertEquals(48, input.required("pageSize").asInt());
+                        assertEquals(96, input.required("offset").asInt());
+                    }
                     return response;
                 })) {
             var page = reader.activity(owner, "recalls", range);
@@ -123,6 +127,15 @@ class KnowledgeServiceTest {
             assertEquals("2026-12", page.at("/items/1/month").asText());
             assertEquals("资料查询", page.at("/items/1/query").asText());
             assertEquals(boundary - 1, page.at("/items/1/time").asLong());
+            assertFalse(page.has("total"));
+            response.put("pageSize", 48).put("total", 12009);
+            var paged = range.deepCopy().put("pageSize", 48).put("offset", 96);
+            var jumped = reader.activity(owner, "recalls", paged);
+            assertEquals(12009, jumped.required("total").asInt());
+            assertEquals(48, jumped.required("pageSize").asInt());
+            assertEquals("2026-12", jumped.at("/items/1/month").asText());
+            rejects("KNOWLEDGE_INVALID_REQUEST", () -> reader.activity(owner, "recalls", paged.put("offset", 9984)));
+            rejects("KNOWLEDGE_INVALID_REQUEST", () -> reader.activity(owner, "recalls", paged.put("offset", 36)));
             rejects("KNOWLEDGE_INVALID_REQUEST", () -> reader.activity(owner, "recalls", range.put("to", boundary - 2)));
         }
     }

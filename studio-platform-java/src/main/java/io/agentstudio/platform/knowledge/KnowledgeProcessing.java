@@ -29,6 +29,7 @@ final class KnowledgeProcessing {
     private final KnowledgeStore store;
     private final KnowledgeFiles files;
     private final KnowledgeModels models;
+    private final KnowledgeSummaries summaries;
     final KnowledgeArtifacts artifacts;
     private final KnowledgeProtocol.Client<WorkspacePrincipal> client;
 
@@ -38,6 +39,7 @@ final class KnowledgeProcessing {
         this.files = files;
         this.artifacts = new KnowledgeArtifacts(files);
         this.models = models;
+        this.summaries = new KnowledgeSummaries(store.resources, artifacts);
         this.client = client;
     }
 
@@ -57,6 +59,18 @@ final class KnowledgeProcessing {
         var owner = store.actor(new WorkspacePrincipal(base.tenant(), base.space(), p.path("owner").asText()));
         if (!base.manages(owner)) throw fail(403, "KNOWLEDGE_OWNER_REQUIRED");
         return owner;
+    }
+
+    // A trial may pin a chat model, never an embedding model or another user's deployment.
+    void validateQueryModel(Actor actor, Base base, JsonNode input) throws Exception {
+        var query = input.path("queryProcessing");
+        if (query.isMissingNode()) return;
+        if (!base.profile().path("enabled").asBoolean()) throw fail(422, "KNOWLEDGE_MODEL_UNAVAILABLE");
+        if (!query.has("generation")) return;
+        if (!base.manages(actor)) throw fail(403, "KNOWLEDGE_OWNER_REQUIRED");
+        var chat = ref(query, "generation");
+        if (models.options(actor).stream().noneMatch(m -> m.chat() && m.id().equals(chat.id())
+                && m.version() == chat.version())) throw fail(422, "KNOWLEDGE_MODEL_UNAVAILABLE");
     }
 
     void validateFile(Actor actor, Base base, JsonNode plan) throws Exception {
@@ -129,7 +143,8 @@ final class KnowledgeProcessing {
                 && o.version() == selected.version() && o.embedding() && o.multimodal());
     }
 
-    ObjectNode view(Actor actor, Base base, JsonNode settings) throws Exception {
+    ObjectNode view(Actor actor, Snapshot snapshot, JsonNode settings) throws Exception {
+        var base = snapshot.base();
         var p = base.profile();
         boolean manage = base.manages(actor);
         var result = JSON.createObjectNode().put("revision", p.path("revision").asText("0"))
@@ -138,17 +153,25 @@ final class KnowledgeProcessing {
                 .put("multimodal", p.path("multimodal").asBoolean())
                 .put("elastic", p.path("elastic").asBoolean())
                 .put("elasticConfigured", settings.path("elasticConfigured").asBoolean())
+                .put("autoQuerySupported", true)
+                .put("queryTrialSupported", true)
+                .put("queryConfigured", p.has("generation"))
                 .put("canConfigure", manage);
         for (var field : KnowledgePolicy.SETTINGS)
             if (p.has(field)) result.set(field, field.equals("retrieval") ? KnowledgePolicy.retrieval(p) : p.get(field));
         var options = result.putArray("models");
         if (manage) {
             result.put("nativeImage", nativeImages(base));
-            if (actor.userId().equals(p.path("owner").asText())) {
-                for (String field : KnowledgePolicy.MODELS)
-                    if (p.has(field)) result.set(field, p.get(field));
+            for (String field : KnowledgePolicy.MODELS) {
+                String owner = p.path("owner").asText();
+                if (field.equals("generation")) owner = p.path("queryOwner").asText(owner);
+                if (p.has(field) && actor.userId().equals(owner)) result.set(field, p.get(field));
             }
-            for (var option : models.options(actor)) options.add(JSON.valueToTree(option));
+            var available = models.options(actor);
+            for (var option : available) options.add(JSON.valueToTree(option));
+            KnowledgePolicy.queryDefaults(base, result, available);
+            var summary = summaries.read(snapshot);
+            if (!summary.isBlank()) result.put("librarySummary", summary);
         }
         return result;
     }
@@ -157,8 +180,10 @@ final class KnowledgeProcessing {
         var current = store.snapshot(actor, id).base();
         if (!current.manages(actor)) throw fail(403, "KNOWLEDGE_OWNER_REQUIRED");
         boolean enabled = input.path("shareWithTenant").asBoolean();
-        KnowledgePolicy.validate(input, enabled);
         ObjectNode next = input.deepCopy();
+        var available = enabled ? models.options(actor) : List.<KnowledgeModels.Option>of();
+        if (enabled) KnowledgePolicy.queryDefaults(current, next, available);
+        KnowledgePolicy.validate(next, enabled);
         next.remove("shareWithTenant");
         if (input.has("retrieval")) next.set("retrieval", KnowledgePolicy.retrieval(input));
         next.put("enabled", enabled).put("owner", actor.userId());
@@ -178,12 +203,11 @@ final class KnowledgeProcessing {
             }
         }
         if (enabled) {
-            var options = models.options(actor);
             boolean nativeImage = false;
             for (String field : KnowledgePolicy.MODELS) {
-                if (!input.has(field)) continue;
-                var ref = ref(input, field);
-                var option = options.stream()
+                if (!next.has(field)) continue;
+                var ref = ref(next, field);
+                var option = available.stream()
                         .filter(o -> o.id().equals(ref.id()) && o.version() == ref.version())
                         .filter(o -> switch (field) {
                             case "embedding" -> o.embedding();
@@ -345,8 +369,16 @@ final class KnowledgeProcessing {
             var file = snapshot.doc(doc);
             var old = file.index();
             if (!input.path("generation").equals(old.path("generation"))
-                    || !input.path("revision").equals(old.path("revision")) || !compatible(base, file))
+                    || !input.path("revision").equals(old.path("revision"))
+                    || !file.version().equals(old.path("version").asText()))
                 throw fail(409, "KNOWLEDGE_VERSION_CONFLICT");
+            // A failed attempt may have incomplete artefacts. Start a fresh generation from
+            // the saved document, preserving its edits and the last published index.
+            if ("failed".equals(old.path("status").asText())) {
+                job[0] = queue(store, c, actor, base, file);
+                return JSON.createObjectNode().put("accepted", true);
+            }
+            if (!compatible(base, file)) throw fail(409, "KNOWLEDGE_VERSION_CONFLICT");
             if (!paused(store, old, worker)) throw fail(409,"KNOWLEDGE_INDEX_BUSY");
             ObjectNode next = old.deepCopy();
             next.remove(List.of("error","callBatch","activeItem"));
@@ -394,22 +426,12 @@ final class KnowledgeProcessing {
     void submit(Job job) {
         if (job == null) return;
         try {
-            var result = client.invoke("build", job.principal(), JSON.createObjectNode(), new Build(job));
+            var build = new Build(job);
+            var result = client.invoke("build", job.principal(), JSON.createObjectNode(), build);
             if (!result.path("accepted").asBoolean()) failed(job, "KNOWLEDGE_INDEX_BUSY");
             else if (result.hasNonNull("workerId")) {
-                // A worker may already have called begin. Only bind an unclaimed queued attempt.
                 try {
-                    var actor = store.actor(job.principal());
-                    store.resources.db.tx(c -> {
-                        var old = store.snapshot(c, actor, job.base(), true).doc(job.file()).index();
-                        if (job.owns(old) && "pending".equals(old.path("status").asText())
-                                && !old.path("workerId").equals(result.get("workerId"))) {
-                            ObjectNode next = old.deepCopy();
-                            next.set("workerId", result.get("workerId"));
-                            store.writeState(c,actor,KnowledgeStore.INDEX,job.file(),old,next);
-                        }
-                        return null;
-                    });
+                    build.bindWorker(result.get("workerId"));
                 } catch (Exception unavailable) {
                     LOG.warn("Knowledge queue owner update unavailable");
                 }
@@ -522,6 +544,7 @@ final class KnowledgeProcessing {
             for (String field : List.of("mimeType", "chunkCount", "chunkSet"))
                 if (doc.data().has(field)) data.set(field, doc.data().get(field));
             var published = active(base, doc);
+            if (published.isMissingNode()) data.put("indexStatus", document(base, doc).path("indexStatus").asText());
             if (published.has("chunkCount")) data.set("chunkCount", published.get("chunkCount"));
             data.put("parentChild", KnowledgePolicy.effective(base.profile(), doc.data()).path("parentChild").asBoolean(true));
             var config = KnowledgePolicy.chunking(base.profile(), doc.data());
@@ -535,7 +558,12 @@ final class KnowledgeProcessing {
 
     JsonNode read(WorkspacePrincipal principal, Snapshot snapshot, String action, ObjectNode input)
             throws Exception {
-        input.set("snapshot", snapshot(snapshot.base(), snapshot.files()));
+        var source = snapshot(snapshot.base(), snapshot.files());
+        if ("search".equals(action) && input.path("imageDataUrl").asText().isEmpty()) {
+            var summary = summaries.read(snapshot);
+            if (!summary.isBlank()) ((ObjectNode) source.at("/base/profile")).put("librarySummary", summary);
+        }
+        input.set("snapshot", source);
         var usage = new KnowledgeUsage();
         var reply = client.invoke(action, principal, input, (operation, args) -> {
             var base = snapshot.base();
@@ -586,6 +614,10 @@ final class KnowledgeProcessing {
         var out = JSON.createObjectNode();
         switch (operation) {
             case "generate" -> {
+                if (job == null && profile.has("queryOwner")) {
+                    owner = store.actor(new WorkspacePrincipal(base.tenant(), base.space(), profile.get("queryOwner").asText()));
+                    if (!current.base().manages(owner)) throw fail(403, "KNOWLEDGE_OWNER_REQUIRED");
+                }
                 if (!profile.has("generation") || !KnowledgePolicy.enabled(profile,
                         job == null ? KnowledgePolicy.QUERY : KnowledgePolicy.BUILD))
                     throw fail(403, "KNOWLEDGE_SCOPE_DENIED");
@@ -634,6 +666,7 @@ final class KnowledgeProcessing {
         private final KnowledgeUsage usage = new KnowledgeUsage();
         private Work work;
         private boolean written, ended;
+        private String material = "";
         private final com.fasterxml.jackson.databind.node.ArrayNode calls = JSON.createArrayNode();
         private final Map<String, List<KnowledgeModels.Option>> options = new HashMap<>();
         private String stage;
@@ -647,18 +680,18 @@ final class KnowledgeProcessing {
         }
 
         // Never persist prompt text, image bytes, model output, credentials or model identifiers.
-        private JsonNode modelCall(String op, JsonNode args, ObjectNode plan) throws Exception {
+        private JsonNode modelCall(String op, JsonNode args, JsonNode plan, Base summaryBase) throws Exception {
             String model = switch (op) {
                 case "generate" -> "generation";
                 case "describe" -> "vision";
                 default -> args.path("segment").asBoolean() && plan.has("segmentation") ? "segmentation" : "embedding";
             };
             var ref = ref(plan,model);
-            var call = JSON.createObjectNode().put("op",op).put("time",System.currentTimeMillis())
+            var call = JSON.createObjectNode().put("op",summaryBase == null ? op : "summary").put("time",System.currentTimeMillis())
                     .put("stage",stage).put("count",Math.max(1,args.path("texts").size()));
             if (args.path("chunk").asInt()>0) call.put("chunk",args.path("chunk").asInt());
             if (ref.version()>0) call.put("version", ref.version());
-            String owner = model.equals("embedding") ? plan.path("owner").asText()
+            String owner = model.equals("embedding") || summaryBase != null ? plan.path("owner").asText()
                     : work.file().data().path("processingOwner").asText(plan.path("owner").asText());
             if (!options.containsKey(owner)) {
                 try {
@@ -674,12 +707,18 @@ final class KnowledgeProcessing {
                 if (option.id().equals(ref.id()) && option.version()==ref.version())
                     call.put("model",option.name());
             var before = usage.snapshot();
+            Exception primary = null;
             try {
-                var result = usage.collect(() -> inference(job.principal(), work.base(), op, args, job));
+                // The library summary uses the library's query grant, independent of the
+                // per-file chunk generation model. Only the platform constructs that prompt.
+                var result = usage.collect(() -> summaryBase == null
+                        ? inference(job.principal(), work.base(), op, args, job)
+                        : inference(job.principal(), summaryBase, op, args, null));
                 if (result.has("vectors")) call.put("dimensions",result.at("/vectors/0").size());
                 if (result.has("text")) call.put("chars",result.get("text").asText().length());
                 return result;
             } catch (Exception failure) {
+                primary = failure;
                 call.put("failed",true);
                 throw failure;
             } finally {
@@ -688,11 +727,57 @@ final class KnowledgeProcessing {
                     call.put("tokens",after.path("tokens").asLong()-before.path("tokens").asLong());
                 call.put("ms",Math.max(0,System.currentTimeMillis()-call.path("time").asLong()));
                 calls.add(call);
-                if (calls.size()>=64) advance(stage,percent,null,null);
+                if (calls.size()>=64) {
+                    if (primary == null) {
+                        advance(stage,percent,null,null);
+                    } else {
+                        try {
+                            advance(stage,percent,null,null);
+                        } catch (Exception flushFailure) {
+                            primary.addSuppressed(flushFailure);
+                        }
+                    }
+                }
             }
         }
 
         Build(Job job) { this.job = job; }
+
+        private void updateSummary(ObjectNode state) throws Exception {
+            try {
+                var actor = store.actor(job.principal());
+                var current = store.snapshot(actor, job.base());
+                var file = current.doc(job.file());
+                if (!current.base().manages(actor) || !job.owns(file.index()) || !compatible(current.base(), file))
+                    return;
+                summaries.publish(current, job.file(), state, material, prompt ->
+                        modelCall("generate", JSON.createObjectNode().put("prompt", prompt),
+                                current.base().profile(), current.base()).path("text").asText());
+            } catch (InterruptedException interrupted) {
+                throw interrupted;
+            } catch (Exception unavailable) {
+                // An optional query aid must not prevent publication of valid document vectors.
+                LOG.warn("Knowledge summary unavailable, using scoped document topics");
+            }
+            if (!calls.isEmpty()) advance(stage, percent, null, null);
+        }
+
+        // The worker can call begin before the build acknowledgement arrives. Serialize both
+        // writes on this attempt, before either transaction takes its first database snapshot.
+        synchronized void bindWorker(JsonNode worker) throws Exception {
+            if (work != null || ended) return;
+            var actor = store.actor(job.principal());
+            store.resources.db.tx(c -> {
+                var old = store.snapshot(c, actor, job.base(), true).doc(job.file()).index();
+                if (job.owns(old) && "pending".equals(old.path("status").asText())
+                        && !old.path("workerId").equals(worker)) {
+                    ObjectNode next = old.deepCopy();
+                    next.set("workerId", worker);
+                    store.writeState(c, actor, KnowledgeStore.INDEX, job.file(), old, next);
+                }
+                return null;
+            });
+        }
 
         private ObjectNode counters() {
             var result = usage.snapshot();
@@ -779,7 +864,9 @@ final class KnowledgeProcessing {
             switch (operation) {
                 case "entries" -> {
                     if (!file.id().equals(args.path("doc").asText())) throw fail(403, "KNOWLEDGE_SCOPE_DENIED");
-                    return artifacts.source(work.base(), file, true);
+                    var source = artifacts.source(work.base(), file, true);
+                    material = KnowledgeSummaries.material(source.path("entries"));
+                    return source;
                 }
                 case "image" -> {
                     if (!file.image()) throw fail(403, "KNOWLEDGE_SCOPE_DENIED");
@@ -809,7 +896,9 @@ final class KnowledgeProcessing {
                     if (!Set.of("parse","vision","features").contains(stage)) throw fail(403, "KNOWLEDGE_SCOPE_DENIED");
                     String field = "features".equals(stage) ? "featureBytes" : stage+"Bytes";
                     if (!state.has(field)) throw fail(409, "KNOWLEDGE_INDEX_INVALID");
-                    return JSON.readTree(files.read(location(work.base(),state),stage,state.path(field).asInt()));
+                    var saved = JSON.readTree(files.read(location(work.base(),state),stage,state.path(field).asInt()));
+                    if ("features".equals(stage)) material = KnowledgeSummaries.material(saved.path("entries"));
+                    return saved;
                 }
                 case "read-vectors" -> {
                     if (!written || !file.id().equals(args.path("doc").asText())) throw fail(403,"KNOWLEDGE_SCOPE_DENIED");
@@ -827,6 +916,7 @@ final class KnowledgeProcessing {
                 case "write-features" -> {
                     if (written) throw fail(409, "KNOWLEDGE_VERSION_CONFLICT");
                     artifacts.writeFeatures(work.base(), file, state, args);
+                    material = KnowledgeSummaries.material(args.path("entries"));
                     var totals = state.putObject("featureTotals");
                     for (var entry : args.path("entries")) {
                         var features = entry.path("enrichment");
@@ -859,6 +949,7 @@ final class KnowledgeProcessing {
                         throw fail(409, "KNOWLEDGE_VERSION_CONFLICT");
                     if (file.image() && build.has("vision")) {
                         String caption = required(args, "caption", 800);
+                        if (!state.has("featureBytes")) material = caption;
                         state.put("caption", store.resources.encrypt(caption, "knowledge:" + job.generation()));
                     }
                     for (String field : List.of("terms", "postings", "normalizedLength"))
@@ -867,17 +958,26 @@ final class KnowledgeProcessing {
                         state.put("elastic", args.path("elastic").asBoolean());
                         if (!state.path("elastic").asBoolean()) state.put("error", "KNOWLEDGE_ES_UNAVAILABLE");
                     }
+                    updateSummary(state);
                     state.set("usage", counters());
                     var published = transition(job, "ready", state, null, null);
                     ended = true;
                     if (published == null) {
-                        var current = store.snapshot(store.actor(job.principal()),job.base()).doc(job.file()).index();
-                        out.put("retired",!job.generation().equals(current.path("generation").asText())
-                                || "outdated".equals(current.path("status").asText()));
+                        try {
+                            var current = store.snapshot(store.actor(job.principal()),job.base()).doc(job.file()).index();
+                            out.put("retired",!job.generation().equals(current.path("generation").asText())
+                                    || "outdated".equals(current.path("status").asText()));
+                        } catch (Failure missing) {
+                            if (missing.status == 404 || missing.status == 403) {
+                                out.put("retired", true);
+                            } else {
+                                throw missing;
+                            }
+                        }
                     }
                     return out.put("published", published != null);
                 }
-                default -> { return modelCall(operation, args, build); }
+                default -> { return modelCall(operation, args, build, null); }
             }
         }
     }

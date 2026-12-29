@@ -1,14 +1,11 @@
 import { useState } from 'react';
 import { ArrowLeft, ScanSearch, SlidersHorizontal } from 'lucide-react';
-import { Button, Select, Textarea } from '@/shared/ui';
+import { Button, Select } from '@/shared/ui';
 import { useEditorGuard } from '@/features/studio/useNavigationGuard';
-import { basePath, enhanced, useRequest, type Base, type Processing, type QueryPolicy, type RecallMode } from './api';
-import { importDefaults, keyOf, queryVision, ref, resolve } from './UploadProcessing';
+import { autoQueryPolicy, basePath, enhanced, useRequest, type Base, type Processing, type RecallMode } from './api';
+import { importDefaults, keyOf, queryModel, queryVision, ref, resolve } from './UploadProcessing';
 import { parseRetrieval, retrievalDraft, RetrievalFields } from './Retrieval';
 
-const rewrite = {normalize:'规范表达',keywords:'关键词提炼',context:'多轮指代补全'};
-const expand = {synonyms:'同义表达',aliases:'简称与全称',domain:'领域术语'};
-const defaults:QueryPolicy = {rewrite:'normalize',expand:'synonyms',limit:2,vocabulary:''};
 const recall = {text:'关键词 BM25', vector:'向量检索', hybrid:'混合检索'};
 const methods = {model:'Rerank 精排',rrf:'RRF 重排',weighted:'加权分数融合'};
 type Method = keyof typeof methods;
@@ -22,10 +19,9 @@ function initialPolicy(processing:Processing, editable:boolean) {
     rerank:keyOf(p.rerank ?? p.models.find(m => m.rerank)),
     vision:keyOf(editable ? queryVision(p) : undefined),
     mode, method, retrieval:retrievalDraft(p.retrieval),
-    model:keyOf(p.generation ?? p.models.find(m => m.chat)),
+    model:editable ? keyOf(queryModel(p)) : '',
     queryRewrite:!!p.enrichment?.queryRewrite, queryExpand:!!p.enrichment?.queryExpand,
     queryDecompose:!!p.enrichment?.queryDecompose, semanticConfirm:!!p.enrichment?.semanticConfirm,
-    policy:{...defaults,...p.enrichment?.queryPolicy},
   };
 }
 
@@ -33,9 +29,12 @@ export function QueryPage({base,processing:p,processingFiles,onClose,refresh}:{
   base:Base; processing:Processing; processingFiles:boolean; onClose:()=>void; refresh:()=>void;
 }) {
   const editable = base.canManage && p.canConfigure;
+  // During a rolling update the old platform rejects the new enum. Keep its existing policy intact.
+  const savedPolicy = p.enrichment?.queryPolicy;
+  const automatic = p.autoQuerySupported || savedPolicy?.rewrite === 'auto' || savedPolicy?.expand === 'auto';
   const [initial] = useState(() => initialPolicy(p,editable));
   const [draft,setDraft] = useState(initial);
-  const {enabled,revision,mode,method,queryRewrite,queryExpand,queryDecompose,semanticConfirm,policy} = draft;
+  const {enabled,revision,mode,method,queryRewrite,queryExpand,queryDecompose,semanticConfirm} = draft;
   const embedding = resolve(p,draft.embedding,'embedding');
   const vision = resolve(p,draft.vision,'vision');
   const model = resolve(p,draft.model,'chat');
@@ -59,9 +58,6 @@ export function QueryPage({base,processing:p,processingFiles,onClose,refresh}:{
 
   function patch(value:Partial<typeof initial>) {
     setDraft(old => ({...old,...value}));
-  }
-  function update(value:Partial<QueryPolicy>) {
-    patch({policy:{...policy,...value}});
   }
   function chooseEmbedding(value:string) {
     const selected = resolve(p,value,'embedding');
@@ -87,7 +83,8 @@ export function QueryPage({base,processing:p,processingFiles,onClose,refresh}:{
     </div>;
   }
   function toggle(key:'queryRewrite'|'queryExpand'|'queryDecompose'|'semanticConfirm', title:string) {
-    return <label className="kb-toggle-query"><input type="checkbox" checked={draft[key]} disabled={locked || !enabled}
+    return <label className="kb-toggle-query"><input type="checkbox" aria-label={title} checked={draft[key]}
+      disabled={locked || !enabled || (!model && !draft[key])}
       onChange={e => patch({[key]:e.target.checked})}/>{title}</label>;
   }
   async function submit() {
@@ -99,7 +96,7 @@ export function QueryPage({base,processing:p,processingFiles,onClose,refresh}:{
         semanticWeight:enabled ? retrieval.semanticWeight : 0},
       ...(enabled && model && (generate || draft.model !== initial.model || p.generation) && {generation:ref(model)}),
       enrichment:enabled ? {queryRewrite,queryExpand,queryDecompose,semanticConfirm,
-        queryPolicy:{...policy,vocabulary:policy.vocabulary.trim()}} : {},
+        queryPolicy:automatic ? {...autoQueryPolicy,vocabulary:savedPolicy?.vocabulary ?? ''} : savedPolicy} : {},
     });
     if (result?.saved) {refresh(); onClose();}
   }
@@ -166,35 +163,21 @@ export function QueryPage({base,processing:p,processingFiles,onClose,refresh}:{
         <div className="kb-policy-column kb-strategies">
           <h3><ScanSearch/>查询处理</h3>
           {enabled && picker('model','查询模型')}
-          {editable && generate && !model && <p role="alert">请选择可用的查询模型。</p>}
+          {!editable ? <small>由库管理员配置</small> : !enabled ? <small>选择向量模型后可启用查询处理。</small>
+            : !model && (generate
+              ? <p role="alert">请选择可用的查询模型，或关闭查询处理选项。</p>
+              : <small>暂无可用的对话模型，仍可按原问题检索。</small>)}
+          {editable && p.librarySummary?.trim() && <details className="kb-tuning kb-library-summary">
+            <summary>知识库摘要</summary><div><p>{p.librarySummary}</p></div>
+          </details>}
           <section>{toggle('queryRewrite','Query 改写')}
-            {queryRewrite && <div className="kb-choice-row" role="radiogroup" aria-label="改写策略">
-              {Object.entries(rewrite).map(([key,label]) => <label key={key}>
-                <input type="radio" name="rewrite" value={key} disabled={locked || !enabled}
-                  checked={key === policy.rewrite} onChange={() => update({rewrite:key as QueryPolicy['rewrite']})}/>{label}
-              </label>)}
-            </div>}
+            {automatic &&
+              <small>结合知识库摘要和上文，自动补全问题中的指代。</small>}
           </section>
           <section>{toggle('queryExpand','Query 扩写')}
-            {queryExpand && <>
-              <div className="kb-choice-row" role="radiogroup" aria-label="扩写策略">
-                {Object.entries(expand).map(([key,label]) => <label key={key}>
-                  <input type="radio" name="expand" value={key} disabled={locked || !enabled}
-                    checked={key === policy.expand} onChange={() => update({expand:key as QueryPolicy['expand']})}/>{label}
-                </label>)}
-              </div>
-              <div className="kb-model"><span>最多扩写</span>
-                <Select aria-label="最多扩写" value={String(policy.limit)} disabled={locked || !enabled}
-                  onValueChange={v => update({limit:Number(v)})}>
-                  {[1,2,3].map(n => <option key={n} value={n}>{n} 条</option>)}
-                </Select>
-              </div>
-            </>}
+            {automatic &&
+              <small>根据知识库摘要，自动补充相关术语和同义表达。</small>}
           </section>
-          {(queryRewrite || queryExpand) && <section><strong>领域词表</strong>
-            <Textarea aria-label="领域词表" rows={4} placeholder="每行一组，例如 服务等级协议 = SLA"
-              disabled={locked || !enabled} value={policy.vocabulary} maxLength={500} onChange={e => update({vocabulary:e.target.value})}/>
-          </section>}
           <section>{toggle('queryDecompose','复杂问题拆解')}</section>
           <section>{toggle('semanticConfirm','精排后语义确认')}</section>
         </div>
