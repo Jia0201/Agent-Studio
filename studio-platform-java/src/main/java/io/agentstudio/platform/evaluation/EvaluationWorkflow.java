@@ -35,6 +35,9 @@ final class EvaluationWorkflow {
     private final EvaluationReceipts receipts;
     private final EvaluationRuntime runtime;
     private final EvaluationChecks checks;
+    private static final ContractValidator SKILL_JOB = new ContractValidator(SCHEMA, "skillAgentJob");
+    private static final ContractValidator TRIGGER = new ContractValidator(SCHEMA, "skillTrigger");
+    private static final ContractValidator TASK = new ContractValidator(SCHEMA, "skillTask");
     private static final ContractValidator CHECK = new ContractValidator(SCHEMA, "checkJob");
 
     EvaluationWorkflow(EvaluationClient client, Resources resources, EvaluationRuntime runtime) {
@@ -64,7 +67,7 @@ final class EvaluationWorkflow {
             return report(actor, job);
         }
         if (path.equals("/v1/checks/jobs")) {
-            if (checks == null || !CHECK.valid(body)) throw fail(400, "INVALID_EVALUATION_JOB");
+            if (checks == null || !(CHECK.valid(body) || SKILL_JOB.valid(body))) throw fail(400, "INVALID_EVALUATION_JOB");
             return start(actor, key, body);
         }
         if (path.equals("/v1/generations")) return generate(actor, key, body);
@@ -173,6 +176,11 @@ final class EvaluationWorkflow {
         if (existing != null) return report(actor, existing);
         if (job.has("kind")) {
             String kind = job.get("kind").asText();
+            if ("skill_agent".equals(kind)) {
+                var raw = fetch(actor, "/v1/skills/suites/" + job.get("suite_id").asText());
+                var samples = skillCases(raw, job);
+                return dispatch(request, digest, samples, job, checks.prepareSkill(actor, raw, job, runtime));
+            }
             boolean skill = "skill".equals(kind);
             var raw = fetch(actor, (skill ? "/v1/skills/suites/" : "/v1/suites/") + job.get("suite_id").asText());
             JsonNode cases = raw.path(skill ? "benchmark_cases" : "cases");
@@ -201,6 +209,31 @@ final class EvaluationWorkflow {
                 || turns != job.path("confirmed_turn_count").asLong(count)) throw fail(409, "EVALUATION_COUNT_CHANGED");
         var experiment = runtime.prepare(actor, suite, job);
         return dispatch(request, digest, suite.get("cases"), job, experiment);
+    }
+
+    static JsonNode skillCases(JsonNode suite, JsonNode job) {
+        if (!suite.path("id").equals(job.get("suite_id")) || !suite.path("revision").equals(job.get("revision")))
+            throw fail(409, "EVALUATION_VERSION_CHANGED");
+        var triggers = suite.path("trigger_queries");
+        var tasks = suite.path("benchmark_cases");
+        if (!triggers.isArray() || !tasks.isArray() || (triggers.isEmpty() && tasks.isEmpty()))
+            throw fail(422, "EVALUATION_INVALID_CASES");
+        if (job.path("candidate_version_id").equals(job.path("baseline_version_id"))
+                || tasks.isEmpty() && job.has("baseline_version_id")
+                || tasks.isEmpty() == job.has("judge_deployment_id"))
+            throw fail(400, "INVALID_EVALUATION_JOB");
+        long count = (triggers.size() + (job.has("baseline_version_id") ? 2L : 1L) * tasks.size()) * job.get("trials").asLong();
+        if (count != job.get("confirmed_run_count").asLong()) throw fail(409, "EVALUATION_COUNT_CHANGED");
+        var samples = JSON.createArrayNode();
+        for (var rows : List.of(triggers, tasks)) {
+            var validator = rows == triggers ? TRIGGER : TASK;
+            var ids = new HashSet<String>();
+            for (var row : rows) {
+                if (!validator.valid(row) || !ids.add(row.path("id").asText())) throw fail(422, "EVALUATION_INVALID_CASES");
+                samples.add(row);
+            }
+        }
+        return samples;
     }
 
     private HttpApi.Result dispatch(Key request, String digest, JsonNode cases, ObjectNode job,

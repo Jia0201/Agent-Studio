@@ -515,11 +515,6 @@ public class EvalRepository {
         return skillRepository.updateSkillSuite(scope, suiteId, rawPayload, runtimeSecrets);
     }
 
-    public ObjectNode saveSkillRun(
-            EvalScope scope, ObjectNode runNode, Collection<String> runtimeSecrets) {
-        return skillRepository.saveSkillRun(scope, runNode, runtimeSecrets);
-    }
-
     public List<ObjectNode> listSkillRuns(EvalScope scope, String suiteId, int limit) {
         return skillRepository.listSkillRuns(scope, suiteId, limit);
     }

@@ -58,6 +58,43 @@
           }}}
       }
     },
+    "skillAgentJob":{
+      "type":"object","additionalProperties":false,
+      "required":["kind","suite_id","revision","application_id","candidate_version_id","trials","threshold","confirmed_run_count"],
+      "properties":{
+        "kind":{"const":"skill_agent"},"suite_id":{"$ref":"#/$defs/id"},
+        "revision":{"type":"integer","minimum":1,"maximum":2147483647},
+        "application_id":{"$ref":"#/$defs/uuid"},"candidate_version_id":{"$ref":"#/$defs/uuid"},
+        "baseline_version_id":{"$ref":"#/$defs/uuid"},"judge_deployment_id":{"$ref":"#/$defs/uuid"},
+        "trials":{"type":"integer","minimum":1,"maximum":5},"threshold":{"$ref":"#/$defs/ratio"},
+        "confirmed_run_count":{"type":"integer","minimum":1,"maximum":2147483647}
+      }
+    },
+    "skillSampleId":{"type":"string","pattern":"^[A-Za-z0-9_.:-]{1,128}$"},
+    "skillTerms":{"type":"array","maxItems":64,"items":{"$ref":"#/$defs/text"}},
+    "skillTrigger":{
+      "type":"object","additionalProperties":false,"required":["id","query","should_trigger"],
+      "properties":{"id":{"$ref":"#/$defs/skillSampleId"},"query":{"$ref":"#/$defs/text"},
+        "should_trigger":{"type":"boolean"},"note":{"type":"string","maxLength":4000}}
+    },
+    "skillTask":{
+      "type":"object","additionalProperties":false,"required":["id","prompt"],
+      "properties":{"id":{"$ref":"#/$defs/skillSampleId"},"prompt":{"$ref":"#/$defs/text"},
+        "name":{"type":"string","maxLength":4000},"expected_assertions":{"$ref":"#/$defs/skillTerms"},
+        "forbidden_patterns":{"$ref":"#/$defs/skillTerms"},"expected_files":{"$ref":"#/$defs/skillTerms"},
+        "rubrics":{"$ref":"#/$defs/skillTerms"}},
+      "anyOf":[{"required":["expected_assertions"],"properties":{"expected_assertions":{"minItems":1}}},
+               {"required":["rubrics"],"properties":{"rubrics":{"minItems":1}}}]
+    },
+    "skillEvidence":{
+      "type":"object","additionalProperties":false,"required":["run_id","activation","latency_ms","output"],
+      "properties":{
+        "run_id":{"$ref":"#/$defs/run"},"latency_ms":{"type":"integer","minimum":0},
+        "activation":{"enum":["loaded","absent","unknown","failed"]},
+        "output":{"type":"string","maxLength":256},"tokens":{"type":"integer","minimum":0},
+        "judge":{"$ref":"#/$defs/observation/properties/judge"},"assertions_passed":{"type":"boolean"}
+      }
+    },
     "checkJob":{
       "type":"object","additionalProperties":false,"required":["kind","suite_id","revision","confirmed_run_count"],
       "properties":{

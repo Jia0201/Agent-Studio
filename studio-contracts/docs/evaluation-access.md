@@ -76,10 +76,27 @@
 |---|---|
 | 创建知识库评测集 | `POST /knowledge/suites`，必传幂等键、`base_id`、`name`、`cases`，每行包含 `input` 和 `expected_text` |
 | 查询知识库评测集 | `GET /knowledge/suites`，与智能体评测集分开返回 |
-| 提交任务 | `POST /checks/jobs`，传 `kind`（`skill` 或 `knowledge`）、`suite_id`、`revision` 和 `confirmed_run_count`。数量与该版本功能用例行数一致 |
+| 提交 Skill 智能体实测 | `POST /checks/jobs`，`kind=skill_agent`，按下文确认执行次数 |
+| 提交独立脚本或检索任务 | `POST /checks/jobs`，传 `kind`（`skill` 或 `knowledge`）、`suite_id`、`revision` 和 `confirmed_run_count`。数量与该版本功能用例行数一致 |
 | 查询任务与报告 | `GET /jobs/{request_id}` 读取进度与回执，`GET /checks/reports?suite_id=…` 读取最近 12 份报告，按资源类型和修订号匹配 |
 
-Skill 脚本执行要求绑定 `skill_id`、`published_version` 和 `content_digest`。平台核对发布快照与工作区内容一致，沿用沙箱权限和审批。功能用例输入须为 JSON 对象，至少提供一条期望断言。按完整标准输出核对必含和禁止字符串，保存操作编号及最多 256 个字符的输出摘要。另有文件或流程评分项时标记待复核。离线体检报告单列。
+### Skill 智能体实测
+
+所有任务使用 UUID 格式的 `Idempotency-Key`。浏览器按 [skillAgentJob](../schemas/evaluation-agent.v1.schema.json) 提交 `suite_id`、`revision`、`application_id`、`candidate_version_id`、`trials`、`threshold` 和 `confirmed_run_count`。功能用例还需 `judge_deployment_id`，可选 `baseline_version_id`。仅测触发时省略这两个字段。不接收模型密钥、任意服务地址、执行记录或评分。发起前核对目标与机评次数，结果未知时只查原请求回执。
+
+1. 平台按当前用户、租户和空间核验评测集修订、Skill 发布版本与内容摘要。候选智能体必须已挂载相同的 Skill 版本。可选基线须属于同一智能体，除去目标 Skill 和版本标识后配置相同。
+2. `confirmed_run_count` 为（触发样例数 + 功能用例数 × 版本数）× 独立轮数。触发只跑候选版本。功能用例每次运行另调用一次机评助手。每次目标和机评使用独立会话，沿用发布注册和[执行网关回执](gateway-event-socket.md)，每次只提交一次。
+3. 目标只收到原始问题。平台配对当前运行的 Skill 工具调用和结果。无法归属到目标 Skill、证据缺失或不完整时待复核。触发样例由平台核对实际触发和 `should_trigger`，不要求机评模型。
+4. 功能用例至少填写预期关键词或流程要求之一。平台用完整回答核对必含、禁用内容，机评助手读取任务、评分标准、真实回答和工具记录。候选还需有成功触发证据，基线不得触发目标 Skill。文件产出未获验证、问题无评测意义或机评要求复核时不自动通过。
+5. `runner=skill_agent` 的报告保留运行编号、耗时、回答摘要和机评依据。按触发、功能的顺序保存，按用例和轮次匹配证据。仅平台通过服务鉴权写入 `POST /v1/checks/results`。大报告通过 `batch` 分批写入，再由 `assembly` 按顺序组装。重传和组装不会重跑模型。工作台按页读取 `GET /experiments/{part_id}`。
+
+触发精确率、召回率和 F1 按实际轮次计算，排除无法确认的触发并单列数量。工具失败在正例记为漏触发，在反例记为误触发。功能通过率差仅使用双方均有明确结论的配对用例，按挂载版本减基线版本计算。分母为零时省略对应指标。分片组装按原始计数重新计算。
+
+历史模拟报告仅可通过 `GET /skills/runs` 读取，标记为 `runner=legacy_simulation` 和 `release_gate=review_required`，不计入实测。`POST /skills/runs` 已停用，返回 410。静态文档检查独立使用 `POST /skills/audit`。
+
+### 沙箱脚本和知识检索
+
+Skill 脚本执行要求绑定 `skill_id`、`published_version` 和 `content_digest`。平台核对发布快照与工作区内容一致，沿用沙箱权限和审批。功能用例输入须为 JSON 对象，至少提供一条期望断言。按完整标准输出核对必含和禁止字符串，保存操作编号及最多 256 个字符的输出摘要。另有文件或流程评分项时标记待复核。静态体检报告单列。
 
 知识库检查使用当前身份调用知识服务自动检索。片段包含预期文字或完整文档名相等时，记录首次命中的名次与文档标识。未命中记为 0。报告不复制知识库正文。只有通过服务鉴权的平台能向评测服务提交 `POST /v1/checks/results`，服务再次核对修订号、行数和用例顺序。
 

@@ -241,6 +241,9 @@ class EvaluationApiTest {
         assertEquals(405, send(call("suites").DELETE()).statusCode());
         assertEquals(0, calls.get());
         var body = HttpRequest.BodyPublishers.ofString("{}");
+        assertEquals(410, send(call("skills/runs").POST(body)).statusCode());
+        assertEquals(400, send(call("checks/results").POST(body)).statusCode());
+        assertEquals(0, calls.get());
         assertEquals(200, send(call("skills/suites/s1").PUT(body)).statusCode());
         assertEquals(200, send(call("templates/t1/instantiate?application_id=a").POST(body)).statusCode());
         assertEquals(200, send(call("templates/t1/instantiate").POST(

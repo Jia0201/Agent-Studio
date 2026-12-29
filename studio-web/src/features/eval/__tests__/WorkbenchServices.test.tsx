@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { evalFetch, workbenchScope } from '@/shared/api/workbenchServices';
 import {
   evalSuiteExportUrl, importEvalSuite, instantiateEvalTemplate, listEvalSuites,
-  runSkillEval, saveEvalSuite, saveSkillEvalSuite, startEvalExperiment, submitHumanReview,
+  auditSkillEval, listSkillEvalRuns, saveEvalSuite, saveSkillEvalSuite, startEvalExperiment, submitHumanReview,
 } from '@/features/agents/eval/client';
 import {
   fetchOtelOverview, fetchOtelTraceDetail, fetchOtelTraces, promoteTraceToEvalSuite,
@@ -91,14 +91,14 @@ it('keeps the edit key and revision, generates independent keys for other writes
     name: 'test', description: '', skill: { name: 's', description: '',
       skill_markdown: '# test', files: [] }, trigger_queries: [], benchmark_cases: [],
   }, 'skill-1');
-  await runSkillEval({ suite_id: 'skill-1' });
+  await auditSkillEval({name:'s',description:'',skill_markdown:'# test',files:[]});
   await promoteTraceToEvalSuite({ traceId: 'trace', applicationId: 'agent', suiteName: 'suite' });
   const requests = vi.mocked(fetch).mock.calls;
   expect(requests.map(([url, init]) => `${init?.method} ${url}`)).toEqual([
     'PATCH /api/eval/v1/suites/suite', 'POST /api/eval/v1/suites/import',
     'POST /api/eval/v1/templates/tp/instantiate?application_id=agent',
     'POST /api/eval/v1/experiments', 'POST /api/eval/v1/reviews',
-    'PUT /api/eval/v1/skills/suites/skill-1', 'POST /api/eval/v1/skills/runs',
+    'PUT /api/eval/v1/skills/suites/skill-1', 'POST /api/eval/v1/skills/audit',
     'POST /api/eval/v1/datasets/from-traces',
   ]);
   const keys = requests.map(([, init]) => {
@@ -141,10 +141,16 @@ it('identifies a missing published target model before dispatch without retrying
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
+it('requests only read-only Skill history for the selected suite', async () => {
+  await listSkillEvalRuns('suite-1');
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(fetch).toHaveBeenCalledWith('/api/eval/v1/skills/runs?suite_id=suite-1', expect.objectContaining({method:'GET'}));
+});
+
 it('distinguishes service authentication from unknown submission and does not retry', async () => {
   vi.mocked(fetch).mockResolvedValueOnce(Response.json({ code: 'EVALUATION_SERVICE_UNAUTHORIZED' }, { status: 503 }));
-  await expect(runSkillEval({ suite_id: 'suite' })).rejects.toThrow('服务认证失败');
+  await expect(auditSkillEval({name:'s',description:'',skill_markdown:'# test',files:[]})).rejects.toThrow('服务认证失败');
   vi.mocked(fetch).mockResolvedValueOnce(Response.json({ code: 'EVALUATION_RESULT_UNKNOWN' }, { status: 503 }));
-  await expect(runSkillEval({ suite_id: 'suite' })).rejects.toThrow('提交结果未知');
+  await expect(auditSkillEval({name:'s',description:'',skill_markdown:'# test',files:[]})).rejects.toThrow('提交结果未知');
   expect(fetch).toHaveBeenCalledTimes(2);
 });

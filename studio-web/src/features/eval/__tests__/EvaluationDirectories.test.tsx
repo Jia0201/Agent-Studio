@@ -120,3 +120,48 @@ it('模板页默认选定目标，创建成功后直接打开对应评测集',as
   expect(location.pathname).toBe('/evaluations/datasets');
   expect(host.querySelector('tbody')?.textContent).toContain('查询售后');
 });
+
+it.each([true,false])('已发布 Skill 只向挂载版本派发，功能用例需要机评模型（含功能用例 %s）',async tasks=>{
+  const app='30000000-0000-4000-8000-000000000001';
+  const version='30000000-0000-4000-8000-000000000002';
+  const skill='30000000-0000-4000-8000-000000000003';
+  const judge='30000000-0000-4000-8000-000000000004';
+  const suite={id:'s1',name:'物流触发',revision:2,skill:{name:'订单检查',skill_id:skill,published_version:'1',content_digest:'b'.repeat(64)},
+    trigger_queries:[{id:'t1',query:'请查询物流',should_trigger:true}],
+    benchmark_cases:tasks?[{id:'q1',prompt:'包裹在哪',expected_assertions:['已签收'],rubrics:[],expected_files:[],forbidden_patterns:[]}]:[]};
+  const writes:unknown[]=[];
+  const reads:string[]=[];
+  vi.stubGlobal('fetch',vi.fn(async(url:string,init:RequestInit={})=>{
+    if(init.method==='POST'){
+      const req=JSON.parse(String(init.body));
+      writes.push([url,req]);
+      const request_id=new Headers(init.headers).get('Idempotency-Key');
+      const item={run_id:'target-run',activation:'loaded',passed:true,latency_ms:23,output:'网关返回的摘要'};
+      return Response.json({request_id,status:'completed',experiment:{...req,id:'check-run',runner:'skill_agent',
+        skill_id:skill,published_version:'1',created_at:'2026-12-20T13:00:00Z',
+        summary:{total_cases:tasks?2:1,candidate_passed_cases:1,review_cases:0,baseline_cases:0,triggers:{attempts:1,unknown:0,f1:1,precision:1,recall:1}},
+        results:[{case_id:'t1',type:'trigger',passed:true,attempts:[{candidate:item}]}]}});
+    }
+    reads.push(url);
+    if(url.endsWith('model-default'))return Response.json({deploymentId:judge,models:[{id:judge,name:'评测助手',model:'m'}]});
+    if(url.includes('skill-workspaces'))return Response.json({items:[],page:1,total:0,pageSize:12});
+    const items=url.endsWith('skills/suites')?[suite]:
+      url.endsWith('agent-applications')?[{id:app,publishedVersion:2,name:'客服'}]:
+      url.endsWith('/versions')?[{id:version,version:2,definition:{members:[{skills:[{id:skill,revision:'1'}]}]}}]:[];
+    return Response.json({items});
+  }));
+  await mount('/evaluations?mode=skills');
+  await settle();await settle();
+  expect(host.textContent).not.toContain('Skill 发布门禁');
+  await click('运行 Skill 评测');
+  expect(writes).toEqual([]);
+  await click(tasks?'确认执行 2 次':'确认执行 1 次');
+  expect(writes).toEqual([['/api/eval/v1/checks/jobs',{kind:'skill_agent',suite_id:'s1',revision:2,trials:1,
+    threshold:0.7,application_id:app,candidate_version_id:version,confirmed_run_count:tasks?2:1,
+    ...(tasks?{judge_deployment_id:judge}:{})}]]);
+  expect(reads.some(u=>u.includes('/model-default'))).toBe(tasks);
+  expect(host.textContent).toContain('网关返回的摘要');
+  expect(host.textContent).toContain('已触发');
+  expect(host.textContent).toContain('触发 F1 100.0%');
+  expect(host.textContent).not.toContain(' NaN');
+});

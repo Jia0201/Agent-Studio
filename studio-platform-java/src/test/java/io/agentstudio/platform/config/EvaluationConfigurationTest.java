@@ -59,13 +59,27 @@ class EvaluationConfigurationTest {
     }
 
     @Test
+    void requestLimitMatchesEvaluationServiceBounds() {
+        String key = "STUDIO_EVAL_MAX_REQUEST_BYTES";
+        for (int bytes : List.of(4096, 16 << 20)) {
+            assertEquals(bytes, EvaluationConfiguration.from(Map.of(key, Integer.toString(bytes))).maxRequestBytes());
+        }
+        for (int bytes : List.of(1, 4095, (16 << 20) + 1)) {
+            var failure = assertThrows(IllegalArgumentException.class,
+                    () -> EvaluationConfiguration.from(Map.of(key, Integer.toString(bytes))));
+            assertNull(failure.getCause());
+            assertFalse(failure.getMessage().contains(Integer.toString(bytes)));
+        }
+    }
+
+    @Test
     void validatesLimitsWithoutDisclosingConfiguredValues() {
         for (var invalid : List.of(
                 Map.of("STUDIO_EVAL_PROXY_ENABLED", "yes"), Map.of("STUDIO_EVAL_PORT", "65536"),
                 Map.of("STUDIO_EVAL_CONNECT_TIMEOUT_MS", "0"), Map.of("STUDIO_EVAL_PROXY_TIMEOUT_MS", "bad-value"),
                 Map.of("STUDIO_EVAL_TARGET_TIMEOUT_MS", "0"),
                 Map.of("STUDIO_EVAL_ROLE_TIMEOUT_MS", "1000"), Map.of("STUDIO_EVAL_MODEL_TIMEOUT_MS", "999"),
-                Map.of("STUDIO_EVAL_REPORT_BATCH_SIZE", "0"), Map.of("STUDIO_EVAL_MAX_REQUEST_BYTES", "16777217"), Map.of("STUDIO_EVAL_MAX_RESPONSE_BYTES", "33554433"),
+                Map.of("STUDIO_EVAL_REPORT_BATCH_SIZE", "0"), Map.of("STUDIO_EVAL_MAX_RESPONSE_BYTES", "33554433"),
                 Map.of("STUDIO_EVAL_JUDGE_PROMPT", "  "), Map.of("STUDIO_EVAL_SEED_PROMPT", "${STUDIO_EVAL_SERVICE_TOKEN}"))) {
             var failure = assertThrows(IllegalArgumentException.class, () -> EvaluationConfiguration.from(invalid));
             assertFalse(failure.getMessage().contains("bad-value"));

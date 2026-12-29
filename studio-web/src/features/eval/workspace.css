@@ -50,6 +50,10 @@
 .ev-paste textarea { border:1px solid var(--ev-hairline); border-radius:6px; padding:10px; background:var(--ev-canvas); width:100%; }
 .ev-input-row { display:grid; grid-template-columns:36px 1fr 1fr auto; gap:10px; align-items:center; margin-bottom:10px; }
 .evalc-config { container-type:inline-size; }
+.evalc-stage .ev-grid-scroll { max-height:55vh; }
+.ev-history details { max-width:100%; overflow-wrap:anywhere; }
+.ev-grid-scroll details { margin-top:4px; }
+.ev-grid-scroll summary,.ev-history summary { cursor:pointer; color:var(--ev-ink-2); }
 .evalc-config__fields { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
 .evalc-config__fields .select-trigger { width:100%; min-width:0; }
 .evalc-config__fields > .btn { grid-column:-2 / -1; }

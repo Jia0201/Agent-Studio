@@ -93,7 +93,7 @@ export function EvalTemplatesPanel({
                   <span className="evalc-icon"><Bot aria-hidden="true"/></span>}
                 <div>
                   <h3>{tpl.name}</h3>
-                  <span className="evalc-note">{tpl.kind === 'skill' ? 'Skills 评测模板' : '智能体评测模板'}</span>
+                  <span className="evalc-note">{tpl.kind === 'skill' ? 'Skill 评测模板' : '智能体评测模板'}</span>
                 </div>
               </header>
               <p>{tpl.description}</p>
@@ -105,7 +105,7 @@ export function EvalTemplatesPanel({
                 ))}
               </div>
               <footer className="directory-card-footer">
-                <span className="evalc-note">{tpl.source}</span>
+                <span className="evalc-note">方法参考 · {tpl.source}</span>
                 <Button className="studio-card-open-btn" size="sm" variant="ghost"
                   disabled={!!busyId || (tpl.kind === 'agent' && !applicationId)}
                   onClick={() => void handleInstantiate(tpl)}
@@ -125,7 +125,7 @@ export function EvalTemplatesPanel({
             内置评分器目录 ({graders.data?.items.length ?? '—'})
           </h2>
           <span className="evalc-note">
-            覆盖确定性代码断言（Code）、大模型裁判（Model）与 Skills 专属评分器（Skill）
+            包含代码断言、智能体机评和 Skill 专项检查
           </span>
         </div>
 
@@ -139,7 +139,7 @@ export function EvalTemplatesPanel({
               <tr>
                 <th>评分器类型</th>
                 <th>分层</th>
-                <th>行业标准来源</th>
+                <th>方法参考</th>
                 <th>能力说明</th>
               </tr>
             </thead>
@@ -160,7 +160,7 @@ export function EvalTemplatesPanel({
                       {g.tier}
                     </span>
                   </td>
-                  <td className="evalc-note" data-label="行业标准来源">{g.source}</td>
+                  <td className="evalc-note" data-label="方法参考">{g.source}</td>
                   <td data-label="能力说明">{g.name}</td>
                 </tr>
               ))}

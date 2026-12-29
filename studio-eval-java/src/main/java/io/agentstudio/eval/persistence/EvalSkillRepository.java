@@ -11,7 +11,6 @@ import io.agentstudio.eval.persistence.entity.EvalSkillRunEntity;
 import io.agentstudio.eval.persistence.entity.EvalSkillSuiteEntity;
 import io.agentstudio.eval.persistence.mapper.EvalSkillRunMapper;
 import io.agentstudio.eval.persistence.mapper.EvalSkillSuiteMapper;
-import io.agentstudio.eval.security.SecretScrubber;
 
 import org.apache.ibatis.session.SqlSession;
 
@@ -159,39 +158,6 @@ final class EvalSkillRepository {
                     if (changed != 1) throw new EvalApiException(412, "Suite revision changed");
                     return record;
                 });
-    }
-
-    ObjectNode saveSkillRun(
-            EvalScope scope, ObjectNode runNode, Collection<String> runtimeSecrets) {
-        ObjectNode clean = (ObjectNode) SecretScrubber.scrubJson(runNode, runtimeSecrets);
-        long nowMs = System.currentTimeMillis();
-
-        EvalSkillRunEntity entity = new EvalSkillRunEntity();
-        entity.setId(EvalIds.next());
-        entity.setRunId(clean.path("id").asText());
-        entity.setTenantId(scope.tenantId());
-        entity.setSpaceId(scope.spaceId());
-        entity.setUserId(scope.userId());
-        String suiteId = clean.path("suite_id").asText("");
-        entity.setSuiteId(suiteId.isBlank() ? null : suiteId);
-        String skillId = clean.path("skill_id").asText("");
-        entity.setSkillId(skillId.isBlank() ? null : skillId);
-        entity.setSkillName(
-                EvalSuiteNormalizer.truncate(
-                        clean.path("skill_name").asText("unnamed-skill"), 120));
-        entity.setReleaseGate(clean.path("release_gate").asText("review_required"));
-        entity.setOverallScore(clean.path("overall_score").asDouble(0.0));
-        entity.setTraceId(clean.path("trace_id").asText(""));
-        entity.setCreatedAtMs(nowMs);
-
-        orm.inTransaction(
-                session -> {
-                    entity.setBodyRootId(
-                            values.save(session, scope, clean, runtimeSecrets, null));
-                    session.getMapper(EvalSkillRunMapper.class).insert(entity);
-                    return null;
-                });
-        return clean;
     }
 
     List<ObjectNode> listSkillRuns(EvalScope scope, String suiteId, int limit) {

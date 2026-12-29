@@ -108,8 +108,8 @@ public class EvalModuleConfiguration {
     }
 
     @Bean
-    public SkillEvalEngine evalSkillEvalEngine(EvalRepository repository, TelemetryEmitter telemetry) {
-        return new SkillEvalEngine(repository, telemetry);
+    public SkillEvalEngine evalSkillEvalEngine(EvalRepository repository) {
+        return new SkillEvalEngine(repository);
     }
 
     @Bean

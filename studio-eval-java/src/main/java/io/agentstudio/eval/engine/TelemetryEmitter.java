@@ -78,25 +78,6 @@ public class TelemetryEmitter implements AutoCloseable {
         return traceId;
     }
 
-    public String emitSkillRunTelemetry(
-            EvalScope scope, ObjectNode skillRun, Collection<String> runtimeSecrets) {
-        String traceId = skillRun.path("trace_id").asText("");
-        if (traceId.isBlank()) traceId = randomHex(32);
-        if (!properties.emitTelemetry()) return traceId;
-        String baseUrl = properties.observabilityUrl();
-        String token = properties.observabilityToken();
-        if (token.isBlank() || !EndpointGuard.isValidEndpoint(baseUrl, true)) {
-            return traceId;
-        }
-        try {
-            ObjectNode payload = buildSkillOtlpPayload(traceId, skillRun, runtimeSecrets);
-            postOtlp(scope, baseUrl + "/v1/traces", payload, token);
-        } catch (Exception e) {
-            LOG.debug("skill_telemetry_emit_skipped type={}", e.getClass().getSimpleName());
-        }
-        return traceId;
-    }
-
     JsonNode fetchTrace(EvalScope scope, String traceId) {
         return traceReader.read(scope, traceId);
     }
@@ -214,27 +195,6 @@ public class TelemetryEmitter implements AutoCloseable {
         }
         rootSpan.set("events", events);
         return wrapResourceSpan(rootSpan);
-    }
-
-    private ObjectNode buildSkillOtlpPayload(
-            String traceId, ObjectNode run, Collection<String> runtimeSecrets) {
-        long nowNs = System.currentTimeMillis() * 1_000_000L;
-        ObjectNode span = JSON.createObjectNode();
-        span.put("traceId", traceId);
-        span.put("spanId", randomHex(16));
-        span.put("name", "eval.skill " + SecretScrubber.scrubText(run.path("skill_name").asText("skill"), runtimeSecrets));
-        span.put("kind", 1);
-        span.put("startTimeUnixNano", String.valueOf(nowNs - 25_000_000L));
-        span.put("endTimeUnixNano", String.valueOf(nowNs));
-
-        ArrayNode attrs = JSON.createArrayNode();
-        attrs.add(kvString("gen_ai.operation.name", "skill_evaluation"));
-        attrs.add(kvString("studio.eval.skill_run_id", run.path("id").asText("")));
-        attrs.add(kvString("studio.skill.name", SecretScrubber.scrubText(run.path("skill_name").asText(""), runtimeSecrets)));
-        attrs.add(kvDouble("gen_ai.evaluation.score.value", run.path("overall_score").asDouble(0.0)));
-        attrs.add(kvString("studio.eval.release_gate", run.path("release_gate").asText("review_required")));
-        span.set("attributes", attrs);
-        return wrapResourceSpan(span);
     }
 
     private ObjectNode wrapResourceSpan(ObjectNode span) {

@@ -17,6 +17,7 @@ import io.agentstudio.platform.config.ServiceOrigins;
 import io.agentstudio.platform.config.SessionMode;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 import io.agentstudio.platform.resources.ExecutionResources;
+import io.agentstudio.platform.resources.EvaluationSkillSourceFixture;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -103,6 +104,9 @@ class EvaluationAgentIntegrationTest extends EvaluationGatewayFixture {
         var publications = new AgentPublications(store, f.resources(), (a,s) -> AgentPublicationsTest.receipt(s));
         publications.publish(actor, application, JSON.createObjectNode().put("expectedRevision",1)
                 .put("expectedDeploymentRevision",0), "publish-baseline");
+        var skill = new EvaluationSkillSourceFixture(f.resources(), actor);
+        member.putArray("skills").addObject().put("id", skill.pin.get("skill_id").asText())
+                .put("revision", skill.pin.get("published_version").asText());
         store.save(actor.principal(), application, 1L, "update", resources.freezeDefinition(actor.principal(), target));
         publications.publish(actor, application, JSON.createObjectNode().put("expectedRevision",2)
                 .put("expectedDeploymentRevision",1), "publish-candidate");
@@ -122,7 +126,8 @@ class EvaluationAgentIntegrationTest extends EvaluationGatewayFixture {
                     sockets.close();
                 }
             });
-            var links = new ExecutionLinks(f.source(), store, new DefinitionCompiler(JSON.createObjectNode(), f.resources()), official);
+            var links = new ExecutionLinks(f.source(), store,
+                    new DefinitionCompiler(JSON.createObjectNode(), f.resources()).skillFiles(skill.files::resolve), official);
             try (var testing = new AgentTestingApi(f.resources(), store, links)) {
                 var agent = new EvaluationAgent(testing, mode == SessionMode.REQUIRED, evaluation);
                 var request = JSON.createObjectNode().put("deployment_id", f.deployment()).put("count",1)
@@ -159,10 +164,38 @@ class EvaluationAgentIntegrationTest extends EvaluationGatewayFixture {
                 assertNotEquals(observation.at("/judge/run_id"), next.at("/judge/run_id"));
                 assertNotEquals(comparison.at("/judge/run_id"), previousNext.at("/judge/run_id"));
                 assertNotEquals(observation.at("/judge/run_id"), comparison.at("/judge/run_id"));
-                peer.get(10, TimeUnit.SECONDS);
+                var skillSuite = JSON.createObjectNode();
+                skillSuite.set("skill", skill.pin);
+                var query = skillSuite.putArray("trigger_queries").addObject()
+                        .put("query", "检查订单状态").put("should_trigger", true);
+                var task = skillSuite.putArray("benchmark_cases").addObject().put("prompt", "读取订单");
+                task.putArray("expected_assertions").add("404");
+                var skillJob = job.deepCopy().put("application_id", application).put("threshold", 0.7);
+                // This historical version has a different system prompt and is not a valid no-Skill control.
+                assertEquals("EVALUATION_SKILL_BASELINE_MISMATCH", assertThrows(ConfigurationStore.Failure.class,
+                        () -> agent.prepareSkill(actor, skillSuite, skillJob, skill.versionId)).getMessage());
                 assertEquals(10, messages.size());
-                assertEquals(7, sessions.size());
-                assertEquals(7, turnSessions.stream().distinct().count());
+                skillJob.remove("baseline_version_id");
+                var live = agent.prepareSkill(actor, skillSuite, skillJob, skill.versionId);
+                var trigger = live.observe(version, query, id(), id());
+                assertEquals("loaded", trigger.path("activation").asText());
+                assertFalse(trigger.has("judge"));
+                var actual = live.observe(version, task, id(), id());
+                assertEquals("loaded", actual.path("activation").asText());
+                assertTrue(actual.path("assertions_passed").asBoolean());
+                assertEquals("good_case", actual.at("/judge/label").asText());
+                assertNotEquals(actual.path("run_id"), actual.at("/judge/run_id"));
+                assertFalse(actual.toString().contains("excluded-tool-content"));
+                assertEquals("检查订单状态", messages.get(10));
+                assertEquals("读取订单", messages.get(11));
+                var evidence = JSON.readTree(messages.get(12));
+                assertEquals("404", evidence.at("/criteria/expected_assertions/0").asText());
+                assertEquals("loaded", evidence.path("skill_activation").asText());
+                assertFalse(messages.get(12).contains("excluded-tool-content"));
+                peer.get(10, TimeUnit.SECONDS);
+                assertEquals(13, messages.size());
+                assertEquals(10, sessions.size());
+                assertEquals(10, turnSessions.stream().distinct().count());
                 assertEquals(turnSessions.get(0), turnSessions.get(1));
                 assertEquals(turnSessions.get(3), turnSessions.get(5));
                 assertEquals(turnSessions.get(7), turnSessions.get(9));
@@ -203,7 +236,7 @@ class EvaluationAgentIntegrationTest extends EvaluationGatewayFixture {
                 var unavailable = assertThrows(ConfigurationStore.Failure.class, () -> agent.prepare(actor, suite, job));
                 assertEquals("EVALUATION_TARGET_MODEL_UNAVAILABLE", unavailable.getMessage());
                 assertEquals(422, unavailable.status);
-                assertEquals(10, messages.size());
+                assertEquals(13, messages.size());
             } catch (Exception failure) {
                 if (peer.isDone()) peer.get();
                 throw failure;
@@ -215,7 +248,7 @@ class EvaluationAgentIntegrationTest extends EvaluationGatewayFixture {
 
     private void serveTurns(SkillTurnSocketFixture sockets, String owner, String token, String controlToken, SessionMode mode)
             throws Exception {
-        for (int turn = 0; turn < 10; turn++) {
+        for (int turn = 0; turn < 13; turn++) {
             String session;
             JsonNode events;
             try (var connection = sockets.accept(owner, token, controlToken)) {
@@ -268,11 +301,13 @@ class EvaluationAgentIntegrationTest extends EvaluationGatewayFixture {
         raw.addObject().put("id",id()).put("type","user.message").putObject("payload").put("text", message).put("turn_id",run);
         raw.addObject().put("type","session.run_started").putObject("payload").put("run_id",run).put("turn_id",run);
         if (system.equals("只负责回答问题")) {
+            String action = id();
             raw.addObject().put("type","tool.call").put("source","member_orders")
-                    .putObject("payload").put("toolName","load_skill_through_path")
+                    .putObject("payload").put("toolName","load_skill_through_path").put("toolCallId", action)
                     .putObject("arguments").put("input","excluded-tool-content");
             raw.addObject().put("type","tool.result").put("source","member_orders")
-                    .putObject("payload").put("output","excluded-tool-content");
+                    .putObject("payload").put("toolName","load_skill_through_path").put("toolCallId", action)
+                    .put("isError", false).put("output","excluded-tool-content");
         }
         raw.addObject().put("type","agent.message").putObject("payload").put("text",output);
         raw.addObject().put("type","session.status_idle").putObject("payload");

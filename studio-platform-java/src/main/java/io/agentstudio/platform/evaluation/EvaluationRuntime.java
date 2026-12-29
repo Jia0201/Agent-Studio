@@ -24,5 +24,10 @@ public interface EvaluationRuntime extends Executor {
         }
     }
 
+    default Experiment prepareSkill(Accounts.Actor actor, JsonNode suite, JsonNode job, String versionId)
+            throws Exception {
+        throw io.agentstudio.platform.persistence.Jdbc.fail(503, "EVALUATION_RUNTIME_UNAVAILABLE");
+    }
+
     Experiment prepare(Accounts.Actor actor, JsonNode suite, JsonNode job) throws Exception;
 }

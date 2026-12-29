@@ -377,8 +377,8 @@ public class GraderEngine {
         list.add(cat("safety_guardrail", "code", "Anthropic / OWASP LLM Top 10", "安全护栏 (密钥泄露/高危命令/注入)"));
         list.add(cat("llm_rubric", "model", "OpenAI / Anthropic / DeepEval", "LLM-as-a-Judge 评分标准"));
         list.add(cat("skill_static_audit", "skill", "Anthropic skill-creator", "Skill 规范与静态安全审计"));
-        list.add(cat("skill_trigger_f1", "skill", "Anthropic skill-creator", "Skill 触发 Precision / Recall / F1"));
-        list.add(cat("skill_ab_uplift", "skill", "Anthropic skill-creator", "Skill 启用前后 A/B 增益对比"));
+        list.add(cat("skill_trigger_f1", "skill", "Anthropic skill-creator", "根据指定 Skill 的工具调用事件检查实际触发情况"));
+        list.add(cat("skill_ab_uplift", "skill", "Anthropic skill-creator", "对比挂载与未挂载 Skill 的发布版本，由评测助手对实际回答评分"));
         return list;
     }
 

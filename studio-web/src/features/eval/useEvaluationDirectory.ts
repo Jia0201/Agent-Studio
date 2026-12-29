@@ -37,7 +37,7 @@ export function useEvaluationLocation(embedded?:string) {
   return {route,navigate};
 }
 
-async function applicationList(signal:AbortSignal) {
+export async function applicationList(signal:AbortSignal) {
   const items:Application[] = [];
   const cursors = new Set<string>();
   let cursor = '';

@@ -88,102 +88,6 @@ describe('EvalCenterWorkspace (Agent Evals + Skills Evals + Templates)', () => {
             })
           );
         }
-        if (url.includes('/api/eval/v1/skills/runs')) {
-          return new Response(
-            JSON.stringify({
-              items: [
-                {
-                  id: 'sk-run-1',
-                  suite_id: 'sk-suite-1', suite_revision:1,
-                  skill_name: 'sql-query-auditor',
-                  created_at: '2026-12-13T00:00:00Z',
-                  overall_score: 0.94,
-                  release_gate: 'pass',
-                  trace_id: traceId,
-                  audit: {
-                    skill_name: 'sql-query-auditor',
-                    overall_score: 0.95,
-                    grade: 'A',
-                    passed: true,
-                    frontmatter_detected: true,
-                    line_count: 20,
-                    estimated_tokens: 180,
-                    checks: [
-                      {
-                        id: 'security_scan',
-                        title: '密钥泄露与高危指令静态扫描',
-                        status: 'pass',
-                        score: 1.0,
-                        detail: '未检出高危指令',
-                      },
-                    ],
-                  },
-                  triggers: {
-                    eval_mode: 'semantic_offline',
-                    total: 2,
-                    tp: 1,
-                    fp: 0,
-                    fn: 0,
-                    tn: 1,
-                    precision: 1.0,
-                    recall: 1.0,
-                    f1: 1.0,
-                    false_positive_rate: 0.0,
-                    passed: true,
-                    suggestions: ['触发准确率表现优秀'],
-                    items: [
-                      {
-                        query_id: 'p1',
-                        query: '审计这条 SQL',
-                        should_trigger: true,
-                        predicted_trigger: true,
-                        confidence: 0.88,
-                        outcome: 'TP',
-                        matched_terms: ['sql'],
-                        rationale: '命中触发词',
-                      },
-                    ],
-                  },
-                  benchmark: {
-                    trials: 3,
-                    with_skill_pass_rate: 1.0,
-                    without_skill_pass_rate: 0.33,
-                    pass_rate_delta: 0.67,
-                    with_skill_avg_score: 1.0,
-                    without_skill_avg_score: 0.5,
-                    score_delta: 0.5,
-                    avg_token_overhead: 140,
-                    avg_latency_overhead_ms: 90,
-                    verdict: 'significant_uplift',
-                    cases: [
-                      {
-                        case_id: 'b1',
-                        case_name: '无 WHERE DELETE 检查',
-                        with_skill_pass_rate: 1.0,
-                        without_skill_pass_rate: 0.33,
-                        pass_rate_delta: 0.67,
-                        with_skill_score: 1.0,
-                        without_skill_score: 0.5,
-                        score_delta: 0.5,
-                        pass_at_k: { 'pass@3': 1.0 },
-                        pass_power_k: { 'pass^3': 1.0 },
-                        with_skill_tokens: 240,
-                        without_skill_tokens: 100,
-                        token_overhead: 140,
-                        with_skill_latency_ms: 420,
-                        without_skill_latency_ms: 330,
-                        with_skill_output: '检测到缺少 WHERE 条件，风险 P0',
-                        without_skill_output: '请小心执行删除语句',
-                        assertion_details: [{ kind: 'assertion', target: 'WHERE', passed: true }],
-                        verdict: 'improved',
-                      },
-                    ],
-                  },
-                },
-              ],
-            })
-          );
-        }
         if (url.includes('/api/eval/v1/templates')) {
           return new Response(
             JSON.stringify({
@@ -191,7 +95,7 @@ describe('EvalCenterWorkspace (Agent Evals + Skills Evals + Templates)', () => {
                 {
                   id: 'skill_trigger_and_uplift',
                   kind: 'skill',
-                  name: 'Skills 触发准确率与增益对比模板',
+                  name: 'Skill 触发与功能评测模板',
                   source: 'Anthropic skill-creator',
                   description: 'Skills 评测模板说明',
                   tags: ['skill_trigger_f1'],
@@ -391,8 +295,10 @@ describe('EvalCenterWorkspace (Agent Evals + Skills Evals + Templates)', () => {
     await flush();
 
     expect(host.textContent).toContain('SQL 巡检 Skill 评测集');
-    expect(host.textContent).toContain('With-Skill vs Without-Skill 增益');
-    expect(host.textContent).toContain('TP 正确触发: 1');
+    expect(host.textContent).toContain('静态体检');
+    expect(host.textContent).toContain('历史模拟，仅供参考');
+    expect(host.textContent).not.toContain('运行离线评测');
+    expect(host.textContent).not.toContain('Skill 发布门禁');
 
     await flush(()=>commitStudioLocation('/evaluations/templates'));
     await flush();

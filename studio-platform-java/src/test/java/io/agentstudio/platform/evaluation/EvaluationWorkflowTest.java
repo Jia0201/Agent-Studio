@@ -34,6 +34,7 @@ class EvaluationWorkflowTest implements EvaluationRuntime {
     private final List<String> targetKeys = new ArrayList<>();
     private HttpServer server;
     private EvaluationWorkflow workflow;
+    private EvaluationClient client;
     private volatile JsonNode wire;
     private ObjectNode suite, job, approval;
     private boolean lost;
@@ -73,6 +74,16 @@ class EvaluationWorkflowTest implements EvaluationRuntime {
                 }
                 boolean post = x.getRequestMethod().equals("POST");
                 String path = x.getRequestURI().getPath();
+                if (post && path.equals("/v1/checks/results")) {
+                    wire = JSON.readTree(x.getRequestBody());
+                    var receipt = JSON.createObjectNode().put("id", "check-1").put("runner", "skill_agent");
+                    for (String field : List.of("suite_id", "revision", "application_id")) receipt.set(field, wire.get(field));
+                    byte[] response = JSON.writeValueAsBytes(receipt);
+                    x.getResponseHeaders().set("Content-Type","application/json");
+                    x.sendResponseHeaders(201, response.length);
+                    x.getResponseBody().write(response);
+                    return;
+                }
                 if (post && path.equals("/v1/experiments/judged")) {
                     wire = JSON.readTree(x.getRequestBody());
                     reports.incrementAndGet();
@@ -88,7 +99,40 @@ class EvaluationWorkflowTest implements EvaluationRuntime {
             }
         });
         server.start();
-        workflow = new EvaluationWorkflow(new EvaluationClient(server.getAddress().getPort(), token, 3000), f.resources,this);
+        client = new EvaluationClient(server.getAddress().getPort(), token, 3000);
+        workflow = new EvaluationWorkflow(client, f.resources,this);
+    }
+
+    @Test
+    void skillCasesCountActualTurnsAndSeparateEachTrial() throws Exception {
+        var input = (ObjectNode) JSON.readTree("""
+                {"id":"s1","revision":2,"trigger_queries":[{"id":"q1","query":"检查","should_trigger":true}],
+                "benchmark_cases":[{"id":"b1","prompt":"查订单","expected_assertions":["已发货"]}]}
+                """);
+        var spec = JSON.createObjectNode().put("suite_id", "s1").put("revision", 2).put("kind", "skill_agent")
+                .put("application_id", id()).put("candidate_version_id", id()).put("baseline_version_id", id())
+                .put("judge_deployment_id", id()).put("threshold", 0.7).put("trials", 2).put("confirmed_run_count", 4);
+        assertThrows(Failure.class, () -> EvaluationWorkflow.skillCases(input, spec));
+        spec.put("confirmed_run_count", 6);
+        var cases = EvaluationWorkflow.skillCases(input, spec);
+        var keys = new HashSet<String>();
+        var judges = new HashSet<String>();
+        var request = EvaluationReceipts.Key.of(f.actor, "job", id());
+        var batch = new EvaluationBatch(client, this, request, spec, (version, sample, key, conversation) -> {
+            assertTrue(keys.add(key));
+            assertTrue(judges.add(conversation));
+            if (sample.has("query")) assertEquals(spec.get("candidate_version_id").asText(), version);
+            return JSON.createObjectNode().put("run_id", id());
+        }, cases.size());
+        assertEquals("check-1", batch.run(cases, count -> {}));
+        assertEquals(6, keys.size());
+        assertEquals(2, wire.at("/results/0/attempts").size());
+        assertFalse(wire.at("/results/0/attempts/0").has("baseline"));
+        assertTrue(wire.at("/results/1/attempts/1").has("baseline"));
+        assertFalse(wire.toString().contains("已发货"));
+        assertThrows(Failure.class, () -> EvaluationWorkflow.skillCases(input, spec.deepCopy().put("revision", 3)));
+        ((ObjectNode) input.at("/trigger_queries/0")).put("prompt", "other");
+        assertThrows(Failure.class, () -> EvaluationWorkflow.skillCases(input, spec));
     }
 
     @AfterEach

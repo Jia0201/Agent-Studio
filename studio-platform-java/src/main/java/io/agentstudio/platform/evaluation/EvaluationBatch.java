@@ -25,6 +25,7 @@ final class EvaluationBatch {
     private static final ContractValidator JUDGED =
             new ContractValidator("evaluation-agent.v1.schema.json", "judged");
     private final EvaluationClient client;
+    private final boolean skillAgent;
     private final EvaluationRuntime runtime;
     private final Key request;
     private final ObjectNode job;
@@ -38,6 +39,7 @@ final class EvaluationBatch {
         this.runtime = runtime;
         this.request = request;
         this.job = job;
+        this.skillAgent = "skill_agent".equals(job.path("kind").asText());
         this.experiment = experiment;
         this.total = total;
     }
@@ -46,7 +48,7 @@ final class EvaluationBatch {
     interface Progress { void record(int completed) throws Exception; }
 
     String run(JsonNode cases, Progress progress) throws Exception {
-        if (job.has("kind")) {
+        if (job.has("kind") && !skillAgent) {
             var requestBody = job.deepCopy();
             var results = requestBody.putArray("results");
             for (int i = 0; i < total; i += client.reportBatchSize()) {
@@ -64,12 +66,17 @@ final class EvaluationBatch {
         for (int offset = 0; offset < total; offset += chunk) {
             int end = Math.min(offset + chunk, total);
             var rows = collect(cases, offset, end, progress);
-            report = publish(offset, end - offset, width, rows);
+            report = publish(offset, end - offset, skillAgent ? 1 : width, rows);
             if (end < total) progress.record(end);
         }
         if (parts.isEmpty()) return report;
         var body = JSON.createObjectNode().put("id", request.key());
         body.set("parts", parts);
+        if (skillAgent) {
+            var envelope = job.deepCopy();
+            envelope.set("assembly", body);
+            return post("/v1/checks/results", envelope, request.key());
+        }
         return post("/v1/experiments/assemble", body, request.key());
     }
 
@@ -103,6 +110,24 @@ final class EvaluationBatch {
 
     private ArrayNode evaluate(JsonNode sample, int index) throws Exception {
         var rows = JSON.createArrayNode();
+        if (skillAgent) {
+            boolean trigger = sample.has("query");
+            var attempts = rows.addObject().put("case_id", sample.get("id").textValue())
+                    .put("type", trigger ? "trigger" : "benchmark").putArray("attempts");
+            for (int trial = 0; trial < job.get("trials").intValue(); trial++) {
+                var attempt = attempts.addObject();
+                for (String side : List.of("candidate", "baseline")) {
+                    var version = job.get(side + "_version_id");
+                    if (version == null || trigger && side.equals("baseline")) continue;
+                    if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+                    String key = hash("skill-agent/" + request.key() + "/" + index + "/" + trial + "/" + side);
+                    // A separate session for each observation keeps earlier arms and answers out of the judge.
+                    String conversation = RequestFields.versionId(request.actor(), "skill/judge/" + key, version);
+                    attempt.set(side, experiment.observe(version.textValue(), sample, key, conversation));
+                }
+            }
+            return rows;
+        }
         if (job.has("kind")) {
             String key = hash("check/" + request.key() + "/" + index);
             var result = experiment.observe("", sample, key);
@@ -126,8 +151,8 @@ final class EvaluationBatch {
     // Split by encoded bytes as well as count. Never repeat a model call when splitting a report.
     private String publish(int offset, int count, int width, ArrayNode rows) throws Exception {
         var payload = job.deepCopy();
-        payload.remove(List.of("confirmed_run_count", "confirmed_turn_count"));
-        payload.set("observations", rows);
+        if (!skillAgent) payload.remove(List.of("confirmed_run_count", "confirmed_turn_count"));
+        payload.set(skillAgent ? "results" : "observations", rows);
         if (count < total) payload.putObject("batch").put("id", request.key())
                 .put("offset", offset).put("count", count).put("total", total);
         if (JSON.writeValueAsBytes(payload).length > client.maxRequestBytes()) {
@@ -139,8 +164,8 @@ final class EvaluationBatch {
             publish(offset, split, width, left);
             return publish(offset + split, count - split, width, right);
         }
-        if (!JUDGED.valid(payload)) throw fail(422, "EVALUATION_INVALID_ANSWER");
-        String id = post("/v1/experiments/judged", payload,
+        if (!skillAgent && !JUDGED.valid(payload)) throw fail(422, "EVALUATION_INVALID_ANSWER");
+        String id = post(skillAgent ? "/v1/checks/results" : "/v1/experiments/judged", payload,
                 count == total ? request.key() : hash(request.key() + "/" + offset));
         if (count < total) parts.add(id);
         return id;
@@ -153,6 +178,10 @@ final class EvaluationBatch {
                 || (job.has("kind") ? !job.get("suite_id").equals(report.get("suite_id"))
                         : !report.path("suite_version_id").equals(job.get("suite_version_id")))
                 || !report.path("id").asText("").matches("[A-Za-z0-9_-]{1,64}"))
+            throw fail(409, "EVALUATION_RESULT_UNKNOWN");
+        if (skillAgent && (!job.path("revision").equals(report.path("revision"))
+                || !job.path("application_id").equals(report.path("application_id"))
+                || !job.path("kind").equals(report.path("runner"))))
             throw fail(409, "EVALUATION_RESULT_UNKNOWN");
         return report.get("id").asText();
     }

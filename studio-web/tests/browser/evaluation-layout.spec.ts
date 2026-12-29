@@ -8,7 +8,7 @@ const longId = 'afterSalesTicketLookupWithMissingOrderReferenceAndStatusHistory'
 const suiteName = '售后工单查询与状态跟踪 · ' + longId;
 const skillName = '工单流转与异常处理 · ' + longId;
 const skill = {
-  id: 'skill-orders', revision: 3, name: skillName, description: '离线模拟订单状态查询',
+  id: 'skill-orders', revision: 3, name: skillName, description: '核对订单状态查询',
   skill: {
     name: 'order-tracking', description: '查询订单进度',
     skill_markdown: '# 查询进度\n确认订单号并查询。', files: [],
@@ -27,7 +27,7 @@ const samples = {
   ],
   'skills/suites': [skill],
   'skills/runs': [{
-    id: 'run-orders', suite_id: skill.id, suite_revision:skill.revision, created_at:'2026-12-13T00:00:00Z', skill_name: skill.skill.name, release_gate:'pass', overall_score:0.96,
+    id: 'run-orders', runner:'legacy_simulation', suite_id: skill.id, suite_revision:skill.revision, created_at:'2026-12-13T00:00:00Z', skill_name: skill.skill.name, release_gate:'pass', overall_score:0.96,
     audit: { grade:'A', passed:true, line_count:2, estimated_tokens:14, overall_score:0.96,
       checks:[{id:'metadata', title:'元数据完整性', status:'pass', score:1, detail:'检查通过'}] },
   }],
@@ -147,9 +147,13 @@ for (const viewport of sizes) {
       await capture(page,'graders');
       await page.goto('/evaluations?mode=skills');
       await expect(page.getByRole('button',{name:'Skill 评测集',exact:true})).toContainText('工单流转与异常处理');
+      await expect(page.getByRole('button',{name:'静态体检'})).toBeVisible();
+      await expect(page.getByRole('button',{name:'运行离线评测'})).toHaveCount(0);
+      await expect(page.getByRole('button',{name:'从平台 Skills 导入评测'})).toBeVisible();
+      await page.getByText('历史模拟，仅供参考',{exact:true}).click();
       await expect(page.getByText('元数据完整性')).toBeVisible();
       await capture(page,'skill-audit');
-      await expect(page.getByRole('button',{name:'离线评测记录'})).toBeVisible();
+      await expect(page.getByRole('button',{name:'历史模拟记录'})).toBeVisible();
       await page.getByRole('button',{name:'编辑 Skill 与样例'}).click();
       await expect(page.getByRole('dialog')).toHaveCount(0);
       const dialog = page.locator('.evalc-skill-editor');

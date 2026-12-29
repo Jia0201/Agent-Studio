@@ -23,8 +23,8 @@ public record EvaluationConfiguration(
         url = EvaluationOrigin.validate(url, port);
         range("CONNECT_TIMEOUT_MS", connectTimeoutMs, 1, 3_600_000);
         range("PROXY_TIMEOUT_MS", proxyTimeoutMs, 1, 3_600_000);
-        // Deployments can tighten the transport limits up to the existing safety ceilings.
-        range("MAX_REQUEST_BYTES", maxRequestBytes, 1, 16 << 20);
+        // The shared request limit must also be accepted by the evaluation service's EvalSettings.
+        range("MAX_REQUEST_BYTES", maxRequestBytes, 4096, 16 << 20);
         range("MAX_RESPONSE_BYTES", maxResponseBytes, 1, 32 << 20);
         range("REPORT_BATCH_SIZE", reportBatchSize, 1, 512);
         range("MODEL_TIMEOUT_MS", modelTimeoutMs, 1000, 300_000);

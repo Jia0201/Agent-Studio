@@ -12,9 +12,10 @@ import {
 } from '@/features/agents/eval/client';
 
 const uuid = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
-type Version = {id: string; applicationVersionId?: string; applicationId?: string; version: number};
+type Version = {id: string; applicationVersionId?: string; applicationId?: string; version: number;
+  definition?: {members?: {skills?:{id:string;revision:string|number}[]}[]}};
 
-async function getVersions(applicationId: string, signal: AbortSignal) {
+export async function getVersions(applicationId: string, signal: AbortSignal) {
   const result = await api<{items: Version[]}>('/agent-applications/' + serviceId(applicationId) + '/versions', {signal});
   return result.items.map(v => ({...v, id: v.applicationVersionId ?? v.id}))
     .filter(v => uuid.test(v.id) && (!v.applicationId || v.applicationId === applicationId));

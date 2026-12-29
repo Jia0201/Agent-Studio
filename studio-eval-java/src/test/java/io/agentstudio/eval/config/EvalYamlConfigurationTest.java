@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.core.env.MapPropertySource;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -92,6 +93,18 @@ class EvalYamlConfigurationTest {
         assertEquals(12, config.database().readBatch());
         assertEquals(6201, config.clients().traceTimeoutMs());
         assertTrue(token.equals(config.platformToken()), "STUDIO_PLATFORM_TOKEN");
+    }
+
+    @Test
+    void requestLimitMatchesPlatformProxyBounds() {
+        String key = "STUDIO_EVAL_MAX_REQUEST_BYTES";
+        for (int bytes : List.of(4096, 16 << 20)) {
+            assertEquals(bytes, new EvalProperties(Map.of(key, Integer.toString(bytes))).maxRequestBytes());
+        }
+        for (int bytes : List.of(1, 4095, (16 << 20) + 1)) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> new EvalProperties(Map.of(key, Integer.toString(bytes))));
+        }
     }
 
     @Test

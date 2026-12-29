@@ -83,3 +83,23 @@ test('batch assembly accepts part references only', () => {
   assert.ok(!valid({...body,parts:[{id:'batch_1',passed:100}]}));
   assert.ok(!valid({...body,summary:{candidate_pass_rate:1}}));
 });
+
+test('Skill Agent jobs require explicit release pins and counts and reject client-supplied scores', () => {
+  const valid=check('skillAgentJob');
+  const job={kind:'skill_agent',suite_id:'sksuite-1',revision:3,application_id:randomUUID(),
+    candidate_version_id:randomUUID(),trials:1,threshold:0.75,confirmed_run_count:10000};
+  assert.ok(valid(job));
+  assert.ok(valid({...job,baseline_version_id:randomUUID(),judge_deployment_id:randomUUID()}));
+  for (const fields of [{revision:0},{threshold:1.1},{trials:0},{trials:6},{application_id:'other'},
+          {candidate_version_id:'draft'},{confirmed_run_count:0},{skill_markdown:'fake'},{results:[]},{assembly:{}}])
+    assert.ok(!valid({...job,...fields}));
+});
+
+test('Skill execution evidence cannot include tool arguments, mock flags or fabricated client verdicts', () => {
+  const valid=check('skillEvidence');
+  const row={run_id:'run-1',activation:'loaded',latency_ms:15,output:'已完成'};
+  assert.ok(valid(row));
+  assert.ok(valid({...row,tokens:17,activation:'unknown'}));
+  for(const fields of [{mock:true},{passed:true},{activation:'predicted'},{tokens:-1},{arguments:{}},{judge:{score:1}}])
+    assert.ok(!valid({...row,...fields}));
+});

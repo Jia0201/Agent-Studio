@@ -12,6 +12,7 @@ import com.sun.net.httpserver.HttpServer;
 
 import io.agentstudio.eval.bootstrap.EvalApplication;
 import io.agentstudio.eval.config.EvalProperties;
+import io.agentstudio.eval.context.EvalScope;
 import io.agentstudio.eval.engine.ExperimentEngine;
 import io.agentstudio.eval.engine.GraderEngine;
 import io.agentstudio.eval.engine.SkillEvalEngine;
@@ -19,8 +20,10 @@ import io.agentstudio.eval.engine.TelemetryEmitter;
 import io.agentstudio.eval.engine.TemplateCatalog;
 import io.agentstudio.eval.http.EvalHttpHandler;
 import io.agentstudio.eval.http.EvalServer;
+import io.agentstudio.eval.persistence.EvalOrm;
 import io.agentstudio.eval.persistence.EvalRepository;
 import io.agentstudio.eval.persistence.EvalSchemaInitializer;
+import io.agentstudio.eval.persistence.LegacySkillRunFixture;
 import io.agentstudio.eval.security.EvalAccessGuard;
 import io.agentstudio.eval.security.SecretScrubber;
 
@@ -183,7 +186,10 @@ class EvalSpringBootIntegrationTest {
     void gradersCatalogAndTemplateInstantiationWorkEndToEnd() throws Exception {
         TestResponse gradersResp = send("GET", "/v1/graders", null, Map.of());
         assertEquals(200, gradersResp.status());
-        assertTrue(JSON.readTree(gradersResp.body()).path("items").size() >= 14);
+        var graders = JSON.readTree(gradersResp.body()).path("items");
+        assertTrue(graders.size() >= 14);
+        assertTrue(graders.findValuesAsText("type").containsAll(
+                List.of("skill_static_audit", "skill_trigger_f1", "skill_ab_uplift")));
 
         TestResponse tplResp = send("GET", "/v1/templates", null, Map.of());
         assertEquals(200, tplResp.status());
@@ -484,8 +490,8 @@ class EvalSpringBootIntegrationTest {
     }
 
     @Test
-    void skillsEvalAuditTriggersAndAbUpliftWorkEndToEnd() throws Exception {
-        // 1) Audit a malicious skill containing hardcoded secret + path traversal -> must FAIL
+    void staticSkillAuditStillWorksWithoutCreatingAnyRun() throws Exception {
+        // Audit a malicious skill containing hardcoded secret + path traversal -> must FAIL
         ObjectNode badSkill = JSON.createObjectNode();
         badSkill.put("name", "leaky-skill");
         badSkill.put("description", "bad");
@@ -501,24 +507,78 @@ class EvalSpringBootIntegrationTest {
         assertFalse(badAudit.path("passed").asBoolean());
         assertEquals("D", badAudit.path("grade").asText());
 
-        // 2) Instantiate golden Skill template & execute full 3-stage Skill Eval Run
-        TestResponse inst =
-                send("POST", "/v1/templates/skill_trigger_and_uplift/instantiate", "{}", Map.of());
-        assertFalse(JSON.readTree(inst.body()).at("/suite/skill").has("skill_type"));
-        String skillSuiteId = JSON.readTree(inst.body()).path("suite").path("id").asText();
+        var inst = send("POST", "/v1/templates/skill_trigger_and_uplift/instantiate", "{}", Map.of());
+        assertEquals(201, inst.status());
+        var suite = JSON.readTree(inst.body()).path("suite");
+        assertFalse(suite.path("skill").has("skill_type"));
+        var audited = send("POST", "/v1/skills/audit", suite.get("skill").toString(), Map.of());
+        assertEquals(200, audited.status());
+        var audit = JSON.readTree(audited.body());
+        assertTrue(audit.path("passed").asBoolean());
+        assertEquals("A", audit.path("grade").asText());
+        assertFalse(audit.has("triggers"));
+        assertFalse(audit.has("benchmark"));
+        assertFalse(audit.has("release_gate"));
+        var list = send("GET", "/v1/skills/runs?suite_id=" + suite.get("id").asText(), null, Map.of());
+        assertEquals(200, list.status());
+        assertEquals(0, JSON.readTree(list.body()).get("items").size());
+    }
 
-        ObjectNode runReq = JSON.createObjectNode();
-        runReq.put("suite_id", skillSuiteId);
-        runReq.put("trials", 2);
-        TestResponse runResp = send("POST", "/v1/skills/runs", runReq.toString(), Map.of());
-        assertEquals(201, runResp.status());
-        JsonNode run = JSON.readTree(runResp.body());
-        assertTrue(run.path("audit").path("passed").asBoolean());
-        assertEquals("A", run.path("audit").path("grade").asText());
-        assertTrue(run.path("triggers").path("f1").asDouble() >= 0.8);
-        assertEquals("significant_uplift", run.path("benchmark").path("verdict").asText());
-        assertTrue(run.path("benchmark").path("score_delta").asDouble() > 0.1);
-        assertEquals("pass", run.path("release_gate").asText());
+    @Test
+    void retiredSkillRunSubmissionRejectsSuiteAndInlineRequestsWithoutWriting() throws Exception {
+        var headers = Map.of("X-Studio-Space-Id", "retired-skill");
+        var inst = send("POST", "/v1/templates/skill_trigger_and_uplift/instantiate", "{}", headers);
+        assertEquals(201, inst.status());
+        var suite = JSON.readTree(inst.body()).get("suite");
+        var request = JSON.createObjectNode().put("suite_id", suite.get("id").asText()).put("trials", 2);
+        for (String payload : List.of(request.toString(), suite.toString(), "{")) {
+            var response = send("POST", "/v1/skills/runs", payload, headers);
+            assertEquals(410, response.status());
+            assertEquals("EVALUATION_SKILL_SIMULATION_RETIRED", JSON.readTree(response.body()).path("code").asText());
+        }
+        var runs = send("GET", "/v1/skills/runs", null, headers);
+        assertEquals(200, runs.status());
+        assertEquals(0, JSON.readTree(runs.body()).get("items").size());
+    }
+
+    @Test
+    void historicalSkillReportsAreVersionedScopedAndCannotPassTheReleaseGate() throws Exception {
+        var orm = ctx.getBean(EvalOrm.class);
+        var repository = ctx.getBean(EvalRepository.class);
+        var scope = new EvalScope("history", "same-space", "member");
+        var headers = Map.of("X-Studio-Tenant-Id", scope.tenantId(), "X-Studio-Space-Id", scope.spaceId());
+        var record = JSON.createObjectNode().put("suite_id", "historical-suite").put("release_gate", "pass");
+        record.putObject("triggers").put("f1", 0.9);
+        record.putObject("benchmark").put("verdict", "significant_uplift").put("score_delta", 0.2);
+        for (int revision : List.of(1, 2)) {
+            LegacySkillRunFixture.insert(orm, scope,
+                    record.put("id", "historical-" + revision).put("suite_revision", revision));
+        }
+        var path = "/v1/skills/runs";
+        var list = send("GET", path + "?suite_id=historical-suite", null, headers);
+        assertEquals(200, list.status());
+        var rows = JSON.readTree(list.body()).get("items");
+        assertEquals(2, rows.size());
+        for (JsonNode row : rows) {
+            String id = row.get("id").asText();
+            assertEquals("historical-" + row.get("suite_revision").asInt(), id);
+            assertEquals("legacy_simulation", row.path("runner").asText());
+            assertEquals("review_required", row.path("release_gate").asText());
+            assertEquals(0.9, row.at("/triggers/f1").asDouble());
+            assertEquals("significant_uplift", row.at("/benchmark/verdict").asText());
+            assertEquals(0.2, row.at("/benchmark/score_delta").asDouble());
+            var detail = send("GET", path + "/" + id, null, headers);
+            assertEquals(200, detail.status());
+            assertEquals(row, JSON.readTree(detail.body()));
+            var stored = repository.getSkillRun(scope, id);
+            assertEquals("pass", stored.path("release_gate").asText());
+            assertFalse(stored.has("runner"));
+        }
+        var other = Map.of("X-Studio-Tenant-Id", scope.tenantId(), "X-Studio-Space-Id", "different-space");
+        assertEquals(404, send("GET", path + "/historical-1", null, other).status());
+        var outside = send("GET", path + "?suite_id=historical-suite", null, other);
+        assertEquals(200, outside.status());
+        assertEquals(0, JSON.readTree(outside.body()).get("items").size());
     }
 
     @Test

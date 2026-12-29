@@ -447,7 +447,9 @@ export interface SkillBenchmarkReport {
   }>;
 }
 
+/** Read-only history. Older records can predate the explicit runner field. */
 export interface SkillEvalRunRecord {
+  runner?: 'legacy_simulation';
   suite_revision?:number;
   id: string;
   suite_id?: string | null;
@@ -479,24 +481,6 @@ export function saveSkillEvalSuite(
 ) {
   return evalFetch<SkillEvalSuiteRecord>(id ? `/v1/skills/suites/${serviceId(id)}` : '/v1/skills/suites', {
     method: id ? 'PUT' : 'POST',
-    body: JSON.stringify(payload),
-  });
-}
-
-export function runSkillEval(payload: {
-  revision?:number;
-  suite_id?: string;
-  skill?: SkillDefinitionPayload;
-  trigger_queries?: SkillTriggerQueryItem[];
-  benchmark_cases?: SkillBenchmarkCaseItem[];
-  trials?: number;
-  run_audit?: boolean;
-  run_triggers?: boolean;
-  run_benchmark?: boolean;
-  emit_to_observability?: boolean;
-}) {
-  return evalFetch<SkillEvalRunRecord>('/v1/skills/runs', {
-    method: 'POST',
     body: JSON.stringify(payload),
   });
 }

@@ -174,14 +174,9 @@ public final class EvaluationAgent implements EvaluationRuntime {
         });
     }
 
-    @Override
-    public Experiment prepare(Accounts.Actor actor, JsonNode suite, JsonNode job) throws Exception {
-        requireGateway();
-        var plan = suite.path("evaluation_plan");
-        checkContent(plan);
-        checkContent(suite.path("cases"));
+    private Map<String, ConfigurationStore.Revision> releases(
+            Accounts.Actor actor, String application, JsonNode job) throws Exception {
         var pinned = new HashMap<String, ConfigurationStore.Revision>();
-        String application = RequestFields.uuid(suite.path("application_id").asText());
         for (String field : List.of("candidate_version_id", "baseline_version_id")) {
             if (!job.has(field)) continue;
             String id = job.get(field).asText();
@@ -192,6 +187,41 @@ public final class EvaluationAgent implements EvaluationRuntime {
             tests.execution.validate(actor.principal(), version);
             pinned.put(id, revision);
         }
+        return Map.copyOf(pinned);
+    }
+
+    @Override
+    public Experiment prepareSkill(Accounts.Actor actor, JsonNode suite, JsonNode job, String versionId)
+            throws Exception {
+        requireGateway();
+        EvaluationSkillTrial.validate(suite);
+        var pinned = releases(actor, RequestFields.uuid(job.path("application_id").asText()), job);
+        String candidate = job.path("candidate_version_id").asText();
+        String baseline = job.path("baseline_version_id").textValue();
+        var evidence = EvaluationSkillEvidence.bind(suite.path("skill"), versionId,
+                pinned.get(candidate).saved().path("definition"),
+                baseline == null ? null : pinned.get(baseline).saved().path("definition"));
+        var judge = suite.path("benchmark_cases").isEmpty() ? null
+                : role(actor, job.path("judge_deployment_id").asText(), false);
+        return new EvaluationSkillTrial(candidate, baseline, evidence, job.path("threshold").asDouble(),
+                (version, input, key) -> {
+                    current(actor);
+                    return EvaluationTarget.execute(tests.execution, actor, pinned.get(version), input, key,
+                            evaluation, (runId, before) -> {});
+                },
+                judge == null ? null : (context, key, conversation) -> {
+                    current(actor);
+                    return judge.run(context, key, conversation);
+                });
+    }
+
+    @Override
+    public Experiment prepare(Accounts.Actor actor, JsonNode suite, JsonNode job) throws Exception {
+        requireGateway();
+        var plan = suite.path("evaluation_plan");
+        checkContent(plan);
+        checkContent(suite.path("cases"));
+        var pinned = releases(actor, RequestFields.uuid(suite.path("application_id").asText()), job);
         var judge = role(actor, job.path("judge_deployment_id").asText(), false);
         return (version, sample, key, judgeConversationId) -> {
             var turns = JSON.createArrayNode();

@@ -25,6 +25,12 @@ public final class EvaluationChecks {
         this.skills = new EvaluationSkillRunner(skills);
     }
 
+    EvaluationRuntime.Experiment prepareSkill(Actor actor, JsonNode suite, JsonNode job, EvaluationRuntime runtime)
+            throws Exception {
+        String version = skills.verifyPublished(actor, suite.path("skill"));
+        return runtime.prepareSkill(actor, suite, job, version);
+    }
+
     EvaluationRuntime.Experiment prepare(Actor actor, JsonNode suite, String kind) {
         if ("knowledge".equals(kind)) {
             String source = suite.path("application_id").asText();

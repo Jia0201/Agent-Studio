@@ -44,7 +44,7 @@ import java.util.Map;
  * Defensive HTTP Router for studio-eval-java covering:
  * - Health & Readiness (/healthz, /readyz)
  * - Agent Evals (/v1/graders, /v1/templates, /v1/suites, /v1/datasets/from-traces, /v1/experiments, /v1/reviews)
- * - Skills Evals (/v1/skills/audit, /v1/skills/suites, /v1/skills/runs)
+ * - Skill audit, suites and legacy history (/v1/skills/audit, /v1/skills/suites, GET /v1/skills/runs)
  * - Legacy Studio Test Compat (/api/agent-applications/{id}/test-suites, /api/agent-test-suites, /api/agent-test-batches)
  *
  * Security guarantees:
@@ -386,19 +386,16 @@ public class EvalHttpHandler implements HttpHandler {
         }
         if ("GET".equals(method) && "/v1/skills/runs".equals(path)) {
             int limit = parseIntOr(query.get("limit"), 50);
-            sendItems(exchange, 200, repository.listSkillRuns(scope, query.get("suite_id"), limit));
+            sendItems(exchange, 200, skillEvalEngine.history(scope, query.get("suite_id"), limit));
             return;
         }
         if ("POST".equals(method) && "/v1/skills/runs".equals(path)) {
-            ObjectNode body = readJsonObject(exchange);
-            sendJson(exchange, 201, skillEvalEngine.executeSkillEvalRun(scope, body, runtimeSecrets));
-            return;
+            throw new EvalApiException(410, "EVALUATION_SKILL_SIMULATION_RETIRED",
+                    "Skill simulation is retired. Submit a Skill check through the platform.");
         }
         if ("GET".equals(method) && path.startsWith("/v1/skills/runs/")) {
             String runId = path.substring("/v1/skills/runs/".length());
-            ObjectNode r = repository.getSkillRun(scope, runId);
-            if (r == null) throw new EvalApiException(404, "Skill evaluation run not found");
-            sendJson(exchange, 200, r);
+            sendJson(exchange, 200, skillEvalEngine.historicalRun(scope, runId));
             return;
         }
 

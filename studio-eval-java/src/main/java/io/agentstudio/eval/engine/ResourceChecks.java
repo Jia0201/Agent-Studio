@@ -27,6 +27,8 @@ public final class ResourceChecks {
 
     public static ObjectNode save(EvalRepository repository, EvalScope scope, ObjectNode request,
             Collection<String> secrets) {
+        if ("skill_agent".equals(request.path("kind").asText()))
+            return SkillAgentReports.save(repository, scope, request, secrets);
         var results = request.remove("results");
         if (!CHECK.valid(request) || results == null || !results.isArray())
             throw new EvalApiException(400, "Invalid check report");

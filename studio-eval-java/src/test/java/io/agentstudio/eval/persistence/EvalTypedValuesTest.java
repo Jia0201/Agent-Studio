@@ -226,9 +226,7 @@ class EvalTypedValuesTest {
                 scalar(
                         "SELECT count(*) FROM studio_eval_value_node WHERE previous_root_id IS NOT"
                             + " NULL"));
-        var run =
-                repository.saveSkillRun(
-                        HERE, sample("demo").put("id", "r1").put("suite_id", id), NO_SECRETS);
+        var run = LegacySkillRunFixture.insert(orm, HERE, sample("demo").put("id", "r1").put("suite_id", id));
         assertEquals(run, repository.getSkillRun(HERE, "r1"));
         assertEquals(List.of(run), repository.listSkillRuns(HERE, id, 10));
         assertNull(repository.getSkillRun(OUTSIDE, "r1"));

@@ -67,6 +67,14 @@ function failureMessage(name: string, error: unknown) {
       return '离线实验只支持本地模拟或 Trace 回放。需要运行智能体时，请选择真实机评。';
     case 'INVALID_EVALUATION_FIELD':
       return '评测参数无效，请核对评测集、版本和运行次数。';
+    case 'EVALUATION_SKILL_SIMULATION_RETIRED':
+      return '旧版模拟已停用，请刷新后选择已发布的智能体运行。';
+    case 'EVALUATION_SKILL_BINDING_REQUIRED':
+      return '该智能体版本没有挂载所选 Skill 版本。';
+    case 'EVALUATION_SKILL_BASELINE_MISMATCH':
+      return '基线须来自同一智能体，除移除目标 Skill 外，其余运行配置须一致。';
+    case 'EVALUATION_SKILL_UNAVAILABLE':
+      return '当前空间的 Skill 服务不可用。';
     case 'EVALUATION_SKILL_VERSION_REQUIRED':
       return '请先导入已发布的 Skill 版本。';
     case 'EVALUATION_SKILL_VERSION_CHANGED':

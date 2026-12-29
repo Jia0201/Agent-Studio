@@ -33,7 +33,7 @@ public final class EvaluationApi {
     private static final Pattern TEMPLATE = Pattern.compile("/v1/templates/" + ID + "/instantiate");
     private static final Set<String> CREATE = Set.of(
             "/v1/suites", "/v1/suites/import", "/v1/datasets/from-traces", "/v1/experiments",
-            "/v1/knowledge/suites", "/v1/reviews", "/v1/skills/suites", "/v1/skills/runs", "/v1/skills/audit");
+            "/v1/knowledge/suites", "/v1/reviews", "/v1/skills/suites", "/v1/skills/audit");
     private static final Pattern PART = Pattern.compile("/v1/experiments/part-[a-f0-9-]{36}");
     private static final Pattern JOB = Pattern.compile("/v1/jobs/[a-f0-9-]{36}");
     private static final Pattern APPROVAL = Pattern.compile("/v1/approvals/[A-Za-z0-9_-]{1,64}");
@@ -132,6 +132,8 @@ public final class EvaluationApi {
                 || !uri.getRawPath().replace("%40", "@").replace("%3A", ":").equals(uri.getPath()))
             throw fail(400, "INVALID_EVALUATION_ROUTE");
         String path = uri.getPath().substring(PREFIX.length());
+        if ("POST".equals(method) && "/v1/skills/runs".equals(path))
+            throw fail(410, "EVALUATION_SKILL_SIMULATION_RETIRED");
         String query = uri.getRawQuery();
         if (query != null && (query.isEmpty() || query.length() > 512 || query.contains("&")))
             throw fail(400, "INVALID_EVALUATION_QUERY");
