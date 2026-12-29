@@ -4,7 +4,7 @@
 
 | 内容 | 入口 |
 |---|---|
-| 开源准备 | [2026-12-30 知识服务本地启动与专项复核](changes/2026-12-30-knowledge-startup.md) · [2026-12-29 开源前检查与发布条件](changes/2026-12-29-open-source-readiness.md) |
+| 开源准备 | [2026-12-30 观测服务权限与安装复核](changes/2026-12-30-observability-readiness.md) · [2026-12-30 知识服务本地启动与专项复核](changes/2026-12-30-knowledge-startup.md) · [2026-12-29 开源前检查与发布条件](changes/2026-12-29-open-source-readiness.md) |
 | 内置创建助手 | [2026-12-28 首页创建助手的任务设计和资源查询](changes/2026-12-28-builder-instructions.md) · [首页、卡片、Skill 和评测续聊、工具与统一观测](changes/2026-12-27-builder-conversation.md) · [2026-12-27 首页多轮草稿、团队提案与评测工具事件](changes/2026-12-27-builtin-agent-compatibility.md) · [2026-12-26 首页、Skill 与卡片的统一预注册](changes/2026-12-26-builtin-builder-preload.md) |
 | 模型网关 | [2026-12-26 本机预览端点授权](changes/2026-12-26-preview-model-endpoints.md) · [2026-12-26 内部模型调用、流量管理与迁移](changes/2026-12-26-model-gateway.md) |
 | 工具 | [2026-12-27 自定义工具、试运行和成员绑定](changes/2026-12-27-custom-tools.md) |
