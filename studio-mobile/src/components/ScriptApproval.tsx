@@ -30,9 +30,9 @@ export function ScriptApproval({client, run, ticket, fail}: {
       <strong>允许本次运行 {ticket.language} 脚本？</strong>
       <p>脚本在禁网沙箱运行，可以使用已授权的文件。</p>
       {code ? <pre style={{maxHeight:220,overflow:'auto'}}>{code}</pre> :
-        <button disabled={disabled} onClick={()=>void submit()}>查看代码</button>}
-      <button disabled={disabled} onClick={()=>void submit('reject')}>拒绝</button>
-      <button disabled={disabled || !code} onClick={()=>void submit('approve')}>同意本次执行</button>
+        <button type="button" disabled={disabled} onClick={()=>void submit()}>查看代码</button>}
+      <button type="button" disabled={disabled} onClick={()=>void submit('reject')}>拒绝</button>
+      <button type="button" disabled={disabled || !code} onClick={()=>void submit('approve')}>同意本次执行</button>
     </div>}
   </section>;
 }

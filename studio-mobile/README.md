@@ -7,7 +7,7 @@
 要求 Node.js >=22.12、pnpm 10.32.0。依赖和传递依赖已固定于 `pnpm-lock.yaml`。
 
 ```sh
-cd /Users/ahs/project/Agents/AI-Studio/project/studio-mobile
+cd studio-mobile
 pnpm install --frozen-lockfile
 pnpm typecheck
 pnpm test

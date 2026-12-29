@@ -91,9 +91,9 @@ export function ChannelFilePicker({draft, disabled}: Props) {
       {draft.accessFailed ? <button type="button" onClick={draft.prepare}>重新加载文件选项</button>
         : !draft.enabled ? <span role="status">正在读取…</span> : <>
         <button type="button" title={guidance} disabled={disabled}
-          onClick={() => { menu.current?.hidePopover(); input.current?.click(); }}>上传附件</button>
+          onClick={() => { menu.current?.hidePopover?.(); input.current?.click(); }}>上传附件</button>
         {!draft.files.length && <button type="button" disabled={disabled}
-          onClick={() => { menu.current?.hidePopover(); draft.generate(); }}>本轮生成文件</button>}
+          onClick={() => { menu.current?.hidePopover?.(); draft.generate(); }}>本轮生成文件</button>}
       </>}
     </div>
   </>;

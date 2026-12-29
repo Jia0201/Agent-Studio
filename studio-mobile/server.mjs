@@ -4,7 +4,7 @@ import { request as httpsRequest } from 'node:https';
 import { readFile, realpath } from 'node:fs/promises';
 import { dirname, extname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { entryHeaders } from './src/lib/entry-headers.ts';
+import { entryHeaders, parseStrictPath } from './src/lib/entry-headers.ts';
 import { allowedParentOrigins } from './src/lib/protocol.ts';
 import { serviceUnavailable } from './src/lib/feedback.ts';
 
@@ -34,16 +34,41 @@ const HOP_BY_HOP_REQUEST_HEADERS = [
   'cookie',
   'host',
   'connection',
+  'keep-alive',
+  'te',
+  'trailer',
+  'transfer-encoding',
+  'proxy-authenticate',
   'proxy-authorization',
   'proxy-connection',
   'upgrade',
+  'forwarded',
+  'x-forwarded-for',
+  'x-forwarded-host',
+  'x-forwarded-proto',
+  'x-real-ip',
 ];
 
 const HOP_BY_HOP_RESPONSE_HEADERS = [
   'set-cookie',
   'connection',
+  'keep-alive',
+  'proxy-authenticate',
+  'te',
+  'trailer',
   'transfer-encoding',
+  'upgrade',
 ];
+
+function stripHopByHop(headers, staticList) {
+  const connection = headers.connection;
+  const nominated = typeof connection === 'string'
+    ? connection.split(',').map((name) => name.trim().toLowerCase()).filter(Boolean)
+    : [];
+  for (const name of [...staticList, ...nominated]) {
+    delete headers[name];
+  }
+}
 
 const server = createServer((req, res) => {
   void policy(req, res, () => void handle(req, res));
@@ -51,19 +76,31 @@ const server = createServer((req, res) => {
 
 async function handle(req, res) {
   try {
-    const url = new URL(req.url, 'http://h5.invalid');
+    const parsed = parseStrictPath(req.url);
+    if (!parsed) {
+      res.writeHead(400);
+      res.end();
+      return;
+    }
+    const { pathname, search } = parsed;
 
-    if (url.pathname.startsWith('/api/mobile/')) {
+    if (pathname.startsWith('/api/mobile/')) {
+      const decoded = decodeURIComponent(pathname);
+      if (!decoded.startsWith('/api/mobile/')) {
+        res.writeHead(400);
+        res.end();
+        return;
+      }
       const headers = { ...req.headers };
-      for (const name of HOP_BY_HOP_REQUEST_HEADERS) delete headers[name];
+      stripHopByHop(headers, HOP_BY_HOP_REQUEST_HEADERS);
 
       const requester = target.protocol === 'https:' ? httpsRequest : httpRequest;
       const upstream = requester(
-        new URL(url.pathname + url.search, target),
+        new URL(pathname + search, target),
         { method: req.method, headers, timeout: 125_000 },
         (response) => {
           const outgoing = { ...response.headers };
-          for (const name of HOP_BY_HOP_RESPONSE_HEADERS) delete outgoing[name];
+          stripHopByHop(outgoing, HOP_BY_HOP_RESPONSE_HEADERS);
           const streaming = /^text\/event-stream(?:;|$)/i.test(outgoing['content-type'] ?? '');
           if (streaming) {
             outgoing['x-accel-buffering'] = 'no';
@@ -103,16 +140,16 @@ async function handle(req, res) {
     }
 
     const isEntry =
-      url.pathname === '/' ||
-      /^\/(?:e|preview)\/[0-9a-f-]{36}\/?$/i.test(url.pathname);
-    if (!isEntry && !/^\/assets\/[A-Za-z0-9_.-]+$/.test(url.pathname)) {
+      pathname === '/' ||
+      /^\/(?:e|preview)\/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\/?$/.test(pathname);
+    if (!isEntry && !/^\/assets\/[A-Za-z0-9_.-]+$/.test(pathname)) {
       res.writeHead(404);
       res.end();
       return;
     }
 
     const file = await realpath(
-      join(dist, isEntry ? 'index.html' : url.pathname.slice(1))
+      join(dist, isEntry ? 'index.html' : pathname.slice(1))
     );
     if (!file.startsWith(dist + sep)) {
       res.writeHead(404);

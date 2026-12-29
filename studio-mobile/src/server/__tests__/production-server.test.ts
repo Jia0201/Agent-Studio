@@ -1,4 +1,4 @@
-import {createServer} from 'node:http';
+import {createServer,request as httpRequest} from 'node:http';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {fileURLToPath} from 'node:url';
@@ -27,7 +27,16 @@ it('built H5 serves publication CSP and proxies only consumer APIs without Studi
  try {
   const port=await new Promise<string>((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error('H5 start timeout: '+errors)),10000);child.once('exit',()=>{clearTimeout(timer);reject(new Error('H5 process exited: '+errors));});child.stdout.on('data',b=>{const match=/listening on (\d+)/.exec(String(b));if(match){clearTimeout(timer);resolve(match[1]);}});});
   const base=`http://127.0.0.1:${port}`,page=await fetch(`${base}/e/${id}?parentOrigin=https://attacker.test`);
-  expect(page.status).toBe(200);expect(page.headers.get('content-security-policy')).toBe('frame-ancestors https://customer.example');expect(await page.text()).toContain('<div id="root">');
+  expect(page.status).toBe(200);
+  expect(page.headers.get('content-security-policy')).toContain('frame-ancestors https://customer.example');
+  expect(page.headers.get('content-security-policy')).toContain("default-src 'self'");
+  expect(await page.text()).toContain('<div id="root">');
+  expect((await fetch(`${base}/E/${id}`)).status).toBe(404);
+  const rawTraversalStatus=await new Promise<number>((resolve,reject)=>{
+   const req=httpRequest({hostname:'127.0.0.1',port:Number(port),path:'/api/mobile/%2e%2e/auth/me',method:'GET'},res=>{res.resume();resolve(res.statusCode??0);});
+   req.on('error',reject);req.end();
+  });
+  expect(rawTraversalStatus).toBe(400);
   const result=await fetch(base+'/api/mobile/experience-channel/sessions',{headers:{Cookie:'studio_session=must-not-forward',Authorization:'Bearer controlled-consumer',Origin:'http://h5.example'}});
   const events=await fetch(base+'/api/mobile/experience-channel/sessions/'+id+'/events?runId='+id+'&after=0',{headers:{Accept:'text/event-stream'}});
   expect(events.headers.get('x-accel-buffering')).toBe('no');

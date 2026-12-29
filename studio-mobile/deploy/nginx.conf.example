@@ -1,8 +1,11 @@
-# Run `pnpm build && pnpm start` behind this listener. The H5 server computes
-# frame-ancestors from each published experience; a global static header is wrong.
+# Run `pnpm build && pnpm start` behind a TLS-terminating reverse proxy.
+# The H5 server computes frame-ancestors from each published experience; a global static header is wrong.
 server {
-    listen 80;
+    listen 443 ssl http2;
     server_name mobile.example.com;
+    # Configure ssl_certificate / ssl_certificate_key and strong TLS 1.2+ ciphers here.
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    client_max_body_size 4m;
     # Do not add X-Frame-Options SAMEORIGIN or COOP same-origin: authorized
     # iframe/popup bootstrap intentionally spans the workbench and H5 origins.
     location / {

@@ -24,7 +24,7 @@ export function App(){const [epoch,setEpoch]=useState(0);return <ConnectionGate 
 function ConnectionGate({reconnect,retrying}:{reconnect:()=>void;retrying:boolean}){
   const [connection,setConnection]=useState<{client:ChannelClient;presentation:MobilePresentation;expiresAt:string;hostConnection?:HostConnection}|null>(null),[error,setError]=useState(''),[connecting,setConnecting]=useState(false);
   useEffect(()=>{
-    const path=window.location.pathname,external=/^\/e\/([0-9a-f-]{36})\/?$/i.exec(path),preview=/^\/preview\/([0-9a-f-]{36})\/?$/i.exec(path);
+    const path=window.location.pathname,external=/^\/e\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\/?$/.exec(path),preview=/^\/preview\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\/?$/.exec(path);
     const client=new ChannelClient(undefined,preview?'experience-preview':external?'experience':'preview-legacy');let closed=false,consumed=false,listener:((event:MessageEvent)=>void)|undefined;
     const connect=async()=>{try{
       if (external) {

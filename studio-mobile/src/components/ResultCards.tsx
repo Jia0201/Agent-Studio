@@ -1,5 +1,5 @@
 import { Component, type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
-import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
+import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
 import { isSessionFileUrl } from '@agent-studio/contracts/legacy/agent/sandbox';
 import remarkGfm from 'remark-gfm';
 import { artworkStyle, bindCardVisual, bindComponentStyles } from '@agent-studio/contracts/a2ui-visual';
@@ -22,16 +22,35 @@ import { basicCatalog as basicCatalogV09 } from '@a2ui/web_core/v0_9/basic_catal
 import {
   a2uiThemeCssVars,
   formatA2uiUserAction,
+  isSafeA2uiUrl,
   parseA2uiContent,
   type A2uiEnvelope,
 } from '@agent-studio/contracts/a2ui';
 import type { AgentRunView, ChannelClient } from '@/lib/channel';
 import '@/styles/a2ui.css';
 
-const filterSessionFileLinks = (url: string) => isSessionFileUrl(url) ? undefined : defaultUrlTransform(url);
+// 只允许明确的网页链接和页内锚点，模型图片不发起网络请求。
+export function safeMobileMarkdownUrl(url: string, key: string): string | undefined {
+  if (key !== 'href' || Array.from(url).some((char) => char.charCodeAt(0) <= 32 || char.charCodeAt(0) === 127)) {
+    return undefined;
+  }
+  const safe = defaultUrlTransform(url);
+  return /^(https?:\/\/|#[\w-])/i.test(safe) && !isSessionFileUrl(safe) ? safe : undefined;
+}
+
+const markdownComponents: Components = {
+  a: ({ href, children }) =>
+    href ? <a href={href} target="_blank" rel="noopener noreferrer">{children}</a> : <span>{children}</span>,
+  img: ({ alt }) => <span className="markdown-image-note">[图片：{alt || '已省略内嵌图片'}]</span>,
+};
 
 const Plain = ({ text }: { text: string }) => (
-  <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml urlTransform={filterSessionFileLinks}>
+  <ReactMarkdown
+    remarkPlugins={[remarkGfm]}
+    skipHtml
+    urlTransform={safeMobileMarkdownUrl}
+    components={markdownComponents}
+  >
     {text}
   </ReactMarkdown>
 );
@@ -60,6 +79,33 @@ type SurfaceHost = {
   styleRef?: ReturnType<typeof bindComponentStyles>;
 };
 type SurfaceState = { signature: string; surfaces: SurfaceHost[]; error: boolean };
+
+const MEDIA_COMPONENTS = new Set(['Image', 'Video', 'AudioPlayer']);
+const MEDIA_URL_FIELDS = ['url', 'posterUrl', 'iconUrl', 'src'] as const;
+
+function hasUnsafeMediaUrl(surface: SurfaceModel): boolean {
+  for (const component of surface.componentsModel.values) {
+    if (!MEDIA_COMPONENTS.has(component.type)) continue;
+    const props = component.properties as Record<string, unknown> | undefined;
+    for (const field of MEDIA_URL_FIELDS) {
+      const raw = props?.[field];
+      let resolved: string | null = null;
+      if (typeof raw === 'string') resolved = raw;
+      else if (raw && typeof raw === 'object') {
+        const record = raw as Record<string, unknown>;
+        const path = typeof record.path === 'string' ? record.path : typeof record['@path'] === 'string' ? record['@path'] : null;
+        if (path) {
+          const bound = surface.dataModel.get(path);
+          if (typeof bound === 'string') resolved = bound;
+        } else if (typeof record.literalString === 'string') {
+          resolved = record.literalString;
+        }
+      }
+      if (resolved !== null && !isSafeA2uiUrl(resolved)) return true;
+    }
+  }
+  return false;
+}
 
 export function A2uiMobileSurfaceBlock({
   messages,
@@ -100,7 +146,7 @@ export function A2uiMobileSurfaceBlock({
       injectBasicCatalogStyles();
       const errors = processor.processMessagesWithErrors(messages);
       const surfaces = Array.from(processor.getSurfaces().values());
-      const error = errors.length > 0 || (!pending && surfaces.some((surface) =>
+      const error = errors.length > 0 || surfaces.some(hasUnsafeMediaUrl) || (!pending && surfaces.some((surface) =>
         !surface.componentsModel.has(surface.rootId) ||
         surface.componentsModel.validateReferences({ rootId: surface.rootId }).length > 0
       ));

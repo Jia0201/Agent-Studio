@@ -8,11 +8,16 @@ import { A2UI_DEMO_PRESETS, A2UI_MAX_SURFACES, parseA2uiMessages } from '@agent-
 describe('consumer A2UI dynamic card presentation', () => {
   it('renders plain Markdown safely when A2UI is not used and escapes hostile HTML', () => {
     const html = renderToStaticMarkup(
-      <RunReply text={'订单金额 0，状态 false。<script>alert(1)</script>'} />
+      <RunReply text={'订单金额 0，状态 false。<script>alert(1)</script> ![跟踪](https://attacker.example/pixel.png) [查看](https://docs.example/order)'} />
     );
     expect(html).toContain('0');
     expect(html).toContain('false');
     expect(html).not.toContain('<script>');
+    expect(html).not.toContain('<img');
+    expect(html).not.toContain('attacker.example');
+    expect(html).toContain('[图片：跟踪]');
+    expect(html).toContain('target="_blank"');
+    expect(html).toContain('rel="noopener noreferrer"');
   });
 
   it('renders mixed Markdown and official @a2ui/react dynamic surface', () => {
