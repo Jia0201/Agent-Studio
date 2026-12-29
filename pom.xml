@@ -6,6 +6,13 @@
   <version>0.1.0</version>
   <packaging>pom</packaging>
   <name>Agent Studio Backend</name>
+  <licenses>
+    <license>
+      <name>Apache License, Version 2.0</name>
+      <url>https://www.apache.org/licenses/LICENSE-2.0</url>
+      <distribution>repo</distribution>
+    </license>
+  </licenses>
   <modules>
     <module>studio-contracts</module>
     <module>studio-model-gateway</module>
