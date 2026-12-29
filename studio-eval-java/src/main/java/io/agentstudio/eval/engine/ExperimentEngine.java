@@ -223,18 +223,10 @@ public class ExperimentEngine {
         boolean executionFailed = allTrials.stream()
                 .anyMatch(trial -> !"completed".equals(trial.at("/transcript/status").asText()));
         exp.put("status", executionFailed ? "failed" : "completed");
-        boolean reviewRequired = executionFailed || (platformJudged && allTrials.stream()
-                .anyMatch(trial -> trial.path("needs_review").asBoolean()
-                        || ("candidate".equals(trial.path("version_label").asText()) && !trial.path("passed").asBoolean())));
-        if (!baselineCaseStats.isEmpty()) {
-            var comparison = EvalMetrics.computeBaselineComparison(candidateCaseStats, baselineCaseStats);
-            if (reviewRequired) comparison.put("release_gate", "review_required");
-            exp.set("comparison", comparison);
-            exp.set("release_gate", comparison.get("release_gate"));
-        } else {
-            exp.putNull("comparison");
-            exp.put("release_gate", reviewRequired || failedCases > 0 ? "review_required" : "pass");
-        }
+        boolean reviewRequired = executionFailed
+                || (platformJudged && allTrials.stream().anyMatch(ExperimentEngine::judgedTrialNeedsReview));
+        if (baselineCaseStats.isEmpty()) exp.putNull("comparison");
+        applyReleaseGate(exp, candidateCaseStats, baselineCaseStats, reviewRequired);
 
         // Persist scrubbed experiment
         ObjectNode saved = repository.saveExperiment(scope, exp, secrets);
@@ -242,6 +234,24 @@ public class ExperimentEngine {
             telemetry.emitExperimentTelemetry(scope, saved, secrets);
         }
         return saved;
+    }
+
+    static boolean judgedTrialNeedsReview(JsonNode trial) {
+        return trial.path("needs_review").asBoolean()
+                || ("candidate".equals(trial.path("version_label").asText()) && !trial.path("passed").asBoolean());
+    }
+
+    static void applyReleaseGate(ObjectNode report, List<ObjectNode> candidate, List<ObjectNode> baseline,
+            boolean reviewRequired) {
+        if (baseline.isEmpty()) {
+            boolean failed = report.at("/summary/candidate_failed_cases").asInt() > 0;
+            report.put("release_gate", reviewRequired || failed ? "review_required" : "pass");
+            return;
+        }
+        var comparison = EvalMetrics.computeBaselineComparison(candidate, baseline);
+        if (reviewRequired) comparison.put("release_gate", "review_required");
+        report.set("comparison", comparison);
+        report.set("release_gate", comparison.get("release_gate"));
     }
 
     private void runVersion(

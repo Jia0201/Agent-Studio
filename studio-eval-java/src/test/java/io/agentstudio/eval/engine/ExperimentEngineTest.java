@@ -16,6 +16,8 @@ import io.agentstudio.eval.persistence.EvalSchemaInitializer;
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.util.List;
 import java.util.Map;
@@ -178,6 +180,51 @@ class ExperimentEngineTest {
         assertEquals(2, repository.getSuite(HERE, id).path("cases").size());
         parts.add(second.get("id"));
         assertThrows(EvalApiException.class, () -> experiments.assemble(HERE, assembly, List.of()));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            // Two other graders score 1.0. A judge gap of 0.045 changes a case score by 0.015.
+            "0.955, 1.0, 1.0, 0.955, false, pass",
+            "0.955, 1.0, 0.955, 1.0, false, review_required",
+            "1.0, 1.0, 1.0, 1.0, true, review_required",
+            "0.6, 0.6, 1.0, 1.0, false, review_required"
+    })
+    void releaseGateIsIndependentOfReportBatching(double candidate1, double baseline1,
+            double candidate2, double baseline2, boolean reviewBaseline, String expected) {
+        var payload = judgedRequest().put("baseline_version_id", "cccccccc-cccc-4ccc-8ccc-cccccccccccc");
+        var id = payload.get("suite_id").asText();
+        var suite = repository.getSuite(HERE, id);
+        var cases = suite.withArray("cases");
+        cases.add(((ObjectNode) cases.get(0)).deepCopy().put("id", "case-2").put("input", "第二题"));
+        payload.set("suite_version_id", repository.updateSuite(HERE, id, suite, 2, null, List.of()).get("version_id"));
+        var all = payload.putArray("observations");
+        var assembly = JSON.createObjectNode().put("id", UUID.randomUUID().toString());
+        var parts = assembly.putArray("parts");
+        for (int i = 0; i < 2; i++) {
+            var batch = payload.deepCopy();
+            batch.putObject("batch").put("id", assembly.get("id").asText()).put("offset", i).put("count", 1).put("total", 2);
+            var rows = batch.putArray("observations");
+            for (String side : List.of("candidate", "baseline")) {
+                boolean baseline = side.equals("baseline");
+                double score = baseline ? (i == 0 ? baseline1 : baseline2) : (i == 0 ? candidate1 : candidate2);
+                var row = (ObjectNode) fixtures.get("observation").deepCopy();
+                row.put("case_id", "case-" + (i + 1)).put("version_label", side);
+                ((ObjectNode) row.get("transcript")).put("run_id", "run-" + side + i);
+                var judge = (ObjectNode) row.get("judge");
+                judge.put("run_id", "judge-" + side + i).put("score", score);
+                if (score < 0.7) judge.put("label", "bad_case");
+                if (reviewBaseline && baseline && i == 0) judge.put("needs_review", true).put("label", "review_required");
+                rows.add(row);
+            }
+            all.addAll(rows);
+            parts.add(experiments.runJudgedExperiment(HERE, batch, List.of()).get("id"));
+        }
+        var whole = experiments.runJudgedExperiment(HERE, payload, List.of());
+        var joined = experiments.assemble(HERE, assembly, List.of());
+        assertEquals(expected, whole.path("release_gate").asText());
+        assertEquals(whole.path("release_gate"), joined.path("release_gate"));
+        assertEquals(whole.path("comparison"), joined.path("comparison"));
     }
 
     @Test

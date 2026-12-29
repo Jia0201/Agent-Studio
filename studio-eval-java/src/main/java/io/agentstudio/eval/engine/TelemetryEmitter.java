@@ -48,7 +48,16 @@ public class TelemetryEmitter implements AutoCloseable {
 
     @Override
     public void close() {
-        http.close();
+        // HttpClient implements AutoCloseable on JDK 21+, but we also target Java 17.
+        if ((Object) http instanceof AutoCloseable client) {
+            try {
+                client.close();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            } catch (Exception failed) {
+                LOG.warn("Failed to close evaluation telemetry client");
+            }
+        }
     }
 
     public String emitExperimentTelemetry(

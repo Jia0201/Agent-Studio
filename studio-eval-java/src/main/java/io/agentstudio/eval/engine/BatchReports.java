@@ -61,6 +61,8 @@ final class BatchReports {
             for (var row : part.path("trial_results")) {
                 require(runs.add(row.at("/transcript/run_id").asText()) && runs.add(row.path("judge_run_id").asText()));
                 for (var turn : row.at("/transcript/context_turns")) require(runs.add(turn.path("run_id").asText()));
+                // Only trial-level decisions carry over. Score deltas depend on the full suite.
+                review |= ExperimentEngine.judgedTrialNeedsReview(row);
             }
             for (var stat : part.path("case_stats")) {
                 ("candidate".equals(stat.path("version_label").asText()) ? candidate : baseline).add((ObjectNode) stat);
@@ -71,21 +73,16 @@ final class BatchReports {
             for (String key : AVERAGES)
                 summary.put(key, summary.path(key).asDouble() + stats.path(key).asDouble() * count);
             summary.put("total_cost_usd", summary.path("total_cost_usd").asDouble() + stats.path("total_cost_usd").asDouble());
-            review |= !"pass".equals(part.path("release_gate").asText());
             parts.addObject().put("id", id.asText()).put("offset", next).put("count", count)
                     .put("passed", stats.path("candidate_passed_cases").asInt());
             next += count;
         }
         require(next == total && total > 0 && candidate.size() == total);
         for (String key : AVERAGES) summary.put(key, EvalMetrics.round4(summary.path(key).asDouble() / total));
-        if (!baseline.isEmpty()) {
-            require(baseline.size() == total);
-            var comparison = EvalMetrics.computeBaselineComparison(candidate, baseline);
-            if (review) comparison.put("release_gate", "review_required");
-            report.set("comparison", comparison);
-        }
+        require(baseline.isEmpty() || baseline.size() == total);
+        ExperimentEngine.applyReleaseGate(report, candidate, baseline, review);
         report.put("id", "exp-" + UUID.randomUUID()).put("status", "completed")
-                .put("completed_at", Instant.now().toString()).put("release_gate", review ? "review_required" : "pass");
+                .put("completed_at", Instant.now().toString());
         report.putArray("case_stats");
         report.putArray("trial_results");
         return repository.saveExperiment(scope, report, secrets);
