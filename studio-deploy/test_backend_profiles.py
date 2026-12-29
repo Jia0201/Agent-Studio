@@ -185,6 +185,35 @@ class ProfilesTest(unittest.TestCase):
             for key in ("STUDIO_EVAL_DB_PASSWORD", "STUDIO_EVAL_AUTH_TOKEN_SHA256"):
                 self.assertNotIn(key, names)
 
+    def test_observability_settings_are_scoped_after_merging_sources(self):
+        proxy = {"STUDIO_OBS_PROXY_SECRET"}
+        turn = {"STUDIO_OBS_TURN_SECRET"}
+        roles = {
+            "observability": proxy | turn | {
+                "STUDIO_OBS_DB_URL", "STUDIO_OBS_DB_USER", "STUDIO_OBS_DB_PASSWORD",
+                "STUDIO_OBS_MYSQL_PASSWORD", "STUDIO_OBS_PRINCIPALS_FILE", "STUDIO_OBS_INGEST_TOKEN_SHA256",
+                "STUDIO_OBS_INGEST_TOKEN_PERMISSIONS", "STUDIO_OBS_CAPTURE_CONTENT", "STUDIO_OBS_REDACT_PII",
+            },
+            "platform": proxy | turn | {
+                "STUDIO_OBS_INGEST_FILE", "STUDIO_OBS_PROXY_ENABLED", "STUDIO_OBS_RUN_EXPORT_ENABLED",
+                "STUDIO_OBS_URL", "STUDIO_OBS_CONNECT_TIMEOUT_MS", "STUDIO_OBS_TIMEOUT_MS",
+                "STUDIO_OBS_MAX_RESPONSE_BYTES",
+            },
+            "eval": proxy | {"STUDIO_OBSERVABILITY_URL", "STUDIO_OBSERVABILITY_TOKEN"},
+            "runtime": {"STUDIO_OBS_DEBUG_REDACT_PII"},
+        }
+        unknown = {"STUDIO_OBS_OTHER_SECRET", "STUDIO_OBSERVABILITY_OTHER_TOKEN", "studio_obs_db_password"}
+        keys = unknown.union(*roles.values())
+        with tempfile.TemporaryDirectory() as temp:
+            private = Path(temp) / "shared.env"
+            private.write_text("".join(f"{key}={secrets.token_urlsafe(40)}\n" for key in keys))
+            inherited = {key: secrets.token_urlsafe(40) for key in keys}
+            for role in CONFIG:
+                for source, extra in ((private, {}), (None, inherited)):
+                    with self.subTest(role=role, file=source is not None):
+                        env = environment(role, "test", source, extra | {MODE: "off"})
+                        self.assertEqual(keys.intersection(env), roles.get(role, set()))
+
     def test_observability_has_no_platform_database_defaults(self):
         settings = environment("observability", "production", None, {})
         self.assertEqual(settings["STUDIO_OBS_BACKEND"], "mysql")

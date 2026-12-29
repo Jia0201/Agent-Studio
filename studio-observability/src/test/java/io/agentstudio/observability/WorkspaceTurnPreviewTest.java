@@ -44,6 +44,8 @@ class WorkspaceTurnPreviewTest extends IsolatedObservationDatabase {
         properties.add("studio.obs.proxy-secret", () -> PROXY);
         properties.add("studio.obs.turn-secret", () -> TURN);
         properties.add("studio.obs.ingest-token-sha256", () -> sha256Hex(TOKEN));
+        // Even an explicitly authorized reader must not see the workbench transcript.
+        properties.add("studio.obs.ingest-token-permissions", () -> "ingest,read");
     }
 
     @BeforeEach

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -22,6 +23,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -35,11 +39,16 @@ import org.springframework.web.context.WebApplicationContext;
         "studio.obs.verify-schema=true",
         "studio.obs.db.max-page-size=17",
         "studio.obs.db.max-search-scan=100",
-        "studio.obs.proxy-secret=0123456789abcdef0123456789abcdef0123456789abcdef",
-        "studio.obs.ingest-token-sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        "studio.obs.proxy-secret=0123456789abcdef0123456789abcdef0123456789abcdef"
 })
 class ObservabilitySecurityTest extends IsolatedObservationDatabase {
     private static final String PROXY_SECRET = "0123456789abcdef0123456789abcdef0123456789abcdef";
+    private static final String COLLECTOR = UUID.randomUUID().toString();
+
+    @DynamicPropertySource
+    static void collector(DynamicPropertyRegistry properties) {
+        properties.add("studio.obs.ingest-token-sha256", () -> ScopeSecurityFilter.sha256Hex(COLLECTOR));
+    }
 
     @Autowired
     private WebApplicationContext wac;
@@ -57,6 +66,22 @@ class ObservabilitySecurityTest extends IsolatedObservationDatabase {
         this.mvc = MockMvcBuilders.webAppContextSetup(wac)
                 .addFilters(scopeSecurityFilter)
                 .build();
+    }
+
+    @Test
+    void defaultCollectorCanWriteOtlpJsonButCannotReadOrAdministerAlerts() throws Exception {
+        String bearer = "Bearer " + COLLECTOR;
+        mvc.perform(post("/v1/traces").header("Authorization", bearer)
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                            {"resourceSpans":[{"scopeSpans":[{"spans":[{
+                              "traceId":"0123456789abcdef0123456789abcdef","spanId":"1234567890abcdef",
+                              "name":"collector-test","startTimeUnixNano":"1000000","endTimeUnixNano":"2000000"
+                            }]}]}]}
+                            """))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.ingested.spans").value(1));
+        for (String path : List.of("/v1/agents", "/v1/calls", "/v1/traces", "/v1/alerts")) {
+            mvc.perform(get(path).header("Authorization", bearer)).andExpect(status().isForbidden());
+        }
     }
 
     private ResultActions tracePage(String query) throws Exception {

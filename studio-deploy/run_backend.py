@@ -140,6 +140,29 @@ def apply_knowledge_settings(target, inherited):
     target.update({key: inherited[key] for key in KNOWLEDGE_SETTINGS if key in inherited})
 
 
+# STUDIO_OBS_* contains both server settings and a few client-specific options.
+# Keep new keys private until a consumer is explicitly declared.
+OBSERVABILITY_SETTINGS = {
+    "observability": frozenset({
+        "HOST", "PORT", "BACKEND", "NODE_ID", "AUTO_INIT_SCHEMA", "VERIFY_SCHEMA",
+        "MYSQL_HOST", "MYSQL_PORT", "MYSQL_DATABASE", "MYSQL_TLS", "MYSQL_USER", "MYSQL_PASSWORD",
+        "DB_URL", "DB_USER", "DB_PASSWORD", "DB_POOL_SIZE", "DB_MIN_IDLE", "DB_CONNECTION_TIMEOUT_MS",
+        "DB_VALIDATION_TIMEOUT_MS", "DB_IDLE_TIMEOUT_MS", "DB_MAX_LIFETIME_MS", "DB_INIT_FAIL_TIMEOUT_MS",
+        "DB_LEAK_DETECTION_THRESHOLD_MS", "DB_STATEMENT_TIMEOUT_SECONDS", "DB_MAX_PAGE_SIZE",
+        "DB_INSERT_BATCH", "DB_MAX_SEARCH_SCAN", "PRINCIPALS_FILE", "PROXY_SECRET", "TURN_SECRET",
+        "INGEST_TOKEN_SHA256", "INGEST_TOKEN_TENANT", "INGEST_TOKEN_WORKSPACE", "INGEST_TOKEN_PERMISSIONS",
+        "CAPTURE_CONTENT", "REDACT_PII", "MAX_PAYLOAD_CHARS", "MAX_REQUEST_BYTES", "LATENCY_THRESHOLD_MS",
+        "TOKEN_SPIKE_THRESHOLD", "COST_SPIKE_USD", "TOOL_LOOP_THRESHOLD", "MAX_DEPTH_THRESHOLD",
+    }),
+    "platform": frozenset({
+        "URL", "PROXY_ENABLED", "PROXY_SECRET", "TURN_SECRET", "RUN_EXPORT_ENABLED", "INGEST_FILE",
+        "CONNECT_TIMEOUT_MS", "TIMEOUT_MS", "MAX_RESPONSE_BYTES",
+    }),
+    "eval": frozenset({"PROXY_SECRET"}),
+    "runtime": frozenset({"DEBUG_REDACT_PII"}),
+}
+
+
 EVALUATION_SETTINGS = {
     "platform": frozenset({
         "PORT", "MAX_REQUEST_BYTES", "PROXY_ENABLED", "URL", "SERVICE_TOKEN", "CONNECT_TIMEOUT_MS",
@@ -167,7 +190,12 @@ def _model_gateway_setting(service: str, key: str) -> bool:
     }
 
 
-def _evaluation_setting(service, key):
+def _service_setting(service: str, key: str) -> bool:
+    # A private env file may contain mixed-case names even on Windows.
+    if key.upper().startswith("STUDIO_OBS_"):
+        return key.removeprefix("STUDIO_OBS_") in OBSERVABILITY_SETTINGS.get(service, ())
+    if key.upper().startswith("STUDIO_OBSERVABILITY_"):
+        return service == "eval" and key in {"STUDIO_OBSERVABILITY_URL", "STUDIO_OBSERVABILITY_TOKEN"}
     if key.startswith("STUDIO_MODEL_GATEWAY_"):
         return _model_gateway_setting(service, key)
     if key.startswith("STUDIO_EVAL_"):
@@ -175,7 +203,6 @@ def _evaluation_setting(service, key):
     if service == "eval" and key.startswith(("STUDIO_", "BUILDER_", "AISTIO_")):
         return key.startswith("STUDIO_LOG_") or key in {
             "STUDIO_ENV", "STUDIO_SNOWFLAKE_NODE", "STUDIO_PLATFORM_URL", "STUDIO_PLATFORM_TOKEN",
-            "STUDIO_OBSERVABILITY_URL", "STUDIO_OBSERVABILITY_TOKEN", "STUDIO_OBS_PROXY_SECRET",
         }
     return True
 
@@ -210,7 +237,6 @@ def service_environment(service, values):
         if not key.startswith(("STUDIO_SESSION_SANDBOX_", "STUDIO_SKILL_SANDBOX_", "SKILL_SANDBOX_"))
         and (not key.startswith("STUDIO_KNOWLEDGE_")
              or service == "platform" and key in KNOWLEDGE_PLATFORM)
-        and (service in {"platform", "observability"} or key != "STUDIO_OBS_TURN_SECRET")
         and key != "STUDIO_SANDBOX_WORKSPACE_ROOT"
         and key != SCRIPT_CALLER_KEY and (service == "runtime" or key not in RUNTIME_PAIR)
         and (service == "platform" or key != "STUDIO_OFFICIAL_INTEGRATION_FILE")
@@ -218,7 +244,7 @@ def service_environment(service, values):
                                                  "STUDIO_RUNTIME_SECRETS_DIR"})
         and (service == "platform" or key != "STUDIO_PLATFORM_REDIS_FILE")
         and key not in {"STUDIO_PI_NODE", "STUDIO_PI_SDK_DIR"}
-        and key not in NATIVE_KEYS and key != "STUDIO_AGENT_NATIVE_TOOLS" and _evaluation_setting(service, key)
+        and key not in NATIVE_KEYS and key != "STUDIO_AGENT_NATIVE_TOOLS" and _service_setting(service, key)
     }
     if service not in {"platform", "runtime"}:
         return env

@@ -41,6 +41,13 @@ if [[ -f "${ENV_FILE}" ]]; then
   done < "${ENV_FILE}"
 fi
 
+# Apply the same observability boundary as run_backend.py after loading the profile.
+for key in "${!STUDIO_OBS_@}" "${!STUDIO_OBSERVABILITY_@}"; do
+  if [[ "$key" != STUDIO_OBS_DEBUG_REDACT_PII ]]; then
+    unset "$key"
+  fi
+done
+
 JAR="${MODULE_DIR}/target/studio-agent-java-0.1.0.jar"
 LIBS="${MODULE_DIR}/target/runtime-libs"
 if [[ ! -f "${JAR}" || ! -d "${LIBS}" ]]; then
@@ -49,4 +56,5 @@ if [[ ! -f "${JAR}" || ! -d "${LIBS}" ]]; then
 fi
 
 JAVA_BIN="${JAVA_HOME:+${JAVA_HOME}/bin/}java"
-exec "${JAVA_BIN}" -cp "${JAR}:${LIBS}/*" io.agentstudio.agent.runtime.gateway.AgentRuntimeMain "${ARGS[@]}"
+# Bash 3.2 treats an empty array as unset with nounset enabled.
+exec "${JAVA_BIN}" -cp "${JAR}:${LIBS}/*" io.agentstudio.agent.runtime.gateway.AgentRuntimeMain ${ARGS[@]+"${ARGS[@]}"}

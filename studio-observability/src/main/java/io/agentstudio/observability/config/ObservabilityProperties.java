@@ -33,7 +33,7 @@ public class ObservabilityProperties implements org.springframework.beans.factor
     private String ingestTokenSha256 = "";
     private String ingestTokenTenant = "local";
     private String ingestTokenWorkspace = "local";
-    private String ingestTokenPermissions = "ingest,read";
+    private String ingestTokenPermissions = "ingest";
     private double latencyThresholdMs = 15000.0;
     private int tokenSpikeThreshold = 25000;
     private double costSpikeUsd = 0.5;

@@ -62,7 +62,9 @@ class TurnSignatureTest {
 
     @Test
     void onlyWorkbenchSignedReadCanViewTurns() throws Exception {
-        var filter = new ScopeSecurityFilter(settings(TURN), new ObjectMapper());
+        var properties = settings(TURN);
+        properties.setIngestTokenPermissions("read");
+        var filter = new ScopeSecurityFilter(properties, new ObjectMapper());
         var workbench = signedRead(TURN);
         var response = new MockHttpServletResponse();
         filter.doFilter(workbench, response, (req, res) -> {
@@ -112,6 +114,7 @@ class TurnSignatureTest {
         request.addHeader("Authorization", "Bearer " + TOKEN);
         var response = new MockHttpServletResponse();
         filter.doFilter(request, response, (req, res) -> {
+            assertEquals(java.util.Set.of("ingest"), RequestScope.current().permissions());
             assertFalse(RequestScope.current().canReadTurns());
             assertTrue(TurnAccess.verifyIngest(properties, request, BODY));
             assertThrows(ResponseStatusException.class,

@@ -55,7 +55,7 @@ studio:
     ingest-token-sha256: "${STUDIO_OBS_INGEST_TOKEN_SHA256:}"
     ingest-token-tenant: "${STUDIO_OBS_INGEST_TOKEN_TENANT:local}"
     ingest-token-workspace: "${STUDIO_OBS_INGEST_TOKEN_WORKSPACE:local}"
-    ingest-token-permissions: "${STUDIO_OBS_INGEST_TOKEN_PERMISSIONS:ingest,read}"
+    ingest-token-permissions: "${STUDIO_OBS_INGEST_TOKEN_PERMISSIONS:ingest}"
     latency-threshold-ms: "${STUDIO_OBS_LATENCY_THRESHOLD_MS:15000.0}"
     token-spike-threshold: "${STUDIO_OBS_TOKEN_SPIKE_THRESHOLD:25000}"
     cost-spike-usd: "${STUDIO_OBS_COST_SPIKE_USD:0.5}"
