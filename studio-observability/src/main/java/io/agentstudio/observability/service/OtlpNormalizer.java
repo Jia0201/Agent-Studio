@@ -517,6 +517,10 @@ public class OtlpNormalizer {
         if (rawBytes == null || rawBytes.length == 0) {
             return Map.of();
         }
-        return objectMapper.readValue(rawBytes, new TypeReference<>() {});
+        try {
+            return objectMapper.readValue(rawBytes, new TypeReference<>() {});
+        } catch (tools.jackson.core.JacksonException invalid) {
+            throw new IllegalArgumentException("INVALID_JSON");
+        }
     }
 }

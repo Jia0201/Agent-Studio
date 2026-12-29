@@ -18,7 +18,9 @@ final class WorkspaceTools {
             "skills", "Skills 和已发布版本",
             "mcp", "MCP 配置和已发布连接",
             "models", "可配置的对话模型和兼容底座",
-            "prompts", "提示词模板");
+            "prompts", "提示词模板",
+            "cards", "已发布 A2UI 卡片，返回名称、类别和可挂载的 cardId",
+            "knowledge", "当前可挂载的知识库，返回名称、id 和 revision，不检索文档内容");
 
     private WorkspaceTools() {}
 

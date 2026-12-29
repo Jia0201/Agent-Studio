@@ -2,6 +2,7 @@ package io.agentstudio.agent.runtime.gateway;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import io.agentstudio.contracts.PrivateFiles;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -26,8 +27,7 @@ class GatewayPersistenceTest {
     }
 
     @Test void directRedisRequiresExplicitTestSettings(@TempDir Path temp) throws Exception {
-        var file = Files.createFile(temp.resolve("redis.json"),
-                PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+        var file = PrivateFiles.createFile(temp.resolve("redis.json"));
         var settings = SessionNode.JSON.createObjectNode().put("tls", false).put("port", 6379)
                 .put("host", "redis.example.invalid").put("prefix", "test").put("username", "test_role")
                 .put("password", UUID.randomUUID().toString()).put("keyBase64", new byte[32]);
@@ -44,17 +44,18 @@ class GatewayPersistenceTest {
 
     @Test void refusesMissingStoreAndInsecureTargets(@TempDir Path temp) throws Exception {
         assertThrows(IllegalArgumentException.class, () -> GatewayPersistence.open(Map.of()));
-        var file = Files.createFile(temp.resolve("private.json"),
-                PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+        var file = PrivateFiles.createFile(temp.resolve("private.json"));
         var settings = SessionNode.JSON.createObjectNode().put("tls", false).put("port", 6379)
                 .put("host", "redis.example.invalid").put("prefix", "test")
                 .put("password", UUID.randomUUID().toString()).put("keyBase64", "invalid");
         Files.writeString(file, settings.toString());
         var error = assertThrows(IllegalArgumentException.class, () -> new RedisWakeups(file.toString()));
         assertFalse(error.getMessage().contains(settings.path("password").textValue()));
-        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-r--r--"));
-        assertThrows(IllegalArgumentException.class, () -> new RedisWakeups(file.toString()));
-        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-------"));
+        if (file.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+            Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-r--r--"));
+            assertThrows(IllegalArgumentException.class, () -> new RedisWakeups(file.toString()));
+            Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-------"));
+        }
         Files.writeString(file, SessionNode.JSON.createObjectNode()
                 .put("username","reader").put("jdbcUrl","jdbc:mysql://other.invalid:3306/studio_runtime_test?sslMode=REQUIRED")
                 .put("workerId", 1).toString());

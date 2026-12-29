@@ -110,6 +110,7 @@ public final class StudioMcpToolClient implements AutoCloseable {
         });
         this.http =
                 HttpClient.newBuilder()
+                        .proxy(HttpClient.Builder.NO_PROXY)
                         .connectTimeout(Duration.ofMillis(RuntimeDefaults.number(
                                 env, "STUDIO_RUNTIME_MCP_CONNECT_TIMEOUT_MS", 1, 30_000)))
                         .followRedirects(HttpClient.Redirect.NEVER)

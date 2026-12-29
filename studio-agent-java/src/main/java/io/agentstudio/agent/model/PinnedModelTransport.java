@@ -28,6 +28,16 @@ final class PinnedModelTransport {
                 HttpTransportConfig.defaults());
     }
 
+    private static final OkHttpClient SHARED_CLIENT =
+            new OkHttpClient.Builder()
+                    .proxy(Proxy.NO_PROXY)
+                    .connectionPool(new okhttp3.ConnectionPool(0, 1, TimeUnit.SECONDS))
+                    .followRedirects(false)
+                    .followSslRedirects(false)
+                    .retryOnConnectionFailure(false)
+                    .addInterceptor(io.agentstudio.contracts.model.GatewayInterceptor.SHARED)
+                    .build();
+
     static OkHttpClient client(
             String endpoint, Set<String> approvedEndpoints, Duration timeout, Lookup lookup)
             throws UnknownHostException {
@@ -47,12 +57,7 @@ final class PinnedModelTransport {
         if (addresses.isEmpty()
                 || !controlled && addresses.stream().anyMatch(a -> !publicAddress(a)))
             throw new UnknownHostException("Non-public model endpoint rejected");
-        return new OkHttpClient.Builder()
-                .proxy(Proxy.NO_PROXY)
-                .followRedirects(false)
-                .followSslRedirects(false)
-                .retryOnConnectionFailure(false)
-                .addInterceptor(io.agentstudio.contracts.model.GatewayInterceptor.SHARED)
+        return SHARED_CLIENT.newBuilder()
                 .connectTimeout(Math.min(10000, timeout.toMillis()), TimeUnit.MILLISECONDS)
                 .readTimeout(timeout.toMillis(), TimeUnit.MILLISECONDS)
                 .writeTimeout(Math.min(30000, timeout.toMillis()), TimeUnit.MILLISECONDS)
@@ -80,6 +85,6 @@ final class PinnedModelTransport {
                     && !(first == 100 && second >= 64 && second <= 127)
                     && !(first == 198 && (second == 18 || second == 19));
         }
-        return b.length == 16 && (b[0] & 254) != 252;
+        return b.length == 16 && (b[0] & 0xe0) == 0x20;
     }
 }

@@ -165,7 +165,10 @@ def create_app():
             except BaseException:
                 # 发生中断或事件 ACK 失败，不假定用户脚本及其联网操作没有执行。
                 result = {"status": "unknown", "errorCode": "SANDBOX_EXECUTION_UNKNOWN"}
-                await call("finish", {"leaseEpoch": epoch, **result})
+                try:
+                    await asyncio.shield(asyncio.wait_for(call("finish", {"leaseEpoch": epoch, **result}), timeout=5))
+                except BaseException:
+                    pass
                 raise
             await call("finish", {"leaseEpoch": epoch, **result})
             return {"executionId": str(request.execution_id), **result}

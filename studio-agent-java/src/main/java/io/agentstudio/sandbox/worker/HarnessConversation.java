@@ -39,7 +39,7 @@ import reactor.core.publisher.Flux;
 final class HarnessConversation implements Conversation {
     private static final String USER = "studio";
     private final JsonFileAgentStateStore store;
-    private final HarnessAgent agent;
+    private final FixedTeamHarness harness;
     private final String slot;
     private final Duration timeout;
     private final Set<String> members;
@@ -63,15 +63,12 @@ final class HarnessConversation implements Conversation {
         store = new JsonFileAgentStateStore(workspace.resolve(".state"));
         timeout = rpc == null ? Duration.ofSeconds(30) : Duration.ofMinutes(30);
         var builder = HarnessAgent.builder()
-                .name("studio")
-                .workspace(workspace)
                 .model(model)
                 .stateStore(store)
                 .disableFilesystemTools()
                 .disableShellTool()
                 .disableWebTools()
                 .disableToolsConfig()
-                .disableDynamicSubagents()
                 .disableDefaultWorkspaceSkills()
                 .disableDynamicSkills()
                 .disableMemoryTools()
@@ -95,14 +92,10 @@ final class HarnessConversation implements Conversation {
             builder.disableCompaction();
         }
         if (rpc != null) builder.sysPrompt(rpc.prompt()).maxIters(rpc.maxIters()).maxRetries(1);
-        if (members.isEmpty()) {
-            builder.disableSubagents();
-        } else {
-            builder.fixedSubagents(rpc.team().members().stream()
-                    .map(member -> HarnessMember.entry(member, rpc, USER, slot)).toList());
-        }
         if (rpc != null && rpc.team().plan()) builder.enableTaskList();
-        agent = builder.build();
+        harness = new FixedTeamHarness(builder, workspace, "studio", members.isEmpty() ? List.of()
+                : rpc.team().members().stream().map(member -> HarnessMember.entry(member, rpc, USER, slot)).toList());
+        var agent = harness.agent();
         // Harness 2.0.5 registers this tool whenever the workspace supplies a message bus.
         agent.getToolkit().removeTool("wait_async_results");
         if (rpc != null) {
@@ -117,7 +110,7 @@ final class HarnessConversation implements Conversation {
                     agent.getToolkit().registerTool(new HarnessRpcModel.ProxyTool(tool, rpc));
                 }
             } catch (RuntimeException rejected) {
-                agent.close();
+                harness.close();
                 throw rejected;
             }
         }
@@ -129,7 +122,7 @@ final class HarnessConversation implements Conversation {
                 .put(AgentSpawnTool.CTX_FORCE_SYNC, true)
                 .put(AgentSpawnTool.CTX_FORCE_SYNC_TIMEOUT_SECONDS, 300).build();
         // Keep the subscriber attached while AgentScope delivers its cancellation signal.
-        var run = agent.prepareCall(List.of(new UserMessage(input)), context);
+        var run = harness.agent().prepareCall(List.of(new UserMessage(input)), context);
         var result = run.stream().single().toFuture();
         try {
             return result.get(timeout.toMillis(), TimeUnit.MILLISECONDS).getTextContent();
@@ -197,7 +190,7 @@ final class HarnessConversation implements Conversation {
 
     @Override
     public void close() {
-        agent.close();
+        harness.close();
     }
 
     void clearTurnState() {

@@ -19,5 +19,5 @@ WORKDIR /app
 COPY --from=build /workspace/studio-observability/target/studio-observability-0.1.0.jar /app/studio-observability.jar
 USER 10001
 EXPOSE 18116
-ENV STUDIO_ENV=production
+ENV STUDIO_ENV=production STUDIO_OBS_HOST=0.0.0.0
 ENTRYPOINT ["java", "-Djava.awt.headless=true", "-jar", "/app/studio-observability.jar"]

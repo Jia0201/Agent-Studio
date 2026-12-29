@@ -14,6 +14,9 @@ import io.agentscope.core.permission.*;
 import io.agentscope.core.state.InMemoryAgentStateStore;
 import io.agentscope.harness.agent.HarnessAgent;
 import io.agentscope.harness.agent.middleware.SubagentEntry;
+import io.agentscope.harness.agent.middleware.SubagentsMiddleware;
+import io.agentstudio.sandbox.worker.FixedTeamHarness;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.*;
@@ -94,6 +97,24 @@ class ExecutionMiddlewareTest {
         assertEquals(2, calls.get());
     }
 
+    @Test void fixedTeamExcludesWorkspaceAndBuiltInAgentsAndRejectsDuplicates() throws Exception {
+        Files.createDirectories(workspace.resolve("subagents"));
+        Files.writeString(workspace.resolve("subagents/untrusted.md"), "---\ndescription: Untrusted\n---\nUntrusted");
+        var member = new SubagentEntry("allowed", "Allowed", context -> { throw new AssertionError(); });
+        assertThrows(IllegalArgumentException.class, () ->
+                new FixedTeamHarness(HarnessAgent.builder(), workspace, "main", List.of(member, member)));
+        Script model = (messages, tools, options) -> text("ok");
+        var root = HarnessAgent.builder().model(model).stateStore(new InMemoryAgentStateStore())
+                .disableDefaultWorkspaceSkills().disableMemoryHooks();
+        try (var harness = new FixedTeamHarness(root, workspace, "main", List.of(member))) {
+            var registries = harness.agent().getDelegate().getMiddlewares().stream()
+                    .filter(SubagentsMiddleware.class::isInstance).map(SubagentsMiddleware.class::cast)
+                    .map(m -> m.getAgentManager().getAgentFactories().keySet()).toList();
+            assertEquals(List.of(Set.of("allowed")), registries);
+            assertFalse(harness.agent().getToolkit().getToolNames().contains("agent_generate"));
+        }
+    }
+
     @Test void officialHarnessLeaderDelegatesDiscussesAndReviewsRealMemberResults() throws Exception {
         var p = policy().put("mode","react").put("collaboration","teams");
         p.withArray("allowTargets").add("research").add("review").add("unused");
@@ -120,8 +141,8 @@ class ExecutionMiddlewareTest {
                 default -> { assertTrue(sent.contains("challenged")); yield text("audited"); }
             };
         };
-        var root = HarnessAgent.builder().name("main").model(new StrategyModel(delegate, p, 15000, null))
-                .workspace(workspace).stateStore(new InMemoryAgentStateStore()).sysPrompt("controlled")
+        var root = HarnessAgent.builder().model(new StrategyModel(delegate, p, 15000, null))
+                .stateStore(new InMemoryAgentStateStore()).sysPrompt("controlled")
                 .disableFilesystemTools().disableShellTool().disableMemoryTools().disableMemoryHooks()
                 .disableDefaultWorkspaceSkills()
                 .permissionContext(PermissionContextState.builder().mode(PermissionMode.BYPASS).build());
@@ -133,8 +154,8 @@ class ExecutionMiddlewareTest {
                 return ReActAgent.builder().name(key).sysPrompt(key).model(worker)
                         .middleware(new ExecutionMiddleware()).build();
             }));
-        root.fixedSubagents(members);
-        try (var agent = root.build()) {
+        try (var harness = new FixedTeamHarness(root, workspace, "main", members)) {
+            var agent = harness.agent();
             var ctx = RuntimeContext.builder().userId("fixture").sessionId("fixture")
                     .put("agentscope.subagent.force_sync", true).build();
             var events = agent.streamEvents(Msg.builder().role(MsgRole.USER).textContent("check").build(),ctx)

@@ -225,8 +225,8 @@
     </dependency>
     <dependency>
       <groupId>io.agentscope</groupId>
+      <!-- PinnedModelProvider is also registered in the standalone gateway's SPI. -->
       <artifactId>agentscope-extensions-model-openai</artifactId>
-      <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>com.google.adk</groupId>

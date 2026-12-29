@@ -49,6 +49,7 @@ public final class GatewayServer extends WebSocketServer implements AutoCloseabl
     private final CountDownLatch startup = new CountDownLatch(1);
     private final AtomicLong connections = new AtomicLong();
     private volatile boolean started;
+    private volatile Exception startupError;
     private final OkHttpClient http = new OkHttpClient.Builder().proxy(Proxy.NO_PROXY)
             .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
             .addNetworkInterceptor(chain -> {
@@ -78,6 +79,7 @@ public final class GatewayServer extends WebSocketServer implements AutoCloseabl
                 }, new ThreadPoolExecutor.AbortPolicy());
         workers.allowCoreThreadTimeOut(true);
         setDaemon(true);
+        setReuseAddr(true);
         setTcpNoDelay(true);
         setMaxPendingConnections(listener.backlog());
         start();
@@ -87,7 +89,7 @@ public final class GatewayServer extends WebSocketServer implements AutoCloseabl
             Thread.currentThread().interrupt();
         }
         close();
-        throw new IOException("Model gateway listener unavailable");
+        throw new IOException("Model gateway listener unavailable", startupError);
     }
 
     public int port() { return getPort(); }
@@ -147,7 +149,10 @@ public final class GatewayServer extends WebSocketServer implements AutoCloseabl
     }
 
     @Override public void onError(WebSocket socket, Exception error) {
-        if (!started) startup.countDown();
+        if (!started) {
+            startupError = error;
+            startup.countDown();
+        }
         if (socket != null) socket.close(1011);
     }
 

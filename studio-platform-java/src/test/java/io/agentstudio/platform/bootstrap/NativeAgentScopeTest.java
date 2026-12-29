@@ -20,7 +20,7 @@ import java.net.InetSocketAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.nio.file.attribute.PosixFilePermissions;
+import io.agentstudio.contracts.PrivateFiles;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -69,8 +69,7 @@ class NativeAgentScopeTest {
     }
 
     private void writePrivateFile(ObjectNode doc) throws Exception {
-        Path pending = Files.createTempFile(dir, "pending", ".json",
-                PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+        Path pending = PrivateFiles.temporaryFile(dir, "pending", ".json");
         Files.writeString(pending, doc.toString());
         Files.move(pending, Path.of(env.get(FILE)), StandardCopyOption.ATOMIC_MOVE,
                 StandardCopyOption.REPLACE_EXISTING);
@@ -140,7 +139,11 @@ class NativeAgentScopeTest {
     private void reject(String content) throws Exception {
         Files.writeString(Path.of(env.get(FILE)), content);
         var error = assertThrows(IllegalArgumentException.class, this::load);
-        assertEquals("Invalid platform configuration documents", error.getMessage());
+        assertNotNull(error.getMessage());
+        assertFalse(error.getMessage().isBlank());
+        assertFalse(error.getMessage().contains(principal));
+        assertFalse(error.getMessage().contains(managed.path("token").asText()));
+        assertFalse(error.getMessage().contains(managed.path("internalToken").asText()));
         assertNull(error.getCause());
     }
 

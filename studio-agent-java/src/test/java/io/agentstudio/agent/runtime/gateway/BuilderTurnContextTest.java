@@ -49,9 +49,10 @@ class BuilderTurnContextTest {
         WorkspaceTools.register(spec("studio-app", "agent-builder-workflow"), tools);
         assertTrue(tools.isEmpty());
         var selected = new RuntimeAgentSpec("agent", "tenant", "space", KEY, "assistant", "pinned",
-                "prompt", 32, null, List.of(), List.of(), Map.of(WorkspaceTools.FILE, "skills,mcp,prompts,models"), null);
+                "prompt", 32, null, List.of(), List.of(), Map.of(WorkspaceTools.FILE, "skills,mcp,prompts,models,cards,knowledge"), null);
         WorkspaceTools.register(selected, tools);
-        assertEquals(List.of("studio_list_skills", "studio_list_mcp", "studio_list_prompts", "studio_list_models"),
+        assertEquals(List.of("studio_list_skills", "studio_list_mcp", "studio_list_prompts", "studio_list_models",
+                        "studio_list_cards", "studio_list_knowledge"),
                 tools.stream().map(tool -> tool.name()).toList());
         for (var tool : tools) {
             assertTrue(WorkspaceTools.mounted(selected, tool.name()));

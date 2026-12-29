@@ -46,7 +46,7 @@ RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp -am \
 
 FROM eclipse-temurin:21.0.9_10-jre-jammy AS java-runtime
 COPY --chmod=0555 studio-agent-java/docker/entrypoint.sh /entrypoint
-RUN mkdir -p /data/workspaces /data/artifacts && chown -R 10001:10001 /data
+RUN mkdir -p /data/workspaces /data/artifacts /opt/studio/.local/logs/runtime && chown -R 10001:10001 /data /opt/studio/.local
 ENV BUILDER_WORKSPACE_ROOT=/data/workspaces BUILDER_JPA_DDL_AUTO=validate
 USER 10001:10001
 WORKDIR /opt/studio

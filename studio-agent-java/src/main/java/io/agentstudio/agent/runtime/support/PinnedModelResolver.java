@@ -252,13 +252,28 @@ public final class PinnedModelResolver {
             throw new IllegalArgumentException("Public model endpoints must use HTTPS");
         }
         for (InetAddress addr : InetAddress.getAllByName(host)) {
-            if (addr.isAnyLocalAddress()
-                    || addr.isLoopbackAddress()
-                    || addr.isLinkLocalAddress()
-                    || addr.isSiteLocalAddress()
-                    || addr.isMulticastAddress()) {
+            if (!isPublicAddress(addr)) {
                 throw new IllegalArgumentException("Private network model endpoint denied");
             }
         }
+    }
+
+    private static boolean isPublicAddress(InetAddress addr) {
+        if (addr.isAnyLocalAddress()
+                || addr.isLoopbackAddress()
+                || addr.isLinkLocalAddress()
+                || addr.isSiteLocalAddress()
+                || addr.isMulticastAddress()) {
+            return false;
+        }
+        byte[] b = addr.getAddress();
+        if (b.length == 4) {
+            int first = b[0] & 255, second = b[1] & 255;
+            return first != 0
+                    && first < 224
+                    && !(first == 100 && second >= 64 && second <= 127)
+                    && !(first == 198 && (second == 18 || second == 19));
+        }
+        return b.length == 16 && (b[0] & 0xe0) == 0x20;
     }
 }

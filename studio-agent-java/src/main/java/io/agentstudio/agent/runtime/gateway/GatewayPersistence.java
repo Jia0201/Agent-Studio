@@ -8,14 +8,13 @@ import io.agentstudio.agent.runtime.gateway.storage.RuntimeOrm;
 import io.agentstudio.agent.runtime.spi.RuntimeEvent;
 import io.agentstudio.agent.runtime.spi.RuntimeEventSink;
 import io.agentstudio.agent.runtime.spi.RuntimeKind;
+import io.agentstudio.contracts.PrivateFiles;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFileAttributes;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
@@ -141,10 +140,7 @@ final class GatewayPersistence implements RuntimeEventSink, AutoCloseable {
     static JsonNode config(String file, Set<String> fields) {
         try {
             var path = Path.of(file);
-            var attr = Files.readAttributes(path, PosixFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-            if (!attr.isRegularFile() || !attr.owner().getName().equals(System.getProperty("user.name"))
-                    || !attr.permissions().equals(PosixFilePermissions.fromString("rw-------")))
-                throw new IllegalArgumentException();
+            if (PrivateFiles.requireFile(path) > 16384) throw new IllegalArgumentException();
             try (var stream = Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS)) {
                 var data = stream.readNBytes(16385);
                 try {

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 
+import io.agentstudio.contracts.PrivateFiles;
 import io.agentstudio.platform.config.PlatformConfiguration;
 import io.agentstudio.platform.config.ServiceOrigins;
 import io.agentstudio.platform.execution.OfficialServiceClient;
@@ -46,7 +47,12 @@ final class NativeAgentScope {
         if (gateway == null)
             throw new IllegalArgumentException("Native integration requires a primary gateway");
         Path path = Path.of(file);
-        return new NativeAgentScope(config, gateway, principalTokens, path, read(path));
+        try {
+            return new NativeAgentScope(config, gateway, principalTokens, path, read(path));
+        } catch (com.fasterxml.jackson.core.JsonProcessingException malformed) {
+            // Jackson diagnostics can include raw credentials and private paths.
+            throw new IllegalArgumentException("Invalid native integration document");
+        }
     }
 
     private static JsonNode read(Path path) throws IOException {
@@ -65,11 +71,17 @@ final class NativeAgentScope {
      * settings, including origins and data-plane credentials, are pinned until restart. */
     private static String readBearer(Path path, UserPrincipal owner, JsonNode pinned, Set<String> reserved) {
         try {
-            var attrs = Files.readAttributes(path, PosixFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-            if (!attrs.isRegularFile() || !owner.equals(attrs.owner())
-                    || !Set.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE)
-                            .containsAll(attrs.permissions()))
-                throw new IllegalArgumentException();
+            if (path.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+                var attrs = Files.readAttributes(path, PosixFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+                if (!attrs.isRegularFile() || !owner.equals(attrs.owner())
+                        || !Set.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE)
+                                .containsAll(attrs.permissions()))
+                    throw new IllegalArgumentException();
+            } else {
+                PrivateFiles.requireFile(path);
+                if (!owner.equals(Files.getOwner(path, LinkOption.NOFOLLOW_LINKS)))
+                    throw new IllegalArgumentException();
+            }
             var next = read(path);
             String token = next.path("token").textValue();
             if (token == null || !token.matches("[!-~]{32,4096}") || reserved.contains(token)

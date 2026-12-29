@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
+import type { IncomingHttpHeaders } from 'node:http';
 import { posix } from 'node:path';
-import type { Plugin, ProxyOptions } from 'vite';
+import { loadEnv, type Plugin, type ProxyOptions } from 'vite';
 
 interface LocalIdentity {
   platformToken: string;
@@ -10,9 +11,13 @@ export interface DevBridgeConfig {
   compatibilityApi?: string;
   agentRuntimeApi: string;
   identity: LocalIdentity | null;
+  h5Url: string;
 }
 
-const LOOPBACK_ORIGIN = 'http://127.0.0.1:5180';
+const DEFAULT_WEB_ORIGIN = 'http://127.0.0.1:5180';
+const PLATFORM_ORIGIN = 'http://127.0.0.1:18100';
+const RUNTIME_ORIGIN = 'http://127.0.0.1:18108';
+const H5_URL = 'http://127.0.0.1:5181/';
 
 // Reject local artifacts before Vite serves a cached module or falls back to index.html.
 export function isLocalArtifact(url: string): boolean {
@@ -25,20 +30,32 @@ export function isLocalArtifact(url: string): boolean {
   }
 }
 
-export function resolveDevBridge(command: 'serve' | 'build'): DevBridgeConfig {
-  const compatibilityApi = process.env.STUDIO_COMPAT_API_URL;
-  if (compatibilityApi) {
-    const target = new URL(compatibilityApi);
-    if (
-      target.protocol !== 'http:' ||
-      target.hostname !== '127.0.0.1' ||
-      target.username ||
-      target.password ||
-      target.pathname !== '/'
-    ) {
-      throw new Error(
-        'Compatibility API must be an explicitly configured loopback HTTP origin'
-      );
+function loopbackOrigin(value: string, name: string): string {
+  const target = URL.parse(value);
+  if (!target || target.protocol !== 'http:' || target.hostname !== '127.0.0.1' ||
+      target.username || target.password || target.pathname !== '/' ||
+      target.search || target.hash || target.port === '0') {
+    throw new Error(name + ' must be a loopback HTTP origin, e.g. http://127.0.0.1:18100');
+  }
+  return target.origin;
+}
+
+export function resolveDevBridge(
+  command: 'serve' | 'build', mode: string, rootDir: string
+): DevBridgeConfig {
+  // Only development endpoints come from files. Identity opt-in stays process-only.
+  const env = command === 'serve'
+    ? loadEnv(mode, rootDir, ['STUDIO_COMPAT_API_URL', 'STUDIO_AGENT_RUNTIME_URL', 'VITE_STUDIO_H5_URL'])
+    : {};
+  const platform = env.STUDIO_COMPAT_API_URL ?? PLATFORM_ORIGIN;
+  const compatibilityApi = platform === '' ? undefined : loopbackOrigin(platform, 'STUDIO_COMPAT_API_URL');
+  const agentRuntimeApi = loopbackOrigin(env.STUDIO_AGENT_RUNTIME_URL ?? RUNTIME_ORIGIN, 'STUDIO_AGENT_RUNTIME_URL');
+  const h5Url = command === 'serve' ? env.VITE_STUDIO_H5_URL ?? H5_URL : process.env.VITE_STUDIO_H5_URL ?? '';
+  if (h5Url) {
+    const h5 = URL.parse(h5Url);
+    if (!h5 || !['http:', 'https:'].includes(h5.protocol) || h5.origin === DEFAULT_WEB_ORIGIN ||
+        h5.username || h5.password || h5.search || h5.hash) {
+      throw new Error('VITE_STUDIO_H5_URL must be a public H5 URL without credentials, query or fragment');
     }
   }
 
@@ -51,21 +68,15 @@ export function resolveDevBridge(command: 'serve' | 'build'): DevBridgeConfig {
         ) as LocalIdentity)
       : null;
 
-  const agentRuntimeApi =
-    process.env.STUDIO_AGENT_RUNTIME_URL || 'http://127.0.0.1:18108';
-  const runtimeTarget = new URL(agentRuntimeApi);
-  if (
-    runtimeTarget.protocol !== 'http:' ||
-    runtimeTarget.hostname !== '127.0.0.1' ||
-    runtimeTarget.username ||
-    runtimeTarget.password
-  ) {
-    throw new Error(
-      'Agent runtime API must be an explicitly configured loopback HTTP origin'
-    );
-  }
+  return { compatibilityApi, agentRuntimeApi, identity, h5Url };
+}
 
-  return { compatibilityApi, agentRuntimeApi, identity };
+export function isDevOriginAllowed(headers: IncomingHttpHeaders, localPort: number | undefined): boolean {
+  if (headers['sec-fetch-site'] === 'cross-site') return false;
+  if (headers.origin === undefined) return true;
+  // Use Vite's bound socket, never the caller's Host or forwarded headers.
+  if (!localPort) return false;
+  return headers.origin === new URL('http://127.0.0.1:' + localPort).origin;
 }
 
 export function createSameOriginGuardPlugin(
@@ -100,10 +111,9 @@ export function createSameOriginGuardPlugin(
         if (
           (req.url?.startsWith('/v2') ||
             req.url?.startsWith('/agent-runtime') ||
-            req.url?.startsWith('/api/observability/') ||
-            req.url?.startsWith('/api/eval/')) &&
-          (req.headers['sec-fetch-site'] === 'cross-site' ||
-            (req.headers.origin && req.headers.origin !== LOOPBACK_ORIGIN))
+            req.url?.startsWith('/api/') ||
+            req.url?.startsWith('/agent/chat_stream/')) &&
+          !isDevOriginAllowed(req.headers, req.socket.localPort)
         ) {
           res.statusCode = 403;
           res.end('Cross-origin request denied');
@@ -129,7 +139,8 @@ export function createDevProxy({
       rewrite: (path: string) => path.replace(/^\/agent-runtime/, ''),
     },
     '/v2': {
-      target: 'http://127.0.0.1:18100',
+      // Never send the controlled test token to an endpoint chosen in a local file.
+      target: identity ? PLATFORM_ORIGIN : compatibilityApi ?? PLATFORM_ORIGIN,
       timeout: 95_000,
       proxyTimeout: 90_000,
       configure(proxyServer) {

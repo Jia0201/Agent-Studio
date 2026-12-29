@@ -470,10 +470,11 @@ class IsolatedPythonTest {
                 offered.add(enabled);
                 prompts.add(body.toString());
                 var message = response.putArray("choices").addObject().putObject("message");
+                String stepCode = scripts > 1 ? CODE + "\n# step " + offered.size() : CODE;
                 if (useTool && offered.size() <= scripts)
                     message.putArray("tool_calls").addObject().put("id", "call" + offered.size()).put("type", "function")
                             .putObject("function").put("name", programName)
-                            .put("arguments", JSON.createObjectNode().put("code", CODE).toString());
+                            .put("arguments", JSON.createObjectNode().put("code", stepCode).toString());
                 else message.put("content", "finished");
             } else if (path.equals("/internal/agent-skills/python")) {
                 attempts.incrementAndGet();
@@ -496,8 +497,12 @@ class IsolatedPythonTest {
                     if (body.toString().contains(OWNER) || body.has("scriptContext")) errors.add("worker grant leak");
                     response.put("id", body.get("id").asText());
                     if (body.at("/value/toolCalls/0").isObject()) {
+                        String rawArgs = body.at("/value/toolCalls/0/argumentsJson").asText("");
+                        JsonNode argsNode = rawArgs.isBlank()
+                                ? JSON.createObjectNode().put("code", CODE)
+                                : JSON.readTree(rawArgs);
                         response.put("op", "tool").put("name", programName)
-                                .putObject("arguments").put("code", CODE);
+                                .set("arguments", argsNode);
                     } else if (body.at("/value/text").isTextual()) {
                         response.put("op", "done").put("output", "finished");
                     } else {

@@ -30,7 +30,7 @@ import java.util.UUID;
  * Defensive rule: all exported attributes are scrubbed via SecretScrubber; network errors never
  * fail an evaluation run or leak auth tokens.
  */
-public class TelemetryEmitter {
+public class TelemetryEmitter implements AutoCloseable {
     private static final Logger LOG = LoggerFactory.getLogger(TelemetryEmitter.class);
     private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -44,6 +44,11 @@ public class TelemetryEmitter {
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .connectTimeout(Duration.ofMillis(properties.clients().observabilityConnectTimeoutMs())).build();
         this.traceReader = new ObservationTraceReader(properties, http);
+    }
+
+    @Override
+    public void close() {
+        http.close();
     }
 
     public String emitExperimentTelemetry(

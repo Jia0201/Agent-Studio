@@ -1,10 +1,75 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { resolve, dirname, relative } from 'node:path';
-import { isLocalArtifact } from '../config/vite-dev-bridge.ts';
+import { createDevProxy, isDevOriginAllowed, isLocalArtifact, resolveDevBridge } from '../config/vite-dev-bridge.ts';
 
 const root = resolve(import.meta.dirname, '..');
+
+test('fresh workbench proxies local services, with development-only overrides', (t) => {
+  const dir = mkdtempSync(resolve(tmpdir(), 'studio web-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const key of ['STUDIO_COMPAT_API_URL', 'STUDIO_AGENT_RUNTIME_URL', 'VITE_STUDIO_H5_URL',
+    'STUDIO_ENABLE_CONTROLLED_ENTRY', 'STUDIO_LOCAL_IDENTITY_FILE']) {
+    const saved = process.env[key];
+    delete process.env[key];
+    t.after(() => {
+      if (saved === undefined) delete process.env[key];
+      else process.env[key] = saved;
+    });
+  }
+
+  const read = () => resolveDevBridge('serve', 'development', dir);
+  const initial = read();
+  const defaults = createDevProxy(initial);
+  for (const path of ['/api', '/agent/chat_stream', '/v2']) {
+    assert.equal(defaults[path].target, 'http://127.0.0.1:18100');
+  }
+  assert.equal(defaults['/agent-runtime'].target, 'http://127.0.0.1:18108');
+  assert.equal(initial.h5Url, 'http://127.0.0.1:5181/');
+  assert.equal(initial.identity, null);
+  writeFileSync(resolve(dir, '.env.development'), [
+    'STUDIO_COMPAT_API_URL=http://127.0.0.1:19000',
+    'STUDIO_AGENT_RUNTIME_URL=http://127.0.0.1:19008',
+    'VITE_STUDIO_H5_URL=http://127.0.0.1:19001/',
+    'STUDIO_ENABLE_CONTROLLED_ENTRY=true',
+    'STUDIO_LOCAL_IDENTITY_FILE=must-not-be-read',
+  ].join('\n'));
+  writeFileSync(resolve(dir, '.env.development.local'), 'STUDIO_COMPAT_API_URL=http://127.0.0.1:19002/');
+  const custom = read();
+  assert.equal(custom.identity, null);
+  assert.equal(custom.h5Url, 'http://127.0.0.1:19001/');
+  const proxy = createDevProxy(custom);
+  assert.equal(proxy['/v2'].target, 'http://127.0.0.1:19002');
+  assert.equal(proxy['/api'].target, proxy['/v2'].target);
+  assert.equal(proxy['/agent-runtime'].target, 'http://127.0.0.1:19008');
+  assert.equal(resolveDevBridge('build', 'development', dir).h5Url, '');
+  process.env.STUDIO_COMPAT_API_URL = '';
+  assert.equal(createDevProxy(read())['/api'], undefined);
+  for (const bad of ['https://example.invalid', 'http://127.0.0.1/path', 'http://u@127.0.0.1', 'http://127.0.0.1/?k=1']) {
+    process.env.STUDIO_COMPAT_API_URL = bad;
+    assert.throws(read, /STUDIO_COMPAT_API_URL/);
+  }
+  delete process.env.STUDIO_COMPAT_API_URL;
+  process.env.STUDIO_AGENT_RUNTIME_URL = 'http://localhost:18108';
+  assert.throws(read, /STUDIO_AGENT_RUNTIME_URL/);
+  delete process.env.STUDIO_AGENT_RUNTIME_URL;
+  process.env.VITE_STUDIO_H5_URL = 'http://127.0.0.1:5181/?ticket=bad';
+  assert.throws(read, /VITE_STUDIO_H5_URL/);
+});
+
+test('same-origin guard follows the actual Vite listening port, never request headers', () => {
+  const origin = 'http://127.0.0.1:5200';
+  assert.ok(isDevOriginAllowed({ origin: 'http://127.0.0.1:5180' }, 5180));
+  assert.ok(isDevOriginAllowed({ origin }, 5200));
+  assert.ok(isDevOriginAllowed({}, 5200));
+  assert.ok(!isDevOriginAllowed({ origin }, undefined));
+  assert.ok(!isDevOriginAllowed({ origin, 'sec-fetch-site': 'cross-site' }, 5200));
+  assert.ok(!isDevOriginAllowed({ origin, host: '127.0.0.1:5200', 'x-forwarded-port': '5200' }, 5180));
+  assert.ok(!isDevOriginAllowed({ origin: 'http://localhost:5200', host: 'localhost:5200' }, 5200));
+  assert.ok(!isDevOriginAllowed({ origin: 'http://127.0.0.1:5180' }, 5200));
+});
 
 test('local artifacts stay outside the dev server and public build inputs', () => {
   for (const url of [

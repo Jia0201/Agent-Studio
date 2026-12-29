@@ -38,8 +38,9 @@ class SchemaGuardTest(TestCase):
         db = main / "resources/db"
         self.assertTrue((db / "platform/schema.sql").is_file())
         self.assertTrue((db / "platform/verify.sql").is_file())
+        allowed_dirs = {db / "platform", db / "platform" / "skill-unification"}
         for script in db.rglob("*.sql"):
-            self.assertEqual(db / "platform", script.parent, script)
+            self.assertIn(script.parent, allowed_dirs, script)
             self.assertNotRegex(script.name, r"(?i)^v[0-9]+__")
         retired = (
             r"(?i)\bstudio_v[123]_|\bagent_studio_v[123](?:_|\b)"

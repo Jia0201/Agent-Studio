@@ -1,13 +1,12 @@
 package io.agentstudio.contracts.model;
 
+import io.agentstudio.contracts.PrivateFiles;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFileAttributes;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ServiceLoader;
 
 /** Server-to-server transport only. Neither the listener nor its identity comes from a model. */
@@ -37,11 +36,7 @@ public final class GatewayEndpoint {
         if (path == null) return value;
         try {
             var file = Path.of(path);
-            var attrs = Files.readAttributes(file, PosixFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-            if (value != null || !file.isAbsolute() || !attrs.isRegularFile() || attrs.size() > 514
-                    || !attrs.permissions().equals(PosixFilePermissions.fromString("rw-------"))
-                    || ((Number) Files.getAttribute(file, "unix:uid", LinkOption.NOFOLLOW_LINKS)).longValue()
-                            != new com.sun.security.auth.module.UnixSystem().getUid())
+            if (value != null || !file.isAbsolute() || PrivateFiles.requireFile(file) > 514)
                 throw new IOException();
             try (var input = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
                 return new String(input.readNBytes(515), StandardCharsets.US_ASCII).strip();

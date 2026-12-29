@@ -35,7 +35,13 @@ public class GlobalExceptionHandler {
         MethodArgumentTypeMismatchException.class,
         MissingServletRequestParameterException.class
     })
-    public ResponseEntity<Map<String, String>> handleValidation() {
+    public ResponseEntity<Map<String, String>> handleValidation(Exception ex) {
+        for (Throwable cur = ex; cur != null; cur = cur.getCause()) {
+            if (cur instanceof io.agentstudio.observability.security.ScopeSecurityFilter.PayloadTooLargeException) {
+                return ResponseEntity.status(413)
+                        .body(Map.of("detail", "REQUEST_TOO_LARGE"));
+            }
+        }
         return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).body(Map.of("detail", "INVALID_REQUEST"));
     }
 

@@ -150,8 +150,10 @@ public class EvalHttpHandler implements HttpHandler {
             sendItems(exchange, 200, templateCatalog.listTemplates());
             return;
         }
-        if ("POST".equals(method) && path.startsWith("/v1/templates/") && path.endsWith("/instantiate")) {
+        if ("POST".equals(method) && path.startsWith("/v1/templates/") && path.endsWith("/instantiate")
+                && path.length() > "/v1/templates/".length() + "/instantiate".length()) {
             String templateId = path.substring("/v1/templates/".length(), path.length() - "/instantiate".length());
+            if (templateId.contains("/")) throw new EvalApiException(404, "Endpoint not found");
             ObjectNode out =
                     templateCatalog.instantiate(
                             scope, templateId, query.get("application_id"), repository, runtimeSecrets);
@@ -401,9 +403,11 @@ public class EvalHttpHandler implements HttpHandler {
         }
 
         // --- Legacy Studio Platform Test Compat Routes (camelCase) ---
-        if ("GET".equals(method) && path.startsWith("/api/agent-applications/") && path.endsWith("/test-suites")) {
+        if ("GET".equals(method) && path.startsWith("/api/agent-applications/") && path.endsWith("/test-suites")
+                && path.length() > "/api/agent-applications/".length() + "/test-suites".length()) {
             String appId =
                     path.substring("/api/agent-applications/".length(), path.length() - "/test-suites".length());
+            if (appId.contains("/")) throw new EvalApiException(404, "Endpoint not found");
             List<ObjectNode> suites = repository.listSuites(scope, appId);
             ArrayNode items = JSON.createArrayNode();
             for (ObjectNode s : suites) items.add(EvalLegacyCompat.toLegacySuite(s));
@@ -510,12 +514,27 @@ public class EvalHttpHandler implements HttpHandler {
         String origin = header(exchange, "Origin");
         if (!properties.production()
                 && !accessGuard.hasServiceAuthentication()
-                && origin != null
-                && (origin.startsWith("http://127.0.0.1:") || origin.startsWith("http://localhost:"))) {
+                && isLoopbackOrigin(origin)) {
             resp.set("Access-Control-Allow-Origin", origin);
             resp.set("Vary", "Origin");
             resp.set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
             resp.set("Access-Control-Allow-Headers", "Content-Type, Authorization, Idempotency-Key, If-Match, X-Studio-Tenant-Id, X-Studio-Space-Id, X-Studio-User-Id");
+        }
+    }
+
+    private static boolean isLoopbackOrigin(String origin) {
+        if (origin == null || origin.isBlank()) return false;
+        try {
+            java.net.URI uri = java.net.URI.create(origin);
+            return "http".equals(uri.getScheme())
+                    && ("127.0.0.1".equals(uri.getHost()) || "localhost".equals(uri.getHost()))
+                    && uri.getPort() > 0 && uri.getPort() <= 65535
+                    && uri.getRawUserInfo() == null
+                    && (uri.getRawPath() == null || uri.getRawPath().isEmpty())
+                    && uri.getRawQuery() == null
+                    && uri.getRawFragment() == null;
+        } catch (IllegalArgumentException invalid) {
+            return false;
         }
     }
 

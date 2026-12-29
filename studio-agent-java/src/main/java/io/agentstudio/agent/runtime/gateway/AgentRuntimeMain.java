@@ -54,6 +54,7 @@ public final class AgentRuntimeMain {
             boolean piEnabled = config.enabledRuntimes().contains(RuntimeKind.PI);
             if ("required".equals(mode) || "execution".equals(mode)) {
                 var node = new SessionNode(env, config.host());
+                pending.push(node);
                 var accessProxy = new SessionPermissions(modelResolver, mcp, config.allowedEndpoints(), node);
                 var pi = piEnabled && "execution".equals(mode) ? PiNativeWorker.configured(env, launcher) : null;
                 if (pi != null) pending.push(pi);

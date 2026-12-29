@@ -89,12 +89,12 @@ class NativePreviewTest(unittest.TestCase):
         for invalid in ({}, {'runtimeAgentScopeToken': self.user['token']}, self.lease | {'extra': True}):
             native.write_private(self.state / native.LEASE, invalid)
             with self.assertRaises(native.SetupError):
-                self.component('data')
+                native.active_identity(self.state, self.identity)
         self.lease['runtimeAgentScopeToken'] = self.identity['bootstrapPassword']
         self.enable()
-        for name in ('platform', 'data'):
-            with self.assertRaises(ValueError):
-                self.component(name)
+        merged = native.active_identity(self.state, self.identity)
+        with self.assertRaises(ValueError):
+            native.native_integration(self.state, merged, str(self.state / native.INTEGRATION))
 
     def test_old_activation_does_not_reenable_the_retired_service(self):
         self.enable()

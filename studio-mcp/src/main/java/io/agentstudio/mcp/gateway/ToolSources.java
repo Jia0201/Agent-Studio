@@ -46,7 +46,7 @@ public final class ToolSources {
     }
 
     public void approvals(Set<String> digests) {
-        http = new HttpToolAdapter(endpoints, digests, connectTimeout);
+        http.updateApprovals(digests);
     }
 
     int approvedHttpToolCount() {

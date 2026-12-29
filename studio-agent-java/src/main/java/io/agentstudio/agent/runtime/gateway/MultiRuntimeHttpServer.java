@@ -686,9 +686,18 @@ public final class MultiRuntimeHttpServer implements AutoCloseable {
 
     @Override
     public void close() {
-        if (eventSocket != null) eventSocket.close();
-        server.stop(1);
-        executor.shutdownNow();
-        registry.close();
+        try {
+            if (eventSocket != null) eventSocket.close();
+        } finally {
+            try {
+                server.stop(1);
+            } finally {
+                try {
+                    executor.shutdownNow();
+                } finally {
+                    registry.close();
+                }
+            }
+        }
     }
 }

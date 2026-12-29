@@ -2,13 +2,13 @@ package io.agentstudio.platform;
 
 import com.zaxxer.hikari.*;
 
+import io.agentstudio.contracts.PrivateFiles;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.identity.Passwords;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 import io.agentstudio.platform.persistence.Jdbc;
 
 import java.nio.file.*;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.util.*;
 
 /** Explicit isolated-test initializer. Never invoked by ordinary service startup. */
@@ -36,9 +36,9 @@ public final class InitializeAccounts {
             Path account = state.resolve("accounts.json");
             if (!Files.exists(account)) {
                 Path master = state.resolve("resource-key");
-                Files.createFile(master, PosixFilePermissions.asFileAttribute(
-                        PosixFilePermissions.fromString("rw-------")));
-                Files.writeString(master, Base64.getEncoder().encodeToString(Passwords.random(32)));
+                PrivateFiles.createFile(master);
+                Files.writeString(master, Base64.getEncoder().encodeToString(Passwords.random(32)),
+                        StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
                 write(
                         account,
                         Map.of(
@@ -68,9 +68,8 @@ public final class InitializeAccounts {
     }
 
     private static void write(Path path, Object value) throws Exception {
-        Files.createFile(
-                path,
-                PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
-        Files.writeString(path, ConfigurationStore.JSON.writeValueAsString(value));
+        PrivateFiles.createFile(path);
+        Files.writeString(path, ConfigurationStore.JSON.writeValueAsString(value),
+                StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
     }
 }

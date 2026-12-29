@@ -14,10 +14,24 @@ class SandboxRejected(RuntimeError):
     pass
 
 
+_NAT64_WELL_KNOWN = ipaddress.ip_network("64:ff9b::/96")
+_NAT64_LOCAL = ipaddress.ip_network("64:ff9b:1::/48")
+
+
+def _is_public_ip(address: str) -> bool:
+    ip = ipaddress.ip_address(address)
+    if (not ip.is_global or ip.is_multicast or ip.is_private or ip.is_loopback
+            or ip.is_link_local or ip.is_reserved or ip.is_unspecified):
+        return False
+    if isinstance(ip, ipaddress.IPv6Address) and (ip in _NAT64_WELL_KNOWN or ip in _NAT64_LOCAL):
+        return False
+    return True
+
+
 async def public_address(host):
     resolved = await asyncio.get_running_loop().getaddrinfo(host, 443, type=socket.SOCK_STREAM)
     addresses = [item[4][0] for item in resolved]
-    if not addresses or any(not ipaddress.ip_address(address).is_global for address in addresses):
+    if not addresses or any(not _is_public_ip(address) for address in addresses):
         raise SandboxRejected("EGRESS_DESTINATION_NOT_PUBLIC")
     return addresses[0]
 

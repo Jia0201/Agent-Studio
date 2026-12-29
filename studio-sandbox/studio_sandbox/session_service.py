@@ -191,7 +191,7 @@ class SessionService:
         finally:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
-            await asyncio.gather(*(self.close(slot) for slot in tuple(self.slots)))
+            await asyncio.gather(*(self.close(slot) for slot in tuple(self.slots)), return_exceptions=True)
 
     async def reap(self):
         while True:

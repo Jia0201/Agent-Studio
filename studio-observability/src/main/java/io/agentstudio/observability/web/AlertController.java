@@ -30,12 +30,13 @@ public class AlertController {
     public Map<String, Object> saveRule(
             @PathVariable("kind") String kind,
             @RequestBody Map<String, Object> body) {
-        if (!(body.get("expected_version") instanceof Number expectedNum)
+        if (!(body.get("expected_version") instanceof Integer expectedInt)
+                || expectedInt < 0 || expectedInt >= Integer.MAX_VALUE
                 || !(body.get("enabled") instanceof Boolean enabled)
                 || !(body.get("min_severity") instanceof String minSeverity)) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_REQUEST");
         }
-        return alertService.saveRule(kind, expectedNum.intValue(), enabled, minSeverity);
+        return alertService.saveRule(kind, expectedInt, enabled, minSeverity);
     }
 
     @GetMapping("")

@@ -598,12 +598,20 @@ public final class McpService extends HttpServlet implements AutoCloseable {
 
     @Override
     public void close() throws Exception {
-        for (var transport : transports.values()) transport.closeGracefully().block();
         try {
-            tomcat.stop();
-            tomcat.destroy();
+            for (var transport : transports.values()) {
+                try {
+                    transport.closeGracefully().block(java.time.Duration.ofSeconds(5));
+                } catch (RuntimeException ignored) {
+                }
+            }
         } finally {
-            if (gateway.ledger() != null) gateway.ledger().close();
+            try {
+                tomcat.stop();
+                tomcat.destroy();
+            } finally {
+                if (gateway.ledger() != null) gateway.ledger().close();
+            }
         }
     }
 }

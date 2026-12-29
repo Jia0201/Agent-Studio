@@ -194,6 +194,7 @@ class GVisorExecutor:
         gateway = ApprovedGateway(spec.network, report)
         name = f"studio-skill-{spec.execution_id}"
         container_id = None
+        cleanup_target = None
         process = None
         output = {"stdout": bytearray(), "stderr": bytearray()}
         total_output = 0
@@ -201,12 +202,14 @@ class GVisorExecutor:
         collect = isinstance(spec, ApprovedExecutionSpec) and spec.collect_artifacts
         with tempfile.TemporaryDirectory(prefix="studio-skill-package-") as directory:
             package_path = Path(directory).resolve() / "package"
-            envelope, snapshot = await asyncio.to_thread(self._stage_script, spec, package_path)
             attachments = package_path.parent / "attachments"
             try:
+                envelope, snapshot = await asyncio.to_thread(self._stage_script, spec, package_path)
+                cleanup_target = name
                 container_id = await self.command(*self.create_arguments(spec, package_path, name))
                 if not re.fullmatch(r"[a-f0-9]{64}", container_id):
                     raise SandboxRejected("SANDBOX_CONTAINER_ID_INVALID")
+                cleanup_target = container_id
                 if code_tool or collect or snapshot:
                     row = json.loads(await self.command("inspect", container_id, "--format", "{{json .}}"))
                     self.check_script_mounts(row, container_id, self.script_mounts(spec, package_path))
@@ -289,22 +292,33 @@ class GVisorExecutor:
                 return {"status": "timed_out", "errorCode": "SANDBOX_TIMEOUT",
                     "stdout": output["stdout"].decode(errors="replace"), "stderr": output["stderr"].decode(errors="replace")}
             finally:
-                for task in tasks:
-                    task.cancel()
-                if process is not None and process.returncode is None:
-                    process.kill()
-                    await process.wait()
-                if container_id and re.fullmatch(r"[a-f0-9]{64}", container_id):
-                    # 精确删除本任务创建的容器；不执行 prune，不清理共享目录。
-                    if await self.command("rm", "--force", container_id) != container_id:
-                        raise SandboxRejected("SANDBOX_CLEANUP_FAILED")
-                # 只恢复本任务临时包目录权限，以便 TemporaryDirectory 回收。
-                for path in package_path.rglob("*"):
-                    if path.is_dir():
-                        path.chmod(0o700)
-                package_path.chmod(0o700)
-                if attachments.exists():
-                    attachments.chmod(0o700)
+                try:
+                    for task in tasks:
+                        task.cancel()
+                    if tasks:
+                        await asyncio.gather(*tasks, return_exceptions=True)
+                    if process is not None and process.returncode is None:
+                        process.kill()
+                        await process.wait()
+                    if cleanup_target:
+                        # 精确删除本任务创建的容器；不执行 prune，不清理共享目录。
+                        try:
+                            removed = await self.command("rm", "--force", cleanup_target)
+                        except SandboxRejected:
+                            if container_id is not None:
+                                raise
+                        else:
+                            if container_id is not None and removed != container_id:
+                                raise SandboxRejected("SANDBOX_CLEANUP_FAILED")
+                finally:
+                    # 无论容器清理是否失败，都恢复本任务临时目录权限以便 TemporaryDirectory 回收。
+                    if package_path.exists():
+                        for path in package_path.rglob("*"):
+                            if path.is_dir():
+                                path.chmod(0o700)
+                        package_path.chmod(0o700)
+                    if attachments.exists():
+                        attachments.chmod(0o700)
 
 
 class LocalTestExecutor(GVisorExecutor):

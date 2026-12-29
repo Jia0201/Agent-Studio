@@ -156,15 +156,17 @@ class ArtifactTest(unittest.TestCase):
             harness = libs / f"agentscope-harness-{local_stack.AGENTSCOPE_VERSION}.jar"
             with zipfile.ZipFile(harness, "w") as jar:
                 jar.writestr("io/agentscope/harness/agent/HarnessAgent.class", b"")
+                jar.writestr("io/agentscope/harness/agent/HarnessAgent$Builder.class", b"")
             with self.assertRaisesRegex(SystemExit, "Core"):
                 local_stack.runtime_classpath(target, {})
             core = libs / f"agentscope-core-{local_stack.AGENTSCOPE_VERSION}.jar"
             with zipfile.ZipFile(core, "w") as jar:
                 jar.writestr("io/agentscope/core/agent/RuntimeContext.class", b"")
-            with self.assertRaisesRegex(SystemExit, "fixedSubagents"):
+            with self.assertRaisesRegex(SystemExit, "Invalid gateway or AgentScope"):
                 local_stack.runtime_classpath(target, {})
             with zipfile.ZipFile(harness, "a") as jar:
-                jar.writestr("io/agentscope/harness/agent/HarnessAgent$Builder.class", b"fixedSubagents")
+                jar.writestr("io/agentscope/harness/agent/middleware/SubagentsMiddleware.class", b"")
+                jar.writestr("io/agentscope/harness/agent/subagent/task/WorkspaceTaskRepository.class", b"")
             classpath = local_stack.runtime_classpath(target, {})
             pinned = [pathlib.Path(entry) for entry in classpath.split(os.pathsep)]
             self.assertTrue(pinned[0].name.endswith(main.name))

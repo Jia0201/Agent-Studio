@@ -18,6 +18,7 @@ RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp -pl studio-eval-java -am -Dm
 
 FROM eclipse-temurin:21.0.9_10-jre-jammy
 WORKDIR /opt/studio
+ENV STUDIO_ENV=production
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin studio
 COPY --from=build /workspace/studio-eval-java/target/studio-eval-java-*.jar /opt/studio/studio-eval.jar
 USER 10001:10001

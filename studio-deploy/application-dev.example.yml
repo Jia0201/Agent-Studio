@@ -1,0 +1,31 @@
+# 已有测试库用 dev init，空库用 dev init-new。只编辑生成的 .local/dev/application-dev.yml。
+# 密码和密钥保留单引号，内容里的单引号写两次。远程 MySQL 使用证书对应的域名和 sslMode=VERIFY_IDENTITY。
+platform:
+  jdbcUrl: 'jdbc:mysql://127.0.0.1:3306/agent_studio_test?sslMode=REQUIRED'
+  username: ''
+  password: ''
+  node: 1                 # 1 到 1023，同库同时写入的每台机器取不同值
+  resourceKey: ''         # 32 字节的 Base64。连接已有库时必须填该库原来的资源密钥
+  webPort: 5180
+  port: 18100
+  modelGatewayPort: 18118
+
+# 只看工作台时以下部分不用改。运行 Agent 对话时启用，填独立 MySQL 库和 Redis。
+runtime:
+  enabled: false
+  port: 18108
+  eventPort: 18208
+  jdbcUrl: 'jdbc:mysql://127.0.0.1:3306/studio_runtime_test?sslMode=REQUIRED'
+  username: ''
+  password: ''
+  workerId: 2
+  keyBase64: ''
+  pi: false               # 可选，需 Node.js 24.18.x 和 pi-native 依赖
+redis:
+  host: '127.0.0.1'
+  port: 6379
+  tls: false              # 远程 Redis 必须使用 TLS
+  username: ''            # 默认用户可留空
+  password: ''
+  prefix: 'studio_dev'
+  keyBase64: ''

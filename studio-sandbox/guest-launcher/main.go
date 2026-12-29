@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 type input struct {
@@ -126,7 +127,19 @@ func main() {
 	}
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
-	check(cmd.Run())
+	if err := cmd.Run(); err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			if status, ok := exitErr.Sys().(syscall.WaitStatus); ok && status.Signaled() {
+				os.Exit(128 + int(status.Signal()))
+			}
+			code := exitErr.ExitCode()
+			if code > 0 {
+				os.Exit(code)
+			}
+		}
+		os.Exit(126)
+	}
 	// Terminate a partial last line before the private framing protocol.
 	if job.Workspace != "" || job.Attachments != nil {
 		fmt.Println()

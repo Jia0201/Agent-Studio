@@ -16,6 +16,7 @@ import io.agentscope.core.permission.PermissionMode;
 import io.agentscope.core.state.InMemoryAgentStateStore;
 import io.agentscope.harness.agent.HarnessAgent;
 import io.agentscope.harness.agent.middleware.SubagentEntry;
+import io.agentstudio.sandbox.worker.FixedTeamHarness;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.*;
@@ -58,17 +59,18 @@ class CompiledStrategyTest {
                 return text("child answer");
             }
         };
-        var root = HarnessAgent.builder().name(policy.path("entryMemberKey").asText())
+        var root = HarnessAgent.builder()
                 .model(new StrategyModel(model,policy,policy.path("timeoutSeconds").asLong(120)*1000,null))
-                .workspace(workspace).stateStore(new InMemoryAgentStateStore()).sysPrompt("controlled")
+                .stateStore(new InMemoryAgentStateStore()).sysPrompt("controlled")
                 .maxIters(policy.path("maxIterations").asInt(8))
                 .disableFilesystemTools().disableShellTool().disableMemoryTools().disableMemoryHooks()
                 .disableDefaultWorkspaceSkills().permissionContext(PermissionContextState.builder()
-                        .mode(PermissionMode.BYPASS).build())
-                .fixedSubagents(List.of(new SubagentEntry(target, target, ctx -> ReActAgent.builder()
-                        .name(target).sysPrompt("controlled worker").model(delegate).build())));
+                        .mode(PermissionMode.BYPASS).build());
+        var members = List.of(new SubagentEntry(target, target, ctx -> ReActAgent.builder()
+                .name(target).sysPrompt("controlled worker").model(delegate).build()));
         ServiceLoader.load(MiddlewareBase.class).forEach(root::middleware);
-        try (var agent = root.build()) {
+        try (var harness = new FixedTeamHarness(root, workspace, policy.path("entryMemberKey").asText(), members)) {
+            var agent = harness.agent();
             var ctx = RuntimeContext.builder().userId("fixture").sessionId("fixture")
                     .put("agentscope.subagent.force_sync",true).build();
             var events = agent.streamEvents(Msg.builder().role(MsgRole.USER).textContent("check").build(),ctx)

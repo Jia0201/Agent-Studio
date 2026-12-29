@@ -2,12 +2,12 @@ package io.agentstudio.platform.models;
 
 import static io.agentstudio.platform.persistence.Jdbc.*;
 
+import io.agentstudio.contracts.PrivateFiles;
 import io.agentstudio.platform.commons.util.ContentDigests;
 
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.util.*;
 
 import javax.imageio.ImageIO;
@@ -17,10 +17,7 @@ final class ModelMediaFiles {
     static final int BUFFER = 64 * 1024;
 
     static Path temporary() throws IOException {
-        return Files.createTempFile(
-                "studio-model-media-",
-                ".tmp",
-                PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+        return PrivateFiles.temporaryFile(Path.of(System.getProperty("java.io.tmpdir")), "studio-model-media-", ".tmp");
     }
 
     static long copy(InputStream in, Path target, long max) throws IOException {

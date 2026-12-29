@@ -25,7 +25,7 @@ studio:
       pool-size: "${STUDIO_MCP_DB_POOL_SIZE:4}"
       min-idle: "${STUDIO_MCP_DB_MIN_IDLE:0}"
       connection-timeout-ms: "${STUDIO_MCP_DB_CONNECTION_TIMEOUT_MS:5000}"
-      validation-timeout-ms: "${STUDIO_MCP_DB_VALIDATION_TIMEOUT_MS:5000}"
+      validation-timeout-ms: "${STUDIO_MCP_DB_VALIDATION_TIMEOUT_MS:2000}"
       idle-timeout-ms: "${STUDIO_MCP_DB_IDLE_TIMEOUT_MS:300000}"
       max-lifetime-ms: "${STUDIO_MCP_DB_MAX_LIFETIME_MS:1800000}"
       initialization-fail-timeout-ms: "${STUDIO_MCP_DB_INIT_FAIL_TIMEOUT_MS:10000}"

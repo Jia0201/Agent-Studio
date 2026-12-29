@@ -43,6 +43,7 @@ public final class AgentScopeProxyEngine implements AgentRuntimeEngine {
         this.internalToken = internalToken == null ? "" : internalToken;
         this.http =
                 HttpClient.newBuilder()
+                        .proxy(HttpClient.Builder.NO_PROXY)
                         .connectTimeout(Duration.ofSeconds(5))
                         .followRedirects(HttpClient.Redirect.NEVER)
                         .build();

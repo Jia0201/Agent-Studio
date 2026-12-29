@@ -34,7 +34,8 @@ public final class ModelPinClient {
 
         synchronized HttpClient get(int connectMs) {
             if (client == null) {
-                client = HttpClient.newBuilder().connectTimeout(Duration.ofMillis(connectMs))
+                client = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY)
+                        .connectTimeout(Duration.ofMillis(connectMs))
                         .followRedirects(HttpClient.Redirect.NEVER).build();
             }
             return client;

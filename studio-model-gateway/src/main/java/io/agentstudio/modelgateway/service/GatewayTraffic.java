@@ -37,17 +37,27 @@ public final class GatewayTraffic implements ModelGateway {
         }
     }
 
-    public synchronized Snapshot settings(Commit commit) throws Exception {
-        rollWindow();
+    public Snapshot settings(Commit commit) throws Exception {
         if (commit != null) {
-            var saved = commit.save(active, minuteCalls);
-            current = Objects.requireNonNull(saved.current());
-            return saved.receipt();
+            synchronized (this) {
+                rollWindow();
+                var saved = commit.save(active, minuteCalls);
+                current = Objects.requireNonNull(saved.current());
+                return saved.receipt();
+            }
         }
-        var p = policy();
+        Policy p;
+        int currentActive;
+        long currentMinuteCalls;
+        synchronized (this) {
+            rollWindow();
+            p = policy();
+            currentActive = active;
+            currentMinuteCalls = minuteCalls;
+        }
         var totals = store.totals();
         return new Snapshot(p, new Metrics(totals.calls(), totals.failures(), totals.limited(),
-                totals.tokens(), totals.reported(), active, minuteCalls));
+                totals.tokens(), totals.reported(), currentActive, currentMinuteCalls));
     }
 
     public Policy admit() throws Exception {

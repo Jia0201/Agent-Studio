@@ -188,17 +188,16 @@ final class RedisWakeups implements AutoCloseable, RuntimeJournal.ContextCache {
 
     void start(Consumer<String> wake) {
         workers.execute(() -> {
-            long delayMs = initialBackoffMs;
+            long[] delayMs = {initialBackoffMs};
             while (!workers.isShutdown()) {
                 try (var client = new Jedis(sockets, config)) {
                     subscriber = client;
                     if (workers.isShutdown()) return;
-                    long[] resetDelay = {delayMs};
                     client.subscribe(new JedisPubSub() {
                         @Override public void onSubscribe(String name, int count) {
                             subscribed = true;
                             wake.accept(""); // Catch up active subscriptions once after a Redis reconnect.
-                            resetDelay[0] = initialBackoffMs;
+                            delayMs[0] = initialBackoffMs;
                         }
                         @Override public void onMessage(String name, String token) {
                             if (!name.equals(channel) || token.startsWith(publisher)) return;
@@ -207,14 +206,14 @@ final class RedisWakeups implements AutoCloseable, RuntimeJournal.ContextCache {
                             else if (token.length() == 64) wake.accept(token);
                         }
                     }, channel);
-                    delayMs = resetDelay[0];
                 } catch (RuntimeException lost) {
                     subscribed = false;
                     if (!workers.isShutdown()) {
+                        long waitMs = delayMs[0];
                         LOG.warn("runtime_redis_subscribe_retry type={} backoffMs={}",
-                                lost.getClass().getSimpleName(), delayMs);
-                        pause(delayMs);
-                        delayMs = Math.min(maxBackoffMs, delayMs * 2);
+                                lost.getClass().getSimpleName(), waitMs);
+                        pause(waitMs);
+                        delayMs[0] = Math.min(maxBackoffMs, waitMs * 2);
                     }
                 } finally {
                     subscribed = false;

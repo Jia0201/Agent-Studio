@@ -5,6 +5,7 @@ import static io.agentstudio.platform.persistence.Jdbc.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import io.agentstudio.contracts.PrivateFiles;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.identity.Passwords;
 import io.agentstudio.platform.persistence.ConfigurationStore;
@@ -33,11 +34,16 @@ final class GeneratedAssetSpool {
         Path requested = directory.toAbsolutePath().normalize();
         if (Files.isSymbolicLink(requested))
             throw new IOException("Generated directory must not be symlink");
-        Files.createDirectories(
-                requested,
-                PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+        if (requested.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+            var mode = PosixFilePermissions.fromString("rwx------");
+            Files.createDirectories(requested, PosixFilePermissions.asFileAttribute(mode));
+            Files.setPosixFilePermissions(requested, mode);
+        } else if (!Files.exists(requested, LinkOption.NOFOLLOW_LINKS)) {
+            Files.createDirectories(requested.getParent());
+            PrivateFiles.createDirectory(requested);
+        }
+        PrivateFiles.requireDirectory(requested);
         this.directory = requested.toRealPath();
-        Files.setPosixFilePermissions(this.directory, PosixFilePermissions.fromString("rwx------"));
     }
 
     String scope(Accounts.Actor a, String key) {
@@ -55,12 +61,7 @@ final class GeneratedAssetSpool {
         String key = id() + ".cipher";
         String original = json(Map.of("kind", source.kind(), "value", source.value()));
         byte[] encrypted = resources.encrypt(original, scope(a, key)).getBytes(StandardCharsets.UTF_8);
-        Path temp =
-                Files.createTempFile(
-                        directory,
-                        "pending-",
-                        ".part",
-                        PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+        Path temp = PrivateFiles.temporaryFile(directory, "pending-", ".part");
         try {
             try (var file = FileChannel.open(temp, StandardOpenOption.WRITE)) {
                 var buffer = ByteBuffer.wrap(encrypted);

@@ -1,0 +1,17 @@
+#!/bin/sh
+# Local development only. Keep the build independent from running preview services.
+set -eu
+cd "$(dirname "$0")"
+modules=studio-platform-java
+case "${1:-start}" in
+    start) modules="$modules,studio-agent-java" ;;
+    init|init-new|check|account|platform) ;;
+    *) echo "Usage: ./dev [init|init-new|check|account|platform|start]" >&2; exit 2 ;;
+esac
+build="$PWD/output/dev-build"
+echo "Building $modules with Maven Wrapper (first run downloads dependencies)..."
+./mvnw -q -ntp -pl "$modules" -am -Dmaven.test.skip=true "-Dstudio.build.directory=$build" package
+exec "${JAVA_HOME:+$JAVA_HOME/bin/}java" -Dfile.encoding=UTF-8 -Djdk.console=java.base \
+    -Dloader.main=io.agentstudio.platform.dev.StudioDev \
+    -cp "$build/studio-platform-java/studio-platform-java-0.1.0.jar" \
+    org.springframework.boot.loader.launch.PropertiesLauncher "${1:-start}"

@@ -5,9 +5,9 @@ import static io.agentstudio.agent.runtime.gateway.SessionNode.JSON;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.agentstudio.agent.runtime.spi.RuntimeKind;
+import io.agentstudio.contracts.PrivateFiles;
 import java.io.*;
 import java.nio.file.*;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.Map;
@@ -213,8 +213,7 @@ final class PiNativeWorker implements AutoCloseable {
     }
 
     private Worker launch(boolean prewarmed) throws IOException {
-        var home = Files.createTempDirectory("studio-pi-",
-                PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------"))).toRealPath();
+        var home = PrivateFiles.temporaryDirectory("studio-pi-").toRealPath();
         Worker worker = null;
         try {
             var command = new ProcessBuilder(node.toString(), "--permission", "--max-old-space-size=256",
@@ -223,6 +222,11 @@ final class PiNativeWorker implements AutoCloseable {
             command.environment().clear();
             command.environment().put("HOME", home.toString());
             command.environment().put("TMPDIR", home.toString());
+            if (java.io.File.separatorChar == '\\') {
+                command.environment().put("USERPROFILE", home.toString());
+                command.environment().put("TEMP", home.toString());
+                command.environment().put("TMP", home.toString());
+            }
             command.environment().put("PI_OFFLINE", "1");
             command.directory(home.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD);
             long launchedAt = System.nanoTime();

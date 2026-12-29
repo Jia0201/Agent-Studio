@@ -611,7 +611,9 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
         for (Session session : sessions.values()) {
             try { destroy(session.chat, session.owner); }
             catch (Unavailable e) { LOG.warn("{}", e.getMessage()); }
+            catch (IllegalArgumentException ignored) { }
         }
+        node.close();
     }
     private static String uuid() { return UUID.randomUUID().toString().replace("-", ""); }
 }

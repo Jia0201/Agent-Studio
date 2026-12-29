@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.agentstudio.contracts.PrivateFiles;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -32,8 +33,7 @@ class RedisConfigurationTest {
     }
 
     private Path write(String contents) throws IOException {
-        var path = Files.createTempFile(temp, "redis", ".json",
-                PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+        var path = PrivateFiles.temporaryFile(temp, "redis", ".json");
         return Files.writeString(path, contents);
     }
 
@@ -48,9 +48,11 @@ class RedisConfigurationTest {
     void requiresPrivateRegularFileAndNonAmbiguousDocument() throws Exception {
         var file = write(settings().toString());
         assertEquals("test_fixture", RedisConfiguration.read(file.toString()).prefix());
-        reject(Files.createSymbolicLink(temp.resolve("link"), file));
-        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-r--r--"));
-        reject(file);
+        if (file.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+            reject(Files.createSymbolicLink(temp.resolve("link"), file));
+            Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-r--r--"));
+            reject(file);
+        }
         reject(write(settings() + " {}"));
         reject(write("{\"host\":\"anything\"," + settings().toString().substring(1)));
         reject(write("x".repeat(17000)));

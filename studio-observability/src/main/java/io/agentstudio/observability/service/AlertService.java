@@ -361,7 +361,9 @@ public class AlertService {
 
             List<Map<String, Object>> matched = new ArrayList<>();
             Long cursor = beforeId;
-            while (matched.size() <= clamped) {
+            int scanned = 0;
+            final int maxScan = 2000;
+            while (matched.size() <= clamped && scanned < maxScan) {
                 LambdaQueryWrapper<ObsAlertNotificationRow> q = new LambdaQueryWrapper<ObsAlertNotificationRow>()
                         .eq(ObsAlertNotificationRow::getTenantId, scope.tenantId())
                         .eq(ObsAlertNotificationRow::getWorkspaceId, scope.workspaceId())
@@ -370,6 +372,7 @@ public class AlertService {
                 List<ObsAlertNotificationRow> batch = notifMapper
                         .selectPage(new Page<>(1, fetchSize, false), q).getRecords();
                 if (batch.isEmpty()) break;
+                scanned += batch.size();
 
                 List<Long> alertIds = batch.stream().map(ObsAlertNotificationRow::getAlertId).distinct().toList();
                 Map<Long, ObsAlertRow> alertsById = new HashMap<>();

@@ -201,11 +201,9 @@ def runtime_classpath(target, env):
             with zipfile.ZipFile(paths[index]) as jar:
                 jar.getinfo(entry)
                 if entry.endswith("/HarnessAgent.class"):
-                    builder = entry.removesuffix(".class") + "$Builder.class"
-                    if builder not in jar.namelist() or b"fixedSubagents" not in jar.read(builder):
-                        raise SystemExit("AgentScope Harness lacks the fixedSubagents project patch. "
-                                         "Install the patched upstream in the default Maven repository "
-                                         "and rebuild studio-agent-java. See studio-agent-java/README.md.")
+                    jar.getinfo(entry.removesuffix(".class") + "$Builder.class")
+                    jar.getinfo("io/agentscope/harness/agent/middleware/SubagentsMiddleware.class")
+                    jar.getinfo("io/agentscope/harness/agent/subagent/task/WorkspaceTaskRepository.class")
     except (OSError, zipfile.BadZipFile, KeyError):
         raise SystemExit("Invalid gateway or AgentScope JAR. Clean and rebuild studio-agent-java.") from None
     return os.pathsep.join(paths)

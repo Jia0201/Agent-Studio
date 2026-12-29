@@ -16,7 +16,7 @@ import okhttp3.OkHttpClient;
 import okhttp3.Request;
 
 /** Authenticated, bounded, single-attempt transport. No guest-supplied origins or headers. */
-final class SessionNode {
+final class SessionNode implements AutoCloseable {
     static final ObjectMapper JSON = new ObjectMapper()
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
             .enable(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY);
@@ -204,5 +204,12 @@ final class SessionNode {
             if (raw.length > limit) throw new IOException("Response too large");
             return JSON.readTree(raw);
         }
+    }
+
+    @Override
+    public void close() {
+        http.dispatcher().cancelAll();
+        http.connectionPool().evictAll();
+        http.dispatcher().executorService().shutdown();
     }
 }

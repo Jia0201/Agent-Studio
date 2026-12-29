@@ -21,6 +21,8 @@ export default defineConfig({
   },
   webServer: {
     env: {
+      // Keep intercepted fixtures independent of any locally running platform.
+      STUDIO_COMPAT_API_URL: '',
       VITE_STUDIO_H5_URL: 'http://127.0.0.1:5199/',
     },
     command: 'pnpm exec vite --port 5182',

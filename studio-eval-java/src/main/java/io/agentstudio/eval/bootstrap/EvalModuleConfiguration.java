@@ -83,7 +83,7 @@ public class EvalModuleConfiguration {
                 props.trustedIngressAddresses());
     }
 
-    @Bean
+    @Bean(destroyMethod = "close")
     public TelemetryEmitter evalTelemetryEmitter(EvalProperties props) {
         return new TelemetryEmitter(props);
     }

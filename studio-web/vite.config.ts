@@ -16,12 +16,14 @@ const contractsDir = normalizePath(fileURLToPath(new URL('../studio-contracts/ty
 
 // Local controlled-test bridge only. Credentials never enter the browser bundle.
 // Production serving requires the platform's account/channel identity integration.
-export default defineConfig(({ command }) => {
-  const bridge = resolveDevBridge(command);
+export default defineConfig(({ command, mode }) => {
+  const bridge = resolveDevBridge(command, mode, rootDir);
 
   return {
     root: rootDir,
     envDir: false,
+    envPrefix: [],
+    define: { 'import.meta.env.VITE_STUDIO_H5_URL': JSON.stringify(bridge.h5Url) },
     optimizeDeps: {
       exclude: ['@agent-studio/contracts'],
     },

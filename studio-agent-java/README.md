@@ -39,20 +39,20 @@
 
 ## 构建与运行
 
-使用 JDK 17 及以上和 Maven 3.9.11。首次构建先按[从源码构建](../docs/changes/2026-12-13-agentscope-2.0.5.md#从源码构建)应用组件锁中的补丁并安装上游依赖。上游和 Studio 共用默认 Maven 本地仓库。若提示缺少 fixedSubagents，请从已应用项目补丁的上游源码重新执行 install，再构建 Studio。
-
-项目补丁版和仓库发布版的 `agentscope-harness` 都标为 2.0.5。若团队测试编译时找不到 `fixedSubagents`，检查 Maven 实际解析的 JAR。可用 `javap -classpath "$HARNESS_JAR" 'io.agentscope.harness.agent.HarnessAgent$Builder'` 检查该方法。只检查版本号或入口类无法发现该差异。
+默认执行网关使用 JDK 17 及以上和仓库自带的 Maven Wrapper。首次构建时 Maven 自动下载官方 AgentScope 2.0.5，固定团队通过公开的 `SubagentsMiddleware` 注册。新电脑无需复制本地 Maven 仓库、单独安装补丁或下载上游源码。已有项目补丁版 2.0.5 的电脑也可直接构建。
 
 ```sh
-# 在 project/ 根目录运行
-./mvnw -pl studio-agent-java -am clean verify
+# 在 project/ 根目录运行。Windows PowerShell 使用 .\mvnw.cmd
+./mvnw -pl studio-agent-java -am "-Dmaven.test.skip=true" package
 ```
 
 成员的模型快照可分别设置采样参数、输出长度和文本输入上限，详见[成员模型参数](../studio-contracts/docs/internal-model-pin.md)。使用官方数据面插件时，需同时加载构建生成的 `target/extensions/jtokkit-1.1.0.jar`。执行网关在 `runtime-libs` 加载同一依赖。
 
-产物为 `studio-agent-java/target/studio-agent-java-0.1.0.jar`，需加载到官方 Service 数据面的 classpath；本 JAR 不提供独立替代 ReAct 的启动入口。完整受控栈的本地启动使用 `../studio-deploy` 中的脚本，并保持旧平台关闭。
+执行网关的主类为 `io.agentstudio.agent.runtime.gateway.AgentRuntimeMain`，运行时需同时加载 `studio-agent-java/target/studio-agent-java-0.1.0.jar` 和同目录下 `runtime-libs` 中的依赖。完整受控栈的本地启动使用 `../studio-deploy` 中的脚本。
 
 ### 历史 Managed 会话的原生服务
+
+仅在部署旧版 AgentScope Service 时，按[从源码构建](../docs/changes/2026-12-13-agentscope-2.0.5.md#从源码构建)应用组件锁中的补丁，并将网关 JAR 作为插件加载到官方数据面。
 
 新建会话统一走执行网关。以下配置仅适用于保留的官方 Managed Service 绑定。部署方可[手动配置专用身份](../studio-deploy/BACKENDS.md#手动配置)并预置每个所有者的命名空间授权。运行账号不能使用管理员身份。官方数据面与普通运行网关使用各自的模型回调授权。
 

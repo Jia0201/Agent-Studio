@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import io.agentstudio.contracts.PrivateFiles;
 import io.agentstudio.platform.commons.cache.SnapshotCipher;
 
 import org.apache.commons.pool2.impl.GenericObjectPoolConfig;
@@ -24,8 +25,6 @@ import java.net.Proxy;
 import java.net.Socket;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFileAttributes;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.Base64;
@@ -64,12 +63,7 @@ public final class RedisConfiguration {
     static RedisConfiguration read(String file, String profile, PlatformSettings settings) {
         try {
             var path = Path.of(file);
-            var attr = Files.readAttributes(path, PosixFileAttributes.class, NOFOLLOW_LINKS);
-            if (!attr.isRegularFile()
-                    || !attr.permissions().equals(PosixFilePermissions.fromString("rw-------"))
-                    || !attr.owner().getName().equals(System.getProperty("user.name"))
-                    || attr.size() > MAX_BYTES)
-                throw new IllegalArgumentException();
+            if (PrivateFiles.requireFile(path) > MAX_BYTES) throw new IllegalArgumentException();
             try (var stream = Files.newInputStream(path, NOFOLLOW_LINKS)) {
                 byte[] bytes = stream.readNBytes(MAX_BYTES + 1);
                 try {

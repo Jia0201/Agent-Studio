@@ -35,7 +35,7 @@ final class HttpToolAdapter {
     }
 
     private final Set<URI> endpoints;
-    private final Set<String> approvals;
+    private volatile Set<String> approvals;
     private final HttpClient http;
 
     HttpToolAdapter(Set<URI> endpoints, Set<String> approvedDigests) {
@@ -58,6 +58,10 @@ final class HttpToolAdapter {
                                     URI u, java.net.SocketAddress a, java.io.IOException e) {}
                         })
                 .build();
+    }
+
+    void updateApprovals(Set<String> digests) {
+        this.approvals = Set.copyOf(digests);
     }
 
     int approvalCount() {

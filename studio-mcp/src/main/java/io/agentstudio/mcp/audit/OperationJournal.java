@@ -150,12 +150,16 @@ public final class OperationJournal {
             completed.put("state", "completed");
             completed.put("completedAt", java.time.Instant.now().toString());
             completed.put("result", result);
-            writeNew(temporary, completed);
-            Files.move(
-                    temporary,
-                    path,
-                    StandardCopyOption.ATOMIC_MOVE,
-                    StandardCopyOption.REPLACE_EXISTING);
+            try {
+                writeNew(temporary, completed);
+                Files.move(
+                        temporary,
+                        path,
+                        StandardCopyOption.ATOMIC_MOVE,
+                        StandardCopyOption.REPLACE_EXISTING);
+            } finally {
+                Files.deleteIfExists(temporary);
+            }
             return ToolPayloads.redact(JSON.valueToTree(completed));
         } catch (McpFailure e) {
             throw e;
@@ -226,12 +230,16 @@ public final class OperationJournal {
             completed.put("state", "completed");
             completed.put("completedAt", java.time.Instant.now().toString());
             completed.put("result", result);
-            writeNew(temporary, completed);
-            Files.move(
-                    temporary,
-                    path,
-                    StandardCopyOption.ATOMIC_MOVE,
-                    StandardCopyOption.REPLACE_EXISTING);
+            try {
+                writeNew(temporary, completed);
+                Files.move(
+                        temporary,
+                        path,
+                        StandardCopyOption.ATOMIC_MOVE,
+                        StandardCopyOption.REPLACE_EXISTING);
+            } finally {
+                Files.deleteIfExists(temporary);
+            }
             return result;
         } catch (McpFailure e) {
             throw e;
