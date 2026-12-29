@@ -3,6 +3,7 @@ import { handoffFixture } from './debugHandoffFixture';
 import type { OtelSpanRecord, OtelTraceDetail } from '../observability/client';
 import { historicalCalls, historicalRoot, historyRows } from '../observability/historicalCalls';
 import { orderedTree } from '../observability/TraceTree';
+import { builderAgentId } from '../builderDebug';
 
 const {run,events} = handoffFixture();
 const root: OtelSpanRecord = {
@@ -43,4 +44,33 @@ it('never overlays mismatched or multi-span traces and rejects a different Debug
 it('retains orphans and visits cycles at most once', () => {
   const spans = ['a','b','c'].map((span_id,i)=>({...root,span_id,parent_span_id:['b','a','unknown'][i]}));
   expect(orderedTree(spans,new Set()).map(row=>row.span.span_id)).toEqual(['c','a','b']);
+});
+
+it('requests only the selected builder run steps and rejects unrelated receipts without reading the session', async () => {
+  const builderRoot = {...root, agent_id: builderAgentId};
+  const receipt = {
+    id:run.sessionId, runId:run.id, traceId:run.traceId,
+    agentSteps:[
+      {step:'agent', seq:'1', kind:'model_start', at:run.startedAt},
+      {step:'agent', seq:'2', kind:'model_end', at:run.endedAt},
+    ],
+  };
+  const fetch = vi.fn(async () => Response.json(receipt));
+  vi.stubGlobal('fetch', fetch);
+  const signal = new AbortController().signal;
+  const rows = await historicalCalls(builderRoot, signal);
+  expect(rows).toMatchObject([{origin:'history', kind:'llm', parent_span_id:root.span_id}]);
+  for (const wrong of [{traceId:'c'.repeat(32)}, {runId:run.sessionId}, {id:run.id}]) {
+    fetch.mockResolvedValueOnce(Response.json({...receipt,...wrong}));
+    await expect(historicalCalls(builderRoot, signal)).rejects.toThrow();
+  }
+  fetch.mockResolvedValueOnce(Response.json({}, {status:404}));
+  await expect(historicalCalls(builderRoot, signal)).rejects.toThrow();
+  expect(fetch).toHaveBeenCalledTimes(5);
+  for (const args of fetch.mock.calls) {
+    expect(args).toMatchObject([
+      '/api/agent-builder/sessions/' + run.sessionId + '/debug/steps?runId=' + run.id,
+      {cache:'no-store'},
+    ]);
+  }
 });

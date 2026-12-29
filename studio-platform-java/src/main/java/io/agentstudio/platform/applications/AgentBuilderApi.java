@@ -11,6 +11,7 @@ import com.sun.net.httpserver.HttpExchange;
 import io.agentstudio.contracts.ContractValidator;
 import io.agentstudio.platform.config.EvaluationConfiguration;
 import io.agentstudio.platform.config.SessionMode;
+import io.agentstudio.platform.execution.BuilderObservation;
 import io.agentstudio.platform.execution.BuilderRunRecords;
 import io.agentstudio.platform.identity.Accounts;
 import io.agentstudio.platform.persistence.BuilderStore;
@@ -73,16 +74,23 @@ public final class AgentBuilderApi {
             return HttpApi.ok(BuiltinActivityRequest.read(actor, apps.resources.db,
                     route.substring(BuiltinActivityRequest.PREFIX.length()), exchange.getRequestURI().getRawQuery()));
         }
-        if (route.equals("sessions/history") || route.matches("sessions/[0-9a-fA-F-]{36}/debug")) {
+        if (route.equals("sessions/history") || route.matches("sessions/[0-9a-fA-F-]{36}/debug(?:/steps)?")) {
             if (!method.equals("GET")) throw fail(405, "METHOD_NOT_ALLOWED");
             exchange.getResponseHeaders().set("Cache-Control", "private, no-store");
             var owner = actor.memberPrincipal();
             var query = HttpApi.query(exchange.getRequestURI().getRawQuery());
+            if (route.endsWith("/steps")) {
+                if (!query.keySet().equals(Set.of("runId"))) throw fail(400, "INVALID_QUERY");
+                String session = RequestFields.uuid(route.split("/")[1]);
+                String runId = RequestFields.uuid(query.get("runId"));
+                if (!runId.equalsIgnoreCase(query.get("runId"))) throw fail(400, "INVALID_IDENTIFIER");
+                var turn = store.readRunSteps(owner, session, runId);
+                return HttpApi.ok(BuilderObservation.debugSteps(owner, session, turn));
+            }
             if (route.endsWith("/debug")) {
                 if (!query.isEmpty()) throw fail(400, "INVALID_QUERY");
                 String session = RequestFields.uuid(route.split("/")[1]);
-                return HttpApi.ok(io.agentstudio.platform.execution.BuilderObservation.debug(
-                        owner, session, store.readTurns(owner, session)));
+                return HttpApi.ok(BuilderObservation.debug(owner, session, store.readTurns(owner, session)));
             }
             if (!Set.of("page", "pageSize").containsAll(query.keySet())) throw fail(400, "INVALID_QUERY");
             String page = query.getOrDefault("page", "1");

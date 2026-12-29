@@ -23,7 +23,7 @@ const phases = {
 };
 
 /** Only public, ordered root steps enter the graph. Never copy a model payload or infer a tool from a draft. */
-function projectSteps(turn: Receipt) {
+function projectSteps(turn: Pick<Receipt, 'runId' | 'agentSteps'>) {
   const steps = turn.agentSteps ?? [];
   if (!Array.isArray(steps)) throw new Error('创建会话步骤无效');
   const pending = new Map<string, Event | null>();
@@ -49,6 +49,23 @@ function projectSteps(turn: Receipt) {
     }
     return event;
   });
+}
+
+/** The historical timeline needs one run's public step metadata, never the conversation. */
+export async function readBuilderSteps(locator: DebugLocator, signal: AbortSignal) {
+  debugLocatorPath(locator);
+  if (!locator.sessionId || !locator.runId || !locator.traceId) throw new Error('创建会话定位信息不完整');
+  const query = new URLSearchParams({runId:locator.runId});
+  const receipt = await api<{id:string; runId:string; traceId:string; agentSteps:BuilderAgentStep[]}>(
+    '/agent-builder/sessions/' + locator.sessionId + '/debug/steps?' + query, {signal, cache:'no-store'});
+  if (!Array.isArray(receipt?.agentSteps)) throw new Error('创建会话步骤无效');
+  const run = assertLocatedRun({
+    sessionId:receipt.id, agentId:builderAgentId, id:receipt.runId, traceId:receipt.traceId,
+    input:'', result:null, status:'succeeded', errorCode:null, safeMessage:null,
+    createdAt:'', lastSequence:'', applicationVersionId:'',
+    capture:{input:'not_captured', attempt:'not_captured', startedAt:'not_captured', endedAt:'not_captured'},
+  }, locator);
+  return {run, events:projectSteps(receipt)};
 }
 
 export async function readBuilderDebug(sessionId: string, signal: AbortSignal): Promise<BuilderDebug> {

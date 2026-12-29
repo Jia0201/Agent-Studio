@@ -51,6 +51,10 @@
       "properties":{"page":{"$ref":"#/$defs/queryPage"},"pageSize":{"$ref":"#/$defs/queryPageSize"}}
     },
     "debugQuery":{"type":"object","additionalProperties":false},
+    "debugStepsQuery":{
+      "type":"object","additionalProperties":false,"required":["runId"],
+      "properties":{"runId":{"$ref":"#/$defs/id"}}
+    },
     "draftProgress":{
       "type":"object","additionalProperties":false,"required":["step","at","field"],
       "properties":{

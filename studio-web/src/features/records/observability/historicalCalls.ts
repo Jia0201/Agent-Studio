@@ -1,7 +1,7 @@
 import type { AgentRunEventsResponse } from '@agent-studio/contracts/legacy/agent/executions';
 import type { TraceNode } from '@/entries/java/evidence';
 import { api } from '@/shared/api/client';
-import { builderAgentId, builderRound, readBuilderDebug } from '../builderDebug';
+import { builderAgentId, readBuilderSteps } from '../builderDebug';
 import { assertLocatedRun, debugLocatorPath, projectedDebugEvents, type DebugData } from '../debugApi';
 import { debugGraph, debugModel } from '../debugPresentation';
 import { agentName, resultState, stagesFor } from '../debugStages';
@@ -59,12 +59,11 @@ export function historyRows(root: OtelSpanRecord, data: Pick<DebugData, 'run' | 
 export async function historicalCalls(root: OtelSpanRecord, signal: AbortSignal) {
   if (!root.run_id || !root.session_id) return [];
   const locator = {runId:root.run_id, sessionId:root.session_id, traceId:root.trace_id, attemptId:''};
-  const path = debugLocatorPath(locator,true);
   if (root.agent_id === builderAgentId) {
-    const data = builderRound(await readBuilderDebug(locator.sessionId,signal),locator);
-    return historyRows(root, data);
+    return historyRows(root, await readBuilderSteps(locator,signal));
   }
   // Same per-user authorization as Debug. No private request/response bodies requested.
+  const path = debugLocatorPath(locator,true);
   const response = await api<AgentRunEventsResponse>(path,{signal,cache:'no-store'});
   const run = assertLocatedRun(response.run, locator);
   if (run.agentId !== root.agent_id) return [];

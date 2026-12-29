@@ -52,7 +52,14 @@ class BuiltinAgentHttpTest {
         var lease = history.begin(owner, session, 0, "operation", ConfigurationStore.hash("operation"), "start");
         var saved = ConfigurationStore.JSON.createObjectNode().put("id", session).put("mode", "smart").put("revision", 1);
         saved.putObject("draft").put("name", "测试助手");
-        saved.putArray("turns").addObject().put("state", "answered").put("input", "synthetic")
+        var turns = saved.putArray("turns");
+        var steps = turns.addObject().put("runId", "11111111-1111-4111-8111-111111111111")
+                .put("input", "synthetic").put("reply", "private").putArray("agentSteps");
+        steps.addObject().put("step", "agent").put("seq", "2").put("kind", "model_start")
+                .put("at", Instant.now().toString()).put("iteration", 1).put("payload", "private");
+        steps.addObject().put("step", "agent").put("seq", "3").put("kind", "model_end")
+                .put("at", Instant.now().toString()).put("iteration", 1).put("failed", true);
+        turns.addObject().put("runId", session).put("state", "answered").put("input", "synthetic").put("reply", "private")
                 .putArray("records").addObject().put("step", "accepted").put("at", Instant.now().toString());
         history.complete(owner, lease, saved, false);
         var routes = new WorkbenchFixture(accounts, resources, Set.of("http://127.0.0.1:5180"), false);
@@ -74,7 +81,8 @@ class BuiltinAgentHttpTest {
         withStoredSession((client, session) -> {
             String root = "/agent-builder/sessions";
             var routes = Map.of("sessionIndexQuery", root, "historyQuery", root + "/history",
-                    "debugQuery", root + "/" + session + "/debug");
+                    "debugQuery", root + "/" + session + "/debug",
+                    "debugStepsQuery", root + "/" + session + "/debug/steps");
             var checks = new ArrayList<Executable>();
             for (var route : routes.entrySet()) {
                 var examples = cases.required(route.getKey());
@@ -97,7 +105,25 @@ class BuiltinAgentHttpTest {
             if (query.contains("includeHistory=false")) assertTrue(body.required("items").isEmpty());
             else assertEquals(session, body.at("/items/0/id").asText());
         } else if (route.getKey().equals("historyQuery")) assertEquals(1, body.path("total").asInt());
-        else assertEquals(session, body.path("id").asText());
+        else {
+            assertEquals(session, body.path("id").asText());
+            if (route.getKey().equals("debugStepsQuery")) {
+                assertTrue(response.headers().firstValue("Cache-Control").orElse("").contains("no-store"));
+                assertEquals(4, body.size());
+                assertEquals(query.substring("?runId=".length()), body.get("runId").asText());
+                assertTrue(body.get("traceId").asText().matches("[0-9a-f]{32}"));
+                assertEquals(2, body.get("agentSteps").size());
+                assertEquals("2", body.at("/agentSteps/0/seq").textValue());
+                assertTrue(body.at("/agentSteps/0/iteration").isIntegralNumber());
+                assertTrue(body.at("/agentSteps/1/failed").booleanValue());
+                assertFalse(response.body().contains("private"));
+                assertFalse(response.body().contains("synthetic"));
+                var path = route.getValue() + "?runId=";
+                assertTrue(client.json(client.call("GET", path + session, null)).required("agentSteps").isEmpty());
+                assertEquals(404, client.call("GET", path + UUID.randomUUID(), null).statusCode());
+                assertEquals(405, client.call("POST", path + session, Map.of()).statusCode());
+            }
+        }
     }
 
     private static void checkRejected(AccountsApiTest client, String session, String path, String code) throws Exception {

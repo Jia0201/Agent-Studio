@@ -129,6 +129,7 @@ POST /agent-runs 返回 accepted、sessionId、receipt、run。receipt.studio.re
 
 - GET /agent-builder/sessions/history?page=1&pageSize=12 只读本人的当前空间会话。[历史查询](../schemas/agent-builder.v1.schema.json#/$defs/historyQuery)仅支持 page（1 到 100000，默认 1）和 pageSize（12、24、48，默认 12）。分页值非法返回 400 INVALID_PAGINATION。按 updatedAt 和 id 倒序，返回 page、pageSize、total 和 items。每项为 id、name、updatedAt、revision、mode。列表不读取底座或草稿正文。恢复仍用 GET /agent-builder/sessions/{id}。
 - GET /agent-builder/sessions/{id}/debug [不接受查询参数](../schemas/agent-builder.v1.schema.json#/$defs/debugQuery)。/observability/debug?session={id}&builder=1 中的参数仅用于页面定位。接口返回当前账号的 id、turns，每轮包括 input、reply、runId、runtimeSessionId、traceId、agentSteps、records、summary、state。不返回草稿、内部绑定、排队指令、工具入参或附件。Debug 总列表以 studio-internal-builder-v2 区分首页来源，应用和广场的历史范围不变。
+- GET /agent-builder/sessions/{id}/debug/steps?runId={uuid} 用于补充只有根节点的旧链路。[单轮查询](../schemas/agent-builder.v1.schema.json#/$defs/debugStepsQuery)只接受一个必填的 runId。服务端按当前租户、空间、账号和会话匹配唯一轮次，返回 id、runId、traceId 和有序的 agentSteps，不读取整场会话或返回问答正文。目标轮次没有步骤时返回空数组。未找到、无权读取或轮次不唯一均返回 404。前端核对三个标识，失败时不回退读取整场 Debug。
 - 新运行通过现有观测出口发送会话和运行标识、链路及允许采集的脱敏问答，沿用空间的正文策略和评测采样权限。旧记录可查看已保存的步骤，不反推未采集内容。
 
 ## 其他内置助手的会话绑定

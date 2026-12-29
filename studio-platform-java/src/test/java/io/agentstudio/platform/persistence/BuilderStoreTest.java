@@ -74,6 +74,32 @@ class BuilderStoreTest {
     }
 
     @Test
+    void historicalStepsRequireOneOwnedRunInTheCurrentReceipt() throws Exception {
+        var store = new BuilderStore(database());
+        String session = UUID.randomUUID().toString(), run = UUID.randomUUID().toString();
+        var saved = state(session, 1, "smart");
+        var turns = saved.putArray("turns");
+        var selected = turns.addObject().put("runId", run).put("input", "private");
+        selected.putArray("agentSteps").addObject().put("seq", "1").put("payload", "private");
+        turns.addObject().put("runId", session).putArray("agentSteps").addObject().put("seq", "2");
+        store.complete(OWNER, begin(store, session, 0, "first"), saved, false);
+        try (var timing = JdbcTiming.begin()) {
+            assertEquals(JSON.readTree("""
+                    {"runId":"%s","agentSteps":[{"seq":"1"}]}
+                    """.formatted(run)), store.readRunSteps(OWNER, session, run));
+            assertEquals(1, timing.statements(), "must not hydrate the session root");
+        }
+        for (var other : List.of(new WorkspacePrincipal("org", "space", "another"),
+                new WorkspacePrincipal("org", "another", "user"), new WorkspacePrincipal("other", "space", "user"))) {
+            error(404, "BUILDER_RUN_NOT_FOUND", () -> store.readRunSteps(other, session, run));
+        }
+        error(404, "BUILDER_RUN_NOT_FOUND", () -> store.readRunSteps(OWNER, run, run));
+        turns.addObject().put("runId", run);
+        store.complete(OWNER, begin(store, session, 1, "second"), saved.put("revision", 2), false);
+        error(404, "BUILDER_RUN_NOT_FOUND", () -> store.readRunSteps(OWNER, session, run));
+    }
+
+    @Test
     void activityDetailsUseTheSelectedReceiptAndNeverProjectAnotherTurn() throws Exception {
         var db = database();
         var store = new BuilderStore(db);

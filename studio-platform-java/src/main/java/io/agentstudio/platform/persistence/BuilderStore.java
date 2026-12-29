@@ -201,6 +201,56 @@ public final class BuilderStore {
         return run(false, c -> state(c, p, id).path("turns"));
     }
 
+    /** Read one owned run from the current receipt without hydrating the response_json root. */
+    public ObjectNode readRunSteps(WorkspacePrincipal p, String id, String runId) throws Exception {
+        return run(false, c -> {
+            var sql = """
+                    SELECT q.id AS turn_id, r.value_text AS run_id, e.id AS step_id,
+                           f.field_name, f.value_type, f.value_text
+                    FROM studio_builder_session_view s
+                    JOIN studio_builder_operation_view o ON o.tenant_id=s.tenant_id
+                      AND o.space_id=s.space_id AND o.user_id=s.user_id
+                      AND o.session_id=s.session_id AND o.request_key=s.current_key
+                    JOIN studio_value_node t ON t.parent_id=o.response_json AND t.field_name='turns' AND t.value_type='array'
+                    JOIN studio_value_node q ON q.parent_id=t.id AND q.value_type='object'
+                    JOIN studio_value_node r ON r.parent_id=q.id AND r.field_name='runId'
+                      AND r.value_type='string' AND r.value_text=?
+                    LEFT JOIN studio_value_node a ON a.parent_id=q.id AND a.field_name='agentSteps' AND a.value_type='array'
+                    LEFT JOIN studio_value_node e ON e.parent_id=a.id AND e.value_type='object'
+                    LEFT JOIN studio_value_node f ON f.parent_id=e.id
+                      AND f.field_name IN ('step','seq','kind','at','iteration','tool','failed')
+                    WHERE s.tenant_id=? AND s.space_id=? AND s.user_id=? AND s.session_id=?
+                      AND s.revision>0 AND o.state_code='succeeded'
+                    ORDER BY q.position_no,e.position_no,f.position_no
+                    """;
+            try (var st = statement(c, sql, runId, p.tenantId(), p.workspaceId(), p.userId(), id);
+                    var rs = st.executeQuery()) {
+                if (!rs.next()) throw fail(404, "BUILDER_RUN_NOT_FOUND");
+                var turn = JSON.createObjectNode().put("runId", runId);
+                var steps = turn.putArray("agentSteps");
+                long turnId = rs.getLong("turn_id"), stepId = 0;
+                ObjectNode step = null;
+                do {
+                    if (rs.getLong("turn_id") != turnId || !runId.equals(rs.getString("run_id")))
+                        throw fail(404, "BUILDER_RUN_NOT_FOUND");
+                    if (rs.getObject("step_id") == null) continue;
+                    if (step == null || stepId != rs.getLong("step_id")) {
+                        stepId = rs.getLong("step_id");
+                        step = steps.addObject();
+                    }
+                    String field = rs.getString("field_name");
+                    if (field == null) continue;
+                    String value = rs.getString("value_text");
+                    switch (rs.getString("value_type")) {
+                        case "string" -> step.put(field, value);
+                        case "number", "boolean" -> step.set(field, JSON.readTree(value));
+                    }
+                } while (rs.next());
+                return turn;
+            }
+        });
+    }
+
     public List<JsonNode> list(WorkspacePrincipal p) throws Exception {
         return run(
                 false,

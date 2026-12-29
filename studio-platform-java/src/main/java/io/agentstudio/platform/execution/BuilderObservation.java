@@ -16,6 +16,7 @@ import static io.agentstudio.platform.persistence.Jdbc.text;
 /** The stored turns and OTLP export share one logical conversation and the gateway's actual run IDs. */
 public final class BuilderObservation {
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(BuilderObservation.class);
+    private static final String[] STEP_FIELDS = {"step", "seq", "kind", "at", "iteration", "tool", "failed"};
 
     private BuilderObservation() {}
 
@@ -51,10 +52,19 @@ public final class BuilderObservation {
                 }
             }
             steps(turn, copy, "records", "step", "at");
-            steps(turn, copy, "agentSteps", "step", "seq", "kind", "at", "iteration", "tool", "failed");
+            steps(turn, copy, "agentSteps", STEP_FIELDS);
             copy.put("traceId", OfficialRunExport.traceId(owner, session, turn.get("runId").asText()));
             items.add(copy);
         }
+        return result;
+    }
+
+    /** The trace fallback uses the same allowlist and redaction as personal Debug. */
+    public static ObjectNode debugSteps(WorkspacePrincipal owner, String session, JsonNode turn) {
+        String runId = turn.required("runId").asText();
+        var result = JSON.createObjectNode().put("id", session).put("runId", runId)
+                .put("traceId", OfficialRunExport.traceId(owner, session, runId));
+        steps(turn, result, "agentSteps", STEP_FIELDS);
         return result;
     }
 
