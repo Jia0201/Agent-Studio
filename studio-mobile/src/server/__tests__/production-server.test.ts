@@ -30,6 +30,7 @@ it('built H5 serves publication CSP and proxies only consumer APIs without Studi
   expect(page.status).toBe(200);
   expect(page.headers.get('content-security-policy')).toContain('frame-ancestors https://customer.example');
   expect(page.headers.get('content-security-policy')).toContain("default-src 'self'");
+  expect(page.headers.get('content-security-policy')).toContain("script-src 'self';");
   expect(await page.text()).toContain('<div id="root">');
   expect((await fetch(`${base}/E/${id}`)).status).toBe(404);
   const rawTraversalStatus=await new Promise<number>((resolve,reject)=>{

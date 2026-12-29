@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, loadEnv, normalizePath, type Plugin } from 'vite';
@@ -34,7 +35,18 @@ export default defineConfig(({ mode, command }) => {
   const policy: Plugin = {
     name: 'experience-entry-policy',
     configureServer(server) {
-      server.middlewares.use(entryHeaders(apiTarget, parents));
+      // React injects one inline Fast Refresh module. Only trust that exact module in development.
+      const preamble = react.preambleCode.replace('__BASE__', server.config.base);
+      const hash = createHash('sha256').update(preamble).digest('base64');
+      const headers = entryHeaders(apiTarget, parents);
+      server.middlewares.use((req, res, next) => headers(req, res, () => {
+        const csp = res.getHeader('Content-Security-Policy');
+        if (typeof csp === 'string') {
+          res.setHeader('Content-Security-Policy',
+            csp.replace("script-src 'self'", `script-src 'self' 'sha256-${hash}'`));
+        }
+        next();
+      }));
     },
     configurePreviewServer(server) {
       server.middlewares.use(entryHeaders(apiTarget, parents));

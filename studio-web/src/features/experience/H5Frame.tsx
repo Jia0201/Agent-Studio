@@ -76,6 +76,7 @@ export function previewUrl(raw: string, id: string, parentOrigin: string) {
   const parent = new URL(parentOrigin);
   if (
     !['http:', 'https:'].includes(url.protocol) ||
+    url.pathname !== '/' ||
     url.username ||
     url.password ||
     url.search ||
@@ -85,8 +86,7 @@ export function previewUrl(raw: string, id: string, parentOrigin: string) {
   ) {
     throw new Error('H5 连接配置无效');
   }
-  url.pathname =
-    url.pathname.replace(/\/?$/, '/') + 'preview/' + encodeURIComponent(id);
+  url.pathname = '/preview/' + encodeURIComponent(id);
   url.searchParams.set('parentOrigin', parentOrigin);
   return url.href;
 }

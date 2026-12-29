@@ -9,7 +9,12 @@ const id='11111111-1111-4111-8111-111111111111',app='22222222-2222-4222-8222-222
 const detail:ExperienceDetail={experience:{id,name:'体验',status:'draft',homeId:id,applicationId:app,updatedAt:'2026-11-01T00:00:00Z'},draft:{name:'体验',homeId:id,applicationId:app,revision:'9007199254740993'},publication:null};
 afterEach(()=>vi.unstubAllGlobals());
 describe('experience snapshot and preview boundaries',()=>{
- it('preview URL has only experience identity and parent origin, never a platform credential',()=>{const url=new URL(previewUrl('https://h5.example.com/chat/',id,'https://studio.example.com'));expect(url.pathname).toBe(`/chat/preview/${id}`);expect([...url.searchParams.keys()]).toEqual(['parentOrigin']);});
+ it('preview URL uses the H5 root with only experience identity and parent origin',()=>{
+  const url=new URL(previewUrl('https://h5.example.com/',id,'https://studio.example.com'));
+  expect(url.pathname).toBe(`/preview/${id}`);
+  expect([...url.searchParams.keys()]).toEqual(['parentOrigin']);
+  expect(()=>previewUrl('https://h5.example.com/chat/',id,'https://studio.example.com')).toThrow();
+ });
  it.each(['https://user:secret@h5.example.com','https://h5.example.com?token=private','javascript:alert(1)','https://studio.test'])('rejects an unsafe preview base %s',base=>expect(()=>previewUrl(base,id,'https://studio.test')).toThrow());
  it('does not use unvalidated browser names as backend IDs',()=>{expect(()=>validateExperienceDraft({name:'test',homeId:'name',applicationId:app})).toThrow();expect(uncertainRequest(new ApiError('conflict',409,'RESOURCE_VERSION_CONFLICT'))).toBe(false);try{validateExperienceDraft({name:'',homeId:id,applicationId:app});}catch(cause){expect(uncertainRequest(cause)).toBe(false);}});
  it('preserves revisions above JavaScript safe integer as strings',async()=>{const fetch=vi.fn(async(_input:RequestInfo|URL,_init?:RequestInit)=>new Response(JSON.stringify(detail),{headers:{'Content-Type':'application/json'}}));vi.stubGlobal('fetch',fetch);await saveExperience(id,detail.draft,'original-key');const init=fetch.mock.calls[0][1]!;expect(new Headers(init.headers).get('If-Match')).toBe('9007199254740993');expect(JSON.parse(init.body as string)).not.toHaveProperty('revision');expect(new Headers(init.headers).get('Idempotency-Key')).toBe('original-key');});

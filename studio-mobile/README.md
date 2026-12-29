@@ -4,14 +4,13 @@
 
 ## 构建与启动
 
-要求 Node.js >=22.12、pnpm 10.32.0。依赖和传递依赖已固定于 `pnpm-lock.yaml`。
+建议使用 Node.js 24.18.x 和 pnpm 10.32.0。依赖和传递依赖已固定于 `pnpm-lock.yaml`。
 
 ```sh
 cd studio-mobile
 pnpm install --frozen-lockfile
 pnpm typecheck
 pnpm test
-pnpm build
 pnpm dev
 ```
 
@@ -68,12 +67,6 @@ POST 均携带 `X-Studio-Request:1`，Origin 必须与后端签发的渠道 audi
 
 ## 验证边界
 
-类型检查、单元测试和生产构建通过。用户最新规定：所有浏览器测试必须使用 **Codex 内置浏览器**，不得启动、关闭或操作本地 Google Chrome。
+`pnpm test` 先从当前源码构建，再运行单元测试和本机临时 HTTP 服务测试。生产入口测试使用合成的上游响应，验证页面策略、同源代理和 Cookie 处理。发布前还要用真实宿主分别验证 iframe、弹窗、独立访客链接、流式响应和断线重连。仅部署到独立域名根路径，工作台构建时将 `VITE_STUDIO_H5_URL` 设为该域名的完整来源。
 
-`pnpm test:browser` 已改为明确说明限制后非零退出，不执行浏览器，也不伪装通过。本机已归档的 `channel-browser.mjs` 为历史受控组件验证脚本，保留用于审计，**不得执行**；它曾通过 `channel:'chrome'` 启动本地 Chrome，因此其既有截图和结果不能算作本轮内置浏览器验收。
-
-历史输出 `output/channel-browser/` 标识为受控组件合同验证，使用受控宿主页和拦截 API，未调用 Java/真实 Agent/模型/MCP。最新历史记录 `2026-11-01T14-19-09.074Z` 包含 iframe/popup 握手、未知提交同键核对和 1440×900、390×844 截图。此前失败记录完整保留。
-
-**尚未完成：Codex 内置浏览器验收、Java 手机渠道真实联调。** 只有能证明连接到内置浏览器的工具才可进行后续视觉验收；不能将普通 Playwright 工具当作同义替代。
-
-停用只需停止本 H5 进程或撤掉宿主 iframe / popup 入口，不影响旧平台或既有 Agent 服务。
+停用 H5 时先撤下工作台预览和公开入口，再停止对应服务。生产配置和回退见[部署手册](../studio-deploy/README.md)。

@@ -57,6 +57,8 @@ test('fresh workbench proxies local services, with development-only overrides', 
   delete process.env.STUDIO_AGENT_RUNTIME_URL;
   process.env.VITE_STUDIO_H5_URL = 'http://127.0.0.1:5181/?ticket=bad';
   assert.throws(read, /VITE_STUDIO_H5_URL/);
+  process.env.VITE_STUDIO_H5_URL = 'https://h5.example.org/chat/';
+  assert.throws(read, /VITE_STUDIO_H5_URL/);
 });
 
 test('same-origin guard follows the actual Vite listening port, never request headers', () => {

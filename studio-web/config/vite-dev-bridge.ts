@@ -54,8 +54,8 @@ export function resolveDevBridge(
   if (h5Url) {
     const h5 = URL.parse(h5Url);
     if (!h5 || !['http:', 'https:'].includes(h5.protocol) || h5.origin === DEFAULT_WEB_ORIGIN ||
-        h5.username || h5.password || h5.search || h5.hash) {
-      throw new Error('VITE_STUDIO_H5_URL must be a public H5 URL without credentials, query or fragment');
+        h5.pathname !== '/' || h5.username || h5.password || h5.search || h5.hash) {
+      throw new Error('VITE_STUDIO_H5_URL must be an H5 origin without path, credentials, query or fragment');
     }
   }
 
