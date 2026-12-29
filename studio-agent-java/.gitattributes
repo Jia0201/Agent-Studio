@@ -1,0 +1,5 @@
+# Keep the bytes checked by docker/checkout.py identical on every checkout.
+patches/*.patch text eol=lf
+*.sh text eol=lf
+distribution/*.tsv text eol=lf
+distribution/licenses/* text eol=lf

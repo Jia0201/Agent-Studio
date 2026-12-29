@@ -2,6 +2,8 @@
 
 感谢下列项目及其贡献者。Agent Studio 自有代码使用 [Apache License 2.0](LICENSE)。第三方代码、图标、数据和工具各自适用上游条款。以下按源码随附内容和构建时引入的依赖分列，便于核查具体发行物。
 
+[源码与制品发布检查](studio-deploy/RELEASE.md)说明如何导出不含私有历史的源码、生成依赖清单和核对 Java 声明包。第三方许可文件与自有代码许可一同保留。
+
 ## 源码中随附的内容
 
 ### 图标和提示词
@@ -55,6 +57,15 @@ The Apache Software Foundation (http://www.apache.org/).
 
 单独运行的数据库、对象存储、搜索引擎和其他服务适用各自发行版的许可。分发包含 MySQL 驱动的 JAR 或镜像前，应核对该版本例外条款的适用范围。
 
+#### 六个 Java 服务的统一清单
+
+[执行网关](studio-agent-java/distribution/java.tsv)记录 246 个第三方 JAR。[其余服务补充清单](studio-deploy/notices/java.tsv)再列 60 个。[服务对应表](studio-deploy/notices/services.tsv)按文件名列出五个 Spring Boot 应用使用的库，含项目自有模块。相同文件仅保留一份摘要和许可索引。独立模型网关库随平台打包，未另算一个可执行服务。
+
+[网关许可来源](studio-agent-java/distribution/sources.tsv)和[其他服务许可来源](studio-deploy/notices/sources.tsv)记录上游地址与随仓库文本的 SHA-256。文本统一使用 LF，部分去掉行尾空格。组件对应的 `Apache-2.0` 指向根目录 LICENSE，`jar:` 指向原始 JAR 内的条目，其余标识对应许可目录中的同名文本。多项引用列出保留的材料，使用条件以原始声明为准。
+
+- curvesapi 同时含 Graph Builder 的 BSD 声明和 Apache Harmony 代码。TwelveMonkeys 六个模块使用同一份 BSD 声明。两个 MCP JSON 适配器分别按各自的 SDK 版本保留 MIT 声明。
+- OkHttp 的 Public Suffix List 数据保留原包 NOTICE，另附 MPL-2.0。json-schema-validator 的 Unicode 15.0 数据附 2022 年 Unicode 数据许可。Snappy Java 的原生部分另附上游 NOTICE、Snappy 和 Bitshuffle 文本。随附数据来源、原生库、链接例外和源码提供方式仍须按实际制品复核。
+
 #### 知识服务可执行 JAR
 
 2026-12-29 核对的 `studio-knowledge-java-0.1.0.jar` 样本在 `BOOT-INF/lib/` 中有 54 个 JAR。其中 1 个是本项目的 `studio-contracts`，52 个与本地 Maven 仓库对应文件逐字节一致，许可来自相应 POM 或父 POM。另 1 个是 Spring Boot 打包时加入的 `spring-boot-jarmode-tools` 4.0.4，已核对其清单和内置许可。外层的 Spring Boot Loader 类不计入嵌套 JAR 数量。
@@ -66,7 +77,7 @@ The Apache Software Foundation (http://www.apache.org/).
 | EPL-2.0 或 LGPL 2.1 | 2 | logback-classic 和 logback-core 1.5.32 未找到独立 LICENSE 文件 |
 | MIT | 1 | slf4j-api 2.0.17 已含 `META-INF/LICENSE.txt` |
 
-正式分发前，按实际版本向上游核对表中 16 个组件的许可全文、版权与署名，随制品提供相应材料。保留各包原有的 LICENSE、NOTICE 和 DEPENDENCIES。另需检查 OkHttp 的 `okhttp3/internal/publicsuffix/NOTICE` 标明的 [Public Suffix List](https://publicsuffix.org/list/) 数据许可，以及 json-schema-validator 的 `ucd/` 中的 [Unicode 数据](https://www.unicode.org/terms_of_use.html)和 RFC 资料。镜像还需独立核对 JRE 和系统库，[当前 Dockerfile](studio-knowledge-java/Dockerfile) 的运行阶段只从构建阶段复制可执行 JAR。
+上述 16 项已纳入统一索引。构建后用发布脚本生成随附材料，并按实际版本核对版权和署名。保留各包原有的 LICENSE、NOTICE 和 DEPENDENCIES。另需检查 OkHttp 的 `okhttp3/internal/publicsuffix/NOTICE` 标明的 [Public Suffix List](https://publicsuffix.org/list/) 数据许可，以及 json-schema-validator 的 `ucd/` 中的 [Unicode 数据](https://www.unicode.org/terms_of_use.html)和 RFC 资料。镜像还需独立核对 JRE 和系统库，[当前 Dockerfile](studio-knowledge-java/Dockerfile) 的运行阶段只从构建阶段复制可执行 JAR。
 
 可在仓库根目录将下面的代码保存为 `output/check_knowledge_jar.py`，用 Python 3 运行并将待发布 JAR 的路径作为第一个参数。脚本列出实际包名及常见许可文件，便于逐版本比对。文件名检查不会验证条款内容或未随包提供的声明。
 
@@ -115,6 +126,8 @@ with zipfile.ZipFile(sys.argv[1]) as app:
 ```sh
 ffmpeg -f lavfi -i color=c=black:s=16x16:r=1 -frames:v 1 -an -c:v mpeg4 -pix_fmt yuv420p -fflags +bitexact -flags:v +bitexact -map_metadata -1 -movflags +faststart video.mp4
 ```
+
+当前视频样本为 840 字节，SHA-256 为 `791e5d0f310cb14358687f29527ef99a2fb4982634aa8f3cf4a784b76feac882`。更新样本时需要重新复核和更新发布检查。
 
 ## 发布前复核范围
 

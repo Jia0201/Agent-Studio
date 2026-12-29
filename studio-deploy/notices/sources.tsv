@@ -1,0 +1,8 @@
+file	sha256	source
+curves.txt	126424394603617f06ed957255a1f6569ed54f58eec15891ade42405566cc4bc	https://raw.githubusercontent.com/virtuald/curvesapi/1.08/license.txt
+twelve.txt	10e1e2688c74b337e0ca9e3a6a02e16319c3ee4cec79b768bca28ab8823ffde2	https://raw.githubusercontent.com/haraldk/TwelveMonkeys/twelvemonkeys-3.12.0/LICENSE.txt
+mpl.txt	3f3d9e0024b1921b067d6f7f88deb4a60cbe7a78e76c64e3f1d7fc3b779b9d04	https://raw.githubusercontent.com/spdx/license-list-data/v3.26.0/text/MPL-2.0.txt
+snappy-notice.txt	04f8cac34de30f2275c9f6a11336fe1d00590f82cb6f446242b7b0a97ab4c9ee	https://raw.githubusercontent.com/xerial/snappy-java/v1.1.10.7/NOTICE
+snappy-native.txt	55172044f7e241207117448a4d9d6ba1d0925c8ad66b5d4c08c70adfa9cc3de6	https://raw.githubusercontent.com/google/snappy/1.1.10/COPYING
+bitshuffle.txt	ef357c2061cf67db298f9f1565572ee229ad9263582a9f9d0ebff5094f5d10ac	https://raw.githubusercontent.com/kiyo-masui/bitshuffle/0.3.4/LICENSE
+icu.txt	68f5b9f5ea36881a0942ba02f558e9e1faf76cc09cb165ad801744c61b738844	https://raw.githubusercontent.com/unicode-org/icu/release-72-1/icu4c/LICENSE#L1-L46

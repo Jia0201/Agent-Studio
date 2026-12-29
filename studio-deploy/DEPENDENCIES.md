@@ -31,9 +31,9 @@
 ## 生产部署和分发
 
 - **服务与数据。** [Compose](compose.yaml) 定义平台、评测、知识服务和执行网关。MySQL、Redis、模型服务须另备。评测、观测和生产 MCP 各用独立库。文件存储按功能准备 MinIO 私有桶，知识检索可接 Elasticsearch。账号、初始化和连接要求见[后端部署](BACKENDS.md)。[H5 生产入口](../studio-mobile/README.md) 还要用 Node.js 执行 `pnpm start`，按体验策略返回 CSP。
-- **Java 镜像。** 从仓库根目录使用支持 BuildKit 的 Docker 构建。主要 Java 服务使用 Maven 3.9.11 和 Temurin 21 编译，运行镜像为 `eclipse-temurin:21.0.9_10-jre-jammy`。[平台镜像](../studio-platform-java/Dockerfile) 另含 Ruff 0.14.3。[网关镜像](../studio-agent-java/Dockerfile) 的 `runtime` 目标包含 Node.js 24.18.0 和 Pi SDK，构建时会拉取 [AgentScope 锁定提交](../studio-agent-java/components.lock.json)并校验补丁。直接发布网关时需同时交付主 JAR 和完整 `runtime-libs/`，启用 Pi 时另带[运行脚本与依赖](../studio-agent-java/pi-native/README.md)。
+- **Java 镜像。** 从仓库根目录使用支持 BuildKit 的 Docker 构建。主要 Java 服务使用 Maven 3.9.11 和 Temurin 21 编译，运行镜像为 `eclipse-temurin:21.0.9_10-jre-jammy`。[平台镜像](../studio-platform-java/Dockerfile) 另含 Ruff 0.14.3。[网关镜像](../studio-agent-java/Dockerfile) 的 `runtime` 目标包含 Node.js 24.18.0 和 Pi SDK，默认执行网关分发时核对 [Maven Central 构件摘要](../studio-agent-java/distribution/java.tsv)。旧版 Service 使用 [AgentScope 锁定提交](../studio-agent-java/components.lock.json)和本地补丁，两种构建需要隔离 Maven 缓存。直接发布网关时需同时交付主 JAR 和完整 `runtime-libs/`，启用 Pi 时另带[运行脚本与依赖](../studio-agent-java/pi-native/README.md)。
 - **可选的完整 AgentScope Service。** 控制面另需 PostgreSQL。构建 `control` 目标使用 Go 1.26.10 编译上游 `aistiod`，以 `-mod=readonly` 使用上游模块定义。控制台用 Node.js 24.18.0 和上游 npm 锁文件构建。
 - **可选的隔离节点。** 生产需要专用 Linux、Docker、runsc 和获批镜像摘要，见[节点运维](../studio-sandbox/OPERATIONS.md)。[节点镜像](../studio-sandbox/Dockerfile) 使用 Python 3.12.14、uv 0.12.10 和 Docker CLI 27.5.1。整会话隔离另构建 `session-probe` Maven 配置中的会话工作进程。
 - **沙箱程序镜像。** [构建脚本](../studio-sandbox/build-programs.sh) 在构建机上用 Go 编译[仅依赖标准库的启动器](../studio-sandbox/guest-launcher/main.go)，此处未锁定 Go 版本。Python、Node.js 和 Java 程序的依赖分别见 [requirements.txt](../studio-sandbox/guest-launcher/requirements.txt)、[Dockerfile.program](../studio-sandbox/Dockerfile.program) 和 [guest-launcher/pom.xml](../studio-sandbox/guest-launcher/pom.xml)。这三组依赖独立于节点的 `uv.lock`，只固定了直接依赖版本。
 
-分发前按实际交付的 JAR、前端资源、Pi 运行目录和镜像核对传递依赖、基础镜像摘要及随附声明。各组件许可与署名见[第三方组件与致谢](../THIRD_PARTY_NOTICES.md)。
+[发布检查](RELEASE.md)提供无历史源码导出、跨模块依赖核对和 Java 许可打包命令。分发前按实际交付的 JAR、前端资源、Pi 运行目录和镜像核对传递依赖、基础镜像摘要及随附声明。各组件许可与署名见[第三方组件与致谢](../THIRD_PARTY_NOTICES.md)。
