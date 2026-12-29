@@ -72,18 +72,26 @@ def private_file(path):
     )
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--include-dist", action="store_true")
-    args = parser.parse_args()
+def staged_paths(root):
+    """Scan precisely the new blobs being committed, including partially staged files."""
+    names = subprocess.check_output(
+        ["git", "diff", "--cached", "--no-renames", "--diff-filter=ACMT", "--name-only", "-z"],
+        cwd=root,
+    )
+    return (Path(name) for name in names.decode().split("\0") if name)
+
+
+def scan(root, paths, *, staged=False):
     checked = count = binary = 0
-    for path in candidates(args.include_dist):
-        rel = path.relative_to(ROOT)
-        if private_file(path):
+    for rel in paths:
+        if private_file(rel):
             print(rel, "private-file")
             count += 1
             continue
-        data = path.read_bytes()
+        if staged:
+            data = subprocess.check_output(["git", "cat-file", "blob", ":" + rel.as_posix()], cwd=root)
+        else:
+            data = (root / rel).read_bytes()
         if b"\0" in data[:8192]:
             binary += 1
             continue
@@ -93,6 +101,17 @@ def main():
             count += 1
     print(f"text={checked} binary_skipped={binary} findings={count}")
     return int(count != 0)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--include-dist", action="store_true")
+    scope.add_argument("--staged", action="store_true", help="Check added or changed Git index blobs only")
+    args = parser.parse_args()
+    if args.staged:
+        return scan(ROOT, staged_paths(ROOT), staged=True)
+    return scan(ROOT, (p.relative_to(ROOT) for p in candidates(args.include_dist)))
 
 
 if __name__ == "__main__":

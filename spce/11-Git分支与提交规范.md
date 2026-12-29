@@ -32,6 +32,7 @@ git diff --cached --check
 git diff --cached --stat
 python3 -B -m unittest discover -s studio-deploy -p test_repository_layout.py
 python3 studio-deploy/check_source_secrets.py
+python3 studio-deploy/check_source_secrets.py --staged
 ```
 
 **验收**　逐项确认暂存区的新增、修改和删除列表，排查未跟踪文件与部分暂存差异；确认布局检查通过且凭据扫描 `findings=0`；提交说明完整记录验证范围与结果。

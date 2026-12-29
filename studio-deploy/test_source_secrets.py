@@ -1,11 +1,35 @@
+from contextlib import redirect_stdout
+import io
+import os
 from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
-from check_source_secrets import findings, private_file
+from check_source_secrets import findings, private_file, scan, staged_paths
 from preview_environment import database_settings
 
 
 class PublicationGuardTest(unittest.TestCase):
+    def test_staged_scan_checks_the_index_and_never_prints_the_secret(self):
+        # Git hooks can export an index and work tree belonging to the caller.
+        environment = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        with TemporaryDirectory() as temp, patch.dict(os.environ, environment, clear=True):
+            root = Path(temp)
+            marker = "sk-" + "N" * 32
+            path = root / "example config.txt"
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            path.write_text(marker)
+            subprocess.run(["git", "add", "--", path.name], cwd=root, check=True)
+            path.write_text("sanitized working copy")
+            output = io.StringIO()
+            with redirect_stdout(output):
+                self.assertEqual(1, scan(root, staged_paths(root), staged=True))
+                self.assertEqual(0, scan(root, [Path(path.name)]))
+            self.assertIn("example config.txt:1 provider-token", output.getvalue())
+            self.assertNotIn(marker, output.getvalue())
+
     def test_private_names_are_reported_without_reading_the_file(self):
         for name in ("credentials.KEY", "test.env.private", ".env.local", "principals.json", "id_ed25519",
                      "preview-sandbox.env", "preview-runtime-identity.json", "preview-isolated-integration.json",
