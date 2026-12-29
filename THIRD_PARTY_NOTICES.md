@@ -55,6 +55,38 @@ The Apache Software Foundation (http://www.apache.org/).
 
 单独运行的数据库、对象存储、搜索引擎和其他服务适用各自发行版的许可。分发包含 MySQL 驱动的 JAR 或镜像前，应核对该版本例外条款的适用范围。
 
+#### 知识服务可执行 JAR
+
+2026-12-29 核对的 `studio-knowledge-java-0.1.0.jar` 样本在 `BOOT-INF/lib/` 中有 54 个 JAR。其中 1 个是本项目的 `studio-contracts`，52 个与本地 Maven 仓库对应文件逐字节一致，许可来自相应 POM 或父 POM。另 1 个是 Spring Boot 打包时加入的 `spring-boot-jarmode-tools` 4.0.4，已核对其清单和内置许可。外层的 Spring Boot Loader 类不计入嵌套 JAR 数量。
+
+| 第三方组件声明 | 数量 | 许可文件核查结果 |
+|---|---:|---|
+| Apache-2.0 | 49 | 以下 13 个未找到独立 LICENSE 文件。SparseBitSet 1.3、annotations 13.0、itu 1.14.0、json-schema-validator 2.0.4、jspecify 1.0.0、kotlin-stdlib 与 jdk7、jdk8 变体 2.2.21、kotlin-stdlib-common 1.9.10、okhttp 4.12.0、okio 与 okio-jvm 3.6.0、snakeyaml 2.6 |
+| BSD-3-Clause | 1 | curvesapi 1.08 未找到独立 LICENSE 文件 |
+| EPL-2.0 或 LGPL 2.1 | 2 | logback-classic 和 logback-core 1.5.32 未找到独立 LICENSE 文件 |
+| MIT | 1 | slf4j-api 2.0.17 已含 `META-INF/LICENSE.txt` |
+
+正式分发前，按实际版本向上游核对表中 16 个组件的许可全文、版权与署名，随制品提供相应材料。保留各包原有的 LICENSE、NOTICE 和 DEPENDENCIES。另需检查 OkHttp 的 `okhttp3/internal/publicsuffix/NOTICE` 标明的 [Public Suffix List](https://publicsuffix.org/list/) 数据许可，以及 json-schema-validator 的 `ucd/` 中的 [Unicode 数据](https://www.unicode.org/terms_of_use.html)和 RFC 资料。镜像还需独立核对 JRE 和系统库，[当前 Dockerfile](studio-knowledge-java/Dockerfile) 的运行阶段只从构建阶段复制可执行 JAR。
+
+可在仓库根目录将下面的代码保存为 `output/check_knowledge_jar.py`，用 Python 3 运行并将待发布 JAR 的路径作为第一个参数。脚本列出实际包名及常见许可文件，便于逐版本比对。文件名检查不会验证条款内容或未随包提供的声明。
+
+```python
+import io
+import sys
+import zipfile
+from pathlib import PurePosixPath
+
+with zipfile.ZipFile(sys.argv[1]) as app:
+    for path in sorted(app.namelist()):
+        if not (path.startswith("BOOT-INF/lib/") and path.endswith(".jar")):
+            continue
+        with zipfile.ZipFile(io.BytesIO(app.read(path))) as lib:
+            names = sorted(name for name in lib.namelist() if not name.endswith("/")
+                           and PurePosixPath(name).name.upper().split(".")[0] in
+                           {"LICENSE", "NOTICE", "COPYING", "DEPENDENCIES", "THIRD-PARTY"})
+            print(PurePosixPath(path).name, *names)
+```
+
 ### Web、移动端、契约和 Pi
 
 按 [Web](studio-web/pnpm-lock.yaml)、[移动端](studio-mobile/pnpm-lock.yaml)、[契约](studio-contracts/package-lock.json)、[Pi](studio-agent-java/pi-native/package-lock.json) 四个子项目安装的包元数据汇总。排除内部包后，直接运行依赖共 41 项，按名称和版本去重得到 35 项。此表不含开发依赖和传递依赖。
