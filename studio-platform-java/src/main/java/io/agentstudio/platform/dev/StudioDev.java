@@ -58,7 +58,11 @@ public final class StudioDev {
         try (var services = new DevServices(root, dir, settings)) {
             services.prepare(runtime);
             if (command.equals("check")) {
-                System.out.println("本地配置检查通过（离线）" + (runtime ? "，已启用 Agent 执行服务。" : "，仅启动平台。"));
+                System.out.println("本地配置检查通过（离线），已启用平台"
+                        + (services.knowledge.isEmpty() ? "" : "、知识服务")
+                        + (runtime ? "、Agent 执行服务" : "") + "。");
+                if (!services.knowledge.isEmpty() && !settings.hasAssets())
+                    System.out.println("尚未配置对象存储，上传知识库文件前请填写 assets 并创建独立私有桶。");
                 return;
             }
             services.start();

@@ -1,6 +1,6 @@
 # Windows 和 macOS 从源码启动
 
-先启动 Java 平台和工作台，登录成功后再按需启用 Agent 对话。保留完整仓库，在含 `pom.xml`、`dev` 和 `dev.cmd` 的根目录打开终端。首次构建和安装依赖需要联网。
+先启动 Java 平台、知识服务和工作台，登录成功后再按需启用 Agent 对话。保留完整仓库，在含 `pom.xml`、`dev` 和 `dev.cmd` 的根目录打开终端。首次构建和安装依赖需要联网。
 
 | 准备项 | 检查方法 |
 | --- | --- |
@@ -53,11 +53,32 @@ SELECT schema_code FROM agent_studio_test.studio_schema_check;
 | --- | --- | --- |
 | 检查配置，不验证数据库连接或端口占用 | `./dev check` | `.\dev.cmd check` |
 | 仅新建本机库首次创建管理员 | `./dev account` | `.\dev.cmd account` |
-| 启动平台，保持终端运行 | `./dev platform` | `.\dev.cmd platform` |
+| 启动平台和已启用的知识服务，保持终端运行 | `./dev platform` | `.\dev.cmd platform` |
 
 `account` 需保留生成的 `platform.sql`，只接受本机 `127.0.0.1` 上使用 `sslMode=REQUIRED` 的 `agent_studio_test`。在交互式终端按提示输入 12 到 128 位登录密码。登录手机号为 `19900000001`。库内已有用户时会拒绝创建。
 
 访问 <http://127.0.0.1:18100/healthz>，确认返回的 `status` 为 `up`、`service` 为 `studio-platform-java`。构建产物在 `output/dev-build`，与常规 `target` 和共享预览分开。
+
+### 知识库配置
+
+新执行 `init-new` 或 `init` 生成的配置已启用知识服务。`platform` 和 `start` 都会先等待[知识服务就绪](http://127.0.0.1:18119/readyz)，再启动平台。前者无需 Agent 网关或 Redis。启动器生成本次运行的专用令牌，只交给平台和知识服务。知识服务仅监听本机回环地址。按 Ctrl+C 会一起停止本次启动的进程。
+
+**已经有旧配置的用户**可以继续沿用原文件。旧文件没有 `knowledge.enabled` 时不会多启动进程。要启用服务，在 `.local/dev/application-dev.yml` 顶层添加下面一段，或复制[模板](application-dev.example.yml)中的完整 `knowledge` 和 `assets` 段。保留原数据库和密钥，不用重新初始化。需要关闭时设置 `enabled: false`。
+
+```yaml
+knowledge:
+  enabled: true
+  port: 18119
+```
+
+| 目标 | 需要配置 | 如何确认 |
+|---|---|---|
+| 启动服务 | 默认端口 `18119`。有冲突时改 `knowledge.port`，平台连接和知识服务回调会跟随对应端口。 | `/readyz` 返回 `service=studio-knowledge-java`、`status=ready`。此检查仅表示进程可以响应。 |
+| 上传文档 | 预先创建两个不同的私有桶。填写 `assets.endpoint`、`assets.accessKey`、`assets.secretKey`、`assets.bucket` 和 `knowledge.bucket`。平台账号需对这两个桶具有相应读写权限。本机 MinIO 地址可用 `http://127.0.0.1:9000`，远程要求 HTTPS。 | 在工作台新建知识库，上传含唯一检索词的文本并查看原文。未配置存储时，上传会返回 `KNOWLEDGE_STORAGE_UNAVAILABLE`。 |
+| 加工与检索 | 基础本地检索无需 ES。启用向量或生成能力时，在平台配置并选择相应模型。 | 文档加工完成后，在检索测试中查询唯一检索词并打开命中片段。 |
+| ES 检索和召回记录 | 在 `knowledge` 中填 `esUrl`、独立的 `esIndexPrefix`。凭据填写编码后的 `esApiKey` 或同时填 `esUser`、`esPassword`。使用私有 CA 时另填 `esCaFile`。先按[ES 部署说明](BACKENDS.md#知识库-elasticsearch)分别授权文档索引和月索引。 | 完成一次检索并等待索引刷新，查看同一空间的召回详情。没有 ES 时不提供召回记录。 |
+
+保存后重新运行 `check` 和启动命令。`check` 仅离线核对配置，不连接数据库、对象存储、模型或 ES。对象存储凭据仅供平台使用，ES 凭据仅供知识服务使用。不要把真实凭据填入仓库模板。
 
 ## 3. 登录工作台
 
@@ -84,4 +105,4 @@ pnpm dev
 - **脚本无法执行**。macOS 解压后若执行位丢失，在根目录运行 `chmod +x dev mvnw`。PowerShell 请使用带 `.\` 的 `dev.cmd`，若禁止执行 pnpm 的 PowerShell 脚本，可用 `pnpm.cmd`。启动器要求 `STUDIO_ENV` 未设置或为 `development`。
 - **保存配置后权限校验失败**。确认使用当前用户拥有的真实目录和文件。macOS 要求 `.local/dev` 权限为 700，`application-dev.yml` 为 600。Windows 使用支持 ACL 的 NTFS 目录，目录和配置仅允许当前用户访问。
 - **端口占用或登录失败**。使用 `127.0.0.1` 打开页面。工作台若改用 `pnpm dev --port 5200`，同步设置 `platform.webPort: 5200` 并重启平台。更改平台或网关端口时，同步修改[工作台代理](../studio-web/README.md)并重启前端。
-- **用 IntelliJ IDEA 调试**。按 Maven 项目打开根 `pom.xml`，选择同一 JDK。在 `studio-platform-java` 运行 `io.agentstudio.platform.dev.StudioDev`，参数填 `platform`，工作目录为仓库根目录。运行 `start` 前先用命令行构建执行网关。常规服务入口不会加载本地开发配置。
+- **用 IntelliJ IDEA 调试**。按 Maven 项目打开根 `pom.xml`，选择同一 JDK。先从命令行运行一次对应的 `platform` 或 `start`，构建知识服务和所需的执行网关，停止后再调试。在 `studio-platform-java` 运行 `io.agentstudio.platform.dev.StudioDev`，参数填同一命令，工作目录为仓库根目录。常规服务入口不会加载本地开发配置。

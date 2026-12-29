@@ -7,6 +7,7 @@
 | 要运行的功能 | 需要准备什么 |
 |---|---|
 | 登录工作台 | 设置 `JAVA_HOME` 指向 JDK 17 或以上。平台需要 MySQL 主库和两个事件分库。macOS 执行 `./dev platform`，Windows PowerShell 执行 `.\dev.cmd platform`。在 `studio-web` 单独安装依赖并执行 `pnpm dev`。首次配置和建库见[本地启动](LOCAL_DEV.md)。 |
+| 知识库 | 新配置默认启动 Java 知识服务，无需独立数据库或 Redis。上传文档要配置 S3 兼容对象存储和独立私有桶。模型加工按需提供模型，使用 ES 检索和召回历史时需要 Elasticsearch。见[知识库配置](LOCAL_DEV.md#知识库配置)。 |
 | Agent 对话 | 增加独立 MySQL 运行库、Redis 和模型访问凭据。启用 `runtime.enabled`，将启动命令中的 `platform` 换成 `start`。本地启动器默认启用 AgentScope 和 Google ADK。普通对话无需 Python、Go、Docker 或手工安装上游补丁。 |
 | Pi | [运行环境](../studio-agent-java/pi-native/package.json)要求 Node.js `>=24.18.0 <25`。安装下表中的 Pi 依赖并设置 `runtime.pi: true`。 |
 | 独立 H5 | 在 `studio-mobile` 单独安装依赖并执行 `pnpm dev`。两个前端都通过 `file:../studio-contracts` 引用契约，请保留同级目录。 |

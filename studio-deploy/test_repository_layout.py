@@ -78,6 +78,16 @@ class RepositoryLayoutTest(unittest.TestCase):
         self.assertIn("! -name '*-fixtures.jar'", inputs)
         self.assertIn("! -name '*-tests.jar'", inputs)
         self.assertIn("COPY --from=build /workspace/studio-knowledge.jar ", inputs)
+
+    def test_local_launchers_build_the_same_knowledge_service(self):
+        for name in ("dev", "dev.cmd"):
+            script = (ROOT / name).read_text(encoding="utf-8")
+            for command in ("platform", "start"):
+                with self.subTest(script=name, command=command):
+                    marker = command + ")" if name == "dev" else f'=="{command}"'
+                    build = next(line for line in script.splitlines() if marker in line)
+                    self.assertIn(",studio-knowledge-java", build)
+                    self.assertEqual(",studio-agent-java" in build, command == "start")
         self.assertIn("!studio-knowledge-java/src/main/**", (ROOT / ".dockerignore").read_text())
 
     def test_live_sources_do_not_depend_on_archived_code(self):

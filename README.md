@@ -28,7 +28,9 @@
 | 使用已有开发库 | `./dev init` | `.\dev.cmd init` | 填写连接信息、原库密钥和独立节点号，保留现有数据与账号 |
 | 仅新建本机库首次执行 | `./dev account` | `.\dev.cmd account` | 按提示创建本地管理员 |
 | 校验配置 | `./dev check` | `.\dev.cmd check` | 离线检查参数 |
-| 启动平台 | `./dev platform` | `.\dev.cmd platform` | 检查 [平台健康状态](http://127.0.0.1:18100/healthz) |
+| 启动平台和知识服务 | `./dev platform` | `.\dev.cmd platform` | 检查[平台](http://127.0.0.1:18100/healthz)和[知识服务](http://127.0.0.1:18119/readyz) |
+
+新生成的配置默认启动知识服务。旧配置保持原样。要为旧配置启用知识服务、上传文档或查看召回记录，请按[知识库配置](studio-deploy/LOCAL_DEV.md#知识库配置)设置。
 
 另开终端，在仓库根目录启动 React 工作台。两种系统使用同一组命令。
 

@@ -6,8 +6,11 @@ import io.agentstudio.platform.identity.Passwords;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 import java.io.File;
 import java.io.IOException;
+import java.net.HttpURLConnection;
 import java.net.InetSocketAddress;
+import java.net.Proxy;
 import java.net.ServerSocket;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -22,7 +25,7 @@ import java.util.concurrent.TimeUnit;
 
 import static io.agentstudio.platform.dev.DevSettings.problem;
 
-/** Start only the selected JVMs. Neither process inherits the developer's credentials or the other's DB. */
+/** Launch each selected JVM with its own credentials and a minimal environment. */
 final class DevServices implements AutoCloseable {
     private static final String LOOPBACK = "127.0.0.1";
     private static final boolean WINDOWS = File.separatorChar == '\\';
@@ -30,7 +33,7 @@ final class DevServices implements AutoCloseable {
     private final DevSettings settings;
     private final List<Path> files = new ArrayList<>();
     private final List<Process> children = new ArrayList<>();
-    final Map<String,String> platform, runtime = new HashMap<>();
+    final Map<String,String> platform, runtime = new HashMap<>(), knowledge = new HashMap<>();
     private boolean closed;
 
     DevServices(Path root, Path dir, DevSettings settings) throws IOException {
@@ -68,6 +71,26 @@ final class DevServices implements AutoCloseable {
         platform.put(GatewayEndpoint.TOKEN_ENV, Passwords.token());
         platform.put(GatewayEndpoint.PORT_ENV, String.valueOf(settings.number("platform.modelGatewayPort")));
         platform.put("STUDIO_SESSION_SANDBOX_MODE", "execution");
+        if (settings.hasAssets()) {
+            platform.put("STUDIO_ASSET_CONFIG_FILE", write("assets.json", Map.of(
+                    "endpoint", settings.text("assets.endpoint"), "bucket", settings.text("assets.bucket"),
+                    "accessKey", settings.text("assets.accessKey"), "secretKey", settings.text("assets.secretKey"))));
+            platform.put("STUDIO_KNOWLEDGE_BUCKET", settings.text("knowledge.bucket"));
+        }
+        String platformOrigin = "http://" + LOOPBACK + ":" + settings.number("platform.port");
+        if (settings.flag("knowledge.enabled")) {
+            String port = String.valueOf(settings.number("knowledge.port"));
+            String token = Passwords.token();
+            platform.put("STUDIO_KNOWLEDGE_PORT", port);
+            platform.put("STUDIO_KNOWLEDGE_URL", "http://" + LOOPBACK + ":" + port);
+            platform.put("STUDIO_KNOWLEDGE_SERVICE_TOKEN", token);
+            knowledge.put("STUDIO_ENV", "development");
+            knowledge.put("STUDIO_KNOWLEDGE_BIND", LOOPBACK);
+            knowledge.put("STUDIO_KNOWLEDGE_PORT", port);
+            knowledge.put("STUDIO_KNOWLEDGE_SERVICE_TOKEN", token);
+            knowledge.put("STUDIO_PLATFORM_RESOURCE_URL", platformOrigin);
+            settings.configureElastic(knowledge);
+        }
         if (!enableRuntime) return;
 
         String runtimeOrigin = "http://" + LOOPBACK + ":" + settings.number("runtime.port");
@@ -85,7 +108,7 @@ final class DevServices implements AutoCloseable {
                 "scopes", List.of(), "resources", Map.of("models", List.of(), "mcpBindings", List.of(), "vaultIds", List.of()))));
         runtime.put("STUDIO_ENV", "development");
         runtime.put("STUDIO_SESSION_SANDBOX_MODE", "execution");
-        runtime.put("STUDIO_PLATFORM_RESOURCE_URL", "http://" + LOOPBACK + ":" + settings.number("platform.port"));
+        runtime.put("STUDIO_PLATFORM_RESOURCE_URL", platformOrigin);
         runtime.put("STUDIO_PLATFORM_RESOURCE_TOKEN", resource);
         runtime.put(GatewayEndpoint.TOKEN_ENV, platform.get(GatewayEndpoint.TOKEN_ENV));
         runtime.put("STUDIO_AGENT_RUNTIME_TOKEN", token);
@@ -126,6 +149,7 @@ final class DevServices implements AutoCloseable {
         var hook = new Thread(this::close, "studio-dev-stop");
         Runtime.getRuntime().addShutdownHook(hook);
         try {
+            if (!knowledge.isEmpty()) startKnowledge();
             if (!runtime.isEmpty()) {
                 checkPort(settings.number("runtime.port"));
                 checkPort(settings.number("runtime.eventPort"));
@@ -144,7 +168,7 @@ final class DevServices implements AutoCloseable {
             System.out.println("正在启动平台，健康检查 http://" + LOOPBACK + ":" + settings.number("platform.port") + "/healthz");
             var exited = (Process) CompletableFuture.anyOf(
                     children.stream().map(Process::onExit).toArray(CompletableFuture[]::new)).join();
-            // Ctrl+C can reach either JVM before this launcher's shutdown hook runs.
+            // Ctrl+C can reach a child JVM before this launcher's shutdown hook runs.
             switch (exited.exitValue()) {
                 case 0, 130, 143, 0xC000013A -> { return; }
                 default -> throw problem("开发服务启动失败，请检查上方日志。");
@@ -154,7 +178,34 @@ final class DevServices implements AutoCloseable {
         }
     }
 
-    private synchronized void launch(Map<String,String> values, String... args) throws IOException {
+    private void startKnowledge() throws IOException, InterruptedException {
+        checkPort(settings.number("knowledge.port"));
+        Path jar = root.resolve("output/dev-build/studio-knowledge-java/studio-knowledge-java-0.1.0.jar");
+        if (!Files.isRegularFile(jar)) throw problem("请先在项目根目录执行 dev platform 构建知识服务。");
+        Process process = launch(knowledge, "-Djava.awt.headless=true", "-jar", jar.toString());
+        var ready = URI.create(platform.get("STUDIO_KNOWLEDGE_URL") + "/readyz").toURL();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
+        while (process.isAlive() && System.nanoTime() < deadline) {
+            var connection = (HttpURLConnection) ready.openConnection(Proxy.NO_PROXY);
+            connection.setInstanceFollowRedirects(false);
+            connection.setConnectTimeout(500);
+            connection.setReadTimeout(1000);
+            try {
+                if (connection.getResponseCode() == 200) {
+                    System.out.println("知识服务已就绪 " + ready);
+                    return;
+                }
+            } catch (IOException starting) {
+                // Spring has not bound the private listener yet.
+            } finally {
+                connection.disconnect();
+            }
+            process.waitFor(200, TimeUnit.MILLISECONDS);
+        }
+        throw problem("知识服务未就绪，请检查上方启动日志或 knowledge.port 配置。");
+    }
+
+    private synchronized Process launch(Map<String,String> values, String... args) throws IOException {
         if (closed) throw problem("启动已取消。");
         var java = Path.of(System.getProperty("java.home"), "bin", WINDOWS ? "java.exe" : "java");
         var builder = new ProcessBuilder(java.toString(), "-Dfile.encoding=UTF-8").directory(root.toFile()).inheritIO();
@@ -167,7 +218,9 @@ final class DevServices implements AutoCloseable {
             if (value != null) env.put(key, value);
         }
         env.putAll(values);
-        children.add(builder.start());
+        Process child = builder.start();
+        children.add(child);
+        return child;
     }
 
     @Override public synchronized void close() {

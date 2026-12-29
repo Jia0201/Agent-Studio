@@ -18,6 +18,8 @@
 
 ## 启动与检查
 
+Windows 和 macOS 本地开发可使用[首次安装手册](../studio-deploy/LOCAL_DEV.md#知识库配置)。新配置下运行 `./dev platform` 或 `.\dev.cmd platform` 会同时启动知识服务，自动配置两端连接。已有配置缺少 `knowledge.enabled` 时需自行启用。以下内容适用于独立部署。
+
 在平台和知识服务的私密环境中分别提供同一份专用服务令牌，知识服务还要能通过固定地址访问平台。使用[统一启动器与部署说明](../studio-deploy/BACKENDS.md#知识服务与平台的连接)，本地预览由[预览启动器](../studio-deploy/README.md#知识服务预览)生成私密连接文件。容器通过本模块的 [Dockerfile](Dockerfile) 构建。不要对浏览器或公网代理开放内部端口。
 
 ~~~sh

@@ -4,7 +4,7 @@
 
 | 目标 | 入口与范围 |
 |---|---|
-| Windows 或 macOS 首次启动 | [本地安装与开发](LOCAL_DEV.md)。用 JDK、MySQL 8、Node.js 和 pnpm 起平台与工作台。需要运行 Agent 时再准备网关专库和 Redis。 |
+| Windows 或 macOS 首次启动 | [本地安装与开发](LOCAL_DEV.md)。用 JDK、MySQL 8、Node.js 和 pnpm 启动平台、知识服务和工作台。上传文档另配对象存储，运行 Agent 时再准备网关专库和 Redis。 |
 | 手动部署独立进程 | [后端构建与运行](BACKENDS.md)。按需装配平台、执行网关和可选模块。下文 shell 示例使用 POSIX 终端。 |
 | 在一台主机上部署含评测和知识库的后端 | [四服务 Compose](#评测链路的容器配置)。需预先配置外部存储、服务身份和 HTTPS 入口，另行发布前端。 |
 | 维护已有共享预览 | [独立 Java 平台与工作台](#独立-java-平台与工作台)。依赖已有的测试库、构建结果和私有预览目录。 |
@@ -51,6 +51,8 @@
 不会执行根目录历史部署入口，也不会修改远程 systemd 或生产数据库。
 
 ### 知识服务预览
+
+从源码使用 `dev` 或 `dev.cmd` 的用户请看[知识库配置](LOCAL_DEV.md#知识库配置)。以下命令适用于已有的共享预览环境，两种启动方式不要共用同一组端口。
 
 工作台仍使用平台的 `/api/knowledge-bases`。需要知识库功能时先检查 `python3 studio-deploy/local_stack.py status --components platform,knowledge`，从现有预览中补启缺少的组件。从全停状态可使用 `python3 studio-deploy/local_stack.py start --components runtime,platform,knowledge,web`。启动前先构建独立的 `studio-knowledge-java` 模块。启动器校验可执行 Spring Boot 包，排除测试夹具。状态命令只检查进程，启动探测访问知识服务的 `/readyz`。实际检索还要验证平台回调、模型和索引。
 

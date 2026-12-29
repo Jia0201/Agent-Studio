@@ -3,6 +3,7 @@ package io.agentstudio.platform.dev;
 import io.agentstudio.contracts.PrivateFiles;
 import io.agentstudio.contracts.model.GatewayEndpoint;
 import io.agentstudio.platform.config.DeploymentSecurity;
+import io.agentstudio.platform.config.KnowledgeConnection;
 import io.agentstudio.platform.config.PlatformConfiguration;
 import io.agentstudio.platform.identity.Passwords;
 import io.agentstudio.platform.persistence.ConfigurationStore;
@@ -49,6 +50,7 @@ class StudioDevTest {
         assertFalse(Files.exists(dir.resolve("platform.sql")));
         assertFalse(Files.exists(dir.resolve("runtime.sql")));
         assertTrue(original.contains("resourceKey: ''"));
+        assertTrue(DevSettings.read(root, dir).flag("knowledge.enabled"));
         assertThrows(DevSettings.InvalidSetting.class, () -> DevSettings.read(root, dir).validate(false));
         assertThrows(DevSettings.InvalidSetting.class, () -> DevSettings.init(root, dir, true));
         assertEquals(original, Files.readString(file));
@@ -73,6 +75,10 @@ class StudioDevTest {
             assertEquals(integration.path("token").asText(), services.runtime.get("STUDIO_AGENT_RUNTIME_TOKEN"));
             assertEquals(services.platform.get(GatewayEndpoint.TOKEN_ENV), services.runtime.get(GatewayEndpoint.TOKEN_ENV));
             assertFalse(services.runtime.containsKey("STUDIO_MYSQL_PASSWORD"));
+            assertFalse(services.runtime.containsKey("STUDIO_KNOWLEDGE_SERVICE_TOKEN"));
+            assertNotNull(platform.value("STUDIO_KNOWLEDGE_SERVICE_TOKEN"));
+            assertNotEquals(platform.value("STUDIO_PLATFORM_RESOURCE_TOKEN"),
+                    platform.value("STUDIO_KNOWLEDGE_SERVICE_TOKEN"));
             assertFalse(services.platform.containsKey("STUDIO_RUNTIME_STORAGE_FILE"));
             var file = Path.of(services.runtime.get("STUDIO_RUNTIME_STORAGE_FILE"));
             PrivateFiles.requireFile(file);
@@ -82,6 +88,133 @@ class StudioDevTest {
             assertEquals(6379, settings.storage("redis").get("port"));
         }
         try (var list = Files.list(dir)) { assertEquals(3, list.count()); }
+    }
+
+    @Test void newSettingsEnableKnowledgeIndependentlyOfAgentAndStorage() throws Exception {
+        Path file = init(true).resolve(DevSettings.FILE);
+        Files.writeString(file, Files.readString(file).replaceFirst("username: ''", "username: 'dev_user'")
+                .replaceFirst("password: ''", "password: '" + Passwords.token() + "'"));
+        var settings = DevSettings.read(root, file.getParent());
+        settings.validate(false);
+        try (var services = new DevServices(root, file.getParent(), settings)) {
+            services.prepare(false);
+            var platform = new PlatformConfiguration(services.platform);
+            assertNotNull(platform.value("STUDIO_KNOWLEDGE_SERVICE_TOKEN"));
+            assertEquals("http://127.0.0.1:18119", new KnowledgeConnection(platform).origin);
+            assertEquals("http://127.0.0.1:18100", services.knowledge.get("STUDIO_PLATFORM_RESOURCE_URL"));
+            assertEquals("127.0.0.1", services.knowledge.get("STUDIO_KNOWLEDGE_BIND"));
+            assertEquals(platform.value("STUDIO_KNOWLEDGE_PORT"), services.knowledge.get("STUDIO_KNOWLEDGE_PORT"));
+            assertEquals(platform.value("STUDIO_KNOWLEDGE_SERVICE_TOKEN"),
+                    services.knowledge.get("STUDIO_KNOWLEDGE_SERVICE_TOKEN"));
+            assertNotEquals(platform.value(GatewayEndpoint.TOKEN_ENV), platform.value("STUDIO_KNOWLEDGE_SERVICE_TOKEN"));
+            assertTrue(services.runtime.isEmpty());
+            assertFalse(services.platform.containsKey("STUDIO_ASSET_CONFIG_FILE"));
+        }
+    }
+
+    @Test void oldAndExplicitlyDisabledSettingsStartNoKnowledgeService() throws Exception {
+        Path file = configured();
+        String current = Files.readString(file).replace("\r\n", "\n");
+        String previous = current.substring(0, current.indexOf("\nknowledge:"));
+        for (String yaml : List.of(previous, current.replace("knowledge:\n  enabled: true",
+                "knowledge:\n  enabled: false").replace("18119", "18100"))) {
+            Files.writeString(file, yaml);
+            var settings = DevSettings.read(root, file.getParent());
+            settings.validate(true);
+            try (var services = new DevServices(root, file.getParent(), settings)) {
+                services.prepare(true);
+                assertTrue(services.knowledge.isEmpty());
+                assertFalse(services.platform.containsKey("STUDIO_KNOWLEDGE_SERVICE_TOKEN"));
+                assertFalse(services.platform.containsKey("STUDIO_ASSET_CONFIG_FILE"));
+                assertFalse(services.runtime.isEmpty());
+            }
+            assertEquals(yaml, Files.readString(file));
+        }
+    }
+
+    @Test void knowledgeUsesCustomPortsAndOnlyPlatformReceivesPrivateBuckets() throws Exception {
+        Path file = configured();
+        String secret = Passwords.token();
+        Files.writeString(file, Files.readString(file).replace("18119", "19119").replace("18100", "19100")
+                .replace("endpoint: ''", "endpoint: 'http://127.0.0.1:9000'")
+                .replace("accessKey: ''", "accessKey: 'test-user'")
+                .replace("secretKey: ''", "secretKey: '" + secret + "'"));
+        var settings = DevSettings.read(root, file.getParent());
+        settings.validate(true);
+        Path storage;
+        try (var services = new DevServices(root, file.getParent(), settings)) {
+            services.prepare(true);
+            var platform = new PlatformConfiguration(services.platform);
+            assertEquals("http://127.0.0.1:19119", new KnowledgeConnection(platform).origin);
+            assertEquals("http://127.0.0.1:19100", services.knowledge.get("STUDIO_PLATFORM_RESOURCE_URL"));
+            assertEquals("19119", services.knowledge.get("STUDIO_KNOWLEDGE_PORT"));
+            assertEquals(Set.of("STUDIO_ENV", "STUDIO_KNOWLEDGE_PORT", "STUDIO_KNOWLEDGE_BIND",
+                    "STUDIO_KNOWLEDGE_SERVICE_TOKEN", "STUDIO_PLATFORM_RESOURCE_URL"), services.knowledge.keySet());
+            assertFalse(services.runtime.containsKey("STUDIO_ASSET_CONFIG_FILE"));
+            storage = Path.of(platform.required("STUDIO_ASSET_CONFIG_FILE"));
+            PrivateFiles.requireFile(storage);
+            var assets = platform.document("STUDIO_ASSET_CONFIG_FILE");
+            assertEquals(secret, assets.path("secretKey").asText());
+            assertNotEquals(assets.path("bucket").asText(), platform.required("STUDIO_KNOWLEDGE_BUCKET"));
+        }
+        assertFalse(Files.exists(storage));
+    }
+
+    @Test void rejectConflictingKnowledgePortsAndIncompleteOrUnsafeStorage() throws Exception {
+        Path file = configured();
+        String current = Files.readString(file);
+        String marker = Passwords.token();
+        String storage = current.replace("accessKey: ''", "accessKey: 'test-user'")
+                .replace("secretKey: ''", "secretKey: '" + marker + "'");
+        for (String invalid : List.of(current.replace("18119", "18100"), current.replace("18119", "18108"),
+                current.replace("18119", "65536"), storage,
+                storage.replace("endpoint: ''", "endpoint: 'http://remote.example.invalid'"),
+                storage.replace("endpoint: ''", "endpoint: 'https://" + marker + "@storage.invalid'"),
+                storage.replace("endpoint: ''", "endpoint: 'https://storage.invalid'")
+                        .replace("ai-studio-assets-development", "ai-studio-knowledge-development"))) {
+            Files.writeString(file, invalid);
+            var error = assertThrows(DevSettings.InvalidSetting.class,
+                    () -> DevSettings.read(root, file.getParent()).validate(true));
+            assertFalse(error.getMessage().contains(marker));
+        }
+    }
+
+    @Test void elasticCredentialsAreOptionalAndOnlyReachKnowledge() throws Exception {
+        Path file = configured();
+        String template = Files.readString(file);
+        String secret = Passwords.token();
+        String endpoint = template.replace("esUrl: ''", "esUrl: 'https://search.invalid:9200'");
+        String api = endpoint.replace("esApiKey: ''", "esApiKey: '" + secret + "'");
+        String basic = endpoint.replace("esUser: ''", "esUser: 'dev'")
+                .replace("esPassword: ''", "esPassword: '" + secret + "'");
+        for (String yaml : List.of(api, basic)) {
+            Files.writeString(file, yaml);
+            var settings = DevSettings.read(root, file.getParent());
+            settings.validate(true);
+            try (var services = new DevServices(root, file.getParent(), settings)) {
+                services.prepare(true);
+                assertTrue(services.platform.keySet().stream().noneMatch(k -> k.startsWith("STUDIO_KNOWLEDGE_ES_")));
+                assertFalse(services.runtime.containsValue(secret));
+                assertEquals("https://search.invalid:9200", services.knowledge.get("STUDIO_KNOWLEDGE_ES_URL"));
+                assertEquals("studio-knowledge-development", services.knowledge.get("STUDIO_KNOWLEDGE_ES_INDEX_PREFIX"));
+                if (yaml.equals(api)) {
+                    assertEquals(secret, services.knowledge.get("STUDIO_KNOWLEDGE_ES_API_KEY"));
+                    assertFalse(services.knowledge.containsKey("STUDIO_KNOWLEDGE_ES_PASSWORD"));
+                } else {
+                    assertEquals("dev", services.knowledge.get("STUDIO_KNOWLEDGE_ES_USER"));
+                    assertEquals(secret, services.knowledge.get("STUDIO_KNOWLEDGE_ES_PASSWORD"));
+                    assertFalse(services.knowledge.containsKey("STUDIO_KNOWLEDGE_ES_API_KEY"));
+                }
+            }
+        }
+        for (String invalid : List.of(endpoint, api.replace("esUser: ''", "esUser: 'dev'"),
+                basic.replace("https://", "http://"), basic.replace("https://search.invalid:9200", ""),
+                api.replace("studio-knowledge-development", "invalid*"))) {
+            Files.writeString(file, invalid);
+            var error = assertThrows(DevSettings.InvalidSetting.class,
+                    () -> DevSettings.read(root, file.getParent()).validate(true));
+            assertFalse(error.getMessage().contains(secret));
+        }
     }
 
     @Test void platformOnlyDoesNotRequireRedisOrRuntime() throws Exception {

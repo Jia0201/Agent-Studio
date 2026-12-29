@@ -4,8 +4,9 @@ set -eu
 cd "$(dirname "$0")"
 modules=studio-platform-java
 case "${1:-start}" in
-    start) modules="$modules,studio-agent-java" ;;
-    init|init-new|check|account|platform) ;;
+    start) modules="$modules,studio-knowledge-java,studio-agent-java" ;;
+    platform) modules="$modules,studio-knowledge-java" ;;
+    init|init-new|check|account) ;;
     *) echo "Usage: ./dev [init|init-new|check|account|platform|start]" >&2; exit 2 ;;
 esac
 build="$PWD/output/dev-build"

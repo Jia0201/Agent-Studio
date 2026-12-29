@@ -8,6 +8,7 @@ import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
 
 import java.io.IOException;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Base64;
@@ -58,6 +59,9 @@ final class DevSettings {
         var defaults = parse(Files.readString(root.resolve(TEMPLATE)));
         if (!defaults.keySet().containsAll(values.keySet()))
             throw problem("配置文件 " + FILE + " 含未知字段，请对照 " + TEMPLATE);
+        // The example is also used to fill missing values from older installations.
+        // Only a newly generated file or explicit opt-in may start another service.
+        defaults.put("knowledge.enabled", false);
         defaults.putAll(values);
         return new DevSettings(defaults);
     }
@@ -131,6 +135,12 @@ final class DevSettings {
             if (!runtime && field.startsWith("runtime.")) continue;
             if (!ports.add(number(field))) throw problem("各服务监听端口不能重复，请检查 " + FILE);
         }
+        if (flag("knowledge.enabled")) {
+            if (!ports.add(number("knowledge.port")))
+                throw problem("knowledge.port 与其他服务的监听端口重复，请检查 " + FILE);
+            validateElastic();
+        }
+        if (hasAssets()) validateAssets();
         String master = key("platform.resourceKey");
         if (!runtime) return;
         database("runtime", "studio_runtime_[a-z0-9_]{1,48}");
@@ -148,6 +158,67 @@ final class DevSettings {
         if (!"".equals(values.get("redis.username"))) text("redis.username");
         if (!flag("redis.tls") && !Set.of("127.0.0.1","::1").contains(text("redis.host")))
             throw problem("远程 Redis 要求 redis.tls=true");
+    }
+
+    boolean hasAssets() {
+        return !("".equals(values.get("assets.endpoint")) && "".equals(values.get("assets.accessKey"))
+                && "".equals(values.get("assets.secretKey")));
+    }
+
+    private void validateOrigin(String field) {
+        String endpoint = text(field);
+        try {
+            URI uri = URI.create(endpoint);
+            boolean local = "http".equals(uri.getScheme()) && "127.0.0.1".equals(uri.getHost());
+            if ((!local && !"https".equals(uri.getScheme())) || uri.getHost() == null
+                    || uri.getRawUserInfo() != null || uri.getRawQuery() != null || uri.getRawFragment() != null
+                    || uri.getPort() == 0 || uri.getPort() > 65535 || uri.getRawAuthority().endsWith(":")
+                    || !Set.of("", "/").contains(uri.getRawPath())) throw new IllegalArgumentException();
+        } catch (IllegalArgumentException invalid) {
+            throw problem("请检查 " + field + "，使用 HTTPS 或本机 http://127.0.0.1:端口，不要附带凭据或路径。");
+        }
+    }
+
+    private void validateAssets() {
+        validateOrigin("assets.endpoint");
+        text("assets.accessKey");
+        text("assets.secretKey");
+        for (String field : Set.of("assets.bucket", "knowledge.bucket")) {
+            String name = text(field);
+            if (!name.matches("[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]") || name.contains("..")
+                    || name.matches("[0-9]+([.][0-9]+){3}")) throw problem("请检查 " + field + " 的桶名");
+        }
+        if (text("assets.bucket").equals(text("knowledge.bucket")))
+            throw problem("knowledge.bucket 需要独立的私有桶，不能与 assets.bucket 相同");
+    }
+
+    private void validateElastic() {
+        if (Set.of("esUrl", "esApiKey", "esUser", "esPassword", "esCaFile").stream()
+                .allMatch(key -> "".equals(values.get("knowledge." + key)))) return;
+        validateOrigin("knowledge.esUrl");
+        if (!text("knowledge.esIndexPrefix").matches("[a-z0-9][a-z0-9_-]{0,62}"))
+            throw problem("请检查 knowledge.esIndexPrefix");
+        if (!"".equals(values.get("knowledge.esApiKey"))) {
+            if (!"".equals(values.get("knowledge.esUser")) || !"".equals(values.get("knowledge.esPassword"))
+                    || !text("knowledge.esApiKey").matches("[a-zA-Z0-9_+./-]{1,4096}={0,2}"))
+                throw problem("knowledge.esApiKey 仅填编码值，不可与账号密码同时使用");
+        } else {
+            text("knowledge.esUser");
+            text("knowledge.esPassword");
+        }
+        if (!"".equals(values.get("knowledge.esCaFile"))) {
+            if (!text("knowledge.esUrl").startsWith("https://")) throw problem("knowledge.esCaFile 需要 HTTPS");
+            text("knowledge.esCaFile");
+        }
+    }
+
+    void configureElastic(Map<String, String> knowledge) {
+        if ("".equals(values.get("knowledge.esUrl"))) return;
+        Map.of("esUrl", "URL", "esApiKey", "API_KEY", "esUser", "USER", "esPassword", "PASSWORD",
+                "esCaFile", "CA_FILE", "esIndexPrefix", "INDEX_PREFIX").forEach((field, name) -> {
+            String key = "knowledge." + field;
+            if (!"".equals(values.get(key))) knowledge.put("STUDIO_KNOWLEDGE_ES_" + name, text(key));
+        });
     }
 
     Map<String, Object> storage(String section) {

@@ -8,7 +8,8 @@ echo Usage: dev.cmd [init^|init-new^|check^|account^|platform^|start] 1>&2
 exit /b 2
 :valid
 set "MODULES=studio-platform-java"
-if "%ACTION%"=="start" set "MODULES=%MODULES%,studio-agent-java"
+if "%ACTION%"=="platform" set "MODULES=%MODULES%,studio-knowledge-java"
+if "%ACTION%"=="start" set "MODULES=%MODULES%,studio-knowledge-java,studio-agent-java"
 set "BUILD=%CD%\output\dev-build"
 echo Building %MODULES% with Maven Wrapper (first run downloads dependencies)...
 call mvnw.cmd -q -ntp -pl "%MODULES%" -am -Dmaven.test.skip=true "-Dstudio.build.directory=%BUILD%" package

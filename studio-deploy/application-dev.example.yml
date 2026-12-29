@@ -29,3 +29,23 @@ redis:
   password: ''
   prefix: 'studio_dev'
   keyBase64: ''
+
+# 新配置随平台启动知识服务。旧配置若无 knowledge.enabled，保持原来的启动方式。
+knowledge:
+  enabled: true
+  port: 18119
+  bucket: 'ai-studio-knowledge-development'
+  # 使用 ES 检索或召回记录时填写。只选 API Key 或账号密码中的一种，开发环境使用独立前缀。
+  esUrl: ''
+  esApiKey: ''
+  esUser: ''
+  esPassword: ''
+  esCaFile: ''
+  esIndexPrefix: 'studio-knowledge-development'
+
+# 上传文件时填写以下连接信息。先创建两个不同的私有桶，凭据只交给平台。
+assets:
+  endpoint: ''           # 例如 http://127.0.0.1:9000，远程需 HTTPS
+  accessKey: ''
+  secretKey: ''
+  bucket: 'ai-studio-assets-development'
