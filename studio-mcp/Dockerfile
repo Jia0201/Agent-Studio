@@ -10,6 +10,8 @@ COPY studio-agent-java/pom.xml studio-agent-java/pom.xml
 COPY studio-eval-java/pom.xml studio-eval-java/pom.xml
 COPY studio-knowledge-java/pom.xml studio-knowledge-java/pom.xml
 COPY studio-observability/pom.xml studio-observability/pom.xml
+COPY studio-contracts/src/main studio-contracts/src/main
+COPY studio-contracts/schemas studio-contracts/schemas
 COPY studio-mcp/src/main studio-mcp/src/main
 RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp -pl studio-mcp -am -Dmaven.test.skip=true package
 

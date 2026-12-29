@@ -83,6 +83,26 @@ class JdbcLedgerTest {
         assertEquals(later.current(), migrated.current());
     }
 
+    @Test void invalidLegacyCountersNeverGrantOrResetTheBudget() throws Exception {
+        var ds = schema();
+        var limit = new GatewayRateLimit(new JdbcLedger(ds, 12), dir, Clock.systemUTC());
+        try (var c = ds.getConnection(); var sql = c.createStatement()) {
+            assertThrows(java.sql.SQLException.class,
+                    () -> sql.executeUpdate("UPDATE mcp_rate_limit SET used_count = -1"));
+            // Simulate an existing table created before the range checks were added.
+            sql.execute("DROP TABLE mcp_rate_limit");
+            sql.execute("CREATE TABLE mcp_rate_limit (id INT PRIMARY KEY, revision INT, "
+                    + "requests_per_second INT, window_second BIGINT, used_count INT)");
+            for (String row : List.of("1,0,50,-1,0", "1,0,50,0,-1", "1,0,50,0,1000001", "1,0,0,0,-1")) {
+                sql.execute("DELETE FROM mcp_rate_limit");
+                sql.execute("INSERT INTO mcp_rate_limit VALUES (" + row + ")");
+                assertEquals("MCP_POLICY_UNAVAILABLE", assertThrows(McpFailure.class, limit::acquire).code);
+                assertEquals("MCP_POLICY_UNAVAILABLE", assertThrows(McpFailure.class, limit::current).code);
+                assertThrows(McpFailure.class, () -> limit.configure(0, 10));
+            }
+        }
+    }
+
     @Test void databaseSharesOneRateAcrossIndependentGatewayPools() throws Exception {
         var ds = schema();
         var a = new GatewayRateLimit(new JdbcLedger(ds, 12), dir, Clock.systemUTC());

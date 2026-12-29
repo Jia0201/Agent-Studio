@@ -26,11 +26,16 @@ final class McpMappers {
     }
 
     interface RateLimitMapper {
-        @Select("SELECT revision, requests_per_second FROM mcp_rate_limit WHERE id = 1")
+        // Older tables may predate the CHECK constraints. Never reset a corrupt window on rollover.
+        String VALID_ROW = "id = 1 AND revision >= 0 AND requests_per_second BETWEEN 0 AND "
+                + GatewayRateLimit.MAX_RATE + " AND window_second >= 0 AND used_count BETWEEN 0 AND "
+                + GatewayRateLimit.MAX_RATE;
+
+        @Select("SELECT revision, requests_per_second FROM mcp_rate_limit WHERE " + VALID_ROW)
         GatewayRateLimit.Policy current();
 
         @Update("UPDATE mcp_rate_limit SET revision = #{next}, requests_per_second = #{rate} "
-                + "WHERE id = 1 AND revision = #{expected}")
+                + "WHERE " + VALID_ROW + " AND revision = #{expected}")
         int configure(@Param("expected") int expected, @Param("next") int next, @Param("rate") int rate);
 
         // One conditional row update serializes admissions across gateway instances. Use the
@@ -39,10 +44,10 @@ final class McpMappers {
                 UPDATE mcp_rate_limit
                    SET used_count = CASE WHEN window_second = UNIX_TIMESTAMP() THEN used_count + 1 ELSE 1 END,
                        window_second = UNIX_TIMESTAMP()
-                 WHERE id = 1 AND requests_per_second > 0 AND
+                 WHERE requests_per_second > 0 AND
                        (window_second < UNIX_TIMESTAMP() OR
-                       (window_second = UNIX_TIMESTAMP() AND used_count < requests_per_second))
-                """)
+                       (window_second = UNIX_TIMESTAMP() AND used_count < requests_per_second)) AND
+                """ + VALID_ROW)
         int admit();
     }
 

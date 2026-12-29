@@ -3,6 +3,7 @@ package io.agentstudio.mcp.config;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import io.agentstudio.contracts.PrivateFiles;
 import io.agentstudio.mcp.gateway.Gateway;
 import io.agentstudio.mcp.http.McpService;
 import io.agentstudio.mcp.storage.JdbcLedger;
@@ -10,7 +11,10 @@ import io.agentstudio.mcp.storage.JdbcLedger;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.EnumerablePropertySource;
 
+import java.io.IOException;
 import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.*;
@@ -56,7 +60,16 @@ public final class McpConfiguration {
             }
             config = new ObjectMapper().createObjectNode();
         } else {
-            config = new ObjectMapper().readTree(Path.of(file).toFile());
+            try {
+                var path = Path.of(file);
+                PrivateFiles.requireFile(path);
+                try (var stream = Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS)) {
+                    config = new ObjectMapper().readTree(stream);
+                }
+            } catch (IOException | java.nio.file.InvalidPathException e) {
+                // Jackson exceptions can contain excerpts from the credential document.
+                throw invalid("STUDIO_MCP_CONFIG_FILE");
+            }
             if (config == null || !config.isObject()) throw invalid("document");
         }
         return new McpConfiguration(bound, config, env);

@@ -9,13 +9,15 @@ Agent Studio 的独立 Java MCP 服务，使用锁定的官方 Java MCP SDK 2.1.
 ```sh
 # 在 project/ 根目录运行
 ./mvnw -pl studio-mcp -am clean verify
-STUDIO_MCP_CONFIG_FILE="$PWD/studio-mcp/config/service.example.json" \
+mkdir -p .local
+test -e .local/mcp.json || install -m 600 studio-mcp/config/service.example.json .local/mcp.json
+STUDIO_MCP_CONFIG_FILE="$PWD/.local/mcp.json" \
 STUDIO_MCP_STORAGE_DIRECTORY="$PWD/.local/mcp-ledger" \
   python3 studio-deploy/run_backend.py mcp --profile development -- \
   java -jar studio-mcp/target/studio-mcp-0.1.0.jar
 ```
 
-示例策略允许启动和查询健康状态。接入工具时，由管理员在独立的配置文件中提供身份、端点和授权。
+示例策略允许启动和查询健康状态。配置文件必须是服务账户所有的普通文件，禁止符号链接。macOS 和 Linux 使用权限 `0600`，Windows 使用仅当前用户可访问的 ACL。容器挂载时确认文件属主匹配容器运行用户。接入工具时，由管理员在独立的配置文件中提供身份、端点和授权。
 
 配置文件由运维提供，不能提交真实 token。启动前检查端口范围、超时、授权列表类型和身份冲突。平台服务令牌不能与管理或消费令牌复用。配置由 `McpConfiguration` 加载，字段包括：`port`（默认 18105）、`storageDirectory`、`timeoutMs`、`allowedEndpoints`、`principals`、`platformServiceToken`、`approvedReadOnlyPolicies`。本地默认监听 `127.0.0.1`，容器可通过 `STUDIO_MCP_BIND_ADDRESS` 配置监听地址。健康检查 `GET /healthz`。端点精确匹配 allowlist，无代理/重定向；默认只接受 HTTPS 与明确允许的本机受控 HTTP。
 
