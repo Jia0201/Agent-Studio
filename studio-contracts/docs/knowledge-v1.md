@@ -17,7 +17,9 @@
 | GET | `/{base}` | 返回 base、documents 和 processing。模型选项仅面向管理者，已选模型引用仅返回给配置人 |
 | POST | /{base}/edit | 提交名称、说明和 editRevision 对应的 revision。描述修改不改变 Agent 绑定版本 |
 | GET | /{base}/bindings | 当前工作空间内本人可见的挂载信息 |
-| POST | /{base}/preview | 上传预览，使用文件加工方案返回总数及前 8 个切片。语义预览会调用切片模型，不写库 |
+| POST | /{base}/preview | 仅维护者可预览，沿用文件上传格式。返回 chunkCount、chunkMode 和前 8 个切片 chunks。语义预览会调用切片模型，不写库。客户端无需提交幂等键或内部票据 |
+| POST | /tasks | 按 tasks 查询加工任务列表或详情 |
+| POST | /recalls | 按 recalls 查询当前空间可见的召回记录列表或详情，见[加工任务与试算](#加工任务与试算) |
 | GET | /{base}/documents/{doc}/images/{index} | 当前代次的内嵌图，按原文权限鉴权 |
 | POST | /{base}/documents/{doc}/chunks/{index}/edit | 提交 revision、chunkRevision 和 text、summary、faq 中的一项。按切片版本校验，保留原件 |
 | POST | /{base}/processing | 输入 configure，保存设置返回 saved。revision 从字符串 0 开始，过期写入返回 409 |
@@ -53,7 +55,7 @@ knowledgeId 为租户内唯一的展示标识，可在创建时指定，留空�
 
 工作台按排队中、加工中、已完成筛选。普通关键词索引加工完成的文档归入已完成。加工失败和索引过期单独显示原因或重建操作。
 
-文档包含 indexStatus（unconfigured、pending、processing、ready、failed、outdated）和可选 indexError。新上传文档在配置可用时自动排队。索引记录与原件版本分离。加工超时后可显式重建。重试时复用原请求幂等键，手动新建任务才换键。
+文档包含 `indexStatus`（unconfigured、pending、processing、paused、ready、failed、outdated）和可选 `indexError`。新上传文档在配置可用时自动排队。索引记录与原件版本分离。加工中断时显示 `paused`（待继续），维护者可根据任务详情的 `canResume` 判断能否从检查点继续。配置或文档版本已不兼容时显示 `outdated`，需重建索引。重试同一请求时复用原幂等键。
 
 独立图片支持 PNG 和 JPEG。上传仍限 50 MiB，单边最大 32768 像素，总像素不超过 4000 万。图片块的 kind 为 image，imageUrl 是同源原件下载路径，text 含 Markdown 占位，caption 是可选的模型描述。原件地址要求登录及实时读权限。图片查询只传 mode=vector 与 imageDataUrl，PNG/JPEG 解码后最多 1 MiB，不接受任意远程地址。启用 vision 时先生成描述，再用文本向量检索。未选择 vision 时图片检索要求原生图文向量模型。
 
@@ -118,7 +120,8 @@ print(json.dumps(matches, ensure_ascii=False))
 
 ## 加工任务与试算
 
-- POST /api/knowledge-bases/recalls 列表可传成对的 from 和 to，均为包含端点的 Unix 毫秒时间戳。按北京时间选择月分区，使用返回的 month 和记录 id 查询详情。原 month 参数继续兼容。
+- POST /api/knowledge-bases/recalls 查询列表时，传 `month`（北京时间的 `YYYY-MM`）或成对的 `from` 和 `to`（包含端点的 Unix 毫秒时间戳），两者互斥。可选 `baseId`、`source`（test 或 agent）和 `query`，仅按月查询时可附加 `status`（hit、empty 或 failed）。列表返回 `items`。
+- 同一路径查询详情时，只提交列表项的 `baseId`、`month` 和 `id`，三项均必填。平台复核当前读取权限并直接返回详情对象。命中文档已删除或版本变化时，对应的 `chunk.text` 为空并标记 `chunk.unavailable=true`。
 - 目录返回 `recallPagination: true` 时，召回记录列表接受 `pageSize` 为 12、24、48，未传时沿用每页 20 条的游标协议。新协议下，`total` 表示筛选后当前工作空间有权查看的精确总条数，缺省表示未取得精确计数。列表按时间、记录 ID 倒序排列，下一页沿用响应的 `cursor`。跳页可传从 0 开始的 `offset`，须为 `pageSize` 的整数倍且两者之和小于 10000，与 `cursor` 互斥。超过 Elasticsearch 结果窗口时继续用游标翻页，变更筛选或每页条数时从第一页开始。
 - 任务详情 steps 按实际执行顺序返回阶段。item 标识当前处理项，calls 仅包含已记录的调用元数据。旧记录可缺省这些字段。
 

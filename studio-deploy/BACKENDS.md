@@ -161,9 +161,21 @@ python3 studio-deploy/run_backend.py observability --profile production --env-fi
 
 非敏感默认值在[知识服务配置](../studio-knowledge-java/src/main/resources/application.yaml)中。`STUDIO_KNOWLEDGE_ES_CONNECT_TIMEOUT_MS` 默认 3000，`STUDIO_KNOWLEDGE_ES_TIMEOUT_MS` 默认 15000，`STUDIO_KNOWLEDGE_ES_MAX_RESPONSE_BYTES` 默认 2097152。`STUDIO_KNOWLEDGE_ES_INDEX_PREFIX` 默认为 `studio-knowledge`，测试和生产应分开前缀及账号。前缀最长 63 位，以小写字母或数字开头，后续可含下划线和连字符。每库使用独立索引 `<前缀>-v2-k<库摘要>-d<维度>`，库摘要为租户 ID、NUL 分隔符、知识库 ID 按 UTF-8 编码后的 SHA-256 十六进制值。旧的按维度共享索引不会被新代码读取，切换前缀或从 v1 升级后需按库重建。
 
-部署目标需支持 [CJK 分析器](https://www.elastic.co/docs/reference/text-analysis/analysis-lang-analyzer)、[向量字段及模型所需维度](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/dense-vector)、[带前置过滤的顶层 kNN](https://www.elastic.co/docs/solutions/search/vector/knn) 和 [多路搜索](https://www.elastic.co/docs/api/elasticsearch/operation/operation-msearch)。给专属账号的索引范围仅包含该环境的 `<前缀>-v2-k*-d*`。权限包括 `read`、`write`、[查看映射](https://www.elastic.co/docs/api/elasticsearch/operation/operation-indices-get-mapping)所需的 `view_index_metadata`、[创建索引](https://www.elastic.co/docs/api/elasticsearch/operation/operation-indices-create)所需的 `create_index` 和[批量写入等待刷新](https://www.elastic.co/docs/api/elasticsearch/operation/operation-bulk)所需的 `maintenance`。删除整个知识库的专属索引需要 `delete_index`。不要授予集群管理权限。
+部署目标需支持 [CJK 分析器](https://www.elastic.co/docs/reference/text-analysis/analysis-lang-analyzer)、[向量字段及模型所需维度](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/dense-vector)、[带前置过滤的顶层 kNN](https://www.elastic.co/docs/solutions/search/vector/knn) 和 [多路搜索](https://www.elastic.co/docs/api/elasticsearch/operation/operation-msearch)。给知识服务专属账号或 API Key 按下表分别授予[索引权限](https://www.elastic.co/docs/reference/elasticsearch/security-privileges)，将 `<前缀>` 换成当前环境的配置值。不要合并两组权限或授予集群管理权限。
 
-首次接入时用测试租户上传含有唯一检索词的文档，确认关键词与向量两路均有结果，且可跳转原文。替换或删除后确认旧版本不可检索，另一个租户不能召回。批量写入失败或超时后先核对该版本状态，勿将不完整的版本发布为可检索数据。ES 用于召回，`_source` 排除切片正文与向量，恢复时从平台原始文档重新加工。
+| 索引范围 | 权限 | 用途 |
+| --- | --- | --- |
+| `<前缀>-v2-k*-d*` | `create_index`、`view_index_metadata`、`read`、`write`、`maintenance`、`delete_index` | [文档索引](../studio-knowledge-java/src/main/java/io/agentstudio/knowledge/elastic/ElasticIndex.java)按库和维度分开。批量写入等待刷新，替换版本时清理旧数据，删除整个知识库时删除其专属索引。 |
+| `<前缀>-recall-v1-*` | `create_index`、`view_index_metadata`、`create_doc`、`read` | [召回记录](../studio-knowledge-java/src/main/java/io/agentstudio/knowledge/elastic/RecallIndex.java)按检索开始时间所在的北京时间自然月（`Asia/Shanghai`）分区，如 `studio-knowledge-recall-v1-2026-12`。首次写入时创建索引或检查已有映射，仅用[批量创建](https://www.elastic.co/docs/api/elasticsearch/operation/operation-bulk)追加记录，支持跨月查询。 |
+
+月索引由同一环境的多个租户和空间共用。应用不会自动删除旧月份，保留期和清理由运维另行管理。请勿给知识服务授予月索引的 `write` 或 `delete_index`。未配置 ES 时，召回历史不可用。
+
+**首次接入验证**
+
+1. 使用知识服务身份调用 [`POST /_security/user/_has_privileges`](https://www.elastic.co/docs/api/elasticsearch/operation/operation-security-has-privileges)，按上表两行分别核对索引范围和权限。确认 `has_all_requested` 为 `true`，月索引的授权覆盖后续月份。健康检查不验证这些权限。
+2. 用测试租户上传含有唯一检索词的文档。在「检索测试」确认关键词与向量两路均有结果，且可跳转原文。批量写入失败或超时后先核对该版本状态，勿将不完整的版本发布为可检索数据。文档索引的 `_source` 排除切片正文与向量，恢复时从平台原始文档重新加工。
+3. 在同一空间打开「召回记录」，按知识库和时间筛选并查看本次详情。[平台异步写入](../studio-platform-java/src/main/java/io/agentstudio/platform/knowledge/KnowledgeRecords.java)，月索引使用 `refresh=false`，需等待 ES 自动刷新。若只能看到检索结果，检查平台的 `Knowledge recall` 告警和月索引权限。已丢失的记录不会自动补写，修正后重新发起检索验证。
+4. 在另一空间确认看不到该条记录，另一个租户不能召回该文档。替换或删除测试文档后确认旧版本不可检索。
 
 ### 三底座会话隔离
 
