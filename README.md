@@ -1,122 +1,65 @@
 # Agent Studio
 
-面向企业与开发者的全栈 **AI Agent 开发、编排、知识检索、工具集成、评测与可观测平台**。
+**用 Java 和 React 搭建、调试和发布 AI 智能体。** 在工作台选模型、接知识库、配置工具，再用同一组问题比较不同版本的回答。应用可以通过独立 H5 页面或流式 API 提供给用户。
 
-[![Java](https://img.shields.io/badge/Java-17%2B-orange)](pom.xml)
-[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.0-6DB33F)](pom.xml)
-[![MyBatis-Plus](https://img.shields.io/badge/MyBatis--Plus-3.5-blue)](pom.xml)
-[![React](https://img.shields.io/badge/Frontend-React%20%2B%20TypeScript-61DAFB)](studio-web/README.md)
-[![Python](https://img.shields.io/badge/Sandbox-Python%20%2B%20gVisor-3776AB)](studio-sandbox/README.md)
-[![MCP](https://img.shields.io/badge/Protocol-MCP%20%2F%20A2UI%20%2F%20OTLP-purple)](studio-contracts/README.md)
-
----
+[首次安装](studio-deploy/LOCAL_DEV.md) · [依赖清单](studio-deploy/DEPENDENCIES.md) · [部署手册](studio-deploy/README.md) · [模块总览](#模块总览) · [开源致谢](#开源项目与致谢) · [Apache-2.0](LICENSE)
 
 ## 项目简介
 
-**Agent Studio** 提供从智能体设计、提示词与 Skills 管理、知识库 RAG、MCP 工具接入、多模型操场调试，到自动化评测、全链路可观测及多端发布（Web 工作台、独立 H5 与对外 API）的一体化工程底座。
+以售后助手为例，可以先在模型广场对比两种模型，再在 Agent 操场创建应用。把退换货规则接入知识库，用 MCP 或 HTTP 工具查询订单，最后把结果呈现为可交互的卡片。发布前，用一组典型问题做回归评测，结合请求链路检查检索结果和工具调用。
 
-项目采用 **契约先行（Contract-First）** 与 **多服务边界隔离** 架构：
+| 要做的事 | 从这里开始 |
+| --- | --- |
+| 在 Windows 或 macOS 上登录工作台 | [本机安装、建库和创建管理员](studio-deploy/LOCAL_DEV.md) |
+| 运行一次 Agent 对话 | [执行网关和三种执行底座](studio-agent-java/README.md)，另需可用模型及凭据 |
+| 接入文档、搜索和外部工具 | [知识服务](studio-knowledge-java/README.md) · [MCP 网关](studio-mcp/README.md) |
+| 在移动端展示应用或嵌入已有页面 | [H5 发布与宿主通信](studio-mobile/README.md) · [平台消费接口](studio-platform-java/EXPERIENCE-CONSUMERS.md) |
+| 比较回答质量、排查请求耗时 | [自动评测](studio-eval-java/README.md) · [链路观测](studio-observability/README.md) |
 
-- **Java 后端服务集群** 基于 Maven 多模块工程统一构建（Spring Boot 4 + MyBatis-Plus 3.5 + HikariCP），各服务职责清晰、凭据最小化隔离，支持独立打包与容器化部署。
-- **跨服务共享契约**（`studio-contracts`）使用 JSON Schema 与同一批正反例同时约束 Java 后端与 TypeScript 前端。
-- **按需隔离沙箱**（`studio-sandbox`）采用「默认仅执行时隔离」策略：普通对话无需 Docker，脚本 Skill 与 Python 代码分析在获批的受控沙箱（支持 Linux `runsc` / gVisor）中运行。
+## 快速开始
 
----
+准备 **JDK 21、Node.js 24.18.x、pnpm 10.32.0、可连接的 MySQL 8**。仓库自带 Maven Wrapper。仅启动工作台和 Java 平台无需 Docker、Python 或 Redis。其他兼容版本与可选服务见[依赖清单](studio-deploy/DEPENDENCIES.md)。
 
-## 核心能力
+在含 `pom.xml` 的仓库根目录打开终端。按数据库情况选择第一行或第二行，完成右侧说明后再启动。
 
-- **多底座智能体执行网关（`studio-agent-java`）**：统一承接 **AgentScope Java 2.0.5 Harness**、**Pi Coding Agent SDK 1.10.0** 与 **Google ADK Java 1.16.0** 三套执行底座，支持多智能体协作、会话持久化（MySQL + Redis）、原生上下文压缩与 Netty WebSocket 实时事件推送。
-- **统一模型网关与模型操场（`studio-model-gateway` & `studio-platform-java`）**：出站模型调用经认证多路复用网关统一管控，支持固定 DNS 防 SSRF、限流与用量计量；模型操场覆盖对话、视觉、生图/编辑、Embedding、Rerank、TTS/ASR 与异步媒体任务。
-- **独立知识库服务（`studio-knowledge-java`）**：无独立业务表、零上游密钥暴露的独立 Spring Boot 知识加工与检索服务；支持 PDF/Office/CSV/图文解析、父子分段、本地词法/向量召回以及可选 Elasticsearch 过滤 kNN + RRF 混合检索，支持工作空间与租户内多 Agent 共享挂载。
-- **独立 MCP 网关与 Skills 体系（`studio-mcp`）**：基于官方 Java MCP SDK，提供远程 MCP 发现、HTTP API 工具封装、管理员独立只读策略审批、绑定级消费身份与幂等操作账本；Skills 支持在线辅助创建、静态规范检查、版本固定发布与受控沙箱执行。
-- **全链路可观测与自动化评测（`studio-observability` & `studio-eval-java`）**：基于 OpenTelemetry GenAI 语义规范支持 OTLP/HTTP 结构化上报与 100 分片明细存储；内置 12 类代码级/模型级评分器、$\text{pass}@k$ / $\text{pass}^k$ 统计、Skills 规范审计与触发 F1 评测、生产 Trace 回流数据集及人工校准闭环。
-- **A2UI 动态交互卡片与多端渠道（`studio-web` & `studio-mobile`）**：内置声明式 A2UI 动态卡片编排与渲染、Web 工作台、独立 H5 体验端及支持 API Key 限流与 SSE 流式输出的对外对话接口。
-- **企业级安全与多租户隔离**：覆盖租户 / 工作空间 / 自定义 RBAC 权限管理、敏感凭据加密存储与日志全链路脱敏、服务间最小权限令牌分离及无状态防重放签名校验。
+| 步骤 | macOS | Windows PowerShell | 操作说明 |
+| --- | --- | --- | --- |
+| 新建本机开发库 | `./dev init-new` | `.\dev.cmd init-new` | 按[首次安装手册](studio-deploy/LOCAL_DEV.md)执行生成的 `platform.sql`，为专用账号授权，填写 `.local/dev/application-dev.yml` |
+| 使用已有开发库 | `./dev init` | `.\dev.cmd init` | 填写连接信息、原库密钥和独立节点号，保留现有数据与账号 |
+| 仅新建本机库首次执行 | `./dev account` | `.\dev.cmd account` | 按提示创建本地管理员 |
+| 校验配置 | `./dev check` | `.\dev.cmd check` | 离线检查参数 |
+| 启动平台 | `./dev platform` | `.\dev.cmd platform` | 检查 [平台健康状态](http://127.0.0.1:18100/healthz) |
 
----
+另开终端，在仓库根目录启动 React 工作台。两种系统使用同一组命令。
+
+```sh
+cd studio-web
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+打开 <http://127.0.0.1:5180/>。再次启动时保留本机配置，直接启动平台和前端即可。要运行 Agent 对话，请先准备执行网关的 MySQL 库和 Redis，启用 `runtime.enabled`，将平台启动命令换成 `./dev start` 或 `.\dev.cmd start`。在工作台配置模型后再发起请求。
 
 ## 系统架构
 
 ```mermaid
 flowchart LR
-    subgraph Clients["客户端与消费渠道"]
-        WEB["studio-web<br/>React 工作台"]
-        H5["studio-mobile<br/>独立 H5 体验端"]
-        API["External Clients<br/>API Key / SSE"]
-    end
-
-    subgraph Core["核心平台与执行平面"]
-        PLATFORM["studio-platform-java<br/>主工作台与控制面 :18100"]
-        RUNTIME["studio-agent-java<br/>三底座执行网关 :18108"]
-        MGW["studio-model-gateway<br/>统一出站模型网关 :18118"]
-        KNOW["studio-knowledge-java<br/>独立知识服务 :18119"]
-        MCP["studio-mcp<br/>独立 MCP 网关 :18105"]
-        SBX["studio-sandbox<br/>脚本与会话沙箱 :8092"]
-    end
-
-    subgraph Quality["观测与评测平面"]
-        OBS["studio-observability<br/>可观测服务 :18116"]
-        EVAL["studio-eval-java<br/>评测服务 :18117"]
-    end
-
-    subgraph Infra["基础设施（按服务隔离）"]
-        MYSQL[("MySQL 8.0<br/>分库隔离")]
-        REDIS[("Redis<br/>缓存与通知")]
-        MINIO[("MinIO / S3<br/>私有对象存储")]
-        ES[("Elasticsearch<br/>可选混合检索")]
-    end
-
-    WEB & H5 & API --> PLATFORM
-    PLATFORM --> RUNTIME
-    PLATFORM --> KNOW
-    PLATFORM --> MCP
-    PLATFORM --> OBS
-    PLATFORM --> EVAL
-    PLATFORM --> MGW
-    RUNTIME --> MGW
-    RUNTIME --> MCP
-    RUNTIME --> SBX
-    PLATFORM --> SBX
-    EVAL -.->|"只读签名回溯"| OBS
-    PLATFORM --> MYSQL & REDIS & MINIO
-    RUNTIME --> MYSQL & REDIS
-    KNOW -.->|"可选"| ES
-    MCP & OBS & EVAL --> MYSQL
+    Web[React 工作台] --> Platform[Java 平台]
+    H5[独立 H5] --> Platform
+    API[外部应用] --> Platform
+    Platform --> Runtime[执行网关]
+    Platform --> Knowledge[知识服务]
+    Platform --> Eval[评测服务]
+    Platform --> Obs[观测服务]
+    Platform --> Models[模型网关]
+    Runtime --> Models
+    Models --> Provider[模型服务]
+    Runtime --> MCP[MCP 网关]
+    Runtime -. 按需 .-> Sandbox[脚本沙箱]
+    Knowledge -. 可选 .-> ES[Elasticsearch]
 ```
 
----
-
-## 仓库目录结构
-
-以下为 GitHub 仓库实际纳入版本管理的完整顶层结构（本机私密配置 `.local/` 与临时构建/验证产物 `output/` 已在 `.gitignore` 中忽略，不随仓库分发）：
-
-```text
-.
-├── .dockerignore               Docker 构建上下文白名单
-├── .gitignore                  Git 忽略规则（忽略 .local/、output/、构建产物与本地环境文件）
-├── .mvn/                       Maven Wrapper 配置与版本锁定
-├── mvnw / mvnw.cmd             跨平台 Maven Wrapper 启动脚本（Maven 3.9.11）
-├── pom.xml                     Java 多模块父 POM（统一版本、编译与打包规则）
-├── README.md                   项目总览与开源说明
-├── agent.md                    研发与 AI 协作入口说明
-├── deploy-ai-studio.sh         历史部署入口保护脚本（已停用，部署请使用 studio-deploy/）
-├── docs/                       架构决策记录（ADR）、变更文档与历史归档
-├── spce/                       工程规范体系（Java/前端/Python/数据库/安全/测试/部署）
-├── studio-contracts/           跨语言服务契约、JSON Schema、共享正反例与校验测试
-├── studio-model-gateway/       统一出站模型网关（认证多路复用 WebSocket、防 SSRF、计量）
-├── studio-platform-java/       核心工作台与业务平台服务（Spring Boot 4 + MyBatis-Plus）
-├── studio-agent-java/          多底座智能体执行网关（AgentScope / Pi / Google ADK）与扩展
-├── studio-knowledge-java/      独立知识库解析、分段、向量化与混合检索服务
-├── studio-mcp/                 独立 Java MCP 网关（工具发现、HTTP 封装、审批与审计账本）
-├── studio-eval-java/           独立智能体与 Skills 评测服务
-├── studio-observability/       独立可观测服务（OTLP/HTTP 接入、100 分片存储与告警）
-├── studio-sandbox/             Python 沙箱 Broker 与 gVisor Guest 镜像（按需隔离执行）
-├── studio-web/                 React + TypeScript 工作台前端
-├── studio-mobile/              独立 H5 智能体验端
-└── studio-deploy/              统一后端配置、Docker Compose 编排、本地隔离启动与质量门禁脚本
-```
-
----
+图中展示主要调用关系。模型网关随平台进程装配。AgentScope、Google ADK 和 Pi 由执行网关按配置启用。各服务的数据库、凭据、内部端口及反向代理要求见[后端运行手册](studio-deploy/BACKENDS.md)。
 
 ## 模块总览
 
@@ -129,104 +72,44 @@ flowchart LR
 | `studio-knowledge-java` | Java 17 · Spring Boot 4 · PDFBox · POI | `18119` | 文档解析、父子分段、本地与可选 ES 混合检索（无业务表） | [README](studio-knowledge-java/README.md) |
 | `studio-mcp` | Java 17 · MCP Java SDK · Tomcat 11 | `18105` | 远程 MCP 代理、HTTP 工具封装、策略审批与幂等审计账本 | [README](studio-mcp/README.md) |
 | `studio-observability` | Java 17 · Spring Boot 4 · MyBatis-Plus | `18116` | OTLP/HTTP 链路采集、100 分片明细、调试检索与告警 | [README](studio-observability/README.md) |
-| `studio-eval-java` | Java 17 · Spring Boot 4 · MyBatis-Plus | `18117` | Agent/Skills 自动化评测、$\text{pass}@k$ / $\text{pass}^k$ 与 Trace 回流 | [README](studio-eval-java/README.md) |
+| `studio-eval-java` | Java 17 · Spring Boot 4 · MyBatis-Plus | `18117` | Agent/Skills 自动化评测、`pass@k` / `pass^k` 与 Trace 回流 | [README](studio-eval-java/README.md) |
 | `studio-sandbox` | Python 3.12 · FastAPI · Docker / gVisor | `8092` | 获批脚本与会话容器隔离执行、受控 HTTPS 出口代理 | [README](studio-sandbox/README.md) |
 | `studio-web` | React · TypeScript · Vite | `5180` | Agent Studio Web 工作台 | [README](studio-web/README.md) |
 | `studio-mobile` | React · TypeScript · Vite | `5181` | 独立 H5 体验渠道与 A2UI 移动端渲染 | [README](studio-mobile/README.md) |
 | `studio-deploy` | Docker Compose · YAML · Python | — | 共享服务配置、容器编排、本地隔离启动与仓库合规检查 | [后端指南](studio-deploy/BACKENDS.md) |
 
----
+## 部署
 
-## 快速开始
+[部署手册](studio-deploy/README.md)介绍构建顺序、数据库初始化、服务身份、前端发布、健康检查和回退。生产环境需单独准备首位管理员，开发库的 `dev account` 仅限本机测试。
 
-### Windows 和 macOS 本地启动
-
-准备 JDK 17+、Node.js 22.12+、pnpm 10.32.0 和可连接的 MySQL 8。使用仓库自带的 Maven Wrapper。首次配置和新库建表见[从源码启动](studio-deploy/LOCAL_DEV.md)。
-
-| 操作 | macOS | Windows PowerShell |
-| --- | --- | --- |
-| 已有开发库，生成本地配置 | `./dev init` | `.\dev.cmd init` |
-| 全新空库，生成本地配置、密钥和 SQL | `./dev init-new` | `.\dev.cmd init-new` |
-| 填好 `.local/dev/application-dev.yml` 后启动平台 | `./dev platform` | `.\dev.cmd platform` |
-| 启用 Agent 对话后按配置启动平台和执行网关 | `./dev start` | `.\dev.cmd start` |
-
-在另一个终端执行 `cd studio-web`、`pnpm install --frozen-lockfile`、`pnpm dev`，打开 <http://127.0.0.1:5180/>。默认代理已配置。运行普通工作台无需 Python、Docker 或旧电脑的 `.local` 目录。
+- [Compose 文件](studio-deploy/compose.yaml)编排平台、执行网关、知识服务和评测服务。MySQL、Redis、Web、H5、MCP、反向代理及其他可选组件需另行准备。
+- Web 发布静态构建目录。H5 需要独立 Node.js 服务处理入口策略和 API 代理。两个前端使用不同来源。
+- 保留原有数据库对应的密钥。私有配置放在受控目录中。请勿提交 `.local/`、`output/`、个人环境文件、运行日志或模型凭据。
 
 ## 完整构建与验证
 
-### 环境要求
+在仓库根目录运行 `./mvnw verify`，Windows 使用 `.\mvnw.cmd verify`。如需单独构建服务，可用 `./mvnw -pl studio-platform-java -am verify`。Java 测试包含媒体处理，若测试 JVM 堆空间不足，可在命令后追加 `"-DargLine=-Xmx2560m"`。
 
-- **JDK 17+**（推荐 JDK 21 或 23，通过 `JAVA_HOME` 指定）
-- **Node.js >= 22.12**（用于 `studio-contracts`、`studio-web`、`studio-mobile` 及可选 Pi SDK 进程）
-- **Python 3.12+** 与 [`uv`](https://github.com/astral-sh/uv)（用于 `studio-sandbox` 与 `studio-deploy` 检查脚本）
-- **MySQL 8.0**（各业务/观测/评测服务按独立逻辑库隔离部署）
-- **可选依赖**：Redis（会话与平台缓存）、MinIO / S3（私有附件与知识库对象存储）、Elasticsearch 8.x（知识库增强混合检索）、Linux + Docker + gVisor `runsc`（生产级沙箱节点）
+| 工作目录 | 按顺序执行 |
+| --- | --- |
+| `studio-web/` 和 `studio-mobile/`，分别运行 | `pnpm install --frozen-lockfile`、`pnpm typecheck`、`pnpm test`、`pnpm build` |
+| `studio-contracts/`、`studio-agent-java/pi-native/`，分别运行 | `npm ci --ignore-scripts`、`npm test` |
+| `studio-sandbox/` | `uv sync --frozen`、`uv run --frozen pytest -q` |
+| 根目录，Java 构建后 | `python3 studio-deploy/check_backend_layout.py`、`python3 studio-deploy/check_business_storage.py` |
+| 根目录，提交前 | `python3 -B -m unittest discover -s studio-deploy`、`python3 studio-deploy/check_source_secrets.py --include-dist` |
 
-### 1. 构建与验证 Java 后端
+Windows 使用对应的 Python 3 命令。独立镜像、外部模型和真实部署的集成用例依赖相应环境，检查测试输出中的跳过项。贡献前请阅读[协作约定](agent.md)、[工程规范](spce/README.md)和[架构决策与变更记录](docs/README.md)。
 
-在仓库根目录执行 Maven Wrapper，一次性构建并验证全部 Java 模块：
+## 许可证
 
-```sh
-./mvnw clean verify
-```
-
-也可以按需构建单个服务模块（例如平台服务或知识服务）：
-
-```sh
-./mvnw -pl studio-platform-java -am clean verify
-./mvnw -pl studio-knowledge-java -am clean verify
-./mvnw -pl studio-eval-java -am clean verify
-./mvnw -pl studio-observability -am clean verify
-./mvnw -pl studio-agent-java -am clean verify
-./mvnw -pl studio-mcp -am clean verify
-```
-
-### 2. 验证共享契约与仓库门禁
-
-```sh
-# 跨语言契约校验
-(cd studio-contracts && npm ci --ignore-scripts && npm test)
-
-# 沙箱安全策略单测（无需启动 Docker）
-(cd studio-sandbox && uv sync --frozen && uv run --frozen pytest -q)
-
-# 后端包循环依赖、表结构规范、凭据泄漏与仓库合规检查
-python3 studio-deploy/check_backend_layout.py
-python3 studio-deploy/check_business_storage.py
-python3 studio-deploy/check_source_secrets.py
-(cd studio-deploy && python3 -B -m unittest discover)
-```
-
-### 3. 启动前端与 H5（可选）
-
-- Web 工作台构建与开发指南见 [`studio-web/README.md`](studio-web/README.md)
-- 独立 H5 体验端见 [`studio-mobile/README.md`](studio-mobile/README.md)
-
-### 4. 配置、部署与安全模型
-
-- **零密钥入库**：仓库仅包含非敏感默认值（如 [`studio-deploy/application.yaml`](studio-deploy/application.yaml) 与各模块 `src/main/resources/application.yaml`）。所有数据库账号密码、服务间令牌、主密钥和外部模型凭据均在部署时通过环境变量或只读密钥目录（如 `/run/secrets/`）注入。
-- **容器编排与运行说明**：完整的单机 Docker Compose 编排、镜像构建、数据库初始化与多服务联调配置请查阅：
-  - [后端构建与运行指南（`studio-deploy/BACKENDS.md`）](studio-deploy/BACKENDS.md)
-  - [容器编排配置（`studio-deploy/compose.yaml`）](studio-deploy/compose.yaml)
-  - [本地隔离预览与部署说明（`studio-deploy/README.md`）](studio-deploy/README.md)
-
----
-
-## 文档与工程规范
-
-- **研发协作入口**：[`agent.md`](agent.md)
-- **架构决策与变更记录**：[`docs/README.md`](docs/README.md)
-- **团队开发与安全规范**：[`spce/README.md`](spce/README.md)（涵盖工程结构、Java/前端/Python 规范、数据库设计、防凭据泄漏、防御性编程与测试门禁）
-- **核心设计专题**：
-  - [执行时隔离协议](studio-contracts/docs/execution-isolation-v1.md) · [整会话隔离说明](docs/changes/2026-12-15-session-sandbox.md)
-  - [知识库架构与图文检索](docs/changes/knowledge-enhanced.md) · [独立知识服务内部契约](studio-contracts/docs/knowledge-internal-v1.md)
-  - [A2UI 动态交互卡片](docs/changes/2026-12-15-a2ui-dynamic-cards.md)
-
----
+Agent Studio 自有代码按 [Apache License 2.0](LICENSE) 授权。第三方代码、素材、模型和运行环境保留各自的许可及署名。分发前请核对[第三方组件、使用范围和许可声明](THIRD_PARTY_NOTICES.md)。
 
 ## 开源项目与致谢
 
-Agent Studio 的构建受益于开源社区众多优秀项目、协议与工程实践。感谢以下项目的作者与贡献者；引入或借鉴新的开源项目时，请在同一次变更中补充仓库链接、用途及适用的许可说明。
+感谢以下项目的维护者与贡献者。表中同时列出直接依赖和设计参考，实际依赖版本以构建清单与锁文件为准。
+
+<details>
+<summary>展开查看框架、协议、图标、提示词和内置 Skill 的来源与用途</summary>
 
 ### 核心框架、存储与网络设施
 
@@ -240,7 +123,7 @@ Agent Studio 的构建受益于开源社区众多优秀项目、协议与工程�
 | [Bucket4j](https://github.com/bucket4j/bucket4j) | Apache-2.0 | 对外智能体接口按 API Key 与自然秒执行限流 |
 | [Caffeine](https://github.com/ben-manes/caffeine) | Apache-2.0 | 短期令牌桶、待接管连接与已校验绑定摘要的有界本地缓存 |
 | [Jedis](https://github.com/redis/jedis) | MIT | 平台缓存、网关通知与运行时上下文缓存的 Redis Java 客户端 |
-| [Logback](https://github.com/qos-ch/logback) & [SLF4J](https://github.com/qos-ch/slf4j) | EPL-1.0 / LGPL-2.1 · MIT | 请求链路 MDC 关联、分级日志、滚动归档与脱敏输出 |
+| [Logback](https://github.com/qos-ch/logback) & [SLF4J](https://github.com/qos-ch/slf4j) | EPL-2.0 / LGPL-2.1 · MIT | 请求链路 MDC 关联、分级日志、滚动归档与脱敏输出 |
 | [Apache Maven](https://github.com/apache/maven) & [Maven Wrapper](https://github.com/apache/maven-wrapper) | Apache-2.0 | Java 多模块统一构建与工具版本锁定 |
 | [gVisor](https://github.com/google/gvisor) | Apache-2.0 | 沙箱节点生产级容器运行时隔离（`runsc`）与网络隔离依据 |
 
@@ -250,7 +133,7 @@ Agent Studio 的构建受益于开源社区众多优秀项目、协议与工程�
 |---|---|---|
 | [AgentScope Java](https://github.com/agentscope-ai/agentscope-java) | Apache-2.0 | 智能体核心执行底座、Java 扩展与组件装配（版本与补丁见 [组件清单](studio-agent-java/components.lock.json)） |
 | [Google ADK Java](https://github.com/google/adk-java) | Apache-2.0 | 并存执行底座（`com.google.adk:google-adk:1.16.0`，`LlmAgent` / `Runner` / `EventsCompactionConfig` / `BaseTool`） |
-| [Pi Coding Agent](https://github.com/earendil-works/pi) | MIT | 会话树、分支与上下文压缩；执行网关使用 1.10.0 官方 SDK（详见 [Pi 原生进程](studio-agent-java/pi-native/README.md)） |
+| [Pi Coding Agent](https://github.com/earendil-works/pi) | MIT | 会话树、分支与上下文压缩，执行网关使用 1.10.0 官方 SDK（详见 [Pi 原生进程](studio-agent-java/pi-native/README.md)） |
 | [pi-mono](https://github.com/badlogic/pi-mono) & [pi-mono-java](https://github.com/MarcelLeon/pi-mono-java) | MIT | 借鉴 `pi-agent-core` 多轮循环、Steering 队列、工具钩子及可分支 JSONL 会话树设计 |
 | [Model Context Protocol Java SDK](https://github.com/modelcontextprotocol/java-sdk) | MIT | `studio-mcp` 的 MCP 客户端、服务端传输与工具协议实现 |
 | [A2UI (Agent-to-User Interface)](https://github.com/a2ui-project/a2ui) | Apache-2.0 | `studio-web` 与 `studio-mobile` 通过 `@a2ui/react` / `@a2ui/web_core` 实现声明式动态交互卡片渲染与 `userAction` 回传 |
@@ -262,8 +145,8 @@ Agent Studio 的构建受益于开源社区众多优秀项目、协议与工程�
 |---|---|---|
 | [Apache PDFBox](https://github.com/apache/pdfbox) | Apache-2.0 | `studio-knowledge-java` 按页提取 PDF 文本并保留页码 |
 | [Apache POI](https://github.com/apache/poi) & [Apache Commons CSV](https://github.com/apache/commons-csv) | Apache-2.0 | `studio-knowledge-java` 解析 DOCX / XLSX / PPTX / DOC / CSV 文档 |
-| [Elasticsearch](https://github.com/elastic/elasticsearch) | Elastic / Apache-2.0 | 参考官方过滤 kNN 与 RRF 规范，通过 REST Client 提供可选 BM25 与向量检索后端 |
-| [Dify](https://github.com/langgenius/dify) | Apache-2.0 (modified) | 参考知识库父子分段、混合召回与图文加工的产品设计（未引入其源码或运行服务） |
+| [Elasticsearch](https://github.com/elastic/elasticsearch) | REST 客户端与服务端分别核对 | 参考官方过滤 kNN 与 RRF 规范，通过 REST Client 提供可选 BM25 与向量检索后端 |
+| [Dify](https://github.com/langgenius/dify) | 仅作设计参考 | 参考知识库父子分段、混合召回与图文加工的产品设计（未引入其源码或运行服务） |
 | [PDF.js](https://github.com/mozilla/pdf.js) | Apache-2.0 | 浏览器端 Skills 物料 PDF 文本提取与扫描页渲染 |
 | [zip.js](https://github.com/gildas-lormeau/zip.js) | BSD-3-Clause | 浏览器端解包 ZIP、DOCX 与 XLSX |
 | [Tesseract.js](https://github.com/naptha/tesseract.js)、[WASM Core](https://github.com/naptha/tesseract.js-core) & [tessdata](https://github.com/naptha/tessdata) | Apache-2.0 / MIT | Skills 图片与扫描页的浏览器本地中英文 OCR 识别 |
@@ -299,6 +182,7 @@ Agent Studio 的构建受益于开源社区众多优秀项目、协议与工程�
 | [阿里巴巴 P3C](https://github.com/alibaba/p3c) | 参考《Java 开发手册》黄山版 MySQL 建表与索引规约（未复制手册或引入其运行时代码） |
 | [OWASP Cheat Sheet Series](https://github.com/OWASP/CheatSheetSeries) | 凭据保管、授权边界、防 SSRF 与接口安全设计参考 |
 | [MADR](https://github.com/adr/madr/blob/develop/template/adr-template-minimal.md) | 架构决策记录（ADR）结构参考 |
+| [FFmpeg](https://ffmpeg.org/) | 从颜色源生成单帧视频测试样本，见[样本生成说明](THIRD_PARTY_NOTICES.md) |
 | [google-java-format](https://github.com/google/google-java-format) & [Ruff](https://github.com/astral-sh/ruff) | Java 代码格式化（AOSP 风格）与 Skills Python 静态检查/格式化 |
 
-> 各第三方项目均适用其各自的许可证与版权声明，分发与二次开发时请按对应版本保留所需的许可与署名文件。
+</details>

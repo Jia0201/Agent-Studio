@@ -8,11 +8,11 @@
 
 项目已有方向是保留各底座的原生能力。需要复核统一网关中哪些逻辑负责身份、授权和审计，哪些逻辑替代了底座原生的任务委派、状态共享或子会话恢复。是否调整调度方式待讨论。
 
-## 当前代码如何交接
+## 记录时的代码如何交接
 
 1. 主会话从最近成功的[原生状态](../changes/2026-12-23-native-session-storage.md)恢复。底座按自己的规则压缩模型输入，用户仍能查看历史。当前[压缩开关](../changes/2026-12-22-context-compaction-hook.md)不管理跨会话个人记忆。
-2. 在启用角色编排的团队或计划路径上，[编排模型](../../studio-agent-java/src/main/java/io/agentstudio/agent/runtime/gateway/RoleModels.java)根据主会话当前可见的上下文拆分任务。多成员时，决策模型按步骤描述和候选成员选择执行者。
-3. [调度器](../../studio-agent-java/src/main/java/io/agentstudio/agent/runtime/gateway/TeamExecution.java)把当前步骤和本轮此前各步的返回文本交给选中的成员。该成员使用自己的指令和获准的工具，不自动取得主会话全文。前序结果目前按顺序整体传递，可能遗漏未写入任务的用户约束，也可能给后续成员带入无关信息。
+2. 在启用角色编排的团队或计划路径上，编排模型（当时的 `RoleModels.java`）根据主会话当前可见的上下文拆分任务。多成员时，决策模型按步骤描述和候选成员选择执行者。
+3. 调度器（当时的 `TeamExecution.java`）把当前步骤和本轮此前各步的返回文本交给选中的成员。该成员使用自己的指令和获准的工具，不自动取得主会话全文。前序结果目前按顺序整体传递，可能遗漏未写入任务的用户约束，也可能给后续成员带入无关信息。
 4. [每个子任务](../../studio-agent-java/src/main/java/io/agentstudio/agent/runtime/gateway/IsolatedRuntimeEngine.java)从空的子会话启动，结束后释放。非入口成员不继承本轮附件和个人 Python 授权。编排模型结合主会话输入与各步结果生成最终答复。下一轮即使再次选中同一成员，也不会恢复它上次独立推理时的会话。
 
 ## 哪些原生能力值得验证

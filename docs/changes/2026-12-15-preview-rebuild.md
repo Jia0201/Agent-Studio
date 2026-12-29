@@ -4,7 +4,7 @@
 
 ## 离线会话探针
 
-原探针依赖已移除的文件目录构造器。现在 [StudioConversation](../../studio-sandbox/session-worker/src/main/java/io/agentstudio/sandbox/worker/StudioConversation.java) 用回环地址和每次会话独立的临时令牌向模型解析器提供单个合成配置。请求限定方法、路径和指纹，关闭会话时释放监听。无需读取平台凭据或调用外部模型。生产模型解析器未修改。
+原探针依赖已移除的文件目录构造器。现在 [StudioConversation](../../studio-agent-java/src/main/java/io/agentstudio/sandbox/worker/StudioConversation.java) 用回环地址和每次会话独立的临时令牌向模型解析器提供单个合成配置。请求限定方法、路径和指纹，关闭会话时释放监听。无需读取平台凭据或调用外部模型。生产模型解析器未修改。
 
 ## 结果与回退
 

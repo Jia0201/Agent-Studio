@@ -1,47 +1,67 @@
 # Windows 和 macOS 从源码启动
 
-保留完整仓库，在含 `pom.xml`、`dev` 和 `dev.cmd` 的目录打开终端。第一次需要联网下载依赖。
+先启动 Java 平台和工作台，登录成功后再按需启用 Agent 对话。保留完整仓库，在含 `pom.xml`、`dev` 和 `dev.cmd` 的根目录打开终端。首次构建和安装依赖需要联网。
 
-| 准备项 | 用途 |
+| 准备项 | 检查方法 |
 | --- | --- |
-| JDK 17 及以上，建议 21 | 设置 `JAVA_HOME` 指向 JDK，仓库自带 Maven Wrapper |
-| Node.js 22.12 及以上、pnpm 10.32.0 | 工作台。未安装 pnpm 时可执行 `npm install -g pnpm@10.32.0` |
-| 可连接的 MySQL 8 | 平台主库和两个事件分库。已有开发库可直接复用 |
-| 额外的 MySQL 8 逻辑库、Redis | 开启 Agent 对话时需要 |
+| JDK 17 及以上，建议 21 | `JAVA_HOME` 指向 JDK 根目录。macOS 执行 `./mvnw -v`，PowerShell 执行 `.\mvnw.cmd -v`，确认 Maven Wrapper 使用的 Java 版本 |
+| Node.js 24.18.x（也支持 22.22 及以上的 22.x 或 26 及以上版本）、pnpm 10.32.0 | 查看 `node -v`、`pnpm -v`。缺少 pnpm 时执行 `npm install -g pnpm@10.32.0` |
+| MySQL 8 和 SQL 客户端 | 本机默认使用 `127.0.0.1:3306`，需支持 TLS。也可接入已迁移的开发库 |
 
-普通工作台和 Java 执行网关无需安装 Python、Docker 或手动打 AgentScope 补丁。启动器只监听本机回环地址。
+工作台和 Java 执行网关无需 Python、Docker 或手动打 AgentScope 补丁。仅启用 Agent 对话时需要额外的 MySQL 逻辑库和 Redis。
 
-## 1. 首次配置，选择一条路径
+## 1. 初始化本机配置
 
-| 使用场景 | macOS | Windows PowerShell |
+按数据库情况选一行，**只执行一次**。两条命令都不连接数据库，已有 `.local/dev` 时会停止并保留原文件。
+
+| 场景 | macOS | Windows PowerShell |
 | --- | --- | --- |
-| 已有开发库，保留原密钥 | `./dev init` | `.\dev.cmd init` |
-| 全新本机空库，生成密钥和 SQL | `./dev init-new` | `.\dev.cmd init-new` |
+| 新建本机库，生成配置、独立密钥和两份 SQL | `./dev init-new` | `.\dev.cmd init-new` |
+| 接入已有开发库，只生成配置模板 | `./dev init` | `.\dev.cmd init` |
 
-只编辑生成的 `.local/dev/application-dev.yml`，字段见[模板](application-dev.example.yml)。初始化不会连接数据库或覆盖现有文件。请保管好这份私有配置，尤其是加密密钥。Mac 上目录权限为 700，文件为 600。Windows 请使用支持用户权限控制的 NTFS 目录。
+只编辑生成的 `.local/dev/application-dev.yml`，字段见[模板](application-dev.example.yml)。用 UTF-8 保存，密码和密钥保留单引号，内容里的单引号写两次。妥善备份配置，尤其是加密密钥。不要提交或分享这些文件。
 
-**已有开发库**　填写 `platform.jdbcUrl`、`username`、`password` 和原库的 `resourceKey`。同一库有多个平台实例时，给每个实例分配不同的 `node`（1 到 1023）。沿用现有登录账号，跳过建库和创建管理员。请选择已完成当前版本迁移的开发库。远程 MySQL 用证书匹配的主机名和 `sslMode=VERIFY_IDENTITY`，本机可按模板使用 `127.0.0.1` 和 `sslMode=REQUIRED`。
+### 新建本机库
 
-**全新本机空库**　用有建库权限的账号在 MySQL 客户端执行 `.local/dev/platform.sql`。它会创建 `agent_studio_test`、`agent_studio_test_evt0` 和 `agent_studio_test_evt1`，这三个库应事先不存在。给专用应用账号授予这三个库的读写权限，填入 `platform.username` 和 `platform.password`。保留生成的密钥。运行下表的「创建管理员」命令，在终端输入 12 到 128 位密码。登录手机号为 `19900000001`，已有用户时命令会拒绝重复创建。
+1. 用有建库、建表、创建视图和读写权限的初始化账号连接本机 MySQL。确认已启用严格模式，且下表三个库都不存在。在 SQL 客户端打开并完整执行 `.local/dev/platform.sql`。遇到错误立即停止，排查已创建的对象，勿在半成品库重跑脚本。启动平台不会自动建表。
+2. 为平台创建仅限本机连接的专用非 root 账号，按下表授予权限。把该账号填入 `platform.username` 和 `platform.password`，保留生成的 `platform.resourceKey` 和默认 JDBC 地址。MySQL 端口不同时只改端口号。
 
-## 2. 启动后端
+| 数据库 | 平台账号权限 | 当前基线 |
+| --- | --- | --- |
+| `agent_studio_test` | SELECT、INSERT、UPDATE、DELETE | 72 张表、29 个视图 |
+| `agent_studio_test_evt0`、`agent_studio_test_evt1` | SELECT、INSERT | 每库 8 张表 |
+
+用平台账号重新连接，在 SQL 客户端执行以下查询。核对表和视图数量，最后一条应返回 `platform-relational`。若缺库或缺表，检查脚本执行结果及该账号的授权。
+
+```sql
+SELECT table_schema, table_type, COUNT(*) AS object_count
+FROM information_schema.tables
+WHERE table_schema IN ('agent_studio_test', 'agent_studio_test_evt0', 'agent_studio_test_evt1')
+GROUP BY table_schema, table_type;
+SELECT schema_code FROM agent_studio_test.studio_schema_check;
+```
+
+### 接入已有开发库
+
+确认主库和同实例的 `_evt0`、`_evt1` 分库已完成[当前版本迁移](TEST-DATABASES.md)。填写 `platform.jdbcUrl`、非 root 账号、密码和原库的 `platform.resourceKey`。远程 MySQL 使用证书匹配的主机名和 `sslMode=VERIFY_IDENTITY`。同库运行多个平台实例时，每个实例分配不同的 `platform.node`（1 到 1023）。跳过建库和创建管理员，沿用已有登录账号。
+
+## 2. 启动平台
+
+在根目录依次执行，已有库跳过中间一行。
 
 | 操作 | macOS | Windows PowerShell |
 | --- | --- | --- |
-| 创建管理员，仅限上面的全新本机库 | `./dev account` | `.\dev.cmd account` |
-| 离线校验配置，可选 | `./dev check` | `.\dev.cmd check` |
-| 启动平台，登录工作台 | `./dev platform` | `.\dev.cmd platform` |
-| 按配置启动平台和执行网关 | `./dev start` | `.\dev.cmd start` |
+| 检查配置，不验证数据库连接或端口占用 | `./dev check` | `.\dev.cmd check` |
+| 仅新建本机库首次创建管理员 | `./dev account` | `.\dev.cmd account` |
+| 启动平台，保持终端运行 | `./dev platform` | `.\dev.cmd platform` |
 
-启动命令二选一，重启前用 Ctrl+C 停止本次启动的服务。访问 <http://127.0.0.1:18100/healthz> 检查平台。构建结果在 `output/dev-build`，与原有 `target` 和共享预览目录分开。
+`account` 需保留生成的 `platform.sql`，只接受本机 `127.0.0.1` 上使用 `sslMode=REQUIRED` 的 `agent_studio_test`。在交互式终端按提示输入 12 到 128 位登录密码。登录手机号为 `19900000001`。库内已有用户时会拒绝创建。
 
-**运行 Agent 对话**　设置 `runtime.enabled: true`，填入独立的 `runtime` MySQL 配置及 `redis` 地址、账号和密码。全新库先执行 `.local/dev/runtime.sql`，给执行网关专用账号授予 `studio_runtime_test` 的读写权限。已有库使用原来的 `runtime.keyBase64` 和 `redis.keyBase64`，同一运行库的 `workerId` 不能冲突。然后执行 `dev start`。执行网关健康检查为 <http://127.0.0.1:18108/healthz>。使用真实模型还要在工作台配置模型凭据。
+访问 <http://127.0.0.1:18100/healthz>，确认返回的 `status` 为 `up`、`service` 为 `studio-platform-java`。构建产物在 `output/dev-build`，与常规 `target` 和共享预览分开。
 
-默认启用 AgentScope 和 Google ADK。使用 Pi 时，用 Node.js 24.18.x 在 `studio-agent-java/pi-native` 中运行 `npm ci --ignore-scripts`，再设置 `runtime.pi: true`。独立 H5、MCP 服务、附件存储和脚本沙箱等按需另配，详见[模块运行说明](BACKENDS.md)。
+## 3. 登录工作台
 
-## 3. 在另一个终端启动前端
-
-从仓库根目录执行，两种系统命令相同。以后只需在 `studio-web` 下执行 `pnpm dev`。
+另开一个终端，从仓库根目录执行，两种系统命令相同。
 
 ```sh
 cd studio-web
@@ -49,8 +69,19 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-打开 <http://127.0.0.1:5180/>。默认不需要前端配置文件。更改平台或网关端口时，同步修改[工作台代理](../studio-web/README.md)。若更改页面端口，保持 `platform.webPort` 和 `pnpm dev --port 端口号` 一致。
+打开 <http://127.0.0.1:5180/>，使用上一步的管理员或已有账号登录。刷新后确认仍能进入工作台。默认无需前端配置。停止时在两个终端分别按 Ctrl+C。以后启动只需运行第 2 步的 `platform` 命令和 `studio-web` 下的 `pnpm dev`，依赖变化时再安装。
 
-## 使用 IntelliJ IDEA
+## 4. 可选，启用 Agent 对话
 
-按 Maven 项目打开根 `pom.xml`，选择同一 JDK。完成初始化后，在 `studio-platform-java` 运行 `io.agentstudio.platform.dev.StudioDev`，程序参数填 `platform`，工作目录为仓库根目录。运行 `start` 前先用命令行构建过执行网关。常规服务入口不会自动加载本地开发配置。
+1. 先用 Ctrl+C 停止平台。新环境确认 `studio_runtime_test` 不存在后，执行 `.local/dev/runtime.sql`。按[建表脚本](../studio-agent-java/src/main/resources/db/runtime/schema.sql)顶部说明为网关专用账号授予查询、插入和指定表的更新权限。
+2. 设置 `runtime.enabled: true`，填写独立的 `runtime` MySQL 连接及 `redis` 地址和密码。Redis 默认用户可留空，远程连接需 `redis.tls: true`。已有库沿用原来的 `runtime.keyBase64` 和 `redis.keyBase64`。三组密钥必须不同，同一运行库的 `workerId` 不能冲突。
+3. 再次执行 `check`，然后在根目录运行 macOS 的 `./dev start` 或 PowerShell 的 `.\dev.cmd start`。确认平台和[执行网关](http://127.0.0.1:18108/healthz)都返回 `up`。在工作台配置模型凭据并发送一条对话，确认收到回复。
+
+启用网关后默认使用 AgentScope 和 Google ADK。要使用 Pi，先用 Node.js 24.18.x 在 `studio-agent-java/pi-native` 中运行 `npm ci --ignore-scripts`，再设置 `runtime.pi: true`。独立 H5、MCP、附件存储和脚本沙箱等按需另配，详见[模块运行说明](BACKENDS.md)。
+
+## 常见问题
+
+- **脚本无法执行**。macOS 解压后若执行位丢失，在根目录运行 `chmod +x dev mvnw`。PowerShell 请使用带 `.\` 的 `dev.cmd`，若禁止执行 pnpm 的 PowerShell 脚本，可用 `pnpm.cmd`。启动器要求 `STUDIO_ENV` 未设置或为 `development`。
+- **保存配置后权限校验失败**。确认使用当前用户拥有的真实目录和文件。macOS 要求 `.local/dev` 权限为 700，`application-dev.yml` 为 600。Windows 使用支持 ACL 的 NTFS 目录，目录和配置仅允许当前用户访问。
+- **端口占用或登录失败**。使用 `127.0.0.1` 打开页面。工作台若改用 `pnpm dev --port 5200`，同步设置 `platform.webPort: 5200` 并重启平台。更改平台或网关端口时，同步修改[工作台代理](../studio-web/README.md)并重启前端。
+- **用 IntelliJ IDEA 调试**。按 Maven 项目打开根 `pom.xml`，选择同一 JDK。在 `studio-platform-java` 运行 `io.agentstudio.platform.dev.StudioDev`，参数填 `platform`，工作目录为仓库根目录。运行 `start` 前先用命令行构建执行网关。常规服务入口不会加载本地开发配置。

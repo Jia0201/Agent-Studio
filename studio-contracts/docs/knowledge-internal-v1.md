@@ -4,12 +4,13 @@
 
 ## 平台调用知识服务
 
-固定地址 POST /v1/knowledge/{action}，请求和响应为 JSON 对象。服务身份使用独立 Bearer 令牌。X-Studio-Tenant-Id、X-Studio-Space-Id、X-Studio-User-Id 均由平台根据当前授权身份生成且各出现一次。接收方拒绝重复 JSON 键和重定向。失败只返回 code 字段，错误码使用 KNOWLEDGE_ 前缀。除 parse 允许 72 MiB 外，单次请求最多 3 MiB。
+固定地址 POST /v1/knowledge/{action}，请求和响应为 JSON 对象。服务身份使用独立 Bearer 令牌。X-Studio-Tenant-Id、X-Studio-Space-Id、X-Studio-User-Id 均由平台根据当前授权身份生成且各出现一次。接收方拒绝重复 JSON 键和重定向。失败只返回 code 字段，错误码使用 KNOWLEDGE_ 前缀。parse 和 preview 的单次请求最多 72 MiB，其他操作最多 3 MiB。
 
 | action | 输入 | 输出 |
 |---|---|---|
 | settings | 空对象 | workerId 和 elasticConfigured，表示具备配置，不表示连通 |
 | parse | name、chunking 及二选一的 content 或 chunks，分别对应原件 Base64 和手动修改后的切片 | chunks、mimeType、terms、postings、normalizedLength |
+| preview | name、原件 Base64 编码的 content、chunking、parentChild、batchSize | chunkCount、chunkMode 和前 8 个切片 chunks |
 | document | ticket、仅含目标文档的 snapshot | chunks，包含父段、配图占位和当前切片的加工结果 |
 | search | ticket、snapshot、query、可选 previousQuestion、imageDataUrl、mode、limit | hits、mode、stages、warnings、queryVariants、timings，平台核对文档版本并补充耗时 |
 | build | ticket | workerId 标识当前知识服务实例，accepted 表示进入队列。任务结束以平台事务发布的状态为准 |
