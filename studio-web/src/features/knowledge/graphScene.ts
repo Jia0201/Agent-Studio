@@ -16,7 +16,7 @@ export type GraphNode = {
 };
 export type Point = {x:number; y:number; z:number};
 export type Link = {from:string; to:string; shared?:number};
-export type Scene = {nodes:(GraphNode & Point)[]; links:Link[]};
+export type Scene = {nodes:(GraphNode & Point & {anchorId?:string})[]; links:Link[]};
 type Reference = {index:number; terms:string[]};
 
 function makeNode(id:string, kind:Kind, name:string):GraphNode {
@@ -95,7 +95,7 @@ function cloud(items:GraphNode[], central:GraphNode):Scene['nodes'] {
   const docs = items.filter(n => n.kind === 'document');
   const anchorById = new Map<string,Point>();
   const focusDoc = central.kind === 'document';
-  const radius = docs.length === 1 ? .48 : docs.length < 5 ? .58 : .66;
+  const radius = docs.length === 1 ? .48 : docs.length < 5 ? .64 : .72;
   docs.forEach((doc,i) => {
     const direction = sphere(i,docs.length,Math.PI*1.18);
     const anchor = {x:radius*direction.x, y:radius*direction.y, z:radius*direction.z};
@@ -109,7 +109,10 @@ function cloud(items:GraphNode[], central:GraphNode):Scene['nodes'] {
     if (central.kind === 'base' && node.kind !== 'base') {
       let count = 0;
       for (const [doc,rows] of node.occurrences) {
-        if (anchorById.has(doc) && rows.length > count) {key=doc; count=rows.length;}
+        if (!anchorById.has(doc)) continue;
+        // For equally strong associations, spread terms across their documents.
+        const lessCrowded=(groups.get(doc)?.length ?? 0)<(groups.get(key)?.length ?? 0);
+        if (rows.length>count || (rows.length===count && lessCrowded)) {key=doc; count=rows.length;}
       }
     }
     if (!groups.has(key)) groups.set(key,[]);
@@ -123,7 +126,7 @@ function cloud(items:GraphNode[], central:GraphNode):Scene['nodes'] {
     group.forEach((node,i) => {
       const unit = sphere(i,group.length,offset);
       const r = spread*(.78+.22*(i%4)/3);
-      placed.push({...node,
+      placed.push({...node,anchorId:key || undefined,
         x:(anchor?.x ?? 0)*pull+r*unit.x, y:(anchor?.y ?? 0)*pull+r*unit.y,
         z:(anchor?.z ?? 0)*pull+r*unit.z});
     });
@@ -182,11 +185,13 @@ export function sceneFor(graph:Graph, focused?:GraphNode, linked = neighbors(gra
 
 export type Camera = {yaw:number; pitch:number; zoom:number; dx:number; dy:number};
 export const home:Camera = {yaw:-.28,pitch:.18,zoom:1,dx:0,dy:0};
-export function nodeRadius(node:GraphNode,selected?:string) {
-  if (node.id===selected) return 16;
-  if (node.kind==='base') return 17;
-  if (node.kind==='document') return 11;
-  return 5+Math.min(5,Math.log2(1+node.count));
+export function nodeRadius(node:GraphNode, total:number, selected?:string) {
+  // Let a sparse graph breathe without making large clusters harder to read.
+  const extra=Math.max(0,Math.min(4,(56-total)/10));
+  if (node.id===selected) return 16+extra;
+  if (node.kind==='base') return 17+extra;
+  if (node.kind==='document') return 11+extra;
+  return 5+extra+Math.min(5,Math.log2(1+node.count));
 }
 
 // Fit once in the home camera plane, then map the correction back to world XYZ
@@ -198,8 +203,11 @@ export function fitHome(nodes:Scene['nodes'],width:number,height:number,selected
   const priority = (node:GraphNode) => node.id===selected ? 0 : node.kind==='base' ? 1 : node.kind==='document' ? 2 : 3;
   return [...nodes].sort((a,b)=>priority(a)-priority(b)).map(node=>{
     const pt=transform(node,home,width,height);
-    const r=Math.max(13,nodeRadius(node,selected)*pt.perspective+(priority(node)<2 ? 12 : 5));
-    let x=pt.x, y=pt.y;
+    const r=Math.max(13,nodeRadius(node,nodes.length,selected)*pt.perspective+(priority(node)<2 ? 12 : 5));
+    // Use spare space on wide and tall screens without changing depth.
+    const originX=width/2+(pt.x-width/2)*Math.min(1.32,width*.45/size);
+    const originY=height/2+(pt.y-height/2)*Math.min(1.32,height*.43/size);
+    let x=originX, y=originY;
     const fits=(x:number,y:number)=>x>=r && y>=r && x<=width-r && y<=height-r &&
       placed.every(p=>(x-p.x)**2+(y-p.y)**2 >= (r+p.r)**2);
     if (!fits(x,y)) {
@@ -208,7 +216,7 @@ export function fitHome(nodes:Scene['nodes'],width:number,height:number,selected
       search: for (let offset=5;offset<=100;offset+=5) {
         for (let i=0;i<16;i++) {
           const angle=direction+i*Math.PI/8;
-          const a=pt.x+Math.cos(angle)*offset, b=pt.y+Math.sin(angle)*offset;
+          const a=originX+Math.cos(angle)*offset, b=originY+Math.sin(angle)*offset;
           if (fits(a,b)) { x=a; y=b; break search; }
         }
       }
@@ -231,7 +239,7 @@ export function transform(point:Point, camera:Camera, width:number, height:numbe
   const depth = point.z*Math.cos(yaw) - point.x*Math.sin(yaw);
   const y = point.y*Math.cos(pitch) - depth*Math.sin(pitch);
   const z = point.y*Math.sin(pitch) + depth*Math.cos(pitch);
-  const perspective = 3.7/(3.7-z);
+  const perspective = 3.1/(3.1-z);
   const size = Math.min(width*.45,height*.43)*zoom*perspective;
   return {x:width/2+dx+x*size, y:height/2+dy+y*size, z, perspective};
 }

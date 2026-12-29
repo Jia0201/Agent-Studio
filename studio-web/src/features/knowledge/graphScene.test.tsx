@@ -66,6 +66,18 @@ it('separates the selected term and library in the reset view without flattening
   }
 });
 
+it('spreads tied terms across documents without dropping cross-document links',()=>{
+  const entities=Array.from({length:21},(_,i)=>'门店 '+i);
+  const graph=buildGraph(base,files,files.map(doc=>({
+    id:doc.id,chunkRevision:'cr1',chunks:[{index:0,entities,keywords:[]}],
+  })));
+  const scene=sceneFor(graph);
+  for (const doc of files) {
+    expect(scene.nodes.filter(n=>n.anchorId===doc.id)).toHaveLength(3);
+    expect(scene.links.filter(link=>link.from===doc.id)).toHaveLength(entities.length);
+  }
+});
+
 it('limits parallel reads, retries only incomplete files and drops mismatched revisions',async()=>{
   let inflight=0,peak=0;
   const read=vi.mocked(api);

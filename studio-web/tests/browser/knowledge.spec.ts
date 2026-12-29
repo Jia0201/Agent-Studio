@@ -80,10 +80,63 @@ test('知识图谱按库展示，点选实体可查看同片共现和原文', as
   const panel=page.getByLabel('节点详情',{exact:true});
   await expect(panel.getByRole('heading',{name:'客服中心'})).toBeVisible();
   await expect(panel.getByRole('button',{name:'查看切片 #2'})).toContainText(chunks[1].text);
+  await expect(page.locator('.kg-scene')).not.toHaveAttribute('data-transition','focus');
   await shot(page,'graph-details',1280,800);
   await shot(page,'graph-details',390,844);
+  await expect(page.locator('.kg-counts')).toBeHidden();
   await panel.getByRole('button',{name:'关闭节点详情'}).click();
   await expect(panel).toBeHidden();
+});
+
+test('知识图谱合并连续缩放，旋转后查看节点并返回保留概览视角',async ({page})=>{
+  const fixture=await prepare(page,true);
+  for (let i=3;i<=6;i++) fixture.documents.push({...document,id:docId.slice(0,-1)+i,name:'政策 '+i});
+  const entities=Array.from({length:120},(_,i)=>'服务点 '+i);
+  await page.route('**/api/knowledge-bases/'+baseId+'/documents/*/graph',route=>route.fulfill({json:{
+    id:route.request().url().split('/').at(-2),chunkRevision:'1',chunks:[{index:0,entities,keywords:[]}],
+  }}));
+  await page.goto('/knowledge/graph');
+  const surface=page.locator('.kg-scene');
+  await expect(surface.locator('[data-node]')).toHaveCount(92);
+  const file=surface.getByRole('button',{name:'文档 售后政策.md'});
+  const crossLinks=surface.locator('.kg-context');
+  await expect(crossLinks).toHaveAttribute('d',/^M/);
+  const home=await file.getAttribute('transform');
+  const bounds=(await surface.boundingBox())!;
+  await page.mouse.move(bounds.x+60,bounds.y+60);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x+180,bounds.y+130,{steps:10});
+  await expect(crossLinks).toHaveAttribute('d','');
+  await page.mouse.up();
+  await expect(crossLinks).toHaveAttribute('d',/^M/);
+  await expect(file).not.toHaveAttribute('transform',home!);
+  await expect(page.getByLabel('节点详情',{exact:true})).toHaveCount(0);
+  const changes=await file.evaluate(async node=>{
+    const svg=node.closest('svg')!;
+    const bounds=svg.getBoundingClientRect();
+    let writes=0;
+    const counter=new MutationObserver(records=>{writes+=records.length;});
+    counter.observe(node,{attributeFilter:['transform']});
+    for (let i=0;i<48;i++) svg.dispatchEvent(new WheelEvent('wheel',{
+      deltaY:-2,clientX:bounds.x+bounds.width/2,clientY:bounds.y+bounds.height/2,cancelable:true,
+    }));
+    const immediate=counter.takeRecords().length;
+    await new Promise(requestAnimationFrame);
+    counter.disconnect();
+    return {immediate,writes};
+  });
+  expect(changes).toEqual({immediate:0,writes:1});
+  await expect(surface).not.toHaveClass(/kg-interacting/);
+  const rotated=await file.getAttribute('transform');
+  await file.press('Enter');
+  const panel=page.getByLabel('节点详情',{exact:true});
+  await expect(panel).toBeVisible();
+  await panel.getByRole('button',{name:'关闭节点详情'}).click();
+  await expect(file).toHaveAttribute('transform',rotated!);
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.getByRole('button',{name:'复位视角'}).click();
+  await expect(file).toHaveAttribute('transform',home!);
+  await expect(surface).not.toHaveClass(/kg-interacting/);
 });
 
 test('检索范围双栏搜索和指定文档能用于试算', async ({page}) => {

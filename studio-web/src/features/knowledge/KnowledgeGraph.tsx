@@ -33,7 +33,7 @@ export default function KnowledgeGraph() {
           <BookIcon id={base.id}/><span>{base.name}</span><ChevronDown/>
         </Button>
         <div className="kg-drawer">
-          <label className="kg-search">
+          <label className="studio-search-field kg-search">
             <Search/><Input type="search" value={filter} placeholder="搜索知识库" aria-label="搜索知识库"
               onChange={e=>setFilter(e.target.value)}/>
           </label>
@@ -67,7 +67,8 @@ function GraphBoard({detail}:{detail:Detail}) {
   const entities=graph.terms.filter(node=>node.kind==='entity').length;
   const selected=choice!==base.id ? graph.nodes.get(choice) : undefined;
   const related=useMemo(()=>neighbors(graph,selected),[graph,selected]);
-  const scene=useMemo(()=>sceneFor(graph,selected,related),[graph,selected,related]);
+  const overview=useMemo(()=>sceneFor(graph),[graph]);
+  const scene=useMemo(()=>selected ? sceneFor(graph,selected,related) : overview,[graph,selected,related,overview]);
   const failed=data.data?.failed;
   const go=()=>commitStudioLocation('/knowledge?resource='+base.id);
   if (data.isError) return <StudioQueryError error={message(data.error)} retry={data.refetch} busy={data.isFetching}/>;
@@ -97,7 +98,7 @@ function GraphBoard({detail}:{detail:Detail}) {
           </div>
           {selected && <Button size="sm" onClick={()=>select('')}>全部节点<X/></Button>}
         </div>
-        <GraphViewport key={selected?.id || 'overview'} scene={scene} selected={selected?.id} onPick={select}/>
+        <GraphViewport scene={scene} selected={selected?.id} onPick={select}/>
         <div className="kg-footer">
           {data.isPending ? <span role="status">正在加载图谱…</span>
             : !documents.length ? <span>暂无文档</span>
@@ -108,7 +109,7 @@ function GraphBoard({detail}:{detail:Detail}) {
           <span>拖动旋转 · 滚轮缩放 · 点击查看</span>
         </div>
       </div>
-      {selected && <GraphInspector key={selected.id} graph={graph} node={selected} related={related} focus={select}/>}
+      {selected && <GraphInspector graph={graph} node={selected} related={related} focus={select}/>}
     </div>
   </div>;
 }
@@ -132,7 +133,7 @@ function NodeSearch({graph,focus}:{graph:Graph;focus:(id:string)=>void}) {
       if(e.key==='Escape') {e.preventDefault(); show(false);ref.current?.blur();}
       if(e.key==='ArrowDown') {e.preventDefault();e.currentTarget.querySelector('button')?.focus();}
     }}>
-    <label className="kg-search">
+    <label className="studio-search-field kg-search">
       <Search/><Input ref={ref} value={value} type="search" placeholder="搜索文档、实体或关键词" aria-label="搜索图谱节点"
         onFocus={()=>{show(true);more(40);}}
         onKeyDown={e=>{if(e.key==='Enter' && !e.nativeEvent.isComposing && matches[0])choose(matches[0].id);}}

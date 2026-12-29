@@ -10,14 +10,20 @@ import { Reader } from './Reader';
 import { names, type Graph, type GraphNode } from './graphScene';
 
 type Props = {graph:Graph; node:GraphNode; related:Map<string,number>; focus:(id:string)=>void};
-export function GraphInspector({graph,node,related,focus}:Props) {
+export function GraphInspector(props:Props) {
+  return <aside className="kg-inspector" aria-label="节点详情">
+    <NodeDetails key={props.node.id} {...props}/>
+  </aside>;
+}
+
+function NodeDetails({graph,node,related,focus}:Props) {
   const [choice,choose] = useState('');
   const file = node.kind==='document';
   const ids = file ? [node.id] : [...node.occurrences.keys()];
   const id = ids.includes(choice) ? choice : ids[0];
   const doc = graph.docs.get(id)!;
   const list = file ? Array.from({length:doc.chunkCount},(_,i)=>i) : node.occurrences.get(id) ?? [];
-  return <aside className="kg-inspector" aria-label="节点详情">
+  return <>
     <div className="kg-inspector-top">
       <span><i className={'kg-mark '+node.kind}/>{names[node.kind]}</span>
       <Button size="icon" variant="ghost" aria-label="关闭节点详情" onClick={()=>focus(graph.root.id)}><X/></Button>
@@ -44,7 +50,7 @@ export function GraphInspector({graph,node,related,focus}:Props) {
       </button>)}
       <Sources key={id} base={graph.root.id} doc={doc} indexes={list}/>
     </section>
-  </aside>;
+  </>;
 }
 
 // Text is requested only after selecting a node. Check both revisions before
