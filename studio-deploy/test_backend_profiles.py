@@ -1,12 +1,15 @@
+import io
 import json
+import os
 import secrets
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from run_backend import (
     CONFIG, MODE, NATIVE_FILE, NATIVE_KEYS, NATIVE_ORIGINS, NATIVE_RESOURCE, SANDBOX_KEYS,
-    SESSION_NODE, SCRIPTS, SCRIPT_CALLER_KEY, environment,
+    SESSION_NODE, SCRIPTS, SCRIPT_CALLER_KEY, environment, main,
 )
 
 
@@ -66,6 +69,61 @@ class ProfilesTest(unittest.TestCase):
             self.assertEqual(result["STUDIO_MCP_PORT"], "22105")
             self.assertEqual(result["STUDIO_MCP_BIND_ADDRESS"], "127.0.0.1")
             self.assertEqual(environment("mcp", "test", private, {})["CUSTOM"], "a=b")
+
+    @unittest.skipUnless(os.name == "posix", "POSIX file permissions")
+    def test_production_env_file_requires_owner_only_permissions(self):
+        with tempfile.TemporaryDirectory() as temp:
+            private = Path(temp) / "private.env"
+            private.write_text("UVICORN_PORT=28092\nUVICORN_HOST=127.0.0.1\n")
+            for mode in (0o400, 0o600):
+                private.chmod(mode)
+                settings = environment("sandbox", "production", private, {"UVICORN_PORT": "38092"})
+                self.assertEqual(settings["UVICORN_PORT"], "38092")
+                self.assertEqual(settings["UVICORN_HOST"], "127.0.0.1")
+            with patch("run_backend.os.geteuid", return_value=private.stat().st_uid + 1):
+                with self.assertRaisesRegex(ValueError, "production --env-file"):
+                    environment("sandbox", "production", private, {})
+            for mode in (0o640, 0o644, 0o700):
+                private.chmod(mode)
+                with self.subTest(mode=mode), self.assertRaisesRegex(ValueError, "production --env-file"):
+                    environment("sandbox", "production", private, {})
+
+    @unittest.skipUnless(os.name == "posix", "POSIX links")
+    def test_production_env_file_rejects_links(self):
+        with tempfile.TemporaryDirectory() as temp:
+            private = Path(temp) / "private.env"
+            private.write_text("CUSTOM=fixture\n")
+            private.chmod(0o600)
+            link = Path(temp) / "alias.env"
+            link.symlink_to(private)
+            with self.assertRaisesRegex(ValueError, "production --env-file"):
+                environment("mcp", "production", link, {})
+            os.link(private, Path(temp) / "copy.env")
+            with self.assertRaisesRegex(ValueError, "production --env-file"):
+                environment("mcp", "production", private, {})
+
+    def test_local_profile_files_keep_existing_loading_rules(self):
+        with tempfile.TemporaryDirectory() as temp:
+            settings = Path(temp) / "local.env"
+            settings.write_text("CUSTOM=fixture\n")
+            settings.chmod(0o644)
+            for profile in ("development", "test"):
+                self.assertEqual(environment("mcp", profile, settings, {})["CUSTOM"], "fixture")
+
+    @unittest.skipUnless(os.name == "posix", "POSIX file permissions")
+    def test_rejected_production_env_file_stops_before_launch_without_echo(self):
+        with tempfile.TemporaryDirectory() as temp:
+            private = Path(temp) / "private.env"
+            private.write_text("CUSTOM=synthetic-marker\n")
+            private.chmod(0o644)
+            with patch.dict(os.environ, {"STUDIO_ENV": "production"}, clear=True), \
+                    patch("run_backend.os.execvpe") as launch, patch("sys.stderr", new_callable=io.StringIO) as error:
+                with self.assertRaises(SystemExit) as failure:
+                    main(["mcp", "--env-file", str(private), "--", "synthetic-command"])
+                self.assertEqual(failure.exception.code, 1)
+                self.assertIn("production --env-file", error.getvalue())
+                self.assertNotIn("synthetic-marker", error.getvalue())
+                launch.assert_not_called()
 
     def test_evaluation_has_one_service_and_no_embedded_database_default(self):
         root = Path(__file__).resolve().parents[1]

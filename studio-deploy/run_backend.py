@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import sys
 from urllib.parse import urlsplit
 
@@ -47,9 +48,24 @@ def session_mode(values):
     return mode
 
 
-def read_env(path):
+def _read_private_env(path: Path) -> str:
+    # Check and read the same open file. O_NONBLOCK avoids waiting on a FIFO before fstat.
+    try:
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "r", encoding="utf-8") as stream:
+            info = os.fstat(stream.fileno())
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                    or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) not in {0o400, 0o600}):
+                raise ValueError("Unsafe production --env-file. Require one regular file owned by the service user "
+                                 "with mode 0400 or 0600 and a single hard link.")
+            return stream.read()
+    except (OSError, UnicodeError):
+        raise ValueError("Cannot read production --env-file. Use a regular UTF-8 file without symbolic links.") from None
+
+
+def read_env(path, *, private=False):
+    content = _read_private_env(path) if private and os.name == "posix" else path.read_text(encoding="utf-8")
     values = {}
-    for number, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+    for number, raw in enumerate(content.splitlines(), 1):
         if not raw.strip() or raw.lstrip().startswith("#"):
             continue
         key, sep, value = raw.partition("=")
@@ -277,7 +293,7 @@ def profile_values(service, profile, private_file, inherited):
     source = ROOT / CONFIG[service]
     values = {} if source.suffix == ".yaml" else read_env(source / f"{profile}.env")
     if private_file:
-        values.update(read_env(private_file))
+        values.update(read_env(private_file, private=profile == "production"))
     if service == "knowledge":
         apply_knowledge_settings(values, inherited)
     values.update(inherited)
