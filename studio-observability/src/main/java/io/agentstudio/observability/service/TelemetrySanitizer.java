@@ -66,18 +66,14 @@ final class TelemetrySanitizer {
             span.attributes.remove("studio.configuration");
         }
 
-        if (!properties.isCaptureContent() || StudioTurns.present(span)) {
+        boolean capture = properties.isCaptureContent() && !StudioTurns.present(span);
+        if (!capture) {
             span.inputPreview = null;
             span.outputPreview = null;
             span.reasoningPreview = null;
             span.statusMessage = null;
             span.attributes = extractSafeWindowEvidence(span);
             span.openinferenceAttributes = new LinkedHashMap<>();
-            if (span.events != null) {
-                for (SpanEvent ev : span.events) {
-                    ev.attributes = new LinkedHashMap<>();
-                }
-            }
         } else {
             var rIn = redactionService.boundedPreview(span.inputPreview, properties.getMaxPayloadChars(), properties.isRedactPii());
             span.inputPreview = rIn.value();
@@ -102,19 +98,32 @@ final class TelemetrySanitizer {
             var rOi = redactionService.redactMap(span.openinferenceAttributes, properties.isRedactPii());
             span.openinferenceAttributes = rOi.value();
             hits += rOi.hits();
+        }
 
-            if (span.events != null) {
-                for (SpanEvent ev : span.events) {
-                    var rEvName = redactionService.redactString(ev.name, false);
-                    ev.name = rEvName.value();
-                    hits += rEvName.hits();
+        // Event names remain visible even when event attributes are discarded.
+        if (span.events != null) {
+            for (SpanEvent ev : span.events) {
+                var name = redactionService.redactString(ev.name, properties.isRedactPii());
+                ev.name = boundedEventName(name.value(), properties.getMaxPayloadChars());
+                hits += name.hits();
+                if (capture) {
                     var rEvAttrs = redactionService.redactMap(ev.attributes, properties.isRedactPii());
                     ev.attributes = rEvAttrs.value();
                     hits += rEvAttrs.hits();
+                } else {
+                    ev.attributes = new LinkedHashMap<>();
                 }
             }
         }
         span.redactedFields += hits;
+    }
+
+    private static String boundedEventName(String name, int maxChars) {
+        if (name == null || maxChars < 1) return "";
+        if (name.length() <= maxChars) return name;
+        int end = maxChars - 1;
+        if (end > 0 && Character.isHighSurrogate(name.charAt(end - 1))) end--;
+        return name.substring(0, end) + "…";
     }
 
     void sanitizeEvaluation(EvaluationData ev) {
