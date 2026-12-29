@@ -142,6 +142,13 @@ def check_persistent_jar(name, artifact):
             if (f"BOOT-INF/classes/{entry}.class" in files
                     and sum(f.startswith("BOOT-INF/lib/mysql-connector-j-") for f in files) == 1
                     and not any(f.startswith("BOOT-INF/lib/h2-") for f in files)):
+                if name == "observability":
+                    # Older 0.1.0 builds also contain MySQL, but lack the paged workspace API.
+                    controller = "BOOT-INF/classes/io/agentstudio/observability/web/TelemetryController.class"
+                    bytecode = jar.read(controller) if controller in files else b""
+                    if not all(path in bytecode for path in (b"/v1/agents", b"/v1/calls")):
+                        raise SystemExit("observability: missing list routes, rebuild with "
+                                         "./mvnw -pl studio-observability -am verify")
                 return
     except (OSError, zipfile.BadZipFile):
         pass

@@ -157,6 +157,8 @@ docker compose -f studio-deploy/compose.yaml stop platform
 
 启用[调试对话正文](../docs/changes/2026-12-23-observation-turn-content.md)时，先让观测服务加载新版及专用密钥，再让平台加载相同密钥。保留 `STUDIO_OBS_CAPTURE_CONTENT=false`。撤销时先停用平台的专用密钥，再停用观测端，原有链路采集和签名读取继续工作。
 
+个人 Debug 的凭据遮蔽始终生效。额外的个人信息遮蔽默认关闭，需在启动运行时之前设置 `STUDIO_OBS_DEBUG_REDACT_PII=true`，只影响新记录。部署前参阅[观测凭据和正文采集](BACKENDS.md#观测凭据和正文采集)和[观测生产空库安装](../studio-observability/sql/INSTALL.md)。
+
 ### 智能体验与独立 H5
 
 从全停状态运行 `python3 studio-deploy/local_stack.py start --components runtime,platform,mobile,web`。已有服务先用 `status --components runtime,platform,mobile,web` 检查，只启动缺少的组件。

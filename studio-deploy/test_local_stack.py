@@ -47,6 +47,23 @@ class ArtifactTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 local_stack.check_persistent_jar("eval", jar)
 
+    def test_observation_preview_rejects_mysql_builds_missing_list_routes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            jar = pathlib.Path(directory) / "service.jar"
+            base = "BOOT-INF/classes/io/agentstudio/observability/"
+            for routes in (None, b"/v1/traces", b"/v1/agents", b"/v1/calls", b"/v1/agents\0/v1/calls"):
+                with self.subTest(routes=routes):
+                    with zipfile.ZipFile(jar, "w") as archive:
+                        archive.writestr(base + "ObservabilityApplication.class", b"")
+                        archive.writestr("BOOT-INF/lib/mysql-connector-j-9.3.0.jar", b"")
+                        if routes is not None:
+                            archive.writestr(base + "web/TelemetryController.class", routes)
+                    if routes == b"/v1/agents\0/v1/calls":
+                        local_stack.check_persistent_jar("observability", jar)
+                    else:
+                        with self.assertRaisesRegex(SystemExit, "missing list routes"):
+                            local_stack.check_persistent_jar("observability", jar)
+
     def test_runtime_image_entrypoint_requires_only_distinct_runtime_identities(self):
         project = local_stack.ROOT / "studio-agent-java"
         image = (project / "Dockerfile").read_text().split("FROM java-runtime AS runtime\n", 1)[1]

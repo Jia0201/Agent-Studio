@@ -13,6 +13,8 @@ import io.agentstudio.observability.persistence.DetailSharding;
 import io.agentstudio.observability.persistence.IsolatedObservationDatabase;
 import io.agentstudio.observability.security.ScopeSecurityFilter;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -47,6 +49,31 @@ class ObservabilityApplicationTest extends IsolatedObservationDatabase {
 
     private MockMvc mvc;
     private final ObjectMapper mapper = new ObjectMapper();
+
+    @Test
+    void agentExamplesSendProtobufOnlyToTheLocalJsonBridge() throws Exception {
+        var response = mvc.perform(get("/v1/config/otlp-snippets")).andExpect(status().isOk()).andReturn();
+        var snippets = parseMap(response.getResponse().getContentAsString());
+        var examples = Path.of("integrations", "java");
+        String profile = Files.readString(examples.resolve("otel-javaagent.env"));
+        for (String example : List.of("java_otel_agent", "claude_code", "google_adk", "openai_agents_sdk")) {
+            String script = (String) snippets.get(example);
+            assertTrue(script.contains("OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf"));
+            assertTrue(script.contains("OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318"));
+            assertFalse(script.contains("18116"));
+        }
+        profile.lines().filter(line -> line.startsWith("OTEL_EXPORTER_OTLP_")).forEach(line ->
+                assertTrue(snippets.get("java_otel_agent").toString().lines().anyMatch(("export " + line)::equals)));
+        var yaml = new org.springframework.beans.factory.config.YamlPropertiesFactoryBean();
+        yaml.setResources(new org.springframework.core.io.FileSystemResource(examples.resolve("otel-collector.yaml")));
+        var config = yaml.getObject();
+        assertEquals("127.0.0.1:4318", config.getProperty("receivers.otlp.protocols.http.endpoint"));
+        String exporter = "exporters.otlp_http/studio.";
+        assertEquals("http://127.0.0.1:18116", config.getProperty(exporter + "endpoint"));
+        assertEquals("json", config.getProperty(exporter + "encoding"));
+        assertEquals("none", config.getProperty(exporter + "compression"));
+        assertEquals("Bearer ${env:STUDIO_OBS_INGEST_TOKEN}", config.getProperty(exporter + "headers.Authorization"));
+    }
 
     @BeforeEach
     void setUp() {

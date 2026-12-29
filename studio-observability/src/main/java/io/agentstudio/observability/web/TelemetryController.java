@@ -264,26 +264,23 @@ public class TelemetryController {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("otlp_http_endpoint", base);
         out.put("ingestion_mode", "structured_otlp_push");
+        // Protobuf exporters require a local JSON bridge. The application must not receive its token.
+        String collector = "# Start the local Collector with studio-observability/integrations/java/otel-collector.yaml\n"
+                + "export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf\n"
+                + "export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318\n";
         out.put("java_otel_agent",
-                "export OTEL_SERVICE_NAME=studio-agent-java\n"
-                        + "export OTEL_EXPORTER_OTLP_PROTOCOL=http/json\n"
-                        + "export OTEL_EXPORTER_OTLP_ENDPOINT=" + base + "\n"
-                        + "export OTEL_TRACES_EXPORTER=otlp\n"
-                        + "export OTEL_METRICS_EXPORTER=otlp");
-        out.put("claude_code",
-                "export CLAUDE_CODE_ENABLE_TELEMETRY=1\n"
+                collector + "export OTEL_SERVICE_NAME=studio-agent-java\n"
                         + "export OTEL_TRACES_EXPORTER=otlp\n"
                         + "export OTEL_METRICS_EXPORTER=otlp\n"
-                        + "export OTEL_LOGS_EXPORTER=otlp\n"
-                        + "export OTEL_EXPORTER_OTLP_PROTOCOL=http/json\n"
-                        + "export OTEL_EXPORTER_OTLP_ENDPOINT=" + base);
-        out.put("google_adk",
-                "export OTEL_EXPORTER_OTLP_PROTOCOL=http/json\n"
-                        + "export OTEL_EXPORTER_OTLP_ENDPOINT=" + base + "\n"
-                        + "export OTEL_SERVICE_NAME=adk-agent");
+                        + "export OTEL_LOGS_EXPORTER=none");
+        out.put("claude_code",
+                collector + "export CLAUDE_CODE_ENABLE_TELEMETRY=1\n"
+                        + "export OTEL_TRACES_EXPORTER=otlp\n"
+                        + "export OTEL_METRICS_EXPORTER=otlp\n"
+                        + "export OTEL_LOGS_EXPORTER=otlp");
+        out.put("google_adk", collector + "export OTEL_SERVICE_NAME=adk-agent");
         out.put("openai_agents_sdk",
-                "OTLP_ENDPOINT=" + base + "/v1/traces\n"
-                        + "# Configure OpenTelemetry OTLP HTTP exporter or OpenInference instrumentor");
+                collector + "# Configure an OpenTelemetry OTLP HTTP exporter or OpenInference instrumentor");
         out.put("direct_structured_push", "POST " + base + "/v1/spans");
         out.put("studio_native_sync", "POST " + base + "/v1/ingest/studio-events");
         return out;

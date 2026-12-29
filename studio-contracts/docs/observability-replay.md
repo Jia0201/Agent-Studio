@@ -1,6 +1,6 @@
 # 评测只读回溯 v1
 
-本文保留按 Run 或 Trace 读取已采集证据的只读合同。旧 Python 命令行客户端已退役。下文的环境变量、标准输出和退出码仅约定独立只读客户端的行为。
+本文约定按 Run 或 Trace 读取已采集证据的只读接口。下文的环境变量、标准输出和退出码仅约定独立只读客户端的行为。
 
 当前[Java 评测服务](../../studio-eval-java/README.md)提供 `trace_replay` 评测和 `POST /v1/datasets/from-traces` 导入。后者会创建评测集。两者均不能替代只读核验，也不得复用本合同的专用凭据。只读核验不得启动实验、触发模型、工具或评分器、上报或写入数据。
 
@@ -20,7 +20,7 @@
 ## 交互与校验
 
 - 只发一次 `GET /v1/runs/{run_id}` 或 `GET /v1/traces/{trace_id}`，携带独立 Bearer 令牌。不透传用户请求头，不接受调用者指定空间，不跟随重定向，不走环境代理，不自动重试。
-- 仅接受 200 JSON。响应头 `X-Studio-Tenant` 和 `X-Studio-Workspace` 必须与配置逐一匹配，且 `X-Studio-Read-Only` 必须为 `1`。缺少这些身份信息的本地 SQLite 响应会被拒绝。
+- 仅接受 200 JSON。响应头 `X-Studio-Tenant` 和 `X-Studio-Workspace` 必须与配置逐一匹配，且 `X-Studio-Read-Only` 必须为 `1`。任一响应头缺失或不符时拒绝结果。
 - 按运行查询时，目标 Run 必须出现在某个 Span 中。子 Run 命中时保留原 Trace 的主 Run。按 Trace 查询时，标识必须与请求相同。每个 Span、评测与异常必须属于返回的 Trace。Span 数量必须与汇总一致，标识不能重复。
 - 标准输出遵守[回溯合同](../schemas/observability-replay.v1.schema.json)。保留运行状态、耗时、用量、调用关系、工具名、模型名、已有评分和异常分类。状态和用量为观测端原值，不推断缺失原因。输出不含输入输出正文、推理文本、原始参数、事件、评分解释或元数据。
 - 仅当唯一根 Agent Span 上报完整运行证据时，顶层才包含 `evidence`。官方 AgentScope 服务使用 `official_run_window`，执行网关使用 `gateway_run_window`。来源与引擎版本必须符合[合同](../schemas/observability-replay.v1.schema.json)中的配对清单，禁止按运行名称推断或跨来源替换。

@@ -1,0 +1,26 @@
+# One trusted local application group and one workspace per Collector.
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 127.0.0.1:4318
+
+exporters:
+  otlp_http/studio:
+    endpoint: http://127.0.0.1:18116
+    encoding: json
+    compression: none
+    headers:
+      Authorization: "Bearer ${env:STUDIO_OBS_INGEST_TOKEN}"
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      exporters: [otlp_http/studio]
+    metrics:
+      receivers: [otlp]
+      exporters: [otlp_http/studio]
+    logs:
+      receivers: [otlp]
+      exporters: [otlp_http/studio]

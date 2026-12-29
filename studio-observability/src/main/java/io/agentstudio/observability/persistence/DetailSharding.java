@@ -6,6 +6,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -18,7 +19,7 @@ import java.util.stream.IntStream;
 public final class DetailSharding {
     public static final String LOGICAL_DETAIL_TABLE = "obs_detail";
     public static final List<String> DETAIL_TABLES = IntStream.range(0, 100)
-            .mapToObj(i -> String.format("obs_detail_%02d", i))
+            .mapToObj(i -> String.format(Locale.ROOT, "obs_detail_%02d", i))
             .toList();
     public static final Set<String> DETAIL_TABLE_SET = Set.copyOf(DETAIL_TABLES);
     public static final List<String> METRIC_TRACE_KEYS = List.of("trace_id", "trace.id", "studio.trace.id");

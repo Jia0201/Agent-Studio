@@ -51,7 +51,7 @@ printf '%s\n' "$DDL_FILE"
 | 平台 | [基线生成器](../studio-platform-java/src/main/java/io/agentstudio/platform/migration/PlatformBaseline.java)创建主库和同名前缀的 `_evt0`、`_evt1` 两个事件分库。三个库均应尚不存在。用建库账号执行审核过的 SQL，给平台专用账号授予三个库的所需权限。每个写入实例独占 `STUDIO_SNOWFLAKE_NODE`（1 到 1023）。生产管理员按部署方账号流程开通，`dev account` 仅用于全新本机测试库。 |
 | 执行网关 | 建立独立 MySQL 8 空库，例如 `studio_runtime_prod`，执行[运行库完整脚本](../studio-agent-java/src/main/resources/db/runtime/schema.sql)，授予专用账号读写权限。另准备 Redis，按环境隔离键前缀和订阅通道。 |
 | 评测 | 预建独立的 `studio_eval` 或 `studio_eval_` 前缀的库，执行[评测建表脚本](../studio-eval-java/src/main/resources/db/eval-mysql.sql)。运行账号只访问评测库，另分配独占节点号。 |
-| 观测，可选 | 按[观测服务说明](../studio-observability/README.md)准备独立库及节点号，核对[观测 DDL](../studio-observability/src/main/resources/db/obs/) 中的 `core.sql`、`detail.sql` 和 `alerts.sql`。 |
+| 观测，可选 | 准备独立的 MySQL 8.0.17+ 空库和节点号。按[建库说明](../studio-observability/sql/INSTALL.md)执行[完整 SQL](../studio-observability/sql/mysql8-init.sql)，核对 110 张表后改用受限运行账号。存量库单独迁移。 |
 | MCP，可选 | 独立空库按顺序执行 [mcp-v1.sql](../studio-mcp/src/main/resources/db/mcp-v1.sql) 和 [mcp-rate-limit.sql](../studio-mcp/src/main/resources/db/mcp-rate-limit.sql)。按[MCP 迁移流程](../studio-mcp/README.md)复核账本与迁移摘要，缺少有效摘要时生产模式会拒绝启动。 |
 | 知识服务，可选 | 通过平台回调访问业务数据。准备[私有对象存储](#知识库文件存储)，按需启用[Elasticsearch](#知识库-elasticsearch)。 |
 
@@ -132,6 +132,29 @@ python3 studio-deploy/run_backend.py observability --profile production --env-fi
 平台和数据面均不得回读本地模型目录。数据面通过 `STUDIO_PLATFORM_RESOURCE_URL` 访问平台内部接口。`off` 模式下双方使用匹配的 `STUDIO_PLATFORM_RESOURCE_TOKEN`。`execution` 下的可选原生连接使用[独立的模型凭据](#agentscope-原生能力)。仅官方控制面与数据面按要求共享 `/data/workspaces`。不要把管理端口、内部取密接口或数据库暴露到公网。
 
 生产使用 `STUDIO_ENV=production`，平台还需要 `STUDIO_SNOWFLAKE_NODE`、`STUDIO_RESOURCE_KEY_FILE`、`STUDIO_MODEL_ALLOWED_ORIGINS` 和 MySQL 专用账号，JDBC 使用 `sslMode=VERIFY_IDENTITY`。默认仅回环可进入业务接口。反向代理通过 `STUDIO_TRUSTED_INGRESS_ADDRESSES` 填写逗号分隔的实际直连 IP。禁止使用转发头代替来源校验。独立管理域名、访问控制和公网限速由入口层实施，见[凭据与存储变更](../docs/changes/2026-12-14-credential-storage.md)。
+
+### 观测凭据和正文采集
+
+按进程注入配置。`run_backend.py` 在合并进程环境和私有配置文件后，按服务筛选观测变量。使用容器或直接运行 JAR 时也应按下表拆分配置，避免挂载整份共享密钥文件。
+
+| 接收进程 | 用途和范围 |
+| --- | --- |
+| 观测服务 | 独占观测库连接、`STUDIO_OBS_PRINCIPALS_FILE`、简易令牌摘要和采集策略。原始采集令牌由发送端保管。 |
+| 平台 | 读取使用 `STUDIO_OBS_URL` 和代理签名。上报使用 `STUDIO_OBS_INGEST_FILE` 中对应空间的独立采集身份。 |
+| 平台、观测、评测 | `STUDIO_OBS_PROXY_SECRET` 用于签名只读查询。评测有独立的观测客户端配置，不能持有调试正文密钥。 |
+| 平台、观测 | 可选 `STUDIO_OBS_TURN_SECRET`，与代理密钥分开生成。仅需共享调试问答时在两端配置。 |
+| 运行时 | 只需要个人 Debug 的额外脱敏开关。MCP 和独立网关不需要观测数据库、采集令牌或代理密钥。 |
+
+**个人 Debug 的额外脱敏默认关闭。** 它和观测中心分开存储、分开授权。部署前请分别核对以下设置。
+
+| 配置 | 默认值 | 影响范围 |
+| --- | --- | --- |
+| 运行时 `STUDIO_OBS_DEBUG_REDACT_PII` | `false` | 个人 Debug 启用详情采集时，凭据遮蔽始终生效。设为 `true` 会额外遮蔽邮箱、常见大陆手机号及部分长数字，订单号也可能被遮蔽。详情随加密运行事件保存，访问需通过个人会话校验。 |
+| 观测服务 `STUDIO_OBS_CAPTURE_CONTENT` | `false` | 控制普通遥测正文、预览和自定义属性。只需统计时保持关闭。不要在服务名或标识符中写入用户输入。 |
+| 观测服务 `STUDIO_OBS_REDACT_PII` | `true` | 服务启动要求开启。独立于个人 Debug 配置。 |
+| 平台与观测服务 `STUDIO_OBS_TURN_SECRET` | 未配置 | 配置后在[独立验签的工作台通道](../studio-contracts/docs/observability-access.md#工作台调试对话正文)采集脱敏提问和最终公开回复，当前空间成员可见。即使通用正文采集关闭也可生效。普通采集、评测和只读令牌均无此正文权限。 |
+
+如需开启个人信息遮蔽，在运行时环境设置 `STUDIO_OBS_DEBUG_REDACT_PII=true` 后重启运行时。用合成邮箱和手机号发起新一轮个人 Debug，检查[执行详情](../studio-contracts/docs/debug-execution-details.md)。改动只影响新采集的详情，历史记录不会重写或清除。恢复默认值也不会还原已经遮蔽的字段。
 
 ### 知识服务与平台的连接
 

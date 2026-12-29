@@ -4,16 +4,21 @@
 
 ## 身份和权限
 
-生产设置 `STUDIO_OBS_BACKEND=mysql`，至少配置一个身份来源。启动时校验配置，失败即停止，没有 SQLite 回退。只允许通过受信网络传输，跨主机时使用 TLS。
+生产设置 `STUDIO_OBS_BACKEND=mysql`，至少配置一个身份来源。启动时校验配置，失败即停止。运行包使用独立 MySQL 库，H2 仅用于隔离的 Maven 测试。只允许通过受信网络传输，跨主机时使用 TLS。
 
 | 来源 | 绑定方式 | 权限 |
 | --- | --- | --- |
 | 采集器、评测或管理服务 | 服务端挂载 `STUDIO_OBS_PRINCIPALS_FILE`，按 Bearer 的 SHA-256 摘要匹配一条记录 | 仅记录内明确授予的权限 |
+| 简易采集器 | 服务端配置 `STUDIO_OBS_INGEST_TOKEN_SHA256`、`STUDIO_OBS_INGEST_TOKEN_TENANT` 和 `STUDIO_OBS_INGEST_TOKEN_WORKSPACE` | `STUDIO_OBS_INGEST_TOKEN_PERMISSIONS` 未设置或留空时仅 `ingest` |
 | 平台读取代理、[评测回溯](evaluation-access.md) | `STUDIO_OBS_PROXY_SECRET` 签名，仅服务间持有 | 仅 `read` |
 
-文件为非空 JSON 数组。每项执行[主体校验](../schemas/observability-principal.v1.schema.json)，一个令牌摘要只能出现一次。每个主体使用独立随机令牌，避免复用账号令牌或数据库凭据。文件只存令牌的 UTF-8 字节计算出的 SHA-256 小写十六进制摘要。更换密钥或授权后重启服务。样例均为合成测试数据，不可用于部署。
+升级后，曾依赖简易令牌隐含读权限的查询会收到 403。请给查询端分配独立的 `read` 主体。显式配置的权限不变。不要在简易配置和主体文件中复用同一令牌摘要。
 
-平台推送必须同时发送 `X-Studio-Expected-Tenant` 和 `X-Studio-Expected-Workspace`，分别携带经过授权的运行租户和空间。仅将这两个值与 Bearer 已绑定的范围比较，不能据此选择身份。其他 Bearer 客户端可选用这一对头。出现任意一个时，缺少另一个、头重复、与凭据不符或尝试在 SQLite 和签名代理模式使用都返回 403，写入前拒绝。
+开发或测试环境完全未配置身份时，服务保留本机回环调试入口，不能用它验证采集身份权限。共享环境应显式配置身份，生产环境缺少身份会拒绝启动。
+
+主体文件为非空 JSON 数组。每项执行[主体校验](../schemas/observability-principal.v1.schema.json)，一个令牌摘要只能出现一次。每个主体使用独立随机令牌，避免复用账号令牌或数据库凭据。文件只存令牌的 UTF-8 字节计算出的 SHA-256 小写十六进制摘要。更换密钥或授权后重启服务。样例均为合成测试数据，不可用于部署。
+
+平台推送必须同时发送 `X-Studio-Expected-Tenant` 和 `X-Studio-Expected-Workspace`，分别携带经过授权的运行租户和空间。仅将这两个值与 Bearer 已绑定的范围比较，不能据此选择身份。其他 Bearer 客户端可选用这一对头。出现任意一个时，缺少另一个、头重复、与凭据不符或尝试配合代理签名使用都返回 403，写入前拒绝。
 
 | 权限 | HTTP 路由 |
 | --- | --- |
@@ -22,7 +27,7 @@
 | ingest | POST `/v1/traces`、`/v1/logs`、`/v1/metrics`、`/v1/spans`、`/v1/ingest/studio-events`、`/v1/evaluations` |
 | admin | `/v1/alerts` 和全部子路由。没有隐含 read 或 ingest 权限 |
 
-MySQL 下拒绝通过 `/v1/sync/platform-session` 借用全局平台凭据拉取证据。由该空间的采集身份推送事件。SQLite 仅供本机兼容测试，不可经代理提供多租户服务。它不提供已验证范围响应头。
+事件由所在空间的采集身份主动推送。观测服务不借用全局平台凭据拉取会话。
 
 ## 智能体与执行链路
 
@@ -93,9 +98,9 @@ nonce
 MySQL 身份校验通过的业务 GET 返回 `X-Studio-Tenant`、`X-Studio-Workspace`。权限恰为 read 时另有 `X-Studio-Read-Only: 1`。读取代理与评测服务在使用成功响应前核对这三个头，缺失或不符时拒绝结果。业务响应一律禁止缓存。
 
 - 401 表示缺少或无效的凭据，403 表示无权限，查询不到本空间的记录返回 404。
-- OTLP 解析错误为 400，请求体超出 `STUDIO_OBS_MAX_REQUEST_BYTES`（默认 8 MiB）为 413，结构校验失败为 422。错误不回显输入。
+- OTLP 解析错误为 400，请求体超出 `STUDIO_OBS_MAX_REQUEST_BYTES`（默认 4 MiB）为 413，结构校验失败为 422。错误不回显输入。
 - MySQL 下 `STUDIO_OBS_CAPTURE_CONTENT` 默认关闭。禁用后移除正文预览、错误内容、事件和自定义属性、日志正文、评测说明及标签，保留 IDs、服务名、操作名、工具名、模型名、数值和时间。上游不得将正文或机密写入标识符和名称。
-- `STUDIO_OBS_REDACT_PII` 默认开启。历史数据不会被覆盖，关闭采集时同步隐藏历史预览和详情正文。
+- `STUDIO_OBS_REDACT_PII` 必须开启。历史数据不会被覆盖，关闭采集时同步隐藏历史预览和详情正文。
 
 ## 工作台调试对话正文
 
@@ -123,6 +128,7 @@ MySQL 身份校验通过的业务 GET 返回 `X-Studio-Tenant`、`X-Studio-Works
 | `/api/agent-traces/{traceId}?sessionId={sessionId}` | 返回该会话中匹配 Trace ID 的 `{run}`。没有匹配时返回 404，不切换会话 |
 | `/api/agent-traces/{traceId}` | 从作用域内已采集的定位索引查找，并用运行源事件重新核对 |
 | `/api/agent-sessions/{sessionId}/runs` | 返回该会话可供选择的 `{items}` |
+| `/api/agent-builder/sessions/{id}/debug/steps?runId={uuid}` | 历史创建助手链路仅有根节点时，按[单轮查询约定](agent-builder.md)补充当前用户该轮的步骤。无权读取时保留原链路。 |
 
 Debug 按执行会话的访问权限判定，同空间的观测读取权限不授予其他成员的 Debug 正文权限。`run.traceId` 表示可用于关联的链路标识，观测服务是否已收到该链路以观测查询为准。
 
@@ -146,4 +152,6 @@ MySQL 模式另外提供只读 GET `/v1/traces/{trace_id}/signals?after=0&limit=
 
 ## 服务端推送
 
-Java 的 `OtlpSpanEmitter.fromEnv()`、Node.js 的 `StudioSpanPusher.fromEnv()` 和 Python 的 `OtlpJsonHttpSpanExporter.from_env()` 从服务端环境读取 `STUDIO_OBS_URL` 与 `STUDIO_OBS_INGEST_TOKEN`。每个实例绑定一个仅具 ingest 权限的空间身份。跨空间不得复用一个发送队列。非回环目标使用 HTTPS 且须与 `STUDIO_TRUSTED_OBS_ORIGIN` 精确匹配。发送端禁止重定向，不转发用户登录令牌，不将采集令牌放入前端构建配置。原未鉴权构造方式只适合本机兼容测试。
+[Java](../../studio-observability/integrations/java/OtlpSpanEmitter.java) 的 `OtlpSpanEmitter.fromEnv()` 和 [Node.js](../../studio-observability/integrations/ts/otlpTracer.ts) 的 `StudioSpanPusher.fromEnv()` 从服务端环境读取 `STUDIO_OBS_URL` 与 `STUDIO_OBS_INGEST_TOKEN`。每个实例绑定一个仅具 ingest 权限的空间身份。跨空间不得复用一个发送队列。非回环目标使用 HTTPS 且须与 `STUDIO_TRUSTED_OBS_ORIGIN` 精确匹配。发送端禁止重定向，不转发用户登录令牌，不将采集令牌放入前端构建配置。这两个发送器上报结构化 JSON 到 `POST /v1/spans`。
+
+`/v1/traces`、`/v1/logs`、`/v1/metrics` 接收未压缩的 OTLP/HTTP JSON。Java Agent 的 Protobuf 输出先交给[本机 Collector](../../studio-observability/README.md#接入-java-agent)，由它转换编码并携带采集令牌。
