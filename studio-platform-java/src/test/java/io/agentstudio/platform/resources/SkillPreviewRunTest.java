@@ -318,6 +318,22 @@ class SkillPreviewRunTest {
     }
 
     @Test
+    void previewLookupReportsBusyWithoutDispatchAndAnExplicitRetryCanFinish() throws Exception {
+        requireRuff();
+        var busy = runner(scripts, spec -> {
+            calls.incrementAndGet();
+            throw new SkillExecution.AtCapacity();
+        });
+        assertEquals("SKILL_EXECUTION_BUSY", assertThrows(Failure.class,
+                () -> busy.run(owner, key, request)).getMessage());
+        assertEquals("SKILL_EXECUTION_BUSY", assertThrows(Failure.class,
+                () -> preview.result(owner, key)).getMessage());
+        assertEquals(1, calls.get());
+        assertEquals(preview.run(owner, key, request), preview.result(owner, key));
+        assertEquals(2, calls.get());
+    }
+
+    @Test
     void busyAndUnknownResultsNeverCauseAutomaticRedispatch() throws Exception {
         requireRuff();
         var lost = runner(scripts, spec -> {

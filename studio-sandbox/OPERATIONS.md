@@ -4,8 +4,8 @@
 
 | 用途 | 所需资源 |
 |---|---|
-| 默认普通对话、已授权文本附件读写、模型和 MCP 调用 | 三套底座运行在网关进程内，无需部署本节点、启动 Docker 或配置会话节点地址及身份。 |
-| 默认对话执行 Python 或固定 Skill 脚本 | 只需脚本节点与获批的脚本镜像。每次派发启动单独的禁网容器。省略会话镜像、会话令牌和会话预检。 |
+| 默认普通对话、已授权文本附件读写、模型和 MCP 调用 | 三套底座由网关管理，Pi 使用受控 Node.js 子进程，无需部署本节点、启动 Docker 或配置会话节点地址及身份。 |
+| 默认对话执行获批程序、代码工具或固定 Skill | 只需脚本节点与获批的脚本镜像。每次派发启动单独的禁网容器。省略会话镜像、会话令牌和会话预检。 |
 | `required` 整会话隔离 | 需要会话节点、获批的 JVM 镜像及独立会话身份。需运行脚本时再部署脚本资源。 |
 
 仅启用脚本时，请仅开放脚本接口。平台保留策略审批与文件授权，网关和平台均无需访问 Docker socket。节点不可用时拒绝脚本，禁止转到宿主执行。
@@ -23,19 +23,23 @@ docker build --network=none -f studio-sandbox/Dockerfile.guest \
   -t "${SKILL_CANDIDATE:?}" studio-sandbox
 ```
 
-仅整会话隔离或单独验证离线探针时执行以下步骤。使用项目 Maven Wrapper、支持当前工程的 JDK、未复用的构建编号 `BUILD_ID` 和候选镜像标签 `SESSION_CANDIDATE`。
+仅整会话隔离或单独验证离线探针时执行以下步骤。使用项目 Maven Wrapper、支持当前工程的 JDK、Python 3.11 或更高版本、未复用的构建编号 `BUILD_ID` 和候选镜像标签 `SESSION_CANDIDATE`。从仓库根目录运行。
 
 ```sh
 set -eu
-BUILD_ROOT="$PWD/studio-sandbox/session-worker/target/${BUILD_ID:?}"
+BUILD_ROOT="$PWD/output/session-worker/${BUILD_ID:?}"
 test ! -e "$BUILD_ROOT"
 ./mvnw -Psession-probe -pl studio-sandbox/session-worker -am \
   -Dstudio.build.directory="$BUILD_ROOT" verify
+python3 -B studio-deploy/release_java.py --service studio-session-probe \
+  --build-root "$BUILD_ROOT" --output "$BUILD_ROOT/studio-session-probe/image/java-notices.zip"
 docker build --network=none -f studio-sandbox/session-worker/Dockerfile \
   -t "${SESSION_CANDIDATE:?}" "$BUILD_ROOT/studio-session-probe/image"
 ```
 
-JVM 镜像上下文只包含本次构建的 `worker.jar` 和 `lib/`。同一镜像可供两条入口使用，在线由节点固定选择 `ContainerSession`，离线探针仍使用 `ContainerProbe` 和原有单独准入。脚本镜像仅包含获批 Python 环境和运行器，执行时只读挂载本次校验的包。发布前核验依赖、镜像内容和分发摘要，逐个审批使用的镜像，禁止将调用请求或构建产物直接当作审批依据。
+JVM 镜像上下文只包含本次构建的 `worker.jar`、`lib/` 和 `java-notices.zip`。许可脚本从执行网关清单出发，按[会话进程依赖差异](session-worker/gateway-delta.tsv)移除未使用的库、复用其他服务的声明，再加载[专用库清单](session-worker/java.tsv)。其中 MCP 0.17.2 的[上游许可](https://github.com/modelcontextprotocol/java-sdk/blob/v0.17.2/LICENSE)与网关的同名许可文本一致。脚本核对本次构建的网关和契约 JAR、所有运行库文件及其摘要，检查失败时停止打包。运行镜像在 `/opt/studio/notices/java-notices.zip` 保留声明。
+
+同一镜像可供两条入口使用，在线由节点固定选择 `ContainerSession`，离线探针仍使用 `ContainerProbe` 和原有单独准入。脚本镜像仅包含获批 Python 环境和运行器，执行时只读挂载本次校验的包。发布前核验依赖、镜像内容和分发摘要，逐个审批使用的镜像，禁止将调用请求或构建产物直接当作审批依据。
 
 ## 节点配置
 
@@ -85,8 +89,8 @@ STUDIO_SESSION_SANDBOX_LOCAL_DOCKER=true UVICORN_HOST=127.0.0.1 \
 ## 验收与回退
 
 1. `/health/live` 仅说明 HTTP 进程存活。仅整会话节点使用已配置身份的服务客户端调用 `GET /internal/sandbox/ready` 验证预检。仅脚本节点通过下文获批脚本文件验收检查实际执行。生产指定 `X-Required-Runtime` 为 `runsc`，显式本地测试指定 `runc`，核对每次 step、脚本成功响应的 `X-Sandbox-Runtime`。不匹配时必须拒绝。不得把 Bearer 值放在命令行。
-2. 默认模式验证三套底座的普通对话均无需会话节点。整会话模式分别验证两个独立会话、两轮历史、模型与已授权工具往返、取消和删除。节点内会话按单进程内存表管理，最多 8 个，单会话不并行。每次容器交互上限 60 秒，每条消息最多 1 MiB。等待模型或工具回复达到 300 秒、两轮之间空闲达到 1800 秒即拒绝续用，后台每 10 秒检查回收。脚本另限 1 个并发，只允许 `deny`，按[文件合同](../studio-contracts/docs/sandbox-files-v1.md)逐次开启附件与产物功能。核对未经授权及跨身份请求未触发容器创建和上游调用。
-3. 会话映射不跨进程恢复。正常停机先停止派发，再由网关 DELETE 清理。节点宕机、清理失败或操作结果未知时，由管理员按本节点记录和容器 ID 对账，禁止清理共享资源或自动重放。回退时先停止新请求并排空，对齐原镜像审批、配置和网关版本后再恢复入口。要求隔离的现有会话不能静默改由普通运行时续接。
+2. 默认模式验证三套底座的普通对话均无需会话节点。整会话模式分别验证两个独立会话、两轮历史、模型与已授权工具往返、取消和删除。节点内会话按单进程内存表管理，最多 8 个，单会话不并行。每次容器交互上限 60 秒，每条消息最多 1 MiB。等待模型或工具回复达到 360 秒、两轮之间空闲达到 1800 秒即拒绝续用，后台每 10 秒检查回收。脚本另限 1 个并发，只允许 `deny`，按[文件合同](../studio-contracts/docs/sandbox-files-v1.md)逐次开启附件与产物功能。核对未经授权及跨身份请求未触发容器创建和上游调用。
+3. 会话映射不跨进程恢复。创建时设置随机 `studio.sandbox.attempt` 标签。创建或删除回执丢失时按该标签查询全部状态，只删除已核实的完整容器 ID。结果仍不明确时保留占用并按日志标签核对。工作区权限异常不会停止会话回收，恢复后自动继续过期检查。正常停机先停止派发，再由网关 DELETE 清理。节点宕机、清理失败或操作结果未知时，由管理员按本节点记录和容器 ID 对账，禁止清理共享资源或自动重放。回退时先停止新请求并排空，对齐原镜像审批、配置和网关版本后再恢复入口。要求隔离的现有会话不能静默改由普通运行时续接。
 
 ## 获批脚本文件验收
 
@@ -102,11 +106,15 @@ PYTHONPATH=. .venv/bin/python -B tests/manual_files_docker.py "${NODE_ENV_FILE:?
 
 默认仍使用仅执行时隔离。会话运行时负责历史和恢复。执行节点每次新建禁网容器，独立保存工作区快照。节点部署要保持单实例单 worker，并将同一会话路由回同一持久存储。
 
-1. 在独立 Linux 构建机使用 Go、Docker 运行 `./build-programs.sh`。默认构建 linux/amd64，构建机和节点架构需要一致。检查镜像、依赖、许可证和安全扫描结果后，生产环境以 registry 的不可变摘要引用，开发机只使用审核过的本地镜像 ID。不要把运行网关或会话 worker 镜像加入脚本白名单。
-   若构建机无法访问 Maven 基础镜像，可选用 Dockerfile.program 的 java-offline 目标。在独立构建上下文中放入静态 launch 文件、经校验的 Linux JDK 21（java-build/opt/java/openjdk）和由 guest-launcher/pom.xml 的 dependency:copy-dependencies 生成的运行依赖目录 java-lib。构建命令为 `docker build --target java-offline -f Dockerfile.program .`。
-2. 在平台现有策略文件的副本上生成候选配置。模板须已有禁网的 `defaultSandboxPolicyId`。使用 `python3 program_policy.py current.json candidate.json --python "$PY" --node "$NODE" --java "$JAVA" --shell "$SH"`，开发机额外传 `--local`。保留原策略、审批和 Skill 授权。新策略的 `languagePolicies` 将四种语言映射到独立 policy ID，`maxScriptMode` 默认 auto。管理员可删除语言映射或将上限改为 disabled、confirm、auto、full。对已授权工作空间生效。应用显式选择的权限仍受此上限约束。
+1. 使用 Go 1.26.10 和 Docker BuildKit，按[程序镜像说明](guest-launcher/IMAGES.md)在 `studio-sandbox/` 运行 `./build-programs.sh`。四个目标均为 `linux/amd64`，使用同架构节点。检查镜像内依赖、许可、组件清单和扫描结果。生产策略使用仓库摘要，开发机只使用审核过的本地镜像 ID。不要将网关或会话 worker 镜像加入脚本白名单。
+   离线 Java 构建使用 `./build-programs.sh --prepare-context` 和单独的 JDK、运行库与配套 POM，详见上述镜像说明。
+2. 从已有策略的副本生成候选配置。首次部署复制[起始策略](config/policy.example.json)到仓库外的私有 `current.json`，权限设为 `0600`。填写目标租户和空间 UUID，用已审核的禁网 Skill 镜像替换无效占位地址。生产使用仓库摘要，本机测试使用 `sha256:` 加 64 位小写十六进制本地 ID。为环境和网络策略分配新的 UUID，并同步更新默认引用。默认环境可被有权限的其他空间复用，平台会重新派生环境标识。仅部署固定 Skill 时无需生成四种语言配置。模板须已有禁网的 `defaultSandboxPolicyId`。使用 `python3 program_policy.py current.json candidate.json --python "$PY" --node "$NODE" --java "$JAVA" --shell "$SH"`，开发机额外传 `--local`。保留原策略、审批和 Skill 授权。新策略的 `languagePolicies` 将四种语言映射到独立 policy ID，`maxScriptMode` 缺省上限为 `auto`，包括手写配置。需要 `full` 的既有部署必须经审核显式设置。管理员可删除语言映射或将上限改为 disabled、confirm、auto、full。对已授权工作空间生效。应用显式选择的权限仍受此上限约束。
 3. 平台使用审核后的 `STUDIO_SKILL_SANDBOX_POLICY_FILE`。在节点的 `SKILL_SANDBOX_APPROVED_IMAGES` 中追加同一组固定摘要。只给节点配置 `STUDIO_SANDBOX_WORKSPACE_ROOT`，使用持久卷上的绝对路径，节点用户独占且权限 0700。未配置时带工作区的请求会被拒绝。监控磁盘容量并配置卷加密。工作区快照按用户及会话区分，只保存未加密的临时文件归档（ZIP 存储模式，0600），不写入业务会话记录。恢复时校验路径、权限和容量，不在宿主机解压。每次成功后原子替换，上次使用满 7 天后拒绝恢复，并在启动和定时任务中清理。清理范围不含聊天记录和另存到附件服务的下载文件。
 4. 在 Agent 编排的沙箱权限中配置并保存。发布渠道需要发布新版本。历史版本不会自动扩大权限。仅使用已认证的渠道，公开体验的 guest 不获得自主编程授权。保留现有对 MCP、长期记忆、非入口成员及不兼容底座的限制。Skill 仍需冻结文件和原有审批。
 5. 验收时检查拒绝执行、变更代码或语言、错误密钥、过期审批、同会话换语言读取、不同会话隔离、节点重启和过期清理。用独立镜像执行 `STUDIO_CHECK_SHELL=... STUDIO_CHECK_NODE=... STUDIO_CHECK_PYTHON=... STUDIO_CHECK_JAVA=... .venv/bin/python -m pytest tests/test_programs.py`。本机测试仅证明 Docker runc 行为，生产仍要求 Linux runsc。
+
+### 等待时间和回执
+
+会话节点的 `STUDIO_SESSION_SANDBOX_PENDING_TTL_SECONDS` 默认 360 秒。调整时需覆盖网关单次回调超时和恢复开销。固定 Skill 最长 300 秒，平台额外预留 15 秒，网关默认 325 秒，仍受整轮剩余时间限制。节点一次接收一个脚本。容量已满时只对未启动的请求返回[容量回执](../studio-contracts/docs/skill-sandbox-execute-v1.md#容量与输出)。平台不会自动重发。失联或无法确认退出情况时按结果未知处理。
 
 新授权每轮最多顺序执行 6 次自主脚本，跨语言合计，旧授权仍限 1 次。需要确认时逐次审批。每次执行的源代码上限 16 KiB，最长 30 秒。工作目录为 /tmp/workspace。scripts/ 保留执行成功的脚本，outputs/ 复用本会话的导出文件，同名导出取最新版本。工作区至多 128 个常规文件，每个不超过 1 MiB，总量 16 MiB。禁止符号链接。超限、异常退出、执行超时均不提交快照。下载文件在 /tmp/outputs 中写入，本轮可输出 8 个，合计 2 MiB。Python 还可用 studio_egress.save_artifact。只有获准读取的本轮附件才进入 /attachments。脚本只获得预装环境，不能通过包管理器在线或离线安装依赖。允许任意源代码意味着它能解释自行构造的数据或模块，不能将工具权限视为对任意代码行为的静态证明。

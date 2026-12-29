@@ -22,7 +22,12 @@ def root() -> Path | None:
     if not value:
         return None
     path = Path(value)
-    if not path.is_absolute() or path.resolve() != path:
+    try:
+        resolved = path.resolve()
+    except RuntimeError:
+        # Path.resolve() raises RuntimeError on a symlink loop in Python 3.12.
+        raise SandboxRejected("SANDBOX_WORKSPACE_INVALID") from None
+    if not path.is_absolute() or resolved != path:
         raise SandboxRejected("SANDBOX_WORKSPACE_INVALID")
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
     info = path.stat()
@@ -35,6 +40,7 @@ def reap_workspaces() -> None:
     directory = root()
     if directory:
         now = time.time()
+        failed = False
         for item in directory.iterdir():
             if KEY.fullmatch(item.name) or item.name.startswith(".snapshot-"):
                 try:
@@ -43,6 +49,11 @@ def reap_workspaces() -> None:
                         item.unlink(missing_ok=True)
                 except FileNotFoundError:
                     pass
+                except OSError:
+                    # An inaccessible entry must not starve unrelated, expired snapshots.
+                    failed = True
+        if failed:
+            raise SandboxRejected("SANDBOX_WORKSPACE_CLEANUP_FAILED")
 
 
 class Snapshot:

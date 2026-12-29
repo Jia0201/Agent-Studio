@@ -41,4 +41,6 @@ pnpm test
 - 开发代理只转发已配置的本机服务。正常登录使用平台账号，调试身份仅供隔离的本机测试。
 - 生产构建时通过进程变量 `VITE_STUDIO_H5_URL` 指定独立 H5 来源的根地址，例如 `https://h5.example.com/`。不启用 H5 时可留空。
 - 发布 `dist/` 时保留 API 转发、流式响应与页面路由回退。升级和回退见[部署手册](../studio-deploy/README.md)。
+- 随静态站点分发 `assets/a2ui-licenses.txt`、`assets/client-licenses.txt`、`assets/skill-ocr-v1/` 和 `licenses/`。许可文件使用固定文件名，更新版本时应同步刷新缓存。
+- 原件预览和 Skill 文字提取共用 PDF.js 兼容构建和同版本 worker。升级时核对[内含的 core-js 许可](public/licenses/pdfjs-compat.txt)及[OCR 模型摘要](config/skill-ocr.ts)，再运行测试和生产构建。
 - [迁入文件来源](migration-sources.json)保存历史迁入时的文件摘要。当前实现及测试以本目录源码为准。

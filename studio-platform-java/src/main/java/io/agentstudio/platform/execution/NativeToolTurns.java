@@ -45,6 +45,13 @@ final class NativeToolTurns {
         this.skills = skills;
     }
 
+    @FunctionalInterface
+    interface Program {
+        JsonNode execute(ObjectNode request) throws Exception;
+    }
+
+    private record Retry(String sourceHash, String operation, String approval) {}
+
     static final class Grant {
         final WorkspacePrincipal owner;
         final String id, session, runtime, key, member, python;
@@ -52,6 +59,7 @@ final class NativeToolTurns {
         final int stepLimit;
         int step;
         boolean scriptBusy, scriptStopped;
+        private Retry retry;
         final JsonNode attachments;
         final Map<String, JsonNode> scripts = new LinkedHashMap<>();
         final long expires = System.currentTimeMillis() + 600_000;
@@ -78,6 +86,40 @@ final class NativeToolTurns {
             return JSON.createObjectNode().put("tenantId", owner.tenantId()).put("workspaceId", owner.workspaceId())
                     .put("userId", owner.userId()).put("officialRuntimeSessionId", runtime)
                     .put("requestKey", key).put("memberKey", member).put("runId", id).put("operationId", operation);
+        }
+
+        // A new native tool call has its own ID. A confirmed non-start must still use the
+        // original step/operation and approval, checked again against the persisted turn.
+        JsonNode program(ObjectNode request, String source, Program program) throws Exception {
+            String digest = hash(source);
+            synchronized (this) {
+                if (scriptBusy || scriptStopped || step >= stepLimit)
+                    throw fail(409, "NATIVE_TOOL_DUPLICATE");
+                if (retry != null) {
+                    if (!retry.sourceHash().equals(digest)) throw fail(409, "IDEMPOTENCY_CONFLICT");
+                    request.put("operationId", retry.operation());
+                    if (retry.approval() != null) request.put("approvalId", retry.approval());
+                } else if (step == 0) request.put("operationId", id);
+                if (stepLimit > 1) request.put("step", step + 1);
+                scriptBusy = true;
+            }
+            boolean completed = false;
+            Retry pending = null;
+            try {
+                var result = program.execute(request.put("grantId", id).put("code", source));
+                completed = !result.path("declined").booleanValue();
+                return result;
+            } catch (InternalSkillAccess.Busy busy) {
+                pending = new Retry(digest, request.get("operationId").textValue(), request.path("approvalId").textValue());
+                throw busy;
+            } finally {
+                synchronized (this) {
+                    retry = pending;
+                    if (completed) step++;
+                    scriptBusy = false;
+                    scriptStopped = !completed && retry == null;
+                }
+            }
         }
     }
 
@@ -258,7 +300,7 @@ final class NativeToolTurns {
             fields(args, "code");
             String source = args.path("code").textValue();
             if (source == null || source.isBlank()) throw fail(400, "INVALID_PYTHON_CODE");
-            result = program(g, req, source);
+            result = g.program(req, source, request -> program(g, request, source));
         } else if (g.scripts.containsKey(name)) {
             fields(args, "input");
             var pin = g.scripts.get(name);
@@ -281,33 +323,15 @@ final class NativeToolTurns {
     }
 
     private JsonNode program(Grant g, ObjectNode req, String source) throws Exception {
-        synchronized (g) {
-            if (g.scriptBusy || g.scriptStopped || g.step >= g.stepLimit)
-                throw fail(409, "NATIVE_TOOL_DUPLICATE");
-            g.scriptBusy = true;
-            g.step++;
-            if (g.step == 1) req.put("operationId", g.id);
-            if (g.stepLimit > 1) req.put("step", g.step);
+        boolean approvalRequired = "confirm".equals(g.python) || "auto".equals(g.python) && g.attachments.isEmpty();
+        if (approvalRequired && !req.has("approvalId")) {
+            String approval = confirm(g, source);
+            if (approval == null) return JSON.createObjectNode().put("declined", true)
+                    .put("output", "User declined Python execution. Do not retry.");
+            req.put("approvalId", approval);
+            active(g, false);
         }
-        boolean completed = false;
-        try {
-            req.put("grantId", g.id).put("code", source);
-            if ("confirm".equals(g.python) || "auto".equals(g.python) && g.attachments.isEmpty()) {
-                String approval = confirm(g, source);
-                if (approval == null) return JSON.createObjectNode().put("declined", true)
-                        .put("output", "User declined Python execution. Do not retry.");
-                req.put("approvalId", approval);
-                active(g, false);
-            }
-            var result = skills.python().executeManaged(req);
-            completed = true;
-            return result;
-        } finally {
-            synchronized (g) {
-                g.scriptBusy = false;
-                g.scriptStopped = !completed;
-            }
-        }
+        return skills.python().executeManaged(req);
     }
 
     record Approval(Grant grant, String id, String code, long expires, CompletableFuture<Boolean> decision) {
@@ -318,7 +342,7 @@ final class NativeToolTurns {
     }
 
     private String confirm(Grant g, String code) throws Exception {
-        if (!waiters.tryAcquire()) throw fail(503, "SKILL_EXECUTION_BUSY");
+        if (!waiters.tryAcquire()) throw new InternalSkillAccess.Busy();
         String id = UUID.randomUUID().toString();
         var ticket = new Approval(g, id, code, Math.min(System.currentTimeMillis() + 150000, g.expires),
                 new CompletableFuture<>());

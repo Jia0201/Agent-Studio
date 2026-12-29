@@ -12,6 +12,9 @@ from zipfile import BadZipFile, ZipFile, ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parents[1]
 AGENT = "studio-agent-java"
+WORKER = "studio-session-probe"
+WORKER_DIR = ROOT / "studio-sandbox/session-worker"
+AGENT_JAR = f"{AGENT}-0.1.0.jar"
 RUNTIME = ROOT / AGENT / "distribution"
 SERVICES = ROOT / "studio-deploy/notices"
 BOOT = {"studio-platform-java", "studio-knowledge-java", "studio-eval-java",
@@ -54,39 +57,57 @@ def materials(directory: Path) -> dict[str, bytes]:
     return result
 
 
-def catalog() -> tuple[dict[str, Library], dict[str, set[str]], dict[str, bytes]]:
+def catalog(*, include_worker: bool = False) -> tuple[dict[str, Library], dict[str, set[str]], dict[str, bytes]]:
     libraries: dict[str, Library] = {}
     expected: dict[str, set[str]] = {module: set() for module in BOOT}
     expected[AGENT] = {"studio-contracts-0.1.0.jar"}
     texts: dict[str, bytes] = {}
-    for directory in (RUNTIME, SERVICES):
-        files = materials(directory)
+    inputs = [RUNTIME, SERVICES]
+    if include_worker:
+        inputs.append(WORKER_DIR)
+        expected[WORKER] = {AGENT_JAR}
+    for directory in inputs:
+        files = {} if directory == WORKER_DIR else materials(directory)
         if texts.keys() & files.keys():
             raise ValueError("Duplicate material name across sources")
         texts.update(files)
         for row in table(directory / "java.tsv", "maven_path sha256 license"):
             path = row["maven_path"]
             name = PurePosixPath(path).name
-            if (not re.fullmatch(r"[\w.+-]+\.jar", name) or name in libraries or name in INTERNAL
+            if (not re.fullmatch(r"[\w.+-]+\.jar", name) or name in libraries or name in INTERNAL or name == AGENT_JAR
                     or not re.fullmatch(r"[a-f0-9]{64}", row["sha256"])):
                 raise ValueError(f"Review duplicate or invalid library: {name}")
             refs = row["license"].split(",")
-            if name == "json-schema-validator-2.0.4.jar":
-                refs.append("icu")  # Unicode 15.0, ucd/extracted/DerivedJoiningType.txt
+            # The standalone gateway only has access to its own distribution directory.
+            for ref in refs:
+                if ref != "Apache-2.0" and not ref.startswith("jar:") and ref + ".txt" not in texts:
+                    raise ValueError(f"Missing license reference: {ref}")
             libraries[name] = Library(path, row["sha256"], tuple(refs))
             if directory == RUNTIME:
                 expected[AGENT].add(name)
-    for lib in libraries.values():
-        for ref in lib.texts:
-            if ref != "Apache-2.0" and not ref.startswith("jar:") and ref + ".txt" not in texts:
-                raise ValueError(f"Missing license reference: {ref}")
+            elif directory == WORKER_DIR:
+                expected[WORKER].add(name)
     for row in table(SERVICES / "services.tsv", "jar modules"):
         name = row["jar"]
         for module in row["modules"].split(","):
             if module not in BOOT or name in expected[module]:
                 raise ValueError(f"Unexpected service or duplicate mapping: {module}")
             expected[module].add(name)
-    if (set.union(*expected.values()) != libraries.keys() | INTERNAL or not all(expected.values())
+    if include_worker:
+        # Maven resolves several SDK dependencies differently in the optional reactor.
+        expected[WORKER].update(expected[AGENT])
+        for row in table(WORKER_DIR / "gateway-delta.tsv", "action jar"):
+            name = row["jar"]
+            if (row["action"] == "remove" and name in expected[AGENT] and name in expected[WORKER]
+                    and name not in INTERNAL):
+                expected[WORKER].remove(name)
+            elif (row["action"] == "add" and name in libraries and name not in expected[AGENT]
+                  and name not in expected[WORKER]):
+                expected[WORKER].add(name)
+            else:
+                raise ValueError(f"Invalid session worker dependency change: {name}")
+    internal = INTERNAL | ({AGENT_JAR} if include_worker else set())
+    if (set.union(*expected.values()) != libraries.keys() | internal or not all(expected.values())
             or len({lib.digest for lib in libraries.values()}) != len(libraries)):
         raise ValueError("Service inventory differs from reviewed dependencies")
     return libraries, expected, texts
@@ -102,12 +123,18 @@ def embedded(lib: Library, data: bytes) -> dict[str, bytes]:
         for info in jar.infolist():
             name = info.filename
             path = PurePosixPath(name)
-            if info.is_dir() or (name not in names and not LEGAL.fullmatch(path.name)):
+            # License.class and Notice.class are application types, not notice files.
+            if info.is_dir() or path.suffix.lower() == ".class":
+                continue
+            if name not in names and not LEGAL.fullmatch(path.name):
                 continue
             if (path.is_absolute() or ".." in path.parts or "\\" in name or ":" in name
                     or name in result or info.file_size > 4_000_000):
                 raise ValueError(f"Review embedded notice in {lib.path}")
-            result[name] = jar.read(info)
+            data_bytes = jar.read(info)
+            if b"\0" in data_bytes:
+                raise ValueError(f"Review binary notice in {lib.path}")
+            result[name] = data_bytes
     if any(not result.get(name, b"").strip() for name in names):
         raise ValueError(f"Missing embedded license: {lib.path}")
     return result
@@ -124,8 +151,12 @@ def digest(path: Path) -> str:
         return file_digest(stream, "sha256").hexdigest()
 
 
-def assemble(targets: dict[str, Path], out: ZipFile) -> tuple[int, int, int]:
-    libraries, expected, texts = catalog()
+def assemble(targets: dict[str, Path], out: ZipFile, service: str | None = None) -> tuple[int, int, int]:
+    libraries, expected, texts = catalog(include_worker=service == WORKER)
+    if service is not None:
+        if service not in BOOT | {WORKER}:
+            raise ValueError(f"Unsupported service: {service}")
+        expected = {service: expected[service]}
     for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
         out.write(ROOT / name, name)
     for name, data in texts.items():
@@ -136,7 +167,7 @@ def assemble(targets: dict[str, Path], out: ZipFile) -> tuple[int, int, int]:
     applications = ["module\tfile\tsha256"]
 
     def record(module: str, name: str, data: bytes) -> None:
-        if name in INTERNAL:
+        if name in INTERNAL or name == AGENT_JAR:
             if digest(targets[name.removesuffix("-0.1.0.jar")] / name) != sha256(data).hexdigest():
                 raise ValueError(f"{module}: stale internal dependency: {name}")
             return
@@ -151,13 +182,15 @@ def assemble(targets: dict[str, Path], out: ZipFile) -> tuple[int, int, int]:
 
     for module in sorted(expected):
         target = targets[module]
-        app = target / f"{module}-0.1.0.jar"
+        app = target / ("image/worker.jar" if module == WORKER else f"{module}-0.1.0.jar")
         if app.is_symlink() or not app.is_file():
             raise ValueError(f"Missing application or unexpected link: {module}")
         applications.append(f"{module}\t{app.name}\t{digest(app)}")
-        if module == AGENT:
-            libs = target / "runtime-libs"
-            files = [p for p in libs.iterdir() if p.suffix.lower() == ".jar"]
+        if module in {AGENT, WORKER}:
+            libs = target / ("image/lib" if module == WORKER else "runtime-libs")
+            if libs.is_symlink():
+                raise ValueError(f"Unexpected runtime library symlink: {module}")
+            files = [p for p in libs.iterdir() if module == WORKER or p.suffix.lower() == ".jar"]
             verify_set(module, expected[module], [p.name for p in files])
             for file in files:
                 if file.is_symlink() or not file.is_file() or file.stat().st_size > MAX_JAR:
@@ -173,7 +206,8 @@ def assemble(targets: dict[str, Path], out: ZipFile) -> tuple[int, int, int]:
                     record(module, PurePosixPath(path).name, package.read(path))
 
     index = ["maven_path\tsha256\tlicense\tmodules"]
-    for name, lib in sorted(libraries.items()):
+    for name in sorted(owners):
+        lib = libraries[name]
         index.append("\t".join((lib.path, lib.digest, ",".join(lib.texts), ",".join(owners[name]))))
     out.writestr("java.tsv", "\n".join(index) + "\n")
     out.writestr("applications.tsv", "\n".join(applications) + "\n")
@@ -183,6 +217,7 @@ def assemble(targets: dict[str, Path], out: ZipFile) -> tuple[int, int, int]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build-root", type=Path, help="Maven studio.build.directory, if set")
+    parser.add_argument("--service", choices=sorted(BOOT | {WORKER}), help="Check one Spring Boot app or worker")
     parser.add_argument("--output", type=Path, required=True, help="New notices ZIP")
     args = parser.parse_args()
     dest = args.output.resolve()
@@ -191,18 +226,20 @@ def main() -> int:
         parser.error("Choose a new ZIP under output/")
     targets = {m: (args.build_root / m if args.build_root else ROOT / m / "target")
                for m in BOOT | {AGENT, "studio-model-gateway", "studio-contracts"}}
+    if args.service == WORKER:
+        targets[WORKER] = args.build_root / WORKER if args.build_root else WORKER_DIR / "target"
     try:
         dest.parent.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(dir=dest.parent) as tmp:
             archive = Path(tmp) / "notices.zip"
             with ZipFile(archive, "x", compression=ZIP_DEFLATED) as out:
-                jars, uses, shared = assemble(targets, out)
+                jars, uses, shared = assemble(targets, out, args.service)
             os.link(archive, dest)
     except (BadZipFile, ValueError) as exc:
         parser.error(str(exc))
     except OSError as exc:
         parser.error(f"Check build inputs and output ({exc.strerror})")
-    print(f"services=6 third_party={jars} references={uses} shared={shared}")
+    print(f"services={1 if args.service else len(BOOT) + 1} third_party={jars} references={uses} shared={shared}")
     return 0
 
 

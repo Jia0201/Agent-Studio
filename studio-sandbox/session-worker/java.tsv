@@ -1,0 +1,17 @@
+maven_path	sha256	license
+io/modelcontextprotocol/sdk/mcp/0.17.2/mcp-0.17.2.jar	03933059322e5d64f2d305701338f0a3b894a2c983079b44b675b63ea12798b0	mcp
+jakarta/activation/jakarta.activation-api/2.1.4/jakarta.activation-api-2.1.4.jar	c9db52100ce6c8aac95cc39075f95720d2e561b11f8051b81c121ad4effd7004	jar:META-INF/LICENSE.md
+jakarta/inject/jakarta.inject-api/2.0.1/jakarta.inject-api-2.0.1.jar	f7dc98062fccf14126abb751b64fab12c312566e8cbdc8483598bffcea93af7c	jar:META-INF/LICENSE.txt
+jakarta/ws/rs/jakarta.ws.rs-api/4.0.0/jakarta.ws.rs-api-4.0.0.jar	6368b126cbcf34e694bb9ba5b9fe3e5040b7acea7ce622e636d698bb085fd2a6	jar:META-INF/LICENSE.md
+jakarta/xml/bind/jakarta.xml.bind-api/4.0.5/jakarta.xml.bind-api-4.0.5.jar	5e489b6c874c4119e003ff1403db523ee3a8959ec499f3de29e77245efccf216	jar:META-INF/LICENSE.md
+org/glassfish/hk2/external/aopalliance-repackaged/4.0.3/aopalliance-repackaged-4.0.3.jar	aeb7d67b20730a1533448083dd5d6d6c837e577b10ccf1e534cf0951bc573470	jar:META-INF/LICENSE.md
+org/glassfish/hk2/hk2-api/4.0.3/hk2-api-4.0.3.jar	c93e95e1c4851ce7ae24e39b5aa4fc7828457b7a01f427aae4a6721b288cee4a	jar:META-INF/LICENSE.md
+org/glassfish/hk2/hk2-locator/4.0.3/hk2-locator-4.0.3.jar	738c5a5713240bc2b2d4adad1df0a0480a6111dc32ccc2ff1a0f5f3db8800f45	jar:META-INF/LICENSE.md
+org/glassfish/hk2/hk2-utils/4.0.3/hk2-utils-4.0.3.jar	db8a953634e5c23bcc8a4fd122ddeb5ac29283142a08357cceb4bdcbb028897d	jar:META-INF/LICENSE.md
+org/glassfish/hk2/osgi-resource-locator/3.0.0/osgi-resource-locator-3.0.0.jar	a1866ccfddaa29f18da5d39df662894ab2dd9902994a5000e7644f6cc1e37e55	jar:META-INF/LICENSE.md
+org/glassfish/jersey/core/jersey-client/4.0.3/jersey-client-4.0.3.jar	4fe1aa250b9f0f708e5f5641468d50cd773776d236926f2a51d3ece27d8d6ffc	jar:META-INF/LICENSE.md
+org/glassfish/jersey/core/jersey-common/4.0.3/jersey-common-4.0.3.jar	6480837fa63edd71141aa35e4d8d8d15ccd49234246ce0d3ef3eedb9e8cb1c03	jar:META-INF/LICENSE.md
+org/glassfish/jersey/inject/jersey-hk2/4.0.3/jersey-hk2-4.0.3.jar	fa9332d19d2607a31fe26cf52065f5ee86a763f1a091668a4d5351202a84babe	jar:META-INF/LICENSE.md
+org/javassist/javassist/3.33.0-GA/javassist-3.33.0-GA.jar	1620478adc5f4d2eccd356e59513c270f1508bed53ce75deffb3107b7b43db2c	Apache-2.0
+org/jetbrains/kotlin/kotlin-reflect/2.2.21/kotlin-reflect-2.2.21.jar	44380abf37d245ce5c0f294f43512d1c39a59642bfa463922c74e96877cf49f8	Apache-2.0
+org/slf4j/jcl-over-slf4j/2.0.20/jcl-over-slf4j-2.0.20.jar	32f95628a4baa60ea8a5b052c8cb6e51d07b0fee3e6092414070874f69daf710	jar:META-INF/LICENSE.txt

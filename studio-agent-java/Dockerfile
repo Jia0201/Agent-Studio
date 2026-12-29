@@ -25,9 +25,8 @@ USER 10001:10001
 EXPOSE 18101
 ENTRYPOINT ["/entrypoint","control","aistiod","--storage-driver=postgres","--log-format=json"]
 
-FROM maven:3.9.11-eclipse-temurin-21 AS java-build
-WORKDIR /upstream
-COPY --from=source /upstream ./
+FROM maven:3.9.11-eclipse-temurin-21 AS studio-inputs
+WORKDIR /studio
 COPY pom.xml /studio/pom.xml
 COPY studio-deploy/application.yaml /studio/studio-deploy/application.yaml
 COPY studio-contracts/pom.xml /studio/studio-contracts/pom.xml
@@ -35,8 +34,19 @@ COPY studio-contracts/schemas /studio/studio-contracts/schemas
 COPY studio-contracts/src/main /studio/studio-contracts/src/main
 COPY studio-agent-java/pom.xml /studio/studio-agent-java/pom.xml
 COPY studio-agent-java/src/main /studio/studio-agent-java/src/main
+
+# Default gateway uses published Maven artifacts, independent of legacy service builds.
+FROM studio-inputs AS runtime-build
+RUN --mount=type=cache,id=studio-runtime-central,target=/root/.m2 \
+    mvn -B -ntp -N install && \
+    mvn -B -ntp -f studio-contracts/pom.xml -Dmaven.test.skip=true install && \
+    mvn -B -ntp -f studio-agent-java/pom.xml -Dmaven.test.skip=true package
+
+FROM studio-inputs AS java-build
+WORKDIR /upstream
+COPY --from=source /upstream ./
 # Preserve the locked Studio patches in the two patched Java modules. Check upstream formatting elsewhere.
-RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp -am \
+RUN --mount=type=cache,id=studio-legacy-agentscope,target=/root/.m2 mvn -B -ntp -am \
     -pl agentscope-service/service-gateway,agentscope-service/service-dataplane,agentscope-service/service-scheduler,agentscope-extensions/agentscope-extensions-model/agentscope-extensions-model-openai \
     '-DspotlessFiles=^(?!.*(agentscope-harness|service-dataplane)/).*' \
     -Dmaven.test.skip=true -Dgpg.skip=true -Dmaven.javadoc.skip=true install && \
@@ -79,11 +89,21 @@ COPY studio-agent-java/pi-native/package.json studio-agent-java/pi-native/packag
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 COPY studio-agent-java/pi-native/worker.mjs studio-agent-java/pi-native/session.mjs ./
 
+FROM python:3.12.14-bookworm AS runtime-notices
+WORKDIR /studio
+COPY LICENSE THIRD_PARTY_NOTICES.md ./
+COPY studio-agent-java/distribution ./studio-agent-java/distribution
+COPY --from=runtime-build /studio/studio-agent-java/target/runtime-libs ./studio-agent-java/target/runtime-libs
+COPY --from=pi-sdk /opt/studio/pi-native ./studio-agent-java/pi-native
+COPY --from=pi-sdk /usr/local/LICENSE ./node-license.txt
+RUN python studio-agent-java/distribution/assemble.py --node-license node-license.txt
+
 FROM java-runtime AS runtime
 COPY --from=pi-sdk /usr/local/bin/node /usr/local/bin/node
 COPY --from=pi-sdk /opt/studio/pi-native ./pi-native
 ENV STUDIO_PI_NODE=/usr/local/bin/node STUDIO_PI_SDK_DIR=/opt/studio/pi-native
-COPY --from=java-build /studio/studio-agent-java/target/studio-agent-java-0.1.0.jar ./studio-agent-java.jar
-COPY --from=java-build /studio/studio-agent-java/target/runtime-libs ./runtime-libs
+COPY --from=runtime-build /studio/studio-agent-java/target/studio-agent-java-0.1.0.jar ./studio-agent-java.jar
+COPY --from=runtime-build /studio/studio-agent-java/target/runtime-libs ./runtime-libs
+COPY --from=runtime-notices /studio/studio-agent-java/target/notices ./notices
 ENV STUDIO_ENV=production STUDIO_AGENT_RUNTIME_HOST=0.0.0.0
 ENTRYPOINT ["/entrypoint","runtime","java","-cp","/opt/studio/studio-agent-java.jar:/opt/studio/runtime-libs/*","io.agentstudio.agent.runtime.gateway.AgentRuntimeMain"]

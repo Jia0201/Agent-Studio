@@ -4,6 +4,7 @@ import { defineConfig, normalizePath } from 'vite';
 import { skillOcrAssets } from './config/skill-ocr.ts';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import { a2uiLicenses } from '../studio-contracts/typescript/a2ui-licenses.ts';
 import {
   createDevProxy,
   createSameOriginGuardPlugin,
@@ -35,6 +36,7 @@ export default defineConfig(({ command, mode }) => {
       },
     },
     plugins: [
+      a2uiLicenses,
       {
         name: 'studio-contract-dependencies',
         apply: 'serve',

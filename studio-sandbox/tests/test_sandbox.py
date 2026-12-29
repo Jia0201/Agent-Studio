@@ -4,11 +4,11 @@ import base64
 import copy
 import hashlib
 import json
+from contextlib import asynccontextmanager
 from uuid import uuid4
 
 import pytest
 import httpx
-from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from studio_sandbox.app import create_app
@@ -273,17 +273,26 @@ async def test_gateway_rejects_encoded_response_before_reading_or_decoding(monke
     assert [event["type"] for event in events] == ["egress.started"]
 
 
-def test_service_auth_and_missing_platform_binding_fail_closed(monkeypatch):
+@asynccontextmanager
+async def sandbox_client(monkeypatch, tmp_path):
+    monkeypatch.setenv("STUDIO_SANDBOX_WORKSPACE_ROOT", str(tmp_path / "store"))
+    app = create_app()
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+            yield client
+
+
+async def test_service_auth_and_missing_platform_binding_fail_closed(monkeypatch, tmp_path):
     monkeypatch.setenv("SKILL_SANDBOX_AUTH_KEY", "test-only-internal-identity-00000000")
     monkeypatch.delenv("SKILL_SANDBOX_CONTROL_PLANE_URL", raising=False)
-    with TestClient(create_app()) as client:
+    async with sandbox_client(monkeypatch, tmp_path) as client:
         body = {"executionId": str(uuid4()), "grantToken": "test-only-scoped-grant-000000000000"}
-        assert client.post("/internal/sandbox/execute", json=body).status_code == 401
-        response = client.post("/internal/sandbox/execute", json=body,
+        assert (await client.post("/internal/sandbox/execute", json=body)).status_code == 401
+        response = await client.post("/internal/sandbox/execute", json=body,
             headers={"Authorization": "Bearer test-only-internal-identity-00000000"})
         assert response.status_code == 503
         assert response.json()["detail"] == "SANDBOX_CONTROL_PLANE_NOT_CONFIGURED"
-        invalid = client.post("/internal/sandbox/execute", json={**body, "apiKey": "never-echo-this"},
+        invalid = await client.post("/internal/sandbox/execute", json={**body, "apiKey": "never-echo-this"},
             headers={"Authorization": "Bearer test-only-internal-identity-00000000"})
         assert invalid.status_code == 422
         assert "never-echo-this" not in invalid.text

@@ -4,11 +4,11 @@
 
 | 内容 | 入口 |
 |---|---|
-| 开源准备 | [2026-12-30 观测服务权限与安装复核](changes/2026-12-30-observability-readiness.md) · [2026-12-30 知识服务本地启动与专项复核](changes/2026-12-30-knowledge-startup.md) · [2026-12-29 开源前检查与发布条件](changes/2026-12-29-open-source-readiness.md) |
+| 开源准备 | [2026-12-30 共享依赖升级与打包复核](changes/2026-12-30-dependency-refresh.md) · [2026-12-30 观测服务权限与安装复核](changes/2026-12-30-observability-readiness.md) · [2026-12-30 知识服务本地启动与专项复核](changes/2026-12-30-knowledge-startup.md) · [2026-12-29 开源前检查与发布条件](changes/2026-12-29-open-source-readiness.md) |
 | 内置创建助手 | [2026-12-28 首页创建助手的任务设计和资源查询](changes/2026-12-28-builder-instructions.md) · [首页、卡片、Skill 和评测续聊、工具与统一观测](changes/2026-12-27-builder-conversation.md) · [2026-12-27 首页多轮草稿、团队提案与评测工具事件](changes/2026-12-27-builtin-agent-compatibility.md) · [2026-12-26 首页、Skill 与卡片的统一预注册](changes/2026-12-26-builtin-builder-preload.md) |
 | 模型网关 | [2026-12-26 本机预览端点授权](changes/2026-12-26-preview-model-endpoints.md) · [2026-12-26 内部模型调用、流量管理与迁移](changes/2026-12-26-model-gateway.md) |
 | 工具 | [2026-12-27 自定义工具、试运行和成员绑定](changes/2026-12-27-custom-tools.md) |
-| 脚本沙箱 | [2026-12-26 对话编程与七天工作区](changes/2026-12-26-sandbox-programs.md) |
+| 脚本沙箱 | [2026-12-30 沙箱开源专项复核与修复](changes/2026-12-30-sandbox-readiness.md) · [2026-12-26 对话编程与七天工作区](changes/2026-12-26-sandbox-programs.md) |
 | 系统设置 | [2026-12-27 API Key 编辑与网关限额](changes/2026-12-27-api-keys-gateways.md) · [MCP 共享限流](changes/2026-12-27-mcp-rate-limit.md) · [2026-12-26 底座能力、运行策略与 API Key 授权](changes/2026-12-26-system-settings.md) |
 | 智能体验 | [2026-12-27 H5 逐字显示](changes/2026-12-27-experience-reply.md) · [2026-12-26 预览连接、回复增量与历史分页](changes/2026-12-26-experience-chat.md) · [2026-12-24 登录预览的知识库权限和会话隔离](changes/2026-12-24-experience-preview.md) |
 | 智能体执行 | [2026-12-26 执行网关 WebSocket 提交和事件推送](changes/2026-12-26-gateway-turn-websocket.md) · [2026-12-23 统一执行网关、流式回复和附件](changes/2026-12-23-agent-gateway.md) |
@@ -41,7 +41,7 @@
 | Agent 编排与发布 | [2026-12-16 配置校验、资源选择、版本与发布](changes/2026-12-16-agent-editor-release.md) · [开放接口调用说明](../studio-contracts/docs/external-agent-v1.md) |
 | 工程和服务边界 | [0001 后端依赖、配置与归档](decisions/0001-backend-boundaries.md) |
 | 评测服务 | [2026-12-16 统一使用 studio-eval-java](changes/2026-12-16-eval-service.md) |
-| A2UI 动态卡片 | [2026-12-20 卡片库、草稿与空间发布](changes/2026-12-20-a2ui-card-library.md) · [2026-12-19 卡片设计助手与跨端视觉](changes/2026-12-19-a2ui-card-designer.md) · [2026-12-15 接入官方 @a2ui/react 与动态拼装开关](changes/2026-12-15-a2ui-dynamic-cards.md) |
+| A2UI 动态卡片 | [2026-12-30 开源前的依赖、许可与回执检查](changes/2026-12-30-a2ui-open-source.md) · [2026-12-20 卡片库、草稿与空间发布](changes/2026-12-20-a2ui-card-library.md) · [2026-12-19 卡片设计助手与跨端视觉](changes/2026-12-19-a2ui-card-designer.md) · [2026-12-15 接入官方 @a2ui/react 与动态拼装开关](changes/2026-12-15-a2ui-dynamic-cards.md) |
 | 知识库 | [2026-12-29 合并生成与精排复测](changes/2026-12-29-knowledge-query-ranking.md) · [加工、检索试算与单库图谱](changes/2026-12-29-knowledge-retrieval.md) · [2026-12-28 自动查询与工作台动效](changes/2026-12-28-knowledge-query.md) · [0007 知识库摘要](decisions/0007-knowledge-query-context.md) · [增强检索、图文加工和共享范围](changes/knowledge-enhanced.md) · [2026-12-15 租户共享、文本检索、脚本分析和引用](changes/2026-12-15-knowledge.md) |
 | 部署后验收 | [项目与三底座沙箱检查清单](changes/2026-12-14-post-deployment.md) · [可填写的验收记录表](changes/2026-12-14-post-deployment.csv) |
 | AgentScope Java | [2026-12-13 升级到 2.0.5、构建与会话兼容](changes/2026-12-13-agentscope-2.0.5.md) |

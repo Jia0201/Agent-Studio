@@ -11,6 +11,7 @@ import io.agentstudio.agent.runtime.spi.RuntimeKind;
 import io.agentstudio.agent.runtime.support.OpenAiCompatibleClient.CompletionResult;
 import io.agentstudio.agent.runtime.support.OpenAiCompatibleClient.StreamListener;
 import io.agentstudio.agent.runtime.support.OpenAiCompatibleClient.ToolCall;
+import io.agentstudio.agent.runtime.support.SandboxReply;
 import io.agentstudio.agent.runtime.support.SessionCall;
 import io.agentstudio.agent.runtime.support.SkillCatalogSupport;
 import io.agentstudio.sandbox.worker.SessionConversation;
@@ -404,6 +405,9 @@ final class NativeTurnExecutor {
                         } catch (TimeoutException timeout) {
                             throw new LoopGuard.Halt(run.acceptance.writePending()
                                     ? "RUNTIME_TOOL_TIMEOUT" : "RUNTIME_APPROVAL_TIMEOUT");
+                        } catch (SandboxReply.Busy capacity) {
+                            text = SandboxReply.BUSY_MESSAGE;
+                            isError = true;
                         } catch (java.io.InterruptedIOException timeout) {
                             if (!run.acceptance.writePending()) throw timeout;
                             throw new LoopGuard.Halt("RUNTIME_TOOL_TIMEOUT");
@@ -412,12 +416,15 @@ final class NativeTurnExecutor {
                             throw new LoopGuard.Halt("RUNTIME_TOOL_UNKNOWN");
                         }
                         if (run.acceptance.writePending()) run.acceptance.writeReturned();
-                        isError = pythonGrant.failed();
+                        isError |= pythonGrant.failed();
                     } else {
                         try {
                             if (write) run.acceptance.dispatchingWrite();
                             text = permissions.invoke(state.catalog, state.spec, state.owner, id, run.id,
                                     call, args, transport, files);
+                        } catch (SandboxReply.Busy capacity) {
+                            text = SandboxReply.BUSY_MESSAGE;
+                            isError = true;
                         } catch (java.io.InterruptedIOException timeout) {
                             throw new LoopGuard.Halt("RUNTIME_TOOL_TIMEOUT");
                         } catch (java.io.IOException unknown) {

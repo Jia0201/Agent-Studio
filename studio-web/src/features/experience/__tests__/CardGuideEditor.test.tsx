@@ -8,6 +8,7 @@ import {
   type A2uiCardGuide, type A2uiGenerateCardRequest,
 } from '@agent-studio/contracts/a2ui';
 import type { Actor } from '@/shared/api/client';
+import type { generateA2uiCard, readA2uiCardGeneration } from '@/shared/api/a2uiApi';
 import { CardGuideEditor } from '../CardGuideEditor';
 import { initialCard } from '../cardDraft';
 import { readSheet } from '../ManualCard';
@@ -25,7 +26,9 @@ let host: HTMLElement, root: Root, client: QueryClient;
 let requests: { body: A2uiGenerateCardRequest; key: string | null }[];
 let lookups: RequestInit[];
 let replies: Response[];
-const candidate = (a2uiJsonl: string) => Response.json({ a2uiJsonl, allowedComponents: theme.allowedComponents });
+const candidate = (a2uiJsonl: string) => Response.json({
+  a2uiJsonl, allowedComponents: theme.allowedComponents,
+} satisfies Awaited<ReturnType<typeof generateA2uiCard>>);
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -119,7 +122,7 @@ it('追问沿用本次样例和用户目标，不创建版本。只展示回执�
     {step:'agent', seq:'4', at, kind:'tool_start', tool:'load_skill_through_path'},
     {step:'agent', seq:'5', at, kind:'tool_end', tool:'load_skill_through_path'},
     {step:'agent', seq:'6', at, kind:'model_start', iteration:2},
-  ] }), candidate(source), Response.json({reply:'你希望保留原按钮吗？'}));
+  ] } satisfies Awaited<ReturnType<typeof generateA2uiCard>>), candidate(source), Response.json({reply:'你希望保留原按钮吗？'}));
   await open();
   await fill('卡片需求', '设计订单卡 {"count":4}');
   await click('发送消息');
@@ -192,6 +195,16 @@ it('不接收越界的工具记录，不把同时携带回复和卡片的结果�
   await click('发送消息');
   expect(jsonl()).toBe('');
   expect(host.textContent).toContain('对话内容无效');
+  expect(field('卡片需求').value).toBe('设计一张收据');
+});
+
+it('卡片回执的组件列表无效时保留原稿和用户输入', async () => {
+  replies.push(Response.json({a2uiJsonl:source, allowedComponents:[42]}));
+  await open();
+  await fill('卡片需求', '设计一张收据');
+  await click('发送消息');
+  expect(host.textContent).toContain('卡片内容无效');
+  expect(jsonl()).toBe('');
   expect(field('卡片需求').value).toBe('设计一张收据');
 });
 
@@ -302,6 +315,29 @@ it.each([
   expect(new Headers(lookups[0].headers).get('Idempotency-Key')).toBe(requests[0].key);
   expect(lookups[0].body).toBeUndefined();
   expect(jsonl()).toBe(source);
+});
+
+it('只读核对也能返回追问和实际执行步骤，不重发或变更卡片版本', async () => {
+  const reply = '保留原标题吗？';
+  replies.push(Response.json({code: 'BUILDER_DELIVERY_RESULT_UNKNOWN'}, {status: 409}), Response.json({
+    reply, agentSteps: [
+      {step:'agent', seq:'1', at:'2026-12-26T02:10:12Z', kind:'tool_start', tool:'load_skill_through_path'},
+    ],
+  } satisfies Awaited<ReturnType<typeof readA2uiCardGeneration>>));
+  await open(initialCard(A2UI_DEMO_PRESETS[0]), 1);
+  const previous = jsonl();
+  await fill('修改要求', '调整标题');
+  await click('发送消息');
+  await click('核对生成结果');
+  expect(requests).toHaveLength(1);
+  expect(lookups).toHaveLength(1);
+  expect(new Headers(lookups[0].headers).get('Idempotency-Key')).toBe(requests[0].key);
+  expect(lookups[0].body).toBeUndefined();
+  const log = host.querySelector('[role="log"]')!;
+  expect(log.textContent).toContain(reply);
+  expect(log.textContent).toContain('调用工具 · 加载 Skill');
+  expect(log.querySelector('.cd-version')).toBeNull();
+  expect(jsonl()).toBe(previous);
 });
 
 it('样式选择会发送给设计助手，且编辑卡头后保留原始进度和业务数据', async () => {

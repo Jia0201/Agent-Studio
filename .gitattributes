@@ -1,0 +1,8 @@
+# Preserve executable scripts and the bytes used to verify shared patches.
+/dev text eol=lf
+/mvnw text eol=lf
+*.sh text eol=lf
+*.cmd text eol=crlf
+studio-contracts/patches/*.patch text eol=lf
+studio-sandbox/guest-launcher/java-libraries.sha256 text eol=lf
+studio-sandbox/session-worker/*.tsv text eol=lf

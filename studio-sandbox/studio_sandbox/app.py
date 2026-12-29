@@ -79,7 +79,9 @@ def create_app():
                 raise HTTPException(403, "SANDBOX_POLICY_DENIED")
             spec._program = True
         if capacity.locked():
-            raise HTTPException(429, "SANDBOX_AT_CAPACITY")
+            # Only an authenticated, validated request rejected before dispatch can carry this receipt.
+            return JSONResponse(status_code=429, headers={"X-Sandbox-Runtime": engine.runtime},
+                content={"executionId": str(spec.execution_id), "error": "SANDBOX_AT_CAPACITY"})
 
         async def report(event):
             if event["type"] not in {"script.started", "script.completed"}:
@@ -129,8 +131,16 @@ def create_app():
         endpoint = os.getenv("SKILL_SANDBOX_CONTROL_PLANE_URL", "")
         if not endpoint:
             raise HTTPException(503, "SANDBOX_CONTROL_PLANE_NOT_CONFIGURED")
-        url = httpx.URL(endpoint)
-        if url.username or url.password or url.query or url.fragment or url.scheme not in {"http", "https"}:
+        if os.getenv("STUDIO_SKILL_SANDBOX_ENABLED") != "true":
+            raise HTTPException(503, "SANDBOX_SCRIPTS_DISABLED")
+        try:
+            url = httpx.URL(endpoint)
+        except httpx.InvalidURL:
+            raise HTTPException(503, "SANDBOX_CONTROL_PLANE_INVALID") from None
+        local_test = (url.scheme == "http" and url.host in {"127.0.0.1", "::1", "localhost"}
+                      and os.getenv("STUDIO_ENV") in {"development", "test"})
+        if (not url.host or url.userinfo or url.query or url.fragment
+                or (url.scheme != "https" and not local_test)):
             raise HTTPException(503, "SANDBOX_CONTROL_PLANE_INVALID")
         async with capacity, httpx.AsyncClient(base_url=endpoint.rstrip("/"), follow_redirects=False,
                 trust_env=False, timeout=10, headers={"Authorization": f"Bearer {request.grant_token.get_secret_value()}"}) as control:
@@ -161,7 +171,9 @@ def create_app():
                 engine = GVisorExecutor(set(filter(None, os.getenv("SKILL_SANDBOX_APPROVED_IMAGES", "").split(","))))
                 result = await engine.execute(spec, report, artifact)
             except SandboxRejected as error:
-                result = {"status": "failed", "errorCode": str(error)}
+                uncertain = str(error) in {"SANDBOX_CLEANUP_FAILED", "SANDBOX_PROGRAM_EXIT_UNKNOWN",
+                                           "SANDBOX_ENGINE_COMMAND_FAILED"}
+                result = {"status": "unknown" if uncertain else "failed", "errorCode": str(error)}
             except BaseException:
                 # 发生中断或事件 ACK 失败，不假定用户脚本及其联网操作没有执行。
                 result = {"status": "unknown", "errorCode": "SANDBOX_EXECUTION_UNKNOWN"}

@@ -6,6 +6,8 @@
 
 建议使用 Node.js 24.18.x 和 pnpm 10.32.0。依赖和传递依赖已固定于 `pnpm-lock.yaml`。
 
+发布时保留 `dist/assets/a2ui-licenses.txt` 和 `dist/assets/client-licenses.txt`。两个文件随构建更新，反向代理应让浏览器获取当前版本。
+
 ```sh
 cd studio-mobile
 pnpm install --frozen-lockfile

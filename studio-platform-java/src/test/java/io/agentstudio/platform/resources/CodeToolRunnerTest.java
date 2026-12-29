@@ -163,11 +163,14 @@ class CodeToolRunnerTest {
         node.createContext("/internal/sandbox/approved-executions", request -> {
             try (request) {
                 var job = JSON.readTree(request.getRequestBody());
-                var execution = calls.getAndIncrement() == 0 ? job.get("executionId").asText() : id();
-                byte[] body = JSON.writeValueAsBytes(JSON.createObjectNode()
-                        .put("executionId", execution).put("error", "SYNTAX_ERROR").put("line", 2));
+                int attempt = calls.getAndIncrement();
+                var execution = attempt % 2 == 0 ? job.get("executionId").asText() : id();
+                var reply = JSON.createObjectNode().put("executionId", execution);
+                if (attempt < 2) reply.put("error", "SYNTAX_ERROR").put("line", 2);
+                else reply.put("error", "SANDBOX_AT_CAPACITY");
+                byte[] body = JSON.writeValueAsBytes(reply);
                 request.getResponseHeaders().set("X-Sandbox-Runtime", "runsc");
-                request.sendResponseHeaders(422, body.length);
+                request.sendResponseHeaders(attempt < 2 ? 422 : 429, body.length);
                 request.getResponseBody().write(body);
             }
         });
@@ -176,10 +179,11 @@ class CodeToolRunnerTest {
             var client = InternalSkillAccess.client(
                     URI.create("http://127.0.0.1:" + node.getAddress().getPort()), secret, "runsc");
             var runner = new CodeToolRunner(scripts("full"), client, slots);
-            for (String error : new String[]{"TOOL_CODE_FAILED", "TOOL_RESULT_UNKNOWN"})
+            for (String error : new String[]{"TOOL_CODE_FAILED", "TOOL_RESULT_UNKNOWN",
+                    "TOOL_SANDBOX_BUSY", "TOOL_RESULT_UNKNOWN"})
                 assertEquals(error, assertThrows(Failure.class,
                         () -> runner.execute(actor, source("python"), args, version, id())).getMessage());
-            assertEquals(2, calls.get());
+            assertEquals(4, calls.get());
             assertEquals(1, slots.availablePermits());
         } finally {
             node.stop(0);

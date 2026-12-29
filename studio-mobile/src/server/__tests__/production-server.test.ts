@@ -51,6 +51,13 @@ it('built H5 serves publication CSP and proxies only consumer APIs without Studi
     expect(new Uint8Array(await icon.arrayBuffer())).toEqual(Uint8Array.of(137,80,78,71));
     expect(observed).toEqual({cookie:undefined,authorization:'Bearer controlled-consumer',path});
   }
+  for (const name of ['a2ui', 'client']) {
+    const notice = await fetch(base + '/assets/' + name + '-licenses.txt');
+    expect(notice.status).toBe(200);
+    expect(notice.headers.get('content-type')).toContain('text/plain');
+    expect(notice.headers.get('cache-control')).toBe('no-store');
+    expect(await notice.text()).toContain(name === 'a2ui' ? '@a2ui/react@' : 'react-markdown@');
+  }
   expect((await fetch(base+'/api/auth/me')).status).toBe(404);expect((await fetch(base+'/server.mjs')).status).toBe(404);
  } finally {if(child.exitCode===null){child.kill('SIGTERM');await once(child,'exit');}await new Promise<void>(r=>upstream.close(()=>r()));}
 },15000);

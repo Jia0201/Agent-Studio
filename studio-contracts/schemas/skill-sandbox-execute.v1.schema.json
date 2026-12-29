@@ -24,7 +24,7 @@
     "hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "input": {
       "type": "object",
-      "description": "The platform validates nested keys for secrets and enforces a serialized size of at most 65536 bytes."
+      "description": "The platform validates nested keys for secrets and enforces at most 65536 bytes of compact UTF-8 JSON without ASCII escaping."
     },
     "selectedInput": {
       "description": "Only for a frozen selectPath binding. The platform verifies the chosen path against the pinned Skill and the execution policy before dispatch.",
@@ -55,6 +55,14 @@
     "attachment": {"type":"object","additionalProperties":false,"required":["id","name","size","sha256","contentBase64"],"properties":{"id":{"$ref":"#/$defs/uuid"},"name":{"type":"string","minLength":1,"maxLength":128,"pattern":"^(?![. ])[^/\\\\:\\u0000-\\u001f]+$"},"size":{"type":"integer","minimum":0,"maximum":1048576},"sha256":{"$ref":"#/$defs/hash"},"contentBase64":{"type":"string","contentEncoding":"base64","maxLength":1398104}}},
     "artifact": {"type":"object","additionalProperties":false,"required":["name","size","sha256","contentBase64"],"properties":{"name":{"type":"string","minLength":1,"maxLength":128,"pattern":"^(?![. ])[^/\\\\:\\u0000-\\u001f]+$"},"size":{"type":"integer","minimum":0,"maximum":1048576},"sha256":{"$ref":"#/$defs/hash"},"contentBase64":{"type":"string","contentEncoding":"base64","maxLength":1398104}}},
     "metadata": {"type":"object","additionalProperties":false,"required":["id","name","size","sha256"],"properties":{"id":{"$ref":"#/$defs/uuid"},"name":{"type":"string","minLength":1,"maxLength":128,"pattern":"^(?![. ])[^/\\\\:\\u0000-\\u001f]+$"},"size":{"type":"integer","minimum":0,"maximum":1048576},"sha256":{"$ref":"#/$defs/hash"}}},
+    "atCapacity": {
+      "type": "object", "additionalProperties": false,
+      "required": ["executionId", "error"],
+      "properties": {
+        "executionId": {"$ref": "#/$defs/uuid"},
+        "error": {"const": "SANDBOX_AT_CAPACITY"}
+      }
+    },
     "response": {
       "type": "object", "additionalProperties": false, "required": ["output"],
       "properties": {"output": {"type": "string", "maxLength": 1048576},

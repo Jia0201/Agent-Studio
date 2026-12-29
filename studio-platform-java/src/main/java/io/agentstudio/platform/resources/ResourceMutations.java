@@ -16,11 +16,15 @@ public record ResourceMutations(Resources resources) {
         JsonNode run(Connection c) throws Exception;
     }
 
+    static void validateKey(String key) {
+        if (key == null || !key.matches("[A-Za-z0-9._:-]{1,120}"))
+            throw fail(400, "IDEMPOTENCY_KEY_REQUIRED");
+    }
+
     public JsonNode once(
             Accounts.Actor a, String scope, String key, JsonNode input, Mutation mutation)
             throws Exception {
-        if (key == null || !key.matches("[A-Za-z0-9._:-]{1,120}"))
-            throw fail(400, "IDEMPOTENCY_KEY_REQUIRED");
+        validateKey(key);
         String scoped = Passwords.digest(a.tenantId() + ":" + a.spaceId() + ":" + scope),
                 digest = Passwords.digest(json(input));
         return resources.db.tx(

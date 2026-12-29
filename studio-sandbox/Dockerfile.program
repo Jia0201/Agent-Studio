@@ -1,52 +1,105 @@
-# Build with build-programs.sh. Publish only reviewed digests.
+# BuildKit, linux/amd64 only. See guest-launcher/IMAGES.md before distribution.
 ARG PYTHON_IMAGE=python:3.12.14-slim-bookworm
-ARG NODE_IMAGE=node:22-bookworm-slim
+ARG NODE_IMAGE=node:22.23.2-bookworm-slim
 ARG MAVEN_IMAGE=maven:3.9.11-eclipse-temurin-21
-FROM ${PYTHON_IMAGE} AS py-build
-COPY guest-launcher/requirements.txt /build/
-RUN python -m pip install --disable-pip-version-check --no-cache-dir --only-binary=:all: -r /build/requirements.txt && \
-    rm -rf /usr/local/lib/python*/ensurepip /usr/local/lib/python*/site-packages/pip* /usr/local/lib/python*/site-packages/setuptools* /usr/local/bin/pip*
+
+FROM ${PYTHON_IMAGE} AS system
+ARG TARGETPLATFORM
+COPY guest-launcher/inventory.py /build/
+COPY notices/ /notices/
+COPY launch /opt/studio/launch
+RUN test "$TARGETPLATFORM" = linux/amd64 && test "$(dpkg --print-architecture)" = amd64 && \
+    test "$(python -V)" = "Python 3.12.14" && \
+    dpkg-query -W -f='${binary:Package}\t${Version}\t${Architecture}\t${source:Package}\t${source:Version}\n' > /notices/debian-packages.tsv && \
+    python /build/inventory.py system /notices && \
+    mkdir -p /shell/bin && cp -L /bin/dash /shell/bin/sh && \
+    cp -L /usr/bin/cat /usr/bin/ls /usr/bin/wc /usr/bin/sort /usr/bin/head /usr/bin/tail /usr/bin/cut /usr/bin/tr /usr/bin/uniq /usr/bin/mkdir /usr/bin/printf /usr/bin/date /usr/bin/dirname /usr/bin/basename /shell/bin/ && \
+    cd /shell && sha256sum bin/* > shell.sha256
+
+FROM system AS py-build
+COPY guest-launcher/requirements.txt guest-launcher/requirements.lock /python-doc/
+RUN python -m pip install --disable-pip-version-check --no-cache-dir --only-binary=:all: \
+        --ignore-installed --require-hashes --report /python-doc/install.json \
+        -c /python-doc/requirements.txt -r /python-doc/requirements.lock && \
+    python -m pip check && test -s /usr/local/lib/python3.12/LICENSE.txt && \
+    rm -rf /usr/local/lib/python*/ensurepip /usr/local/lib/python*/site-packages/pip* /usr/local/lib/python*/site-packages/setuptools* /usr/local/bin/pip* && \
+    python /build/inventory.py python /python-doc && chmod -R a+rX /python-doc
+
+FROM system AS node-lock
+COPY guest-launcher/package.json guest-launcher/package-lock.json guest-launcher/saxes-LICENSE.txt /node-doc/
+RUN python /build/inventory.py node /node-doc && chmod -R a+rX /node-doc
+
 FROM ${NODE_IMAGE} AS node-build
 WORKDIR /build
-RUN npm install --ignore-scripts --no-audit --no-fund --omit=dev exceljs@4.4.0 csv-parse@6.1.0 docx@9.5.1 pdf-lib@1.17.1
-FROM ${MAVEN_IMAGE} AS java-libs
-COPY guest-launcher/pom.xml /build/
-RUN mvn -B -ntp -f /build/pom.xml org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies -DincludeScope=runtime -DoutputDirectory=/libstudio
+COPY --from=node-lock /node-doc/ /build/
+RUN test "$(node -p 'process.platform + "/" + process.arch + "/" + process.version')" = linux/x64/v22.23.2 && \
+    npm ci --ignore-scripts --no-audit --no-fund --omit=dev && \
+    echo "68e8f0dc9fb3237a481132211ba779865ce80b25e11fc03d1dbcf4dfc67ed5fb  node_modules/saxes/saxes.js" | sha256sum -c - && \
+    mkdir /node-doc && cp /usr/local/LICENSE /node-doc/node-LICENSE && \
+    sha256sum /usr/local/bin/node > /node-doc/node.sha256
+COPY guest-launcher/exceljs.test.cjs /build/
+RUN --network=none node --test exceljs.test.cjs
+
 FROM ${MAVEN_IMAGE} AS java-build
-RUN rm -rf /opt/java/openjdk/lib/src.zip /opt/java/openjdk/jmods
-FROM ${PYTHON_IMAGE} AS system
-# Only copy runtime libraries into scratch. Never copy an installer, service client or credentials.
-RUN mkdir -p /skeleton/tmp /skeleton/opt/studio && cp -aL /bin/dash /skeleton/dash
+COPY guest-launcher/pom.xml /build/
+RUN mvn -B -ntp -f /build/pom.xml org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies \
+        -DincludeScope=runtime -Dmdep.copyPom=true -DoutputDirectory=/libstudio && \
+    rm -rf /opt/java/openjdk/lib/src.zip /opt/java/openjdk/jmods
+
+FROM system AS java-package
+COPY guest-launcher/pom.xml guest-launcher/java-libraries.sha256 guest-launcher/curvesapi-LICENSE.txt /java-doc/
+COPY --from=java-build /opt/java/openjdk /opt/java/openjdk
+COPY --from=java-build /libstudio /opt/studio/lib
+RUN python /build/inventory.py java /java-doc && chmod -R a+rX /java-doc
+
+# Air-gapped packaging with a separately verified Linux JDK 21 and runtime JAR/POM pairs.
+FROM system AS java-offline-package
+COPY guest-launcher/pom.xml guest-launcher/java-libraries.sha256 guest-launcher/curvesapi-LICENSE.txt /java-doc/
+COPY java-build/opt/java/openjdk /opt/java/openjdk
+COPY java-lib /opt/studio/lib
+RUN python /build/inventory.py java /java-doc && chmod -R a+rX /java-doc /opt/studio/lib
+
 FROM scratch AS base
 COPY --from=system /usr/lib/ /usr/lib/
 COPY --from=system /etc/ld.so.cache /etc/ld.so.cache
 COPY --from=system /lib/ /lib/
 COPY --from=system /lib64/ /lib64/
-COPY launch /opt/studio/launch
+COPY --from=system /usr/share/common-licenses/ /usr/share/common-licenses/
+COPY --from=system /notices/ /usr/share/doc/studio-program/
+COPY --from=system /opt/studio/launch /opt/studio/launch
 WORKDIR /tmp
 USER 10001:10001
 ENV HOME=/tmp PATH=/usr/local/bin:/bin LANG=C.UTF-8
 ENTRYPOINT ["/opt/studio/launch"]
+
 FROM base AS shell
-COPY --from=system /skeleton/dash /bin/sh
-COPY --from=system /usr/bin/cat /usr/bin/ls /usr/bin/wc /usr/bin/sort /usr/bin/head /usr/bin/tail /usr/bin/cut /usr/bin/tr /usr/bin/uniq /usr/bin/mkdir /usr/bin/printf /usr/bin/date /usr/bin/dirname /usr/bin/basename /bin/
+COPY --from=system /shell/bin/ /bin/
+COPY --from=system /shell/shell.sha256 /usr/share/doc/studio-program/
 LABEL studio.program="shell"
+
 FROM base AS python
 COPY --from=py-build /usr/local/ /usr/local/
+COPY --from=py-build /python-doc/ /usr/share/doc/studio-program/python/
 COPY guest/*.py /opt/studio/
 ENV OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MPLBACKEND=Agg MPLCONFIGDIR=/tmp/mpl PYTHONDONTWRITEBYTECODE=1
 LABEL studio.program="python"
+
 FROM base AS node
 COPY --from=node-build /usr/local/bin/node /usr/local/bin/node
 COPY --from=node-build /build/node_modules /opt/studio/node_modules
+COPY --from=node-lock /node-doc/ /usr/share/doc/studio-program/node/
+COPY --from=node-build /node-doc/ /usr/share/doc/studio-program/node/
 ENV NODE_PATH=/opt/studio/node_modules
 LABEL studio.program="node"
+
 FROM base AS java
-COPY --from=java-build /opt/java/openjdk /opt/java/openjdk
-COPY --from=java-libs /libstudio /opt/studio/lib
+COPY --from=java-package /opt/java/openjdk /opt/java/openjdk
+COPY --from=java-package /opt/studio/lib /opt/studio/lib
+COPY --from=java-package /java-doc/ /usr/share/doc/studio-program/java/
 LABEL studio.program="java"
-# Air-gapped packaging with a separately verified Linux JDK 21 and the same Maven runtime dependencies.
+
 FROM base AS java-offline
-COPY java-build/opt/java/openjdk /opt/java/openjdk
-COPY java-lib /opt/studio/lib
+COPY --from=java-offline-package /opt/java/openjdk /opt/java/openjdk
+COPY --from=java-offline-package /opt/studio/lib /opt/studio/lib
+COPY --from=java-offline-package /java-doc/ /usr/share/doc/studio-program/java/
 LABEL studio.program="java"

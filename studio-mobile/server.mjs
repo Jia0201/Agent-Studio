@@ -24,6 +24,7 @@ const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
@@ -165,7 +166,7 @@ async function handle(req, res) {
     res.setHeader('Content-Length', content.length);
     res.setHeader(
       'Cache-Control',
-      isEntry ? 'no-store' : 'public, max-age=31536000, immutable'
+      isEntry || file.endsWith('.txt') ? 'no-store' : 'public, max-age=31536000, immutable'
     );
     res.end(req.method === 'HEAD' ? undefined : content);
   } catch {

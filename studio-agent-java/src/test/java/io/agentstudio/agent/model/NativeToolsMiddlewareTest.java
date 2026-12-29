@@ -34,7 +34,7 @@ class NativeToolsMiddlewareTest {
     private final RuntimeContext ctx = RuntimeContext.builder().userId("owner").sessionId(SESSION).build();
     private HttpServer server;
     private NativeToolsMiddleware middleware;
-    private volatile boolean reject, multiple;
+    private volatile boolean reject, multiple, busy;
 
     @Test void aNewGrantAllowsSuccessiveScriptsWithoutSharingAuthorizationWithTheNextTurn() {
         multiple = true;
@@ -50,6 +50,19 @@ class NativeToolsMiddlewareTest {
         assertEquals(4, count.get());
         assertEquals(3, requests.size());
         assertNotEquals(requests.get(1).get("operationId"), requests.get(2).get("operationId"));
+    }
+
+    @Test void confirmedCapacityDoesNotReplayOrPoisonTheTurn() {
+        busy = true;
+        var count = new AtomicInteger();
+        var root = agent((messages, tools, options) -> {
+            if (count.getAndIncrement() == 0) return response(tool("studio_python", Map.of("code", "print(1)")));
+            assertFalse(tools.stream().anyMatch(t -> "studio_python".equals(t.getName())));
+            return response(TextBlock.builder().text("busy").build());
+        });
+        root.streamEvents(INPUT, ctx).collectList().block(WAIT);
+        assertEquals(2, count.get());
+        assertEquals(2, requests.size());
     }
 
     @BeforeEach void setup() throws Exception {
@@ -77,13 +90,15 @@ class NativeToolsMiddlewareTest {
                             .put("sha256", "b".repeat(64)).put("name", "b.png");
                     body.putArray("media").addObject().put("name", "b.png").put("mimeType", "image/png")
                             .put("contentBase64", "Yg==");
+                } else if (busy) {
+                    body.put("error", "SKILL_EXECUTION_BUSY");
                 } else if (reject) {
                     exchange.getResponseHeaders().set("Retry-After", "0");
                     exchange.sendResponseHeaders(503, -1);
                     return;
                 } else body.putObject("result").put("output", "controlled answer");
                 byte[] response = JSON.writeValueAsBytes(body);
-                exchange.sendResponseHeaders(200, response.length);
+                exchange.sendResponseHeaders(body.has("error") ? 503 : 200, response.length);
                 exchange.getResponseBody().write(response);
             }
         });

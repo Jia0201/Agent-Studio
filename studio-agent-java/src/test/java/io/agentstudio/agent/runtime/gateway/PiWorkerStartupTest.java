@@ -6,9 +6,12 @@ import static org.junit.jupiter.api.Assertions.*;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import io.agentstudio.agent.runtime.spi.RuntimeKind;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -59,13 +62,65 @@ final class PiWorkerStartupTest {
         process.getOutputStream().flush();
     }
 
+    private static void assertCatalog(RuntimeRegistry registry, boolean ready) {
+        for (var catalog : List.of(registry.publicCatalog(), registry.runtimesPayload())) {
+            var pi = catalog.path("runtimes").findParents("id").stream()
+                    .filter(entry -> "pi".equals(entry.path("id").asText())).findFirst().orElseThrow();
+            assertEquals(ready, pi.path("available").asBoolean());
+            assertEquals(ready ? "ready" : "degraded", pi.path("status").asText());
+        }
+    }
+
+    @Test void catalogTracksIdleHandshakeAndRecoveryWithoutLaunchingProbes() throws Exception {
+        var node = new SessionNode(Map.of(), "127.0.0.1");
+        var engine = new IsolatedRuntimeEngine(RuntimeKind.PI, node, null, worker(), true);
+        try (var registry = new RuntimeRegistry(RuntimeKind.PI, Set.of(RuntimeKind.PI), List.of(engine))) {
+            var first = next();
+            assertCatalog(registry, false);
+            for (int i = 0; i < 2; i++) {
+                var standby = i == 0 ? first : next();
+                assertCatalog(registry, false);
+                signal(standby, "ready");
+                long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+                while (!engine.isAvailable() && System.nanoTime() < end) Thread.sleep(10);
+                assertCatalog(registry, true);
+                signal(standby, "exit");
+                assertTrue(standby.waitFor(5, TimeUnit.SECONDS));
+            }
+            long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+            while (engine.isAvailable() && System.nanoTime() < end) Thread.sleep(10);
+            for (int i = 0; i < 10; i++) assertCatalog(registry, false);
+            assertNull(launches.poll(250, TimeUnit.MILLISECONDS));
+        }
+        assertFalse(engine.isAvailable());
+    }
+
     private String turn(PiNativeWorker pi) throws Exception {
         var request = JSON.createObjectNode().put("op", "turn").put("id", "private-id").put("text", "private-text");
         return pi.turn(request, null, frame -> {
             // The replacement can import its SDK while the model is still busy.
-            signal(next(), "ready");
+            var replacement = next();
+            assertTrue(pi.isReady(), "ordinary refill must not drop availability");
+            signal(replacement, "ready");
             return JSON.createObjectNode().put("op", "result").put("id", frame.get("id").asText());
         }, new AtomicBoolean(), System.nanoTime() + TimeUnit.SECONDS.toNanos(30)).path("output").asText();
+    }
+
+    @Test void concurrentChatOpenersShareOneColdHandshakeAndCannotClaimIt() throws Exception {
+        try (var pi = worker()) {
+            var first = new FutureTask<>(pi::awaitAvailable);
+            var second = new FutureTask<>(pi::awaitAvailable);
+            new Thread(first, "pi-open-first").start();
+            var pending = next();
+            new Thread(second, "pi-open-second").start();
+            assertNull(launches.poll(250, TimeUnit.MILLISECONDS));
+            assertFalse(first.isDone());
+            assertFalse(pi.isReady());
+            signal(pending, "ready");
+            assertTrue(first.get(5, TimeUnit.SECONDS));
+            assertTrue(second.get(5, TimeUnit.SECONDS));
+            assertEquals("ok", turn(pi));
+        }
     }
 
     @Test void noCompetingRefillDuringStartupAndNoPrivateDataInTiming() throws Exception {

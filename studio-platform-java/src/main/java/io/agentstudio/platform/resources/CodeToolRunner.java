@@ -11,6 +11,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import io.agentstudio.platform.context.WorkspacePrincipal;
 import io.agentstudio.platform.persistence.ConfigurationSecrets;
+import io.agentstudio.platform.persistence.ConfigurationStore;
 import io.agentstudio.platform.validation.RequestFields;
 
 import java.util.Base64;
@@ -21,6 +22,10 @@ import java.util.regex.Pattern;
 
 /** One frozen, caller-authorized business function. No user bytecode or scripts run in this JVM. */
 public final class CodeToolRunner {
+    static final class Busy extends ConfigurationStore.Failure {
+        Busy() { super(503, "TOOL_SANDBOX_BUSY"); }
+    }
+
     private static final int MAX_INPUT = 16_384;
     private static final Map<String, String> FILES =
             Map.of("python", "main.py", "node", "main.cjs", "java", "Main.java");
@@ -67,10 +72,12 @@ public final class CodeToolRunner {
         ConfigurationSecrets.check(arguments);
         if (JSON.writeValueAsBytes(arguments).length > MAX_INPUT) throw fail(413, "TOOL_INPUT_TOO_LARGE");
         var spec = job(owner, config, arguments, versionId, operationId);
-        if (!slots.tryAcquire()) throw fail(503, "TOOL_SANDBOX_BUSY");
+        if (!slots.tryAcquire()) throw new Busy();
         JsonNode response;
         try {
             response = sandbox.program(spec);
+        } catch (SkillExecution.AtCapacity busy) {
+            throw new Busy();
         } catch (Exception uncertain) {
             if (uncertain instanceof InterruptedException) Thread.currentThread().interrupt();
             // A failed exchange cannot prove that the remote program never ran.

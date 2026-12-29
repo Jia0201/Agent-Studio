@@ -90,7 +90,9 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
     String isolation() { return node.executionOnly() ? "execution" : "session"; }
     boolean pythonEnabled() { return node.scriptsEnabled(); }
     String engineId() { return requirePiSdk ? RuntimeKind.NATIVE_PI : kind.engineId(); }
-    @Override public boolean isAvailable() { return (!requirePiSdk || pi != null) && node.ready(); }
+    @Override public boolean isAvailable() {
+        return requirePiSdk ? pi != null && pi.isReady() : node.ready();
+    }
     @Override public String availabilityDetail() { return node.executionOnly() ? "In-process agent, sandboxed scripts" : "Isolated session worker"; }
 
     @Override public JsonNode registerAgent(String tenant, String namespace, RuntimeAgentSpec spec) {
@@ -139,7 +141,8 @@ final class IsolatedRuntimeEngine implements AgentRuntimeEngine {
         if (owner == null || !kind.id().equals(runtime) || !tenant.equals(spec.tenant())
                 || !namespace.equals(spec.namespace())) throw new Unavailable("SESSION_SCOPE_INVALID");
         var team = permissions.validate(spec);
-        if (!isAvailable()) throw new Unavailable("SANDBOX_UNAVAILABLE");
+        if (requirePiSdk && (pi == null || !pi.awaitAvailable())) throw new Unavailable("PI_SDK_UNAVAILABLE");
+        if (!node.ready()) throw new Unavailable("SANDBOX_UNAVAILABLE");
         String id = (node.executionOnly() ? "exec_" : "sbx_") + uuid();
         var chat = new RuntimeChatSession(chatId == null ? "chat_" + uuid() : chatId, id, id, spec.id(),
                 tenant, namespace, title, kind, Instant.now(), engineId());

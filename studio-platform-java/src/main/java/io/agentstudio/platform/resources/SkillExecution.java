@@ -31,6 +31,9 @@ final class SkillExecution {
         }
     }
 
+    /** Raised only by a correlated, strictly validated pre-execution rejection. */
+    static final class AtCapacity extends Exception {}
+
     /** Only a node-confirmed preview failure can end the attempt without an output. */
     static final class PreviewFailure extends Exception {
         PreviewFailure(String code) { super(code); }
@@ -147,9 +150,40 @@ final class SkillExecution {
         String aad() {
             return "skill-execution/" + actor + "/" + scope + "/" + operation + "/" + digest;
         }
+
+        Saved prior(Connection c, boolean lock) throws Exception {
+            var saved = lookup(c, actor, scope, operation, lock);
+            if (saved != null && !equals(saved.receipt())) throw fail(409, "IDEMPOTENCY_CONFLICT");
+            return saved;
+        }
+
+        // Caller holds the write context and the receipt lock. Replace only a confirmed non-start.
+        void reserve(Connection c, Saved prior, JsonNode pending) throws Exception {
+            if (prior == null) {
+                update(c, """
+                        INSERT INTO studio_biz_request_view (actor_id,scope_id,request_key,digest,response_json)
+                        VALUES (?,?,?,?,?)
+                        """, actor, scope, operation, digest, Jdbc.document(c, json(pending)));
+                return;
+            }
+            if (!equals(prior.receipt()) || !prior.notStarted()) throw fail(409, "IDEMPOTENCY_CONFLICT");
+            replace(c, pending);
+        }
+
+        void replace(Connection c, JsonNode body) throws Exception {
+            if (update(c, """
+                    UPDATE studio_biz_request_view SET response_json=?
+                     WHERE actor_id=? AND scope_id=? AND request_key=? AND digest=?
+                    """, Jdbc.document(c, json(body)), actor, scope, operation, digest) != 1)
+                throw fail(409, "SKILL_RECEIPT_MISSING");
+        }
     }
 
-    record Saved(Receipt receipt, JsonNode body) {}
+    record Saved(Receipt receipt, JsonNode body) {
+        boolean notStarted() {
+            return "not_started".equals(body.path("status").textValue());
+        }
+    }
 
     static Saved lookup(Connection c, String actor, String scope, String operation, boolean lock)
             throws Exception {
@@ -163,6 +197,7 @@ final class SkillExecution {
     }
 
     String output(Saved prior) throws Exception {
+        if (prior.notStarted()) throw new InternalSkillAccess.Busy();
         var saved = prior.body();
         if ("preview_failed".equals(saved.path("status").textValue())
                 && PreviewFailure.known(saved.path("error").textValue()))
@@ -172,27 +207,16 @@ final class SkillExecution {
         return resources.decrypt(saved.path("encryptedOutput").asText(), prior.receipt().aad());
     }
 
-    private String replay(Connection c, Receipt receipt, boolean lock) throws Exception {
-        var prior = lookup(c, receipt.actor(), receipt.scope(), receipt.operation(), lock);
-        if (prior == null) return null;
-        if (!prior.receipt().equals(receipt)) throw fail(409, "IDEMPOTENCY_CONFLICT");
-        return output(prior);
-    }
-
     private String reserve(Connection c, Grant grant, Receipt receipt, ObjectNode pending,
             Jdbc.Work<Grant> recheck) throws Exception {
         resources.writeContext(c, grant.owner());
         var checked = recheck.run(c);
         if (!checked.skill().path("contentHash").equals(grant.skill().path("contentHash")))
             throw fail(409, "SKILL_RESOURCE_HASH_MISMATCH");
-        String prior = replay(c, receipt, true);
-        if (prior != null) return prior;
+        var prior = receipt.prior(c, true);
+        if (prior != null && !prior.notStarted()) return output(prior);
         // Commit before contacting the node. A crash or timeout leaves a non-retryable receipt.
-        update(c, """
-                INSERT INTO studio_biz_request_view (actor_id,scope_id,request_key,digest,response_json)
-                VALUES (?,?,?,?,?)
-                """, receipt.actor(), receipt.scope(), receipt.operation(), receipt.digest(),
-                Jdbc.document(c, json(pending)));
+        receipt.reserve(c, prior, pending);
         audit(c, checked.owner(), "skill.execution.admitted", pending.path("executionId").asText());
         return null;
     }
@@ -227,8 +251,8 @@ final class SkillExecution {
         else validate(((ObjectNode) request.deepCopy()).without("requestKey"));
         var grant = resources.db.read(c -> authorize(c, request, false, nativeKey));
         var receipt = Receipt.of(grant.owner(), request);
-        String prior = resources.db.read(c -> replay(c, receipt, false));
-        if (prior != null) return prior;
+        var prior = resources.db.read(c -> receipt.prior(c, false));
+        if (prior != null && !prior.notStarted()) return output(prior);
         JsonNode archive;
         ObjectNode command = request.deepCopy();
         if (grant.skill().at("/manifest/workspaceArchiveHash").isTextual()) {
@@ -293,6 +317,9 @@ final class SkillExecution {
                     .put("encryptedOutput", resources.encrypt(output, receipt.aad()));
             complete(grant, receipt, saved, "skill.execution.succeeded");
             return output;
+        } catch (AtCapacity busy) {
+            complete(grant, receipt, pending.put("status", "not_started"), "skill.execution.busy");
+            throw new InternalSkillAccess.Busy();
         } catch (PreviewFailure confirmed) {
             if (!preview || !PreviewFailure.known(confirmed.getMessage()))
                 throw fail(502, "SKILL_EXECUTION_UNKNOWN");
@@ -308,12 +335,7 @@ final class SkillExecution {
     private void complete(Grant grant, Receipt receipt, ObjectNode saved, String action) {
         try {
             resources.db.tx(c -> {
-                if (update(c, """
-                        UPDATE studio_biz_request_view SET response_json=?
-                         WHERE actor_id=? AND scope_id=? AND request_key=? AND digest=?
-                        """, Jdbc.document(c, json(saved)), receipt.actor(), receipt.scope(),
-                        receipt.operation(), receipt.digest()) != 1)
-                    throw fail(409, "SKILL_RECEIPT_MISSING");
+                receipt.replace(c, saved);
                 audit(c, grant.owner(), action, saved.path("executionId").asText());
                 return null;
             });

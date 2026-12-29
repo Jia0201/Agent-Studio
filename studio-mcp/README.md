@@ -1,6 +1,6 @@
 # studio-mcp
 
-Agent Studio 的独立 Java MCP 服务，使用锁定的官方 Java MCP SDK 2.1.0、Tomcat 11.0.27。独立构建和启动；不实现 Agent ReAct，不读平台业务表，独立关系存储使用现有 MySQL 8.0 实例内专用逻辑库。
+Agent Studio 的独立 Java MCP 服务，使用锁定的官方 Java MCP SDK 2.1.0、Tomcat 11.0.30。独立构建和启动；不实现 Agent ReAct，不读平台业务表，独立关系存储使用现有 MySQL 8.0 实例内专用逻辑库。
 
 当前源码包含真实 Streamable HTTP 发现、固定目录、受限工具调用和持久操作账本；不再是 Maven 空工程。受控 HTTP 测试与正式厂商/业务接入、部署验收分别记录，不能互相替代。
 

@@ -44,7 +44,6 @@ const usage: Record<string, [string, string]> = {
   openpyxl: ['Excel 读写', 'import openpyxl'],
   xlsxwriter: ['Excel 写入', 'import xlsxwriter'],
   'python-docx': ['Word 读写', 'from docx import Document'],
-  pymupdf: ['PDF 处理', 'import pymupdf'],
   pdfplumber: ['PDF 表格提取', 'import pdfplumber'],
   reportlab: ['PDF 生成', 'from reportlab.pdfgen import canvas'],
   pillow: ['图像处理', 'from PIL import Image'],

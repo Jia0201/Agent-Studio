@@ -1,0 +1,22 @@
+{
+  "defaultSandboxPolicyId": "10000000-0000-4000-8000-000000000001",
+  "maxScriptMode": "auto",
+  "policies": [
+    {
+      "id": "10000000-0000-4000-8000-000000000001",
+      "tenantId": "10000000-0000-4000-8000-000000000002",
+      "workspaceId": "10000000-0000-4000-8000-000000000003",
+      "name": "Offline Skill",
+      "image": "registry.example.invalid/studio/skill@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "timeoutSeconds": 30,
+      "maxOutputBytes": 262144,
+      "network": {
+        "versionId": "10000000-0000-4000-8000-000000000004",
+        "mode": "deny",
+        "allowedHosts": [],
+        "maxRequests": 0,
+        "maxResponseBytes": 262144
+      }
+    }
+  ]
+}

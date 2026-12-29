@@ -57,7 +57,8 @@ flowchart LR
     Runtime --> Models
     Models --> Provider[模型服务]
     Runtime --> MCP[MCP 网关]
-    Runtime -. 按需 .-> Sandbox[脚本沙箱]
+    Platform -. 获批脚本 .-> Sandbox[沙箱节点]
+    Runtime -. 整会话隔离 .-> Sandbox
     Knowledge -. 可选 .-> ES[Elasticsearch]
 ```
 
@@ -75,7 +76,7 @@ flowchart LR
 | `studio-mcp` | Java 17 · MCP Java SDK · Tomcat 11 | `18105` | 远程 MCP 代理、HTTP 工具封装、策略审批与幂等审计账本 | [README](studio-mcp/README.md) |
 | `studio-observability` | Java 17 · Spring Boot 4 · MyBatis-Plus | `18116` | OTLP/HTTP 链路采集、100 分片明细、调试检索与告警 | [README](studio-observability/README.md) |
 | `studio-eval-java` | Java 17 · Spring Boot 4 · MyBatis-Plus | `18117` | Agent/Skills 自动化评测、`pass@k` / `pass^k` 与 Trace 回流 | [README](studio-eval-java/README.md) |
-| `studio-sandbox` | Python 3.12 · FastAPI · Docker / gVisor | `8092` | 获批脚本与会话容器隔离执行、受控 HTTPS 出口代理 | [README](studio-sandbox/README.md) |
+| `studio-sandbox` | Python 3.12 · FastAPI · Docker / gVisor | `8092` | 获批脚本禁网执行、可选整会话隔离 | [README](studio-sandbox/README.md) |
 | `studio-web` | React · TypeScript · Vite | `5180` | Agent Studio Web 工作台 | [README](studio-web/README.md) |
 | `studio-mobile` | React · TypeScript · Vite | `5181` | 独立 H5 体验渠道与 A2UI 移动端渲染 | [README](studio-mobile/README.md) |
 | `studio-deploy` | Docker Compose · YAML · Python | — | 共享服务配置、容器编排、本地隔离启动与仓库合规检查 | [后端指南](studio-deploy/BACKENDS.md) |
@@ -135,7 +136,7 @@ Agent Studio 自有代码按 [Apache License 2.0](LICENSE) 授权。第三方代
 |---|---|---|
 | [AgentScope Java](https://github.com/agentscope-ai/agentscope-java) | Apache-2.0 | 智能体核心执行底座、Java 扩展与组件装配（版本与补丁见 [组件清单](studio-agent-java/components.lock.json)） |
 | [Google ADK Java](https://github.com/google/adk-java) | Apache-2.0 | 并存执行底座（`com.google.adk:google-adk:1.16.0`，`LlmAgent` / `Runner` / `EventsCompactionConfig` / `BaseTool`） |
-| [Pi Coding Agent](https://github.com/earendil-works/pi) | MIT | 会话树、分支与上下文压缩，执行网关使用 1.10.0 官方 SDK（详见 [Pi 原生进程](studio-agent-java/pi-native/README.md)） |
+| [Pi Coding Agent](https://github.com/earendil-works/pi) | MIT | 会话树、分支与上下文压缩，执行网关使用 1.12.0 官方 SDK（详见 [Pi 原生进程](studio-agent-java/pi-native/README.md)） |
 | [pi-mono](https://github.com/badlogic/pi-mono) & [pi-mono-java](https://github.com/MarcelLeon/pi-mono-java) | MIT | 借鉴 `pi-agent-core` 多轮循环、Steering 队列、工具钩子及可分支 JSONL 会话树设计 |
 | [Model Context Protocol Java SDK](https://github.com/modelcontextprotocol/java-sdk) | MIT | `studio-mcp` 的 MCP 客户端、服务端传输与工具协议实现 |
 | [A2UI (Agent-to-User Interface)](https://github.com/a2ui-project/a2ui) | Apache-2.0 | `studio-web` 与 `studio-mobile` 通过 `@a2ui/react` / `@a2ui/web_core` 实现声明式动态交互卡片渲染与 `userAction` 回传 |

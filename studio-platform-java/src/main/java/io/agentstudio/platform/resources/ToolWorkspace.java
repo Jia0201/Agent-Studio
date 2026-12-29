@@ -274,14 +274,21 @@ public final class ToolWorkspace {
         String action = "tools:test:" + id;
         String scope = Passwords.digest(actor.tenantId() + ":" + actor.spaceId() + ":" + action);
         String aad = scope + "/" + actor.userId() + "/" + key;
-        var reservation = mutations.once(actor, action, key, input, c -> {
+        ResourceMutations.validateKey(key);
+        var receipt = new SkillExecution.Receipt(actor.userId(), scope, key, Passwords.digest(json(input)));
+        var reservation = resources.db.tx(c -> {
+            resources.writeContext(c, actor);
+            var prior = receipt.prior(c, true);
+            if (prior != null && !prior.notStarted()) return prior.body();
             var current = current(c, actor, id, revision);
             String field = current.path("fileField").textValue();
             if (field == null ? !uploads.isEmpty() : uploads.isEmpty() || input.path("arguments").has(field))
                 throw fail(400, "INVALID_TOOL_FILES");
             ToolValidation.arguments(current, input.path("arguments"));
             audit(c, actor, "tool.test.requested", id);
-            return JSON.createObjectNode().put("pending", operation);
+            var pending = JSON.createObjectNode().put("pending", operation);
+            receipt.reserve(c, prior, pending);
+            return pending;
         });
         if (!operation.equals(reservation.path("pending").textValue())) {
             if (reservation.has("error")) throw fail(reservation.get("status").asInt(), reservation.get("error").asText());
@@ -299,6 +306,13 @@ public final class ToolWorkspace {
             response.put("durationMs", TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start));
             response.set("result", output);
             stored.put("receipt", resources.encrypt(json(response), aad));
+        } catch (CodeToolRunner.Busy busy) {
+            resources.db.tx(c -> {
+                receipt.replace(c, stored.put("status", "not_started"));
+                audit(c, actor, "tool.test.busy", id);
+                return null;
+            });
+            throw busy;
         } catch (ConfigurationStore.Failure rejected) {
             stored.put("status", rejected.status).put("error", rejected.getMessage());
         } catch (Exception uncertain) {

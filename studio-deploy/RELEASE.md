@@ -46,7 +46,21 @@ python3 studio-deploy/release_java.py --output output/java-notices.zip
 
 升级依赖时，先在独立目录构建，再核对上游发布件、POM、内嵌数据、许可和署名。共享 JAR 只保留一条摘要。执行网关使用的库归入网关清单，其余新增库归入补充清单。更新服务对应表及涉及的许可文件后，重新运行检查。
 
+### 单独交付一个服务
+
+执行网关依照[网关分发说明](../studio-agent-java/distribution/README.md)生成材料。网关所用的补充许可必须在其自身目录登记，包括共享库的 Unicode 数据等附加声明。
+
+对单个 Spring Boot 服务，可从同一次 Maven 构建的应用及内部依赖生成清单。以知识服务为例，运行以下命令前需完成该模块和依赖的打包。
+
+```sh
+python3 studio-deploy/release_java.py --service studio-knowledge-java --output output/knowledge-notices.zip
+```
+
+`--service` 可选 `studio-platform-java`、`studio-knowledge-java`、`studio-mcp`、`studio-eval-java`、`studio-observability`。单服务包保留两套来源表和补充文本，应用摘要、第三方 JAR 清单和包内声明仅收录所选应用的内容。上述五个服务的 Dockerfile 都使用 `python:3.12.14-bookworm` 中间阶段离线核对 JAR，将结果放入运行镜像的 `/opt/studio/notices/java-notices.zip`。离线构建需提前备好该基础镜像。与 Maven 产物无关的系统库及其他工具仍需另行核对。
+
 ## 仍需按交付内容检查
+
+可选的整会话隔离进程由 `-Psession-probe` 单独构建。按照[隔离节点部署手册](../studio-sandbox/OPERATIONS.md)运行 `--service studio-session-probe`，用同批产物生成该镜像的声明。默认六个服务的声明包不包含可选模块的专用库。
 
 - Web 和 H5 要核对最终构建中实际引入的代码、图标、OCR 模型与静态资源，随附相应许可和署名。局部卡片依赖清单覆盖不了整个站点。
 - Pi 和 Node.js 需要另外保留 SDK、npm 包及对应 Node.js 发行版材料。Java 声明包不含 Node.js 或 npm 运行目录。

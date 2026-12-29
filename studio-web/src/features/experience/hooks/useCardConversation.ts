@@ -3,8 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import {
   a2uiGenerateCardRequestSchema, type A2uiCardGuide, type A2uiCardDesign, type A2uiGenerateCardRequest,
 } from '@agent-studio/contracts/a2ui';
-import { generateA2uiCard, readA2uiCardGeneration } from '@/shared/api/a2uiApi';
-import type { BuilderAgentStep } from '@agent-studio/contracts/skill-workspace';
+import { generateA2uiCard, readA2uiCardGeneration, type A2uiCardGenerationReceipt } from '@/shared/api/a2uiApi';
 import { isAgentStep } from '@/shared/api/builderEvents';
 import { ApiError, type Actor } from '@/shared/api/client';
 import { modelDefaultQuery } from '@/shared/api/modelDefault';
@@ -22,9 +21,10 @@ export type Draft = Omit<A2uiCardGuide, 'sampleData'> & {
 };
 type Preview = ReturnType<typeof draftPreview>;
 type Message = { text: string; images: File[] };
-export type CardTurn = Message & { id: string; result?: Draft; version?: number; summary: string; steps?: BuilderAgentStep[] };
+export type CardTurn = Message & {
+  id: string; result?: Draft; version?: number; summary: string; steps?: A2uiCardGenerationReceipt['agentSteps'];
+};
 type Discussion = { draft: Draft; context: NonNullable<Draft['context']>; sampleData?: A2uiGenerateCardRequest['sampleData'] };
-type TurnReceipt = { a2uiJsonl?: string; reply?: string; agentSteps?: BuilderAgentStep[] };
 
 // Keep free text and sample data in one composer. Only extract the JSON when submitting.
 function messageParts(value: string) {
@@ -150,7 +150,7 @@ export function useCardConversation({actor, draft, changes, preview, allowed, sa
         }
         if (controller.signal.aborted) return;
       }
-      const result: TurnReceipt = uncertain
+      const result = uncertain
         ? await readA2uiCardGeneration(key, controller.signal)
         : await generateA2uiCard(parsed.data, key, controller.signal);
       if (controller.signal.aborted) return;
@@ -166,7 +166,8 @@ export function useCardConversation({actor, draft, changes, preview, allowed, sa
         goal: scenario,
       };
       if (result?.reply !== undefined) {
-        if (typeof result.reply !== 'string' || !result.reply.trim() || result.reply.length > 500 || result.a2uiJsonl !== undefined)
+        if (typeof result.reply !== 'string' || !result.reply.trim() || result.reply.length > 500 ||
+          result.a2uiJsonl !== undefined || result.allowedComponents !== undefined)
           return warn('助手返回的对话内容无效，已保留原稿。');
         const summary = result.reply.trim();
         setDiscussion({draft, context: nextContext, sampleData: parsed.data.sampleData});
@@ -175,7 +176,8 @@ export function useCardConversation({actor, draft, changes, preview, allowed, sa
         return;
       }
       const jsonl = result?.a2uiJsonl;
-      if (typeof jsonl !== 'string' || !jsonl.trim() || jsonl.length > 65536)
+      if (typeof jsonl !== 'string' || !jsonl.trim() || jsonl.length > 65536 ||
+        !Array.isArray(result.allowedComponents) || !result.allowedComponents.every(name => typeof name === 'string'))
         return warn('助手返回的卡片内容无效，已保留原稿。');
       const next = draftPreview(jsonl, {}, allowed);
       if (next.error || next.blocked) return warn((next.error || '卡片包含未启用的组件。') + ' 已保留原稿。');

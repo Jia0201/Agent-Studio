@@ -1,6 +1,6 @@
 # Agent Studio Observability (`studio-observability`)
 
-独立的 **Java 17 + Spring Boot 4.0.4 + MyBatis-Plus 3.5.12** 观测服务。默认监听 `127.0.0.1:18116`，接收 OTLP/HTTP JSON 和结构化 Span，在独立 MySQL 库中按租户与工作空间组织链路、用量及告警。
+独立的 **Java 17 + Spring Boot 4.0.11 + MyBatis-Plus 3.5.12** 观测服务。默认监听 `127.0.0.1:18116`，接收 OTLP/HTTP JSON 和结构化 Span，在独立 MySQL 库中按租户与工作空间组织链路、用量及告警。
 
 首次部署先[初始化观测空库](sql/INSTALL.md)，再[配置采集与查询身份](../studio-contracts/docs/observability-access.md#身份和权限)，最后[构建与运行](#构建与运行)。已有数据库请先核对[链路索引](#链路分层读取)。
 

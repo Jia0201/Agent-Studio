@@ -334,6 +334,6 @@ final class SessionPermissions {
         request.set("input", arguments);
         if (custom) return node.customTool(request.put("name", name), transport);
         if (files.enabled()) request.put("fileAccess", true);
-        return files.receive(node.script(request, transport));
+        return files.receive(SandboxReply.forModel(node.script(request, transport)));
     }
 }

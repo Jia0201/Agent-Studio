@@ -52,14 +52,16 @@ The Apache Software Foundation (http://www.apache.org/).
 | BSD-3-Clause | TwelveMonkeys ImageIO WebP |
 | Bouncy Castle Licence | bcprov-jdk18on |
 | EPL-2.0 | AspectJ Weaver |
-| EPL-2.0 或 LGPL 2.1 | Logback Classic 1.5.32 |
+| EPL-2.0 或 LGPL 2.1 | Logback Classic 1.5.38 |
 | GPL v2 及 Universal FOSS Exception v1.0 | [MySQL Connector/J 9.3.0](https://repo.maven.apache.org/maven2/com/mysql/mysql-connector-j/9.3.0/mysql-connector-j-9.3.0.pom) |
 
 单独运行的数据库、对象存储、搜索引擎和其他服务适用各自发行版的许可。分发包含 MySQL 驱动的 JAR 或镜像前，应核对该版本例外条款的适用范围。
 
-#### 六个 Java 服务的统一清单
+#### 六个 Java 服务和可选会话探针
 
-[执行网关](studio-agent-java/distribution/java.tsv)记录 246 个第三方 JAR。[其余服务补充清单](studio-deploy/notices/java.tsv)再列 60 个。[服务对应表](studio-deploy/notices/services.tsv)按文件名列出五个 Spring Boot 应用使用的库，含项目自有模块。相同文件仅保留一份摘要和许可索引。独立模型网关库随平台打包，未另算一个可执行服务。
+[执行网关](studio-agent-java/distribution/java.tsv)记录 246 个第三方 JAR。[其余服务补充清单](studio-deploy/notices/java.tsv)再列 54 个。[服务对应表](studio-deploy/notices/services.tsv)按文件名列出五个 Spring Boot 应用使用的库，含项目自有模块。共 300 个第三方 JAR，其中 74 个由多个服务共用。相同文件仅保留一份摘要和许可索引。独立模型网关库随平台打包，未另算一个可执行服务。
+
+可选的[会话探针](studio-sandbox/session-worker/java.tsv)另有 16 个专用依赖版本。按[与网关的差异表](studio-sandbox/session-worker/gateway-delta.tsv)核对探针的实际运行库，保留它自己的声明包。六个服务与探针合并去重共 316 个第三方 JAR。
 
 [网关许可来源](studio-agent-java/distribution/sources.tsv)和[其他服务许可来源](studio-deploy/notices/sources.tsv)记录上游地址与随仓库文本的 SHA-256。文本统一使用 LF，部分去掉行尾空格。组件对应的 `Apache-2.0` 指向根目录 LICENSE，`jar:` 指向原始 JAR 内的条目，其余标识对应许可目录中的同名文本。多项引用列出保留的材料，使用条件以原始声明为准。
 
@@ -68,16 +70,9 @@ The Apache Software Foundation (http://www.apache.org/).
 
 #### 知识服务可执行 JAR
 
-2026-12-29 核对的 `studio-knowledge-java-0.1.0.jar` 样本在 `BOOT-INF/lib/` 中有 54 个 JAR。其中 1 个是本项目的 `studio-contracts`，52 个与本地 Maven 仓库对应文件逐字节一致，许可来自相应 POM 或父 POM。另 1 个是 Spring Boot 打包时加入的 `spring-boot-jarmode-tools` 4.0.4，已核对其清单和内置许可。外层的 Spring Boot Loader 类不计入嵌套 JAR 数量。
+知识服务的 `BOOT-INF/lib/` 包含项目内的 `studio-contracts` 和 54 个第三方 JAR。Spring Boot 打包时加入的 `spring-boot-jarmode-tools` 也在清单内。外层 Spring Boot Loader 不计入嵌套 JAR 数量。POI 通过 log4j-to-slf4j 接入 Logback。Unicode 数据声明与执行网关共用同一份材料。
 
-| 第三方组件声明 | 数量 | 许可文件核查结果 |
-|---|---:|---|
-| Apache-2.0 | 49 | 以下 13 个未找到独立 LICENSE 文件。SparseBitSet 1.3、annotations 13.0、itu 1.14.0、json-schema-validator 2.0.4、jspecify 1.0.0、kotlin-stdlib 与 jdk7、jdk8 变体 2.2.21、kotlin-stdlib-common 1.9.10、okhttp 4.12.0、okio 与 okio-jvm 3.6.0、snakeyaml 2.6 |
-| BSD-3-Clause | 1 | curvesapi 1.08 未找到独立 LICENSE 文件 |
-| EPL-2.0 或 LGPL 2.1 | 2 | logback-classic 和 logback-core 1.5.32 未找到独立 LICENSE 文件 |
-| MIT | 1 | slf4j-api 2.0.17 已含 `META-INF/LICENSE.txt` |
-
-上述 16 项已纳入统一索引。构建后用发布脚本生成随附材料，并按实际版本核对版权和署名。保留各包原有的 LICENSE、NOTICE 和 DEPENDENCIES。另需检查 OkHttp 的 `okhttp3/internal/publicsuffix/NOTICE` 标明的 [Public Suffix List](https://publicsuffix.org/list/) 数据许可，以及 json-schema-validator 的 `ucd/` 中的 [Unicode 数据](https://www.unicode.org/terms_of_use.html)和 RFC 资料。镜像还需独立核对 JRE 和系统库，[当前 Dockerfile](studio-knowledge-java/Dockerfile) 的运行阶段只从构建阶段复制可执行 JAR。
+独立构建单个服务时，使用[分发脚本](studio-deploy/RELEASE.md#分发-java-二进制)的 `--service studio-knowledge-java` 选项从本次构建生成声明。保留随包的 LICENSE、NOTICE 和 DEPENDENCIES 等文件。复核依赖时应同时查看发布脚本的材料索引，部分库在上游仓库单独提供许可文本。
 
 可在仓库根目录将下面的代码保存为 `output/check_knowledge_jar.py`，用 Python 3 运行并将待发布 JAR 的路径作为第一个参数。脚本列出实际包名及常见许可文件，便于逐版本比对。文件名检查不会验证条款内容或未随包提供的声明。
 
@@ -100,24 +95,30 @@ with zipfile.ZipFile(sys.argv[1]) as app:
 
 ### Web、移动端、契约和 Pi
 
-按 [Web](studio-web/pnpm-lock.yaml)、[移动端](studio-mobile/pnpm-lock.yaml)、[契约](studio-contracts/package-lock.json)、[Pi](studio-agent-java/pi-native/package-lock.json) 四个子项目安装的包元数据汇总。排除内部包后，直接运行依赖共 41 项，按名称和版本去重得到 35 项。此表不含开发依赖和传递依赖。
+按 [Web](studio-web/pnpm-lock.yaml)、[移动端](studio-mobile/pnpm-lock.yaml)、[契约](studio-contracts/package-lock.json)、[Pi](studio-agent-java/pi-native/package-lock.json) 四个子项目安装的包元数据汇总。排除内部包后，直接运行依赖共 43 项，按名称和版本去重得到 36 项。此表不含开发依赖和传递依赖。
 
 | 包元数据中的许可 | 包名及版本 |
 |---|---|
-| Apache-2.0 | `@a2ui/react@0.17.1`、`@a2ui/web_core@0.18.0`、`class-variance-authority@0.7.1`、`pdfjs-dist@5.6.205`、`tesseract.js-core@6.0.0`、`tesseract.js@6.0.1` |
+| Apache-2.0 | `@a2ui/react@0.17.1`、`@a2ui/web_core@0.18.0`、`class-variance-authority@0.7.1`、`pdfjs-dist@6.2.108`、`tesseract.js-core@6.0.0`、`tesseract.js@6.0.1` |
 | BSD-3-Clause | `@zip.js/zip.js@2.8.20` |
 | ISC | `lucide-react@1.43.0` |
-| MIT | `@codemirror/commands@6.11.1`、`@codemirror/lang-json@6.0.2`、`@codemirror/lang-markdown@6.5.2`、`@codemirror/lang-python@6.2.1`、`@codemirror/language@6.13.1`、`@codemirror/state@6.7.6`、`@codemirror/view@6.43.15`、`@earendil-works/pi-ai@1.10.0`、`@earendil-works/pi-coding-agent@1.10.0`、`@radix-ui/react-dialog@1.1.15`、`@radix-ui/react-popover@1.1.15`、`@radix-ui/react-slider@1.3.6`、`@radix-ui/react-slot@1.3.3`、`@radix-ui/react-tooltip@1.2.8`、`@tanstack/react-query@5.102.8`、`@tesseract.js-data/chi_sim@1.0.0`、`@tesseract.js-data/eng@1.0.0`、`clsx@2.1.1`、`react-dom@19.2.8`、`react-hook-form@7.87.0`、`react-markdown@10.1.0`、`react-router@8.5.4`、`react@19.2.8`、`remark-breaks@4.0.0`、`remark-gfm@4.0.1`、`tailwind-merge@3.6.0`、`zod@4.5.4` |
+| MIT | `@codemirror/commands@6.11.1`、`@codemirror/lang-json@6.0.2`、`@codemirror/lang-markdown@6.5.2`、`@codemirror/lang-python@6.2.1`、`@codemirror/language@6.13.1`、`@codemirror/state@6.7.6`、`@codemirror/view@6.43.15`、`@earendil-works/pi-ai@1.12.0`、`@earendil-works/pi-coding-agent@1.12.0`、`@radix-ui/react-dialog@1.1.15`、`@radix-ui/react-popover@1.1.15`、`@radix-ui/react-slider@1.3.6`、`@radix-ui/react-slot@1.3.3`、`@radix-ui/react-tooltip@1.2.8`、`@tanstack/react-query@5.102.8`、`@tesseract.js-data/chi_sim@1.0.0`、`@tesseract.js-data/eng@1.0.0`、`clsx@2.1.1`、`react-dom@19.2.8`、`react-hook-form@7.87.0`、`react-markdown@10.1.0`、`react-router@8.5.4`、`react@19.2.8`、`remark-breaks@4.0.0`、`remark-gfm@4.0.1`、`tailwind-merge@3.6.0`、`zod@3.25.76`、`zod@4.6.7` |
 
-[OCR 构建插件](studio-web/config/skill-ocr.ts)会将 Tesseract worker、核心 WebAssembly 脚本、简体中文与英语模型及部分许可文件复制到 `assets/skill-ocr-v1/`。请保留其中的 worker、核心及 zip.js 许可。两份 `@tesseract.js-data` 包的元数据标记为 MIT，发布前还需核对 [4.0.0_best_int 模型](https://github.com/naptha/tessdata)本身的来源与许可。
+Web 与 H5 的 A2UI 使用 Zod 3.25.76（© 2025 Colin McDonnell，[MIT](studio-contracts/patches/zod-LICENSE.txt)）。两端通过同一份[本地补丁](studio-contracts/patches/zod@3.25.76.patch)在数组或集合超过声明上限时提前结束解析。共享契约独立使用 Zod 4.6.7。
+
+[卡片构建插件](studio-contracts/typescript/a2ui-licenses.ts)在两个站点中分别生成 `dist/assets/a2ui-licenses.txt`，保留实际打包的卡片依赖版本、署名和许可原文。其他打包模块的许可见 `dist/assets/client-licenses.txt`。独立部署任一站点时，请随静态文件一同分发。
+
+Web 使用 PDF.js 6.2.108 兼容构建及对应 worker。构建中内嵌的 core-js 3.49.0 使用 MIT 许可。请同时保留 [PDF.js 兼容构建声明](studio-web/public/licenses/pdfjs-compat.txt)，构建后的路径为 `dist/licenses/pdfjs-compat.txt`。
+
+[OCR 构建插件](studio-web/config/skill-ocr.ts)会将 Tesseract worker、核心 WebAssembly 脚本、简体中文与英语模型及部分许可文件复制到 `assets/skill-ocr-v1/`。请保留其中的 worker、核心及 zip.js 许可。两份 `@tesseract.js-data` 包的元数据标记为 MIT，其中的[两份语言模型](https://github.com/naptha/tessdata/tree/806cd9adc8c6e8abc11c782db1818c990576bebc/4.0.0_best_int)与上游文件摘要一致。构建时核对压缩文件的 SHA-256，并随模型保留 `tessdata-LICENSE.txt`（Apache-2.0）。
 
 ### 沙箱程序和原生运行库
 
-[沙箱服务](studio-sandbox/pyproject.toml)在 Python 3.12 上使用 FastAPI 0.117.1、Pydantic 2.11.9（MIT）及 HTTPX 0.28.1、Uvicorn 0.37.0（BSD-3-Clause）。[uv.lock](studio-sandbox/uv.lock)记录该服务的解析结果。沙箱内执行用户程序的环境由 [Dockerfile.program](studio-sandbox/Dockerfile.program)另行组装。
+[沙箱服务](studio-sandbox/pyproject.toml)在 Python 3.12 上使用 FastAPI 0.170.3、Pydantic 2.11.9（MIT）及 HTTPX 0.28.1、Uvicorn 0.37.0（BSD-3-Clause）。[uv.lock](studio-sandbox/uv.lock)记录该服务的解析结果。沙箱内执行用户程序的环境由 [Dockerfile.program](studio-sandbox/Dockerfile.program)另行组装。
 
-- [Python 执行环境](studio-sandbox/guest-launcher/requirements.txt)固定了 15 个直接依赖。[PyMuPDF 1.26.7](https://pypi.org/project/pymupdf/1.26.7/)提供 AGPL-3.0 和商业许可选项。分发或提供此环境前应确认所选授权及其条件，并核对 OpenCV、NumPy、SciPy 等 wheel 内的原生库。
-- Node.js 执行环境另装 `exceljs@4.4.0`、`csv-parse@6.1.0`、`docx@9.5.1` 和 `pdf-lib@1.17.1`。这一步独立于上述四个子项目的锁文件。
-- Shell、Python、Node.js 和 Java 环境从基础镜像或离线目录复制系统库、dash、GNU coreutils、解释器或 JDK。构建脚本没有整体复制基础镜像的 `/usr/share/doc`，需按实际镜像内容补齐版权声明、许可和适用的源码获取说明。
+- [Python 执行环境](studio-sandbox/guest-launcher/requirements.txt)的 14 个直接依赖和传递依赖使用[哈希锁](studio-sandbox/guest-launcher/requirements.lock)。默认镜像不再打包 PyMuPDF。PDF 提取和生成使用 pdfplumber、ReportLab。需核对各 wheel 随附的原生组件许可。
+- Node.js 执行环境使用[独立清单](studio-sandbox/guest-launcher/package.json)和[锁文件](studio-sandbox/guest-launcher/package-lock.json)。镜像保留 Node.js 与已安装包的许可文件，另附 ExcelJS 传递依赖 saxes 5.0.1 的 [ISC 许可](studio-sandbox/guest-launcher/saxes-LICENSE.txt)。沙箱 Java 程序的库独立于六个服务，按[构件摘要](studio-sandbox/guest-launcher/java-libraries.sha256)核对，许可材料见[程序镜像说明](studio-sandbox/guest-launcher/IMAGES.md)。
+- [程序镜像](studio-sandbox/guest-launcher/IMAGES.md)附带 Go 启动器的工具链、包清单和许可，Debian 版权材料及各语言特有组件记录。节点服务镜像另含 uv 0.12.10 和 Docker CLI 27.5.1。镜像分发前逐项核对基础镜像、工具链、dash、coreutils、解释器、原生库、JDK 和第三方包的许可与适用的源码获取说明。
 
 ## 测试素材
 

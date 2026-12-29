@@ -4,10 +4,12 @@ import static io.agentstudio.agent.runtime.gateway.SessionNode.JSON;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.agentstudio.agent.runtime.spi.RuntimeKind;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -19,6 +21,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.io.TempDir;
 
 /** The real restricted Node worker, with a synthetic model callback and no network. */
 @EnabledIfEnvironmentVariable(named = "STUDIO_TEST_PI_SDK_DIR", matches = ".+")
@@ -69,6 +72,35 @@ final class PiNativeWorkerTest {
     }
 
     private static long deadline() { return System.nanoTime() + TimeUnit.SECONDS.toNanos(30); }
+
+    @Test void checkpointCompatibilityDoesNotAllowAnOutdatedSdk(@TempDir Path oldSdk) throws Exception {
+        assertEquals("pi-coding-agent-1.10.0", RuntimeKind.NATIVE_PI);
+        var pkg = oldSdk.resolve("node_modules/@earendil-works/pi-coding-agent/package.json");
+        Files.createDirectories(pkg.getParent());
+        Files.writeString(pkg, "{\"version\":\"1.10.0\"}");
+        Files.copy(sdk.resolve("worker.mjs"), oldSdk.resolve("worker.mjs"));
+        var env = Map.of("STUDIO_PI_NODE", System.getenv("STUDIO_TEST_PI_NODE"),
+                "STUDIO_PI_SDK_DIR", oldSdk.toRealPath().toString());
+        assertThrows(IllegalArgumentException.class, () -> PiNativeWorker.configured(env, this::launch));
+        assertTrue(launches.isEmpty());
+    }
+
+    @Test void missingSdkModulesNeverMakePiAvailable(@TempDir Path incomplete) throws Exception {
+        var pkg = Path.of("node_modules", "@earendil-works", "pi-coding-agent", "package.json");
+        Files.createDirectories(incomplete.resolve(pkg).getParent());
+        for (var file : List.of(pkg, Path.of("worker.mjs"), Path.of("session.mjs")))
+            Files.copy(sdk.resolve(file), incomplete.resolve(file));
+        var env = Map.of("STUDIO_PI_NODE", System.getenv("STUDIO_TEST_PI_NODE"),
+                "STUDIO_PI_SDK_DIR", incomplete.toRealPath().toString());
+        var node = new SessionNode(Map.of(), "127.0.0.1");
+        try (var engine = new IsolatedRuntimeEngine(RuntimeKind.PI,
+                node, null, PiNativeWorker.configured(env, this::launch), true)) {
+            standby().awaitReleased();
+            standby().awaitReleased();
+            assertFalse(engine.isAvailable());
+            assertTrue(launches.isEmpty());
+        }
+    }
 
     @Test void eachStandbyIsClaimedOnceAndCleanupSurvivesCallbackFailure() throws Exception {
         var pi = configured();

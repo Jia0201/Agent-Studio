@@ -12,6 +12,7 @@ import io.agentstudio.platform.context.WorkspacePrincipal;
 import io.agentstudio.platform.fixtures.ProjectionFixture;
 import io.agentstudio.platform.persistence.ConfigurationStore;
 import io.agentstudio.platform.persistence.Jdbc;
+import io.agentstudio.platform.resources.InternalSkillAccess;
 import io.agentstudio.platform.resources.SkillScripts;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -102,6 +103,36 @@ class NativeToolTurnsTest {
                 .addObject().put("name", "private.csv").put("id", UUID.randomUUID().toString());
         turn.putObject("scriptContext").put("grantId", GRANT).put("mode", "confirm");
         return turn;
+    }
+
+    @Test
+    void busyProgramRetainsTheApprovedStepButCannotDuplicateOrReplayAnUnknownAttempt() throws Exception {
+        var turn = turn();
+        turn.withObject("/scriptContext").put("stepLimit", 6);
+        var grant = new NativeToolTurns.Grant(OWNER, link(), "turn", "root", turn);
+        var ok = JSON.createObjectNode().put("output", "ok");
+        var first = grant.request("first");
+        assertEquals(ok, grant.program(first, "print(1)", req -> ok));
+        assertEquals(GRANT, first.get("operationId").textValue());
+        var second = grant.request("second");
+        rejected("SKILL_EXECUTION_BUSY", () -> grant.program(second, "print(2)", req -> {
+            req.put("approvalId", "approval");
+            throw new InternalSkillAccess.Busy();
+        }));
+        rejected("IDEMPOTENCY_CONFLICT", () -> grant.program(grant.request("other"), "print(3)", req -> fail()));
+        assertEquals(ok, grant.program(grant.request("retry"), "print(2)", req -> {
+            assertEquals("second", req.get("operationId").textValue());
+            assertEquals("approval", req.get("approvalId").textValue());
+            assertEquals(2, req.get("step").intValue());
+            rejected("NATIVE_TOOL_DUPLICATE", () -> grant.program(grant.request("concurrent"), "print(2)", duplicate -> fail()));
+            return ok;
+        }));
+        rejected("PYTHON_EXECUTION_UNKNOWN", () -> grant.program(grant.request("third"), "print(3)", req -> {
+            assertEquals(3, req.get("step").intValue());
+            assertFalse(req.has("approvalId"));
+            throw new ConfigurationStore.Failure(502, "PYTHON_EXECUTION_UNKNOWN");
+        }));
+        rejected("NATIVE_TOOL_DUPLICATE", () -> grant.program(grant.request("fourth"), "print(3)", req -> fail()));
     }
 
     @Test

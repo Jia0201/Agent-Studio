@@ -187,6 +187,10 @@ public final class RuntimeRegistry implements AutoCloseable {
     private long publicCheckedAt;
 
     private synchronized boolean publicReady(RuntimeKind kind) {
+        // The local Pi handshake is an in-memory snapshot. Caching it can hide both
+        // initial SDK readiness and a failed replacement for the full probe interval.
+        if (kind == RuntimeKind.PI && engines.get(kind) instanceof IsolatedRuntimeEngine local
+                && RuntimeKind.NATIVE_PI.equals(local.engineId())) return local.isAvailable();
         // Avoid letting repeated unauthenticated catalogue reads trigger a stream of health probes.
         long now = System.nanoTime();
         if (publicAvailability.isEmpty() || now - publicCheckedAt >= java.util.concurrent.TimeUnit.SECONDS.toNanos(5)) {
@@ -263,7 +267,7 @@ public final class RuntimeRegistry implements AutoCloseable {
             boolean sdkPi = "pi".equals(id) && RuntimeKind.NATIVE_PI.equals(engineId(RuntimeKind.PI));
             if (sdkPi) {
                 entry.put("engineId", RuntimeKind.NATIVE_PI).put("displayName", "Pi Coding Agent")
-                        .put("version", "1.10.0").put("upstreamUrl", "https://github.com/earendil-works/pi");
+                        .put("version", RuntimeKind.PI_SDK_VERSION).put("upstreamUrl", "https://github.com/earendil-works/pi");
             }
             if (durable() && entry.path("available").asBoolean()) {
                 supported.add("durable-history");

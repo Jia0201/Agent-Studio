@@ -4,8 +4,9 @@ import { lstatSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const version = '1.10.0';
-const engine = 'pi-coding-agent-' + version;
+const version = '1.12.0';
+// This ID is persisted in v1 checkpoints. Keep it stable across compatible SDK upgrades.
+const engine = 'pi-coding-agent-1.10.0';
 
 function installedEntry(name) {
   const root = new URL('./node_modules/' + name + '/', import.meta.url);
@@ -19,7 +20,7 @@ function installedEntry(name) {
   return entry;
 }
 
-// Pi 1.10.0 ships a bundled build of the same SDK. Select the module before accepting
+// Pi 1.12.0 ships a bundled build of the same SDK. Select the module before accepting
 // input. Only an absent bundle permits the regular entry, never a failed import or turn.
 function codingEntry() {
   const entry = installedEntry('@earendil-works/pi-coding-agent');

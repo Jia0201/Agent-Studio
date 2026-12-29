@@ -83,9 +83,13 @@ describe('MCP management interaction state using controlled DOM fixtures',()=>{
    });
   }
   async function choose(label:string,value:string){
-   await flush(()=>host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!.click());
-   const option=[...document.querySelectorAll<HTMLButtonElement>('[role=option]')].find(el=>el.textContent===value);
+   const trigger=host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+   await flush(()=>trigger.click());
+   const list=document.querySelector(`[role=listbox][aria-label="${label}选项"]`)!;
+   const option=[...list.querySelectorAll<HTMLButtonElement>('[role=option]')].find(el=>el.textContent===value);
    await flush(()=>option!.click());
+   // Radix restores focus asynchronously. Opening the next menu too soon closes it again.
+   await vi.waitFor(()=>expect(document.activeElement).toBe(trigger));
   }
   await mount();
   await enterDebug();

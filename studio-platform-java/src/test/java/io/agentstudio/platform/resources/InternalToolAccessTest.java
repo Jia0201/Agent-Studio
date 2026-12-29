@@ -116,6 +116,30 @@ class InternalToolAccessTest {
         assertEquals(config, tools.version(actor, id, version).get("configuration"));
     }
 
+    @Test void onlyConfirmedNonExecutionCanReopenTheExactPublishedToolRequest() throws Exception {
+        var fixture = runtime.fixture;
+        bind(new ToolWorkspace(fixture.resources), null);
+        ToolTestSandbox.install(fixture.resources, fixture.actor, spec -> {
+            jobs.add(spec);
+            if (jobs.size() == 1) throw new SkillExecution.AtCapacity();
+            if (jobs.size() == 3) throw new java.io.IOException();
+            return "{\"answer\":42}";
+        });
+        var busy = assertThrows(Failure.class, () -> access.execute(request));
+        assertEquals(503, busy.status);
+        assertEquals("TOOL_SANDBOX_BUSY", busy.getMessage());
+        var changed = request.deepCopy();
+        changed.withObject("/input").put("order", 7);
+        assertEquals("IDEMPOTENCY_CONFLICT", assertThrows(Failure.class, () -> access.execute(changed)).getMessage());
+        assertEquals(1, jobs.size());
+        assertEquals(access.execute(request), access.execute(request));
+        assertEquals(2, jobs.size());
+        request.put("operationId", id());
+        assertEquals("TOOL_RESULT_UNKNOWN", assertThrows(Failure.class, () -> access.execute(request)).getMessage());
+        assertEquals("TOOL_EXECUTION_UNKNOWN", assertThrows(Failure.class, () -> access.execute(request)).getMessage());
+        assertEquals(3, jobs.size());
+    }
+
     @Test void onlyTheGatewayCredentialCanSubmitAPublishedCall() throws Exception {
         bind(new ToolWorkspace(runtime.fixture.resources), null);
         String token = id();

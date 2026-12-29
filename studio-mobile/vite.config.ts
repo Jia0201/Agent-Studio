@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, loadEnv, normalizePath, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import { a2uiLicenses } from '../studio-contracts/typescript/a2ui-licenses.ts';
 import { entryHeaders } from './src/lib/entry-headers.ts';
 import { allowedParentOrigins } from './src/lib/protocol.ts';
 
@@ -69,7 +70,7 @@ export default defineConfig(({ mode, command }) => {
         ...(command === 'serve' ? { '@agent-studio/contracts': contractsDir } : {}),
       },
     },
-    plugins: [contractDependencies, react(), policy],
+    plugins: [contractDependencies, react(), policy, a2uiLicenses],
     server: {
       fs: { allow: [rootDir, contractsDir] },
       host: '127.0.0.1',

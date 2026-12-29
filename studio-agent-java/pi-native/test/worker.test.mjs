@@ -94,7 +94,7 @@ test('an installation without the bundle uses the public SDK and shares checkpoi
       const pkg = join(sdk, 'node_modules', name);
       await mkdir(join(pkg, 'dist'), { recursive: true });
       await writeFile(join(pkg, 'package.json'), JSON.stringify({
-        name, type: 'module', version: '1.10.0', exports: './dist/index.js',
+        name, type: 'module', version: '1.12.0', exports: './dist/index.js',
       }));
       await writeFile(join(pkg, 'dist/index.js'), 'export * from ' + JSON.stringify(import.meta.resolve(name)) + ';');
     }

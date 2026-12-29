@@ -222,6 +222,14 @@ test('approved node payload requires frozen files, deny network and the correct 
   }
 });
 
+test('a non-start receipt must name the execution and nothing else', () => {
+  const receipt = {executionId: approved.executionId, error: 'SANDBOX_AT_CAPACITY'};
+  skills.check(receipt, true, 'atCapacity');
+  for (const change of [{executionId: null}, {error: 'UNKNOWN'}, {stdout: 'partial'}, {executionId: 'invalid'}]) {
+    skills.check({...receipt, ...change}, false, 'atCapacity');
+  }
+});
+
 test('only successful stdout crosses the script node boundary', () => {
   skills.check(succeeded, true, 'succeeded');
   assert.equal(succeeded.stdout, response.output);

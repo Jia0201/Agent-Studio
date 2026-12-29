@@ -1,13 +1,7 @@
-import {getDocument, GlobalWorkerOptions} from 'pdfjs-dist';
-import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-
-GlobalWorkerOptions.workerSrc = pdfWorker;
+import {openPdf} from '@/shared/lib/pdf';
 
 export async function pdfText(file: File) {
-  const task = getDocument({
-    data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false, useWasm: false,
-    useWorkerFetch: false, maxImageSize: 12_000_000, stopAtErrors: true, verbosity: 0,
-  });
+  const task = openPdf(await file.arrayBuffer(), {maxImageSize: 12_000_000, stopAtErrors: true});
   const timer = setTimeout(() => void task.destroy(), 120000);
   try {
     const doc = await task.promise;

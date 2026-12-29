@@ -58,7 +58,7 @@ class IsolatedPythonTest {
     private boolean failFirst;
     private final List<JsonNode> steps = new CopyOnWriteArrayList<>();
     private final List<String> prompts = new CopyOnWriteArrayList<>();
-    private volatile boolean loseResponse;
+    private volatile boolean loseResponse, atCapacity;
     private volatile boolean useTool = true;
     private HttpServer upstream;
     private MultiRuntimeHttpServer gateway;
@@ -405,6 +405,20 @@ class IsolatedPythonTest {
     }
 
     @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void confirmedBusyIsNotAnUnknownWriteAndDoesNotReplay(boolean execution) throws Exception {
+        start(RuntimeKind.GOOGLE_ADK, execution);
+        atCapacity = true;
+        var request = JSON.createObjectNode().put("message", "analyze");
+        request.set("scriptContext", grant(id, "full"));
+        post(OWNER, false, request, 202);
+        await(id, "session.run_finished");
+        assertTrue(await(id, "tool.result").payload().path("isError").asBoolean());
+        assertEquals(1, attempts.get());
+        assertEquals(List.of(true, false), offered);
+    }
+
+    @ParameterizedTest
     @CsvSource({"AGENTSCOPE,true", "PI,true", "GOOGLE_ADK,true", "AGENTSCOPE,false", "PI,false", "GOOGLE_ADK,false"})
     void sequentialCallsHaveFreshApprovalsAndErrorsReachTheNextStep(RuntimeKind kind, boolean execution) throws Exception {
         scripts = 2;
@@ -481,7 +495,10 @@ class IsolatedPythonTest {
                 received = body;
                 steps.add(body);
                 if (!("Bearer " + script).equals(auth)) errors.add("wrong script identity");
-                if (loseResponse) {
+                if (atCapacity) {
+                    status = 503;
+                    response.put("error", "SKILL_EXECUTION_BUSY");
+                } else if (loseResponse) {
                     status = 503;
                     exchange.getResponseHeaders().set("Retry-After", "0");
                 } else {

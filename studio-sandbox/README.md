@@ -21,7 +21,9 @@
 - 不挂载 Docker Socket、数据库、平台配置或其他用户目录。只读挂载本任务的冻结包。broker 使用 Docker 引擎的权限只允许存在于隔离执行节点，不授予 API／Agent Runtime 或上传脚本。
 - stdout/stderr 有界并保存私有结果对象；脚本通过 `studio_egress.save_artifact(name, bytes)` 显式上传产物。平台按本次执行验证、每文件 1 MiB、至多 8 个/合计 2 MiB，不扫描或挂载宿主输出目录。
 
-## 受控联网
+## 旧版控制面的受控联网
+
+本节只适用于旧版动态授权接口。Java 平台使用 [approved-executions](../studio-contracts/docs/skill-sandbox-execute-v1.md)，固定 Skill、自主编程与代码工具都只接受禁网策略。
 
 所有脚本容器始终 `--network=none`，不能通过 `requests`、`urllib`、自建 socket、修改代理变量绕过网络隔离。
 
@@ -43,7 +45,7 @@ print(result["body"].decode())
 
 以下 Fastify、Drizzle、MySQL 和 MinIO 路径来自旧平台。仅作接口迁移参考，不能据此判断当前 Java 控制面已经提供这些接口。
 
-broker 接受 `POST /internal/sandbox/execute`：服务间 Bearer 身份 + `{executionId, grantToken}`。动态 grant 是密文传输数据，不记日志、不传给脚本。
+broker 接受 `POST /internal/sandbox/execute`：服务间 Bearer 身份 + `{executionId, grantToken}`。启用脚本且显式配置旧版控制面地址后才可调用。生产回调使用 HTTPS，开发和测试环境仅允许回环地址使用 HTTP。grant 不记日志、不传给脚本。
 
 控制面入口 `apps/api/agents/sandbox.ts`，正式仓库 `packages/domain/agent-sandbox-repository.ts`，数据库迁移 `0017_agent_sandbox`：
 
@@ -64,7 +66,7 @@ API 进程通过环境变量 `SKILL_SANDBOX_URL`、`SKILL_SANDBOX_AUTH_KEY` 指�
 
 ## 开发验证
 
-在独立沙箱工程中执行本地测试。生产镜像使用同一份锁文件。
+在仓库中执行本地测试，保留同级的 `studio-contracts/fixtures` 与根目录 LICENSE。生产镜像使用同一份锁文件。
 
 ```sh
 cd studio-sandbox
@@ -72,7 +74,7 @@ uv sync --frozen
 uv run --frozen pytest -q
 ```
 
-这些测试使用固定假输入和受控传输，验证安全策略，不会启动 Docker 或请求真实厂商。只有 Linux 节点实际验证 runsc、断网、超时杀进程、限额、跨任务隔离和重启未知语义后，才能标部署 PASS。
+未设置 `STUDIO_CHECK_*` 镜像变量时，测试使用合成输入和受控传输，验证安全策略，不会启动 Docker 或请求真实厂商。只有 Linux 节点实际验证 runsc、断网、超时杀进程、限额、跨任务隔离和重启未知语义后，才能标部署 PASS。
 
 ## 官方运行依据
 

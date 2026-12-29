@@ -14,7 +14,7 @@
     "start": "node --experimental-strip-types server.mjs",
     "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.node.json --noEmit",
     "build": "pnpm typecheck && vite build",
-    "test": "vite build && vitest run",
+    "test": "node ../studio-contracts/test/a2ui-zod-guard.mjs && vite build && vitest run",
     "test:browser": "node tests/browser-disabled.mjs",
     "clean": "rm -rf dist"
   },
@@ -25,7 +25,8 @@
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "react-markdown": "10.1.0",
-    "remark-gfm": "4.0.1"
+    "remark-gfm": "4.0.1",
+    "zod": "3.25.76"
   },
   "devDependencies": {
     "@playwright/test": "1.63.0",
@@ -34,7 +35,12 @@
     "@types/react-dom": "19.2.7",
     "@vitejs/plugin-react": "6.1.1",
     "typescript": "5.9.3",
-    "vite": "8.2.2",
-    "vitest": "5.0.0"
+    "vite": "8.3.7",
+    "vitest": "5.0.3"
+  },
+  "pnpm": {
+    "patchedDependencies": {
+      "zod@3.25.76": "../studio-contracts/patches/zod@3.25.76.patch"
+    }
   }
 }

@@ -9,7 +9,7 @@ import secrets
 import sys
 from types import SimpleNamespace
 
-from .executor import GVisorExecutor
+from .executor import ContainerAttempt, GVisorExecutor
 from .gateway import SandboxRejected
 
 VERSION = "session-probe/v1"
@@ -120,23 +120,14 @@ async def _probe(engine, image, runtime):
     name = "studio-session-probe-" + secrets.token_hex(16)
     args = engine.isolated_create_arguments(name, nofile=JAVA_NOFILE) + [
         "--no-healthcheck", "--entrypoint=" + JAVA, "-i", image, *COMMAND]
-    # 创建命令超时或返回值损坏时仍以本次独占的随机名称清理，不采信无效返回值。
-    target = name
+    attempt = ContainerAttempt(engine)
     try:
-        container_id = await engine.command(*args)
-        if not re.fullmatch("[a-f0-9]{64}", container_id):
-            raise SandboxRejected("SANDBOX_CONTAINER_ID_INVALID")
-        target = container_id
+        container_id = await attempt.create(args)
         raw = await engine.command("inspect", container_id, "--format", "{{json .}}")
         _check_container(raw, container_id, image)
         _check_reply(await _exchange(engine, container_id, request), runtime, slot, nonce)
     finally:
-        try:
-            removed = await engine.command("rm", "--force", target)
-        except Exception:
-            raise SandboxRejected("SANDBOX_CLEANUP_FAILED") from None
-        if removed != target:
-            raise SandboxRejected("SANDBOX_CLEANUP_FAILED")
+        await attempt.cleanup()
 
 
 async def run():

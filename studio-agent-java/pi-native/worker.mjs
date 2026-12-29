@@ -33,6 +33,9 @@ async function send(value, limit) {
 }
 
 try {
+  // Match package.json even when the SDK was installed without checking npm engines.
+  const [major, minor] = process.versions.node.split('.').map(Number);
+  assert(major === 24 && minor >= 18 && !process.versions.node.includes('-'));
   // Require a private empty home from PiNativeWorker. No SDK discovery, credentials or network.
   assert(process.permission && !['fs.read', 'fs.write', 'child', 'worker', 'addons']
     .some(scope => process.permission.has(scope)));

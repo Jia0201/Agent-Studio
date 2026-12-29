@@ -31,11 +31,9 @@ function OriginalPages({path, pdf, start}:{path:string; pdf:boolean; start:numbe
         catch {setText(new TextDecoder('gb18030').decode(data));}
         return;
       }
-      const [lib,worker] = await Promise.all([import('pdfjs-dist'),import('pdfjs-dist/build/pdf.worker.min.mjs?url')]);
+      const {openPdf} = await import('@/shared/lib/pdf');
       if (signal.aborted) return;
-      lib.GlobalWorkerOptions.workerSrc = worker.default;
-      const task = lib.getDocument({data:new Uint8Array(bytes),isEvalSupported:false,useWasm:false,
-        useWorkerFetch:false,maxImageSize:24_000_000,verbosity:0});
+      const task = openPdf(bytes,{maxImageSize:24_000_000});
       destroy = () => void task.destroy();
       const file = await task.promise;
       if (signal.aborted) return;

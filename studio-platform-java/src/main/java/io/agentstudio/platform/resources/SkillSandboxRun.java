@@ -90,6 +90,7 @@ final class SkillSandboxRun {
                     || !SkillPackagesApi.packageHash(grant.skill().path("files"))
                             .equals(saved.path("packageHash").textValue()))
                 throw fail(409, "SKILL_RESOURCE_HASH_MISMATCH");
+            if (digest != null && prior.notStarted()) return null;
             return response(key, saved, execution.output(prior));
         });
     }

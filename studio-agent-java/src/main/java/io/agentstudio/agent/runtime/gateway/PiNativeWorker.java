@@ -42,6 +42,14 @@ final class PiNativeWorker implements AutoCloseable {
     private boolean replacedIdle;
     private boolean closed;
 
+    // Publish only the latest launch. A normal refill must not make a healthy SDK flap
+    // while a previous process is serving a turn. Never retain the worker or its stream.
+    private record SdkHealth(boolean previous, CompletableFuture<Boolean> handshake) {
+        static final SdkHealth DOWN = new SdkHealth(false, CompletableFuture.completedFuture(false));
+        boolean ready() { return handshake.getNow(previous); }
+    }
+    private volatile SdkHealth health = SdkHealth.DOWN;
+
     static PiNativeWorker configured(Map<String,String> env) {
         return configured(env, ProcessBuilder::start);
     }
@@ -60,7 +68,7 @@ final class PiNativeWorker implements AutoCloseable {
                     || !Files.isRegularFile(directory.resolve("worker.mjs"))) throw new IOException();
             var installed = directory.resolve("node_modules/@earendil-works/pi-coding-agent/package.json");
             String version = JSON.readTree(installed.toFile()).path("version").textValue();
-            if (!RuntimeKind.NATIVE_PI.equals("pi-coding-agent-" + version)) throw new IOException();
+            if (!RuntimeKind.PI_SDK_VERSION.equals(version)) throw new IOException();
             return new PiNativeWorker(executable.toRealPath(), directory.toRealPath(), launcher, startupMillis);
         } catch (Exception invalid) {
             throw new IllegalArgumentException("PI_SDK_CONFIGURATION_INVALID");
@@ -77,6 +85,25 @@ final class PiNativeWorker implements AutoCloseable {
     private static final org.slf4j.Logger LOG =
             org.slf4j.LoggerFactory.getLogger(PiNativeWorker.class);
 
+    boolean isReady() { return health.ready(); }
+
+    // Only an authenticated chat may wait for the startup watchdog or retry a failed
+    // prewarm. Concurrent callers share the same handshake and never claim the worker.
+    boolean awaitAvailable() throws InterruptedException {
+        SdkHealth current;
+        synchronized (this) {
+            if (closed) return false;
+            if (isReady()) return true;
+            if (standby == null && active.isEmpty()) prewarm();
+            current = health;
+        }
+        try {
+            return current.handshake.get() && isReady();
+        } catch (ExecutionException failed) {
+            return false;
+        }
+    }
+
     // Process.start returns before the SDK import. At most one extra Node process is idle.
     synchronized void prewarm() {
         if (closed || standby != null) return;
@@ -84,7 +111,7 @@ final class PiNativeWorker implements AutoCloseable {
             standby = launch(true);
             standby.process.onExit().thenAccept(this::discardDeadStandby);
         } catch (IOException unavailable) {
-            // A future turn can still cold-start. No request data was written.
+            health = SdkHealth.DOWN;
             LOG.warn("PI_PREWARM_UNAVAILABLE");
         }
     }
@@ -93,6 +120,7 @@ final class PiNativeWorker implements AutoCloseable {
         if (standby != null && standby.process == child) {
             Worker unused = standby;
             standby = null;
+            health = SdkHealth.DOWN;
             unused.discard();
             // Recover a lost, unused worker once. A broken SDK must not cause a restart loop.
             if (!closed && !replacedIdle) {
@@ -107,6 +135,7 @@ final class PiNativeWorker implements AutoCloseable {
         Worker worker = standby;
         standby = null;
         if (worker != null && !worker.process.isAlive()) {
+            health = SdkHealth.DOWN;
             worker.discard();
             worker = null;
         }
@@ -128,6 +157,7 @@ final class PiNativeWorker implements AutoCloseable {
         synchronized (this) {
             if (closed) return;
             closed = true;
+            health = SdkHealth.DOWN;
             refill.shutdownNow();
             running = Set.copyOf(active);
             unused = standby;
@@ -232,8 +262,10 @@ final class PiNativeWorker implements AutoCloseable {
             long launchedAt = System.nanoTime();
             worker = new Worker(launcher.start(command), home, prewarmed, launchedAt);
             worker.watchStartup(startupMillis);
+            health = new SdkHealth(isReady(), worker.ready.handle((in, failure) -> failure == null));
             return worker;
         } catch (IOException | RuntimeException | Error failure) {
+            health = SdkHealth.DOWN;
             if (worker == null) cleanup(home);
             else worker.discard();
             throw failure;

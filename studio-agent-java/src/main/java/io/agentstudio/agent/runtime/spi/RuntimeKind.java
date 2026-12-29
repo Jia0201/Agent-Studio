@@ -30,6 +30,8 @@ public enum RuntimeKind {
             "Apache-2.0",
             List.of("llm-agent", "runner", "base-llm", "skills", "mcp", "streaming", "cancel"));
 
+    public static final String PI_SDK_VERSION = "1.12.0";
+    // Persisted session and replay identifier. Compatible SDK updates do not change this key.
     public static final String NATIVE_PI = "pi-coding-agent-1.10.0";
     private final String id;
     private final String engineId;

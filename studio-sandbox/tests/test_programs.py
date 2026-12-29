@@ -138,7 +138,18 @@ console.log(fs.readFileSync('temporary.txt','utf8'), fs.readdirSync('scripts').l
     assert await docker_run(a, "main.sh", "test ! -f temporary.txt && echo private", "9"*64) == ("private", [])
     if os.getenv("STUDIO_CHECK_PYTHON"):
         assert await docker_run(os.environ["STUDIO_CHECK_PYTHON"], "main.py", """
-import pandas,numpy,scipy,matplotlib,openpyxl,xlsxwriter,docx,pymupdf,pdfplumber,reportlab,PIL,cv2,importlib.util
+import pandas,numpy,scipy,matplotlib,openpyxl,xlsxwriter,docx,pdfplumber,reportlab,PIL,cv2,importlib.util
+from io import BytesIO
+from reportlab.pdfgen.canvas import Canvas
+assert importlib.util.find_spec('pymupdf') is None
+assert importlib.util.find_spec('fitz') is None
+pdf = BytesIO()
+writer = Canvas(pdf)
+writer.drawString(30, 30, "sandbox")
+writer.save()
+pdf.seek(0)
+with pdfplumber.open(pdf) as doc:
+    assert doc.pages[0].extract_text().strip() == "sandbox"
 assert importlib.util.find_spec('pip') is None
 assert importlib.util.find_spec('ensurepip') is None
 print(open('temporary.txt').read())

@@ -2,20 +2,20 @@ file	sha256	source
 animal-sniffer.txt	3d513d148a633b667a28e90fbb402908567bbeb8492c270ddccf6242113eb9cb	https://raw.githubusercontent.com/mojohaus/animal-sniffer/animal-sniffer-1.24/LICENSE
 anthropic.txt	f8508be03f7b370f84fb8411b78cc36b5addaa185628d91b6ca09888d0487798	https://raw.githubusercontent.com/anthropics/anthropic-sdk-java/v2.65.0/LICENSE
 api-common.txt	20fa4d79970d22a3456e01507a23a599bec4131e7b6118ca47bdeb96894c70e0	https://raw.githubusercontent.com/googleapis/api-common-java/main/LICENSE
-bc-181.txt	7c20547eca5a50aca23852d5b0eb30de23ded9a04110b2ec355a9543d88aacc8	https://raw.githubusercontent.com/bcgit/bc-java/r1rv81/LICENSE.md
-bc-182.txt	7c20547eca5a50aca23852d5b0eb30de23ded9a04110b2ec355a9543d88aacc8	https://raw.githubusercontent.com/bcgit/bc-java/r1rv82/LICENSE.md
+bc-187.txt	0e01f1549c9022f406392ac2947d32223b7c2e977d21ea2f8c182fdeb4dae5fd	https://raw.githubusercontent.com/bcgit/bc-java/r1rv87/LICENSE.md
 checker.txt	e90eaa08dea089df10f2bf7f9dba63a5f6237c01562c4741e2e86773e78582d5	https://raw.githubusercontent.com/typetools/checker-framework/master/checker-qual/LICENSE.txt
 data-uri-to-buffer.txt	819021ebdb731965692b2f38206ed1c96a956469827173dc668a1c6ba3e97097	https://raw.githubusercontent.com/TooTallNate/proxy-agents/main/packages/data-uri-to-buffer/LICENSE
 epl-2.txt	61616a4066701bc7888ad910de1633dbc55eb4d4d30d930feef55afb9492e33c	https://raw.githubusercontent.com/spdx/license-list-data/main/text/EPL-2.0.txt
 gax.txt	9ad41d45776ff1e7646c27d3d8fb09bae3b0f8e485deb5f1afd964c48b1ab18d	https://raw.githubusercontent.com/googleapis/sdk-platform-java/main/gax-java/LICENSE
 google-auth.txt	89e0454651f68a5616ce0cfd251f75460a5ba81b8b621848f69fdf32cec7f48a	https://raw.githubusercontent.com/googleapis/google-auth-library-java/v1.42.1/LICENSE
+icu.txt	68f5b9f5ea36881a0942ba02f558e9e1faf76cc09cb165ad801744c61b738844	https://raw.githubusercontent.com/unicode-org/icu/release-72-1/icu4c/LICENSE#L1-L46
 java-websocket.txt	6743a0dfd0856be8a92aad8932585f82b5091703657bc21ae784120afb8b4426	https://raw.githubusercontent.com/TooTallNate/Java-WebSocket/v1.6.0/LICENSE
 jedis.txt	bce18846018d0abb9b4c9a3751755d36ae87de2f23872b8124a83321a86ed58f	https://raw.githubusercontent.com/redis/jedis/master/LICENSE
-json.txt	83234710f4ba5839c9b945e0980ba9b314339bdf85d0800cb04f9416f70fa892	https://repo.maven.apache.org/maven2/org/json/json/20251224/json-20251224-sources.jar (org/json/JSONException.java)
+json.txt	83234710f4ba5839c9b945e0980ba9b314339bdf85d0800cb04f9416f70fa892	https://repo.maven.apache.org/maven2/org/json/json/20261213/json-20261213-sources.jar (org/json/JSONException.java)
 jtokkit.txt	1591448c197de536ece69aa858d63044f148ba73f14e96e981c46753a9d8ba71	https://raw.githubusercontent.com/knuddelsgmbh/jtokkit/1.1.0/LICENSE
 mcp-core.txt	9a80c1d1368d819f05ef22070c942847c53f44935dd17ce2945cfdeda450619f	https://raw.githubusercontent.com/modelcontextprotocol/java-sdk/v2.1.0/LICENSE
 mcp.txt	9a80c1d1368d819f05ef22070c942847c53f44935dd17ce2945cfdeda450619f	https://raw.githubusercontent.com/modelcontextprotocol/java-sdk/v2.0.0/LICENSE
-pi.txt	0567286d50b2c4b4afae9b98caa0824e38e68ea3bb9382782232e0af372cd1ef	https://raw.githubusercontent.com/earendil-works/pi/v1.10.0/LICENSE
+pi.txt	0567286d50b2c4b4afae9b98caa0824e38e68ea3bb9382782232e0af372cd1ef	https://raw.githubusercontent.com/earendil-works/pi/v1.12.0/LICENSE
 protobuf-util.txt	6e5e117324afd944dcf67f36cf329843bc1a92229a8cd9bb573d7a83130fea7d	https://raw.githubusercontent.com/protocolbuffers/protobuf/v33.2/LICENSE
 protobuf.txt	6e5e117324afd944dcf67f36cf329843bc1a92229a8cd9bb573d7a83130fea7d	https://raw.githubusercontent.com/protocolbuffers/protobuf/v29.0/LICENSE
 proxy-agents.txt	626a58132caeca2cf0e9352eafbf5d3be47434fe86e2c3eb469d9780899b5052	https://raw.githubusercontent.com/TooTallNate/proxy-agents/main/packages/negotiate/LICENSE

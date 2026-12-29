@@ -87,7 +87,7 @@ export const FALLBACK_RUNTIMES: AgentRuntimesPayload = {
       id: 'pi',
       engineId: 'pi-coding-agent-1.10.0',
       displayName: 'Pi Coding Agent',
-      version: '1.10.0',
+      version: '1.12.0',
       enabled: true,
       available: false,
       active: false,

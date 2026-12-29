@@ -7,7 +7,7 @@ import { StudioSettings } from '../StudioSettings';
 
 const runtimes = [
   {id: 'agentscope', version: '2.0.5', enabled: true, available: true, capabilities: ['mcp', 'skills', 'execution-isolation']},
-  {id: 'pi', version: '1.10.0', enabled: true, available: false, capabilities: ['session-tree', 'skills']},
+  {id: 'pi', version: '1.12.0', enabled: true, available: false, capabilities: ['session-tree', 'skills']},
   {id: 'google-adk', version: '1.16.0', enabled: false, available: false, capabilities: ['mcp']},
 ];
 const gateway = '/agent-runtime/api/v1/runtimes';
@@ -55,7 +55,7 @@ it('所有人只读查看实时底座数量、版本、状态和能力，普通�
   expect(panel.textContent).toContain('共 3 个 · 1 个可用');
   expect(panel.textContent).not.toMatch(/仅执行时隔离|默认底座|随应用配置|Docker|Apache/);
   expect(panel.querySelector('select,[aria-haspopup=listbox],input,[role=switch]')).toBeNull();
-  for (const name of ['AgentScope', 'v2.0.5', 'Pi Agent', 'v1.10.0', 'Google ADK', 'v1.16.0', '未启用', '不可用', '会话分支'])
+  for (const name of ['AgentScope', 'v2.0.5', 'Pi Agent', 'v1.12.0', 'Google ADK', 'v1.16.0', '未启用', '不可用', '会话分支'])
     expect(panel.textContent).toContain(name);
   expect(panel.querySelectorAll('tbody [aria-label="支持"]')).toHaveLength(5);
   expect(http.mock.calls.map(([url]) => url)).toEqual([gateway]);

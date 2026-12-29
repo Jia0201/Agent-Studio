@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { uiFixture, modelId, sessionId, appId } from './ui-fixtures';
 import {
-  A2UI_V1_BASIC_CATALOG_ID, DEFAULT_A2UI_WORKSPACE_SETTINGS as settings,
+  A2UI_V1_BASIC_CATALOG_ID, DEFAULT_A2UI_WORKSPACE_SETTINGS as settings, parseA2uiMessages,
   type A2uiCardGuide, type A2uiGenerateCardRequest,
 } from '../../../studio-contracts/typescript/a2ui.ts';
 
@@ -248,6 +248,14 @@ test('参考图设计、继续调整、点选改样式、保存后重开', async
   await button('创建卡片').click();
   await expect(button('编辑卡片')).toBeVisible({timeout:15000});
   expect(saved?.a2uiJsonl).toContain('#FFE0A6');
+  const actionLabel = '查看可兑换的权益';
+  expect(parseA2uiMessages(saved!.a2uiJsonl, {strict: true})).toContainEqual(expect.objectContaining({
+    updateComponents: expect.objectContaining({
+      components: expect.arrayContaining([expect.objectContaining({
+        id: 'redeem', action: {event: {name: 'redeem', userMessage: actionLabel, context: {}}},
+      })]),
+    }),
+  }));
   expect(JSON.stringify(saved)).not.toContain(brief);
   expect(published).toBe(false);
   await button('发布卡片').click();
@@ -256,6 +264,14 @@ test('参考图设计、继续调整、点选改样式、保存后重开', async
   await button('编辑卡片').click();
   await expect(points).toHaveCSS('color', 'rgb(255, 224, 166)');
   await expect(page.locator('input[type=file]')).toHaveValue('');
-  await page.locator('.cd-surface .a2ui-button').click();
-  await expect(page.locator('.cd-log pre')).toContainText('查看可兑换的权益');
+  // The editor previews the saved action without executing it or starting another turn.
+  const writes: string[] = [];
+  page.on('request', request => {
+    if (request.method() !== 'GET' && new URL(request.url()).pathname.startsWith('/api/'))
+      writes.push(request.method() + ' ' + new URL(request.url()).pathname);
+  });
+  await button(actionLabel).click();
+  await expect(points).toHaveText('8,640');
+  await expect(page.getByText('交互记录')).toHaveCount(0);
+  expect(writes).toEqual([]);
 });

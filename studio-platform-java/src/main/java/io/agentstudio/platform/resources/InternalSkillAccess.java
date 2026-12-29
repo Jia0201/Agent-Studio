@@ -38,6 +38,11 @@ public final class InternalSkillAccess implements HttpHandler {
     private final String runtime;
     private final Semaphore slots = new Semaphore(2);
 
+    /** The call never reached execution. Keep this distinct from an uncertain transport failure. */
+    public static final class Busy extends ConfigurationStore.Failure {
+        public Busy() { super(503, "SKILL_EXECUTION_BUSY"); }
+    }
+
     public InternalSkillAccess(PlatformConfiguration config, SkillPackagesApi packages,
             SkillScripts scripts) {
         if (!config.enabled("STUDIO_SKILL_SANDBOX_ENABLED") || !config.origins().scopedSessions()
@@ -74,7 +79,7 @@ public final class InternalSkillAccess implements HttpHandler {
 
     /** Called by the authenticated native integration only. The gateway route never selects this branch. */
     public JsonNode executeManaged(JsonNode request) throws Exception {
-        if (!slots.tryAcquire()) throw fail(503, "SKILL_EXECUTION_BUSY");
+        if (!slots.tryAcquire()) throw new Busy();
         try {
             return execution.executeManaged(request);
         } finally {
@@ -109,7 +114,7 @@ public final class InternalSkillAccess implements HttpHandler {
             var required = exchange.getRequestHeaders().get("X-Required-Runtime");
             if (required != null && !List.of(runtime).equals(required))
                 throw fail(409, "SKILL_RUNTIME_MISMATCH");
-            if (!slots.tryAcquire()) throw fail(503, "SKILL_EXECUTION_BUSY");
+            if (!slots.tryAcquire()) throw new Busy();
             try {
                 var body = HttpApi.body(exchange, 131072);
                 response = analysis ? python.execute(body) : execution.executeResult(body);
@@ -180,16 +185,25 @@ public final class InternalSkillAccess implements HttpHandler {
         var call = client.newCall(request.build());
         call.timeout().timeout(spec.path("timeoutSeconds").asInt() + 15L, TimeUnit.SECONDS);
         try (var response = call.execute()) {
+            boolean capacity = response.code() == 429;
             boolean confirmedFailure = (mode == Mode.PREVIEW || mode == Mode.PROGRAM) && response.code() == 422;
-            if ((!confirmedFailure && response.code() != 200) || response.body() == null
+            if ((!capacity && !confirmedFailure && response.code() != 200) || response.body() == null
                     || !response.headers("X-Sandbox-Runtime").equals(List.of(runtime)))
                 throw fail(502, "SKILL_NODE_REJECTED");
-            int limit = confirmedFailure ? 1024 : 6 * spec.path("maxOutputBytes").asInt() + 1024 + (transfer ? 3 << 20 : 0);
+            int limit = capacity || confirmedFailure ? 1024
+                    : 6 * spec.path("maxOutputBytes").asInt() + 1024 + (transfer ? 3 << 20 : 0);
             var raw = response.body().byteStream().readNBytes(limit + 1);
             if (raw.length > limit) throw fail(502, "SKILL_OUTPUT_LIMIT_EXCEEDED");
             JsonNode result = JSON.readerFor(JsonNode.class)
                     .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
                     .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readValue(raw);
+            if (capacity) {
+                if (!result.isObject() || result.size() != 2 || !spec.path("executionId").isTextual()
+                        || !spec.get("executionId").equals(result.get("executionId"))
+                        || !"SANDBOX_AT_CAPACITY".equals(result.path("error").textValue()))
+                    throw fail(502, "SKILL_NODE_REJECTED");
+                throw new SkillExecution.AtCapacity();
+            }
             if (confirmedFailure) {
                 if (mode == Mode.PROGRAM) return ScriptSteps.failure(spec, result);
                 fields(result, "executionId", "error");

@@ -19,10 +19,21 @@ RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp -pl studio-knowledge-java -a
         ! -name '*-fixtures.jar' ! -name '*-tests.jar')" && \
     test -f "$artifact" && cp "$artifact" /workspace/studio-knowledge.jar
 
+FROM python:3.12.14-bookworm AS java-notices
+WORKDIR /review
+COPY LICENSE THIRD_PARTY_NOTICES.md ./
+COPY studio-deploy/release_java.py ./studio-deploy/
+COPY studio-deploy/notices ./studio-deploy/notices
+COPY studio-agent-java/distribution ./studio-agent-java/distribution
+COPY --from=build /workspace/studio-contracts/target/studio-contracts-0.1.0.jar ./studio-contracts/target/
+COPY --from=build /workspace/studio-knowledge.jar ./studio-knowledge-java/target/studio-knowledge-java-0.1.0.jar
+RUN python studio-deploy/release_java.py --service studio-knowledge-java --output output/java-notices.zip
+
 FROM eclipse-temurin:21.0.9_10-jre-jammy
 WORKDIR /opt/studio
 ENV STUDIO_ENV=production
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin studio
+COPY --from=java-notices /review/output/java-notices.zip /opt/studio/notices/java-notices.zip
 COPY --from=build /workspace/studio-knowledge.jar /opt/studio/studio-knowledge.jar
 USER 10001:10001
 ENTRYPOINT ["java", "-Djava.awt.headless=true", "-jar", "/opt/studio/studio-knowledge.jar"]

@@ -12,6 +12,7 @@ import io.agentscope.core.middleware.ModelCallInput;
 import io.agentscope.core.tool.AgentTool;
 import io.agentscope.core.tool.ToolCallParam;
 import io.agentstudio.agent.runtime.support.SkillCatalogSupport;
+import io.agentstudio.agent.runtime.support.SandboxReply;
 import io.agentstudio.agent.runtime.support.ScriptContext;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -246,6 +247,14 @@ final class NativeToolTurn {
                                 }
                             }
                             return ToolResultBlock.text(result.isTextual() ? result.textValue() : result.toString());
+                        })
+                        .onErrorResume(SandboxReply.Busy.class, busy -> {
+                            if (PYTHON.equals(name)) {
+                                remaining = 0;
+                                scriptBusy = false;
+                            }
+                            return Mono.just(ToolResultBlock.text(
+                                    SandboxReply.BUSY_MESSAGE));
                         })
                         .doOnError(error -> unknown = true).doOnCancel(() -> unknown = true);
             });

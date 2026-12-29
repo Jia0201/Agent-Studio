@@ -104,7 +104,8 @@ class ExecutionSpec(StrictModel):
         digest = hashlib.sha256(json.dumps(inventory, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
         if digest != self.package_hash:
             raise ValueError("资源包清单摘要不匹配")
-        if len(json.dumps(self.input).encode()) > 65536:
+        # Count the same compact UTF-8 JSON bytes as SkillExecution.validateInput.
+        if len(json.dumps(self.input, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()) > 65536:
             raise ValueError("运行输入超出限制")
         return self
 

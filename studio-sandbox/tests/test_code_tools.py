@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 import test_sandbox_files as broker
 from studio_sandbox.contracts import ApprovedExecutionSpec
@@ -53,14 +54,24 @@ def test_old_job_is_unchanged(tmp_path: Path, marked: bool, values: dict):
     ("main.sh", {"toolArguments": {}}),
     ("main.py", {"toolArguments": None}),
     ("main.py", {"toolArguments": {"value": "片" * 6000}}),
-    ("main.py", {"toolArguments": {"value": float("nan")}}),
-    ("main.py", {"toolArguments": {"value": "\ud800"}}),
     ("main.cjs", {"toolArguments": []}),
     ("Main.java", {"toolArguments": {}, "path": "custom"}),
 ])
 def test_reject_invalid_tool_input(tmp_path: Path, entry: str, values: dict):
     with pytest.raises(SandboxRejected):
         GVisorExecutor(set())._stage_script(spec(entry, values), tmp_path / "skill")
+
+
+@pytest.mark.parametrize("value", [float("nan"), "\ud800"])
+def test_invalid_json_rejected_before_staging_and_if_input_mutated(tmp_path: Path, value):
+    root = tmp_path / "skill"
+    with pytest.raises(ValidationError):
+        spec("main.py", {"toolArguments": {"value": value}})
+    job = spec("main.py", {"toolArguments": {}})
+    job.input["toolArguments"]["value"] = value
+    with pytest.raises(SandboxRejected):
+        GVisorExecutor(set())._stage_script(job, root)
+    assert not root.exists()
 
 
 def test_workspace_cannot_be_combined_with_tool_input(tmp_path: Path):

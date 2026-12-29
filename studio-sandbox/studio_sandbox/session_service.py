@@ -3,6 +3,7 @@
 import asyncio
 import hmac
 import json
+import logging
 import os
 import re
 import secrets
@@ -17,7 +18,8 @@ from starlette.requests import ClientDisconnect
 
 from .contracts import unique_object
 from .workspaces import reap_workspaces
-from .executor import GVisorExecutor, LocalTestExecutor
+from .executor import ContainerAttempt, GVisorExecutor, LocalTestExecutor
+from .gateway import SandboxRejected
 from .session_probe import JAVA, JAVA_NOFILE, COMMAND as PROBE_COMMAND, _check_container
 
 def _bounded_int(name: str, default: int, minimum: int, maximum: int) -> int:
@@ -36,7 +38,7 @@ COMMAND = [*PROBE_COMMAND[:-1], "io.agentstudio.sandbox.worker.ContainerSession"
 MAX_FRAME = 1 << 20
 MAX_SESSIONS = _bounded_int("STUDIO_SESSION_SANDBOX_MAX_SESSIONS", 8, 1, 64)
 STEP_TIMEOUT = _bounded_int("STUDIO_SESSION_SANDBOX_STEP_TIMEOUT_SECONDS", 60, 5, 300)
-PENDING_TTL = _bounded_int("STUDIO_SESSION_SANDBOX_PENDING_TTL_SECONDS", 300, 30, 3600)
+PENDING_TTL = _bounded_int("STUDIO_SESSION_SANDBOX_PENDING_TTL_SECONDS", 360, 30, 3600)
 IDLE_TTL = _bounded_int("STUDIO_SESSION_SANDBOX_IDLE_TTL_SECONDS", 1800, 60, 7200)
 REAP_INTERVAL = _bounded_int("STUDIO_SESSION_SANDBOX_REAP_INTERVAL_SECONDS", 10, 1, 300)
 
@@ -196,8 +198,11 @@ class SessionService:
     async def reap(self):
         while True:
             await asyncio.sleep(REAP_INTERVAL)
-            with suppress(OSError):
+            try:
                 await asyncio.to_thread(reap_workspaces)
+            except (OSError, SandboxRejected):
+                # Refuse an unsafe workspace, but keep evicting sessions and retry next sweep.
+                logging.getLogger(__name__).warning("SANDBOX_WORKSPACE_CLEANUP_FAILED")
             expired = [(slot, state) for slot, state in self.slots.items() if state.expired()]
             await asyncio.gather(*(self.close(*pair) for pair in expired), return_exceptions=True)
 
@@ -298,7 +303,8 @@ class Session:
         self.pending = None
         self.deadline = time.monotonic() + PENDING_TTL
         self.active = self.closing = None
-        self.target = self.process = None
+        self.attempt = ContainerAttempt(engine)
+        self.process = None
 
     def expired(self):
         exited = self.process is not None and self.process.returncode is not None
@@ -313,13 +319,10 @@ class Session:
 
     async def start(self):
         await self.engine.preflight(SimpleNamespace(image=self.image))
-        self.target = "studio-session-" + secrets.token_hex(16)
-        args = self.engine.isolated_create_arguments(self.target, nofile=JAVA_NOFILE)
-        cid = await self.engine.command(*args, "--no-healthcheck", "--entrypoint=" + JAVA, "-i",
-                                        self.image, *COMMAND)
-        if not re.fullmatch("[0-9a-f]{64}", cid):
-            raise ValueError()
-        self.target = cid
+        name = "studio-session-" + secrets.token_hex(16)
+        args = self.engine.isolated_create_arguments(name, nofile=JAVA_NOFILE)
+        cid = await self.attempt.create([*args, "--no-healthcheck", "--entrypoint=" + JAVA, "-i",
+                                         self.image, *COMMAND])
         inspected = await self.engine.command("inspect", cid, "--format", "{{json .}}")
         _check_container(inspected, cid, self.image, runtime=self.engine.runtime, command=COMMAND)
         self.process = await asyncio.create_subprocess_exec(
@@ -358,7 +361,4 @@ class Session:
                     self.process.kill()
                 await asyncio.wait_for(self.process.wait(), 5)
         finally:
-            if self.target:
-                if await self.engine.command("rm", "--force", self.target) != self.target:
-                    raise ValueError()
-                self.target = None
+            await self.attempt.cleanup()

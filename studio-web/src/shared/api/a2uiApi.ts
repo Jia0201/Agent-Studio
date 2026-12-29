@@ -7,6 +7,7 @@ import type {
   A2uiWorkspaceSettings,
   A2uiWorkspaceSettingsRecord,
 } from '@agent-studio/contracts/a2ui';
+import type { BuilderAgentStep } from '@agent-studio/contracts/skill-workspace';
 
 export const a2uiSettingsQueryKey = ['studio-a2ui', 'settings'] as const;
 export const a2uiCardsQueryKey = ['studio-a2ui', 'cards'] as const;
@@ -88,10 +89,13 @@ export function deleteA2uiCard(id: string) {
   );
 }
 
-type A2uiCardCandidate = { a2uiJsonl: string; allowedComponents: string[] };
+export type A2uiCardGenerationReceipt = (
+  | { reply: string; a2uiJsonl?: never; allowedComponents?: never }
+  | { a2uiJsonl: string; allowedComponents: string[]; reply?: never }
+) & { agentSteps?: Array<BuilderAgentStep & { tool?: 'load_skill_through_path' }> };
 
 export function readA2uiCardGeneration(requestKey: string, signal: AbortSignal) {
-  return api<A2uiCardCandidate>('/studio/a2ui/cards/generate', {
+  return api<A2uiCardGenerationReceipt>('/studio/a2ui/cards/generate', {
     method: 'GET',
     headers: { 'Idempotency-Key': requestKey },
     cache: 'no-store',
@@ -104,7 +108,7 @@ export function generateA2uiCard(
   requestKey: string,
   signal: AbortSignal
 ) {
-  return api<A2uiCardCandidate>('/studio/a2ui/cards/generate', {
+  return api<A2uiCardGenerationReceipt>('/studio/a2ui/cards/generate', {
     method: 'POST',
     headers: { 'Idempotency-Key': requestKey },
     signal,

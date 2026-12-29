@@ -66,6 +66,12 @@ def engine(monkeypatch):
             assert args[-len(CMD) - 1:] == (IMAGE, *CMD)
             assert not any(x.startswith(("--mount", "--volume", "--env")) for x in args)
             return "invalid" if state.invalid_id else f"{len(state.starts) + 1:064x}"
+        if args[0] == "ps":
+            create = state.events[-2]
+            assert create[0] == "create"
+            assert args[args.index("--filter") + 1] == "label=" + create[create.index("--label") + 1]
+            assert {"--all", "--no-trunc", "--format", "{{.ID}}"} <= set(args)
+            return f"{len(state.starts) + 1:064x}"
         if args[0] == "inspect":
             row = {"Id": args[1], "Config": {"Image": IMAGE, "User": "10001:10001", "Entrypoint": [JAVA],
                    "Cmd": CMD, "OpenStdin": True, "Tty": False, "Healthcheck": {"Test": ["NONE"]},
@@ -221,14 +227,16 @@ async def test_failure_or_timeout_never_passes(engine, monkeypatch, fault):
         assert engine.starts[0].returncode == -9
 
 
-async def test_ambiguous_create_uses_only_generated_name_for_cleanup(engine):
+async def test_ambiguous_create_recovers_exact_container_by_attempt_label(engine):
     engine.create_timeout = True
     with pytest.raises(TimeoutError):
         await probe.run()
-    create, cleanup = engine.events[-2:]
+    create, lookup, cleanup = engine.events[-3:]
     name = create[create.index("--name") + 1]
     assert re.fullmatch("studio-session-probe-[0-9a-f]{32}", name)
-    assert not engine.starts and cleanup == ("rm", "--force", name)
+    assert re.fullmatch(r"studio\.sandbox\.attempt=[0-9a-f]{32}", create[create.index("--label") + 1])
+    assert lookup[0] == "ps"
+    assert not engine.starts and cleanup == ("rm", "--force", f"{1:064x}")
 
 
 @pytest.mark.parametrize("argv", [["probe"], ["probe", "private-test-data"]])

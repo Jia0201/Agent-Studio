@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.agentstudio.agent.runtime.support.ModelPinClient;
+import io.agentstudio.agent.runtime.support.SandboxReply;
 import io.agentstudio.agent.runtime.support.SessionCall;
 import java.io.IOException;
 import java.net.Proxy;
@@ -23,7 +24,7 @@ final class NativeToolsClient {
     private static final OkHttpClient HTTP = new OkHttpClient.Builder()
             .proxy(Proxy.NO_PROXY).connectTimeout(Duration.ofSeconds(5))
             .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
-            .readTimeout(Duration.ofSeconds(295)).build();
+            .readTimeout(Duration.ofSeconds(325)).build();
     private final Function<String, String> env;
 
     NativeToolsClient(Function<String, String> env) { this.env = env; }
@@ -38,7 +39,8 @@ final class NativeToolsClient {
                 .put("grantId", grant).put("runId", run).put("toolName", name)
                 .put("operationId", UUID.randomUUID().toString());
         body.set("arguments", JSON.valueToTree(arguments));
-        return post(body, 295, 1 << 20).map(reply -> {
+        boolean skill = !java.util.Set.of("studio_read_text", "studio_write_text", "studio_python").contains(name);
+        return post(body, 325, skill ? SandboxReply.SKILL_RESPONSE_BYTES : 1 << 20).map(reply -> {
             if (!reply.has("result")) throw new IllegalStateException("NATIVE_TOOL_RESULT_UNKNOWN");
             return reply.get("result");
         });
@@ -59,15 +61,21 @@ final class NativeToolsClient {
             call.timeout().timeout(timeoutSeconds, TimeUnit.SECONDS);
             transport.watch(call);
             try (var response = call.execute()) {
+                if (response.code() == 503 && response.body() != null && "invoke".equals(body.path("action").asText()))
+                    SandboxReply.checkBusy(response.body().byteStream(), false);
                 if (response.code() != 200 || response.body() == null) throw new IOException();
                 byte[] bytes = response.body().byteStream().readNBytes(limit + 1);
                 if (bytes.length > limit) throw new IOException();
                 JsonNode result = JSON.readTree(bytes);
                 if (result == null || !result.isObject()) throw new IOException();
+                if (limit == SandboxReply.SKILL_RESPONSE_BYTES) {
+                    SandboxReply.validateSkill(result.path("result"));
+                    ((ObjectNode) result).set("result", SandboxReply.forModel(result.get("result")));
+                }
                 return result;
             }
         }).subscribeOn(Schedulers.boundedElastic()).doOnCancel(transport::cancel)
-                .onErrorMap(error -> new IllegalStateException("open".equals(body.path("action").textValue())
+                .onErrorMap(error -> !(error instanceof SandboxReply.Busy), error -> new IllegalStateException("open".equals(body.path("action").textValue())
                         ? "NATIVE_TOOL_GRANT_UNAVAILABLE" : "NATIVE_TOOL_RESULT_UNKNOWN"));
     }
 }

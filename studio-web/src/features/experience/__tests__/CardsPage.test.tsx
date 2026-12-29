@@ -332,8 +332,12 @@ it('仅本人草稿和有新草稿的卡片可发布，同空间其他成员可�
   page = { items: [draft, changed, live, shared], total: 4 };
   await mount();
   for (const item of [draft, changed]) {
-    expect(article(item).querySelector('footer.directory-card-footer--timed > time:first-child + .studio-card-quick-actions + .studio-card-open-btn:last-child'))
-      .toBe(button('发布卡片', article(item)));
+    const footer = article(item).querySelector('footer.directory-card-footer--timed')!;
+    expect(footer.children).toHaveLength(3);
+    expect(footer.children[0].tagName).toBe('TIME');
+    expect(footer.children[1].classList.contains('studio-card-quick-actions')).toBe(true);
+    expect(footer.children[2].classList.contains('studio-card-open-btn')).toBe(true);
+    expect(footer.children[2]).toBe(button('发布卡片', article(item)));
   }
   expect(article(live).textContent).not.toContain('发布卡片');
   expect(button('编辑卡片', article(live)).disabled).toBe(false);
@@ -342,8 +346,11 @@ it('仅本人草稿和有新草稿的卡片可发布，同空间其他成员可�
   expect(article(shared).textContent).not.toMatch(/编辑卡片|发布卡片/);
   expect(article(shared).querySelector('[aria-label^="删除"]')).toBeNull();
   expect(article(shared).querySelector('.studio-card-quick-actions')).toBeNull();
-  expect(article(shared).querySelector('footer.directory-card-footer--timed > time:first-child + .studio-card-open-btn:last-child'))
-    .toBe(button('查看卡片', article(shared)));
+  const footer = article(shared).querySelector('footer.directory-card-footer--timed')!;
+  expect(footer.children).toHaveLength(2);
+  expect(footer.children[0].tagName).toBe('TIME');
+  expect(footer.children[1].classList.contains('studio-card-open-btn')).toBe(true);
+  expect(footer.children[1]).toBe(button('查看卡片', article(shared)));
   await click('查看卡片', article(shared));
   expect(dialog()).toBeNull();
   expect(navigate).toHaveBeenCalledExactlyOnceWith('/cards/edit?id=' + shared.id);

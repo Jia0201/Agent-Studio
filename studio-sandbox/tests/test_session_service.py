@@ -55,6 +55,12 @@ def node(monkeypatch):
             cid = f"{len(state.containers) + 1:064x}"
             state.containers[cid] = args
             return cid
+        if args[0] == "ps":
+            assert {"--all", "--no-trunc", "--format", "{{.ID}}"} <= set(args)
+            query = args[args.index("--filter") + 1]
+            assert query.startswith("label=studio.sandbox.attempt=")
+            return "\n".join(cid for cid, create in state.containers.items()
+                             if create[create.index("--label") + 1] == query.removeprefix("label="))
         if args[0] == "inspect":
             args0 = state.containers[args[1]]
             runtime = "runc" if "--runtime=runc" in args0 else "runsc"
@@ -301,7 +307,7 @@ async def test_expired_session_is_destroyed_and_cannot_silently_restart(node, mo
     node.replies = [MODEL if pending else DONE]
     async with node.http() as client:
         assert (await client.post(STEP, json=TURN)).is_success
-        now += 300 if pending else 1800
+        now += session_service.PENDING_TTL if pending else session_service.IDLE_TTL
         assert (await client.post(STEP, json=ANSWER if pending else TURN)).status_code == 409
         assert node.events[-1][0] == "rm" and len(node.starts) == 1
 

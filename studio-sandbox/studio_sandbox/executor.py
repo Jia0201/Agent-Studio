@@ -2,16 +2,67 @@
 
 import asyncio
 import json
+import logging
 import os
 import platform
 import re
+import secrets
 import shutil
 import tempfile
+from contextlib import suppress
 from pathlib import Path
 
 from .contracts import ApprovedExecutionSpec, ExecutionSpec, unique_object
 from .workspaces import Snapshot
 from .gateway import ApprovedGateway, SandboxRejected
+
+
+class ContainerAttempt:
+    """Track one create, including a lost response. A container name is never proof of ownership."""
+
+    def __init__(self, engine: "GVisorExecutor") -> None:
+        self.engine = engine
+        self.label: str | None = None
+        self.container_id: str | None = None
+        self.reconcile = False
+
+    async def create(self, args: list[str]) -> str:
+        if self.label is not None or args[0] != "create":
+            raise SandboxRejected("SANDBOX_CONTAINER_CREATE_INVALID")
+        self.label = "studio.sandbox.attempt=" + secrets.token_hex(16)
+        self.reconcile = True
+        cid = await self.engine.command("create", "--label", self.label, *args[1:])
+        if not re.fullmatch("[0-9a-f]{64}", cid):
+            raise SandboxRejected("SANDBOX_CONTAINER_ID_INVALID")
+        self.container_id = cid
+        self.reconcile = False
+        return cid
+
+    async def cleanup(self) -> None:
+        if self.label is None:
+            return
+        try:
+            # A failed create or lost rm receipt needs an authoritative lookup, including stopped guests.
+            if self.reconcile:
+                found = await self.engine.command("ps", "--all", "--no-trunc", "--filter",
+                                                  "label=" + self.label, "--format", "{{.ID}}")
+                if found == "":
+                    self.label = None
+                    return
+                if (not re.fullmatch("[0-9a-f]{64}", found)
+                        or self.container_id is not None and self.container_id != found):
+                    raise SandboxRejected("SANDBOX_CLEANUP_FAILED")
+                self.container_id = found
+            if self.container_id is None:
+                raise SandboxRejected("SANDBOX_CLEANUP_FAILED")
+            self.reconcile = True
+            if await self.engine.command("rm", "--force", self.container_id) != self.container_id:
+                raise SandboxRejected("SANDBOX_CLEANUP_FAILED")
+            self.label = None
+        except Exception:
+            # Keep the attempt available to a session retry or an operator. No paths or request data.
+            logging.getLogger(__name__).warning("SANDBOX_CLEANUP_FAILED label=%s", self.label)
+            raise SandboxRejected("SANDBOX_CLEANUP_FAILED") from None
 
 
 class GVisorExecutor:
@@ -173,14 +224,23 @@ class GVisorExecutor:
         package_path.chmod(0o555)
         return envelope, snapshot
 
-    async def confirm_program_exit(self, container_id, exit_code):
+    async def _guest_state(self, container_id: str) -> dict:
+        try:
+            raw = await self.command("inspect", container_id, "--format", "{{json .State}}")
+            state = json.loads(raw, object_pairs_hook=unique_object)
+        except (SandboxRejected, ValueError, RecursionError):
+            raise SandboxRejected("SANDBOX_PROGRAM_EXIT_UNKNOWN") from None
+        if (not isinstance(state, dict) or state.get("OOMKilled") is not False
+                or state.get("Dead") is not False or state.get("Error") != ""):
+            raise SandboxRejected("SANDBOX_PROGRAM_EXIT_UNKNOWN")
+        return state
+
+    async def confirm_program_exit(self, container_id: str, exit_code: int) -> None:
         # A failed "docker start -a" is not proof the guest exited. Do not invite a second dispatch
         # when the engine lost the connection or the process hit a container resource limit.
-        raw = await self.command("inspect", container_id, "--format", "{{json .State}}")
-        state = json.loads(raw)
-        if (not isinstance(state, dict) or state.get("Status") != "exited" or state.get("Running") is not False
-                or state.get("OOMKilled") is not False or state.get("Dead") is not False or state.get("Error") != ""
-                or type(state.get("ExitCode")) is not int or state["ExitCode"] != exit_code):
+        state = await self._guest_state(container_id)
+        if (state.get("Status") != "exited" or state.get("Running") is not False
+                or type(exit_code) is not int or type(state.get("ExitCode")) is not int or state["ExitCode"] != exit_code):
             raise SandboxRejected("SANDBOX_PROGRAM_EXIT_UNKNOWN")
 
     async def execute(self, spec: ExecutionSpec, report, save_artifact=None):
@@ -193,23 +253,17 @@ class GVisorExecutor:
                 raise SandboxRejected("SANDBOX_ENVIRONMENT_MISMATCH")
         gateway = ApprovedGateway(spec.network, report)
         name = f"studio-skill-{spec.execution_id}"
-        container_id = None
-        cleanup_target = None
+        attempt = ContainerAttempt(self)
         process = None
         output = {"stdout": bytearray(), "stderr": bytearray()}
         total_output = 0
-        tasks = []
         collect = isinstance(spec, ApprovedExecutionSpec) and spec.collect_artifacts
         with tempfile.TemporaryDirectory(prefix="studio-skill-package-") as directory:
             package_path = Path(directory).resolve() / "package"
             attachments = package_path.parent / "attachments"
             try:
                 envelope, snapshot = await asyncio.to_thread(self._stage_script, spec, package_path)
-                cleanup_target = name
-                container_id = await self.command(*self.create_arguments(spec, package_path, name))
-                if not re.fullmatch(r"[a-f0-9]{64}", container_id):
-                    raise SandboxRejected("SANDBOX_CONTAINER_ID_INVALID")
-                cleanup_target = container_id
+                container_id = await attempt.create(self.create_arguments(spec, package_path, name))
                 if code_tool or collect or snapshot:
                     row = json.loads(await self.command("inspect", container_id, "--format", "{{json .}}"))
                     self.check_script_mounts(row, container_id, self.script_mounts(spec, package_path))
@@ -227,7 +281,8 @@ class GVisorExecutor:
                     stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
                     env={"PATH": os.defpath}, limit=1500000,
                 )
-                process.stdin.write((json.dumps(envelope) + "\n").encode())
+                payload = json.dumps(envelope, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+                process.stdin.write(payload.encode() + b"\n")
                 await process.stdin.drain()
 
                 def append(channel, chunk):
@@ -274,11 +329,25 @@ class GVisorExecutor:
                     while chunk := await process.stderr.read(8192):
                         append("stderr", chunk)
 
-                async with asyncio.timeout(spec.timeout_seconds):
-                    async with asyncio.TaskGroup() as group:
-                        tasks = [group.create_task(consume_stdout()), group.create_task(consume_stderr())]
+                deadline = asyncio.timeout(spec.timeout_seconds)
+                try:
+                    async with deadline, asyncio.TaskGroup() as group:
+                        group.create_task(consume_stdout())
+                        group.create_task(consume_stderr())
                         await process.wait()
-                if isinstance(spec, ApprovedExecutionSpec) and spec._program and process.returncode != 0:
+                except TimeoutError:
+                    # CLI start, inspect and cleanup timeouts are not script timeouts. A stalled
+                    # attach client alone is not evidence the guest was running at the deadline.
+                    if not deadline.expired() or process.returncode is not None:
+                        raise
+                    state = await self._guest_state(container_id)
+                    if (state.get("Status") != "running" or state.get("Running") is not True
+                            or state.get("Paused") is not False or state.get("Restarting") is not False):
+                        raise SandboxRejected("SANDBOX_PROGRAM_EXIT_UNKNOWN")
+                    return {"status": "timed_out", "errorCode": "SANDBOX_TIMEOUT",
+                        "stdout": output["stdout"].decode(errors="replace"),
+                        "stderr": output["stderr"].decode(errors="replace")}
+                if process.returncode != 0:
                     await self.confirm_program_exit(container_id, process.returncode)
                 if snapshot and process.returncode == 0:
                     await asyncio.to_thread(snapshot.commit)
@@ -286,30 +355,15 @@ class GVisorExecutor:
                     "exitCode": process.returncode,
                     "stdout": output["stdout"].decode(errors="replace"),
                     "stderr": output["stderr"].decode(errors="replace")}
-                await report({"type": "script.completed", "status": result["status"], "exitCode": result["exitCode"]})
-                return result
-            except TimeoutError:
-                return {"status": "timed_out", "errorCode": "SANDBOX_TIMEOUT",
-                    "stdout": output["stdout"].decode(errors="replace"), "stderr": output["stderr"].decode(errors="replace")}
             finally:
                 try:
-                    for task in tasks:
-                        task.cancel()
-                    if tasks:
-                        await asyncio.gather(*tasks, return_exceptions=True)
-                    if process is not None and process.returncode is None:
-                        process.kill()
-                        await process.wait()
-                    if cleanup_target:
-                        # 精确删除本任务创建的容器；不执行 prune，不清理共享目录。
-                        try:
-                            removed = await self.command("rm", "--force", cleanup_target)
-                        except SandboxRejected:
-                            if container_id is not None:
-                                raise
-                        else:
-                            if container_id is not None and removed != container_id:
-                                raise SandboxRejected("SANDBOX_CLEANUP_FAILED")
+                    try:
+                        if process is not None and process.returncode is None:
+                            with suppress(ProcessLookupError):
+                                process.kill()
+                            await asyncio.wait_for(process.wait(), 5)
+                    finally:
+                        await attempt.cleanup()
                 finally:
                     # 无论容器清理是否失败，都恢复本任务临时目录权限以便 TemporaryDirectory 回收。
                     if package_path.exists():
@@ -319,6 +373,8 @@ class GVisorExecutor:
                         package_path.chmod(0o700)
                     if attachments.exists():
                         attachments.chmod(0o700)
+        await report({"type": "script.completed", "status": result["status"], "exitCode": result["exitCode"]})
+        return result
 
 
 class LocalTestExecutor(GVisorExecutor):

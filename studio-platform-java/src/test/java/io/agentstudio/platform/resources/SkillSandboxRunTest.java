@@ -258,6 +258,22 @@ class SkillSandboxRunTest {
     }
 
     @Test
+    void draftLookupCannotRedispatchAnExecutionRejectedBeforeStart() throws Exception {
+        requireRuff();
+        var busy = runs(scripts, spec -> {
+            calls.incrementAndGet();
+            throw new SkillExecution.AtCapacity();
+        });
+        assertEquals("SKILL_EXECUTION_BUSY", assertThrows(Failure.class,
+                () -> busy.run(fixture.actor, skill, key, request)).getMessage());
+        assertEquals("SKILL_EXECUTION_BUSY", assertThrows(Failure.class,
+                () -> runs.result(fixture.actor, skill, key)).getMessage());
+        assertEquals(1, calls.get());
+        assertEquals(runs.run(fixture.actor, skill, key, request), runs.result(fixture.actor, skill, key));
+        assertEquals(2, calls.get());
+    }
+
+    @Test
     void timeoutsStayUnknownAndNeitherLookupNorDuplicateSubmissionDispatchesAgain() throws Exception {
         requireRuff();
         var failed = runs(scripts, spec -> {

@@ -313,13 +313,10 @@ public final class PythonAnalysis {
                 grant.path("workspace").asBoolean(false), grant.path("write").asBoolean(true));
     }
 
-    private JsonNode previous(Connection c, SkillExecution.Receipt receipt, boolean lock) throws Exception {
-        var saved = SkillExecution.lookup(c, receipt.actor(), receipt.scope(), receipt.operation(), lock);
-        if (saved == null) return null;
-        if (!receipt.equals(saved.receipt())) throw fail(409, "IDEMPOTENCY_CONFLICT");
+    private JsonNode previous(SkillExecution.Saved saved) throws Exception {
         if (!ScriptSteps.complete(saved.body()))
             throw fail(409, "PYTHON_EXECUTION_UNKNOWN");
-        return JSON.readTree(resources.decrypt(saved.body().get("sealed").textValue(), receipt.aad()));
+        return JSON.readTree(resources.decrypt(saved.body().get("sealed").textValue(), saved.receipt().aad()));
     }
 
     JsonNode execute(JsonNode request) throws Exception {
@@ -327,7 +324,7 @@ public final class PythonAnalysis {
     }
 
     public JsonNode executeManaged(JsonNode request) throws Exception {
-        if (!slots.tryAcquire()) throw fail(503, "SKILL_EXECUTION_BUSY");
+        if (!slots.tryAcquire()) throw new InternalSkillAccess.Busy();
         try {
             return execute(request, true);
         } finally {
@@ -346,8 +343,8 @@ public final class PythonAnalysis {
         var receipt = ScriptSteps.receipt(owner.userId(),
                 hash("agent-python/" + owner.tenantId() + "/" + owner.workspaceId() + "/" + session), request);
         var grant = resources.db.read(c -> check(c, owner, request, false, nativeKey));
-        var replay = resources.db.read(c -> previous(c, receipt, false));
-        if (replay != null) return replay;
+        var replay = resources.db.read(c -> receipt.prior(c, false));
+        if (replay != null && !replay.notStarted()) return previous(replay);
         if (grant.expiresAt() <= System.currentTimeMillis()) throw fail(409, "PYTHON_GRANT_EXPIRED");
         var spec = PythonSandboxJob.spec(request, grant.policy(), grant.member(), id(), managed);
         if (grant.workspace()) spec.put("workspaceKey", hash("studio/session-files/v1/" + owner.tenantId() + "/"
@@ -367,13 +364,10 @@ public final class PythonAnalysis {
         var prior = resources.db.tx(c -> {
             var verified = check(c, owner, request, true, nativeKey);
             if (verified.expiresAt() <= System.currentTimeMillis()) throw fail(409, "PYTHON_GRANT_EXPIRED");
-            var existing = previous(c, receipt, true);
-            if (existing != null) return existing;
+            var existing = receipt.prior(c, true);
+            if (existing != null && !existing.notStarted()) return previous(existing);
             ScriptSteps.reserve(c, receipt, request, pending);
-            update(c, """
-                    INSERT INTO studio_biz_request_view (actor_id,scope_id,request_key,digest,response_json)
-                    VALUES (?,?,?,?,?)
-                    """, receipt.actor(), receipt.scope(), receipt.operation(), receipt.digest(), document(c, json(pending)));
+            receipt.reserve(c, existing, pending);
             audit(c, verified.actor(), "python.execution.admitted", execution);
             return null;
         });
@@ -398,16 +392,24 @@ public final class PythonAnalysis {
             }
             pending.put("status", failed ? "script_failed" : "succeeded")
                     .put("sealed", resources.encrypt(json(response), receipt.aad()));
+            complete(grant, receipt, pending, failed ? "python.execution.failed" : "python.execution.succeeded");
+            return response;
+        } catch (SkillExecution.AtCapacity busy) {
+            complete(grant, receipt, pending.put("status", "not_started"), "python.execution.busy");
+            throw new InternalSkillAccess.Busy();
+        } catch (Exception unknown) {
+            if (unknown instanceof InterruptedException) Thread.currentThread().interrupt();
+            throw fail(502, "PYTHON_EXECUTION_UNKNOWN");
+        }
+    }
+
+    private void complete(Grant grant, SkillExecution.Receipt receipt, ObjectNode saved, String action) {
+        try {
             resources.db.tx(c -> {
-                if (update(c, """
-                        UPDATE studio_biz_request_view SET response_json=?
-                         WHERE actor_id=? AND scope_id=? AND request_key=? AND digest=?
-                        """, document(c, json(pending)), receipt.actor(), receipt.scope(), receipt.operation(), receipt.digest()) != 1)
-                    throw fail(409, "PYTHON_RECEIPT_MISSING");
-                audit(c, grant.actor(), failed ? "python.execution.failed" : "python.execution.succeeded", execution);
+                receipt.replace(c, saved);
+                audit(c, grant.actor(), action, saved.path("executionId").asText());
                 return null;
             });
-            return response;
         } catch (Exception unknown) {
             if (unknown instanceof InterruptedException) Thread.currentThread().interrupt();
             throw fail(502, "PYTHON_EXECUTION_UNKNOWN");

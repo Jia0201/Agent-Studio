@@ -84,7 +84,7 @@ public final class SkillScripts {
         if (configuration.has("defaultSandboxPolicyId") && (defaultSandbox == null
                 || defaultSandbox.at("/network/maxRequests").asInt() != 0))
             throw fail(400, "INVALID_SANDBOX_POLICY");
-        maxMode = configuration.path("maxScriptMode").asText("full");
+        maxMode = configuration.path("maxScriptMode").asText("auto");
         if (!List.of("disabled","confirm","auto","full").contains(maxMode) ||
                 configuration.has("maxScriptMode") && !configuration.get("maxScriptMode").isTextual())
             throw fail(400, "INVALID_SANDBOX_CONFIGURATION");

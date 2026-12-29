@@ -11,6 +11,7 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Set;
+import io.agentstudio.agent.runtime.support.SandboxReply;
 import io.agentstudio.agent.runtime.support.SessionCall;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -21,6 +22,9 @@ final class SessionNode implements AutoCloseable {
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
             .enable(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY);
     private static final int LIMIT = 1 << 20;
+    private static final String SKILL = "/internal/agent-skills/execute";
+    private static final String PROGRAM = "/internal/agent-skills/python";
+    private static final String CUSTOM = "/internal/agent-tools/execute";
     private static final Set<String> LOCAL = Set.of("localhost", "127.0.0.1");
     private final OkHttpClient http;
     final TurnLimits limits;
@@ -109,7 +113,7 @@ final class SessionNode implements AutoCloseable {
 
     String customTool(ObjectNode request, SessionCall transport) throws IOException {
         if (!customToolsEnabled()) throw new IOException("Tool service unavailable");
-        var result = exchange(platform.resolve("/internal/agent-tools/execute"), fileToken,
+        var result = exchange(platform.resolve(CUSTOM), fileToken,
                 "POST", request, limits.customToolMs(), transport);
         if (!result.path("output").isTextual()) throw new IOException("Invalid tool response");
         return result.get("output").textValue();
@@ -155,16 +159,16 @@ final class SessionNode implements AutoCloseable {
 
     JsonNode python(ObjectNode request, SessionCall transport) throws IOException {
         if (!scriptsEnabled()) throw new IOException("Script tools disabled");
-        // The worker's pending callback lease is 300s, including up to 180s waiting for approval.
-        return exchange(platform.resolve("/internal/agent-skills/python"), scriptToken,
+        // The default worker callback lease is 360s, including up to 180s waiting for approval.
+        return exchange(platform.resolve(PROGRAM), scriptToken,
                 "POST", request, limits.pythonMs(), transport);
     }
 
     JsonNode script(ObjectNode request, SessionCall transport) throws IOException {
         if (!scriptsEnabled()) throw new IOException("Script tools disabled");
-        var result = exchange(platform.resolve("/internal/agent-skills/execute"), scriptToken,
+        var result = exchange(platform.resolve(SKILL), scriptToken,
                 "POST", request, limits.scriptMs(), transport);
-        if (!result.path("output").isTextual()) throw new IOException("Invalid script response");
+        SandboxReply.validateSkill(result);
         return result;
     }
 
@@ -195,11 +199,19 @@ final class SessionNode implements AutoCloseable {
         if (transport != null) transport.watch(call);
         call.timeout().timeout(budget, java.util.concurrent.TimeUnit.NANOSECONDS);
         try (var response = call.execute()) {
+            String path = uri.getPath();
+            if (response.code() == 503 && response.body() != null
+                    && (SKILL.equals(path) || PROGRAM.equals(path) || CUSTOM.equals(path)))
+                SandboxReply.checkBusy(response.body().byteStream(), CUSTOM.equals(path));
             if (response.code() != 200 || response.body() == null
                     || uri.getPath().endsWith("/step")
                             && !response.headers("X-Sandbox-Runtime").equals(java.util.List.of(runtime)))
                 throw new IOException("Sandbox request rejected");
-            int limit = uri.getPath().equals("/internal/agent-session-files") ? 4 * LIMIT : LIMIT;
+            int limit = switch (path) {
+                case "/internal/agent-session-files" -> 4 * LIMIT;
+                case SKILL -> SandboxReply.SKILL_RESPONSE_BYTES;
+                default -> LIMIT;
+            };
             byte[] raw = response.body().byteStream().readNBytes(limit + 1);
             if (raw.length > limit) throw new IOException("Response too large");
             return JSON.readTree(raw);

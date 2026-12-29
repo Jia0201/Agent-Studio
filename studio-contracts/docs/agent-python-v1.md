@@ -4,7 +4,7 @@
 
 已有会话附加 sessionId 查询参数。平台同时检查会话归属、服务端创建来源和当前配置修订。新会话首次提交 scriptMode 时在预留会话的同一事务写入 origin:python_debug。这个操作键含冒号，外部消息的幂等键无法覆盖。已存在的无标记会话不能升级，仍可普通聊天。调试会话不能转为发布渠道会话。更改修订后不能再申请旧版本脚本派发，在途审批仍按原始内容核对。
 
-POST /api/agent-runs 兼容可选 scriptMode。auto 默认按需，模型选择调用时有本轮附件可自动执行，无附件需确认。confirm 每次确认。full 最大权限仅在禁网沙箱内自动执行。三档都须模型实际选择，按服务端签发的本轮步数上限串行执行，不继承到别的角色和会话。显式无权请求和非法枚举拒绝。前端不能传送工具授权、代码、文件路径或环境。
+POST /api/agent-runs 兼容可选 scriptMode。平台策略缺省上限为 auto，显式配置 maxScriptMode=full 才可授权 full。auto 默认按需，模型选择调用时有本轮附件可自动执行，无附件需确认。confirm 每次确认。full 最大权限仅在禁网沙箱内自动执行。三档都须模型实际选择，按服务端签发的本轮步数上限串行执行，不继承到别的角色和会话。显式无权请求和非法枚举拒绝。前端不能传送工具授权、代码、文件路径或环境。
 
 平台发往隔离网关的 turn 可增加 scriptContext，基础字段为 mode、requestKey（[A-Za-z0-9_-] 1 至 64）、grantId（小写 UUID）。grantId 就是本轮 runId，有 fileContext 必须相等。网关使用 fileContext.attachments 非空判断有附件，只有 fileAccess 没有附件时仍需按 auto 确认。未带 scriptContext 不得向模型下发 studio_python。模型只填 {"code":"..."}，不超过 16384 UTF-8 字节，禁止空白和 NUL。预留名字 studio_python，禁止 MCP 或固定 Skill 冒名。
 
@@ -29,3 +29,5 @@ POST /api/agent-runs 兼容可选 scriptMode。auto 默认按需，模型选择�
 只有自主脚本请求携带 X-Studio-Program: 1。节点只对确认已退出且未提交工作区的脚本错误返回 422、运行时响应头和 {executionId,error,line?}。error 限 SCRIPT_ERROR、FILE_NOT_FOUND、SYNTAX_ERROR、IMPORT_ERROR、TYPE_ERROR、VALUE_ERROR、KEY_ERROR、INDEX_ERROR、NAME_ERROR、ZERO_DIVISION、PERMISSION_DENIED，line 为 1 至 16384。平台确认匹配后记录失败回执，给网关返回 {operationId,error,line?}。不传 stderr、堆栈、异常消息或文件内容。传输或节点异常均视为结果未知。绑定 Skill 和预览协议不变。
 
 沙箱以 STUDIO_INPUT_0 等环境变量提供有序附件引用。启用工作区后 STUDIO_HISTORY_DIR 指向已有导出目录。Python 仍支持 STUDIO_ATTACHMENTS 和 save_artifact，其他语言通过 STUDIO_OUTPUT_DIR 输出文件。文件授权、路径映射、宿主存储位置均不由模型指定。历史目录可能尚无文件。工作区仅在脚本成功后更新。
+
+节点拒绝未启动请求时遵循[容量回执](skill-sandbox-execute-v1.md#容量与输出)。不可把网络错误当作可重试的容量拒绝。

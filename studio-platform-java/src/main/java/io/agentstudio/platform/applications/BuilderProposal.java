@@ -40,11 +40,10 @@ final class BuilderProposal {
             changes.systemPrompt 写完整的主智能体提示词。成员的职责全部写在原有 role 内，最多 240 字，明确任务、必要输入、操作、交付和异常处理。
             保留未改动成员的 id、职责、模型和挂载。提交前核对 JSON 字符串转义、成员必填字段和括号完整性。
             """;
-    private static final String SYSTEM_PROMPT =
-            BuiltinAgent.AGENT.catalog().compiledPrompt(PROTOCOL_PROMPT);
 
     static String systemPrompt() {
-        return SYSTEM_PROMPT;
+        // Resolve at use time so a missing home Skill stays a per-assistant 503 during preload.
+        return BuiltinAgent.AGENT.catalog().compiledPrompt(PROTOCOL_PROMPT);
     }
 
     private static final ContractValidator PLAN =

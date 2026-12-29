@@ -70,6 +70,7 @@ public final class InternalToolAccess {
         String operation = request.get("operationId").asText();
         String scope = Passwords.digest("custom-tool/" + actor.tenantId() + "/" + actor.spaceId());
         String digest = Passwords.digest(json(JSON.convertValue(request, Object.class)));
+        var key = new SkillExecution.Receipt(actor.userId(), scope, operation, digest);
         String aad = "custom-tool/" + actor.userId() + "/" + scope + "/" + operation + "/" + digest;
         var receipt = JSON.createObjectNode().put("status", "unknown")
                 .put("runId", request.get("runId").asText())
@@ -78,25 +79,31 @@ public final class InternalToolAccess {
         String output = resources.db.tx(c -> {
             resources.writeContext(c, actor);
             authorize(c, actor, request);
-            var prior = SkillExecution.lookup(c, actor.userId(), scope, operation, true);
-            if (prior != null) {
-                if (!digest.equals(prior.receipt().digest())) throw fail(409, "IDEMPOTENCY_CONFLICT");
+            var prior = key.prior(c, true);
+            if (prior != null && !prior.notStarted()) {
                 if (!"succeeded".equals(prior.body().path("status").textValue())
                         || !prior.body().hasNonNull("encryptedOutput")) throw fail(409, "TOOL_EXECUTION_UNKNOWN");
                 return resources.decrypt(prior.body().get("encryptedOutput").asText(), aad);
             }
             // Commit before making any network call. Never repeat a potentially successful write.
-            update(c, """
-                    INSERT INTO studio_biz_request_view (actor_id,scope_id,request_key,digest,response_json)
-                    VALUES (?,?,?,?,?)
-                    """, actor.userId(), scope, operation, digest, Jdbc.document(c, json(receipt)));
+            key.reserve(c, prior, receipt);
             audit(c, actor, "tool.execution.admitted", operation);
             return null;
         });
         if (output == null) {
-            var result = tools.runPublished(principal, request.get("resourceVersionId").asText(),
-                    request.get("input"), operation, files, request.get("officialRuntimeSessionId").asText(),
-                    request.get("runId").asText());
+            JsonNode result;
+            try {
+                result = tools.runPublished(principal, request.get("resourceVersionId").asText(),
+                        request.get("input"), operation, files, request.get("officialRuntimeSessionId").asText(),
+                        request.get("runId").asText());
+            } catch (CodeToolRunner.Busy busy) {
+                resources.db.tx(c -> {
+                    key.replace(c, receipt.put("status", "not_started"));
+                    audit(c, actor, "tool.execution.busy", operation);
+                    return null;
+                });
+                throw busy;
+            }
             output = JSON.writeValueAsString(result);
             receipt.put("status", "succeeded").put("encryptedOutput", resources.encrypt(output, aad));
             resources.db.tx(c -> {

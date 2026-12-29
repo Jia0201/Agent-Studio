@@ -363,7 +363,95 @@ class SkillExecutionTest {
     }
 
     @Test
+    void onlyAnExactCapacityReceiptAllowsAnExplicitRetryOfTheSameOperation() throws Exception {
+        var node = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var mode = new AtomicReference<>("busy");
+        var executions = ConcurrentHashMap.<String>newKeySet();
+        node.createContext("/internal/sandbox/approved-executions", exchange -> {
+            try (exchange) {
+                calls.incrementAndGet();
+                String scenario = mode.get();
+                String execution = JSON.readTree(exchange.getRequestBody()).get("executionId").asText();
+                executions.add(execution);
+                var result = JSON.createObjectNode().put("executionId", execution).put("error", "SANDBOX_AT_CAPACITY");
+                if ("other".equals(scenario)) result.put("executionId", id());
+                if ("extra".equals(scenario)) result.put("detail", id());
+                if ("code".equals(scenario)) result.put("error", "BUSY");
+                if ("missing".equals(scenario)) result.remove("executionId");
+                if ("success".equals(scenario))
+                    result = JSON.createObjectNode().put("status", "succeeded").put("exitCode", 0).put("stdout", "ok");
+                String body = switch (scenario) {
+                    case "duplicate" -> "{\"error\":\"other\"," + result.toString().substring(1);
+                    case "trailing" -> result + "{}";
+                    case "large" -> result + " ".repeat(1024);
+                    default -> result.toString();
+                };
+                var headers = exchange.getResponseHeaders();
+                if (!"no-runtime".equals(scenario))
+                    headers.set("X-Sandbox-Runtime", "runtime".equals(scenario) ? "runc" : "runsc");
+                if ("headers".equals(scenario)) headers.add("X-Sandbox-Runtime", "runsc");
+                headers.set("Retry-After", "0");
+                byte[] bytes = body.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders("success".equals(scenario) ? 200 : "status".equals(scenario) ? 503 : 429,
+                        bytes.length);
+                exchange.getResponseBody().write(bytes);
+            }
+        });
+        node.start();
+        try {
+            var client = InternalSkillAccess.client(URI.create("http://127.0.0.1:" + node.getAddress().getPort()),
+                    id(), "runsc");
+            var execution = new SkillExecution(packages, scripts, client);
+            var busy = assertThrows(ConfigurationStore.Failure.class, () -> execution.execute(request));
+            assertEquals(503, busy.status);
+            assertEquals("SKILL_EXECUTION_BUSY", busy.getMessage());
+            var changed = request.deepCopy();
+            changed.putObject("input").put("sample", "changed");
+            assertEquals("IDEMPOTENCY_CONFLICT", assertThrows(ConfigurationStore.Failure.class,
+                    () -> execution.execute(changed)).getMessage());
+            assertEquals(1, calls.get());
+            mode.set("success");
+            assertEquals("ok", new SkillExecution(packages, scripts, client).execute(request));
+            assertEquals("ok", execution.execute(request));
+            assertEquals(2, calls.get());
+            assertEquals(2, executions.size());
+            mode.set("busy");
+            var spec = JSON.createObjectNode().put("executionId", id()).put("timeoutSeconds", 1);
+            assertThrows(SkillExecution.AtCapacity.class, () -> client.preview(spec));
+            spec.put("collectArtifacts", true).putArray("attachments");
+            assertThrows(SkillExecution.AtCapacity.class, () -> client.executeWithFiles(spec));
+            assertThrows(SkillExecution.AtCapacity.class, () -> client.program(spec));
+            assertEquals(5, calls.get());
+            for (var scenario : List.of("other", "missing", "extra", "code", "runtime", "no-runtime", "headers",
+                    "duplicate", "trailing", "large", "status")) {
+                int before = calls.get();
+                mode.set(scenario);
+                request.put("operationId", id());
+                for (int status : List.of(502, 409)) {
+                    var unknown = assertThrows(ConfigurationStore.Failure.class, () -> execution.execute(request));
+                    assertEquals("SKILL_EXECUTION_UNKNOWN", unknown.getMessage(), scenario);
+                    assertEquals(status, unknown.status, scenario);
+                }
+                assertEquals(before + 1, calls.get(), scenario);
+            }
+        } finally {
+            node.stop(0);
+        }
+    }
+
+    @Test
     void concurrentReplayCannotClaimAnInFlightOperation() throws Exception {
+        verifyInFlightOperation();
+    }
+
+    @Test
+    void concurrentRetryCannotClaimAnOperationAlreadyReadmittedAfterCapacityRejection() throws Exception {
+        var busy = new SkillExecution(packages, scripts, spec -> { throw new SkillExecution.AtCapacity(); });
+        assertThrows(InternalSkillAccess.Busy.class, () -> busy.execute(request));
+        verifyInFlightOperation();
+    }
+
+    private void verifyInFlightOperation() throws Exception {
         var started = new CountDownLatch(1);
         var finish = new CountDownLatch(1);
         var execution = new SkillExecution(packages, scripts, spec -> {
@@ -415,11 +503,13 @@ class SkillExecutionTest {
                 int attempt = calls.incrementAndGet();
                 var reply = JSON.createObjectNode().put("status", "succeeded").put("exitCode", 0)
                         .put("stdout", "ok");
-                if (attempt > 1) reply.put("stderr", privateError);
+                if (attempt == 2 || attempt == 3) reply.put("stderr", privateError);
+                if (attempt == 4) reply = JSON.createObjectNode().put("error", "SANDBOX_AT_CAPACITY")
+                        .set("executionId", spec.get("executionId"));
                 if (attempt == 2) exchange.getResponseHeaders().set("Retry-After", "0");
                 exchange.getResponseHeaders().set("X-Sandbox-Runtime", "runsc");
                 byte[] bytes = JSON.writeValueAsBytes(reply);
-                exchange.sendResponseHeaders(attempt == 2 ? 503 : 200, bytes.length);
+                exchange.sendResponseHeaders(attempt == 2 ? 503 : attempt == 4 ? 429 : 200, bytes.length);
                 exchange.getResponseBody().write(bytes);
             }
         });
@@ -448,6 +538,14 @@ class SkillExecutionTest {
             assertEquals(502, rejected.statusCode());
             assertFalse(rejected.body().contains(privateError));
             assertEquals(3, calls.get());
+            request.put("operationId", id());
+            var busy = send(endpoint, gatewayToken);
+            assertEquals(503, busy.statusCode());
+            assertEquals(node(Map.of("error", "SKILL_EXECUTION_BUSY")), JSON.readTree(busy.body()));
+            assertEquals(4, calls.get());
+            assertEquals(200, send(endpoint, gatewayToken).statusCode());
+            assertEquals(200, send(endpoint, gatewayToken).statusCode());
+            assertEquals(5, calls.get());
         } finally {
             node.stop(0);
         }

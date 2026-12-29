@@ -2,7 +2,9 @@
 
 默认[仅执行时隔离](../studio-contracts/docs/execution-isolation-v1.md)。网关在 JVM 内运行 AgentScope Java 2.0.5 Harness 和 Google ADK，使用受控 Node 子进程运行 Pi SDK。此模式下对话无需 Docker。三套底座均支持[主智能体规划与原生多智能体协作](../docs/changes/2026-12-26-native-teams.md)，主、子智能体共用模型网关。选择 [整会话隔离](../docs/changes/2026-12-15-session-sandbox.md) 后会话由独立节点执行。手动设置 `off` 则沿用旧的直连配置。会话固定底座、身份和修订，具体开关见[部署说明](../studio-deploy/BACKENDS.md#三底座会话隔离)。
 
-本工程适配 AgentScope Java 2.0.5 和完整的 AgentScope Service。控制面、数据面、队列、会话和运行事件由官方 Service 管理。源码版本与补丁见 [组件锁文件](components.lock.json)，本地构建、会话兼容与回退见 [2.0.5 升级记录](../docs/changes/2026-12-13-agentscope-2.0.5.md)。
+旧版部署还支持完整的 AgentScope Service，由官方 Service 管理控制面、数据面、队列、会话和运行事件。源码版本与补丁见[组件锁文件](components.lock.json)，本地构建、会话兼容与回退见 [2.0.5 升级记录](../docs/changes/2026-12-13-agentscope-2.0.5.md)。
+
+源码快照、运行库校验和许可材料见[分发说明](distribution/README.md)。三套底座和内置助手的验证范围见[开源专项记录](../docs/changes/2026-12-30-agent-runtime-readiness.md)。
 
 ## 当前资源绑定
 
@@ -39,12 +41,15 @@
 
 ## 构建与运行
 
-默认执行网关使用 JDK 17 及以上和仓库自带的 Maven Wrapper。首次构建时 Maven 自动下载官方 AgentScope 2.0.5，固定团队通过公开的 `SubagentsMiddleware` 注册。新电脑无需复制本地 Maven 仓库、单独安装补丁或下载上游源码。已有项目补丁版 2.0.5 的电脑也可直接构建。
+默认执行网关使用 JDK 17 及以上和仓库自带的 Maven Wrapper。首次构建时 Maven 自动下载官方 AgentScope 2.0.5，固定团队通过公开的 `SubagentsMiddleware` 注册。新电脑无需单独安装补丁或下载上游源码。请使用独立缓存，避免旧版 Service 的同版本补丁构件进入默认网关。
 
 ```sh
 # 在 project/ 根目录运行。Windows PowerShell 使用 .\mvnw.cmd
-./mvnw -pl studio-agent-java -am "-Dmaven.test.skip=true" package
+./mvnw "-Dmaven.repo.local=$PWD/.local/runtime-maven" -pl studio-agent-java -am "-Dmaven.test.skip=true" package
+python3 studio-agent-java/distribution/assemble.py
 ```
+
+在干净的源码目录打包，按[分发说明](distribution/README.md)核对构件和随附许可。Docker 的 `runtime` 构建使用独立的官方依赖缓存，校验与本机相同的清单。旧版 `control`、`scheduler`、`gateway` 和 `dataplane` 保留锁定的源码补丁，使用单独的构建阶段。
 
 成员的模型快照可分别设置采样参数、输出长度和文本输入上限，详见[成员模型参数](../studio-contracts/docs/internal-model-pin.md)。使用官方数据面插件时，需同时加载构建生成的 `target/extensions/jtokkit-1.1.0.jar`。执行网关在 `runtime-libs` 加载同一依赖。
 
@@ -143,7 +148,7 @@ AgentScope 的模型协议包括 OpenAI Chat、Responses 和 [Anthropic Messages
 | 创建时的选择 | 原生处理及恢复内容 |
 |---|---|
 | AgentScope Java 2.0.5 | Harness 压缩上下文。直连网关恢复 AgentState 中的上下文、摘要、任务与计划。托管 Service 使用独立的 PostgreSQL，不能混用检查点。 |
-| Pi Coding Agent 1.10.0 | [锁定的 SDK](pi-native/README.md) 使用 SessionManager 读写原生 JSONL，保存整棵会话树和活动叶节点。运行标识为 `pi-coding-agent-1.10.0`。 |
+| Pi Coding Agent 1.12.0 | [锁定的 SDK](pi-native/README.md) 使用 SessionManager 读写原生 JSONL，保存整棵会话树和活动叶节点。运行标识为 `pi-coding-agent-1.10.0`。 |
 | Google ADK Java 1.16.0 | Runner 按 EventsCompactionConfig 调用 LlmEventSummarizer。网关实现 BaseSessionService，恢复 Session 中的事件、摘要和已经应用增量的状态。 |
 
 网关以运行库 MySQL 的成功事务为续聊依据，Redis 缓存加密检查点 30 分钟。原生临时文件仅供本轮 SDK 读写。详见[三套底座的存储边界、权限与升级注意事项](../docs/changes/2026-12-23-native-session-storage.md)。
@@ -158,13 +163,25 @@ AgentScope 的模型协议包括 OpenAI Chat、Responses 和 [Anthropic Messages
 
 在独立的 MySQL 8 空库使用完整 [schema.sql](src/main/resources/db/runtime/schema.sql) 建立七张表。会话检查点密文只保存在 `runtime_checkpoint`。压缩策略表 `runtime_compaction_policy` 和触发记录表 `runtime_compaction_record` 均为必需，运行账号对两表需有 `SELECT` 和 `INSERT` 权限，对策略表另需 `UPDATE`。只有成功查询策略表且工作空间尚无记录时才采用初始设置。缺表、权限或连接异常会阻止新运行。
 
+### 验证 Pi 原生多智能体协作
+
+从仓库根目录运行下面一条命令。需准备 Python 3、JDK 17 及以上和带 npm 的 Node.js 24.18.0 至 24.x。Windows 可用 `py -3` 调用脚本。
+
+```sh
+python3 studio-agent-java/tests/check_pi_native.py
+```
+
+[验证脚本](tests/check_pi_native.py)按锁文件在临时目录安装 Pi SDK，保留运行中的 `pi-native/node_modules`。它为 Maven Wrapper 单独设置 `STUDIO_TEST_PI_NODE` 和 `STUDIO_TEST_PI_SDK_DIR`，使用本地模型和存储夹具验证 SDK 启动、主智能体规划、子任务和工具结果交接、会话恢复。任一测试失败、跳过、报告缺失或为空都会使命令失败。首次运行需要访问 npm 与 Maven 仓库。
+
+仅运行 `npm test` 覆盖 Pi 进程自身。普通 Maven 构建允许未安装 Pi 的开发环境跳过相关测试。下面的 `STUDIO_PI_NODE` 和 `STUDIO_PI_SDK_DIR` 只用于运行网关。
+
 ### 启动时选择底座
 
 [网关 application.yaml](src/main/resources/runtime/application.yaml) 声明默认底座与允许并存的底座集合。可通过外部配置、环境变量或启动参数覆盖。
 
 ```sh
 # 1. 在 project/ 根目录构建并打包运行依赖
-./mvnw -pl studio-agent-java -am package
+./mvnw "-Dmaven.repo.local=$PWD/.local/runtime-maven" -pl studio-agent-java -am package
 
 # 准备隔离运行库和只读私密配置文件，详见运行与验证记录。Pi 需要 Node 24.18。
 npm --prefix studio-agent-java/pi-native ci --ignore-scripts --omit=dev --no-audit --no-fund
@@ -220,16 +237,18 @@ docker build -f studio-agent-java/Dockerfile --target runtime -t studio-agent-ru
 
 STUDIO_TRUSTED_MCP_ORIGIN 指向唯一受信的 Studio MCP 网关，默认 http://127.0.0.1:18105。非回环目标必须使用 HTTPS，生产需显式核对与平台签发地址一致。仅消费 /mcp/{资源ID}/{固定修订} 以及该版本对应的 Authorization Bearer。模型只能看到发现成功且在已授权清单中的工具。发现失败、重名工具、内置 Skill 工具名冲突、错误回包或回显消费凭据时拒绝使用。第三方 MCP 的真实上游凭据只保存在 MCP 网关授权域。
 
-### Pi 分支历史的 MySQL 切换
+### 旧版 Pi 分支历史的 MySQL 切换
 
-此功能仅覆盖 Agent Studio 自管 Pi 会话树。AgentScope 私有表和模型固定配置保持原样。旧网关的在线会话注册表仍驻留内存，迁移历史不代表可恢复运行中的模型调用。
+默认 `STUDIO_SESSION_SANDBOX_MODE=execution` 使用[执行网关存储](src/main/resources/db/runtime/schema.sql)保存会话和检查点。启用原生 Pi 无需另建 Pi 专用数据库，也无需执行以下迁移。`required` 模式同样不加载旧版 Pi 分支库。模式选择见 [AgentRuntimeMain](src/main/java/io/agentstudio/agent/runtime/gateway/AgentRuntimeMain.java)。
+
+以下步骤仅适用于 `STUDIO_SESSION_SANDBOX_MODE=off` 且启用 Pi 的旧版网关，迁移范围仅含 Agent Studio 自管的 Pi 会话树。AgentScope 私有表和模型固定配置保持原样。旧网关的在线会话注册表仍驻留内存，迁移历史不代表可恢复运行中的模型调用。
 
 1. 暂停新会话并排空，备份只读 JSONL 目录和目标库。每个历史文件须由运维提供归属确认，在备份目录写入 owners.tsv，逐行用制表符分隔 sessionId、tenant、namespace、agentId，省略表头。不得根据文件名猜测身份。未知归属、重复或清单遗漏时禁止迁移。
 2. 使用同一 MySQL 8.0 实例中的独立空逻辑库，手工执行 src/main/resources/db/pi-v1.sql，授予专用非 root 账号。通过私有配置设置 STUDIO_PI_JDBC_URL（如 `jdbc:mysql://host:3306/studio_pi_test?sslMode=VERIFY_IDENTITY`）、STUDIO_PI_JDBC_USER、STUDIO_PI_JDBC_PASSWORD 和唯一 STUDIO_PI_NODE_ID（1–1023）。
 3. 在 target 下执行 `java -cp 'studio-agent-java-0.1.0.jar:runtime-libs/*' io.agentstudio.agent.runtime.pi.PiMigration inspect /backup/pi`，复核统计和 SHA-256。首次空目录也须执行审查。维护窗口内用相同命令改为 `apply /backup/pi SHA256`，无历史首次部署才使用 apply-empty。每棵树按父子顺序回读，参数按类型和值校验，核验完成方能切换。若提交结果未知，先核实迁移标记，不重跑。
 4. 配置 STUDIO_PI_STORAGE_BACKEND=mysql 和 STUDIO_PI_MIGRATION_SHA256，使用已批准的摘要启动。停用数据库前停止写入并对账。尚无新增记录时可以使用旧模式和原备份，已有新增后须先导出并校验增量，禁止直接切回或删除数据库。
 
-生产配置和对应 Docker 镜像使用 `STUDIO_ENV=production`。启用 Pi 时，必须显式设置 `STUDIO_PI_STORAGE_BACKEND=mysql`、完整连接属性和已审核的迁移摘要。连接 URL 只允许指定目标库和校验证书选项，不接受账号密码。开发和测试环境未配置数据库时可保留文件模式。
+旧版 `off` 模式在 `STUDIO_ENV=production` 启用 Pi 时，必须显式设置 `STUDIO_PI_STORAGE_BACKEND=mysql`、完整连接属性和已审核的迁移摘要。连接 URL 只允许指定目标库和校验证书选项，不接受账号密码。开发和测试环境未配置数据库时可保留文件模式。
 
 ### 模型密钥的使用范围
 

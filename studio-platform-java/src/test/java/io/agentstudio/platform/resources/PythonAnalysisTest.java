@@ -31,13 +31,14 @@ class PythonAnalysisTest {
     JsonNode saved;
     ObjectNode config;
     JsonNode captured;
-    boolean offline, scriptFailed;
+    boolean offline, scriptFailed, busy;
     String export = "summary.txt";
 
     final SkillExecution.Sandbox node = new SkillExecution.Sandbox() {
         public String execute(JsonNode spec) throws Exception {
             attempts.incrementAndGet();
             captured = spec;
+            if (busy) throw new SkillExecution.AtCapacity();
             if (offline) throw new IOException();
             return "controlled-private-output";
         }
@@ -96,6 +97,13 @@ class PythonAnalysisTest {
                  VALUES (?,?,?,?,?,?,?,?)
                 """, owner.tenantId(), owner.workspaceId(), owner.userId(), session, requestKey, digest,
                 "dispatching", document(c, json(receipt))));
+    }
+
+    private ObjectNode fullGrant() throws Exception {
+        config.put("maxScriptMode", "full");
+        python = new PythonAnalysis(fixture.resources, new SkillScripts(config), node);
+        python.sessionFiles(files);
+        return grant("full", false);
     }
 
     private ObjectNode grant(String mode, boolean attach) throws Exception {
@@ -318,7 +326,7 @@ class PythonAnalysisTest {
 
     @Test void nativeGrantMustMatchServerPolicyAndBothAcknowledgedOrigins() throws Exception {
         nativeSession();
-        var request = grant("full", false);
+        var request = fullGrant();
         acknowledge(request, true, System.currentTimeMillis() + 60000);
         assertThrows(ConfigurationStore.Failure.class, () -> python.executeManaged(request));
         acknowledge(request, false, System.currentTimeMillis() - 1);
@@ -405,7 +413,7 @@ class PythonAnalysisTest {
         var supervisor = saved.deepCopy();
         ((ObjectNode) supervisor.get("definition")).withObject("/execution").put("collaboration", "supervisor");
         assertTrue(python.enabled(owner, supervisor));
-        var request = grant("full", false);
+        var request = fullGrant();
         denied(request.deepCopy().put("userId", other.userId()));
         denied(request.deepCopy().put("workspaceId", space.workspaceId()));
         assertEquals("controlled-private-output", python.execute(request).path("output").asText());
@@ -417,7 +425,7 @@ class PythonAnalysisTest {
     }
 
     @Test void noGrantMcpOrChangedPolicyBlocksPython() throws Exception {
-        var req = grant("full", false);
+        var req = fullGrant();
         var other = new WorkspacePrincipal(owner.tenantId(), owner.workspaceId(), id());
         assertFalse(python.enabled(other, saved));
         ObjectNode order = saved.deepCopy();
@@ -439,7 +447,7 @@ class PythonAnalysisTest {
     }
 
     @Test void deliveryWithoutServerSessionGrantCannotRun() throws Exception {
-        var request = grant("full",false);
+        var request = fullGrant();
         fixture.db.tx(c -> update(c, """
                 UPDATE studio_agent_delivery_view SET delivery_status='not_dispatched'
                  WHERE session_id=? AND request_key='origin:python_debug'
@@ -484,8 +492,32 @@ class PythonAnalysisTest {
         assertEquals(2, attempts.get());
     }
 
+    @Test void busyStepRequiresAnExplicitMatchingRetryBeforeAdvancing() throws Exception {
+        var first = grant("confirm", false).put("step", 1);
+        decision(first, true);
+        busy = true;
+        var failure = assertThrows(ConfigurationStore.Failure.class, () -> python.execute(first));
+        assertEquals(503, failure.status);
+        assertEquals("SKILL_EXECUTION_BUSY", failure.getMessage());
+        var execution = captured.get("executionId");
+        busy = false;
+        var next = first.deepCopy().put("operationId", id()).put("step", 2);
+        decision(next, true);
+        assertEquals("SCRIPT_STEP_CONFLICT", assertThrows(ConfigurationStore.Failure.class,
+                () -> python.execute(next)).getMessage());
+        var changed = first.deepCopy();
+        decision(changed, true);
+        assertEquals("IDEMPOTENCY_CONFLICT", assertThrows(ConfigurationStore.Failure.class,
+                () -> python.execute(changed)).getMessage());
+        assertEquals(1, attempts.get());
+        assertEquals(python.execute(first), python.execute(first));
+        assertNotEquals(execution, captured.get("executionId"));
+        assertEquals(python.execute(next), python.execute(next));
+        assertEquals(3, attempts.get());
+    }
+
     @Test void unknownStepCannotBeSkippedOrReplayed() throws Exception {
-        var first = grant("full", false).put("step", 1);
+        var first = fullGrant().put("step", 1);
         offline = true;
         assertThrows(ConfigurationStore.Failure.class, () -> python.execute(first));
         offline = false;
@@ -496,7 +528,7 @@ class PythonAnalysisTest {
     }
 
     @Test void fullIsStillSandboxedAndTransportFailureNeverReplays() throws Exception {
-        var req = grant("full", false);
+        var req = fullGrant();
         offline = true;
         assertEquals("PYTHON_EXECUTION_UNKNOWN", assertThrows(ConfigurationStore.Failure.class,
                 () -> python.execute(req)).getMessage());

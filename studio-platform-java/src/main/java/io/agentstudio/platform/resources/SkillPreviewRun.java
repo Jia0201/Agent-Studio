@@ -58,6 +58,7 @@ final class SkillPreviewRun {
                 throw fail(409, "SKILL_RESOURCE_HASH_MISMATCH");
             if (digest != null && !digest.equals(prior.receipt().digest()))
                 throw fail(409, "IDEMPOTENCY_CONFLICT");
+            if (digest != null && prior.notStarted()) return null;
             return SkillSandboxRun.response(key, saved, execution.output(prior));
         });
     }
