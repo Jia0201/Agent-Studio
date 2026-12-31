@@ -157,7 +157,7 @@ def assemble(targets: dict[str, Path], out: ZipFile, service: str | None = None)
         if service not in BOOT | {WORKER}:
             raise ValueError(f"Unsupported service: {service}")
         expected = {service: expected[service]}
-    for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
+    for name in ("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"):
         out.write(ROOT / name, name)
     for name, data in texts.items():
         out.writestr("licenses/" + name, data)

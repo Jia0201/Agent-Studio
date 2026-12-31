@@ -2,7 +2,9 @@
 
 **用 Java 和 React 搭建、调试和发布 AI 智能体。** 在工作台选模型、接知识库、配置工具，再用同一组问题比较不同版本的回答。应用可以通过独立 H5 页面或流式 API 提供给用户。
 
-[首次安装](studio-deploy/LOCAL_DEV.md) · [依赖清单](studio-deploy/DEPENDENCIES.md) · [部署手册](studio-deploy/README.md) · [模块总览](#模块总览) · [开源致谢](#开源项目与致谢) · [Apache-2.0](LICENSE)
+[首次安装](studio-deploy/LOCAL_DEV.md) · [依赖清单](studio-deploy/DEPENDENCIES.md) · [部署手册](studio-deploy/README.md) · [模块总览](#模块总览) · [开源致谢](#开源项目与致谢) · [使用与署名](#许可证)
+
+**允许商用和自行修改，对外分发时须保留原作者 [Jia0201](https://github.com/Jia0201) 的署名。** [Apache-2.0](LICENSE) · [署名声明](NOTICE)
 
 ## 项目简介
 
@@ -105,7 +107,20 @@ Windows 使用对应的 Python 3 命令。独立镜像、外部模型和真实�
 
 ## 许可证
 
-Agent Studio 自有代码按 [Apache License 2.0](LICENSE) 授权。第三方代码、素材、模型和运行环境保留各自的许可及署名。分发前请核对[第三方组件、使用范围和许可声明](THIRD_PARTY_NOTICES.md)。
+Agent Studio 自有代码采用 [Apache License 2.0](LICENSE)。你可以将它用于个人或商业项目，也可以自行修改，无需公开修改后的源码。
+
+**对外分发源码、安装包或修改版时**，请按许可证第 4 条保留原作者署名。
+
+1. 随包附上完整的 [LICENSE](LICENSE) 和 [NOTICE](NOTICE)。也可以把 `NOTICE` 中适用的署名内容放在随附文档或产品通常展示第三方声明的位置。
+2. 在改动过的文件中显著说明已做修改。分发源码时，保留适用的版权、专利、商标和署名声明。
+
+如果只在内部使用，或仅提供在线服务且没有向用户分发软件副本，也欢迎在项目介绍或「关于」页面注明来源。
+
+**署名示例**
+
+> 本项目基于 [Agent Studio](https://github.com/Jia0201/Agent-Studio) 开发，原作者为 [Jia0201](https://github.com/Jia0201)。
+
+第三方代码、素材、模型和运行环境保留各自的许可及署名。分发前请核对[第三方组件、使用范围和许可声明](THIRD_PARTY_NOTICES.md)。
 
 ## 开源项目与致谢
 

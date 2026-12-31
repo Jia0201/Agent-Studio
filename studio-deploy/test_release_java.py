@@ -97,7 +97,7 @@ class JavaReleaseTest(unittest.TestCase):
     def test_java_image_notice_inputs_match_the_release_manifest(self) -> None:
         _, expected, _ = release.catalog()
         context = (release.ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
-        for pattern in ("!LICENSE", "!THIRD_PARTY_NOTICES.md", "!studio-deploy/release_java.py",
+        for pattern in ("!LICENSE", "!NOTICE", "!THIRD_PARTY_NOTICES.md", "!studio-deploy/release_java.py",
                         "!studio-deploy/notices/*.tsv", "!studio-deploy/notices/licenses/*.txt",
                         "!studio-agent-java/distribution/*.tsv", "!studio-agent-java/distribution/licenses/*.txt"):
             self.assertIn(pattern, context)
@@ -105,6 +105,7 @@ class JavaReleaseTest(unittest.TestCase):
             with self.subTest(service=service):
                 docker = (release.ROOT / service / "Dockerfile").read_text(encoding="utf-8")
                 stage, runtime = docker.split(" AS java-notices\n")[1].split("\nFROM ", 1)
+                self.assertIn("COPY LICENSE NOTICE THIRD_PARTY_NOTICES.md ./", stage)
                 self.assertIn(f" --service {service} --output output/java-notices.zip", stage)
                 app, = [line.split()[2] for line in runtime.splitlines() if line.startswith("COPY --from=build ")]
                 self.assertIn(f"COPY --from=build {app} ./{service}/target/{service}-0.1.0.jar", stage)
@@ -186,6 +187,7 @@ class JavaReleaseTest(unittest.TestCase):
                 self.assertIn(f"{agent},{service}", result.read("java.tsv").decode())
                 self.assertEqual(result.read("embedded/demo.jar/META-INF/NOTICE"), b"attribution")
                 self.assertFalse(any(n.endswith(".class") for n in result.namelist()))
+                self.assertEqual(result.read("NOTICE"), (release.ROOT / "NOTICE").read_bytes())
                 self.assertEqual(result.read("THIRD_PARTY_NOTICES.md"),
                                  (release.ROOT / "THIRD_PARTY_NOTICES.md").read_bytes())
             app.write_bytes(jar({"BOOT-INF/lib/" + name: b"changed"}))

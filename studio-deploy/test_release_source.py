@@ -26,6 +26,7 @@ class SourceReleaseTest(unittest.TestCase):
         self.write(".gitignore", b".local/\noutput/\n")
         self.write("README.md", b"reviewed\n")
         self.write("LICENSE", b"project license\n")
+        self.write("NOTICE", b"original author\n")
         self.write("pom.xml", b"<project/>")
         self.write("THIRD_PARTY_NOTICES.md", f"[sample]({release.VIDEO})".encode())
         self.write(release.VIDEO, self.video)
@@ -64,6 +65,7 @@ class SourceReleaseTest(unittest.TestCase):
             self.assertTrue(all(not item.comment for item in archive.infolist()))
             self.assertEqual(set(self.git("ls-files").decode().splitlines()), set(archive.namelist()))
             self.assertEqual(b"reviewed\n", archive.read("README.md"))
+            self.assertEqual(b"original author\n", archive.read("NOTICE"))
             self.assertTrue(archive.getinfo("run.sh").external_attr >> 16 & 0o111)
             self.assertEqual(self.video, archive.read(release.VIDEO))
             for name in archive.namelist():
@@ -93,7 +95,7 @@ class SourceReleaseTest(unittest.TestCase):
         self.assertFalse(self.output.exists())
 
     def test_missing_license_and_changed_video_block_publication(self) -> None:
-        for name in ("LICENSE", "THIRD_PARTY_NOTICES.md", "README.md", "pom.xml"):
+        for name in ("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "README.md", "pom.xml"):
             with self.subTest(name=name):
                 path = self.root / name
                 original = path.read_bytes()

@@ -91,7 +91,7 @@ COPY studio-agent-java/pi-native/worker.mjs studio-agent-java/pi-native/session.
 
 FROM python:3.12.14-bookworm AS runtime-notices
 WORKDIR /studio
-COPY LICENSE THIRD_PARTY_NOTICES.md ./
+COPY LICENSE NOTICE THIRD_PARTY_NOTICES.md ./
 COPY studio-agent-java/distribution ./studio-agent-java/distribution
 COPY --from=runtime-build /studio/studio-agent-java/target/runtime-libs ./studio-agent-java/target/runtime-libs
 COPY --from=pi-sdk /opt/studio/pi-native ./studio-agent-java/pi-native

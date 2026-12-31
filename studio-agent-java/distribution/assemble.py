@@ -131,7 +131,7 @@ def assemble(module: Path, node_license: Path | None) -> None:
     with tempfile.TemporaryDirectory(dir=target) as temp:
         stage = Path(temp) / "notices"
         (stage / "licenses").mkdir(parents=True)
-        for file in [ROOT / "LICENSE", ROOT / "THIRD_PARTY_NOTICES.md",
+        for file in [ROOT / "LICENSE", ROOT / "NOTICE", ROOT / "THIRD_PARTY_NOTICES.md",
                      HERE / "java.tsv", HERE / "sources.tsv", HERE / "README.md"]:
             shutil.copyfile(file, stage / file.name)
         for key in materials:

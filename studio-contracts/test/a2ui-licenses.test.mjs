@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { a2uiLicenses } from '../typescript/a2ui-licenses.ts';
 
 const apache = 'Apache License\nVersion 2.0, January 2004\nEND OF TERMS AND CONDITIONS\nAdditional attribution';
@@ -44,6 +45,10 @@ test('client notices keep PDF.js and only reuse reviewed sibling terms for the p
   const packages = [renderer, core, { ...core, name: 'pdfjs-dist', version: '6.2.108' },
     { name: '@agent-studio/contracts' }, context, dialog, scroll, bar];
   const output = render(packages, 'client');
+  for (const name of ['NOTICE', 'LICENSE']) {
+    const original = readFileSync(new URL(`../../${name}`, import.meta.url), 'utf8');
+    assert.ok(original.trim() && output.includes(original), `Missing project ${name}`);
+  }
   assert.match(output, /pdfjs-dist@6\.2\.108/);
   assert.match(output, /@radix-ui\/react-context@1\.1\.2/);
   assert.match(output, /react-remove-scroll-bar@2\.3\.8/);

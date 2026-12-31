@@ -23,7 +23,7 @@ import check_source_secrets as guard
 
 
 ROOT = Path(__file__).resolve().parents[1]
-REQUIRED = {"LICENSE", "THIRD_PARTY_NOTICES.md", "README.md", "pom.xml"}
+REQUIRED = {"LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "README.md", "pom.xml"}
 # Reproducible single-frame fixture documented in THIRD_PARTY_NOTICES.md.
 VIDEO = "studio-platform-java/src/test/resources/media/video.mp4"
 VIDEO_SHA256 = "791e5d0f310cb14358687f29527ef99a2fb4982634aa8f3cf4a784b76feac882"

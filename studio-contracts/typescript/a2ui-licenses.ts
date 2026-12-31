@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 // Split actual bundled modules into card notices and the rest of this client.
 // Vite supplies their installed versions and original LICENSE text, including
 // embedded third-party notices. The Google attribution is in A2UI source headers.
@@ -80,7 +82,11 @@ export const a2uiLicenses = {
       const json = typeof input.source === 'string' ? input.source : new TextDecoder().decode(input.source);
       const entries: License[] = JSON.parse(json);
       const source = notices(entries, true);
-      const rest = notices(entries, false);
+      const rest = [
+        readFileSync(new URL('../../NOTICE', import.meta.url), 'utf8'),
+        readFileSync(new URL('../../LICENSE', import.meta.url), 'utf8'),
+        notices(entries, false),
+      ].join('\n');
       delete bundle[manifest];
       this.emitFile({ type: 'asset', fileName: 'assets/a2ui-licenses.txt', source });
       this.emitFile({ type: 'asset', fileName: 'assets/client-licenses.txt', source: rest });

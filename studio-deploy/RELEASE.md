@@ -42,7 +42,7 @@ python3 studio-deploy/release_java.py --output output/java-notices.zip
 | 平台、知识、MCP、评测、观测 | 按[服务对应表](notices/services.tsv)逐个检查应用内的 JAR。复用网关清单和[补充清单](notices/java.tsv)，内部契约及模型网关与本次构建结果逐字节核对。 |
 | 独立许可 | 按[网关来源表](../studio-agent-java/distribution/sources.tsv)与[补充来源表](notices/sources.tsv)核对文本 SHA-256，检查每个 `jar:` 引用实际存在且非空。 |
 
-`java-notices.zip` 收录根 LICENSE、第三方声明、两份来源表、补充文本与原始 JAR 内识别到的许可、NOTICE 等文件。`applications.tsv` 记录六个应用的摘要，`java.tsv` 列出每个第三方 JAR 的路径、摘要、许可引用和使用模块。请将材料与对应版本一起交付，保留原包内声明。根声明中的相对链接指向配套源码。清单多项、缺项、同名异包或摘要不符时先核对来源和版本，不要自动用本机摘要覆盖清单。
+`java-notices.zip` 收录根目录的 `LICENSE`、原作者署名 `NOTICE`、第三方声明、两份来源表、补充文本与原始 JAR 内识别到的许可、NOTICE 等文件。`applications.tsv` 记录六个应用的摘要，`java.tsv` 列出每个第三方 JAR 的路径、摘要、许可引用和使用模块。请将材料与对应版本一起交付，保留原包内声明。根声明中的相对链接指向配套源码。清单多项、缺项、同名异包或摘要不符时先核对来源和版本，不要自动用本机摘要覆盖清单。
 
 升级依赖时，先在独立目录构建，再核对上游发布件、POM、内嵌数据、许可和署名。共享 JAR 只保留一条摘要。执行网关使用的库归入网关清单，其余新增库归入补充清单。更新服务对应表及涉及的许可文件后，重新运行检查。
 
@@ -62,7 +62,7 @@ python3 studio-deploy/release_java.py --service studio-knowledge-java --output o
 
 可选的整会话隔离进程由 `-Psession-probe` 单独构建。按照[隔离节点部署手册](../studio-sandbox/OPERATIONS.md)运行 `--service studio-session-probe`，用同批产物生成该镜像的声明。默认六个服务的声明包不包含可选模块的专用库。
 
-- Web 和 H5 要核对最终构建中实际引入的代码、图标、OCR 模型与静态资源，随附相应许可和署名。局部卡片依赖清单覆盖不了整个站点。
+- Web 和 H5 的 `dist/assets/client-licenses.txt` 包含根目录的 `NOTICE` 与 `LICENSE` 原文。部署时保留该文件，并核对最终构建中实际引入的代码、图标、OCR 模型与静态资源，随附相应许可和署名。局部卡片依赖清单覆盖不了整个站点。
 - Pi 和 Node.js 需要另外保留 SDK、npm 包及对应 Node.js 发行版材料。Java 声明包不含 Node.js 或 npm 运行目录。
 - 核对 MySQL Connector/J 例外条款、Logback 许可选择、公共后缀数据、Unicode 和 RFC 数据、Snappy 原生库等的具体分发条件。旧版 AgentScope Service、镜像各层、沙箱、系统库及工具链按各自发行物复核。
 - 核查原始来源、许可版本、修改声明、归属及适用的源码提供要求。存在许可文件、摘要匹配或未命中凭据规则，均不能单独作为公开发布结论。

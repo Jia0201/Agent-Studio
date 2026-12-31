@@ -27,6 +27,7 @@ class DistributionTest(unittest.TestCase):
         self.assertIn("--from=runtime-build", runtime)
         self.assertIn("--from=runtime-notices", runtime)
         self.assertIn("--node-license", docker)
+        self.assertIn("COPY LICENSE NOTICE THIRD_PARTY_NOTICES.md ./", docker)
 
     def test_patches_and_license_materials_match_locks(self):
         manifest = json.loads((MODULE / "components.lock.json").read_text(encoding="utf-8"))

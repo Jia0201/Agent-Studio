@@ -19,7 +19,7 @@ RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp -pl studio-platform-java -am
 
 FROM python:3.12.14-bookworm AS java-notices
 WORKDIR /review
-COPY LICENSE THIRD_PARTY_NOTICES.md ./
+COPY LICENSE NOTICE THIRD_PARTY_NOTICES.md ./
 COPY studio-deploy/release_java.py ./studio-deploy/
 COPY studio-deploy/notices ./studio-deploy/notices
 COPY studio-agent-java/distribution ./studio-agent-java/distribution
